@@ -374,6 +374,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private int _markedCount;
     // A short host notice (a mark was set or refused) in the polite status line; it gives way to the next step's status.
     private string? _notice;
+    private Func<string?>? _noticeBuilder;
     private QuickTagStatus? _noticeBase;
     private bool _compact;
     private bool _attached;
@@ -558,6 +559,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// <summary>The footer button that gives the stamp set to the shown medium or selection.</summary>
     internal Button StampButton => _stamp;
     internal Button AdvancedButton => _advanced;
+    internal TextBlock SuggestionsHeading => _suggestionsHeading;
     internal Button MoreButton => _more;
     internal TextBlock Status => _status;
     internal TextBlock Title => _title;
@@ -730,7 +732,21 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// </summary>
     internal void Announce(string? text)
     {
+        _noticeBuilder = null;
         _notice = string.IsNullOrWhiteSpace(text) ? null : text;
+        _noticeBase = _session.Status;
+        RefreshTexts();
+    }
+
+    /// <summary>
+    /// Like <see cref="Announce(string?)"/>, but the text is built from its key and arguments by <paramref name="build"/> and built
+    /// again whenever the panel is rewritten, so a language change turns a shown announcement too.
+    /// </summary>
+    internal void Announce(Func<string?> build)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        _noticeBuilder = build;
+        _notice = build() is { } text && !string.IsNullOrWhiteSpace(text) ? text : null;
         _noticeBase = _session.Status;
         RefreshTexts();
     }
@@ -838,6 +854,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         WriteToken = token;
         _deferredAdd = null;
         _notice = null;
+        _noticeBuilder = null;
     }
 
     internal event Action? CloseRequested;
@@ -1163,7 +1180,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
         QuickTagStatus status = _session.Status;
         bool noticed = _notice != null && !status.IsError && ReferenceEquals(_noticeBase, status);
-        if (!noticed) _notice = null;
+        if (!noticed) { _notice = null; _noticeBuilder = null; }
+        else if (_noticeBuilder != null) _notice = _noticeBuilder() is { } rebuilt && !string.IsNullOrWhiteSpace(rebuilt) ? rebuilt : _notice;
         _markBar.IsVisible = _markedCount > 0;
         if (_sidebarSections != null)
             AutomationProperties.SetName(_input, _markedCount > 0
@@ -1234,12 +1252,20 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         return description.StartsWith(label, StringComparison.Ordinal) ? description : label + " · " + description;
     }
 
-    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    // On the UI thread the texts are rewritten at once: a post would leave the panel (and its accessible names) in the old language
+    // for the frames in between, and a label rewritten by another path first would run ahead of its name.
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) { RelocalizeAll(); return; }
+        Dispatcher.UIThread.Post(RelocalizeAll);
+    }
+
+    private void RelocalizeAll()
     {
         if (_disposed) return;
         Localize();
         Refresh();
-    });
+    }
 
     // The help texts name the keys as bound now: a rebinding in the shortcut window rewrites them (the surface is attached while it can show).
     private void OnShortcutsChanged() => Dispatcher.UIThread.Post(() =>
@@ -1326,6 +1352,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         if (button.Content is not Grid { Children: [ContentControl slot, TextBlock text] }) return;
         text.Text = label;
+        // The gallery's Edit tags button is named by its visible label: they change together, whichever path rewrites the label.
+        if (_sidebarSections != null && ReferenceEquals(button, _advanced)) AutomationProperties.SetName(button, label);
         text.Classes.Set("compact-action-label", _sidebarSections != null);
         // At the popover minimum keep the full command names; the outbound editor retains its arrow.
         slot.IsVisible = Footer.Children is [PanelActionStack] || !_compact || FooterStacked || ReferenceEquals(button, _advanced);

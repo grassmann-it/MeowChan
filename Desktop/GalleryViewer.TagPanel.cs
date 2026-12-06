@@ -355,7 +355,7 @@ internal sealed partial class GalleryViewer
         if (_tagController is not { } controller || _tagSurface is not { } surface) return;
         if (controller.ClearMarks() == 0) return;
         RetargetForMarks(controller, surface);
-        surface.Announce(GalleryTagPanelCommands.ClearedAnnouncement());
+        surface.Announce(GalleryTagPanelCommands.ClearedAnnouncement);
         surface.FocusField();
     }
 
@@ -364,7 +364,7 @@ internal sealed partial class GalleryViewer
     {
         if (_tagController is not { } controller || _tagSurface is not { } surface) return;
         if (result.Changed) RetargetForMarks(controller, surface);
-        surface.Announce(GalleryTagPanelCommands.MarkAnnouncement(result));
+        surface.Announce(() => GalleryTagPanelCommands.MarkAnnouncement(result));
     }
 
     private void RetargetForMarks(GalleryTagPanelController controller, QuickTagSurface surface)

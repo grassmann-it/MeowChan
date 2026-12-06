@@ -128,17 +128,24 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
     {
         TagSuggestionInput.Localize(_input);
         string name = Texts.T("tags.quick.thread.field");
-        AutomationProperties.SetName(_input, Texts.T("tags.quick.thread.chips"));
+        AutomationProperties.SetName(_input, name);
         _input.PlaceholderText = name;
         AutomationProperties.SetName(_chips, Texts.T("tags.quick.thread.chips"));
     }
 
-    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    // On the UI thread at once (a post leaves the open section, and its accessible names, in the old language for a few frames).
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) { Relocalize(); return; }
+        Dispatcher.UIThread.Post(Relocalize);
+    }
+
+    private void Relocalize()
     {
         if (_disposed) return;
         Localize();
         Refresh();
-    });
+    }
 
     private async void OnChipClick(object? sender, RoutedEventArgs e)
     {

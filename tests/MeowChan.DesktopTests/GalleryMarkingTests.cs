@@ -521,8 +521,30 @@ public sealed class GalleryMarkingTests : IDisposable
 
         surface.MarkedCount = 0;
         Assert.False(surface.MarkBar.IsVisible);
-        surface.Announce(null);
+        surface.Announce((string?)null);
         Assert.StartsWith("Added “cat”", surface.Status.Text);
+    }
+
+    [Fact]
+    public void ABuiltAnnouncementIsBuiltAgainWhenTheLanguageChanges()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        using QuickTagSession session = new(QuickTagTarget.For(Selection(store, [Subject("a", 'a')])));
+        using QuickTagSurface surface = new(session, platform: ShortcutPlatform.Linux) { TargetLabel = "1 media file" };
+        string previous = Texts.Language;
+        try
+        {
+            Texts.SetLanguage("en");
+            GalleryMarkResult result = new(GalleryMarkOutcome.Marked, "a.png", 3, 10);
+            surface.Announce(() => GalleryTagPanelCommands.MarkAnnouncement(result));
+            Assert.Equal(GalleryTagPanelCommands.MarkAnnouncement(result), surface.Status.Text);
+            Texts.SetLanguage("de");
+            surface.Refresh(); // the attached surface does this on Texts.Changed (RelocalizeAll)
+            Assert.Equal("„a.png“ markiert. Insgesamt markiert: 3.", surface.Status.Text);
+        }
+        finally { Texts.SetLanguage(previous); }
     }
 
     // ---- texts and source contracts -----------------------------------------------------------------------------
