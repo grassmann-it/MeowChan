@@ -86,8 +86,19 @@ internal partial class FirstRunSetupWindow : Window
         DownloadDestinationValidator.Shared.CleanupFailed += OnCleanupFailure;
         Opened += (_, _) => { if (!_closed && !_hasAction) SetupFolderInput.Focus(); };
         KeyDown += OnWindowKeyDown;
-        // Escape is the keyboard form of Later and never commits; it is ignored while an admitted write runs.
-        MeowChan.Desktop.Controls.DialogEscape.Attach(this, isBusy: () => _committing, close: () => { if (!_closed) Close(); });
+        // Escape cancels a running destination check first (MD1); when idle it is the keyboard form of Later and never commits, and it is ignored while an admitted write runs.
+        MeowChan.Desktop.Controls.DialogEscape.Attach(this,
+            tryCancelLocal: () =>
+            {
+                if (_checkWait is { IsCancellationRequested: false } wait)
+                {
+                    wait.Cancel();
+                    return true;
+                }
+                return false;
+            },
+            isBusy: () => _committing,
+            close: () => { if (!_closed) Close(); });
     }
 
     // Escape never commits and is ignored while an admitted write runs; Enter in an input accepts only when idle.
@@ -376,6 +387,7 @@ internal partial class FirstRunSetupWindow : Window
         if (!TryReadDraft(raw, out FirstRunSetupValues? values)) return;
         _accepting = true;
         long revision = _revision;
+        bool focusLater = false;
         try
         {
             DownloadDestinationResult? check = await CheckAsync(values!.DownloadPath);
@@ -405,6 +417,7 @@ internal partial class FirstRunSetupWindow : Window
                 SetupAcceptButton.IsVisible = false;
                 SetupFields.IsVisible = false;
                 RefreshLaterLabel();
+                focusLater = true;
             }
         }
         catch (Exception) { if (!_closed) ShowError("setup.saveUnconfirmed"); }
@@ -413,7 +426,11 @@ internal partial class FirstRunSetupWindow : Window
             _accepting = false;
             _committing = false;
             SetWorking(false);
-            if (!_closed) RefreshCommitStatus();
+            if (!_closed)
+            {
+                RefreshCommitStatus();
+                if (focusLater) SetupLaterButton.Focus(NavigationMethod.Tab);
+            }
         }
     }
 
