@@ -51,13 +51,13 @@ public partial class MainWindow
 
         Control? origin = FocusManager?.GetFocusedElement() as Control;
         FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
-        Window dialog = DialogWindow.Create(Texts.T("media.sidecar.title"), DialogSize.M, modal: true);
+        Window dialog = DialogWindow.Create(Texts.T("media.sidecar.title"), DialogSize.M, modal: true, maximize: false);
         using var lifetime = new CancellationTokenSource();
         CancellationToken token = lifetime.Token;
         Button browse = new() { Content = Texts.T("media.sidecar.browse"), Name = "MediaSidecarBrowse" };
-        Button tags = new() { Content = Texts.T("media.sidecar.applyTags"), Name = "MediaSidecarApplyTags" };
+        Button tags = new() { Content = Texts.T("media.sidecar.applyTags"), Name = "MediaSidecarApplyTags", Classes = { "primary" } };
         Button ratings = new() { Content = Texts.T("media.sidecar.applyRatings"), Name = "MediaSidecarApplyRatings" };
-        Button close = new() { Content = Texts.T("command.export.close"), Name = "MediaSidecarClose" };
+        Button close = new() { Content = Texts.T("action.close"), Name = "MediaSidecarClose" };
         CheckBox stars = new() { Name = "MediaSidecarRating" };
         CheckBox color = new() { Name = "MediaSidecarColor" };
         TextBlock picked = Wrap("", "MediaSidecarPicked");
@@ -68,17 +68,31 @@ public partial class MainWindow
         TextBlock error = Wrap("", "MediaSidecarError");
         MediaSidecarCommitStatus commits = new();
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        StackPanel body = new() { Margin = new Thickness(16, 0, 16, 12), Spacing = 8,
-            Children = {
-                Wrap(Texts.T("media.sidecar.target", Path.GetFileName(entry.Asset.OriginalFileName ?? entry.Asset.Path),
-                    entry.Key.Thread, post.PostId, target.Target.Reference.RevisionKey), "MediaSidecarTarget"),
-                Wrap(Texts.T("media.sidecar.pairing")), browse, picked, mapping, losses, tagPreview, stars, color
-            } };
+        status.Classes.Add("workspace-meta");
+        // R15 cards: the target and how to pick a file; what the file contains (tag mapping, tags, rating and color choices); and the
+        // data-loss notes as a warning card. Cards without content stay hidden until a file is read (RefreshCards).
+        TextBlock targetLine = Wrap(Texts.T("media.sidecar.target", Path.GetFileName(entry.Asset.OriginalFileName ?? entry.Asset.Path),
+            entry.Key.Thread, post.PostId, target.Target.Reference.RevisionKey), "MediaSidecarTarget");
+        targetLine.Classes.Add("workspace-meta");
+        TextBlock pairing = Wrap(Texts.T("media.sidecar.pairing"));
+        pairing.Classes.Add("workspace-help");
+        picked.Classes.Add("workspace-meta"); tagPreview.Classes.Add("workspace-meta");
+        Control sourceCard = DialogSections.Section(null, new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { targetLine, pairing, browse, picked } });
+        Control previewCard = DialogSections.Section(null, new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { mapping, tagPreview, stars, color } });
+        Control lossesCard = DialogSections.WarningCard(losses);
+        void RefreshCards()
+        {
+            picked.IsVisible = picked.Text?.Length > 0;
+            tagPreview.IsVisible = tagPreview.Text?.Length > 0;
+            previewCard.IsVisible = mapping.Text?.Length > 0 || tagPreview.IsVisible || stars.IsVisible || color.IsVisible;
+            lossesCard.IsVisible = losses.Text?.Length > 0;
+        }
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Children = { sourceCard, previewCard, lossesCard } };
 
-        DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(tags, new Control[] { close, ratings }, status,
-            statusAbove: true), DialogFrame.ErrorStrip(error)), modal: true);
+        // Apply tags is the primary action; applying ratings is the second, managing one at the left edge (rule 2.1).
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(tags, new Control[] { close }, status,
+            statusAbove: true, leading: new Control[] { ratings }), DialogFrame.ErrorStrip(error)), modal: true);
         dialog.Opened += (_, _) => browse.Focus();
-        DialogEscape.Attach(dialog);
         dialog.Closed += (_, _) => lifetime.Cancel();
         close.Click += (_, _) => dialog.Close();
 
@@ -94,8 +108,12 @@ public partial class MainWindow
         dialog.Activated += (_, _) => Dispatcher.UIThread.Post(RestoreBrowseFocus, DispatcherPriority.Input);
         dialog.Closing += (_, e) => { if (applying && !revoked && !_isClosing) e.Cancel = true; };
 
+        // Escape never closes while a file is read or a change is written; Close is disabled while writing.
+        DialogEscape.Attach(dialog, isBusy: () => busy);
+
         void UpdateActions()
         {
+            RefreshCards();
             browse.IsEnabled = !busy;
             close.IsEnabled = !applying;
             tags.IsEnabled = !busy && tagPlan is { Tags.Count: > 0 };
