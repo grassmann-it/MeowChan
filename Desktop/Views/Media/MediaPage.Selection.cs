@@ -595,7 +595,7 @@ public sealed partial class MediaPage
 
     private async Task OpenSelectionTagDialogAsync(IReadOnlyList<MediaLibraryTile> tiles, MediaSelectionTagServices services,
         Func<bool>? isCurrent = null, CancellationToken matchQuery = default, bool performersOnly = false, Control? returnTo = null,
-        Func<bool>? personCurrent = null)
+        Func<bool>? personCurrent = null, TagId? droppedTag = null)
     {
         if (isCurrent?.Invoke() == false || (_owner ?? TopLevel.GetTopLevel(this) as Window) is not { } owner) return;
         Control? origin = returnTo ?? owner.FocusManager?.GetFocusedElement() as Control;
@@ -606,7 +606,7 @@ public sealed partial class MediaPage
         tiles = await WithHashedFolderFilesAsync(tiles);
         if (!Current()) return;
         using CancellationTokenSource writes = CancellationTokenSource.CreateLinkedTokenSource(_lifetime, matchQuery);
-        if (matchQuery.CanBeCanceled) services = GuardTagWrites(services, Current, writes.Token);
+        if (matchQuery.CanBeCanceled || droppedTag != null) services = GuardTagWrites(services, Current, writes.Token);
         MediaSelectionTagSession session = NewSelectionTagSession(tiles, services);
         DesktopSessionHost? host = services.Persons;
         Task ShowPerformers(Window parent) => MediaPersonEditor.ShowAsync(parent, host!,
@@ -622,6 +622,8 @@ public sealed partial class MediaPage
                 _selectionTag = dialog;
                 using CancellationTokenRegistration closeOnQueryChange = matchQuery.Register(() =>
                     Dispatcher.UIThread.Post(dialog.CloseForLifetime));
+                if (droppedTag is { } tag && session.Snapshot?.Find(tag) != null)
+                    dialog.Opened += (_, _) => OpenActions.Start(() => session.AddExistingAsync(tag, writes.Token), "media.tags.drop");
                 await dialog.ShowDialog(owner);
             }
         }

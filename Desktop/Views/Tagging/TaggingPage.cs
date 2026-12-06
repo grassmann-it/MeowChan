@@ -111,6 +111,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _start.Click += (_, _) => OpenActions.Start(() => StartAsync(null), "tagging.start");
         _filter.SelectionChanged += (_, _) => { if (!_localizing) { Render(); RefreshWorkView(); } };
         InitializeGrid();
+        InitializeQueueDrag(_list);
+        InitializeQueueDrag(_grid);
         InitializeCommands();
         InitializeColumns();
         InitializeGroups();

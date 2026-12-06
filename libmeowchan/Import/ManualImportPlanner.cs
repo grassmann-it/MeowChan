@@ -281,7 +281,8 @@ internal static class ManualImportPlanner
 
         ManualImportKnownMedia known = await knownMedia(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        bool StillAllowed(MediaLibraryEntry entry) => !IsBooru(entry) || readBoundary?.Invoke().Allows(entry) == true;
+        bool StillAllowed(MediaLibraryEntry entry) => !IsBooru(entry) || entry.BooruIdentity is { } identity
+            && readBoundary?.Invoke().ReasonFor(identity) == BooruContentReason.Allowed;
         Dictionary<string, MediaLibraryEntry?> verified = new(StringComparer.Ordinal);
         foreach (ManualImportCandidate item in result)
         {
@@ -305,7 +306,8 @@ internal static class ManualImportPlanner
             int existing = known.UnlocatedOccurrences(item.Sha256);
             MediaContentBoundary? boundary = null;
             bool AllowedNow(MediaLibraryEntry entry) => !IsBooru(entry)
-                || readBoundary is not null && (boundary ??= readBoundary()).Allows(entry);
+                || entry.BooruIdentity is { } identity && readBoundary is not null
+                    && (boundary ??= readBoundary()).ReasonFor(identity) == BooruContentReason.Allowed;
             bool hasFiles = false;
             foreach (MediaLibraryEntry entry in known.Entries(item.Sha256))
             {
@@ -324,7 +326,7 @@ internal static class ManualImportPlanner
 
     private const int MaximumVerifiedCandidates = 16;
 
-    private static bool IsBooru(MediaLibraryEntry entry) => entry.BooruPostId is not null || BooruMediaIdentity.IsBooruThread(entry.Thread);
+    private static bool IsBooru(MediaLibraryEntry entry) => entry.BooruPostId is not null || BooruMediaIdentity.IsProviderNamespace(entry.Thread);
 
     private static async Task<MediaLibraryEntry?> VerifyAnyAsync(IReadOnlyList<MediaLibraryEntry> entries, string sha256, long length,
         Func<MediaLibraryEntry, bool> stillAllowed, CancellationToken token, string? profileDirectory)

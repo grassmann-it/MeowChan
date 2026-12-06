@@ -161,6 +161,20 @@ internal sealed class TaggingQueueController
         return RunAsync(() => _host.MoveInTagQueueAsync(key, Queue.Items[target].Key), queue => Texts.T("tagging.page.moved", queue.IndexOf(key) + 1));
     }
 
+    internal async Task<bool> MovePastAsync(TagQueueKey source, TagQueueKey target)
+    {
+        if (source == target || !Queue.Contains(source) || !Queue.Contains(target)) return false;
+        long revision = Queue.Revision;
+        bool moved = false;
+        bool read = await RunAsync(async () =>
+        {
+            var result = await _host.DropInTagQueueAsync(source, target, revision);
+            moved = result.Moved;
+            return result.Snapshot;
+        }, queue => moved ? Texts.T("tagging.page.moved", queue.IndexOf(source) + 1) : Texts.T("queue.error.busy"));
+        return read && moved;
+    }
+
     /// <summary>Moves one entry to the start or to the end of the whole queue (absolute positions, whatever the filter hides).</summary>
     internal Task<bool> MoveToEdgeAsync(TagQueueKey key, bool toEnd)
     {

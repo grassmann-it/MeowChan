@@ -13,6 +13,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -32,6 +33,7 @@ internal sealed class MediaAlbumsDialog : Window
     private readonly IReadOnlyList<MediaAlbumMemberKey> _selection;
     private readonly Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> _resolve;
     private readonly CancellationToken _lifetime;
+    private readonly bool _membershipOnly;
     private readonly ListBox _albums = new()
     {
         ItemTemplate = new FuncDataTemplate<SavedMediaAlbum>((item, _) => Label(item?.Name))
@@ -76,9 +78,10 @@ internal sealed class MediaAlbumsDialog : Window
 
     internal MediaAlbumsDialog(MediaAlbumStore store, IReadOnlyList<MediaAlbumMemberKey> selection,
         Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> resolve,
-        CancellationToken lifetime)
+        CancellationToken lifetime, bool membershipOnly = false)
     {
         (_store, _selection, _resolve, _lifetime) = (store, selection.ToArray(), resolve, lifetime);
+        _membershipOnly = membershipOnly;
         Title = Texts.T("media.albums.title");
         Identify(this, "Dialog", Title);
         DialogWindow.Configure(this, DialogSize.L, modal: true);
@@ -126,6 +129,7 @@ internal sealed class MediaAlbumsDialog : Window
             if (!_updatingAlbums) await ResolveMembersAsync();
         };
         _members.SelectionChanged += (_, _) => RefreshActions();
+        InitializeMemberDrag();
         _members.AddHandler(InputElement.KeyDownEvent, OnOpenMemberKeyDown, RoutingStrategies.Tunnel);
         _name.TextChanged += (_, _) => RefreshActions();
         Opened += async (_, _) => await ReadAsync();
@@ -432,6 +436,33 @@ internal sealed class MediaAlbumsDialog : Window
             album.Id, member.Key, _members.SelectedIndex + direction, focusMembers: true);
     }
 
+    private sealed record MemberDrag(MediaAlbumSnapshot Snapshot, SavedMediaAlbum Album, MediaAlbumMemberKey Key);
+
+    private bool CanDragMember => !_closed && !_busy && !_lifetime.IsCancellationRequested && _resolution is null && _edit == Edit.None;
+
+    private void InitializeMemberDrag()
+    {
+        WorkspaceDrag.Source(_members, (e, hit) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || !CanDragMember || _snapshot is not { } snapshot
+                || SelectedAlbum is not { } album || MemberAt(hit) is not { DataContext: MediaAlbumResolvedMember { Tile: { } tile } row }
+                || !MediaPage.LocalDragTile(tile)) return null;
+            return new(new MemberDrag(snapshot, album, row.Key), () => CanDragMember
+                && ReferenceEquals(_snapshot, snapshot) && ReferenceEquals(SelectedAlbum, album));
+        });
+        WorkspaceDrag.Target(_members, (value, hit) =>
+        {
+            if (!CanDragMember || value is not MemberDrag source || !ReferenceEquals(source.Snapshot, _snapshot)
+                || !ReferenceEquals(source.Album, SelectedAlbum)
+                || MemberAt(hit) is not { DataContext: MediaAlbumResolvedMember { Tile: { } tile } target } item
+                || source.Key == target.Key || !MediaPage.LocalDragTile(tile)) return null;
+            return new(item, () => OpenActions.Start(() => ChangeAsync((expected, token) =>
+                _store.MovePastAsync(expected, source.Album.Id, source.Key, target.Key, token),
+                source.Album.Id, source.Key, focusMembers: true), "media.albums.reorder"));
+        });
+        ListBoxItem? MemberAt(Visual hit) => WorkspaceDrag.Part<ListBoxItem>(hit, _members);
+    }
+
     private async Task ChangeAsync(Func<MediaAlbumSnapshot, CancellationToken, Task<MediaAlbumSnapshot>> change,
         Guid? album, MediaAlbumMemberKey? member, int fallback = 0, bool selectCreated = false, bool focusMembers = false)
     {
@@ -515,9 +546,10 @@ internal sealed class MediaAlbumsDialog : Window
         _up.IsEnabled = member && _members.SelectedIndex > 0;
         _down.IsEnabled = member && _members.SelectedIndex < _shown.Count - 1;
         _remove.IsEnabled = member;
-        _open.IsVisible = _filterInMedia.IsVisible = _close.IsVisible = browsing;
-        _filterInMedia.IsEnabled = album;
-        _open.IsEnabled = album && _resolution is null && _canOpen;
+        _close.IsVisible = browsing;
+        _open.IsVisible = _filterInMedia.IsVisible = browsing && !_membershipOnly;
+        _filterInMedia.IsEnabled = album && !_membershipOnly;
+        _open.IsEnabled = album && _resolution is null && _canOpen && !_membershipOnly;
         _close.IsEnabled = !_busy;
         _cancel.IsVisible = _confirm.IsVisible = !browsing;
         _cancel.IsEnabled = !_busy;

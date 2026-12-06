@@ -35,6 +35,12 @@ internal static class BooruMediaIdentity
     internal static bool IsBooruThread(ResourceId? thread) =>
         TryGetPostKey(thread, out _);
 
+    // A malformed key in a reserved namespace must not become an ordinary local medium on a drag path.
+    internal static bool IsProviderNamespace(ResourceId? thread) => thread?.Board is { } board
+        && (board.StartsWith(ScopedBoardPrefix, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(thread.Source, Source, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(board, Board, StringComparison.OrdinalIgnoreCase));
+
     internal static bool TryGetPostId(ResourceId? thread, out string postId)
     {
         postId = thread?.Thread ?? string.Empty;

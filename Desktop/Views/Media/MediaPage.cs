@@ -218,6 +218,7 @@ public sealed partial class MediaPage : UserControl
         _albumScope.HorizontalAlignment = HorizontalAlignment.Left;
         _albumScope.Click += (_, _) => ChangeAlbumScope(null);
         _headerBody.Children.Add(_albumScope);
+        _pageHeader.Children.Add(_albumDrop);
         _headerBody.Children.Add(BuildFilterChipRow()); _headerBody.Children.Add(_filterError); _headerBody.Children.Add(_filterRetry); _headerBody.Children.Add(BuildQueryHint()); _headerBody.Children.Add(BuildStatusRow(_status));
         _headerBody.Children.Add(filterSurface);
         _headerBody.Children.Add(BuildExportAllAsk());
@@ -1346,6 +1347,7 @@ public sealed partial class MediaPage : UserControl
         if (_sharedMediaMenusInitialized) return;
         _sharedMediaMenusInitialized = true;
         InitializeOriginalDrag();
+        InitializeWorkspaceDrag();
         _grid.AddHandler(PointerPressedEvent, OnSharedPointerPressed, RoutingStrategies.Tunnel);
         _grid.AddHandler(PointerReleasedEvent, OnSharedPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         _grid.AddHandler(ContextRequestedEvent, OnSharedContextRequested, RoutingStrategies.Bubble);

@@ -1,0 +1,141 @@
+using System;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Avalonia.Xaml.Interactions.DragAndDrop;
+
+namespace MeowChan.Desktop;
+
+/// <summary>Same-window drags never advertise app identities or paths to the OS. Only a left release commits;
+/// capture loss, Escape, detaching or deactivating the window cancel even over a valid target.</summary>
+internal static class WorkspaceDrag
+{
+    private const string Format = "MeowChan.Workspace";
+    private const string Highlight = "workspace-drop-target";
+    private static readonly ConditionalWeakTable<Control, Func<object, Visual, Drop?>> Targets = new();
+
+    internal sealed record Offer(object Value, Func<bool> Current, Action<bool>? State = null);
+    internal sealed record Drop(Control Highlight, Action Commit);
+
+    internal static void Target(Control control, Func<object, Visual, Drop?> resolve) => Targets.Add(control, resolve);
+
+    internal static void Source(Control control, Func<PointerPressedEventArgs, Visual, Offer?> resolve)
+    {
+        (IPointer Pointer, Point Start, Offer Offer)? pending = null;
+        Window? window = null;
+        Control? highlighted = null;
+        bool active = false;
+        ManagedDragDropService drag = ManagedDragDropService.Instance;
+
+        void Paint(Control? next)
+        {
+            if (ReferenceEquals(next, highlighted)) return;
+            highlighted?.Classes.Remove(Highlight);
+            highlighted = next;
+            highlighted?.Classes.Add(Highlight);
+        }
+
+        void Finish()
+        {
+            var previous = pending;
+            pending = null;
+            if (window is { } owner)
+            {
+                owner.Deactivated -= Cancel;
+                owner.RemoveHandler(InputElement.PointerMovedEvent, Move);
+                owner.RemoveHandler(InputElement.PointerReleasedEvent, Release);
+                owner.RemoveHandler(InputElement.KeyDownEvent, KeyDown);
+            }
+            window = null;
+            if (!active) return;
+            active = false;
+            Paint(null);
+            drag.End();
+            previous?.Offer.State?.Invoke(false);
+            if (previous is { } press && ReferenceEquals(press.Pointer.Captured, control)) press.Pointer.Capture(null);
+        }
+
+        Drop? Find(Point point)
+        {
+            if (window is not { IsActive: true } owner || pending is not { } press || !press.Offer.Current()
+                || !new Rect(owner.Bounds.Size).Contains(point) || owner.InputHitTest(point) is not Visual hit) return null;
+            foreach (var ancestor in hit.GetSelfAndVisualAncestors())
+                if (ancestor is Control target && target.IsEffectivelyEnabled && Targets.TryGetValue(target, out var resolveTarget)
+                    && resolveTarget(press.Offer.Value, hit) is { } result) return result;
+            return null;
+        }
+
+        void Cancel(object? sender, EventArgs e) => Finish();
+        void KeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape) return;
+            if (active) e.Handled = true;
+            Finish();
+        }
+
+        void Move(object? sender, PointerEventArgs e)
+        {
+            if (pending is not { } press || e.Pointer != press.Pointer || window is not { } owner) return;
+            if (!e.GetCurrentPoint(owner).Properties.IsLeftButtonPressed || !press.Offer.Current()) { Finish(); return; }
+            Point point = e.GetPosition(owner);
+            if (!active)
+            {
+                Vector distance = point - press.Start;
+                if (Math.Abs(distance.X) < 6 && Math.Abs(distance.Y) < 6) return;
+                if (drag.IsDragging) { Finish(); return; }
+                press.Pointer.Capture(control);
+                active = true;
+                drag.Begin(owner, press.Offer.Value, Format, DragDropEffects.Move, point);
+                press.Offer.State?.Invoke(true);
+            }
+            e.Handled = true;
+            drag.Move(point);
+            Paint(Find(point)?.Highlight);
+        }
+
+        void Release(object? sender, PointerReleasedEventArgs e)
+        {
+            if (pending is not { } press || e.Pointer != press.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
+            Drop? drop = null;
+            if (active && window is { } owner)
+            {
+                e.Handled = true;
+                drop = Find(e.GetPosition(owner));
+            }
+            Finish();
+            // Do not open a dialog or change a virtualized list inside the pointer delivery.
+            if (drop != null) Dispatcher.UIThread.Post(() => { if (press.Offer.Current()) drop.Commit(); });
+        }
+
+        control.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (active) return;
+            Finish();
+            if (drag.IsDragging || e.Pointer.Type != PointerType.Mouse || TopLevel.GetTopLevel(control) is not Window { IsActive: true } owner
+                || e.GetCurrentPoint(control).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed
+                || e.Source is not Visual hit || resolve(e, hit) is not { } offer) return;
+            pending = (e.Pointer, e.GetPosition(owner), offer);
+            window = owner;
+            owner.Deactivated += Cancel;
+            owner.AddHandler(InputElement.PointerMovedEvent, Move, RoutingStrategies.Tunnel, handledEventsToo: true);
+            owner.AddHandler(InputElement.PointerReleasedEvent, Release, RoutingStrategies.Tunnel, handledEventsToo: true);
+            owner.AddHandler(InputElement.KeyDownEvent, KeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        }, RoutingStrategies.Tunnel);
+        control.AddHandler(InputElement.PointerCaptureLostEvent, (_, e) =>
+        {
+            if (active && pending is { } press && e.Pointer == press.Pointer && !ReferenceEquals(e.Pointer.Captured, control)) Finish();
+        });
+        control.DetachedFromVisualTree += Cancel;
+    }
+
+    internal static T? Part<T>(Visual? hit, Control root) where T : Control
+    {
+        for (Visual? part = hit; part != null && !ReferenceEquals(part, root); part = part.GetVisualParent())
+            if (part is T requested) return requested;
+        return null;
+    }
+}
