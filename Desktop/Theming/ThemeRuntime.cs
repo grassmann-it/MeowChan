@@ -73,10 +73,10 @@ internal sealed class ThemeRuntimeHost
     }
 
     /// <summary>
-    /// TH2: applies stored overrides (<c>Config.ThemeOverrides</c>) to both bases. A base whose overrides did not change since the
-    /// last call is skipped. Otherwise the overrides are expanded and checked (<see cref="ThemeCustomization.Preview"/>): an
-    /// accepted set is applied; a refused one (text contrast below 4.5 : 1, see <see cref="ThemeContrastReport"/>) leaves that
-    /// base on its built-in palette. All changed bases are written with one dictionary replacement.
+    /// TH2: applies stored overrides (<c>Config.ThemeOverrides</c>) to both bases. A base is skipped when both its overrides and
+    /// the system accent are unchanged. Otherwise the contrast gate (<see cref="ThemeCustomization.Preview"/>) chooses the
+    /// accepted overrides or the built-in palette. The system accent is fitted over that palette when available.
+    /// All changed bases are written with one dictionary replacement.
     /// </summary>
     internal ThemeOverridesApplyResult ApplyOverrides(ThemeColorOverrides overrides, Color? systemAccent = null)
     {
@@ -107,7 +107,7 @@ internal sealed class ThemeRuntimeHost
             }
             changed.Add(palette);
             _requested[theme] = wanted;
-            outcomes[theme] = new(theme, same || preview.Accepted ? ThemeApplyStatus.Applied : ThemeApplyStatus.Rejected, preview);
+            outcomes[theme] = new(theme, preview.Accepted ? ThemeApplyStatus.Applied : ThemeApplyStatus.Rejected, preview);
         }
         _systemAccent = systemAccent;
         Use(changed.ToArray());
@@ -206,8 +206,9 @@ internal static class ThemeRuntime
 
     /// <summary>
     /// TH2: applies <c>Config.ThemeOverrides</c> to both bases, live (see <see cref="ThemeRuntimeHost.ApplyOverrides"/>): unchanged
-    /// bases are skipped, a set the contrast gate refuses keeps that base on its built-in palette and is logged. Called at startup
-    /// and after every settings apply. Null when the runtime palette is not installed. Call on the UI thread.
+    /// bases are skipped. A set the contrast gate refuses is logged and falls back to the built-in palette, with a fitted system
+    /// accent when following is enabled and an accent is available. Called at startup and after every settings apply.
+    /// Null when the runtime palette is not installed. Call on the UI thread.
     /// </summary>
     internal static ThemeOverridesApplyResult? ApplyOverrides(ThemeColorOverrides overrides, bool followSystemAccent = false)
     {
@@ -337,11 +338,11 @@ internal static class ThemeRuntime
 /// <summary>What <see cref="ThemeRuntimeHost.ApplyOverrides"/> did with one base.</summary>
 internal enum ThemeApplyStatus
 {
-    /// <summary>The stored overrides of this base did not change; nothing was rebuilt.</summary>
+    /// <summary>The stored overrides and the system accent stayed the same; nothing was rebuilt.</summary>
     Unchanged,
     /// <summary>The overrides passed the gate and are in use (an empty set restores the built-in palette).</summary>
     Applied,
-    /// <summary>The gate refused the overrides (see the preview's contrast report); the base uses its built-in palette.</summary>
+    /// <summary>The gate refused the overrides; the built-in palette is used, with a fitted system accent when available.</summary>
     Rejected,
 }
 

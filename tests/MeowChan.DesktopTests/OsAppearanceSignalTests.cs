@@ -158,6 +158,34 @@ public sealed class OsAppearanceSignalTests
     }
 
     [Fact]
+    public void TwoSystemAccentChangesKeepUnchangedInvalidOverridesRejected()
+    {
+        const string accent = "Workspace.Accent", text = "Workspace.Text";
+        ThemePaletteBase darkBase = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
+        var host = new ThemeRuntimeHost(new ResourceDictionary(), darkBase, ThemePaletteTests.Base(ThemeTokenTheme.Light));
+        ThemeColorOverrides saved = ThemeColorOverrides.Empty.WithSeed(ThemeTokenTheme.Dark, text, Color.Parse("#1B1E22"));
+        var platform = new TestPlatform(new PlatformColorValues { AccentColor1 = default });
+        using var signal = new OsAppearanceSignal(platform, linux: true);
+        Assert.Equal(ThemeApplyStatus.Rejected, host.ApplyOverrides(saved, signal.Accent).Dark.Status);
+
+        var changes = new List<(ThemeOverridesApplyResult Result, ThemePalette Dark)>();
+        signal.Changed += color => changes.Add((host.ApplyOverrides(saved, color), host.Current(ThemeTokenTheme.Dark)!));
+
+        Color green = Color.Parse("#4CC38A"), builtin = darkBase.Colors[accent];
+        platform.Publish(new PlatformColorValues { AccentColor1 = green });
+        platform.Publish(new PlatformColorValues { AccentColor1 = builtin });
+
+        Assert.Equal(new[] { green, builtin }, changes.Select(change => change.Dark.Colors[accent]));
+        Assert.All(changes, change =>
+        {
+            Assert.Equal(ThemeApplyStatus.Rejected, change.Result.Dark.Status);
+            Assert.False(change.Result.Accepted);
+            Assert.NotEmpty(change.Result.Dark.Preview!.Contrast.Errors);
+            Assert.Equal(darkBase.Colors[text], change.Dark.Colors[text]);
+        });
+    }
+
+    [Fact]
     public void RuntimeListensOnlyWhileFollowingAndUsesTheCurrentAccentWhenRestored() =>
         BooruComponentDispatcher.Run(() =>
         {
