@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -434,20 +435,28 @@ internal sealed partial class BooruWorkbenchView
 
     private Control BuildSidebarTags(BooruResultRowView row, ResultActions result)
     {
-        StackPanel groups = new() { Spacing = 8 };
+        StackPanel groups = new() { Spacing = WorkspaceMetrics.Space12 };
         groups.Children.Add(new TextBlock
         {
             Text = Texts.T("booru.tags.sourceLabel"), Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap
         });
         if (row.Post.Tags.IsEmpty)
-            groups.Children.Add(new TextBlock { Text = Texts.T("media.tags.none"), TextWrapping = TextWrapping.Wrap });
+            groups.Children.Add(new TextBlock
+            {
+                Text = Texts.T("media.tags.none"), Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap
+            });
         foreach (BooruTagCategory category in ListTagOrder)
         {
             BooruTag[] tags = row.Post.Tags.Where(tag => tag.Category == category).ToArray();
             if (tags.Length == 0) continue;
             string label = Texts.T("booru.ui.tagCategory." + category);
-            groups.Children.Add(new TextBlock { Text = label, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap });
-            WrapPanel chips = new() { ItemSpacing = 4, LineSpacing = 4 };
+            string color = category == BooruTagCategory.Unknown ? nameof(BooruTagCategory.General) : category.ToString();
+            TextBlock heading = new()
+            {
+                Text = label, Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap
+            };
+            heading[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + color);
+            WrapPanel chips = new() { ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4 };
             foreach (BooruTag tag in tags)
             {
                 ChipOutline outline = WorkspaceChips.CreateSourceTag(tag.Name, category, compact: true);
@@ -470,7 +479,7 @@ internal sealed partial class BooruWorkbenchView
                 _sidebarTags.Add((chip, outline, tag, label));
                 chips.Children.Add(chip);
             }
-            groups.Children.Add(chips);
+            groups.Children.Add(new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { heading, chips } });
         }
         return groups;
     }
