@@ -1,7 +1,9 @@
 using System;
+using System.Globalization;
 using System.IO;
 using Avalonia;
 using Avalonia.Labs.Notifications;
+using MeowChan.Desktop.Localization;
 using Serilog;
 using Tmds.DBus.Protocol;
 
@@ -30,6 +32,9 @@ internal static class SystemNotificationBootstrap
                 Log.Debug("Skipping native Linux system notifications: no D-Bus session address.");
                 return builder;
             }
+            // Labs registers channels before Avalonia opens a profile, so use the operating system's UI language.
+            Texts.Initialize();
+            Texts.SetLanguage(Texts.ResolveCulture(CultureInfo.CurrentUICulture));
             return builder.WithAppNotifications(CreateOptions());
         }
         catch (Exception error)
@@ -43,9 +48,9 @@ internal static class SystemNotificationBootstrap
     {
         NotificationChannel[] channels =
         [
-            new(DownloadsChannelId, "Downloads"),
-            new(ImportsChannelId, "Imports"),
-            new(ExportsChannelId, "Exports")
+            new(DownloadsChannelId, Texts.T("systemNotify.channel.downloads")),
+            new(ImportsChannelId, Texts.T("systemNotify.channel.imports")),
+            new(ExportsChannelId, Texts.T("systemNotify.channel.exports"))
         ];
 
         if (OperatingSystem.IsWindows())

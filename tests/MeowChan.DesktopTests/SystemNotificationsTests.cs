@@ -610,6 +610,20 @@ public sealed class SystemNotificationsLocalizationTests : IDisposable
     public SystemNotificationsLocalizationTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
 
+    [Theory]
+    [InlineData("en", "Downloads", "Imports", "Exports")]
+    [InlineData("de", "Heruntergeladene Dateien", "Importe", "Exporte")]
+    [InlineData("fr", "Téléchargements", "Importations", "Exportations")]
+    public void BootstrapOptionsLocalizeChannelLabelsAndPreserveIds(string language, string downloads, string imports, string exports)
+    {
+        Texts.SetLanguage(language);
+        AppNotificationOptions options = SystemNotificationBootstrap.CreateOptions();
+        Assert.NotNull(options.Channels);
+        Assert.Equal(
+            [("downloads", downloads), ("imports", imports), ("exports", exports)],
+            options.Channels.Select(channel => (channel.Id, channel.Label)).ToArray());
+    }
+
     [Fact]
     public void SystemNotificationTextsExistInEnglishGermanAndAllTenBundledPacksWithoutExactEnglishCopies()
     {
