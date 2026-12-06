@@ -58,6 +58,7 @@
   "search.scope.hash": {"text": "SHA-256", "reason": "Hash algorithm name."},
   "settings.galleryPlayback.manual": {"text": "Manual", "reason": "Same-spelling Spanish term “Manual” in this context."},
   "settings.reader.spoilers": {"text": "Spoilers", "reason": "Established imageboard term in this locale."},
+  "settings.unitBits": {"text": "Bits", "reason": "Same-spelling Spanish unit symbol for bit rates."},
   "settings.unitGiB": {"text": "GiB", "reason": "IEC binary size unit or a numeric template using it."},
   "settings.unitKiB": {"text": "KiB", "reason": "IEC binary size unit or a numeric template using it."},
   "settings.unitMiB": {"text": "MiB", "reason": "IEC binary size unit or a numeric template using it."},
