@@ -7213,6 +7213,15 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "bottomDock.name": "Panel inferior",
+    "bottomDock.tabs": "Pestañas del panel inferior",
+    "bottomDock.expand": "Abrir panel inferior",
+    "bottomDock.rail": "Contraer a barra",
+    "bottomDock.half": "Media altura",
+    "bottomDock.full": "Altura completa",
+    "bottomDock.close": "Cerrar panel inferior",
+    "bottomDock.resize": "Cambiar altura del panel inferior",
+    "bottomDock.resizeHint": "Arrastre o use flecha arriba/abajo, Inicio/Fin, Intro o doble clic para la altura predeterminada"
   }
 }

@@ -7080,6 +7080,15 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "bottomDock.name": "하단 도크",
+    "bottomDock.tabs": "하단 도크 탭",
+    "bottomDock.expand": "하단 도크 열기",
+    "bottomDock.rail": "레일로 접기",
+    "bottomDock.half": "절반 높이",
+    "bottomDock.full": "전체 높이",
+    "bottomDock.close": "하단 도크 닫기",
+    "bottomDock.resize": "하단 도크 높이 조절",
+    "bottomDock.resizeHint": "끌거나 위/아래 화살표, Home/End, Enter 또는 두 번 클릭으로 기본 높이로 되돌립니다"
   }
 }

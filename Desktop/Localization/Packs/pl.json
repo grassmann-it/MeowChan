@@ -7285,6 +7285,15 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "bottomDock.name": "Dolny dok",
+    "bottomDock.tabs": "Karty dolnego doku",
+    "bottomDock.expand": "Otwórz dolny dok",
+    "bottomDock.rail": "Zwiń do paska",
+    "bottomDock.half": "Połowa wysokości",
+    "bottomDock.full": "Pełna wysokość",
+    "bottomDock.close": "Zamknij dolny dok",
+    "bottomDock.resize": "Zmień wysokość dolnego doku",
+    "bottomDock.resizeHint": "Przeciągnij lub użyj strzałek góra/dół, Home/End, Enter albo podwójnego kliknięcia dla domyślnej wysokości"
   }
 }

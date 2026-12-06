@@ -7080,6 +7080,15 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "bottomDock.name": "下部ドック",
+    "bottomDock.tabs": "下部ドックのタブ",
+    "bottomDock.expand": "下部ドックを開く",
+    "bottomDock.rail": "レールに折りたたむ",
+    "bottomDock.half": "半分の高さ",
+    "bottomDock.full": "最大の高さ",
+    "bottomDock.close": "下部ドックを閉じる",
+    "bottomDock.resize": "下部ドックの高さを変更",
+    "bottomDock.resizeHint": "ドラッグまたは上/下矢印、Home/End、Enter、ダブルクリックで既定の高さに戻します"
   }
 }

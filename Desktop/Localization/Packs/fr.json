@@ -7213,6 +7213,15 @@
     "budgets.photoHashDecodeMiB": "Similarité photo : budget de tampon du décodeur (MiB)",
     "budgets.photoHashDecodeMiBHint": "Mémoire tampon native estimée maximale réservée pour l’ensemble des tâches de similarité photo en cours. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similarité photo : limite du cache d’index (MiB)",
-    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "bottomDock.name": "Panneau inférieur",
+    "bottomDock.tabs": "Onglets du panneau inférieur",
+    "bottomDock.expand": "Ouvrir le panneau inférieur",
+    "bottomDock.rail": "Réduire en barre",
+    "bottomDock.half": "Demi-hauteur",
+    "bottomDock.full": "Pleine hauteur",
+    "bottomDock.close": "Fermer le panneau inférieur",
+    "bottomDock.resize": "Redimensionner le panneau inférieur",
+    "bottomDock.resizeHint": "Faites glisser ou utilisez flèche haut/bas, Début/Fin, Entrée ou double-clic pour la hauteur par défaut"
   }
 }

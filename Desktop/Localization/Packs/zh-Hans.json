@@ -7080,6 +7080,15 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "bottomDock.name": "底部停靠栏",
+    "bottomDock.tabs": "底部停靠栏标签页",
+    "bottomDock.expand": "打开底部停靠栏",
+    "bottomDock.rail": "收起为窄栏",
+    "bottomDock.half": "半高",
+    "bottomDock.full": "全高",
+    "bottomDock.close": "关闭底部停靠栏",
+    "bottomDock.resize": "调整底部停靠栏高度",
+    "bottomDock.resizeHint": "拖动或使用上/下方向键、Home/End、回车键或双击恢复默认高度"
   }
 }

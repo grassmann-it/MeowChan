@@ -7219,6 +7219,15 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "bottomDock.name": "Pannello inferiore",
+    "bottomDock.tabs": "Schede del pannello inferiore",
+    "bottomDock.expand": "Apri pannello inferiore",
+    "bottomDock.rail": "Comprimi nella barra",
+    "bottomDock.half": "Mezza altezza",
+    "bottomDock.full": "Altezza completa",
+    "bottomDock.close": "Chiudi pannello inferiore",
+    "bottomDock.resize": "Ridimensiona pannello inferiore",
+    "bottomDock.resizeHint": "Trascina o usa freccia su/giù, Home/Fine, Invio o doppio clic per l’altezza predefinita"
   }
 }
