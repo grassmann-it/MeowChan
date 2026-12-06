@@ -44,6 +44,8 @@ internal static class SettingsSearchAliases
         ["VideoHardwareDecoding"] = "gpu cpu acceleration hardware decoding vlc hardwarebeschleunigung videodekodierung",
         ["VideoVolume"] = "audio sound volume lautstärke ton",
         ["RememberReadingPosition"] = "resume continue bookmark position weiterlesen lesestand",
+        ["ReaderTagQuickSuggestionLimit"] = "tags quick suggestions frequent often used own tags thread reader tag bar vorschläge schnellvorschläge häufig eigene tags",
+        ["ReaderFindHistoryLimit"] = "search find thread history recent queries suche suchen verlauf suchverlauf zuletzt",
         ["ReadingHistoryLimit"] = "history recent threads continue resume earlier places verlauf zuletzt gelesen weiterlesen frühere stellen",
         ["ReadingHistoryMenuEntries"] = "history menu recent threads continue resume right-click list verlauf menü zuletzt gelesen weiterlesen rechtsklick",
         ["ReaderTextlessLargeImages"] = "images pictures bigger larger no text image only media bilder größer ohne text nur bild medien",

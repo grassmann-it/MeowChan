@@ -196,6 +196,10 @@ namespace MeowChan
         public bool WorkViewNoticePending { get; set; }
         /// <summary>Lifetime of the work-view switch toast in seconds; zero disables it, including Undo and Details.</summary>
         public int WorkViewSwitchNoticeSeconds { get; set; } = 8;
+        /// <summary>How many recent in-thread searches the reader find bar remembers; 0 turns the history off.</summary>
+        public int ReaderFindHistoryLimit { get; set; } = ReaderFindHistoryLimitDefault;
+        /// <summary>How many frequently used own tags the reader tag bar offers as one-click quick suggestions; 0 turns them off.</summary>
+        public int ReaderTagQuickSuggestionLimit { get; set; } = ReaderTagQuickSuggestionLimitDefault;
         /// <summary>
         /// Whether Booru pages and tools are offered in this profile. This is a presentation preference only:
         /// hiding the tools never changes plugin enablement, integrity permissions, saved watchers or downloads.
@@ -230,6 +234,12 @@ namespace MeowChan
         [JsonIgnore] internal FooterDisplayPreferences? SettingsBaselineFooterDisplays { get; set; }
         internal const int WorkViewSwitchNoticeSecondsMinimum = 0;
         internal const int WorkViewSwitchNoticeSecondsMaximum = 60;
+        internal const int ReaderFindHistoryLimitDefault = Desktop.ReaderFindHistory.DefaultLimit;
+        internal const int ReaderFindHistoryLimitMinimum = Desktop.ReaderFindHistory.MinimumLimit;
+        internal const int ReaderFindHistoryLimitMaximum = Desktop.ReaderFindHistory.MaximumLimit;
+        internal const int ReaderTagQuickSuggestionLimitDefault = Desktop.ReaderTagQuickSuggestions.DefaultLimit;
+        internal const int ReaderTagQuickSuggestionLimitMinimum = Desktop.ReaderTagQuickSuggestions.MinimumLimit;
+        internal const int ReaderTagQuickSuggestionLimitMaximum = Desktop.ReaderTagQuickSuggestions.MaximumLimit;
         /// <summary>Whether entering Barebones may shrink the window; layout data itself is retained.</summary>
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShrinkWindowForBarebones { get; set; } = true;
@@ -2230,6 +2240,10 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(TileHoverDelayMilliseconds), "The tile hover preview delay must be between 50 and 3000 milliseconds.");
             if (TileHoverMaximumEdgePixels is < TileHoverMaximumEdgePixelsMinimum or > TileHoverMaximumEdgePixelsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(TileHoverMaximumEdgePixels), "The tile hover preview edge must be between 160 and 1200 pixels.");
+            if (ReaderFindHistoryLimit is < ReaderFindHistoryLimitMinimum or > ReaderFindHistoryLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderFindHistoryLimit), "The reader find history limit must be between 0 and 50.");
+            if (ReaderTagQuickSuggestionLimit is < ReaderTagQuickSuggestionLimitMinimum or > ReaderTagQuickSuggestionLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderTagQuickSuggestionLimit), "The reader tag quick suggestion limit must be between 0 and 24.");
             if (ShutdownTimeLimitSeconds is < ShutdownTimeLimitSecondsMinimum or > ShutdownTimeLimitSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ShutdownTimeLimitSeconds), "The shutdown time limit must be between 5 and 600 seconds.");
             if (BulkRetryConfirmTargets is < BulkRetryConfirmTargetsMinimum or > BulkRetryConfirmTargetsMaximum)
@@ -2705,6 +2719,8 @@ namespace MeowChan
                 ShowBoardAdmissionWizard = ShowBoardAdmissionWizard,
                 WorkViewNoticePending = WorkViewNoticePending,
                 WorkViewSwitchNoticeSeconds = WorkViewSwitchNoticeSeconds,
+                ReaderFindHistoryLimit = ReaderFindHistoryLimit,
+                ReaderTagQuickSuggestionLimit = ReaderTagQuickSuggestionLimit,
                 ShowBooruTools = ShowBooruTools,
                 FooterPages = (string[])FooterPages.Clone(),
                 ShowFooterNetwork = ShowFooterNetwork,
@@ -3189,6 +3205,8 @@ namespace MeowChan
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewNoticePending = source.WorkViewNoticePending;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;
+            ReaderFindHistoryLimit = source.ReaderFindHistoryLimit;
+            ReaderTagQuickSuggestionLimit = source.ReaderTagQuickSuggestionLimit;
             ShowBooruTools = source.ShowBooruTools;
             FooterPages = (string[])source.FooterPages.Clone();
             ShowFooterNetwork = source.ShowFooterNetwork;
@@ -3570,6 +3588,8 @@ namespace MeowChan
             SaveUrlsOnExit = source.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;
+            ReaderFindHistoryLimit = source.ReaderFindHistoryLimit;
+            ReaderTagQuickSuggestionLimit = source.ReaderTagQuickSuggestionLimit;
             ShowBooruTools = source.ShowBooruTools;
             FooterPages = (string[])source.FooterPages.Clone();
             FooterDisplayPreferences.FromConfig(source).ApplyChangesTo(this, source.SettingsBaselineFooterDisplays);
@@ -4173,6 +4193,10 @@ namespace MeowChan
                 config.WorkViewSwitchNoticeSeconds = Math.Clamp(config.WorkViewSwitchNoticeSeconds,
                     WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum);
                 config.NormalizeLoadedSystemNotificationSettings();
+                config.ReaderFindHistoryLimit = Math.Clamp(config.ReaderFindHistoryLimit,
+                    ReaderFindHistoryLimitMinimum, ReaderFindHistoryLimitMaximum);
+                config.ReaderTagQuickSuggestionLimit = Math.Clamp(config.ReaderTagQuickSuggestionLimit,
+                    ReaderTagQuickSuggestionLimitMinimum, ReaderTagQuickSuggestionLimitMaximum);
                 config.PluginSourcesPerWorker = Math.Clamp(config.PluginSourcesPerWorker,
                     PluginSourcesPerWorkerMinimum, PluginSourcesPerWorkerMaximum);
                 config.PluginSharedCrashIsolationThreshold = ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold);

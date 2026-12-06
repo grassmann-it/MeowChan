@@ -667,6 +667,8 @@ public static class SettingsTransfer
             SystemNotificationQuietHoursStart = source.SystemNotificationQuietHoursStart,
             SystemNotificationQuietHoursEnd = source.SystemNotificationQuietHoursEnd,
             SystemNotificationsMaxPerMinute = source.SystemNotificationsMaxPerMinute,
+            ReaderFindHistoryLimit = source.ReaderFindHistoryLimit,
+            ReaderTagQuickSuggestionLimit = source.ReaderTagQuickSuggestionLimit,
             ShowBooruTools = source.ShowBooruTools,
             FooterPages = (string[])source.FooterPages.Clone(), // F1: the footer layout of the profile
             ShowFooterNetwork = source.ShowFooterNetwork,

@@ -204,6 +204,8 @@ public partial class SettingsEditor
         NotifyLimitsHelpChanged();
         NotifyWorkViewNoticeHelpChanged();
         NotifySystemNotificationsHelpChanged();
+        NotifyReaderFindHelpChanged();
+        NotifyReaderTagHelpChanged();
         NotifyShutdownLimitHelpChanged();
         NotifyBulkRetryHelpChanged();
         NotifyBottomDockHelpChanged();
@@ -234,6 +236,8 @@ public partial class SettingsEditor
     {
         foreach (var field in WorkViewNoticeNumericFields()) yield return field;
         foreach (var field in SystemNotificationNumericFields()) yield return field;
+        foreach (var field in ReaderFindNumericFields()) yield return field;
+        foreach (var field in ReaderTagNumericFields()) yield return field;
         foreach (var field in ShutdownLimitNumericFields()) yield return field;
         foreach (var field in BulkRetryNumericFields()) yield return field;
         foreach (var field in UpdateNumericFields()) yield return field;

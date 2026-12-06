@@ -341,6 +341,10 @@ public partial class SettingsEditor
         ShowShortcutHelp = defaults.ShowShortcutHelp;
 
         LoadReaderDraft(defaults);
+        ReaderFindHistoryLimit = defaults.ReaderFindHistoryLimit;
+        ResetNumber(ReaderFindHistoryLimitInput, defaults.ReaderFindHistoryLimit);
+        ReaderTagQuickSuggestionLimit = defaults.ReaderTagQuickSuggestionLimit;
+        ResetNumber(ReaderTagQuickSuggestionLimitInput, defaults.ReaderTagQuickSuggestionLimit);
         LoadBooruSearchDraft(defaults);
         GalleryPlaybackPreferences playback = GalleryPlaybackPreferences.FromConfig(defaults);
         SelectedGalleryPlaybackMode = Choice(GalleryPlaybackModeChoices, playback.Mode.ToString());
