@@ -258,10 +258,6 @@ namespace MeowChan
         internal const int BulkRetryConfirmTargetsDefault = 5;
         internal const int BulkRetryConfirmTargetsMinimum = 2;
         internal const int BulkRetryConfirmTargetsMaximum = 500;
-        /// <summary>Top speed of all downloads together in bytes per second. Edited in MiB/s; the maximum is a sanity bound far above any link.</summary>
-        public long BandwidthLimiter { get; set; } = 1024 * 1024;
-        internal const int BandwidthLimiterMaximumMiB = 100_000;
-        internal const long BandwidthLimiterMaximumBytes = BandwidthLimiterMaximumMiB * 1024L * 1024L;
         /// <summary>Requested simultaneous media transfers. The effective value is the smaller of this and <see cref="ParallelDownloadsSafetyLimit"/>, so the maximum is that limit's ceiling.</summary>
         public int MaxParallelDownloads { get; set; } = 5;
         internal const int MaxParallelDownloadsMinimum = 1;
@@ -2179,8 +2175,8 @@ namespace MeowChan
             ArgumentOutOfRangeException.ThrowIfGreaterThan(CompletedMediaVerificationsPerMinute, Downloader.DownloadQueue.CompletedMediaVerificationsMaxPerMinute);
             if (MediaVerificationHistoryLimit is < Storage.VerifiedManifestStamp.HistoryMinimum or > Storage.VerifiedManifestStamp.HistoryMaximum)
                 throw new ArgumentOutOfRangeException(nameof(MediaVerificationHistoryLimit));
-            if (BandwidthLimiter <= 0 || BandwidthLimiter > BandwidthLimiterMaximumBytes)
-                throw new ArgumentOutOfRangeException(nameof(BandwidthLimiter), "The bandwidth limit must be greater than zero and at most " + BandwidthLimiterMaximumMiB + " MiB/s.");
+            if (BandwidthLimiter is < BandwidthLimiterMinimumBytes or > BandwidthLimiterMaximumBytes)
+                throw new ArgumentOutOfRangeException(nameof(BandwidthLimiter), "The bandwidth limit must be between 0 (unlimited) and " + BandwidthLimiterMaximumMiB + " MiB/s.");
             if (MaxParallelDownloads is < MaxParallelDownloadsMinimum or > MaxParallelDownloadsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(MaxParallelDownloads), "Parallel downloads must be between " + MaxParallelDownloadsMinimum + " and " + MaxParallelDownloadsMaximum + ".");
             if (ParallelDownloadsSafetyLimit is < 1 or > Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit)

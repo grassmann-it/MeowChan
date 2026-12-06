@@ -75,7 +75,7 @@ internal partial class FirstRunSetupWindow : Window
         _accept = accept;
         _validator = validator ?? DownloadDestinationValidator.Shared;
         SetupFolderInput.Text = baseline.DownloadPath;
-        SetupBandwidthInput.Text = (baseline.BandwidthLimiter / (1024m * 1024m)).ToString(_inputCulture);
+        SetupBandwidthInput.Text = ((decimal)baseline.BandwidthLimiter / Config.BytesPerMiB).ToString(_inputCulture);
         SetupParallelInput.Text = baseline.MaxParallelDownloads.ToString(_inputCulture);
         _draft = new(ReadRawDraft());
         InitializeSourceStep(bundledSources, openContentSettings);
@@ -161,6 +161,9 @@ internal partial class FirstRunSetupWindow : Window
         DownloadDestinationResult syntax = DownloadDestinationValidator.Normalize(_draft.Current.Folder, _baseline.DownloadPathBaseDirectory);
         SetupNormalizedPath.Text = syntax.NormalizedPath == null ? Texts.T("setup.folderPreviewInvalid")
             : Texts.T("setup.folderPreview", syntax.NormalizedPath);
+        SetupBandwidthUnlimited.Text = Texts.T("settings.bandwidthUnlimited");
+        SetupBandwidthUnlimited.IsVisible = FirstRunSetupCoordinator.TryParseBandwidth(_draft.Current.Bandwidth,
+            _inputCulture, out long bandwidth) && bandwidth == 0;
         RefreshParallelLimitPreview();
     }
 
@@ -187,7 +190,7 @@ internal partial class FirstRunSetupWindow : Window
         SetupIntroduction.Text = Texts.T("setup.intro");
         SetupFolderLabel.Text = Texts.T("settings.downloadPath");
         SetupBandwidthLabel.Text = Texts.T("setup.bandwidth");
-        SetupBandwidthHint.Text = Texts.T("setup.bandwidthHint");
+        SetupBandwidthHint.Text = Texts.T("settings.bandwidthHint");
         SetupDetails.Header = Texts.T("action.details");
         SetupParallelLabel.Text = Texts.T("setup.parallelRequested");
         SetupParallelSafetyHint.Text = Texts.T("setup.parallelSafetyHint");
@@ -271,8 +274,7 @@ internal partial class FirstRunSetupWindow : Window
         {
             SetupLimitsError.Text = Texts.T("setup.positiveLimits");
             SetupLimitsError.IsVisible = true;
-            bool bandwidthValid = FirstRunSetupCoordinator.TryParseLimits(raw.Bandwidth, "1",
-                _inputCulture, out _, out _);
+            bool bandwidthValid = FirstRunSetupCoordinator.TryParseBandwidth(raw.Bandwidth, _inputCulture, out _);
             Reveal(bandwidthValid ? SetupParallelInput : SetupBandwidthInput);
             return false;
         }

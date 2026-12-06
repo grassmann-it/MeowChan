@@ -287,7 +287,7 @@ public sealed class ConfigTests
     [InlineData("{\"RecheckTimer\":0}")]
     [InlineData("{\"RecheckTimer\":9}")]
     [InlineData("{\"RecheckTimer\":4294968}")]
-    [InlineData("{\"BandwidthLimiter\":0}")]
+    [InlineData("{\"BandwidthLimiter\":-1}")]
     [InlineData("{\"MaxParallelDownloads\":0}")]
     [InlineData("{\"DownloadPath\":null}")]
     [InlineData("{\"DownloadPath\":\" \"}")]

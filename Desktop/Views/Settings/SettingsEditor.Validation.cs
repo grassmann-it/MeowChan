@@ -231,7 +231,7 @@ public partial class SettingsEditor
         yield return (RecheckTimerInput, RecheckTimer, RecheckLabel, SecondsHelp, 10, 4294967, true);
         foreach (var field in AdaptiveRecheckNumericFields()) yield return field;
         foreach (var field in MediaVerificationNumericFields()) yield return field;
-        yield return (BandwidthInput, BandwidthLimiterMB, BandwidthLabel, BandwidthHelp, 0, Config.BandwidthLimiterMaximumMiB, false);
+        yield return (BandwidthInput, BandwidthLimiterMB, BandwidthLabel, BandwidthHelp, Config.BandwidthLimiterMinimumMiB, Config.BandwidthLimiterMaximumMiB, false);
         yield return (ParallelDownloadsInput, MaxParallelDownloads, ParallelLabel, Texts.T("settings.unitCount"), Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum, true);
         yield return (ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit, ParallelSafetyLabel, Texts.T("settings.unitCount"), 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit, true);
         yield return (ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource, ParallelDownloadsPerSourceLabel, Texts.T("settings.unitCount"), 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit, true);
@@ -427,10 +427,10 @@ public partial class SettingsEditor
         bool hasBindingErrors, decimal? value, decimal minimum, decimal maximum, bool integer)
     {
         bool InvalidNumber(decimal? number) => !number.HasValue || number < minimum || number > maximum ||
-            (integer && decimal.Truncate(number.Value) != number.Value) || (!integer && number <= 0);
+            (integer ? decimal.Truncate(number.Value) != number.Value : !Config.TryConvertBandwidthMiB(number.Value, out _));
         if (!decimal.TryParse(text, style, format, out decimal raw) || hasBindingErrors)
             return "settings.fieldNumber";
-        return InvalidNumber(raw) || InvalidNumber(value)
+        return InvalidNumber(raw) || InvalidNumber(value) || (!integer && Config.IsBandwidthRoundedToZero(text, raw))
             ? integer ? "settings.fieldInteger" : "settings.bandwidthRange"
             : null;
     }

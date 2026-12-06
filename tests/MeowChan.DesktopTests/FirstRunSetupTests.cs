@@ -46,10 +46,11 @@ public sealed class FirstRunSetupTests
     }
 
     [Theory]
+    [InlineData("0", "5", 0L, 5)]
     [InlineData("1", "5", 1048576L, 5)]
     [InlineData("0.5", "1", 524288L, 1)]
     [InlineData("2.25", "12", 2359296L, 12)]
-    public void PositiveLimitsUseExistingByteModel(string rate, string jobs, long expectedRate, int expectedCount)
+    public void ValidLimitsUseExistingByteModel(string rate, string jobs, long expectedRate, int expectedCount)
     {
         Assert.True(FirstRunSetupCoordinator.TryParseLimits(rate, jobs, CultureInfo.InvariantCulture, out long bytes, out int count));
         Assert.Equal(expectedRate, bytes);
@@ -57,7 +58,6 @@ public sealed class FirstRunSetupTests
     }
 
     [Theory]
-    [InlineData("0", "5")]
     [InlineData("-1", "5")]
     [InlineData("", "5")]
     [InlineData("unlimited", "5")]
@@ -69,7 +69,8 @@ public sealed class FirstRunSetupTests
     [InlineData("8796093022208", "5")]
     [InlineData("79228162514264337593543950335", "5")]
     [InlineData("0.000000001", "5")]
-    public void InvalidOrOverflowOrZeroLimitsNeverBecomeUnlimited(string rate, string jobs)
+    [InlineData("0.000000000000000000000000000000001", "5")]
+    public void InvalidOrOverflowLimitsNeverBecomeUnlimited(string rate, string jobs)
         => Assert.False(FirstRunSetupCoordinator.TryParseLimits(rate, jobs, CultureInfo.InvariantCulture, out _, out _));
 
     [Fact]
@@ -220,7 +221,7 @@ public sealed class FirstRunSetupTests
         {
             var valid = new FirstRunSetupValues(System.IO.Path.Combine(fixture.Path, "chosen"), 1, 1);
             await Assert.ThrowsAsync<ArgumentException>(() => accept(valid with { DownloadPath = "relative" }));
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => accept(valid with { BandwidthBytesPerSecond = 0 }));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => accept(valid with { BandwidthBytesPerSecond = -1 }));
             session.State = DesktopSessionState.Stopping;
             await Assert.ThrowsAsync<InvalidOperationException>(() => accept(valid));
             return new(FirstRunSetupOutcome.Deferred);
