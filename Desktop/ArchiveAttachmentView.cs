@@ -25,7 +25,7 @@ public sealed class ArchiveAttachmentView : UserControl
     /// </summary>
     private sealed class AttachmentColumn : Panel
     {
-        private const double Spacing = 4;
+        private const double Spacing = WorkspaceMetrics.Space4;
         internal Control Lead = null!, Frame = null!, Trail = null!;
         /// <summary>Compact list rows: the picture is centred in the slot the owner gives (a uniform slot for portrait and landscape).</summary>
         internal bool CenterFrame;
@@ -87,12 +87,12 @@ public sealed class ArchiveAttachmentView : UserControl
     // Narrow-window sweep (16.11.2026): a reader post's name cut after its second line shows the whole name as its tooltip (TrimTipTextBlock);
     // a compact row keeps its tooltip at all times (AlwaysTip).
     private readonly TrimTipTextBlock _label = new TrimTipTextBlock { TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
-        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) }.MetaText();
+        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0), Classes = { "tnum" } }.MetaText();
     // A quiet slot surface only while no thumbnail is shown (loading, missing, unsupported).
     private readonly Border _placeholder = new()
     {
         IsHitTestVisible = false,
-        [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control")
+        [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Shape.Radius.Control")
     };
     private readonly TextBlock _provenance = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false }.MetaText();
     // Let Avalonia produce the native Enter Click. Only its action changes; pointer
@@ -543,6 +543,16 @@ public sealed class ArchiveAttachmentView : UserControl
     {
         _label.Cursor = PointerCursors.Hand;
         _label.Background = Avalonia.Media.Brushes.Transparent; // the whole box of the name presses, not only its glyphs
+        _label.PointerEntered += (_, _) =>
+        {
+            _label.TextDecorations = TextDecorations.Underline;
+            _label[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Link");
+        };
+        _label.PointerExited += (_, _) =>
+        {
+            _label.TextDecorations = null;
+            _label[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
+        };
         _label.Tapped += (_, e) =>
         {
             if (DataContext is not ArchiveAttachmentRow || e.Handled) return;
