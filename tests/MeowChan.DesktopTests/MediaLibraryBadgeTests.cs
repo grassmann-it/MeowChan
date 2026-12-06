@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -364,6 +366,107 @@ public sealed class MediaLibraryBadgeTests : IDisposable
                 Assert.Equal(gap / 2d, frame.Margin.Right);
                 Assert.Equal(view.Bounds.Width - gap, frame.PictureSlot.Bounds.Width, 1);
                 Assert.Equal(view.Bounds.Width - gap, frame.Bounds.Width, 1);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    [InlineData(32)]
+    public void AdjacentRealizedTilesKeepTheConfiguredGapBeforeAndAfterSelection(int gap) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        // The page's grid as it is built (MediaPage: the media-tile-grid list, the tile panel and filling tiles behind real ListBoxItems),
+        // where the generic row states of WorkspaceStyles reach the containers. The test above puts one tile into a Border and skips that
+        // path; the Astra review found the 11/7 padding, the 1-dip edge and, once selected, the 3-dip bar with another padding on every
+        // realized media tile.
+        MediaTileAppearance appearance = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.Default, gap);
+        ListBox grid = new()
+        {
+            SelectionMode = SelectionMode.Multiple, Classes = { "media-tile-grid" },
+            ItemsSource = Enumerable.Range(0, 8).Select(index => Row(Entry(index + ".png"))).ToArray(),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
+            {
+                ItemHeight = appearance.CellHeight, ColumnWidth = appearance.CellWidth, FillColumns = true, NavigateAcrossRowEdges = true
+            }),
+            ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView { StretchToCell = true, Appearance = appearance })
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(grid, ScrollBarVisibility.Disabled);
+        Window window = new() { Width = 900, Height = 600, Content = grid };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
+            Assert.True(panel.Columns >= 2);
+            ListBoxItem[] containers =
+            [
+                Assert.IsAssignableFrom<ListBoxItem>(grid.ContainerFromIndex(0)),
+                Assert.IsAssignableFrom<ListBoxItem>(grid.ContainerFromIndex(1)), // the neighbour in the row
+                Assert.IsAssignableFrom<ListBoxItem>(grid.ContainerFromIndex(panel.Columns)) // the neighbour in the column
+            ];
+            MediaLibraryTileView[] tiles = containers.Select(container => Assert.Single(container.GetVisualDescendants().OfType<MediaLibraryTileView>())).ToArray();
+
+            Rect InPanel(Control part) => new(part.TranslatePoint(default, panel)!.Value, part.Bounds.Size);
+            MediaTileView Frame(int index) => Assert.Single(tiles[index].GetVisualDescendants().OfType<MediaTileView>());
+            static void SamePlace(Rect before, Rect after)
+            {
+                Assert.Equal(before.X, after.X, 6);
+                Assert.Equal(before.Y, after.Y, 6);
+                Assert.Equal(before.Width, after.Width, 6);
+                Assert.Equal(before.Height, after.Height, 6);
+            }
+
+            // The container gives its whole cell to the tile: no padding, no edge, no margin.
+            for (int index = 0; index < containers.Length; index++)
+            {
+                Assert.Equal(default, containers[index].Padding);
+                Assert.Equal(default, containers[index].BorderThickness);
+                Assert.Equal(default, containers[index].Margin);
+                Assert.Equal(0, tiles[index].TranslatePoint(default, containers[index])!.Value.X, 6);
+                Assert.Equal(0, tiles[index].TranslatePoint(default, containers[index])!.Value.Y, 6);
+                Assert.Equal(containers[index].Bounds.Width, tiles[index].Bounds.Width, 6);
+                Assert.Equal(containers[index].Bounds.Height, tiles[index].Bounds.Height, 6);
+            }
+            Rect[] cells = containers.Select(InPanel).ToArray();
+            Rect[] frames = containers.Select((_, index) => InPanel(Frame(index))).ToArray();
+            // The cells lie flush. The whole distance between two neighbours is the configured gap: half of it around each tile.
+            Assert.Equal(0, cells[1].Left - cells[0].Right, 6);
+            Assert.Equal(0, cells[2].Top - cells[0].Bottom, 6);
+            Assert.Equal(gap, frames[1].Left - frames[0].Right, 6);
+            Assert.Equal(gap, frames[2].Top - frames[0].Bottom, 6);
+            for (int index = 0; index < containers.Length; index++)
+            {
+                Assert.Equal(gap / 2d, frames[index].Left - cells[index].Left, 6);
+                Assert.Equal(gap / 2d, cells[index].Right - frames[index].Right, 6);
+                Assert.Equal(gap / 2d, frames[index].Top - cells[index].Top, 6);
+                Assert.Equal(gap / 2d, cells[index].Bottom - frames[index].Bottom, 6);
+            }
+
+            // Selection fills the container and shows the tile's own ring: no bar, no other padding, nothing moves.
+            Color accentSurface = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(window.ActualThemeVariant, "Workspace.AccentSurface")).Color;
+            containers[0].IsSelected = true;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(containers[0].IsSelected);
+            Assert.Equal(default, containers[0].BorderThickness);
+            Assert.Equal(default, containers[0].Padding);
+            Assert.Equal(accentSurface, Assert.IsAssignableFrom<ISolidColorBrush>(containers[0].Background).Color);
+            Assert.Equal(default, containers[1].BorderThickness);
+            Assert.Equal(default, containers[1].Padding);
+            Assert.Equal(default, containers[2].BorderThickness);
+            Border ring = Assert.Single(Frame(0).GetVisualDescendants().OfType<Border>(), border => border.Name == "MediaTileSelectedRing");
+            Assert.True(ring.IsVisible);
+            Assert.Equal(new Thickness(2), ring.BorderThickness);
+            for (int index = 0; index < containers.Length; index++)
+            {
+                SamePlace(cells[index], InPanel(containers[index]));
+                SamePlace(frames[index], InPanel(Frame(index)));
             }
         }
         finally { window.Close(); }

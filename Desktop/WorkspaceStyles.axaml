@@ -1228,7 +1228,8 @@
          rows keep their size. Hover (menus: the highlighted row, :selected, also by keyboard) shows it in ControlBorder (3.34:1 / 3.37:1 on
          Hover, 4.59:1 / 4.64:1 on Overlay), pressed in the accent. A chosen drop-down or list row is AccentSurface with a 3-px accent bar at its
          start edge (5.14:1 / 5.72:1), never the tint alone. Lists with their own row design (reader posts, tile grids, chip lists, the
-         selection-bar lists above) keep it. The list selectors use the child combinator (a row's logical parent is its ListBox): a row of an inner
+         selection-bar lists above and the media page's filling tile grid, media-tile-grid: UIX-13 below) keep it. The list selectors use
+         the child combinator (a row's logical parent is its ListBox): a row of an inner
          list never matches through an outer list, and rows do not collect one class activator per ListBox ancestor. Template parts checked against Semi 12.1.0.1: MenuItem Border#PART_LayoutRoot, ComboBoxItem and
          ListBoxItem ContentPresenter#PART_ContentPresenter, each binding BorderBrush, BorderThickness and Padding from the row. -->
     <!-- Rule 2.11: a menu item's tip (a disabled entry's reason) opens beside the menu, not over the entries below it. -->
@@ -1265,7 +1266,10 @@
     <Style Selector="Grid.gallery-menu-setting > :is(Control).gallery-menu-input">
         <Setter Property="Height" Value="{StaticResource Workspace.Size.Control}" />
     </Style>
-    <!-- UIX-13: the media grid gives the whole cell to the tile. The tile itself draws the square selection ring, so the container adds no second edge. -->
+    <!-- UIX-13: the media grid gives the whole cell to the tile. The tile itself draws the square selection ring, so the container adds no second edge.
+         Astra review 6.12. (1.2.0 blocker for the grid): the generic row states below are declared after this style and won at equal priority, so
+         every realized media tile got the 11/7 padding and the 1-dip edge, on selection the 3-dip bar with another padding: a wider visible gap
+         and content that moved. The grid is therefore exempted from all four generic states (ListBox:not(.media-tile-grid) below). -->
     <Style Selector="ListBox.media-tile-grid:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item)">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0" /><Setter Property="MinHeight" Value="0" />
@@ -1274,16 +1278,16 @@
     <Style Selector="ListBox.media-tile-grid:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):selected">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
     </Style>
-    <Style Selector="ComboBoxItem, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item)">
+    <Style Selector="ComboBoxItem, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid) > ListBoxItem:not(.chip-item)">
         <Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="11,7" />
     </Style>
-    <Style Selector="ComboBoxItem:pointerover, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):pointerover">
+    <Style Selector="ComboBoxItem:pointerover, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid) > ListBoxItem:not(.chip-item):pointerover">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
-    <Style Selector="ComboBoxItem:pressed, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):pressed">
+    <Style Selector="ComboBoxItem:pressed, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid) > ListBoxItem:not(.chip-item):pressed">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid) > ListBoxItem:not(.chip-item):selected">
+    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid) > ListBoxItem:not(.chip-item):selected">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" /><Setter Property="Padding" Value="9,8,12,8" />
     </Style>
 
