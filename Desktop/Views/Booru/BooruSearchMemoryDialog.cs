@@ -79,6 +79,14 @@ internal sealed class BooruSearchMemoryDialog
             if (show) cancel.Focus();
         }
 
+        bool CancelClearConfirmation()
+        {
+            if (!_confirmingClear) return false;
+            ConfirmClear(false);
+            _clear.Focus();
+            return true;
+        }
+
         Grid body = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
         body.Children.Add(_status);
         if (pins)
@@ -96,7 +104,7 @@ internal sealed class BooruSearchMemoryDialog
         Control[] leading = pins ? [_remove] : [_remove, _clear];
         DialogWindow.Frame(_window, DialogFrame.Build(new TextBlock { Text = Texts.T("archive.sourceChip", sourceName), TextWrapping = TextWrapping.Wrap },
             body, DialogFooter.Build(_use, [_close], leading: leading), fillBody: true), modal: true);
-        DialogEscape.Attach(_window);
+        DialogEscape.Attach(_window, tryCancelLocal: CancelClearConfirmation);
 
         _window.Opened += async (_, _) =>
         {
@@ -123,7 +131,7 @@ internal sealed class BooruSearchMemoryDialog
                 await LoadAsync(() => _store.RemoveAsync(_scope, _pins, entry));
         };
         _clear.Click += (_, _) => { if (_clear.IsEnabled) ConfirmClear(true); };
-        cancel.Click += (_, _) => { ConfirmClear(false); _clear.Focus(); };
+        cancel.Click += (_, _) => CancelClearConfirmation();
         confirm.Click += async (_, _) =>
         {
             if (_busy || !confirmPanel.IsVisible) return;
