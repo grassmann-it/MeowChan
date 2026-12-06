@@ -217,6 +217,7 @@ public static class SettingsTransfer
             ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent,
             ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries,
             WindowMaterial = source.WindowMaterial,
+            WindowMaterialZones = source.WindowMaterialZones,
             WindowMaterialOpacity = source.WindowMaterialOpacity,
             WindowMaterialGrain = source.WindowMaterialGrain,
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp,

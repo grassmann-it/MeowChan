@@ -153,7 +153,7 @@
         <!-- Reveal the floating title bar at the top edge in fullscreen and media focus mode. -->
         <Border x:Name="MediaFocusHeaderStrip" Grid.RowSpan="2" Height="6" VerticalAlignment="Top" IsVisible="False" ZIndex="119"
                 Background="Transparent" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="0,2,0,0" Opacity="0.7" />
-        <Grid x:Name="WorkspacePages" Grid.Row="1" RowDefinitions="Auto,Auto,*">
+        <Grid x:Name="WorkspacePages" Grid.Row="1" RowDefinitions="Auto,Auto,*" Background="{DynamicResource Workspace.Background}">
         <controls:WorkspaceBanner Grid.Row="0" x:Name="ShellActionErrorBanner" Type="Error" ShowSeverityIcon="True" IsVisible="False" Margin="12,8,12,0">
             <Grid ColumnDefinitions="*,Auto">
                 <Grid x:Name="ShellFeedbackLayout" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="{StaticResource Workspace.Space.4}">
@@ -755,7 +755,7 @@
         <ContentControl Grid.Row="2" x:Name="SourcesPageHost" IsVisible="False" />
         <ContentControl Grid.Row="2" x:Name="TaggingPageHost" IsVisible="False" />
         </Grid>
-        <Border x:Name="WorkspaceStatusBar" Grid.Row="2" Background="Transparent" BorderBrush="{DynamicResource Workspace.Border}" BorderThickness="0,1,0,0" Padding="16,0">
+        <Border x:Name="WorkspaceStatusBar" Grid.Row="2" Background="{DynamicResource Workspace.Background}" BorderBrush="{DynamicResource Workspace.Border}" BorderThickness="0,1,0,0" Padding="16,0">
             <!-- Narrow-window sweep (16.11.2026): one row that never runs past the window. The state stays at the left and takes the room left
                  over (FillFirst), the update notice, the limit warning and the counters stand at the right; when the row is too wide the
                  widest of them shortens first and ends in an ellipsis with its full text as tooltip (ShrinkRowPanel). A grid with Auto columns

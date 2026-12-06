@@ -129,6 +129,7 @@ public partial class MainWindow
         UpdateFooterStatusStrip();
         WorkspaceRoot.RowDefinitions[3].Height = new GridLength(hideFooter ? 0 : NavigationHeight);
         ApplyTitleBarPresentation();
+        UpdateWindowMaterial();
         if (moveFooterFocus) FocusWorkspaceContent();
     }
 

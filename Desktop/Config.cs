@@ -2812,6 +2812,7 @@ namespace MeowChan
                 ViewerBackdropIntensityPercent = ViewerBackdropIntensityPercent,
                 ViewerBackdropCacheEntries = ViewerBackdropCacheEntries,
                 WindowMaterial = WindowMaterial,
+                WindowMaterialZones = WindowMaterialZones,
                 WindowMaterialOpacity = WindowMaterialOpacity,
                 WindowMaterialGrain = WindowMaterialGrain,
                 DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
@@ -3237,6 +3238,7 @@ namespace MeowChan
             ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent;
             ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries;
             WindowMaterial = source.WindowMaterial;
+            WindowMaterialZones = source.WindowMaterialZones;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
@@ -3596,6 +3598,7 @@ namespace MeowChan
             ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent;
             ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries;
             WindowMaterial = source.WindowMaterial;
+            WindowMaterialZones = source.WindowMaterialZones;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;

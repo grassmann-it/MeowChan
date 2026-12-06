@@ -6,17 +6,19 @@ using Avalonia.Platform;
 
 namespace MeowChan.Desktop;
 
-// Queried by the settings picker and by opted-in windows only. The X11 probe
+// Queried for manual effect choices. The X11 probe
 // reads the compositor selection and KWin's Blur effect announcement from the
 // root (not an environment hint that can remain set after a WM change).
 internal static class WindowMaterialSystem
 {
+    internal static bool SupportsMicaAlt => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
+
     internal static WindowMaterialCapabilities Capabilities()
     {
         var platform = WindowMaterialPolicy.Platform;
         if (OperatingSystem.IsWindows())
             return new(platform, Windows11: OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000),
-                WindowsAcrylic: OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17134));
+                WindowsAcrylic: OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17134), WindowsMicaAlt: SupportsMicaAlt);
         if (!OperatingSystem.IsLinux() || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))) return new(platform);
         try
         {
