@@ -132,15 +132,9 @@ internal static class LinuxCompositor
         if (HasValue(environment("SWAYSOCK")))
             return Info(LinuxCompositorKind.Sway, "env:SWAYSOCK");
 
-        foreach (string variable in new[] { "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION" })
-        {
-            if (ParseDesktopValue(environment(variable)) is { } desktopKind)
-                return Info(desktopKind, "env:" + variable);
-        }
-
-        if (IsTruthy(environment("KDE_FULL_SESSION")) || HasValue(environment("KDE_SESSION_VERSION")))
-            return Info(LinuxCompositorKind.KWin, "env:KDE_SESSION");
-
+        // Prioritize active X11 display evidence over inherited desktop session variables.
+        // An isolated Xvfb or Openbox session can inherit a KDE env from the login manager
+        // while only displaying on :99; probing the live display resolves the real compositor.
         if (x11Probe != null && HasValue(environment("DISPLAY")))
         {
             X11CompositorProbe? probe = SafeProbe(x11Probe);
@@ -152,6 +146,15 @@ internal static class LinuxCompositor
                     return Info(wmKind, "x11:wm");
             }
         }
+
+        foreach (string variable in new[] { "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION" })
+        {
+            if (ParseDesktopValue(environment(variable)) is { } desktopKind)
+                return Info(desktopKind, "env:" + variable);
+        }
+
+        if (IsTruthy(environment("KDE_FULL_SESSION")) || HasValue(environment("KDE_SESSION_VERSION")))
+            return Info(LinuxCompositorKind.KWin, "env:KDE_SESSION");
 
         return Info(LinuxCompositorKind.Unknown, "none");
     }
