@@ -160,10 +160,22 @@
       "meowchan.plugin.danbooru": {
         "type": "Project",
         "dependencies": {
-          "MeowChan.PluginSdk": "[1.1.2, )"
+          "MeowChan.PluginSdk": "[1.2.0, )"
         }
       },
       "meowchan.plugin.e621": {
+        "type": "Project",
+        "dependencies": {
+          "MeowChan.PluginSdk": "[1.2.0, )"
+        }
+      },
+      "meowchan.plugin.eightkun": {
+        "type": "Project",
+        "dependencies": {
+          "MeowChan.PluginSdk": "[1.2.0, )"
+        }
+      },
+      "meowchan.plugin.fourchan": {
         "type": "Project",
         "dependencies": {
           "MeowChan.PluginSdk": "[1.2.0, )"
@@ -179,18 +191,6 @@
         "type": "Project",
         "dependencies": {
           "MeowChan.PluginSdk": "[1.2.0, )"
-        }
-      },
-      "meowchan.plugin.eightkun": {
-        "type": "Project",
-        "dependencies": {
-          "MeowChan.PluginSdk": "[1.1.2, )"
-        }
-      },
-      "meowchan.plugin.fourchan": {
-        "type": "Project",
-        "dependencies": {
-          "MeowChan.PluginSdk": "[1.1.2, )"
         }
       },
       "meowchan.plugin.philomena": {
