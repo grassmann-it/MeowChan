@@ -499,6 +499,8 @@ public partial class MainWindow
 
     private bool _measuringPageNavigation;
     private bool? _booruNavigationAvailable;
+    /// <summary>How often the footer navigation was planned since the window opened (tests: one plan per footer change).</summary>
+    internal int PageNavigationPlans { get; private set; }
 
     // The footer's separators: one trailing slot behind every page button (so the order of the children follows the footer layout only), shown
     // where the next shown button belongs to another group and behind the last one. The three XAML separators are the slots behind Booru,
@@ -614,6 +616,7 @@ public partial class MainWindow
     private void UpdatePageNavigation()
     {
         if (_measuringPageNavigation) return;
+        PageNavigationPlans++;
         FooterLayout layout = _config.FooterLayout;
         ApplyFooterNumbering(layout, ConfiguredWorkView, CanOpenBooru);
         _booruNavigationAvailable = CanOpenBooru; // what this refresh builds the Booru button and More entry from (SyncBooruNavigation compares)

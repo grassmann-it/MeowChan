@@ -119,7 +119,8 @@ public partial class MainWindow
         finally { _footerDisplaySavePending = false; }
     }
 
-    private void ApplyFooterDisplayPreferences()
+    /// <summary>Applies the footer displays of the current configuration. A change plans the navigation exactly once.</summary>
+    internal void ApplyFooterDisplayPreferences()
     {
         FooterDisplayPreferences displays = FooterDisplayPreferences.FromConfig(_config);
         int statusMinWidth = _config.FooterStatusMinWidth;
@@ -130,13 +131,21 @@ public partial class MainWindow
         FooterNetworkRate.IsVisible = displays.Network;
         FooterDiskRate.IsVisible = displays.Disk;
         WorkspaceStatusRow.FillFirst = displays.Status;
-        UpdateFooterStatusStrip();
-        UpdatePageNavigation(); // icons-only and the status reserve change the planned navigation width
+        // Review of 6.12.2026 (UIX-12): the strip's visibility, the icons-only choice and the reserved width all feed one plan.
+        // The strip only updates its visibility here; the next line plans once for the whole change (each plan measures the localized buttons).
+        UpdateFooterStatusStrip(replan: false);
+        UpdatePageNavigation();
         ApplyIoSnapshot(force: true);
         _settingsEditor?.RefreshConfirmedFooterDisplays();
     }
 
-    private void UpdateFooterStatusStrip()
+    /// <summary>
+    /// Shows the status strip while the navigation and any status display are visible, and replans the navigation when that
+    /// visibility changed (the strip shares the band's width with the navigation).
+    /// </summary>
+    /// <param name="replan">False when the caller plans the navigation itself right after this call
+    /// (<see cref="ApplyFooterDisplayPreferences"/>): the change is then planned once, by the caller.</param>
+    private void UpdateFooterStatusStrip(bool replan = true)
     {
         bool show = WorkspaceNavigation.IsVisible && (WorkspaceStatus.IsVisible || FooterNetworkRate.IsVisible
             || FooterDiskRate.IsVisible || WorkspaceStoreWarningButton.IsVisible || _updateNotice?.IsVisible == true);
@@ -144,7 +153,7 @@ public partial class MainWindow
         bool changed = WorkspaceStatusBar.IsVisible != show;
         WorkspaceStatusBar.IsVisible = show;
         // UIX-12: the status strip lives inside the one footer band, so its visibility changes the width reserved next to the navigation.
-        if (changed && IsInitialized) UpdatePageNavigation();
+        if (changed && replan && IsInitialized) UpdatePageNavigation();
         UpdateSpeedSamplingState();
     }
 

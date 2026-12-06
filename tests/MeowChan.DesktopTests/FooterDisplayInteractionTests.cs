@@ -234,6 +234,32 @@ public sealed class FooterDisplayInteractionTests
         Assert.Equal(new FooterDisplayPreferences(false, false, true), FooterDisplayPreferences.FromConfig(Config.LoadConfig(session.ProfileDirectory)));
     });
 
+    [Fact]
+    public void AChangedFooterDisplayPlansTheNavigationOnce() => WithWindow((window, session, _, _) =>
+    {
+        Border strip = Find<Border>(window, "WorkspaceStatusBar");
+        Assert.True(strip.IsVisible); // the status lines are on and nothing else fills the strip
+        // Review of 6.12.2026 (UIX-12): a change of the status strip's visibility planned the footer twice, each time
+        // measuring the localized buttons. ApplyFooterDisplayPreferences plans once for the whole change; the strip only
+        // updates its visibility for this caller (UpdateFooterStatusStrip replans by itself for every other caller).
+        foreach (bool status in new[] { false, true })
+        {
+            int plans = window.PageNavigationPlans;
+            session.Config.ShowFooterStatus = status;
+            window.ApplyFooterDisplayPreferences();
+            Assert.Equal(plans + 1, window.PageNavigationPlans);
+            Layout(window);
+            Assert.Equal(status, strip.IsVisible);
+        }
+        // A change that keeps the strip visible (a rate display beside the status lines) is planned once as well.
+        int before = window.PageNavigationPlans;
+        session.Config.ShowFooterNetwork = true;
+        window.ApplyFooterDisplayPreferences();
+        Assert.Equal(before + 1, window.PageNavigationPlans);
+        Assert.True(Find<TextBlock>(window, "FooterNetworkRate").IsVisible);
+        return Task.CompletedTask;
+    });
+
     private static void WithWindow(Func<MainWindow, DesktopSessionHost, IoFakeSource, IoManualClock, Task> test, bool seedMedia = false) =>
         BooruComponentDispatcher.Run(() =>
         {
