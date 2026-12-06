@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
 
@@ -52,6 +53,33 @@ public sealed class SettingsTransferTests
 
         stored.HttpHeaderDeadlineSeconds = 0;
         Assert.Equal(nameof(Config.HttpHeaderDeadlineSeconds), Assert.Throws<System.ArgumentOutOfRangeException>(stored.Validate).ParamName);
+    }
+
+    [Fact]
+    public void PortableSettingsRoundTripPreservesAllSixThemeLimits()
+    {
+        Config source = new()
+        {
+            ThemeManifestKiB = 16,
+            ThemeTokenEntries = 64,
+            ThemePackMiB = 2,
+            ThemeFontsMiB = 1,
+            ThemeFontFileKiB = 512,
+            ThemeFontFiles = 2,
+        };
+        Config defaults = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
+        var limits = new ThemePackageLimits(16, 64, 2, 1, 512, 2);
+        Assert.NotEqual(defaults.ThemeManifestKiB, limits.ManifestKiB);
+        Assert.NotEqual(defaults.ThemeTokenEntries, limits.TokenEntries);
+        Assert.NotEqual(defaults.ThemePackMiB, limits.PackMiB);
+        Assert.NotEqual(defaults.ThemeFontsMiB, limits.FontsMiB);
+        Assert.NotEqual(defaults.ThemeFontFileKiB, limits.FontFileKiB);
+        Assert.NotEqual(defaults.ThemeFontFiles, limits.FontFiles);
+
+        JsonObject export = SettingsTransfer.Export(source, "1.2.0");
+        Config restored = export.Deserialize(ConfigJsonContext.Default.Config)!;
+
+        Assert.Equal(limits, restored.ThemeLimits);
     }
 
     [Fact]

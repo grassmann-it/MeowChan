@@ -413,6 +413,12 @@ public static class SettingsTransfer
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop,
             UserThemes = source.UserThemes, // immutable like the built-in overrides
             ThemeOverrides = source.ThemeOverrides, // immutable: sharing the instance is a detached value copy
+            ThemeManifestKiB = source.ThemeManifestKiB,
+            ThemeTokenEntries = source.ThemeTokenEntries,
+            ThemePackMiB = source.ThemePackMiB,
+            ThemeFontsMiB = source.ThemeFontsMiB,
+            ThemeFontFileKiB = source.ThemeFontFileKiB,
+            ThemeFontFiles = source.ThemeFontFiles,
             Animations = source.Animations,
             UiTextPercent = source.UiTextPercent,
             MotionDurationPercent = source.MotionDurationPercent,
