@@ -516,6 +516,33 @@ Rare or secondary actions stay in a menu even in a wide window. Where this guide
 says that a toolbar action is under **More**, it can sit directly on the bar when
 there is room.
 
+**Customize toolbar…** (EN): Right-click a toolbar (or press the menu key,
+Shift+F10, or Control-click on macOS) and choose **Customize toolbar…** on the
+toolbars of the reader, the archive results and header, Downloads, the media
+library header and the gallery. In the dialog, tick **On the bar** for the
+actions that stay on the bar (the others always sit under **More**), tick
+**Pinned** so that an action leaves the bar last when the window is narrow,
+reorder with the handle or **Alt+↑/↓** (**⌥↑/↓** on macOS), and choose **Icons and
+text** or **Icons only**. **Restore defaults** resets the shown actions, and
+**Restore toolbar defaults** in the context menu clears the customization of that
+bar. The layout is saved per profile and is part of the settings export. Where
+you customize a bar, your order replaces the fixed order described above; actions
+that the current state requires stay visible.
+
+**Leiste anpassen…** (DE): Klicke mit der rechten Maustaste auf eine Leiste (oder
+nutze die Menütaste, Umschalt+F10 bzw. unter macOS Strg-Klick) und wähle **Leiste
+anpassen…** bei den Leisten von Reader, Archiv-Ergebnissen und -Kopf, Downloads,
+Kopf der Medienbibliothek und Galerie. Im Dialog markierst du unter **Auf der
+Leiste** die Aktionen, die auf der Leiste bleiben (alle anderen stehen immer unter
+**Mehr**), unter **Angeheftet** die Aktionen, die bei schmalem Fenster als letzte
+die Leiste verlassen, sortierst mit dem Griff oder **Alt+↑/↓** (unter macOS
+**⌥↑/↓**) und wählst **Icons und Text** oder **Nur Icons**. **Standard
+wiederherstellen** setzt die gezeigten Aktionen zurück, **Leisten-Standard
+wiederherstellen** im Kontextmenü löscht die Anpassung dieser Leiste. Das Layout
+wird je Profil gespeichert und ist Teil des Einstellungsexports. Wo du eine Leiste
+anpasst, ersetzt deine Reihenfolge die oben beschriebene feste Reihenfolge;
+Aktionen, die der aktuelle Zustand verlangt, bleiben sichtbar.
+
 ### Integrated work-view behavior
 
 The integrated work-view behavior covers **Downloads**, **Archive**, **Reader**,
@@ -1519,7 +1546,7 @@ local `.cs` plugin and your existing plugins work as before.
 Bundled source plugins can share one worker process: up to the configured
 number of delivered source plugins run as separate slots in the same host and
 reuse its runtime and protocol memory, while every plugin keeps its own context
-and permissions. Own builds, marketplace packages, filters and taggers always
+and permissions. Own builds, installed packages, filters and taggers always
 run in a process of their own. The limit **Bundled source plugins per worker**
 (German: **Mitgelieferte Quell-Plugins je Worker-Prozess**) under
 **Settings → Storage and limits → Advanced: plugin processes** sets how many may share one worker (default
@@ -1596,7 +1623,7 @@ Mitgelieferte Quell-Plugins können sich einen Worker-Prozess teilen: Bis zur
 eingestellten Zahl laufen mitgelieferte Quell-Plugins als getrennte Slots im
 selben Host und nutzen dessen Laufzeit- und Protokollspeicher gemeinsam, während
 jedes Plugin seinen eigenen Kontext und seine Berechtigungen behält. Eigene
-Builds, Marktplatz-Pakete, Filter und Tagger laufen immer im eigenen Prozess.
+Builds, installierte Pakete, Filter und Tagger laufen immer im eigenen Prozess.
 Die Grenze **Mitgelieferte Quell-Plugins je Worker-Prozess** unter
 **Einstellungen → Speicher und Grenzen → Erweitert: Pluginprozesse** legt fest, wie viele sich einen Worker
 teilen dürfen (Standard **8**, Bereich **1–32**; **1** gibt jedem Quell-Plugin
@@ -2077,6 +2104,41 @@ to the same post in the Archive preview.
 **Im großen Reader weiterlesen** den aktuellen Thread. Mit **Esc** kehrst du
 zum selben Beitrag in der Archivvorschau zurück.
 
+### Mini reader and bottom dock
+
+**English:** The details panel of **Downloads** shows the recent posts of the
+selected thread (**Preview settings** under the gear set how many, the tile size
+and the heights). The URL and folder are folded away; open them from the **⋯**
+menu. Open a post to see its media over the full panel width: one image fills the
+width, two sit side by side, and from three images on a large first image is
+followed by a strip with **+n** on the last tile. **←/→** switch images, **Space**
+steps from closed to open to the gallery at the current image, **↑/↓**, **Home**
+and **End** change the post, **Enter** or a double-click opens it in the Reader,
+and **Esc** goes back one step. Click a `>>` quote to unfold the quoted post
+inline; the **Replies** row lists the posts that answer it. The panel is 320 px
+wide by default (288–720 px); double-click its edge to switch between 320 and
+560 px.
+
+The recent-post list, the media and the replies sit in the **bottom dock**
+described next; the panel keeps the thread header, status and actions.
+
+**Deutsch:** Der Detailbereich der **Downloads** zeigt die neuesten Posts des
+gewählten Threads (**Vorschau-Einstellungen** unter dem Zahnrad legen Anzahl,
+Kachelgröße und Höhen fest). URL und Ordner sind eingeklappt; öffne sie im Menü
+**⋯**. Öffne einen Post, um seine Medien über die volle Breite zu sehen: Ein Bild
+füllt die Breite, zwei stehen nebeneinander, ab drei Bildern folgt auf ein großes
+erstes Bild ein Streifen mit **+n** auf der letzten Kachel. **←/→** wechseln die
+Bilder, die **Leertaste** geht von geschlossen über geöffnet zur Galerie am
+aktuellen Bild, **↑/↓**, **Pos1** und **Ende** wechseln den Post, **Enter** oder ein
+Doppelklick öffnet ihn im Reader, und **Esc** geht eine Stufe zurück. Ein Klick auf
+ein `>>`-Zitat klappt den zitierten Post direkt auf; die Zeile **Antworten** listet
+die Posts, die darauf antworten. Der Bereich ist standardmäßig 320 px breit
+(288–720 px); ein Doppelklick auf den Rand wechselt zwischen 320 und 560 px.
+
+Die Liste der neuesten Posts, die Medien und die Antworten liegen im **unteren
+Dock**, das als Nächstes beschrieben wird; der Bereich behält Thread-Kopf, Status
+und Aktionen.
+
 ### Bottom dock / Unteres Dock
 
 Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move focus into it. When focus is already inside an open dock, the same key collapses it back to its rail and returns focus to the previous element. Use the close button to hide the dock. **Toggle bottom dock** and **Switch bottom dock between half and full height** are available in the Command Palette for the active view. You can change both bindings in Settings. The height command starts without a shortcut.
@@ -2515,7 +2577,7 @@ target-path checks still apply. See the [settings and export limits reference
 tags you can store or the separate quick-tag chip count. **Video scrub preview
 cache size (MiB)** budgets derived timeline previews on disk, not original videos.
 **Bundled source plugins per worker** caps how many delivered source plugins may
-share one worker process; own builds, marketplace packages, filters and taggers
+share one worker process; own builds, installed packages, filters and taggers
 always run in their own process, and the value applies after a restart.
 **Start window for restored threads (seconds)** spreads the first automatic
 check of each restored watch after a start; **0** starts all first checks at
@@ -2545,7 +2607,7 @@ nicht deine gespeicherten Tags oder die separate Zahl der Schnell-Taggen-Chips.
 Vorschauen auf dem Datenträger (Standard 128 MiB, 8 bis 4096 MiB), nicht Originalvideos.
 **Mitgelieferte Quell-Plugins je Worker-Prozess** begrenzt, wie viele
 mitgelieferte Quell-Plugins sich einen Worker-Prozess teilen dürfen (Standard 8,
-1 bis 32); eigene Builds, Marketplace-Pakete, Filter und Tagger laufen immer im
+1 bis 32); eigene Builds, installierte Pakete, Filter und Tagger laufen immer im
 eigenen Prozess, und der Wert wirkt nach einem Neustart. **Startfenster für
 wiederhergestellte Threads (Sekunden)** verteilt die erste automatische Prüfung
 jedes wiederhergestellten Threads nach einem Start (Standard 120, 0 bis 900;
@@ -2860,6 +2922,187 @@ Profil speichern.
 **Theme entfernen…** fragt nach, bevor das ausgewählte eigene Theme aus dem
 Profil entfernt wird. War es aktiv, verwendet MeowChan danach seine eingebaute
 helle oder dunkle Basis.
+
+### Window material and effects
+
+**English:** Open **Settings → Interface → Effects**. **Window material** is **off by
+default**; nothing runs until you choose a mode. **Automatic** tries Mica, then
+Acrylic, then Blur and finally stays opaque; **Mica (Windows 11)**, **Acrylic**,
+**Blur** and **Transparent** pick one effect with their own fallbacks, and **Mica
+Alt (experimental)** needs Windows 11 build 22621 or later. The status line shows
+which level is active. Modes the system cannot provide are greyed out with the
+reason (macOS offers a system blur only; on Linux blur needs KWin and a
+compositor; Mica needs Windows 11).
+
+Material is an **accent only**. Under **Material zones**, tick the areas that may
+use it: title bar, sidebar and navigation, docks and toolbars, popups, and
+settings and About (default: title bar, navigation and popups). Content, the
+viewer, gallery grids and video always stay opaque. **Material opacity (tint)**
+defaults to 80% (range 50–100%; at 100% the material is off) and MeowChan raises
+it when needed to keep text readable. **Grain** (on) adds a faint texture, and
+**Material preview** shows a sample window before you save. Material pauses in
+full screen, in high contrast, with system power saving or reduced transparency
+and while a video is visible.
+
+More effects, all optional: **Window border color** (Windows 11: default, accent
+or none), **Viewer background** (**Solid**, **Blurred media** or **Ambient glow**,
+intensity default 40%, range 0–100%; the viewer and video stay opaque),
+**Accent color** (**System**, **From medium** or **Custom**; the accent from the
+shown medium is limited so that text keeps a contrast of at least 4.5 : 1),
+**Elevation shadows and focus glow** (off), **Overlay shadows**, and **Motion**
+(**Auto**, **Full**, **Reduced**, **Off**) with **Animation duration** (default
+100%, range 0–150%, at most 300 ms per transition) and **Animation curve**.
+**Disable effects on battery or remote desktop** is on by default. High contrast
+always switches the effects off. On Linux see
+[Linux window effects and compositor recipes](#linux-window-effects-and-compositor-recipes).
+
+**Deutsch:** Öffne **Einstellungen → Oberfläche → Effekte**. Das **Fenster-Material**
+ist **standardmäßig aus**; ohne Auswahl läuft nichts. **Automatisch** versucht
+Mica, dann Acryl, dann Weichzeichner und bleibt zuletzt deckend; **Mica (Windows
+11)**, **Acryl**, **Weichzeichner** und **Transparent** wählen einen Effekt mit
+eigener Rückfallkette, und **Mica Alt (experimentell)** braucht Windows 11 ab
+Build 22621. Die Statuszeile zeigt die aktive Stufe. Modi, die das System nicht
+bietet, sind mit Begründung ausgegraut (macOS bietet nur einen System-Weichzeichner;
+unter Linux braucht der Weichzeichner KWin und einen Compositor; Mica braucht
+Windows 11).
+
+Das Material ist **nur ein Akzent**. Unter **Material-Zonen** wählst du die Flächen,
+die es nutzen dürfen: Titelleiste, Seitenleiste und Navigation, Docks und
+Werkzeugleisten, Popups sowie Einstellungen und Über (Standard: Titelleiste,
+Navigation und Popups). Inhalte, Betrachter, Galerie-Raster und Videos bleiben
+immer deckend. Die **Material-Deckkraft (Tint)** steht auf 80 % (Bereich 50–100 %;
+bei 100 % ist das Material aus); MeowChan erhöht sie bei Bedarf, damit Text lesbar
+bleibt. Die **Körnung** (an) fügt eine feine Textur hinzu, und die
+**Material-Vorschau** zeigt ein Beispielfenster vor dem Speichern. Das Material
+pausiert im Vollbild, bei hohem Kontrast, bei System-Energiesparen oder reduzierter
+Transparenz und solange ein Video sichtbar ist.
+
+Weitere Effekte, alle optional: **Fensterrahmenfarbe** (Windows 11: Standard,
+Akzent oder keine), **Betrachter-Hintergrund** (**Einfarbig**, **Unscharfes Medium**
+oder **Ambient-Glühen**, Intensität Standard 40 %, Bereich 0–100 %; Betrachter und
+Video bleiben deckend), **Akzentfarbe** (**System**, **Aus Medium** oder **Eigene**;
+der Akzent aus dem gezeigten Medium wird so begrenzt, dass Text einen Kontrast von
+mindestens 4,5 : 1 behält), **Höhenschatten und Fokus-Glow** (aus), **Schatten für
+Überlagerungen** und **Bewegung** (**Auto**, **Voll**, **Reduziert**, **Aus**) mit
+**Animationsdauer** (Standard 100 %, Bereich 0–150 %, höchstens 300 ms je Übergang)
+und **Animationskurve**. **Effekte im Akkubetrieb/RDP aus** ist standardmäßig an.
+Hoher Kontrast schaltet die Effekte immer ab. Unter Linux siehe
+[Linux window effects and compositor recipes](#linux-window-effects-and-compositor-recipes).
+
+### Theme studio, imports and theme packages
+
+**English:** Open **Settings → Interface**. **Customize colors…** (or **Edit
+colors…** for your own theme) opens the theme studio with tabs for **Colors**,
+**Shape & density**, **Text**, **Depth & material**, **Motion**, **Icons &
+mascot** and **Reader**. **Try in window** shows an unsaved draft across the whole
+window; cancelling or closing restores everything. **Fix contrast** moves text
+colors that are too weak to a contrast of 4.5 : 1, and **Apply** saves the draft.
+Window frames and title bars always keep their fixed shape.
+
+**Create theme…** / **Save as theme…** keep named themes in the **Theme library**.
+Themes use format v2 (light and dark variants, palette aliases, shape, density,
+type, motion, elevation and reader colors; see `docs/theming/README.md`, the
+schema `docs/theming/theme-v2.schema.json` and the example
+`docs/theming/theme-v2.example.json`). Version 1 files stay readable. **Export
+theme…** writes a theme file; **Export theme pack…** writes a `.meowpack`.
+
+**Import theme…** accepts MeowChan themes (`.json`, `.meowtheme.json`), packages
+(`.meowpack`) and foreign formats, recognized by their content: **Base16** and
+**Base24** (`.yaml`, `.yml`), **KDE** color schemes (`.colors`), **Visual Studio
+Code** themes (`.json`, `.jsonc`), **Windows Terminal** schemes (one scheme or a
+whole `settings.json`; you choose which scheme to import) and **GTK/libadwaita**
+colors (`.css`). On Linux, **Import from desktop…** lists installed and active
+KDE and GTK themes. A preview shows an **Import report** (directly imported,
+derived, adjusted for contrast, not used); colors are always opaque and adjusted
+for readable contrast, and nothing is saved until you choose **Apply**. Window
+frames, window-manager themes and executable parts are never imported. Set
+**Reader color scheme** to **App theme** to let an imported theme color the
+Reader. Size limits for imports are under **Settings → Storage and limits**
+(**Foreign theme file: largest size**, **GTK color import limit**, theme manifest
+and entry limits).
+
+A **`.meowpack`** is a ZIP file with a `manifest.json` and a `theme.json` (a
+license is required) and optionally fonts (`.ttf`, `.otf`), icons, a mascot and a
+license file. Before anything is installed, MeowChan checks the paths, file
+types, compression ratio and the limits **Uncompressed theme pack size**, **Total
+font size per theme pack**, **Size of one theme font file** and **Font files per
+theme pack**; it runs no code from packages. The preview shows the license and
+the author. Sharing a package means passing on the file; sharing through the
+marketplace comes with 1.4.0 or later.
+
+Further personal settings under **Settings → Interface** always win over the
+theme and survive a theme change: **Interface font**, **Reader font** and
+**Monospace font** (the chosen family is placed first; the bundled Inter and Noto
+Sans and the symbol fallbacks stay behind it), **Use system font**, **Control
+corner rounding** (default 100%, range 0–150%; window frames stay square),
+**Control and row density** (default 100%, range 80–125%), **Interface text
+scale** (default 100%, range 90–150%), **Overlay shadows** and the animation
+settings. **Use system accent color** (off) follows the accent of Windows, macOS
+or the Linux desktop portal for Light and Dark. Under **Mascot**, show the
+built-in cats, **Own mascot** (a license of up to 200 characters is required; the
+picture is scaled and stored without metadata) or none; the program icon stays
+the orange cat. Limits for your own mascot are under **Settings → Storage and
+limits**. **Reset shape**, **Reset density**, **Reset fonts** and **Reset
+reader** return a personal setting to what the theme decides.
+
+**Deutsch:** Öffne **Einstellungen → Oberfläche**. **Farben anpassen…** (bei einem
+eigenen Theme **Farben bearbeiten…**) öffnet das Theme-Studio mit den Tabs
+**Farben**, **Form & Dichte**, **Schrift**, **Tiefe & Material**, **Bewegung**,
+**Icons & Maskottchen** und **Reader**. **Im Fenster ausprobieren** zeigt einen
+ungespeicherten Entwurf im ganzen Fenster; Abbrechen oder Schließen stellt alles
+wieder her. **Kontrast korrigieren** verschiebt zu schwache Textfarben auf einen
+Kontrast von 4,5 : 1, **Übernehmen** speichert den Entwurf. Fensterrahmen und
+Titelleisten behalten immer ihre feste Form.
+
+**Theme erstellen…** / **Als Theme speichern…** legen benannte Themes in der
+**Theme-Bibliothek** ab. Themes nutzen das Format v2 (helle und dunkle Varianten,
+Palettenaliase, Form, Dichte, Schrift, Bewegung, Höhen und Reader-Farben; siehe
+`docs/theming/README.md`, das Schema `docs/theming/theme-v2.schema.json` und das
+Beispiel `docs/theming/theme-v2.example.json`). Dateien der Version 1 bleiben
+lesbar. **Theme exportieren…** schreibt eine Theme-Datei, **Theme-Paket
+exportieren…** eine `.meowpack`.
+
+**Theme importieren…** nimmt MeowChan-Themes (`.json`, `.meowtheme.json`), Pakete
+(`.meowpack`) und Fremdformate an, die am Inhalt erkannt werden: **Base16** und
+**Base24** (`.yaml`, `.yml`), **KDE**-Farbschemata (`.colors`), **Visual Studio
+Code**-Themes (`.json`, `.jsonc`), **Windows-Terminal**-Schemata (ein Schema oder
+eine ganze `settings.json`; du wählst das Schema) und **GTK/libadwaita**-Farben
+(`.css`). Unter Linux listet **Vom Desktop importieren…** installierte und aktive
+KDE- und GTK-Themes. Eine Vorschau zeigt einen **Importbericht** (direkt
+übernommen, abgeleitet, für Kontrast angepasst, nicht verwendet); Farben sind
+immer deckend und für gute Lesbarkeit angepasst, und erst **Übernehmen**
+speichert. Fensterrahmen, Fenstermanager-Themes und ausführbare Teile werden nie
+importiert. Stelle das **Farbschema des Readers** auf **App-Farbschema**, damit ein
+importiertes Theme auch den Reader färbt. Größengrenzen für Importe stehen unter
+**Einstellungen → Speicher und Grenzen** (**Fremde Theme-Datei: größte Größe**,
+**Größenlimit für GTK-Farbimport**, Grenzen für Theme-Manifest und Einträge).
+
+Eine **`.meowpack`** ist eine ZIP-Datei mit `manifest.json` und `theme.json`
+(Lizenz erforderlich) und optional Schriften (`.ttf`, `.otf`), Symbolen,
+Maskottchen und einer Lizenzdatei. Vor der Installation prüft MeowChan Pfade,
+Dateitypen, Kompressionsverhältnis und die Grenzen **Entpackte Größe eines
+Theme-Pakets**, **Gesamtgröße der Schriften je Theme-Paket**, **Größe einer
+Theme-Schriftdatei** und **Schriftdateien je Theme-Paket**; Code aus Paketen wird
+nie ausgeführt. Die Vorschau zeigt Lizenz und Autor. Ein Paket teilst du, indem du
+die Datei weitergibst; das Teilen über den Marktplatz kommt mit 1.4.0 oder später.
+
+Weitere persönliche Einstellungen unter **Einstellungen → Oberfläche** haben immer
+Vorrang vor dem Theme und bleiben beim Themewechsel erhalten: **Schrift der
+Oberfläche**, **Schrift im Reader** und **Festbreitenschrift** (die gewählte Familie
+steht an erster Stelle; das mitgelieferte Inter und Noto Sans und die
+Symbol-Ersatzschriften bleiben dahinter), **Systemschrift verwenden**, **Rundung der
+Bedienelemente** (Standard 100 %, Bereich 0–150 %; Fensterrahmen bleiben eckig),
+**Dichte von Bedienelementen und Zeilen** (Standard 100 %, Bereich 80–125 %),
+**Schriftgröße der Oberfläche** (Standard 100 %, Bereich 90–150 %), **Schatten für
+Überlagerungen** und die Animationseinstellungen. **Systemakzentfarbe verwenden**
+(aus) folgt dem Akzent von Windows, macOS oder dem Linux-Desktop-Portal für Hell
+und Dunkel. Unter **Maskottchen** zeigst du die eingebauten Katzen, **Eigenes
+Maskottchen** (eine Lizenz mit bis zu 200 Zeichen ist erforderlich; das Bild wird
+skaliert und ohne Metadaten gespeichert) oder keines; das Programmsymbol bleibt die
+orange Katze. Grenzen für dein Maskottchen stehen unter **Einstellungen → Speicher
+und Grenzen**. **Form zurücksetzen**, **Dichte zurücksetzen**, **Schriften
+zurücksetzen** und **Reader zurücksetzen** geben eine persönliche Einstellung an das
+Theme zurück.
 
 ### Resetting and exporting settings
 
@@ -4063,6 +4306,63 @@ kopieren** kopiert den gesamten Text in die Zwischenablage. **Entwurf
 ausblenden** oder Esc im Textfeld bringt dich zurück zu den Posts. Der Entwurf
 bleibt für seinen Thread im Reader verfügbar, solange die Sitzung läuft.
 
+### Reader find, thread overview and jump to day
+
+**English:** Press **Ctrl/Cmd+F** in the Reader (or choose **Find**) to open the
+thread search. Choose **Match case**, **Whole word** or **Regular expression**
+(a regular expression that takes too long is stopped), and narrow the posts with
+**With media**, **With replies**, **Own tags** or **Author / post ID**; filters
+work without search text. **Enter** or **F3** goes to the next hit, **Shift+Enter**
+or **Shift+F3** to the previous one, and **Esc** closes the search. The result
+list jumps straight to a post; hits inside spoilers do not count. **Search
+history** remembers recent searches (**Find history size**, default 12, range
+0–50, 0 turns it off). The bounds of very large threads are set by the Reader
+find limits under **Settings → Storage and limits**.
+
+**Thread overview** (button or command, no default shortcut) shows status,
+period, counts of posts, media and web links, the capture state, the number of
+posters and your own tags, and offers **Copy link**, **Open folder**, **Open in
+browser** and **All details…**. Its **Media** and **External links** tabs filter
+by type, file name or domain and jump to the post with **Go to post**.
+**Jump to day…** (**Zu Tag springen…**, no default shortcut) opens a calendar of
+the thread's posting days with five intensity steps by post count. Pick a day with
+the mouse or the arrow keys, **Page Up/Down** (month), **Shift+Page Up/Down**
+(year), **P** and **N** (previous or next day with posts), and confirm with
+**Enter**. Threads without a subject show a readable title taken from the opening
+post, in the Reader, history, bookmarks and exports.
+
+The **Reader settings…** gear opens a popover with the tabs **View & Text**,
+**Media** and **Videos**; **Reset view** turns off all view filters of the
+session.
+
+**Deutsch:** Drücke im Reader **Strg/Cmd+F** (oder wähle **Suchen**), um die
+Thread-Suche zu öffnen. Wähle **Groß-/Kleinschreibung beachten**, **Ganzes Wort**
+oder **Regulärer Ausdruck** (ein zu langsamer Ausdruck wird abgebrochen) und
+schränke die Posts mit **Mit Medien**, **Mit Antworten**, **Eigene Tags** oder
+**Autor / Post-ID** ein; Filter wirken auch ohne Suchtext. **Enter** oder **F3**
+springt zum nächsten Treffer, **Umschalt+Enter** oder **Umschalt+F3** zum vorigen,
+**Esc** schließt die Suche. Die Trefferliste springt direkt zu einem Post;
+Treffer in Spoilern zählen nicht. Der **Suchverlauf** merkt sich frühere Suchen
+(**Größe des Suchverlaufs**, Standard 12, Bereich 0–50, 0 schaltet ihn aus). Die
+Grenzen sehr großer Threads legen die Reader-Suchgrenzen unter **Einstellungen →
+Speicher und Grenzen** fest.
+
+Die **Thread-Übersicht** (Button oder Befehl, kein Standardkürzel) zeigt Status,
+Zeitraum, Anzahl der Posts, Medien und Web-Links, den Erfassungsstatus, die Zahl
+der Autoren und deine eigenen Tags und bietet **Link kopieren**, **Ordner öffnen**,
+**Im Browser öffnen** und **Alle Details…**. Ihre Tabs **Medien** und **Externe
+Links** filtern nach Typ, Dateiname oder Domain und springen mit **Zum Beitrag** zum
+Post. **Zu Tag springen…** (an der Schaltfläche **Zum Datum…**, kein Standardkürzel)
+öffnet einen Kalender der Posting-Tage des Threads mit fünf Intensitätsstufen nach
+Postzahl. Wähle einen Tag mit der Maus oder den Pfeiltasten, **Bild↑/↓** (Monat),
+**Umschalt+Bild↑/↓** (Jahr), **P** und **N** (voriger bzw. nächster Tag mit Posts) und
+bestätige mit **Enter**. Threads ohne Betreff zeigen einen lesbaren Titel aus dem
+ersten Post, im Reader, im Verlauf, bei Lesezeichen und in Exporten.
+
+Das Zahnrad **Reader-Einstellungen…** öffnet ein Popover mit den Tabs **Ansicht &
+Text**, **Medien** und **Videos**; **Ansicht zurücksetzen** schaltet alle
+Ansichtsfilter der Sitzung ab.
+
 ### Reader display settings
 
 Settings → **Reading & media** contains **Display** and **Long posts and previews**.
@@ -4773,13 +5073,168 @@ the Media page's More menu, the Archive rating row and the gallery's More menu,
 not Diagnostics. It lets you inspect stored entries and remove an individual
 rating, including one whose original is no longer available.
 
+### Tag kinds, parent tags and saved filters
+
+**English:** Your own tags can have a **kind**: Artist, Character, Work / series,
+General or Meta (a tag without a known kind is **Unassigned**, not General).
+Kinds come from **Preview tag adoption…**, which you can open for the source tags
+of a Booru medium and for tagger suggestions: mark source tags, review the
+**Private target**, and choose **Add as private tags**, **Reject proposal** or
+**Undo review**. Nothing is written before you confirm; unknown, synthetic or
+contradictory categories never become kinds, and a tagger's rating never changes
+your stars. Existing tags are not reclassified.
+
+In **Manage own tags**, choose **Parents of …** to add or remove **parent tags**
+(several are allowed; cycles are refused) and open **Artist overview…** for the
+artists in your library, each with its media count and whether it is **Private** or
+**Reported by source**. In the Reader tag bar, a tag chip filters the archive when
+you click its name and is removed with the ×; **Undo** appears in the bar.
+**Often used:** shows suggestions (**Quick tag suggestions**, default 8, range
+0–24), and **Only tags of this thread** limits **Manage own tags** to the current
+thread.
+
+On the media page, type `kind:artist` (or another kind) to filter by your own tag
+kind and `booru-artist:Name` (also `booru-character:`, `booru-copyright:`,
+`booru-general:`, `booru-meta:`) to filter by the category a Booru reported; a
+leading `-` excludes. Use **Saved filters** to keep the current filter by name
+(**Saved media filter limit**, default 128, range 8–1,024); applying a saved filter
+evaluates it again against the current library. The settings **Custom tag kind
+limit** (default 16, range 1–128) and **Parent tags per tag** (default 8, range
+1–64) are under **Settings → Storage and limits**. The first change of a kind or
+parent link writes a newer tag file format and keeps a backup of the old file
+(`private-tags.before-v5.bak`, `private-tags.before-v6.bak`); a profile with that
+file cannot go back to 1.1.3 without a backup made before the upgrade.
+
+**Deutsch:** Deine eigenen Tags können eine **Art** haben: Urheber, Figur, Werk /
+Serie, Allgemein oder Meta (ein Tag ohne bekannte Art ist **Nicht zugeordnet**, nicht
+Allgemein). Arten entstehen über **Tag-Übernahme prüfen…**, die du für die Quelltags
+eines Booru-Mediums und für Tagger-Vorschläge öffnen kannst: Markiere Quelltags,
+prüfe das **Private Ziel** und wähle **Als private Tags hinzufügen**, **Vorschlag
+ablehnen** oder **Prüfung rückgängig machen**. Vor deiner Bestätigung wird nichts
+geschrieben; unbekannte, synthetische oder widersprüchliche Kategorien werden nie zu
+Arten, und die Bewertung eines Taggers ändert nie deine Sterne. Vorhandene Tags
+werden nicht umklassifiziert.
+
+In **Eigene Tags verwalten** fügst du unter **Übergeordnete Tags für …** übergeordnete
+Tags hinzu oder entfernst sie (mehrere sind erlaubt; Zyklen werden abgelehnt) und
+öffnest die **Urheber-Übersicht…** mit den Urhebern deiner Bibliothek, jeweils mit
+Medienzahl und Herkunft **Privat** oder **Von Quelle gemeldet**. In der Tag-Leiste des
+Readers filtert ein Klick auf den Namen eines Chips das Archiv, das × entfernt ihn,
+und **Rückgängig** erscheint in der Leiste. **Oft genutzt:** zeigt Vorschläge
+(**Tag-Schnellvorschläge**, Standard 8, Bereich 0–24), und **Nur Tags dieses Threads**
+beschränkt **Eigene Tags verwalten** auf den aktuellen Thread.
+
+Auf der Medienseite filterst du mit `kind:artist` (oder einer anderen Art) nach der Art
+deiner eigenen Tags und mit `booru-artist:Name` (auch `booru-character:`,
+`booru-copyright:`, `booru-general:`, `booru-meta:`) nach der Kategorie, die ein Booru
+gemeldet hat; ein vorangestelltes `-` schließt aus. Mit **Gespeicherte Filter**
+behältst du den aktuellen Filter unter einem Namen (**Grenze für gespeicherte
+Medienfilter**, Standard 128, Bereich 8–1.024); ein gespeicherter Filter wird beim
+Anwenden neu gegen die aktuelle Bibliothek ausgewertet. Die Einstellungen **Grenze
+für eigene Tag-Arten** (Standard 16, Bereich 1–128) und **Übergeordnete Tags je Tag**
+(Standard 8, Bereich 1–64) stehen unter **Einstellungen → Speicher und Grenzen**. Die
+erste Änderung einer Art oder Verknüpfung schreibt ein neueres Format der Tag-Datei
+und behält eine Sicherung der alten Datei (`private-tags.before-v5.bak`,
+`private-tags.before-v6.bak`); mit dieser Datei kann ein Profil nur mit einer vor dem
+Upgrade angelegten Sicherung zu 1.1.3 zurück.
+
+### Mark for deletion
+
+**English:** Choose **Mark for deletion** in the context menu of a single locally
+saved original in the **Gallery** or the media library. The mark means "review
+later": nothing is deleted, moved or hidden, and the file stays saved. Choose
+**Remove deletion mark** to undo it. A **Marked for deletion** badge appears on
+library tiles and in the gallery filmstrip, and **Marked only** in the media
+library filter shows just the marked media so you can review or unmark them. The
+mark follows the file by its thread, medium and checksum, survives restarts and is
+part of profile backups. It is not offered for several selected files, preview-only
+entries, missing files or media folders, and Booru media that are hidden by your
+content rules never show up. The limits **Deletion marks** (default 4,096, range
+256–100,000) and **Deletion marks file size (MiB)** (default 2, range 1–32) are under
+**Settings → Storage and limits**; lowering them keeps existing marks.
+
+**Deutsch:** Wähle **Zum Löschen vormerken** im Kontextmenü eines einzelnen lokal
+gespeicherten Originals in der **Galerie** oder der Medienbibliothek. Die
+Vormerkung heißt „später prüfen“: Nichts wird gelöscht, verschoben oder
+ausgeblendet, die Datei bleibt gespeichert. **Löschvormerkung aufheben** macht sie
+rückgängig. Ein Abzeichen **Zum Löschen vorgemerkt** erscheint auf Kacheln der
+Bibliothek und im Filmstreifen der Galerie, und **Nur vorgemerkte** im Filter der
+Medienbibliothek zeigt nur die vorgemerkten Medien, damit du sie prüfen oder die
+Vormerkung aufheben kannst. Die Vormerkung folgt der Datei über Thread, Medium und
+Prüfsumme, übersteht Neustarts und ist Teil von Profilsicherungen. Sie wird nicht
+für mehrere ausgewählte Dateien, reine Vorschauen, fehlende Dateien oder
+Medienordner angeboten, und durch deine Inhaltsregeln ausgeblendete Booru-Medien
+erscheinen nie. Die Grenzen **Löschvormerkungen** (Standard 4.096, Bereich
+256–100.000) und **Dateigröße der Löschvormerkungen (MiB)** (Standard 2, Bereich
+1–32) stehen unter **Einstellungen → Speicher und Grenzen**; Absenken behält
+vorhandene Vormerkungen.
+
+### Drag and drop, color picker and system notifications
+
+**English:** **Drag and drop.** Drop files or folders on MeowChan to start the
+import dialog (up to **Import: files per batch**, default 2,000, range 1–20,000),
+drop thread links to add the threads, or drop link files (`.url`, `.webloc`,
+`.desktop`, `.txt`; **Dropped link file size limit**, default 256 KiB). Drag a media
+tile into a file manager to copy the original there (never a move). Hold **Shift**
+while dragging a tile onto the album target to choose an album, or onto **Check in
+a collection…** for a read-only comparison with your saved filters. You can also
+drag your own tag chips onto tiles and reorder the tagging queue and album members.
+Importing by drop does not apply in the Booru workspace.
+
+**Color picker.** Accent and theme colors use a picker with spectrum, palette,
+components (hex, RGB, HSV) and a live contrast check against the background (text
+needs 4.5 : 1); a color that is too weak cannot be applied.
+
+**System notifications.** When background work finishes while MeowChan is not in
+the foreground, a system notification reports finished downloads, imports and
+exports; a click brings the window forward. Under **Settings → Notifications →
+System notifications (background)**, switch **Notify when background downloads
+finish**, **Notify when imports finish** and **Notify when exports finish** (all
+on), set **Maximum system notifications per minute** (default 5, range 1–60) and
+optional **quiet hours** (default 22:00–07:00, off). If the system cannot show
+notifications (for example, an unsigned macOS build or a Linux desktop without a
+notification portal), MeowChan shows them inside the window instead. Notifications
+never contain local paths.
+
+**Deutsch:** **Drag & Drop.** Lege Dateien oder Ordner auf MeowChan, um den
+Importdialog zu starten (bis **Import: Dateien je Stapel**, Standard 2.000, Bereich
+1–20.000), lege Thread-Links ab, um die Threads hinzuzufügen, oder Linkdateien
+(`.url`, `.webloc`, `.desktop`, `.txt`; **Größenlimit abgelegter Linkdateien**,
+Standard 256 KiB). Ziehe eine Medienkachel in einen Dateimanager, um das Original
+dorthin zu kopieren (nie zu verschieben). Halte beim Ziehen einer Kachel **Umschalt**
+gedrückt und lege sie auf das Album-Ziel, um ein Album zu wählen, oder auf **In
+Sammlung prüfen…** für einen nur lesenden Abgleich mit deinen gespeicherten Filtern.
+Du kannst auch eigene Tag-Chips auf Kacheln ziehen und die Tagging-Warteschlange und
+Albummitglieder umsortieren. Der Import per Drop gilt nicht im Booru-Arbeitsbereich.
+
+**Farbwähler.** Akzent- und Theme-Farben nutzen einen Farbwähler mit Spektrum,
+Palette, Komponenten (Hex, RGB, HSV) und einer Live-Kontrastprüfung gegen den
+Hintergrund (Text braucht 4,5 : 1); eine zu schwache Farbe lässt sich nicht
+übernehmen.
+
+**Systembenachrichtigungen.** Endet Hintergrundarbeit, während MeowChan nicht im
+Vordergrund ist, meldet eine Systembenachrichtigung fertige Downloads, Importe und
+Exporte; ein Klick holt das Fenster nach vorn. Unter **Einstellungen →
+Benachrichtigungen → Systembenachrichtigungen (Hintergrund)** schaltest du **Bei
+fertigen Hintergrund-Downloads benachrichtigen**, **Bei fertigen Importen
+benachrichtigen** und **Bei fertigen Exporten benachrichtigen** (alle an), legst
+**Max. Systembenachrichtigungen pro Minute** fest (Standard 5, Bereich 1–60) und
+optionale **Ruhezeiten** (Standard 22:00–07:00, aus). Kann das System keine
+Benachrichtigungen zeigen (zum Beispiel ein unsigniertes macOS-Build oder ein
+Linux-Desktop ohne Benachrichtigungsportal), zeigt MeowChan sie im Fenster. Die
+Benachrichtigungen enthalten nie lokale Pfade.
+
 ### Find similar photos
 
-**English:** Right-click any locally saved static original photo in **Media**
+**English:** Right-click any locally saved original photo in **Media**
 or the **Gallery** (including the filmstrip and context menus) and choose
-**Find similar…**. The action is available only for single locally saved
-original photos — videos, animated images, preview-only entries, missing files
-and multi-selections are excluded.
+**Find similar…** (**Alt+S**, **⌃⌘S** on macOS). The action is available for
+single locally saved original photos — animated images, preview-only entries,
+missing files and multi-selections are excluded. Saved videos take part only when
+**Include saved video poster images** is on (off by default): MeowChan then uses
+only poster images that already exist in the cache, never decodes a video and
+skips videos without a poster. The window shows how many videos with a poster
+image are indexed, and **Compare** opens a match next to your photo.
 
 The non-modal **Similar photos** window compares verified 64-bit perceptual DCT
 hashes (`photo-dct-v1`) offline and ranks matches by smallest Hamming bit
@@ -4809,12 +5264,17 @@ never bypasses content rules, and any change to content rules, blacklist,
 ratings or a held Booru page immediately cancels running searches/decodes and
 withdraws displayed results and the source filename from the window title.
 
-**Deutsch:** Klicke bei einem lokal gespeicherten statischen Originalfoto unter
+**Deutsch:** Klicke bei einem lokal gespeicherten Originalfoto unter
 **Medien** oder in der **Galerie** (einschließlich Filmstreifen und
-Kontextmenüs) mit der rechten Maustaste und wähle **Ähnliche finden…**. Die
-Aktion steht nur für einzelne lokal gespeicherte Originalfotos zur Verfügung –
-Videos, Animationen, reine Vorschauen, fehlende Dateien und Mehrfachauswahlen
-sind ausgeschlossen.
+Kontextmenüs) mit der rechten Maustaste und wähle **Ähnliche finden…**
+(**Alt+S**, **⌃⌘S** unter macOS). Die Aktion steht für einzelne lokal
+gespeicherte Originalfotos zur Verfügung – Animationen, reine Vorschauen,
+fehlende Dateien und Mehrfachauswahlen sind ausgeschlossen. Gespeicherte Videos
+nehmen nur teil, wenn **Gespeicherte Video-Posterbilder einbeziehen** an ist
+(standardmäßig aus): MeowChan nutzt dann nur Posterbilder, die schon im Cache
+liegen, dekodiert nie ein Video und überspringt Videos ohne Posterbild. Das
+Fenster zeigt, wie viele Videos mit Posterbild indiziert sind, und
+**Vergleichen** öffnet einen Treffer neben deinem Foto.
 
 Das nicht-modale Fenster **Ähnliche Fotos** vergleicht geprüfte
 64-Bit-Wahrnehmungs-Hashes (`photo-dct-v1`) offline und sortiert Treffer nach
