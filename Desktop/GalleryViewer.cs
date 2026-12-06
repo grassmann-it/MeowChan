@@ -1978,6 +1978,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         else if (CanChooseBackground && CommandBindings.Matches(e, BackgroundCommandId)) CycleBackground();
         else if (CommandBindings.Matches(e, "gallery.close")) CloseRequested?.Invoke();
         else if (CommandBindings.Matches(e, "media.tags.edit")) RequestTagsByKey();
+        else if (CommandBindings.Matches(e, QuickTagCommands.ThreadSection)) RequestTagsByKey(expandThreadDock: true);
         else if (CommandBindings.Matches(e, "media.queue.add")) { if (_entry != null && QueueRequested != null) QueueRequested.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.export-original")) { if (_entry != null) ExportOriginalRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.show-in-folder")) { if (_entry != null) ShowInFolderRequested?.Invoke(_entry); }

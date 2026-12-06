@@ -37,9 +37,25 @@ internal sealed partial class GalleryViewer
     // The media marked in the gallery (Shift+Page Down, E4): gallery state, kept while the panel closes and opens again.
     private GalleryMarks? _marks;
     private bool _tagPanelOpen;
+    private int _threadDockHeight = Config.GalleryThreadDockHeightDefault;
     internal event Action<TagId>? MediaTagFilterRequested;
     internal event Action<bool>? ThreadDockExpandedChanged;
     internal bool ThreadDockExpanded { get; set; }
+    internal int ThreadDockHeight
+    {
+        get => _threadDockHeight;
+        set
+        {
+            int height = Math.Clamp(value, Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum);
+            if (height == _threadDockHeight) return;
+            _threadDockHeight = height;
+            if (_threadDock != null)
+            {
+                _threadDock.MaximumHeight = height;
+                _tagSurface?.InvalidateMeasure();
+            }
+        }
+    }
 
     /// <summary>True while the tag panel (not the post panel) holds the slot.</summary>
     internal bool IsTagPanelOpen => _tagPanelOpen;
@@ -101,7 +117,7 @@ internal sealed partial class GalleryViewer
         _threadSection = new GalleryThreadTagSection(TagPanelName + "Thread");
         _threadSection.Refreshed += RefreshThreadDockSummary;
         extra.Children.Add(_threadSection);
-        _threadDock = new GalleryThreadDock();
+        _threadDock = new GalleryThreadDock { MaximumHeight = _threadDockHeight };
         _threadDock.Restored += RefreshThreadDock;
         _threadDock.Header.Click += (_, _) => ToggleThreadDock(returnToMediaField: false);
         surface.SetSidebarDock(_threadDock);

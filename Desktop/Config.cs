@@ -1742,6 +1742,10 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceGalleryPostTagChipLimitConverter))]
         public int GalleryPostTagChipLimit { get; set; } = GalleryPostTagChipLimitDefault;
         internal const int GalleryPostTagChipLimitDefault = 30, GalleryPostTagChipLimitMinimum = 5, GalleryPostTagChipLimitMaximum = 200;
+        /// <summary>Maximum height of the expanded thread dock in the gallery tag panel in dip (capped at half the panel height so media tags remain reachable).</summary>
+        [JsonConverter(typeof(DesktopPreferenceGalleryThreadDockHeightConverter))]
+        public int GalleryThreadDockHeight { get; set; } = GalleryThreadDockHeightDefault;
+        internal const int GalleryThreadDockHeightDefault = 280, GalleryThreadDockHeightMinimum = 140, GalleryThreadDockHeightMaximum = 520;
         /// <summary>The filmstrip of the gallery (thumbnails of the media before and after the shown one at the top): shown or not.</summary>
         public bool GalleryFilmstrip { get; set; } = true;
         /// <summary>Height of the filmstrip thumbnails in dip (the tiles are square).</summary>
@@ -2376,6 +2380,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(HeaderTaglineIntervalMinutes), "HeaderTaglineIntervalMinutes is outside its supported range (" + HeaderTaglineIntervalMinutesMinimum + " to " + HeaderTaglineIntervalMinutesMaximum + ").");
             if (GalleryPostTagChipLimit is < GalleryPostTagChipLimitMinimum or > GalleryPostTagChipLimitMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryPostTagChipLimit), "GalleryPostTagChipLimit is outside its supported range (" + GalleryPostTagChipLimitMinimum + " to " + GalleryPostTagChipLimitMaximum + ").");
+            if (GalleryThreadDockHeight is < GalleryThreadDockHeightMinimum or > GalleryThreadDockHeightMaximum)
+                throw new ArgumentOutOfRangeException(nameof(GalleryThreadDockHeight), "GalleryThreadDockHeight is outside its supported range (" + GalleryThreadDockHeightMinimum + " to " + GalleryThreadDockHeightMaximum + ").");
             if (GalleryFilmstripHeight is < GalleryFilmstripHeightMinimum or > GalleryFilmstripHeightMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryFilmstripHeight), "GalleryFilmstripHeight is outside its supported range (" + GalleryFilmstripHeightMinimum + " to " + GalleryFilmstripHeightMaximum + ").");
             if (GalleryFilmstripTileGap is < GalleryFilmstripTileGapMinimum or > GalleryFilmstripTileGapMaximum)
@@ -2726,6 +2732,7 @@ namespace MeowChan
                 GalleryBackground = GalleryBackground,
                 GalleryStatusDwellMs = GalleryStatusDwellMs,
                 GalleryPostTagChipLimit = GalleryPostTagChipLimit,
+                GalleryThreadDockHeight = GalleryThreadDockHeight,
                 GalleryFilmstrip = GalleryFilmstrip,
                 GalleryLayout = GalleryLayout,
                 GalleryFilmstripHeight = GalleryFilmstripHeight,
@@ -3117,6 +3124,7 @@ namespace MeowChan
             GalleryBackground = source.GalleryBackground;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
+            GalleryThreadDockHeight = source.GalleryThreadDockHeight;
             GalleryFilmstrip = source.GalleryFilmstrip;
             GalleryLayout = source.GalleryLayoutResetRequested ? null : source.GalleryLayout; // (a draft that asked for the reset: nothing chosen)
             GalleryFilmstripHeight = source.GalleryFilmstripHeight;
@@ -3452,6 +3460,7 @@ namespace MeowChan
             GalleryBackground = source.GalleryBackground;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
+            GalleryThreadDockHeight = source.GalleryThreadDockHeight;
             // GL4: the layout is a direct preference of the gallery and is not taken from a draft, except its reset. The filmstrip box of the
             // settings page is the old setting: only a box the person changed sets the filmstrip choice of both modes. Changed means against
             // the layout after the reset when the draft asked for one, otherwise against the box as the draft loaded it (its baseline); the

@@ -75,9 +75,9 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
 
     internal void ReserveContentInsets()
     {
-        // The slot's presenter clips its children to the slot. Extend the slot itself so it can paint the scroll bar and dock rule.
+        // The slot's presenter clips its children to the slot. Extend the slot itself so it can paint the scroll bar and the bottom-docked thread surface flush with the panel edges.
         _postSlot.Margin = new Thickness(0, 12, -WorkspaceMetrics.PanelScrollGutter, 0);
-        _tagSlot.Margin = new Thickness(-SlotInset, 12, -SlotInset, 0);
+        _tagSlot.Margin = new Thickness(-SlotInset, 12, -SlotInset, -SlotInset);
     }
 
     internal ToggleButton PostButton => _tabs.Post;

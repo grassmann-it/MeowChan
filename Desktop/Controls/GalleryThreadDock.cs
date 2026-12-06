@@ -11,16 +11,26 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
 
-internal sealed class GalleryThreadDock : StackPanel
+internal sealed class GalleryThreadDock : Border
 {
-    private const double RuleHeight = 1, MinimumMediaViewport = 160, RestoreExpandedHeight = 300;
+    private const double TopBorderHeight = 1, RuleHeight = 1, MinimumMediaViewport = 160, RestoreExpandedHeight = 300;
+    private const double HeaderVerticalInset = WorkspaceMetrics.Space8, BodyVerticalInset = WorkspaceMetrics.Space12;
+    internal const double ExpandedChromeHeight = TopBorderHeight + HeaderVerticalInset * 2 + WorkspaceMetrics.InputHeight + RuleHeight;
     private bool _restoringExpanded;
-    private readonly TextBlock _title = new() { VerticalAlignment = VerticalAlignment.Center };
+    private double _lastAvailableHeight = double.NaN;
+    private int _maximumHeight = Config.GalleryThreadDockHeightDefault;
+    private readonly TextBlock _title = new() { Name = "GalleryThreadDockTitle", VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _summary = new()
     {
         Name = "GalleryThreadDockSummary", Classes = { "muted" },
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center
     };
+    private readonly Border _headerRule = new()
+    {
+        Name = "GalleryThreadDockHeaderRule", Classes = { "thread-dock-rule" },
+        IsHitTestVisible = false, IsVisible = false, Height = RuleHeight
+    };
+    private readonly Border _headerSurface = new() { Name = "GalleryThreadDockHeader", Classes = { "thread-dock-header" } };
     private readonly ScrollViewer _body = new()
     {
         Name = "GalleryThreadDockScroll", IsVisible = false, Focusable = false,
@@ -28,22 +38,24 @@ internal sealed class GalleryThreadDock : StackPanel
         Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset - WorkspaceMetrics.PanelScrollGutter, 0)
     };
 
+    protected override Type StyleKeyOverride => typeof(Border);
+
     internal GalleryThreadDock()
     {
         Name = "GalleryThreadDock";
-        Border rule = new()
-        {
-            Classes = { "thread-dock-rule" }, IsHitTestVisible = false, Height = RuleHeight
-        };
+        Classes.Add("thread-dock");
         Header = new DisclosureButton(opensUp: true)
         {
             Name = "GalleryThreadTagsToggle", Classes = { "disclosure" }, Height = WorkspaceMetrics.InputHeight, Focusable = true,
-            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0)
+            Margin = new Thickness(WorkspaceMetrics.SectionInset, HeaderVerticalInset)
         };
         Control icon = CommandBindings.ButtonIcon(QuickTagCommands.ThreadSection, 16, _title);
         icon.VerticalAlignment = VerticalAlignment.Center;
-        Grid label = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = DisclosureButton.IconGap,
-            Children = { icon, _title, _summary } };
+        Grid label = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = DisclosureButton.IconGap,
+            Children = { icon, _title, _summary }
+        };
         Grid.SetColumn(_title, 1);
         Grid.SetColumn(_summary, 2);
         Header.Content = label;
@@ -52,18 +64,43 @@ internal sealed class GalleryThreadDock : StackPanel
         AutomationProperties.SetLiveSetting(_summary, AutomationLiveSetting.Polite);
         AutomationProperties.SetControlTypeOverride(_body, AutomationControlType.Group);
         ScrollViewer.SetIsScrollChainingEnabled(_body, false);
-        Children.Add(rule);
-        Children.Add(Header);
-        Children.Add(_body);
+        _headerSurface.Child = Header;
+        Child = new StackPanel
+        {
+            Name = "GalleryThreadDockContent",
+            Children = { _headerSurface, _headerRule, _body }
+        };
     }
 
     internal DisclosureButton Header { get; }
     internal bool IsExpanded => _body.IsVisible;
     internal event Action? Restored;
 
+    internal int MaximumHeight
+    {
+        get => _maximumHeight;
+        set
+        {
+            int clamped = Math.Clamp(value, Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum);
+            if (clamped == _maximumHeight) return;
+            _maximumHeight = clamped;
+            if (!double.IsNaN(_lastAvailableHeight)) LimitHeight(_lastAvailableHeight);
+            InvalidateMeasure();
+        }
+    }
+
+    internal static double ComputeBodyMaxHeight(double availableHeight, int configuredMaxHeight)
+    {
+        double maxHeight = Math.Clamp(configuredMaxHeight, Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum);
+        double limit = double.IsFinite(availableHeight)
+            ? Math.Min(maxHeight, Math.Min(availableHeight / 2, availableHeight - MinimumMediaViewport))
+            : maxHeight;
+        return Math.Max(0, limit - ExpandedChromeHeight);
+    }
+
     internal void SetContent(ContentControl content)
     {
-        content.Margin = new Thickness(0, 4, WorkspaceMetrics.PanelScrollGutter, 0);
+        content.Margin = new Thickness(0, BodyVerticalInset, WorkspaceMetrics.PanelScrollGutter, BodyVerticalInset);
         _body.Content = content;
     }
 
@@ -71,6 +108,8 @@ internal sealed class GalleryThreadDock : StackPanel
     {
         _restoringExpanded = false;
         _body.IsVisible = expanded;
+        _headerRule.IsVisible = expanded;
+        Classes.Set("expanded", expanded);
         Header.IsChecked = expanded;
         Header.Classes.Set("popup-open", expanded);
     }
@@ -86,8 +125,8 @@ internal sealed class GalleryThreadDock : StackPanel
 
     internal void LimitHeight(double height)
     {
-        _body.MaxHeight = Math.Max(0, Math.Min(height / 2, height - MinimumMediaViewport)
-            - WorkspaceMetrics.InputHeight - RuleHeight);
+        _lastAvailableHeight = height;
+        _body.MaxHeight = ComputeBodyMaxHeight(height, _maximumHeight);
     }
 
     internal void ShowSummary(int tags, int media, int marked, bool offersBatchActions, string? result)
@@ -96,12 +135,14 @@ internal sealed class GalleryThreadDock : StackPanel
         string summary = result ?? Counts(tags, media, marked);
         if (_summary.Text != summary) _summary.Text = summary;
         string shortcut = CommandBindings.Tooltip(QuickTagCommands.ThreadSection, keyContext: "gallery");
-        string state = Texts.T(IsExpanded ? "shortcuts.group.expanded" : "shortcuts.group.collapsed");
+        string state = Texts.T(IsExpanded ? "tags.quick.dock.expanded" : "tags.quick.dock.collapsed");
+        string action = Texts.T(IsExpanded ? "tags.quick.dock.collapse" : "tags.quick.dock.expand");
+        string tip = action + " · " + shortcut + " · " + summary;
         AutomationProperties.SetName(_body, _title.Text);
-        AutomationProperties.SetName(Header, Texts.T(offersBatchActions ? "tags.quick.dock.name" : "tags.quick.thread.chips"));
+        AutomationProperties.SetName(Header, _title.Text);
         AutomationProperties.SetItemStatus(Header, state + " · " + summary);
-        AutomationProperties.SetHelpText(Header, shortcut + " · " + summary);
-        ToolTip.SetTip(Header, shortcut + " · " + summary);
+        AutomationProperties.SetHelpText(Header, tip);
+        ToolTip.SetTip(Header, tip);
     }
 
     private static string Counts(int tags, int media, int marked)

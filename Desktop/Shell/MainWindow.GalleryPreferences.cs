@@ -53,6 +53,7 @@ public partial class MainWindow
         if (_gallery != null) _gallery.VideoSeekStepSeconds = _config.GalleryVideoSeekStepSeconds;
         if (_gallery != null) _gallery.StatusDwellMs = _config.GalleryStatusDwellMs;
         if (_gallery != null) _gallery.PostTagChipLimit = _config.GalleryPostTagChipLimit;
+        if (_gallery != null) _gallery.ThreadDockHeight = _config.GalleryThreadDockHeight;
         if (_gallery != null) _gallery.PanelWidth = GalleryPanelWidthPreference();
         if (_gallery != null) _gallery.ThreadDockExpanded = _desiredGalleryThreadDock ?? _config.GalleryThreadDockExpanded;
         ConfigureGalleryFilmstrip();
