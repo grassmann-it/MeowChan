@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -35,9 +37,14 @@ public sealed partial class MediaPage
     private Border BuildFilterSurface(Control fields)
     {
         ScrollViewer.SetHorizontalScrollBarVisibility(_filterScroll, ScrollBarVisibility.Disabled);
-        StackPanel body = new() { Spacing = 8, Children = { fields, _savedFilters } };
-        _filterScroll.Content = new Border { Padding = new Thickness(0, 0, 12, 0), Child = body };
-        Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 8) };
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space8, Children = { fields, _savedFilters } };
+        _filterScroll.Content = new Border { Padding = new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0), Child = body };
+        Grid header = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+            ColumnSpacing = WorkspaceMetrics.Space8,
+            Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space8)
+        };
         header.Children.Add(_filterSurfaceTitle);
         header.Children.Add(_filterSurfaceReset); Avalonia.Controls.Grid.SetColumn(_filterSurfaceReset, 1);
         header.Children.Add(_filterSurfaceClose); Avalonia.Controls.Grid.SetColumn(_filterSurfaceClose, 2);
@@ -51,7 +58,8 @@ public sealed partial class MediaPage
         Border surface = new()
         {
             Name = "MediaFilterSurface", Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { header, _filterScroll } },
-            Padding = new Thickness(12, 8), Margin = new Thickness(0, 4, 0, 4),
+            Padding = new Thickness(WorkspaceMetrics.Space12),
+            Margin = new Thickness(0, WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4),
             IsVisible = false, Classes = { "workspace-section" }
         };
         KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);
@@ -92,6 +100,7 @@ public sealed partial class MediaPage
         AutomationProperties.SetName(_filterSurface!, Texts.T("media.filters"));
         _filterSurfaceTitle.Text = Texts.T("media.filters");
         _filterSurfaceReset.Content = Texts.T("media.filter.resetAll");
+        CommandBindings.EnsureIconBeforeText(_filterSurfaceReset, CommandCatalog.Get("media.filter.reset-all").Icon);
         ToolTip.SetTip(_filterSurfaceReset, Texts.T("media.filter.resetAllHint"));
         AutomationProperties.SetName(_filterSurfaceReset, Texts.T("media.filter.resetAllHint"));
         OverlayFrame.MakeClose(_filterSurfaceClose, Texts.T("action.close"));

@@ -3,11 +3,14 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -44,7 +47,7 @@ public sealed partial class MediaPage
         foreach (CheckBox flag in new[] { _favoritesOnly, _withoutMediaTags, _missing }) AddFlagCell(flag);
         _tagAdd.HorizontalAlignment = HorizontalAlignment.Stretch;
         _tagAdd.VerticalAlignment = _tagMode.VerticalAlignment = VerticalAlignment.Center;
-        Grid pickers = new() { ColumnSpacing = 8, ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid pickers = new() { ColumnSpacing = WorkspaceMetrics.Space8, ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         pickers.Children.Add(_tagAdd);
         pickers.Children.Add(_tagMode); Avalonia.Controls.Grid.SetColumn(_tagMode, 1);
         StackPanel tagCell = new() { Name = "MediaTagCell", Classes = { "workspace-field" } };
@@ -57,7 +60,7 @@ public sealed partial class MediaPage
         _tagRow = tagRow;
         _moreFilters.HorizontalAlignment = HorizontalAlignment.Left;
         _audioNote.HorizontalAlignment = HorizontalAlignment.Stretch;
-        StackPanel fields = new() { Name = "MediaFilterFields", Spacing = 8 };
+        StackPanel fields = new() { Name = "MediaFilterFields", Spacing = WorkspaceMetrics.Space8 };
         fields.Children.Add(_filterGrid); fields.Children.Add(tagRow); fields.Children.Add(_moreFilters); fields.Children.Add(_audioNote);
         // Sidebar changes can resize just the filter column without changing the window size.
         _filterGrid.SizeChanged += (_, e) =>
@@ -92,19 +95,27 @@ public sealed partial class MediaPage
     internal const double FilterFieldHeight = WorkspaceMetrics.InputHeight;
     private void AddFlagCell(CheckBox flag)
     {
+        flag.HorizontalAlignment = HorizontalAlignment.Stretch;
         flag.VerticalAlignment = VerticalAlignment.Center;
         flag.MinHeight = 0;
+        flag.ContentTemplate = new FuncDataTemplate<object>((content, _) => new TextBlock
+        {
+            Text = content?.ToString(),
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        });
         // The spacer is the height of a one-line field label; it is not read and takes no input.
         // It is no workspace-field-label itself: the labels are real text, the layout checks count them.
         TextBlock spacer = new()
         {
-            [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Body"),
-            FontWeight = Avalonia.Media.FontWeight.SemiBold,
+            [!TextBlock.FontSizeProperty] = new DynamicResourceExtension(DesignTokenKeys.TypeBodySize),
+            FontWeight = FontWeight.SemiBold,
             Text = "\u00A0", Opacity = 0, IsHitTestVisible = false, Name = "MediaFilterFlagSpacer"
         };
         AutomationProperties.SetAccessibilityView(spacer, AccessibilityView.Raw);
         Avalonia.Controls.Grid box = new() { Name = "MediaFilterFlagBox", [!MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput), Children = { flag } };
-        StackPanel cell = new() { Classes = { "workspace-field" }, VerticalAlignment = VerticalAlignment.Bottom, ClipToBounds = true };
+        // Keep short flags level with the dropdowns when a wrapped flag makes their row taller.
+        StackPanel cell = new() { Classes = { "workspace-field" }, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true };
         cell.Children.Add(spacer); cell.Children.Add(box);
         Mirror(cell, flag);
         _filterGrid.Children.Add(cell);

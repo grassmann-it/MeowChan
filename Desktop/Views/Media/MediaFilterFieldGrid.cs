@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using MeowChan.Desktop;
 
 namespace MeowChan;
 
@@ -16,8 +17,8 @@ internal sealed class MediaFilterFieldGrid : Panel
 {
     public static readonly StyledProperty<int> ColumnsProperty =
         AvaloniaProperty.Register<MediaFilterFieldGrid, int>(nameof(Columns), MediaFilterGridLayout.MaximumColumns, coerce: (_, value) => Math.Max(1, value));
-    public static readonly StyledProperty<double> ColumnSpacingProperty = AvaloniaProperty.Register<MediaFilterFieldGrid, double>(nameof(ColumnSpacing), 8);
-    public static readonly StyledProperty<double> RowSpacingProperty = AvaloniaProperty.Register<MediaFilterFieldGrid, double>(nameof(RowSpacing), 8);
+    public static readonly StyledProperty<double> ColumnSpacingProperty = AvaloniaProperty.Register<MediaFilterFieldGrid, double>(nameof(ColumnSpacing), WorkspaceMetrics.Space8);
+    public static readonly StyledProperty<double> RowSpacingProperty = AvaloniaProperty.Register<MediaFilterFieldGrid, double>(nameof(RowSpacing), WorkspaceMetrics.Space8);
 
     static MediaFilterFieldGrid() => AffectsMeasure<MediaFilterFieldGrid>(ColumnsProperty, ColumnSpacingProperty, RowSpacingProperty);
 

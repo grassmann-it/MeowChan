@@ -1,16 +1,16 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
-// M5: the filter section of the media page as a column grid. The page needs Avalonia's platform (icons), which this test host does not
-// start, so what the real controls look like (labels, no overflow at 1440/1100/760/640, the tab key in the window) is driven in the media-page
-// smoke. Here: the pure rules (columns per width, the height share, the column-by-column placement), the panel that applies them without a
-// window (equal columns, closing up, tab order = tree order = column order, nothing wider than its width), the two-way switch, the texts of every bundled
-// language and the source contracts that pin the labels, the stretch, the missing reset button and the missing width literals.
+// M5: the filter section of the media page as a column grid. Test the placement rules and the panel without a window, along with the
+// switch, localized labels and layout contracts. The narrow flag label test uses the page's actual controls in a headless window.
 [Collection("Localization")]
 public sealed class MediaFilterGridTests : IDisposable
 {
@@ -247,6 +247,56 @@ public sealed class MediaFilterGridTests : IDisposable
         grid.Measure(Size.Infinity);
         Assert.Equal(2 * 70 + 8, grid.DesiredSize.Width, 3); // two columns of the widest cell (40 + 10 * 3)
     }
+
+    [Theory]
+    [InlineData("de")]
+    [InlineData("ru")]
+    public void TheMissingFlagWrapsItsFullLabelInA240DipColumn(string language) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.SetLanguage(language);
+        MediaPage page = new(_ => throw new InvalidOperationException("The filter layout does not read the library."));
+        const double columnWidth = 240;
+        page.FilterGrid.Width = columnWidth;
+        Window window = new() { Width = 1000, Height = 800, Content = page };
+        try
+        {
+            window.Show();
+            FilterToggleButton toggle = Assert.Single(page.GetVisualDescendants().OfType<FilterToggleButton>(),
+                button => button.Name == "MediaFilters");
+            toggle.IsChecked = true;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.Equal(1, page.FilterGrid.Columns);
+            CheckBox flag = Assert.Single(page.FilterGrid.GetVisualDescendants().OfType<CheckBox>(),
+                checkBox => checkBox.Name == "MediaShowMissing");
+            flag.BringIntoView();
+            window.UpdateLayout();
+
+            StackPanel cell = Assert.Single(page.FilterGrid.Cells.OfType<StackPanel>(),
+                field => field.GetVisualDescendants().Contains(flag));
+            Assert.Equal(columnWidth, cell.Bounds.Width);
+            Assert.Equal(columnWidth, flag.Bounds.Width);
+            Assert.NotNull(flag.ContentTemplate);
+            string expected = Texts.T("media.showMissing");
+            TextBlock label = Assert.Single(flag.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == expected);
+            Assert.Equal(TextWrapping.Wrap, label.TextWrapping);
+            Assert.Equal(2, label.TextLayout.TextLines.Count);
+            Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed);
+            Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+            Assert.InRange(label.TextLayout.Height, 1, label.Bounds.Height + 1);
+            Point origin = label.TranslatePoint(default, flag)!.Value;
+            Assert.InRange(origin.X, 0, flag.Bounds.Width - label.Bounds.Width + 1);
+            Assert.InRange(origin.Y, 0, flag.Bounds.Height - label.Bounds.Height + 1);
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
 
     // ---- the two-way switch ----
 
