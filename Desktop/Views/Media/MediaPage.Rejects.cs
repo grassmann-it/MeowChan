@@ -34,6 +34,9 @@ public sealed partial class MediaPage
     private bool _rejectsOnly;
     private long? _knownRejectRevision;
     private int _rejectsLoadInFlight;
+    private Task _rejectsLoadTask = Task.CompletedTask;
+
+    internal Task RejectsLoadTaskForTests => _rejectsLoadTask;
 
     /// <summary>How many realized tiles had their deletion-mark badge refreshed on the last update (tests: only realized tiles are touched).</summary>
     internal int RejectBadgeRefreshes { get; private set; }
@@ -198,7 +201,7 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested || !RejectsWired || ReadMediaRejectRevision!() != null
             || Interlocked.Exchange(ref _rejectsLoadInFlight, 1) == 1) return;
-        _ = LoadMediaRejectsInBackgroundAsync();
+        _rejectsLoadTask = LoadMediaRejectsInBackgroundAsync();
     }
 
     private async Task LoadMediaRejectsInBackgroundAsync()
