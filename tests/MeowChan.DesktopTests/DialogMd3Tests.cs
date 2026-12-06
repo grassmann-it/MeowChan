@@ -94,7 +94,8 @@ public sealed class DialogMd3Tests
     public void OriginalExportHasItsPrimaryActionRightMostAndEscapeStopsARunningCopyFirst()
     {
         string source = File.ReadAllText(Source("Desktop/Views/Archive/ArchivePage.Favorites.cs"));
-        Assert.Contains("DialogFooter.Build(start, new Control[] { cancel, openFolder },", source);
+        Assert.Contains("DialogFooter.Build(start, new Control[] { cancel },", source);
+        Assert.Contains("leading: new Control[] { openFolder }", source);
         Assert.Contains("DialogEscape.Attach(dialog, tryCancelLocal: () =>", source);
         Assert.Contains("run.Cancel();", source);
     }
