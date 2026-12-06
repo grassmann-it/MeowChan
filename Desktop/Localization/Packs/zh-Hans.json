@@ -4938,6 +4938,7 @@
     "tags.promotion.reviewLimit": "模型建议文件已达到大小上限。未进行任何更改。",
     "tags.promotion.alternatives": "每组相同的备选建议只选一个模型建议。",
     "tags.promotion.sourceHint": "选中来源标签，预览对应的私人标签后再添加。",
+    "tags.promotion.empty": "没有要预览的标签采纳。",
     "booru.media.tags.none": "提供方没有为此帖子列出任何标签。",
     "booru.media.ownTags.heading": "我的标签",
     "booru.media.ownTags.unavailable": "目前还无法为已下载的提供方媒体添加我的标签。",

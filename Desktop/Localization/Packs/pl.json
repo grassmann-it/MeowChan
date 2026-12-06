@@ -4915,6 +4915,7 @@
     "tags.promotion.reviewLimit": "Plik sugestii modelu osiągnął limit rozmiaru. Nic nie zostało zmienione.",
     "tags.promotion.alternatives": "Wybierz tylko jedną propozycję modelu z każdej grupy zgodnych alternatyw.",
     "tags.promotion.sourceHint": "Zaznacz tagi źródłowe i sprawdź ich prywatne odpowiedniki przed dodaniem.",
+    "tags.promotion.empty": "Brak adoptacji tagów do podglądu.",
     "booru.media.tags.none": "Dostawca nie podaje tagów dla tego postu.",
     "booru.media.ownTags.heading": "Własne tagi",
     "booru.media.ownTags.unavailable": "Do pobranych mediów od dostawcy nie można jeszcze dodawać własnych tagów.",

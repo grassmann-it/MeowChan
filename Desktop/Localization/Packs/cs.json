@@ -4915,6 +4915,7 @@
     "tags.promotion.reviewLimit": "Soubor návrhů modelu dosáhl maximální velikosti. Nic se nezměnilo.",
     "tags.promotion.alternatives": "Z každé skupiny shodných alternativ vyberte pouze jeden návrh modelu.",
     "tags.promotion.sourceHint": "Označte štítky ze zdroje a před přidáním ověřte jejich soukromé cíle.",
+    "tags.promotion.empty": "Žádné přijetí tagů k náhledu.",
     "booru.media.tags.none": "Poskytovatel pro tento příspěvek neuvádí žádné štítky.",
     "booru.media.ownTags.heading": "Vlastní štítky",
     "booru.media.ownTags.unavailable": "Ke staženým médiím poskytovatelů zatím nelze přidávat vlastní štítky.",

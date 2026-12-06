@@ -4883,6 +4883,7 @@
     "tags.promotion.reviewLimit": "Il file dei suggerimenti del modello ha raggiunto la dimensione massima. Non è stato modificato nulla.",
     "tags.promotion.alternatives": "Scegli una sola proposta del modello per ciascun gruppo di alternative equivalenti.",
     "tags.promotion.sourceHint": "Seleziona i tag della fonte e verifica le destinazioni private prima di aggiungerli.",
+    "tags.promotion.empty": "Nessuna adozione di tag da visualizzare in anteprima.",
     "booru.media.tags.none": "Il provider non elenca alcun tag per questo post.",
     "booru.media.ownTags.heading": "Tag personali",
     "booru.media.ownTags.unavailable": "Non è ancora possibile aggiungere tag personali ai media scaricati da un provider.",

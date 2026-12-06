@@ -5143,6 +5143,7 @@
     "tags.promotion.reviewLimit": "Le fichier de suggestions du modèle a atteint sa taille maximale. Rien n’a été modifié.",
     "tags.promotion.alternatives": "Choisissez une seule proposition de modèle par groupe d’alternatives équivalentes.",
     "tags.promotion.sourceHint": "Sélectionnez des tags de source et vérifiez leurs destinations privées avant de les ajouter.",
+    "tags.promotion.empty": "Aucune adoption d’étiquettes à prévisualiser.",
     "booru.media.tags.none": "Le fournisseur n’indique aucun tag pour cette publication.",
     "booru.media.ownTags.heading": "Tags personnels",
     "booru.media.ownTags.unavailable": "Les tags personnels ne peuvent pas encore être ajoutés aux médias téléchargés d’un fournisseur.",

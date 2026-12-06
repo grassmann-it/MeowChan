@@ -5143,6 +5143,7 @@
     "tags.promotion.reviewLimit": "El archivo de sugerencias del modelo ha alcanzado su límite de tamaño. No se cambió nada.",
     "tags.promotion.alternatives": "Elige una sola propuesta de modelo en cada grupo de alternativas coincidentes.",
     "tags.promotion.sourceHint": "Marca etiquetas de la fuente y revisa sus destinos privados antes de añadirlas.",
+    "tags.promotion.empty": "No hay adopciones de etiquetas para previsualizar.",
     "booru.media.tags.none": "El proveedor no indica etiquetas para esta publicación.",
     "booru.media.ownTags.heading": "Etiquetas propias",
     "booru.media.ownTags.unavailable": "Todavía no se pueden añadir etiquetas propias a los medios descargados de un proveedor.",

@@ -4935,6 +4935,7 @@
     "tags.promotion.reviewLimit": "モデル候補ファイルが容量の上限に達しました。変更はありません。",
     "tags.promotion.alternatives": "一致する候補のグループごとに、モデル候補を一つだけ選んでください。",
     "tags.promotion.sourceHint": "提供元のタグを選び、取り込み先を確認してから追加してください。",
+    "tags.promotion.empty": "プレビューするタグの取り込みがありません。",
     "booru.media.tags.none": "プロバイダーはこの投稿にタグを記載していません。",
     "booru.media.ownTags.heading": "独自タグ",
     "booru.media.ownTags.unavailable": "ダウンロードしたプロバイダーのメディアには、まだ独自タグを追加できません。",

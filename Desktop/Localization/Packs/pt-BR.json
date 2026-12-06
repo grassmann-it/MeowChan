@@ -4883,6 +4883,7 @@
     "tags.promotion.reviewLimit": "O arquivo de sugestões do modelo atingiu o limite de tamanho. Nada foi alterado.",
     "tags.promotion.alternatives": "Escolha apenas uma proposta de modelo por grupo de alternativas equivalentes.",
     "tags.promotion.sourceHint": "Marque tags da fonte e confira seus destinos privados antes de adicioná-las.",
+    "tags.promotion.empty": "Nenhuma adoção de tags para pré-visualizar.",
     "booru.media.tags.none": "O provedor não lista tags para esta postagem.",
     "booru.media.ownTags.heading": "Tags próprias",
     "booru.media.ownTags.unavailable": "Ainda não é possível adicionar tags próprias a mídias baixadas de provedores.",

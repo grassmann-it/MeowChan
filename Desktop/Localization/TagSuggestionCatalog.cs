@@ -19,6 +19,7 @@ internal static class TagSuggestionCatalog
         ("tags.promotion.reviewLimit", "The model suggestion file has reached its size limit. Nothing was changed.", "Die Datei für Modellvorschläge hat ihre Größengrenze erreicht. Es wurde nichts geändert."),
         ("tags.promotion.alternatives", "Choose only one model proposal for each set of matching alternatives.", "Wähle je Gruppe übereinstimmender Alternativen nur einen Modellvorschlag."),
         ("tags.promotion.sourceHint", "Mark source tags and preview their private targets before adding them.", "Markiere Quelltags und prüfe vor der Übernahme ihre privaten Ziele."),
+        ("tags.promotion.empty", "No tag adoptions to preview.", "Keine Tag-Übernahmen zum Prüfen."),
         ("tags.suggest.label", "{0} ({1})", "{0} ({1})"),
         ("tags.suggest.used", "{0}, number of uses: {1}", "{0}, Anzahl Verwendungen: {1}"),
         ("tags.suggest.unused", "{0}, not used yet", "{0}, noch nicht verwendet"),

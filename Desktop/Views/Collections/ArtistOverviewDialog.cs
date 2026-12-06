@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Media;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -20,19 +21,46 @@ internal sealed class ArtistOverviewDialog : Window
         {
             Name = "ArtistOverviewList",
             ItemsSource = rows,
-            Margin = new Thickness(16, 0),
-            ItemTemplate = new FuncDataTemplate<ArtistOverviewRow>((row, _) => new TextBlock
+            ItemTemplate = new FuncDataTemplate<ArtistOverviewRow>((row, _) =>
             {
-                Text = row is null ? string.Empty : Texts.T("tags.artist.row", row.Name, row.MediaCount,
-                    Texts.T(row.IsSource ? "tags.artist.origin.source" : "tags.artist.origin.private")),
-                TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                if (row is null) return new TextBlock();
+
+                Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space12 };
+                grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+
+                TextBlock name = new()
+                {
+                    Text = row.Name,
+                    FontWeight = FontWeight.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                ToolTip.SetTip(name, row.Name);
+                AutomationProperties.SetName(name, row.Name);
+                Grid.SetColumn(name, 0);
+                grid.Children.Add(name);
+
+                StackPanel right = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8, VerticalAlignment = VerticalAlignment.Center };
+                TextBlock count = new()
+                {
+                    Text = row.MediaCount.ToString(),
+                    Classes = { "workspace-meta", "tnum" }
+                };
+                right.Children.Add(count);
+                string originText = Texts.T(row.IsSource ? "tags.artist.origin.source" : "tags.artist.origin.private");
+                Border badge = WorkspaceChips.MarkReadOnly(WorkspaceChips.CreateBadge("ArtistOriginBadge", originText, compact: true));
+                right.Children.Add(badge);
+                Grid.SetColumn(right, 1);
+                grid.Children.Add(right);
+
+                return grid;
             })
         };
         AutomationProperties.SetName(list, Title);
         Button close = new() { Name = "ArtistOverviewClose", Content = Texts.T("action.close") };
         Button open = new() { Name = "ArtistOverviewOpenFilter", Content = Texts.T("tags.artist.openFilter"), IsEnabled = false };
-        TextBlock intro = new() { Text = Texts.T(rows.Count == 0 ? "tags.artist.empty" : "tags.artist.intro"),
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        close.Classes.Add("subtle");
+        open.Classes.Add("primary");
         close.Click += (_, _) => Close();
         open.Click += (_, _) => OpenSelected();
         list.SelectionChanged += (_, _) => open.IsEnabled = list.SelectedItem is ArtistOverviewRow;
@@ -43,7 +71,11 @@ internal sealed class ArtistOverviewDialog : Window
             args.Handled = true;
             OpenSelected();
         };
-        DialogWindow.Frame(this, DialogFrame.Build(intro, list, DialogFooter.Build(open, [close]), fillBody: true),
+        Control? header = rows.Count > 0 ? DialogSections.Subtitle(Texts.T("tags.artist.intro")) : null;
+        Control body = rows.Count == 0
+            ? DialogFrame.Body(WorkspaceEmptyState.Create("ArtistOverviewEmpty", Texts.T("tags.artist.empty")))
+            : DialogFrame.Body(list);
+        DialogWindow.Frame(this, DialogFrame.Build(header, body, DialogFooter.Build(open, [close]), fillBody: true),
             modal: true, captionName: "ArtistOverviewChrome");
         DialogEscape.Attach(this);
 
