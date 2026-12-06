@@ -7,6 +7,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.DesktopTests;
 
@@ -67,8 +68,9 @@ public sealed class MediaContextMenuUiH1Tests
                     "gallery.open", "favorites.toggle", "media.rating.edit", "media.export-original",
                     "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external",
                     "media.details", "gallery.show-in-thread", "media.filter.onlyThread", "media.occurrences",
-                    "media.find-similar", "rules.edit-scope", "media.menu.selectionAndMatches", "media.menu.unavailable"
+                    PhotoSimilarityMenu.ActionId, "rules.edit-scope", "media.menu.selectionAndMatches", "media.menu.unavailable"
                 ];
+                string[] expectedSelectionChildren = ["media.selection.export", "media.exportAll", "media.queue.all"];
 
                 foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
                 {
@@ -109,18 +111,27 @@ public sealed class MediaContextMenuUiH1Tests
 
                             foreach (string id in expectedUntrimmed)
                             {
-                                MenuItem? item = menu.Items.OfType<MenuItem>().FirstOrDefault(candidate => Equals(candidate.Tag, id));
-                                if (item == null || !item.IsEffectivelyVisible) continue;
-                                ContentPresenter header = Assert.Single(item.GetVisualDescendants().OfType<ContentPresenter>(),
-                                    part => part.Name == "PART_HeaderPresenter");
-                                TextBlock label = Assert.IsAssignableFrom<TextBlock>(header.Child);
-                                string text = Assert.IsType<string>(label.Text);
-                                double required = MenuLayout.TextWidth(label, text);
-                                Assert.True(required <= label.Bounds.Width + 1,
-                                    $"{language}/{theme} {id} (\"{text}\") needs {required:0.#} dip, has {label.Bounds.Width:0.#} dip.");
-                                Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed,
-                                    $"{language}/{theme} {id} (\"{text}\") collapsed with ellipsis.");
+                                MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), candidate => Equals(candidate.Tag, id));
+                                Assert.True(item.IsEffectivelyVisible, $"{language}/{theme} {id} is not visible.");
                             }
+                            foreach (MenuItem item in menu.Items.OfType<MenuItem>().Where(candidate => candidate.IsEffectivelyVisible))
+                                AssertMenuLabelFits(item, $"{language}/{theme} {item.Tag}");
+
+                            MenuItem selectionMenuItem = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.selectionAndMatches"));
+                            selectionMenuItem.IsSubMenuOpen = true;
+                            await BooruTestSupport.WaitAsync(() =>
+                                selectionMenuItem.IsSubMenuOpen && selectionMenuItem.Items.OfType<MenuItem>().All(child =>
+                                    child.GetVisualDescendants().OfType<ContentPresenter>()
+                                        .FirstOrDefault(part => part.Name == "PART_HeaderPresenter")?.Child is TextBlock { Bounds.Width: > 0 }),
+                                $"selection submenu layout in {language}/{theme}");
+                            ContextGestures.Settle(window);
+                            foreach (string id in expectedSelectionChildren)
+                            {
+                                MenuItem child = Assert.Single(selectionMenuItem.Items.OfType<MenuItem>(), candidate => Equals(candidate.Tag, id));
+                                Assert.True(child.IsEffectivelyVisible, $"{language}/{theme} submenu {id} is not visible.");
+                                AssertMenuLabelFits(child, $"{language}/{theme} submenu {id}");
+                            }
+                            selectionMenuItem.IsSubMenuOpen = false;
                         }
                         finally
                         {
@@ -137,4 +148,17 @@ public sealed class MediaContextMenuUiH1Tests
                 Texts.SetLanguage(originalLanguage);
             }
         });
+
+    private static void AssertMenuLabelFits(MenuItem item, string context)
+    {
+        ContentPresenter header = Assert.Single(item.GetVisualDescendants().OfType<ContentPresenter>(),
+            part => part.Name == "PART_HeaderPresenter");
+        TextBlock label = Assert.IsAssignableFrom<TextBlock>(header.Child);
+        string text = Assert.IsType<string>(label.Text);
+        double required = MenuLayout.TextWidth(label, text);
+        Assert.True(required <= label.Bounds.Width + 1,
+            $"{context} (\"{text}\") needs {required:0.#} dip, has {label.Bounds.Width:0.#} dip.");
+        Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed,
+            $"{context} (\"{text}\") collapsed with ellipsis.");
+    }
 }
