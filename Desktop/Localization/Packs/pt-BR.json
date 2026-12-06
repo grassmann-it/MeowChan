@@ -7219,6 +7219,12 @@
     "budgets.photoHashDecodeMiB": "Semelhança de fotos: limite de buffer do decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memória nativa estimada máxima de buffer do decodificador reservada entre as tarefas ativas de semelhança de fotos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Semelhança de fotos: limite do cache do índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "budgets.clipboardPollIntervalSeconds": "Intervalo de verificação da área de transferência (segundos)",
+    "budgets.clipboardPollIntervalSecondsHint": "Com que frequência o MeowChan verifica a área de transferência em busca de links de threads enquanto o monitoramento da área de transferência está ativo. Valores menores reagem mais rápido; valores maiores economizam um pouco de CPU em segundo plano. Vale assim que as configurações são salvas. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Máximo de links “Mostrar na lista” para duplicatas",
+    "budgets.admissionDuplicateLinkLimitHint": "Quantos links “Mostrar na lista” são oferecidos após uma adição quando alguns links já estavam sendo acompanhados. As demais duplicatas continuam sendo informadas no resultado, só que sem link. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Duração do destaque de um acompanhamento recém-adicionado (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Por quanto tempo o MeowChan espera para selecionar e rolar até a linha de um acompanhamento recém-adicionado enquanto a lista ainda está sendo montada. Depois disso, a lista não é alterada. Padrão: {0} ms. Faixa: {1}–{2} ms."
   }
 }

@@ -7219,6 +7219,12 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.clipboardPollIntervalSeconds": "Intervallo di controllo degli appunti (secondi)",
+    "budgets.clipboardPollIntervalSecondsHint": "Con quale frequenza MeowChan controlla gli appunti alla ricerca di link a thread finché il monitoraggio degli appunti è attivo. Valori bassi reagiscono più in fretta; valori alti risparmiano un po' di CPU in background. Si applica non appena le impostazioni vengono salvate. Predefinito: {0} s. Intervallo: {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Numero massimo di link «Mostra nell'elenco» per i duplicati",
+    "budgets.admissionDuplicateLinkLimitHint": "Quanti link «Mostra nell'elenco» vengono offerti dopo un'aggiunta quando alcuni link erano già monitorati. Gli altri duplicati vengono comunque indicati nel risultato, solo senza link. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Durata dell'evidenziazione di un monitoraggio nuovo (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Per quanto tempo MeowChan attende di selezionare e scorrere fino alla riga di un monitoraggio appena aggiunto mentre l'elenco è ancora in costruzione. Trascorso questo tempo, l'elenco non viene più toccato. Predefinito: {0} ms. Intervallo: {1}–{2} ms."
   }
 }

@@ -120,6 +120,15 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.PluginWorkerGen0BudgetMiB), "budgets.pluginWorkerShortLivedMiB",
             Config.PluginWorkerGen0BudgetMiBDefault, Config.PluginWorkerGen0BudgetMiBMinimum, Config.PluginWorkerGen0BudgetMiBMaximum,
             config => config.PluginWorkerGen0BudgetMiB, (config, value) => config.PluginWorkerGen0BudgetMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.ClipboardPollIntervalSeconds), "budgets.clipboardPollIntervalSeconds",
+            Config.ClipboardPollIntervalSecondsDefault, Config.ClipboardPollIntervalSecondsMinimum, Config.ClipboardPollIntervalSecondsMaximum,
+            config => config.ClipboardPollIntervalSeconds, (config, value) => config.ClipboardPollIntervalSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.AdmissionDuplicateLinkLimit), "budgets.admissionDuplicateLinkLimit",
+            Config.AdmissionDuplicateLinkLimitDefault, Config.AdmissionDuplicateLinkLimitMinimum, Config.AdmissionDuplicateLinkLimitMaximum,
+            config => config.AdmissionDuplicateLinkLimit, (config, value) => config.AdmissionDuplicateLinkLimit = value);
+        AddCatalogLimitRow(nameof(Config.AdmissionRevealMilliseconds), "budgets.admissionRevealMilliseconds",
+            Config.AdmissionRevealMillisecondsDefault, Config.AdmissionRevealMillisecondsMinimum, Config.AdmissionRevealMillisecondsMaximum,
+            config => config.AdmissionRevealMilliseconds, (config, value) => config.AdmissionRevealMilliseconds = value, "settings.unitMilliseconds");
         AddCatalogLimitRow(nameof(Config.RestoreStartWindowSeconds), "budgets.restoreStartWindowSeconds",
             Config.RestoreStartWindowSecondsDefault, Config.RestoreStartWindowSecondsMinimum, Config.RestoreStartWindowSecondsMaximum,
             config => config.RestoreStartWindowSeconds, (config, value) => config.RestoreStartWindowSeconds = value, "settings.unitSeconds");

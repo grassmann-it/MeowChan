@@ -7285,6 +7285,12 @@
     "budgets.photoHashDecodeMiB": "Podobnost fotografií: limit vyrovnávací paměti dekodéru (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maximální odhadovaná nativní vyrovnávací paměť dekodéru vyhrazená napříč běžícími úlohami podobnosti fotografií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobnost fotografií: limit mezipaměti indexu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "budgets.clipboardPollIntervalSeconds": "Interval kontroly schránky (sekundy)",
+    "budgets.clipboardPollIntervalSecondsHint": "Jak často MeowChan kontroluje schránku kvůli odkazům na vlákna, dokud je sledování schránky zapnuté. Nižší hodnoty reagují rychleji; vyšší šetří trochu procesoru na pozadí. Platí ihned po uložení nastavení. Výchozí hodnota: {0} s. Rozsah: {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Nejvyšší počet odkazů „Zobrazit v seznamu“ u duplicit",
+    "budgets.admissionDuplicateLinkLimitHint": "Kolik odkazů „Zobrazit v seznamu“ se nabídne po přidání, když některé odkazy už byly sledovány. Další duplicity se dál hlásí ve výsledku, jen bez odkazu. Výchozí hodnota: {0}. Rozsah: {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Doba zvýraznění nově přidaného sledování (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Jak dlouho MeowChan čeká, aby vybral řádek nově přidaného sledování a posunul k němu seznam, dokud se seznam ještě sestavuje. Poté se seznam nemění. Výchozí hodnota: {0} ms. Rozsah: {1}–{2} ms."
   }
 }

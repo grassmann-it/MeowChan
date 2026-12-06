@@ -7080,6 +7080,12 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "budgets.clipboardPollIntervalSeconds": "剪贴板检查间隔（秒）",
+    "budgets.clipboardPollIntervalSecondsHint": "开启剪贴板监视时，MeowChan 检查剪贴板中是否有帖子链接的频率。数值越小反应越快，数值越大越能节省一点后台 CPU。保存设置后立即生效。默认值：{0} 秒。范围：{1}–{2} 秒。",
+    "budgets.admissionDuplicateLinkLimit": "重复链接的“在列表中显示”链接数量上限",
+    "budgets.admissionDuplicateLinkLimitHint": "当部分链接已在监视中时，添加后提供的“在列表中显示”链接数量。其余重复项仍会在结果中列出，只是没有链接。默认值：{0}。范围：{1}–{2}。",
+    "budgets.admissionRevealMilliseconds": "新添加监视的高亮时长（毫秒）",
+    "budgets.admissionRevealMillisecondsHint": "列表仍在构建时，MeowChan 等待选中并滚动到新添加监视所在行的时间。超过该时间后不再改动列表。默认值：{0} 毫秒。范围：{1}–{2} 毫秒。"
   }
 }

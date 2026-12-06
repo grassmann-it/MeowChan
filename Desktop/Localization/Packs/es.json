@@ -7213,6 +7213,12 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "budgets.clipboardPollIntervalSeconds": "Intervalo de comprobación del portapapeles (segundos)",
+    "budgets.clipboardPollIntervalSecondsHint": "Con qué frecuencia MeowChan revisa el portapapeles en busca de enlaces de hilos mientras la supervisión del portapapeles está activada. Los valores bajos reaccionan antes; los altos ahorran algo de CPU en segundo plano. Se aplica en cuanto se guardan los ajustes. Predeterminado: {0} s. Rango: {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Máximo de enlaces «Mostrar en la lista» para duplicados",
+    "budgets.admissionDuplicateLinkLimitHint": "Cuántos enlaces «Mostrar en la lista» se ofrecen tras añadir cuando algunos enlaces ya estaban en seguimiento. Los demás duplicados se siguen indicando en el resultado, solo que sin enlace. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Duración del resaltado de un seguimiento nuevo (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Cuánto tiempo espera MeowChan para seleccionar y desplazar hasta la fila de un seguimiento recién añadido mientras la lista aún se está construyendo. Pasado ese tiempo, la lista no se toca. Predeterminado: {0} ms. Rango: {1}–{2} ms."
   }
 }

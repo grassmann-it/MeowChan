@@ -7213,6 +7213,12 @@
     "budgets.photoHashDecodeMiB": "Similarité photo : budget de tampon du décodeur (MiB)",
     "budgets.photoHashDecodeMiBHint": "Mémoire tampon native estimée maximale réservée pour l’ensemble des tâches de similarité photo en cours. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similarité photo : limite du cache d’index (MiB)",
-    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "budgets.clipboardPollIntervalSeconds": "Intervalle de vérification du presse-papiers (secondes)",
+    "budgets.clipboardPollIntervalSecondsHint": "Fréquence à laquelle MeowChan consulte le presse-papiers pour y chercher des liens de fils tant que la surveillance du presse-papiers est activée. Des valeurs basses réagissent plus vite ; des valeurs élevées économisent un peu de processeur en arrière-plan. S'applique dès l'enregistrement des réglages. Par défaut : {0} s. Plage : {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Nombre maximal de liens « Afficher dans la liste » pour les doublons",
+    "budgets.admissionDuplicateLinkLimitHint": "Nombre de liens « Afficher dans la liste » proposés après un ajout lorsque certains liens étaient déjà suivis. Les autres doublons restent signalés dans le résultat, simplement sans lien. Par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Durée de mise en évidence d'un suivi ajouté (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Durée pendant laquelle MeowChan attend pour sélectionner la ligne d'un suivi qui vient d'être ajouté et y faire défiler la liste, tant que celle-ci est encore en cours de construction. Passé ce délai, la liste n'est plus modifiée. Par défaut : {0} ms. Plage : {1}–{2} ms."
   }
 }

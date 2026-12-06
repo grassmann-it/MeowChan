@@ -7285,6 +7285,12 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "budgets.clipboardPollIntervalSeconds": "Odstęp sprawdzania schowka (sekundy)",
+    "budgets.clipboardPollIntervalSecondsHint": "Jak często MeowChan sprawdza schowek pod kątem linków do wątków, gdy monitorowanie schowka jest włączone. Niższe wartości reagują szybciej; wyższe oszczędzają nieco procesora w tle. Obowiązuje od razu po zapisaniu ustawień. Domyślnie: {0} s. Zakres: {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Maksymalna liczba linków „Pokaż na liście” dla duplikatów",
+    "budgets.admissionDuplicateLinkLimitHint": "Ile linków „Pokaż na liście” jest oferowanych po dodaniu, gdy część linków była już obserwowana. Pozostałe duplikaty nadal są wymieniane w wyniku, tylko bez linku. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Czas wyróżnienia nowo dodanej obserwacji (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Jak długo MeowChan czeka, by zaznaczyć wiersz świeżo dodanej obserwacji i przewinąć do niego, gdy lista jest jeszcze budowana. Po tym czasie lista pozostaje bez zmian. Domyślnie: {0} ms. Zakres: {1}–{2} ms."
   }
 }

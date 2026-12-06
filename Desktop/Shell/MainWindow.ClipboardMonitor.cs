@@ -27,7 +27,7 @@ public partial class MainWindow
 
     private void InitializeClipboardMonitor()
     {
-        _clipboardUrlTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _clipboardUrlTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_config.GetIntakeLimitOptions().Clamped().ClipboardPollIntervalSeconds) };
         _clipboardUrlTimer.Tick += OnClipboardMonitorTick;
         RefreshClipboardMonitor();
     }
@@ -35,6 +35,8 @@ public partial class MainWindow
     private void RefreshClipboardMonitor()
     {
         bool enabled = _config.MonitorClipboardUrls && !_isClosing;
+        if (_clipboardUrlTimer != null)
+            _clipboardUrlTimer.Interval = TimeSpan.FromSeconds(_config.GetIntakeLimitOptions().Clamped().ClipboardPollIntervalSeconds);
         _clipboardUrlMonitor.Configure(_config.ClipboardUrlLimit, _config.ClipboardTextLimitKiB * 1024);
         // Capture the loaded opt-in on the first refresh (which can precede Opened/Ready).
         // Later OFF -> ON saves deliberately process existing text, even before the first poll.
