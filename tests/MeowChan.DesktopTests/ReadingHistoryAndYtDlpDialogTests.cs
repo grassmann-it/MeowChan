@@ -354,7 +354,9 @@ public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
             string progress = Texts.T("ytdlp.resolving");
 
             clipboard.SetException(new IOException("late clipboard failure"));
-            await BooruTestSupport.WaitAsync(() => paste.IsEnabled, "old clipboard read settled");
+            var pasting = typeof(YtDlpImportDialog).GetField("_pasting",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            await BooruTestSupport.WaitAsync(() => !(bool)pasting.GetValue(dialog)!, "old clipboard read settled");
             Dispatcher.UIThread.RunJobs();
             TextBlock status = Assert.Single(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Name == YtDlpImportDialog.StatusName);
             Border errorStrip = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(), b => b.Name == DialogFrame.ErrorStripName);
