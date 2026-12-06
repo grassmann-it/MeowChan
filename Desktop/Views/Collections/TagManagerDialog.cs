@@ -76,6 +76,9 @@ internal sealed class TagManagerDialog : Window
     private readonly ListBox _duplicateList = new() { Name = "TagManagerDuplicateList", MaxHeight = 160 };
     private readonly Button _duplicateMerge = new() { Name = "TagManagerDuplicateMerge" };
     private readonly HashSet<TagId> _selectedIds = new();
+    private PrivateTagStoreSnapshot? _prunedSnapshot;
+    private string? _duplicateLanguage;
+    private bool _rebindDuplicates;
     private bool _additiveSelection;
     private IReadOnlyList<TagId>? _merging;
     private TagId? _confirming;
@@ -201,8 +204,9 @@ internal sealed class TagManagerDialog : Window
         _list.AddHandler(KeyDownEvent, OnListKeyDownFinished, RoutingStrategies.Bubble, handledEventsToo: true);
         _list.SelectionChanged += OnSelection;
         _sort.SelectionChanged += OnSortChanged;
-        _name.TextChanged += OnDraftTextChanged;
-        _aliasName.TextChanged += OnDraftTextChanged;
+        // TextProperty, not TextChanged: Avalonia defers TextChanged, so immediate button-state checks and Enter would see stale IsEnabled.
+        _name.PropertyChanged += OnDraftTextPropertyChanged;
+        _aliasName.PropertyChanged += OnDraftTextPropertyChanged;
         foreach (Button button in new[] { _rename, _delete, _merge, _aliasAdd, _aliasRemove, _duplicateMerge })
             ToolTip.SetShowOnDisabled(button, true);
         MeowChan.Desktop.Controls.IconButtons.WithText(_rename, "edit-2"); // I1b: Rename carries a catalog icon; Delete and its confirmation stay text (no trash icon in the catalog).
@@ -260,7 +264,10 @@ internal sealed class TagManagerDialog : Window
     private void OnSearchQueryChanged(object? sender, EventArgs e) { if (!_closed && !_refreshing) Refresh(); }
     private void OnClearSearch(object? sender, RoutedEventArgs e) => _search.ClearAndFocus();
     private void OnSortChanged(object? sender, SelectionChangedEventArgs e) { if (!_refreshing) Refresh(); }
-    private void OnDraftTextChanged(object? sender, TextChangedEventArgs e) { if (!_closed && !_refreshing) UpdateActionStates(); }
+    private void OnDraftTextPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (!_closed && !_refreshing && e.Property == TextBox.TextProperty) UpdateActionStates();
+    }
 
     private void OnOpened(object? sender, EventArgs e)
     {
@@ -268,7 +275,12 @@ internal sealed class TagManagerDialog : Window
         else _close.Focus();
     }
     private void OnSessionUpdated() => Dispatcher.UIThread.Post(Refresh);
-    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Refresh);
+    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        if (_closed) return;
+        _rebindDuplicates = true;
+        Refresh();
+    });
 
     private void OnSelection(object? sender, SelectionChangedEventArgs e)
     {
@@ -486,10 +498,21 @@ internal sealed class TagManagerDialog : Window
 
         string query = (_search.Text ?? string.Empty).Trim();
         int selectedBefore = _selectedIds.Count;
-        HashSet<TagId> existing = _session.Rows.Select(row => row.Id).ToHashSet();
-        _selectedIds.IntersectWith(existing);
+        if (!ReferenceEquals(_prunedSnapshot, _session.Snapshot))
+        {
+            if (_selectedIds.Count > 0)
+            {
+                HashSet<TagId> existing = _session.Rows.Select(row => row.Id).ToHashSet();
+                _selectedIds.IntersectWith(existing);
+            }
+            _prunedSnapshot = _session.Snapshot;
+        }
         string? alias = (_aliasList.SelectedItem as PrivateTagAlias)?.Name.Key;
         TagDuplicateGroup? duplicate = _duplicateList.SelectedItem as TagDuplicateGroup;
+        string language = Texts.Language;
+        bool rebindDuplicates = _rebindDuplicates
+            || (_duplicateLanguage != null && !string.Equals(_duplicateLanguage, language, StringComparison.Ordinal));
+        _rebindDuplicates = false;
         IReadOnlyList<TagManagerRow> rows;
         _refreshing = true;
         try
@@ -503,9 +526,23 @@ internal sealed class TagManagerDialog : Window
             _aliasList.ItemsSource = aliases;
             _aliasList.SelectedItem = aliases.FirstOrDefault(item => item.Name.Key == alias);
             IReadOnlyList<TagDuplicateGroup> groups = _session.CanMerge ? _session.Duplicates() : Array.Empty<TagDuplicateGroup>();
-            _duplicateList.ItemsSource = groups;
-            HashSet<TagId>? previous = duplicate?.Tags.Select(tag => tag.Id).ToHashSet();
-            _duplicateList.SelectedItem = previous == null ? null : groups.FirstOrDefault(group => previous.SetEquals(group.Tags.Select(tag => tag.Id)));
+            if (!ReferenceEquals(_duplicateList.ItemsSource, groups))
+            {
+                _duplicateList.ItemsSource = groups;
+                _duplicateLanguage = language;
+                HashSet<TagId>? previous = duplicate?.Tags.Select(tag => tag.Id).ToHashSet();
+                _duplicateList.SelectedItem = previous == null ? null : groups.FirstOrDefault(group => previous.SetEquals(group.Tags.Select(tag => tag.Id)));
+            }
+            else if (rebindDuplicates)
+            {
+                _duplicateLanguage = language;
+                if (groups.Count > 0)
+                {
+                    _duplicateList.ItemsSource = null;
+                    _duplicateList.ItemsSource = groups;
+                    _duplicateList.SelectedItem = duplicate;
+                }
+            }
         }
         finally { _refreshing = false; }
         TagManagerRow? current = Selected;
@@ -658,8 +695,8 @@ internal sealed class TagManagerDialog : Window
         _list.RemoveHandler(KeyDownEvent, OnListKeyDownFinished);
         _list.SelectionChanged -= OnSelection;
         _sort.SelectionChanged -= OnSortChanged;
-        _name.TextChanged -= OnDraftTextChanged;
-        _aliasName.TextChanged -= OnDraftTextChanged;
+        _name.PropertyChanged -= OnDraftTextPropertyChanged;
+        _aliasName.PropertyChanged -= OnDraftTextPropertyChanged;
         _rename.Click -= OnRename; _delete.Click -= OnDelete; _confirmDelete.Click -= OnConfirmDelete;
         _keep.Click -= OnKeep; _close.Click -= OnClose;
         _orphanCheck.Click -= OnOrphanCheck; _orphanRemove.Click -= OnOrphanRemove;
