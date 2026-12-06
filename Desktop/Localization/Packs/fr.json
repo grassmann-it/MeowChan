@@ -5566,6 +5566,8 @@
     "tags.quick.dock.name": "Étiquettes du fil et actions groupées",
     "tags.quick.dock.expand": "Développer le panneau du fil",
     "tags.quick.dock.collapse": "Réduire le panneau du fil",
+    "tags.quick.dock.expanded": "Déplié",
+    "tags.quick.dock.collapsed": "Replié",
     "tags.quick.dock.tags": "{0} étiquettes",
     "tags.quick.dock.tags.one": "{0} étiquette",
     "tags.quick.dock.media": "{0} médias",

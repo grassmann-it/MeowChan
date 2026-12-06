@@ -5506,6 +5506,8 @@
     "tags.quick.dock.name": "スレッドタグと一括操作",
     "tags.quick.dock.expand": "スレッドドックを展開",
     "tags.quick.dock.collapse": "スレッドドックを折りたたむ",
+    "tags.quick.dock.expanded": "展開済み",
+    "tags.quick.dock.collapsed": "折りたたみ済み",
     "tags.quick.dock.tags": "タグ {0} 件",
     "tags.quick.dock.media": "メディア {0} 件",
     "tags.quick.dock.marked": "選択済み {0} 件",

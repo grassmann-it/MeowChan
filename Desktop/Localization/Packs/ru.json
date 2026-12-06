@@ -5602,6 +5602,8 @@
     "tags.quick.dock.name": "Теги темы и массовые действия",
     "tags.quick.dock.expand": "Развернуть панель темы",
     "tags.quick.dock.collapse": "Свернуть панель темы",
+    "tags.quick.dock.expanded": "Развёрнуто",
+    "tags.quick.dock.collapsed": "Свёрнуто",
     "tags.quick.dock.tags": "{0} тегов",
     "tags.quick.dock.tags.one": "{0} тег",
     "tags.quick.dock.media": "{0} файлов",

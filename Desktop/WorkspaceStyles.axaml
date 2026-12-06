@@ -2558,6 +2558,9 @@
         <Setter Property="BorderThickness" Value="0,1,0,0" />
         <Setter Property="CornerRadius" Value="0,0,4,4" />
     </Style>
+    <Style Selector="Border.thread-dock-header">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
+    </Style>
     <Style Selector="Border.thread-dock-shadow">
         <Setter Property="Height" Value="{StaticResource Workspace.Space.8}" />
         <Setter Property="IsHitTestVisible" Value="False" />

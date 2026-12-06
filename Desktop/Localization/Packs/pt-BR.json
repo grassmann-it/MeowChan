@@ -5569,6 +5569,8 @@
     "tags.quick.dock.name": "Tags da conversa e ações em lote",
     "tags.quick.dock.expand": "Expandir o painel da conversa",
     "tags.quick.dock.collapse": "Recolher o painel da conversa",
+    "tags.quick.dock.expanded": "Expandido",
+    "tags.quick.dock.collapsed": "Recolhido",
     "tags.quick.dock.tags": "{0} etiquetas",
     "tags.quick.dock.tags.one": "{0} etiqueta",
     "tags.quick.dock.media": "{0} mídias",

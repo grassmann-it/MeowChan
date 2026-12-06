@@ -5506,6 +5506,8 @@
     "tags.quick.dock.name": "스레드 태그 및 일괄 작업",
     "tags.quick.dock.expand": "스레드 도크 펼치기",
     "tags.quick.dock.collapse": "스레드 도크 접기",
+    "tags.quick.dock.expanded": "펼침",
+    "tags.quick.dock.collapsed": "접힘",
     "tags.quick.dock.tags": "태그 {0}개",
     "tags.quick.dock.media": "미디어 {0}개",
     "tags.quick.dock.marked": "{0}개 선택됨",

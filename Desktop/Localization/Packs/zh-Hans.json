@@ -5509,6 +5509,8 @@
     "tags.quick.dock.name": "主题标签和批量操作",
     "tags.quick.dock.expand": "展开主题停靠栏",
     "tags.quick.dock.collapse": "折叠主题停靠栏",
+    "tags.quick.dock.expanded": "已展开",
+    "tags.quick.dock.collapsed": "已折叠",
     "tags.quick.dock.tags": "{0} 个标签",
     "tags.quick.dock.media": "{0} 个媒体",
     "tags.quick.dock.marked": "已选 {0} 个",

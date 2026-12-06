@@ -35,12 +35,17 @@ internal sealed partial class GalleryViewer
     }
 
     // Ctrl+Shift+T: the tag panel, or why the shown medium has none (the reason the Tags row and segment show).
-    private void RequestTagsByKey()
+    private void RequestTagsByKey(bool expandThreadDock = false)
     {
         if (!_tagPanelOpen && _entry != null && !(_tagNames != null && CanRequestFavorite))
         {
             ExplainBlocked(_tagsUnavailableReason ?? MediaMenuReasons.TagsUnknown);
             return;
+        }
+        if (expandThreadDock && !_tagPanelOpen)
+        {
+            ThreadDockExpanded = true;
+            ThreadDockExpandedChanged?.Invoke(true);
         }
         RequestTags();
     }

@@ -215,7 +215,7 @@ internal static class GalleryTagSidebarChecks
         Require(viewer.IsTaggingMode && walk != null && ReferenceEquals(walk, window.GalleryTagging), "Tag did not resume the parked queue.");
         Require(ReferenceEquals(surface, viewer.TagSurface) && dock.IsExpanded
             && !dock.GetVisualDescendants().OfType<MediaStampBar>().Any()
-            && AutomationProperties.GetName(dock.Header) == Texts.T("tags.quick.thread.chips"),
+            && AutomationProperties.GetName(dock.Header) == Texts.T("gallery.thread"),
             "Resuming reused the Tags panel but did not restore its thread-only dock.");
         await CaptureAsync("dark-1380x850-queue-resumed");
         Click(Find<Button>(viewer, "GalleryClose"));

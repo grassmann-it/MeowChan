@@ -5569,6 +5569,8 @@
     "tags.quick.dock.name": "Tag del thread e azioni in blocco",
     "tags.quick.dock.expand": "Espandi il pannello del thread",
     "tags.quick.dock.collapse": "Comprimi il pannello del thread",
+    "tags.quick.dock.expanded": "Espanso",
+    "tags.quick.dock.collapsed": "Compresso",
     "tags.quick.dock.tags": "{0} etichette",
     "tags.quick.dock.tags.one": "{0} etichetta",
     "tags.quick.dock.media": "{0} file",

@@ -30,6 +30,7 @@ internal sealed class GalleryThreadDock : Border
         Name = "GalleryThreadDockHeaderRule", Classes = { "thread-dock-rule" },
         IsHitTestVisible = false, IsVisible = false, Height = RuleHeight
     };
+    private readonly Border _headerSurface = new() { Name = "GalleryThreadDockHeader", Classes = { "thread-dock-header" } };
     private readonly ScrollViewer _body = new()
     {
         Name = "GalleryThreadDockScroll", IsVisible = false, Focusable = false,
@@ -63,10 +64,11 @@ internal sealed class GalleryThreadDock : Border
         AutomationProperties.SetLiveSetting(_summary, AutomationLiveSetting.Polite);
         AutomationProperties.SetControlTypeOverride(_body, AutomationControlType.Group);
         ScrollViewer.SetIsScrollChainingEnabled(_body, false);
+        _headerSurface.Child = Header;
         Child = new StackPanel
         {
             Name = "GalleryThreadDockContent",
-            Children = { Header, _headerRule, _body }
+            Children = { _headerSurface, _headerRule, _body }
         };
     }
 
@@ -133,11 +135,11 @@ internal sealed class GalleryThreadDock : Border
         string summary = result ?? Counts(tags, media, marked);
         if (_summary.Text != summary) _summary.Text = summary;
         string shortcut = CommandBindings.Tooltip(QuickTagCommands.ThreadSection, keyContext: "gallery");
-        string state = Texts.T(IsExpanded ? "shortcuts.group.expanded" : "shortcuts.group.collapsed");
+        string state = Texts.T(IsExpanded ? "tags.quick.dock.expanded" : "tags.quick.dock.collapsed");
         string action = Texts.T(IsExpanded ? "tags.quick.dock.collapse" : "tags.quick.dock.expand");
         string tip = action + " · " + shortcut + " · " + summary;
         AutomationProperties.SetName(_body, _title.Text);
-        AutomationProperties.SetName(Header, Texts.T(offersBatchActions ? "tags.quick.dock.name" : "tags.quick.thread.chips"));
+        AutomationProperties.SetName(Header, _title.Text);
         AutomationProperties.SetItemStatus(Header, state + " · " + summary);
         AutomationProperties.SetHelpText(Header, tip);
         ToolTip.SetTip(Header, tip);

@@ -5566,6 +5566,8 @@
     "tags.quick.dock.name": "Etiquetas del hilo y acciones en lote",
     "tags.quick.dock.expand": "Expandir el panel del hilo",
     "tags.quick.dock.collapse": "Contraer el panel del hilo",
+    "tags.quick.dock.expanded": "Expandido",
+    "tags.quick.dock.collapsed": "Contraído",
     "tags.quick.dock.tags": "{0} etiquetas",
     "tags.quick.dock.tags.one": "{0} etiqueta",
     "tags.quick.dock.media": "{0} archivos",

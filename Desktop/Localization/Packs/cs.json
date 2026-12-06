@@ -5621,6 +5621,8 @@
     "tags.quick.dock.name": "Štítky vlákna a hromadné akce",
     "tags.quick.dock.expand": "Rozbalit panel vlákna",
     "tags.quick.dock.collapse": "Sbalit panel vlákna",
+    "tags.quick.dock.expanded": "Rozbaleno",
+    "tags.quick.dock.collapsed": "Sbaleno",
     "tags.quick.dock.tags": "{0} štítků",
     "tags.quick.dock.tags.one": "{0} štítek",
     "tags.quick.dock.media": "{0} souborů",

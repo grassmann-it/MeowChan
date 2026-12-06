@@ -135,6 +135,7 @@ public sealed class GalleryThreadDockStyleAndHeightTests : IDisposable
         Assert.NotNull(Assert.Single(shadow.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "OpacityMask"));
         Assert.NotEqual(Value(shadow, "Opacity"), Value(Style("Border.thread-dock-shadow.thread-dock-dark"), "Opacity"));
         Assert.Equal("{DynamicResource Workspace.Border}", Value(Style("Border.thread-dock-rule"), "Background"));
+        Assert.Equal("{DynamicResource Workspace.Panel}", Value(Style("Border.thread-dock-header"), "Background"));
     }
 
     [Fact]
@@ -160,6 +161,8 @@ public sealed class GalleryThreadDockStyleAndHeightTests : IDisposable
         [
             "tags.quick.dock.expand",
             "tags.quick.dock.collapse",
+            "tags.quick.dock.expanded",
+            "tags.quick.dock.collapsed",
             "settings.galleryThreadDockHeight",
             "settings.galleryThreadDockHeightHint",
         ];
@@ -232,6 +235,9 @@ public sealed class GalleryThreadDockStyleAndHeightTests : IDisposable
             Border shadow = ByName<Border>(surface, "GalleryThreadDockShadow");
             Border headerRule = ByName<Border>(dock, "GalleryThreadDockHeaderRule");
             TextBlock title = ByName<TextBlock>(dock, "GalleryThreadDockTitle");
+            Border headerSurface = ByName<Border>(dock, "GalleryThreadDockHeader");
+            Assert.Same(dock.Header, headerSurface.Child);
+            Assert.Equal(Texts.T("gallery.thread"), AutomationProperties.GetName(dock.Header));
 
             Assert.Contains("thread-dock", dock.Classes);
             Assert.Equal(dark, shadow.Classes.Contains("thread-dock-dark"));

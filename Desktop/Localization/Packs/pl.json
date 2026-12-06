@@ -5624,6 +5624,8 @@
     "tags.quick.dock.name": "Tagi wątku i działania zbiorcze",
     "tags.quick.dock.expand": "Rozwiń panel wątku",
     "tags.quick.dock.collapse": "Zwiń panel wątku",
+    "tags.quick.dock.expanded": "Rozwinięte",
+    "tags.quick.dock.collapsed": "Zwinięte",
     "tags.quick.dock.tags": "{0} własnych tagów",
     "tags.quick.dock.tags.one": "{0} własny tag",
     "tags.quick.dock.media": "{0} plików",

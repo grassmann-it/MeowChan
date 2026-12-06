@@ -23,6 +23,8 @@ internal static class GalleryTagPanelCatalog
         ("tags.quick.dock.name", "Thread tags and batch actions", "Thread-Tags und Massenaktionen"),
         ("tags.quick.dock.expand", "Expand thread dock", "Thread-Dock ausklappen"),
         ("tags.quick.dock.collapse", "Collapse thread dock", "Thread-Dock einklappen"),
+        ("tags.quick.dock.expanded", "Expanded", "Ausgeklappt"),
+        ("tags.quick.dock.collapsed", "Collapsed", "Eingeklappt"),
         ("tags.quick.dock.tags", "{0} tags", "{0} Tags"),
         ("tags.quick.dock.tags.one", "{0} tag", "{0} Tag"),
         ("tags.quick.dock.media", "{0} media", "{0} Medien"),
