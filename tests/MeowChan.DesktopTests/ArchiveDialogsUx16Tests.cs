@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -105,6 +106,100 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.True(reclaim.IsEnabled);
         }
         finally { populated.Close(); }
+    });
+
+    [Fact]
+    public void MediaConflictsDialogEscapeStaysOpenWhileActionIsBusyAndClosesWhenIdle() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string active = new('a', 64), candidate = new('b', 64);
+        MediaConflictRow row = new(candidate, new ResourceId("4chan", "g", "100"), active, candidate,
+            100, 200, MediaConflictUserStatus.Open);
+        TaskCompletionSource<MediaConflictActionOutcome> decideGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<MediaReclaimSummary> reclaimGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken decideToken = CancellationToken.None;
+        CancellationToken reclaimToken = CancellationToken.None;
+        int reloads = 0, decides = 0, reclaims = 0;
+        bool closed = false;
+
+        MediaConflictsDialog dialog = new(
+            (_, _, _) => { reloads++; return Task.FromResult(new MediaConflictPage(1, [row])); },
+            (_, _, ct) => { decides++; decideToken = ct; return decideGate.Task; },
+            _ => Task.FromResult(new MediaReclaimSummary(2, 4096)),
+            ct => { reclaims++; reclaimToken = ct; return reclaimGate.Task; });
+        dialog.Closed += (_, _) => closed = true;
+        dialog.Show();
+        try
+        {
+            WaitUntil(dialog, () => reloads == 1 && dialog.RowsForTests.Children.Count == 1, "initial conflict row");
+
+            // When idle, Escape withdraws a pending confirmation without closing the dialog.
+            Click(Find<Button>(dialog, "MediaConflictDiscard"));
+            WaitUntil(dialog, () => Find<Button>(dialog, "MediaConflictDiscard").Classes.Contains("danger"),
+                "discard confirmation pending");
+            KeyEventArgs cancelConfirm = PressEscape(dialog);
+            Assert.True(cancelConfirm.Handled);
+            Assert.False(closed);
+            Assert.True(dialog.IsVisible);
+            Assert.DoesNotContain("danger", Find<Button>(dialog, "MediaConflictDiscard").Classes);
+            Assert.Equal(0, decides);
+
+            // While a confirmed decision is in flight, Escape must stay handled without closing or cancelling the token.
+            Click(Find<Button>(dialog, "MediaConflictDiscard"));
+            WaitUntil(dialog, () => Find<Button>(dialog, "MediaConflictDiscard").Classes.Contains("danger"),
+                "discard confirmation armed");
+            Click(Find<Button>(dialog, "MediaConflictDiscard"));
+            WaitUntil(dialog, () => decides == 1 && !Find<Button>(dialog, "MediaConflictDiscard").IsEnabled,
+                "confirmed discard in flight");
+
+            KeyEventArgs escapeWhileDeciding = PressEscape(dialog);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(escapeWhileDeciding.Handled);
+            Assert.False(closed);
+            Assert.True(dialog.IsVisible);
+            Assert.True(decideToken.CanBeCanceled);
+            Assert.False(decideToken.IsCancellationRequested);
+            Assert.Equal(1, reloads);
+            Assert.Contains("danger", Find<Button>(dialog, "MediaConflictDiscard").Classes);
+            Assert.False(Find<Button>(dialog, "MediaConflictDiscard").IsEnabled);
+
+            decideGate.SetResult(MediaConflictActionOutcome.Applied);
+            WaitUntil(dialog, () => reloads >= 2 && Find<Button>(dialog, "MediaConflictsReclaim").IsEnabled,
+                "confirmed discard settled");
+            Assert.DoesNotContain("danger", Find<Button>(dialog, "MediaConflictDiscard").Classes);
+
+            // While a confirmed reclaim is in flight, Escape must likewise keep the dialog open and the token active.
+            Button reclaim = Find<Button>(dialog, "MediaConflictsReclaim");
+            Click(reclaim);
+            WaitUntil(dialog, () => reclaim.Classes.Contains("danger") && reclaim.IsEnabled, "reclaim confirmation armed");
+            Click(reclaim);
+            WaitUntil(dialog, () => reclaims == 1 && !reclaim.IsEnabled, "confirmed reclaim in flight");
+
+            KeyEventArgs escapeWhileReclaiming = PressEscape(dialog);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(escapeWhileReclaiming.Handled);
+            Assert.False(closed);
+            Assert.True(dialog.IsVisible);
+            Assert.True(reclaimToken.CanBeCanceled);
+            Assert.False(reclaimToken.IsCancellationRequested);
+            Assert.Contains("danger", reclaim.Classes);
+            Assert.False(reclaim.IsEnabled);
+
+            reclaimGate.SetResult(new MediaReclaimSummary(2, 4096));
+            WaitUntil(dialog, () => reclaim.IsEnabled && !reclaim.Classes.Contains("danger"),
+                "confirmed reclaim settled");
+
+            // Once idle with no pending confirmation, Escape closes the dialog.
+            KeyEventArgs escapeWhenIdle = PressEscape(dialog);
+            WaitUntil(dialog, () => closed && !dialog.IsVisible, "escape closes idle dialog");
+            Assert.True(escapeWhenIdle.Handled);
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            decideGate.TrySetResult(MediaConflictActionOutcome.Applied);
+            reclaimGate.TrySetResult(new MediaReclaimSummary(0, 0));
+        }
     });
 
     [Fact]
@@ -269,11 +364,18 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
+    private static KeyEventArgs PressEscape(Window dialog)
+    {
+        KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+        dialog.RaiseEvent(escape);
+        return escape;
+    }
+
     private static void WaitUntil(Window dialog, Func<bool> condition, string stage) =>
         Assert.True(SpinWait.SpinUntil(() =>
         {
             Dispatcher.UIThread.RunJobs();
-            dialog.UpdateLayout();
+            if (dialog.IsVisible) dialog.UpdateLayout();
             return condition();
         }, TimeSpan.FromSeconds(4)), stage);
 
