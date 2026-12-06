@@ -52,15 +52,17 @@ internal static class DiagnosticFailurePresentation
         Facts(failure, operation)[0].Short;
 
     /// <summary>
-    /// Diagnostics table and overview summary: uses the localized short label when the failure has a classified
+    /// Diagnostics table and overview summary: uses the localized short label of the first classified
     /// cause so entries with the same known cause group together, and keeps the redacted original message for
     /// unclassified failures.
     /// </summary>
     internal static string Summary(FailureInfo failure, DiagnosticOperation operation)
     {
-        Fact primary = Facts(failure, operation)[0];
-        return primary.Known || string.IsNullOrWhiteSpace(failure.Message)
-            ? primary.Short
+        List<Fact> facts = Facts(failure, operation);
+        foreach (Fact fact in facts)
+            if (fact.Known) return fact.Short;
+        return string.IsNullOrWhiteSpace(failure.Message)
+            ? facts[0].Short
             : Redact(failure.Message);
     }
 

@@ -573,6 +573,8 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.Connection, null, "failure.short.connection")]
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.SecureConnection, null, "failure.short.tls")]
     [InlineData("Thread", FailureKind.Timeout, null, null, null, "failure.short.timeout")]
+    [InlineData("Thread", FailureKind.Timeout, HttpStatusCode.BadGateway, null, null, "failure.short.timeout")]
+    [InlineData("Thread", FailureKind.Timeout, HttpStatusCode.TooManyRequests, null, null, "failure.short.throttled")]
     [InlineData("Thread", FailureKind.Unknown, null, null, "operation-cancelled", "failure.short.cancelled")]
     [InlineData("Media", FailureKind.Storage, null, null, null, "failure.short.storage")]
     [InlineData("Board", FailureKind.InvalidData, null, null, null, "failure.short.invalidData")]
