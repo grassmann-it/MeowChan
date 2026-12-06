@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
@@ -189,6 +190,9 @@ public sealed class PolishEContractTests : IDisposable
                 // X4: Feedback status lives inside the dialog footer, not above the list.
                 TextBlock status = dialog.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "MediaCollectionsStatus");
                 Assert.Contains(status.GetVisualAncestors().OfType<Border>(), b => b.Classes.Contains("workspace-dialog-footer"));
+                Border body = dialog.GetVisualDescendants().OfType<Border>().Single(b => b.Name == DialogFrame.BodyName);
+                Assert.Equal(new Thickness(16, 0, 16, 8), body.Margin);
+                Assert.True(body.Margin.Bottom > 0); // Keep the last editor row clear of the bottom window edge.
             }
             finally
             {

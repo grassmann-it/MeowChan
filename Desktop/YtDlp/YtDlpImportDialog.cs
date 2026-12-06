@@ -71,6 +71,8 @@ internal sealed class YtDlpImportDialog : Window
     private bool _toolMissing;
     private bool _pickingTool;
     private int _toolCheckGeneration;
+    private int _pasteVersion;
+    private int _urlRevision;
     private bool _closed;
     private ManualImportBatch? _batch;
     private StatusKind _statusKind;
@@ -130,7 +132,7 @@ internal sealed class YtDlpImportDialog : Window
             DialogFooter.Build(_primary, [_secondary], _statusPanel, statusAbove: true),
             DialogFrame.ErrorStrip(_error)), modal: true, captionName: "YtDlpImportChrome");
 
-        _url.TextChanged += (_, _) => RefreshButtons();
+        _url.TextChanged += (_, _) => { _urlRevision++; RefreshButtons(); };
         _paste.Click += async (_, _) => await PasteUrlAsync();
         _chooseTool.Click += async (_, _) => await ChooseToolAsync();
         _primary.Click += async (_, _) =>
@@ -327,6 +329,8 @@ internal sealed class YtDlpImportDialog : Window
     {
         if (_pasting || _cancelRun != null || _batch != null || Volatile.Read(ref _closed)) return;
         _pasting = true;
+        int pasteVersion = ++_pasteVersion;
+        int urlRevision = _urlRevision;
         RefreshButtons();
         try
         {
@@ -338,14 +342,16 @@ internal sealed class YtDlpImportDialog : Window
             catch (Exception error) when (error is not OutOfMemoryException)
             {
                 Log.Debug("Video link clipboard read failed: {ErrorType}.", error.GetType().Name);
-                if (!Volatile.Read(ref _closed))
+                if (!Volatile.Read(ref _closed) && pasteVersion == _pasteVersion && urlRevision == _urlRevision
+                    && _cancelRun == null && _batch == null)
                 {
                     SetError(() => Texts.T("clipboard.readFailed"));
                     _url.Focus();
                 }
                 return;
             }
-            if (Volatile.Read(ref _closed) || _cancelRun != null || _batch != null) return;
+            if (Volatile.Read(ref _closed) || pasteVersion != _pasteVersion || urlRevision != _urlRevision
+                || _cancelRun != null || _batch != null) return;
             string trimmed = (raw ?? string.Empty).Trim();
             if (trimmed.Length == 0)
             {

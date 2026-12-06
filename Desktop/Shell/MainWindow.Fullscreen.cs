@@ -827,6 +827,9 @@ public partial class MainWindow
             e.Handled = ToggleTitleBarFocus();
     }
 
+    internal static bool EscapeBelongsToTextComposition(object? source) =>
+        MeowChan.Desktop.Controls.TextComposition.IsComposing(source);
+
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
         // A bare Alt release transfers focus. Alt-based commands keep their current focus and routing.
@@ -835,6 +838,9 @@ public partial class MainWindow
         if (ShortcutService.IsCapturing) return;
         if (e.Handled || _isClosing || !IsEnabled || HasVisibleShellDialog()) return;
         bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
+        // Every text filter, including the work-view filter, keeps Escape while its IME
+        // composition is active. Let the editor finish the composition before shell routing.
+        if (escape && EscapeBelongsToTextComposition(e.Source)) return;
         bool inDownloadSearch = IsDownloadSearchSource(e.Source);
         if (inDownloadSearch && (escape || DownloadsMatches(e, "input.focus-download-search"))
             && DownloadSearchIsComposing()) return;
