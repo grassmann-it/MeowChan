@@ -1,6 +1,9 @@
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -12,6 +15,49 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class MediaPageToolbarOverflowTests
 {
+    [Fact]
+    public void ThePageMenuUsesTheMediaFocusCommandAndItsMacGesture() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: true);
+        MediaPage page = new(_ => throw new InvalidOperationException("The menu does not load the library.")) { IsAvailable = true };
+        Window window = new() { Content = page, Width = 1200, Height = 750 };
+        try
+        {
+            window.Show();
+            window.Activate();
+            window.UpdateLayout();
+            Button more = page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaMore");
+            Assert.True(more.Focus(NavigationMethod.Tab));
+            MenuFlyout menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+            menu.ShowAt(more);
+            Dispatcher.UIThread.RunJobs();
+            MenuItem focus = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaFocus");
+            string id = Assert.IsType<string>(CommandBindings.ActionId(focus));
+            Assert.Equal("media.focus-mode", id);
+
+            var rebound = new ShortcutBindingsSection().Set(id, [ShortcutGesture.Parse("Primary+Shift+Y")]);
+            var bindings = EffectiveShortcutBindings.Build(rebound, ShortcutPlatform.MacOS);
+            ShortcutGesture gesture = Assert.Single(bindings.For(id));
+            Assert.True(ShortcutHelp.ActsHere(id, gesture, "media", bindings));
+            CommandBindings.SetMenuGesture(focus, gesture, ShortcutPlatform.MacOS);
+            Assert.Equal("⇧⌘Y", MenuShortcutText.GetText(focus));
+            Assert.Equal(gesture.Resolve(ShortcutPlatform.MacOS), focus.InputGesture);
+            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Y, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift }, id, "media"));
+
+            focus.Command!.Execute(null);
+            Assert.True(page.IsFocusMode);
+            Assert.False(more.IsEffectivelyVisible);
+            Assert.True(page.FocusExitButton.Focus(NavigationMethod.Tab));
+            page.SetFocusMode(false);
+            Assert.Same(more, window.FocusManager!.GetFocusedElement());
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
+
     [Fact]
     public void TheMenuSeparatesNavigationBulkActionsAndManagement() => BooruComponentDispatcher.Run(() =>
     {

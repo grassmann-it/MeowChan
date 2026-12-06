@@ -1,9 +1,14 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
@@ -261,6 +266,57 @@ public sealed class ToolbarLayoutTests : IDisposable
     }
 
     // ---- Wiring (source contracts: the pages are driven in the desktop smoke) ----
+
+    [Fact]
+    public void TheSavedMediaLayoutMovesCommandsIntoTheTitleAndKeepsTheMenuOrder() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        const string collections = "media.toolbar.collections", refresh = "media.toolbar.refresh";
+        const string ratings = "media.toolbar.manage-ratings", sizes = "media.toolbar.size-overview";
+        string previous = ToolbarCustomization.Current.Format();
+        var saved = ToolbarLayoutSet.Empty.With(ToolbarCustomizer.MediaBarKey, Layout(order: [sizes, refresh, ratings],
+            items: [new(collections, ToolbarPlacement.Bar, false), new(refresh, ToolbarPlacement.Menu, false)]));
+        MediaPage page = new(_ => throw new InvalidOperationException("The toolbar does not read media."));
+        Window window = new() { Content = page, Width = 1920, Height = 750 };
+        try
+        {
+            ToolbarCustomization.Load(saved.Format());
+            page.AttachCollections(new MediaCollectionStore(lease));
+            page.IsAvailable = true;
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            StackPanel titleActions = page.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "MediaHeaderActions");
+            string[] Visible() => titleActions.Children.Where(control => control.IsEffectivelyVisible).Select(control => control.Name!).ToArray();
+            Assert.Equal(new[] { "MediaCollections", "MediaMore" }, Visible());
+            Assert.DoesNotContain(collections, page.HeaderMoreIds);
+            Assert.Equal(new[] { sizes, refresh, ratings }, page.HeaderMoreIds.Where(id => id == refresh || id == ratings || id == sizes));
+            Assert.IsType<ContextMenu>(page.ToolbarRow.ContextMenu);
+
+            var more = Assert.IsType<Button>(titleActions.Children[^1]);
+            var menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+            menu.ShowAt(more);
+            Assert.True(menu.IsOpen);
+            Assert.Equal(new[] { "MediaFormatsAndSizes", "MediaRefresh", "MediaManageRatings" }, menu.Items.OfType<MenuItem>()
+                .Where(item => item.Name is "MediaFormatsAndSizes" or "MediaRefresh" or "MediaManageRatings").Select(item => item.Name));
+            menu.Hide();
+
+            ToolbarCustomization.Load(null);
+            page.ApplyToolbarLayouts();
+            window.UpdateLayout();
+            Assert.Equal(new[] { "MediaMore" }, Visible());
+            Assert.Contains(collections, page.HeaderMoreIds);
+            Assert.Equal(new[] { refresh, ratings, sizes }, page.HeaderMoreIds.Where(id => id == refresh || id == ratings || id == sizes));
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+            ToolbarCustomization.Load(previous);
+        }
+    });
 
     [Fact]
     public void TheHooksStandWhereEveryBarDecidesItsPlacement()
