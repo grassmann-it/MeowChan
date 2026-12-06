@@ -74,7 +74,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private readonly Border _detailFrame = new() { IsVisible = false };
     private readonly TextBlock _noSelection = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errors = new() { Name = ErrorsName, TextWrapping = TextWrapping.Wrap };
-    private readonly KeyGestureInput _capture = new() { MinHeight = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ShortcutKeyGestureInput _capture = new() { MinHeight = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CheckBox _explicit = new();
     private readonly TextBlock _pendingLabel = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _recording = new() { Name = "ShortcutsRecording", TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -145,9 +145,9 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Bubble);
         _capture.AcceptableKeys = Enum.GetValues<Key>().Where(k => k is not Key.Tab and not Key.Escape).ToList();
         _capture.AddHandler(KeyDownEvent, CaptureKey, RoutingStrategies.Tunnel);
-        _capture.PropertyChanged += (_, e) => { if (e.Property == KeyGestureInput.GestureProperty) ReadCapture(); };
+        _capture.PropertyChanged += (_, e) => { if (e.Property == KeyGestureInput.GestureProperty) OnCaptureGestureChanged(); };
         _capture.LostFocus += (_, _) => StopCapture();
-        _explicit.IsCheckedChanged += (_, _) => ReadCapture();
+        _explicit.IsCheckedChanged += (_, _) => { if (_capture.Gesture is { Key: not Key.None }) ReadCapture(); };
         _session.Changed += OnSessionChanged;
         _errors.LostFocus += (_, _) => CancelValidationViewportReveal();
         DetachedFromVisualTree += (_, _) => { _validationFocusRequest++; CancelValidationViewportReveal(); StopCapture(); };
@@ -271,6 +271,10 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _pendingLabel.Text = _pendingText?.Invoke() ?? "";
         _status.Text = _statusText?.Invoke() ?? StatusSummary();
         _recording.Text = Texts.T("shortcuts.window.recording");
+        _capture.PlaceholderText = Texts.T("settings.shortcutsEditor.capturePlaceholder");
+        _capture.FocusedPlaceholderText = Texts.T("settings.shortcutsEditor.captureFocusedPlaceholder");
+        _capture.ClearButtonLabel = Texts.T("settings.shortcutsEditor.clearRecording");
+        _capture.RefreshKeys();
         AutomationProperties.SetHelpText(_capture, Texts.T("settings.shortcutsEditor.recordHelp"));
         // Keep the freshly localized issue help; generic recorder help must not overwrite it.
         ShowIssues(_session.Issues);
@@ -893,9 +897,23 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             _search.Focus(NavigationMethod.Directional);
     }
 
+    private void OnCaptureGestureChanged()
+    {
+        // Ursa 2.3.1 previews held modifiers with Key.None (clearing on release) and provides a Clear button.
+        // Keep live modifier keycaps visible without publishing an invalid pending gesture, and clear pending state when emptied.
+        if (_capture.Gesture is not { Key: not Key.None })
+        {
+            _pending = null;
+            SetPendingText(null);
+            RefreshDetailButtonStates();
+            return;
+        }
+        ReadCapture();
+    }
+
     private void ReadCapture()
     {
-        if (_capture.Gesture is not { } g) return;
+        if (_capture.Gesture is not { Key: not Key.None } g) return;
         var modifiers = new List<string>();
         var primary = EffectiveShortcutBindings.CurrentPlatform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
         foreach (var m in new[] { KeyModifiers.Control, KeyModifiers.Meta, KeyModifiers.Alt, KeyModifiers.Shift })
