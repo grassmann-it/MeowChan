@@ -32,6 +32,7 @@ public partial class MainWindow
     private Grid? _downloadsDockBody;
     private BottomDockViewState? _pendingDownloadsDockState;
     private BottomDockViewState? _pendingArchiveDockState;
+    private BottomDockViewState? _pendingMediaDockState;
     private (bool Previews, string? Tab) _syncedDockPreviews;
     private bool _applyingDockState;
 
@@ -111,6 +112,7 @@ public partial class MainWindow
         if (DownloadsDock == null) return;
         DownloadsDock.Limits = _config.GetBottomDockLimits();
         _archivePage?.ApplyDockPreferences(_config.GetBottomDockLimits());
+        _mediaPage?.ApplyDockPreferences(_config.GetBottomDockLimits());
     }
 
     /// <summary>
@@ -123,6 +125,20 @@ public partial class MainWindow
         page.DockStateChanged += state =>
         {
             _pendingArchiveDockState = state;
+            QueueWindowPreferences();
+        };
+    }
+
+    /// <summary>
+    /// BD-06: the Media library's dock gets the limits and the state remembered for the view (rail unless the person chose otherwise),
+    /// and its changes are remembered with the window preferences like the other docks'.
+    /// </summary>
+    private void InitializeMediaDock(MediaPage page)
+    {
+        page.ApplyDockPreferences(_config.GetBottomDockLimits(), _config.GetBottomDockState(BottomDockViewKind.Media));
+        page.DockStateChanged += state =>
+        {
+            _pendingMediaDockState = state;
             QueueWindowPreferences();
         };
     }
@@ -202,7 +218,8 @@ public partial class MainWindow
     {
         bool downloads = _selectedPage == WorkspacePage.Downloads;
         bool archive = _selectedPage == WorkspacePage.Archive && _archivePage?.Dock is { Suppressed: false, IsEffectivelyVisible: true };
-        if (e.Handled || DownloadsDock == null || !(downloads || archive) || _gallery != null || _largeReaderOpen || (downloads && DownloadsDock.Suppressed)
+        bool media = _selectedPage == WorkspacePage.Media && _mediaPage?.Dock is { Suppressed: false, IsEffectivelyVisible: true };
+        if (e.Handled || DownloadsDock == null || !(downloads || archive || media) || _gallery != null || _largeReaderOpen || (downloads && DownloadsDock.Suppressed)
             || (downloads && !DownloadsDock.IsEffectivelyVisible) || HasVisibleShellDialog()) return false;
         if (ShellKeyContext(e) is { } context)
         {
@@ -212,6 +229,7 @@ public partial class MainWindow
         else if (!CommandBindings.Matches(e, "dock.bottom.toggle")) return false;
         e.Handled = true;
         if (archive) _archivePage!.ToggleDockFromShortcut();
+        else if (media) _mediaPage!.ToggleDockFromShortcut();
         else DownloadsDock.ToggleFocusOrCollapse();
         return true;
     }

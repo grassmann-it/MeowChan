@@ -27,6 +27,15 @@ internal static class BottomDockCatalog
         ("bottomDock.archive.postList", "Posts of this thread", "Posts dieses Threads"),
         ("bottomDock.archive.noMedia", "This thread has no media.", "Dieser Thread hat keine Medien."),
         ("bottomDock.archive.noPosts", "This thread has no posts.", "Dieser Thread hat keine Posts."),
+        // BD-06: the Media library's dock (the post of the selected medium and the other media of its thread).
+        ("bottomDock.tab.post", "Post", "Post"),
+        ("bottomDock.tab.thread", "From this thread", "Aus diesem Thread"),
+        ("bottomDock.media.postText", "Post text of the selected medium", "Posttext des gewählten Mediums"),
+        ("bottomDock.media.threadList", "Other media of the selected medium's thread", "Weitere Medien aus dem Thread des gewählten Mediums"),
+        ("bottomDock.media.noSelection", "Select a medium to see its post and thread here.", "Wähle ein Medium, um hier seinen Post und seinen Thread zu sehen."),
+        ("bottomDock.media.noPost", "This medium has no post.", "Dieses Medium hat keinen Post."),
+        ("bottomDock.media.noThread", "This medium does not belong to a thread.", "Dieses Medium gehört zu keinem Thread."),
+        ("bottomDock.media.postUnavailable", "The post could not be read.", "Der Post konnte nicht gelesen werden."),
         // BD-02: the three limits of the bottom dock on the settings page (Interface) and the rule between the default and the minimum.
         // The numbers in the hints are the Config constants (the tests hold them together).
         ("settings.bottomDock.defaultHeight", "Default height of the bottom dock (px)", "Standardhöhe des unteren Docks (px)"),

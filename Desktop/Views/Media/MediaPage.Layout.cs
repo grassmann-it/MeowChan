@@ -346,6 +346,7 @@ public sealed partial class MediaPage
         ApplyToolbarAlignment();
         ReapplyToolbarLabels(force: false);
         if (focusLost || tagFocusLost) FocusGrid();
+        SyncMediaDock(); // BD-06: the tiles decide whether the dock exists
     }
 
     // The drag (or the arrow keys) on the tag list's handle ended: the width of the list as it is now becomes the saved width (one save).

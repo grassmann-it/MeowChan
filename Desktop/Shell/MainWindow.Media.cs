@@ -195,6 +195,7 @@ public partial class MainWindow
             ManageMediaRatingsAsync = ManageMediaRatingsAsync,
             PanelMinimumPageWidthSource = () => _session.Config.MediaPanelMinimumPageWidth
         };
+        InitializeMediaDock(_mediaPage);
         _mediaPage.AttachCollections(_session.MediaCollections);
         _mediaPage.AttachAlbums(_session.MediaAlbums, (entries, start, current, token) =>
             OpenMediaLibraryGalleryAsync(entries, start, current, useThreadCount: false, fromAlbum: true, cancellationToken: token),
