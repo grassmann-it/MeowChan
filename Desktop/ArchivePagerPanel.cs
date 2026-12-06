@@ -105,7 +105,11 @@ internal sealed class ArchivePagerPanel : Panel
 
     private ArchivePagerButton CreateButton(string? name = null, string? icon = null)
     {
-        ArchivePagerButton button = new() { Name = name, Padding = new Thickness(2), MinWidth = 0, IsVisible = false };
+        // Page numbers are digits: the tnum class keeps every slot width honest for multi-digit counts.
+        ArchivePagerButton button = new()
+        {
+            Name = name, Padding = new Thickness(WorkspaceMetrics.Space2), MinWidth = 0, IsVisible = false, Classes = { "tnum" }
+        };
         if (icon is not null) button.Content = CommandBindings.NamedIcon(icon, 14);
         button.Click += OnPageClick;
         return button;
@@ -206,7 +210,9 @@ internal sealed class ArchivePagerPanel : Panel
             Slot = slot;
             IsVisible = visible;
             IsEnabled = enabled;
-            Opacity = enabled ? 1 : 0.4;
+            // The PaginationButton theme carries no disabled fade of its own, so this opacity is the only
+            // disabled cue; 0.4 left the arrows barely readable in the light theme.
+            Opacity = enabled ? 1 : 0.5;
             Page = slot.Kind == ButtonKind.Page ? slot.Target : 0;
             PseudoClasses.Set(PC_Left, slot.Kind == ButtonKind.BackwardGap);
             PseudoClasses.Set(PC_Right, slot.Kind == ButtonKind.ForwardGap);
