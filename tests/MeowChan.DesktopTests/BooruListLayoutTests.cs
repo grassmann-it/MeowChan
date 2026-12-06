@@ -413,13 +413,18 @@ public sealed class BooruListLayoutTests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(visibleIds, page.Model.Search.View.VisibleRows.Select(row => row.Post.PostId));
             Border resultLine = Find<Border>(page, "BooruResultsLine");
-            Assert.True(resultLine.IsEffectivelyVisible);
-            TextBlock status = Assert.IsType<TextBlock>(resultLine.Child);
+            WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(page, "BooruEmptySearchResults");
+            Assert.Equal(visibleIds.Length != 0, resultLine.IsEffectivelyVisible);
+            Assert.Equal(visibleIds.Length == 0, empty.IsEffectivelyVisible);
+            TextBlock status = visibleIds.Length == 0
+                ? Assert.IsType<TextBlock>(empty.Sentence)
+                : Assert.IsType<TextBlock>(resultLine.Child);
             Assert.Equal(string.Format(Texts.Culture, countFormat, visibleIds.Length, total, Texts.T(filterKey), total - visibleIds.Length),
                 status.Text!.Split(Environment.NewLine)[^1]);
             if (visibleIds.Length == 0 && language == "fr")
                 Assert.Contains($"Aucun résultat sur cette page ne correspond au filtre « {Texts.T(filterKey)} ».", status.Text);
-            Assert.Equal(status.Text, AutomationProperties.GetName(status));
+            if (visibleIds.Length != 0) Assert.Equal(status.Text, AutomationProperties.GetName(status));
+            else Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(status));
         }
     });
 

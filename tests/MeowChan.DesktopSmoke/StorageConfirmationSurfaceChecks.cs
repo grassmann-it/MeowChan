@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -369,7 +370,7 @@ internal static class StorageConfirmationSurfaceChecks
             using (ProfileLease seedLease = ProfileLease.Acquire(profileDir))
             {
                 WorkStateStore seedStore = new(profileDir, seedLease);
-                seedStore.CommitIntent(new ResourceWork
+                seedStore.CommitIntent(new WorkResource
                 {
                     Url = threadUrl,
                     OutputRoot = binding.Path,

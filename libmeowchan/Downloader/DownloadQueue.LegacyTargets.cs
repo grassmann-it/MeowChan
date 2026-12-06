@@ -892,6 +892,9 @@ public partial class DownloadQueue
                 && row.CommittedAssetId != null && stamp.AssetId == row.CommittedAssetId
                 && SameReceiptDirectory(directory, stamp, profile) && stamp.Matches())
             {
+                if (!explicitCheck && row.RequiresTargetConfirmation
+                    && !ProfileSnapshot.PathComparer.Equals(path, stamp.OriginalPath))
+                    return null;
                 if (mode != StorageCheckMode.Renew && CanAdoptStorageMetadata(row)
                     && verified.IsFresh(now, CompletedMediaVerificationHours))
                     return Adopt(row, root);
@@ -908,6 +911,11 @@ public partial class DownloadQueue
                 candidate = (manifest ?? new MediaStore.LegacyTargetManifest()).CaptureLinuxStamp(row, token, upgrade: mode == StorageCheckMode.Bootstrap);
                 if (candidate != null && !SameReceiptDirectory(directory, candidate, profile)) candidate = null;
             }
+            // A manifest can identify a conflict copy, but cannot grant consent to bind that
+            // different path to an unconfirmed legacy target. Explicit confirmation may measure it.
+            if (!explicitCheck && row.RequiresTargetConfirmation && candidate is not null
+                && !ProfileSnapshot.PathComparer.Equals(path, candidate.OriginalPath))
+                return null;
             if (mode == StorageCheckMode.Bootstrap && candidate != null)
             {
                 // Asset ids are SHA-256. Their prefix spreads even sequential filenames over the renewal window.

@@ -64,7 +64,8 @@ internal static partial class DialogFrameChecks
     private static async Task TransferPreviewAsync(MainWindow owner, string garbage)
     {
         string work = ArchivePage.CreateTransferPreviewWorkDirectory();
-        NativeTransferPreviewDialog dialog = new(new NativeTransferPreviewSession(work), () => Task.FromResult<string?>(garbage));
+        await using NativeTransferPreviewSession session = new(work);
+        NativeTransferPreviewDialog dialog = new(session, () => Task.FromResult<string?>(garbage));
         Task shown = dialog.ShowDialog(owner);
         try
         {

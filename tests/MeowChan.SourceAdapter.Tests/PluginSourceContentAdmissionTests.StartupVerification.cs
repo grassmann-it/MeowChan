@@ -73,7 +73,7 @@ public sealed partial class PluginSourceContentAdmissionTests
         MediaWork after = Assert.Single(reopened.LoadMedia(Url, generation));
         Assert.Equal(MediaWorkStatus.Succeeded, after.Status);
         Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
-        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
+        Assert.Equal(MeowChan.Tests.ChanImageFixture.Png, await File.ReadAllBytesAsync(path));
         object? receipt = Property(after, "VerificationReceipt");
         if (hasNativeProof)
         {

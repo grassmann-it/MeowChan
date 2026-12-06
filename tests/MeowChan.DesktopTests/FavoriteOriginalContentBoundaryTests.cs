@@ -12,6 +12,7 @@ using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Booru exact navigation")]
 public sealed class FavoriteOriginalContentBoundaryTests
 {
     [Theory]

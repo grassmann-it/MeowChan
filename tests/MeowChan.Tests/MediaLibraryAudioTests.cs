@@ -295,7 +295,7 @@ public sealed class MediaLibraryAudioTests
     }
 
     [Fact]
-    public void CancellingKeepsWhatWasLearnedAndThrows()
+    public void CancellingDoesNotPublishAPartialCacheAndThrows()
     {
         using TempDirectory temp = new();
         string path = Path.Combine(temp.Path, MediaAudioCache.FileName);
@@ -307,9 +307,7 @@ public sealed class MediaLibraryAudioTests
             _ => { if (++opened == 2) cancel.Cancel(); return new MemoryStream(Silent); }, null, path, cancel.Token));
 
         Assert.Equal(2, opened);
-        MediaAudioMap saved = MediaAudioCache.Load(path)!;
-        Assert.Equal(2, saved.Count);
-        Assert.Equal(MediaAudio.Silent, saved.Get(Key('a')));
+        Assert.False(File.Exists(path));
     }
 
     [Fact]

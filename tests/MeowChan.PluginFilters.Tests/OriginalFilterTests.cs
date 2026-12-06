@@ -306,7 +306,11 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
         MediaFilterOmissionException error = await Assert.ThrowsAsync<MediaFilterOmissionException>(() => h.RunAsync(item));
         Assert.Equal("filter_image_pixel_limit", error.ReasonCode); Assert.Equal(0, h.ImageReads);
         Assert.False(File.Exists(item.DestinationPath));
-        await using Harness broken = await Harness.StartAsync(new byte[] {1,2,3,4,5});
+        await using Harness notMedia = await Harness.StartAsync(new byte[] {1,2,3,4,5});
+        await Assert.ThrowsAsync<InvalidDataException>(async () => await notMedia.RunAsync(await notMedia.ItemAsync(new())));
+        Assert.Equal(0, notMedia.ImageReads);
+        // A PNG signature passes the transport check but has no valid image header.
+        await using Harness broken = await Harness.StartAsync(Png(8, 4)[..8]);
         MediaFilterOmissionException badHeader = await Assert.ThrowsAsync<MediaFilterOmissionException>(async () => await broken.RunAsync(await broken.ItemAsync(new())));
         Assert.Equal("filter_image_header", badHeader.ReasonCode); Assert.False(badHeader.IsNoMatch);
     }
