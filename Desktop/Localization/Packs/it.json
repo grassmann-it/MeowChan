@@ -3814,6 +3814,8 @@
     "tags.filter.error.tooMany": "Un elenco del filtro per tag può contenere al massimo {0} tag. Rimuovi un tag da questo elenco prima di aggiungerne un altro.",
     "tags.filter.error.both": "Questo tag è già nell’altro elenco. Un tag non può essere incluso ed escluso allo stesso tempo.",
     "tags.manage.open": "Gestisci tag…",
+    "tags.manage.scope": "Solo i tag di questo thread",
+    "tags.manage.scope.none": "Questo thread e i suoi media non hanno ancora tag. Deseleziona il filtro per vedere tutti i tag.",
     "tags.manage.title": "Gestisci tag",
     "tags.manage.intro": "Rinomina, unisci o elimina i tuoi tag personali. I tag restano locali in questo profilo.",
     "tags.manage.list": "Tag personali",

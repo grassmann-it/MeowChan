@@ -3828,6 +3828,8 @@
     "tags.filter.error.both": "此标签已在另一个列表中。同一个标签不能同时被包含和排除。",
     "tags.filter.pending": "搜索前，请包含或排除所选的标签，或清除该选择。",
     "tags.manage.open": "管理标签…",
+    "tags.manage.scope": "仅显示此主题的标签",
+    "tags.manage.scope.none": "此主题及其媒体尚无标签。取消勾选该筛选可查看所有标签。",
     "tags.manage.title": "管理标签",
     "tags.manage.intro": "重命名、合并或删除我的标签。标签仅保存在此配置文件的本地。",
     "tags.manage.list": "我的标签",

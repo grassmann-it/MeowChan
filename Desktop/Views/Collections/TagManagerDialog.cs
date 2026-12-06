@@ -40,6 +40,8 @@ internal sealed class TagManagerDialog : Window
     };
     private readonly SearchBox _search = new() { Name = "TagManagerSearch" };
     private readonly Button _clearSearch = new() { Name = "TagManagerClearSearch", HorizontalAlignment = HorizontalAlignment.Center };
+    // Only offered when the manager was opened for a thread (reader, large reader); starts ticked, the user can untick it.
+    private readonly CheckBox _scopeOnly = new() { Name = "TagManagerScopeOnly", IsVisible = false };
     private readonly WorkspaceEmptyState _filteredEmpty;
     private readonly ListBox _list = new() { Name = "TagManagerList", SelectionMode = SelectionMode.Multiple };
     private readonly TextBlock _selectHint = new() { Name = "TagManagerSelectHint", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
@@ -102,6 +104,8 @@ internal sealed class TagManagerDialog : Window
     internal SearchBox SearchInput => _search;
     internal WorkspaceEmptyState FilteredEmptyState => _filteredEmpty;
     internal Button ClearSearchButton => _clearSearch;
+    /// <summary>"Only tags of this thread": visible only for a manager opened with a thread.</summary>
+    internal CheckBox ScopeOnlyCheck => _scopeOnly;
     internal ListBox List => _list;
     /// <summary>Most used first (the default) or A–Z.</summary>
     internal ComboBox SortChoice => _sort;
@@ -214,10 +218,11 @@ internal sealed class TagManagerDialog : Window
         var listArea = new Grid();
         listArea.Children.Add(_list);
         listArea.Children.Add(_filteredEmpty);
-        var leftPane = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
+        var leftPane = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         leftPane.Children.Add(filterRow);
-        leftPane.Children.Add(listArea); Grid.SetRow(listArea, 1);
-        leftPane.Children.Add(_selectHint); Grid.SetRow(_selectHint, 2);
+        leftPane.Children.Add(_scopeOnly); Grid.SetRow(_scopeOnly, 1);
+        leftPane.Children.Add(listArea); Grid.SetRow(listArea, 2);
+        leftPane.Children.Add(_selectHint); Grid.SetRow(_selectHint, 3);
 
         var detail = new StackPanel { Classes = { "workspace-dialog-content" } };
         detail.Children.Add(selectedCard);
@@ -240,6 +245,7 @@ internal sealed class TagManagerDialog : Window
             modal: true, captionName: "TagManagerChrome");
 
         _search.QueryChanged += OnSearchQueryChanged;
+        _scopeOnly.IsCheckedChanged += OnScopeChanged;
         _clearSearch.Click += OnClearSearch;
         _list.AddHandler(PointerPressedEvent, OnListPointerPressed, RoutingStrategies.Tunnel);
         _list.AddHandler(PointerPressedEvent, OnListPointerPressedFinished, RoutingStrategies.Bubble, handledEventsToo: true);
@@ -304,10 +310,10 @@ internal sealed class TagManagerDialog : Window
         ? _session.Rows.FirstOrDefault(row => _selectedIds.Contains(row.Id))
         : null;
 
-    /// <summary>The selected tags still present in the session (including ones hidden by the search filter).</summary>
+    /// <summary>The selected tags in the current scope, including ones hidden by the text search.</summary>
     private IReadOnlyList<TagManagerRow> SelectedRows => _selectedIds.Count == 0
         ? Array.Empty<TagManagerRow>()
-        : _session.Rows.Where(row => _selectedIds.Contains(row.Id)).ToArray();
+        : _session.ScopedRows().Where(row => _selectedIds.Contains(row.Id)).ToArray();
 
     private static string DuplicateText(TagDuplicateGroup group) => Texts.T(group.Reason == TagDuplicateReason.Spelling
         ? "tags.duplicates.spelling" : "tags.duplicates.similar", string.Join(", ", group.Tags.Select(tag => tag.Name.Display)));
@@ -348,6 +354,15 @@ internal sealed class TagManagerDialog : Window
     private void OnListKeyDownFinished(object? sender, KeyEventArgs e) => _additiveSelection = false;
     private void OnSearchQueryChanged(object? sender, EventArgs e) { if (!_closed && !_refreshing) Refresh(); }
     private void OnClearSearch(object? sender, RoutedEventArgs e) => _search.ClearAndFocus();
+
+    private void OnScopeChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_closed || _refreshing) return;
+        _session.SetScopeActive(_scopeOnly.IsChecked == true);
+        if (_session.ScopeActive) _selectedIds.IntersectWith(_session.ScopeTagIds());
+        _merging = null; _confirming = null;
+        Refresh();
+    }
     private void OnSortChanged(object? sender, SelectionChangedEventArgs e) { if (!_refreshing) Refresh(); }
     private void OnDraftTextPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
@@ -444,7 +459,7 @@ internal sealed class TagManagerDialog : Window
         _refreshing = true;
         try
         {
-            TagManagerRow[] rows = _session.Rows.Where(row => tags.Contains(row.Id)).ToArray();
+            TagManagerRow[] rows = _session.ScopedRows().Where(row => tags.Contains(row.Id)).ToArray();
             _mergeTarget.ItemsSource = rows;
             _mergeTarget.SelectedItem = rows.FirstOrDefault(row => row.Id == target);
         }
@@ -457,9 +472,14 @@ internal sealed class TagManagerDialog : Window
 
     private async void OnConfirmMerge(object? sender, RoutedEventArgs e)
     {
-        // Only the tags the question was asked about, and only while they are still the selection.
+        // The target and every source must still be selected within the current scope.
         if (_merging is not { } tags || _mergeTarget.SelectedItem is not TagManagerRow target
-            || !SelectedRows.Select(row => row.Id).ToHashSet().SetEquals(tags)) { _merging = null; Refresh(); return; }
+            || !tags.Contains(target.Id) || !SelectedRows.Select(row => row.Id).ToHashSet().SetEquals(tags))
+        {
+            _merging = null;
+            Refresh();
+            return;
+        }
         _merging = null;
         await _session.MergeAsync(tags, target.Id);
         if (_closed) return;
@@ -524,9 +544,11 @@ internal sealed class TagManagerDialog : Window
     private void ActivateDuplicateMerge()
     {
         if (_closed || !_duplicateMerge.IsEnabled || _duplicateList.SelectedItem is not TagDuplicateGroup group) return;
-        HashSet<TagId> ids = group.Tags.Select(tag => tag.Id).ToHashSet();
+        TagId[] tags = group.Tags.Select(tag => tag.Id).ToArray();
+        HashSet<TagId> ids = tags.ToHashSet();
+        if (_session.ScopeActive && !ids.IsSubsetOf(_session.ScopeTagIds())) return;
         _selectedIds.Clear();
-        foreach (TagId id in ids) _selectedIds.Add(id);
+        _selectedIds.UnionWith(ids);
         _refreshing = true;
         try
         {
@@ -536,7 +558,7 @@ internal sealed class TagManagerDialog : Window
             _name.Text = string.Empty;
         }
         finally { _refreshing = false; }
-        AskMerge(group.Tags.Select(tag => tag.Id).ToArray());
+        AskMerge(tags);
     }
 
     /// <summary>The preview sentence and the note of the open merge question, or null when no valid merge is open.</summary>
@@ -568,6 +590,12 @@ internal sealed class TagManagerDialog : Window
         void LabelText(Button button, string text) { button.Content = text; AutomationProperties.SetName(button, text); }
         void Label(Button button, string key) => LabelText(button, Texts.T(key));
         Label(_clearSearch, "search.clear");
+        _scopeOnly.Content = Texts.T("tags.manage.scope");
+        AutomationProperties.SetName(_scopeOnly, Texts.T("tags.manage.scope"));
+        _scopeOnly.IsVisible = _session.ScopeThread != null;
+        _refreshing = true;
+        try { _scopeOnly.IsChecked = _session.ScopeActive; }
+        finally { _refreshing = false; }
         Label(_rename, "tags.manage.rename");
         _close.Content = Texts.T("action.close"); AutomationProperties.SetName(_close, Texts.T("action.close"));
         Label(_orphanCheck, "tags.manage.orphansCheck"); Label(_orphanRemove, "tags.manage.orphansRemove");
@@ -587,13 +615,13 @@ internal sealed class TagManagerDialog : Window
         AutomationProperties.SetName(_duplicateList, Texts.T("tags.duplicates.title"));
 
         string query = (_search.Text ?? string.Empty).Trim();
+        IReadOnlyList<TagManagerRow> scopedRows = _session.ScopedRows();
         int selectedBefore = _selectedIds.Count;
         if (!ReferenceEquals(_prunedSnapshot, _session.Snapshot))
         {
             if (_selectedIds.Count > 0)
             {
-                HashSet<TagId> existing = _session.Rows.Select(row => row.Id).ToHashSet();
-                _selectedIds.IntersectWith(existing);
+                _selectedIds.IntersectWith(scopedRows.Select(row => row.Id));
             }
             _prunedSnapshot = _session.Snapshot;
         }
@@ -608,7 +636,7 @@ internal sealed class TagManagerDialog : Window
         try
         {
             TagSortChoice.Localize(_sort);
-            rows = TagManagerRow.Sorted(FilterRows(_session.Rows, query), TagSortChoice.Of(_sort));
+            rows = TagManagerRow.Sorted(FilterRows(scopedRows, query), TagSortChoice.Of(_sort));
             _list.ItemsSource = rows;
             _list.SelectedItems?.Clear();
             foreach (TagManagerRow row in rows) if (_selectedIds.Contains(row.Id)) _list.SelectedItems?.Add(row);
@@ -646,7 +674,10 @@ internal sealed class TagManagerDialog : Window
         bool asking = _confirming != null || _merging != null;
         _search.IsEnabled = _session.Snapshot != null;
         bool filteredEmpty = _session.Rows.Count > 0 && rows.Count == 0;
-        if (filteredEmpty) _filteredEmpty.Show(Texts.T("tags.filter.add.noMatch", query), _clearSearch);
+        // Nothing of this thread is tagged yet: say so (no search to clear), instead of "no match for ''".
+        if (filteredEmpty) _filteredEmpty.Show(query.Length == 0 && _session.ScopeActive
+            ? Texts.T("tags.manage.scope.none") : Texts.T("tags.filter.add.noMatch", query),
+            query.Length == 0 && _session.ScopeActive ? null : _clearSearch);
         bool focusLeavesList = filteredEmpty && _list.IsVisible && _list.IsKeyboardFocusWithin;
         _list.IsVisible = !filteredEmpty;
         _filteredEmpty.IsVisible = filteredEmpty;
@@ -804,6 +835,7 @@ internal sealed class TagManagerDialog : Window
         _search.CancelPendingQuery();
         _session.Updated -= OnSessionUpdated; Texts.Changed -= OnLanguageChanged;
         _search.QueryChanged -= OnSearchQueryChanged;
+        _scopeOnly.IsCheckedChanged -= OnScopeChanged;
         _clearSearch.Click -= OnClearSearch;
         _list.RemoveHandler(PointerPressedEvent, OnListPointerPressed);
         _list.RemoveHandler(PointerPressedEvent, OnListPointerPressedFinished);

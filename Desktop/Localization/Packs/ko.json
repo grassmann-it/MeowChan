@@ -3828,6 +3828,8 @@
     "tags.filter.error.both": "이 태그는 이미 다른 목록에 있습니다. 하나의 태그를 포함하면서 동시에 제외할 수는 없습니다.",
     "tags.filter.pending": "검색하기 전에 선택한 태그를 포함하거나 제외하거나, 선택을 지우세요.",
     "tags.manage.open": "태그 관리…",
+    "tags.manage.scope": "이 스레드의 태그만",
+    "tags.manage.scope.none": "이 스레드와 미디어에는 아직 태그가 없습니다. 필터를 해제하면 모든 태그가 표시됩니다.",
     "tags.manage.title": "태그 관리",
     "tags.manage.intro": "내 태그의 이름을 바꾸거나 병합하거나 삭제합니다. 태그는 이 프로필에 로컬로만 저장됩니다.",
     "tags.manage.list": "내 태그",

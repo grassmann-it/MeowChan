@@ -53,7 +53,6 @@ internal sealed class TagManagerSession
     private readonly Func<IReadOnlyCollection<TagId>, long, CancellationToken, Task<PrivateTagCommit>>? _deleteMany;
     private readonly Func<CancellationToken, Task<LocalMediaTagInspection?>>? _inspectOrphans;
     private readonly Func<IReadOnlyCollection<PrivateLocalMediaTagAssignment>, long, CancellationToken, Task<PrivateTagCommit>>? _removeOrphans;
-    private PrivateTagStoreSnapshot? _duplicatesSnapshot;
     private IReadOnlyList<TagDuplicateGroup>? _duplicates;
 
     internal TagManagerSession(Func<PrivateTagLoadSnapshot> load,
@@ -62,7 +61,7 @@ internal sealed class TagManagerSession
         Func<CancellationToken, Task<LocalMediaTagInspection?>>? inspectOrphans = null,
         Func<IReadOnlyCollection<PrivateLocalMediaTagAssignment>, long, CancellationToken, Task<PrivateTagCommit>>? removeOrphans = null,
         TagMergeCommands? merge = null,
-        Func<IReadOnlyCollection<TagId>, long, CancellationToken, Task<PrivateTagCommit>>? deleteMany = null)
+        Func<IReadOnlyCollection<TagId>, long, CancellationToken, Task<PrivateTagCommit>>? deleteMany = null, ResourceId? scopeThread = null)
     {
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _rename = rename ?? throw new ArgumentNullException(nameof(rename));
@@ -71,7 +70,47 @@ internal sealed class TagManagerSession
         _removeOrphans = removeOrphans;
         _merge = merge;
         _deleteMany = deleteMany;
+        ScopeThread = scopeThread;
+        ScopeActive = scopeThread != null;
         Reload();
+    }
+
+    private PrivateTagStoreSnapshot? _scopeSnapshot;
+    private HashSet<TagId>? _scopeTags;
+
+    /// <summary>The thread the manager was opened for (reader, large reader); null when opened without one.</summary>
+    internal ResourceId? ScopeThread { get; }
+    /// <summary>True while the list is narrowed to the tags of <see cref="ScopeThread"/> and its media. Starts on when a thread is given.</summary>
+    internal bool ScopeActive { get; private set; }
+
+    /// <summary>Turns the narrowing on or off; without a scope thread it stays off.</summary>
+    internal void SetScopeActive(bool active)
+    {
+        bool scoped = active && ScopeThread != null;
+        if (ScopeActive == scoped) return;
+        ScopeActive = scoped;
+        _duplicates = null;
+    }
+
+    /// <summary>The tags on the scope thread itself or on any media version of it. Local loose files belong to no thread.</summary>
+    internal IReadOnlySet<TagId> ScopeTagIds()
+    {
+        if (ScopeThread is not { } thread || Snapshot is not { } snapshot) return new HashSet<TagId>();
+        if (ReferenceEquals(_scopeSnapshot, snapshot) && _scopeTags is { } cached) return cached;
+        HashSet<TagId> ids = snapshot.ThreadAssignments.Where(item => item.Thread == thread).Select(item => (TagId)item.TagId).ToHashSet();
+        foreach (PrivateMediaTagAssignment item in snapshot.MediaAssignments)
+            if (item.Target.Identity.Thread == thread) ids.Add(item.TagId);
+        _scopeSnapshot = snapshot;
+        _scopeTags = ids;
+        return ids;
+    }
+
+    /// <summary>The rows the list shows before any text search: all of them, or only those of the scope thread while the filter is on.</summary>
+    internal IReadOnlyList<TagManagerRow> ScopedRows()
+    {
+        if (!ScopeActive) return Rows;
+        IReadOnlySet<TagId> ids = ScopeTagIds();
+        return Rows.Where(row => ids.Contains(row.Id)).ToArray();
     }
 
     private readonly TagMergeCommands? _merge;
@@ -89,15 +128,26 @@ internal sealed class TagManagerSession
     /// <summary>The name the last merge gave its tags to (for the status text).</summary>
     internal string? LastMergeTarget { get; private set; }
 
-    /// <summary>Probable duplicates among the tags, most used first. Suggestions only: nothing is merged by itself.</summary>
+    /// <summary>Probable duplicates among the tags in the current scope, most used first.</summary>
     internal IReadOnlyList<TagDuplicateGroup> Duplicates()
     {
         if (Snapshot is not { } snapshot) return Array.Empty<TagDuplicateGroup>();
-        if (ReferenceEquals(_duplicatesSnapshot, snapshot) && _duplicates is { } cached) return cached;
-        IReadOnlyList<TagDuplicateGroup> groups = TagNameFold.Duplicates(snapshot.Tags, Rows.ToDictionary(row => row.Id, row => row.Uses));
-        _duplicates = groups;
-        _duplicatesSnapshot = snapshot;
-        return groups;
+        if (_duplicates is { } cached) return cached;
+        IEnumerable<PrivateTagDefinition> tags = snapshot.Tags;
+        if (ScopeActive)
+        {
+            IReadOnlySet<TagId> allowed = ScopeTagIds();
+            if (allowed.Count < 2) return _duplicates = Array.Empty<TagDuplicateGroup>();
+            tags = tags.Where(tag => allowed.Contains(tag.Id));
+        }
+        return _duplicates = TagNameFold.Duplicates(tags, Rows.ToDictionary(row => row.Id, row => row.Uses));
+    }
+
+    private bool MergeIsInScope(IReadOnlyList<TagId> tags, TagId target)
+    {
+        if (!ScopeActive) return true;
+        IReadOnlySet<TagId> allowed = ScopeTagIds();
+        return allowed.Contains(target) && tags.All(allowed.Contains);
     }
 
     /// <summary>The other names of a tag, in the order they were added.</summary>
@@ -116,7 +166,7 @@ internal sealed class TagManagerSession
     /// <summary>What merging <paramref name="tags"/> into <paramref name="target"/> would do; null when that is no valid merge now.</summary>
     internal TagMergePreview? Preview(IReadOnlyList<TagId> tags, TagId target)
     {
-        if (Snapshot is not { } snapshot) return null;
+        if (Snapshot is not { } snapshot || !MergeIsInScope(tags, target)) return null;
         Dictionary<TagId, TagManagerRow> rows = Rows.ToDictionary(row => row.Id);
         HashSet<TagId> merged = tags.Where(id => id != target && rows.ContainsKey(id)).ToHashSet();
         if (merged.Count == 0 || !rows.TryGetValue(target, out TagManagerRow? targetRow)) return null;
@@ -169,7 +219,7 @@ internal sealed class TagManagerSession
     /// <summary>Merges <paramref name="tags"/> into <paramref name="target"/> in one write bound to the shown revision.</summary>
     internal Task MergeAsync(IReadOnlyList<TagId> tags, TagId target, CancellationToken token = default)
     {
-        if (_merge == null) return Task.CompletedTask;
+        if (_merge == null || !MergeIsInScope(tags, target)) return Task.CompletedTask;
         TagId[] merged = tags.Where(id => id != target).Distinct().ToArray();
         string? targetName = Rows.FirstOrDefault(row => row.Id == target)?.Name;
         return RunAsync(async revision =>
@@ -236,7 +286,6 @@ internal sealed class TagManagerSession
         {
             Rows = BuildRows(snapshot);
             _duplicates = null;
-            _duplicatesSnapshot = null;
         }
         // An inspection describes one revision; after any change it would name the wrong assignments.
         if (Inspection != null && Inspection.Revision != snapshot?.Revision) Inspection = null;

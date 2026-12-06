@@ -30,18 +30,22 @@ public partial class ArchivePage
         && !_savedSearchDialogOpen && !IsReaderDialogOpen && !_hashSearchOpen
         && _loadPrivateTags != null && _renamePrivateTag != null && _deletePrivateTag != null;
 
-    private void OnManageTags(object? sender, RoutedEventArgs e) => TagManagerTask = OpenTagManagerAsync(sender as Control);
+    private void OnManageTags(object? sender, RoutedEventArgs e) => TagManagerTask = OpenTagManagerAsync(sender as Control,
+        sender is Control { Name: "ReaderTagManage" } ? CurrentTagScope : null);
 
-    internal async Task OpenTagManagerAsync(Control? origin = null)
+    // The reader's manage entries open the manager narrowed to the open thread (and its media); the archive filter's does not.
+    internal ResourceId? CurrentTagScope => _thread?.Summary.Id;
+
+    internal async Task OpenTagManagerAsync(Control? origin = null, ResourceId? scopeThread = null)
     {
-        if (!CanOpenTagManager || TopLevel.GetTopLevel(this) is not Window owner
+        if (!CanOpenTagManager || ResolveTagManagerOwner(origin) is not { } owner
             || owner.OwnedWindows.Any(child => child.IsVisible)) return;
         _tagManagerOpen = true;
         UpdateTagManagerActions(); UpdateHashSearchAction();
         try
         {
             TagManagerDialog dialog = new(new TagManagerSession(_loadPrivateTags!, _renamePrivateTag!, _deletePrivateTag!,
-                _inspectLocalTagOrphans, _removeLocalTagOrphans, _tagMergeCommands, deleteMany: _deletePrivateTags))
+                _inspectLocalTagOrphans, _removeLocalTagOrphans, _tagMergeCommands, deleteMany: _deletePrivateTags, scopeThread: scopeThread))
             {
                 Width = Math.Max(340, Math.Min(520, owner.ClientSize.Width - 32)),
                 Height = Math.Max(360, Math.Min(560, owner.ClientSize.Height - 32))
@@ -64,6 +68,18 @@ public partial class ArchivePage
                 if (origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) origin.Focus();
             }
         }
+    }
+
+    // The large reader hosts the reader pane in the main window's reader host; the page itself is then hidden or
+    // detached and has no window of its own. The window is the one that shows the clicked control (or the pane).
+    internal Window? ResolveTagManagerOwner(Control? origin)
+    {
+        Control surface = _largeReader ? ArchiveReaderPane : this;
+        Window? window = (origin == null ? null : TopLevel.GetTopLevel(origin) as Window)
+            ?? TopLevel.GetTopLevel(surface) as Window
+            ?? TopLevel.GetTopLevel(ArchiveReaderPane) as Window
+            ?? TopLevel.GetTopLevel(this) as Window;
+        return window is { IsVisible: true } ? window : null;
     }
 
     private void UpdateTagManagerActions()
