@@ -999,8 +999,16 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         Task<PhotoHashSearchResult> Search(CancellationToken _) => Task.FromResult(new PhotoHashSearchResult(
             PhotoHashSearchStatus.Ready, host.PhotoHashContentGeneration, [new PhotoHashMatch(photo.Entry, 0, 1)], 1, 1));
 
-        typeof(MainWindow).GetMethod("OpenSimilarPhotosWindow", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(shell, [photo.Entry.Name, (Func<CancellationToken, Task<PhotoHashSearchResult>>)Search]);
+        return OpenShellSimilarPhotos(shell, photo.Entry, Search);
+    }
+
+    private static SimilarPhotosWindow OpenShellSimilarPhotos(MainWindow shell, MediaLibraryEntry source,
+        Func<CancellationToken, Task<PhotoHashSearchResult>> search)
+    {
+        MethodInfo open = typeof(MainWindow).GetMethod("OpenSimilarPhotosWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Type sourceType = open.GetParameters()[3].ParameterType;
+        object comparisonSource = Activator.CreateInstance(sourceType, source, null, (Func<bool>)(() => true))!;
+        open.Invoke(shell, [source.Name, false, search, comparisonSource]);
         return Assert.IsType<SimilarPhotosWindow>(shell.SimilarPhotosWindowForTests);
     }
 
@@ -1478,9 +1486,8 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 throw new InvalidOperationException("The search should only end by cancellation.");
             }
 
-            typeof(MainWindow).GetMethod("OpenSimilarPhotosWindow", instancePrivate)!
-                .Invoke(shell, ["source.jpg", (Func<CancellationToken, Task<PhotoHashSearchResult>>)Search]);
-            using SimilarPhotosWindow window = Assert.IsType<SimilarPhotosWindow>(shell.SimilarPhotosWindowForTests);
+            MediaLibraryEntry source = ChanPhoto("source", "source.jpg", "1", "1");
+            using SimilarPhotosWindow window = OpenShellSimilarPhotos(shell, source, Search);
             bool closed = false;
             window.Closed += (_, _) => closed = true;
             try

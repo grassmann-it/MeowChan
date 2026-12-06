@@ -15,14 +15,17 @@ public sealed class PerformanceWorkCountersTests
         Assert.False(PerformanceWorkCounters.IsSharedActive);
 
         using (PerformanceReadScope.BeginIfActive()) { }
+        long observedBytes = 0;
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         for (int index = 0; index < 1000; index++)
         {
             using PerformanceReadScope scope = PerformanceReadScope.BeginIfActive();
             PerformanceReadScope.Add(4096);
-            Assert.Equal(0, scope.Bytes);
+            observedBytes += scope.Bytes;
         }
-        Assert.Equal(allocatedBefore, GC.GetAllocatedBytesForCurrentThread());
+        long allocatedAfter = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(allocatedBefore, allocatedAfter);
+        Assert.Equal(0, observedBytes);
 
         using (IDisposable first = PerformanceWorkCounters.ActivateShared())
         {
