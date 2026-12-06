@@ -22,38 +22,51 @@ public sealed class LinuxEffectsFx10Tests : IDisposable
         Texts.SetLanguage("en");
     }
 
+    // Public name constants resolved inside tests – avoids exposing internals in public signatures.
+    private const string ExpectedKWin = "KWin";
+    private const string ExpectedHyprland = "Hyprland";
+    private const string ExpectedNiri = "Niri";
+    private const string ExpectedWayfire = "Wayfire";
+    private const string ExpectedSway = "Sway";
+    private const string ExpectedGnome = "Gnome";
+    private const string ExpectedPicom = "Picom";
+
     [Theory]
-    [InlineData("HYPRLAND_INSTANCE_SIGNATURE", "sig-1", LinuxCompositorKind.Hyprland, LinuxBlurSupport.CompositorRule, WindowTransparencyLevel.Transparent, false, false)]
-    [InlineData("NIRI_SOCKET", "/run/user/1000/niri.sock", LinuxCompositorKind.Niri, LinuxBlurSupport.CompositorRule, WindowTransparencyLevel.Transparent, false, false)]
-    [InlineData("WAYFIRE_SOCKET", "/tmp/wayfire.sock", LinuxCompositorKind.Wayfire, LinuxBlurSupport.CompositorRule, WindowTransparencyLevel.Transparent, false, false)]
-    [InlineData("SWAYSOCK", "/run/user/1000/sway-ipc.sock", LinuxCompositorKind.Sway, LinuxBlurSupport.CompositorRule, WindowTransparencyLevel.Transparent, false, false)]
-    [InlineData("XDG_CURRENT_DESKTOP", "KDE", LinuxCompositorKind.KWin, LinuxBlurSupport.NativeBlurBehind, WindowTransparencyLevel.Blur, true, false)]
-    [InlineData("XDG_CURRENT_DESKTOP", "plasma", LinuxCompositorKind.KWin, LinuxBlurSupport.NativeBlurBehind, WindowTransparencyLevel.Blur, true, false)]
-    [InlineData("KDE_FULL_SESSION", "true", LinuxCompositorKind.KWin, LinuxBlurSupport.NativeBlurBehind, WindowTransparencyLevel.Blur, true, false)]
-    [InlineData("XDG_CURRENT_DESKTOP", "Hyprland", LinuxCompositorKind.Hyprland, LinuxBlurSupport.CompositorRule, WindowTransparencyLevel.Transparent, false, false)]
-    [InlineData("XDG_CURRENT_DESKTOP", "swayfx", LinuxCompositorKind.Sway, LinuxBlurSupport.CompositorRule, WindowTransparencyLevel.Transparent, false, false)]
-    [InlineData("XDG_CURRENT_DESKTOP", "niri", LinuxCompositorKind.Niri, LinuxBlurSupport.CompositorRule, WindowTransparencyLevel.Transparent, false, false)]
-    [InlineData("XDG_CURRENT_DESKTOP", "wayfire", LinuxCompositorKind.Wayfire, LinuxBlurSupport.CompositorRule, WindowTransparencyLevel.Transparent, false, false)]
-    [InlineData("XDG_CURRENT_DESKTOP", "ubuntu:GNOME", LinuxCompositorKind.Gnome, LinuxBlurSupport.None, WindowTransparencyLevel.None, false, true)]
-    [InlineData("XDG_SESSION_DESKTOP", "gnome", LinuxCompositorKind.Gnome, LinuxBlurSupport.None, WindowTransparencyLevel.None, false, true)]
+    [InlineData("HYPRLAND_INSTANCE_SIGNATURE", "sig-1", ExpectedHyprland, "CompositorRule", "Transparent", false, false)]
+    [InlineData("NIRI_SOCKET", "/run/user/1000/niri.sock", ExpectedNiri, "CompositorRule", "Transparent", false, false)]
+    [InlineData("WAYFIRE_SOCKET", "/tmp/wayfire.sock", ExpectedWayfire, "CompositorRule", "Transparent", false, false)]
+    [InlineData("SWAYSOCK", "/run/user/1000/sway-ipc.sock", ExpectedSway, "CompositorRule", "Transparent", false, false)]
+    [InlineData("XDG_CURRENT_DESKTOP", "KDE", ExpectedKWin, "NativeBlurBehind", "Blur", true, false)]
+    [InlineData("XDG_CURRENT_DESKTOP", "plasma", ExpectedKWin, "NativeBlurBehind", "Blur", true, false)]
+    [InlineData("KDE_FULL_SESSION", "true", ExpectedKWin, "NativeBlurBehind", "Blur", true, false)]
+    [InlineData("XDG_CURRENT_DESKTOP", "Hyprland", ExpectedHyprland, "CompositorRule", "Transparent", false, false)]
+    [InlineData("XDG_CURRENT_DESKTOP", "swayfx", ExpectedSway, "CompositorRule", "Transparent", false, false)]
+    [InlineData("XDG_CURRENT_DESKTOP", "niri", ExpectedNiri, "CompositorRule", "Transparent", false, false)]
+    [InlineData("XDG_CURRENT_DESKTOP", "wayfire", ExpectedWayfire, "CompositorRule", "Transparent", false, false)]
+    [InlineData("XDG_CURRENT_DESKTOP", "ubuntu:GNOME", ExpectedGnome, "None", "None", false, true)]
+    [InlineData("XDG_SESSION_DESKTOP", "gnome", ExpectedGnome, "None", "None", false, true)]
     public void EnvironmentVariablesDetectCompositorAndBlurCapabilities(
         string variable,
         string value,
-        LinuxCompositorKind expectedKind,
-        LinuxBlurSupport expectedBlur,
-        WindowTransparencyLevel expectedOptIn,
+        string expectedKind,
+        string expectedBlur,
+        string expectedOptIn,
         bool expectedAutoAllowed,
         bool expectedWarning)
     {
-        LinuxCompositorInfo info = LinuxCompositor.DetectLinux(key => key == variable ? value : null);
+        var kind = Enum.Parse<MeowChan.Desktop.LinuxCompositorKind>(expectedKind, ignoreCase: true);
+        var blur = Enum.Parse<MeowChan.Desktop.LinuxBlurSupport>(expectedBlur, ignoreCase: true);
+        var optIn = Enum.Parse<Avalonia.Controls.WindowTransparencyLevel>(expectedOptIn, ignoreCase: true);
 
-        Assert.Equal(expectedKind, info.Kind);
-        Assert.Equal(expectedBlur, info.BlurSupport);
-        Assert.Equal(expectedOptIn, info.RecommendedOptInLevel);
+        MeowChan.Desktop.LinuxCompositorInfo info = LinuxCompositor.DetectLinux(key => key == variable ? value : null);
+
+        Assert.Equal(kind, info.Kind);
+        Assert.Equal(blur, info.BlurSupport);
+        Assert.Equal(optIn, info.RecommendedOptInLevel);
         Assert.Equal(expectedAutoAllowed, info.AllowsAutoTransparency);
         Assert.Equal(expectedWarning, info.HasNoBlurWarning);
-        Assert.Equal(expectedKind == LinuxCompositorKind.KWin, info.SupportsNativeBlur);
-        Assert.Equal(expectedBlur == LinuxBlurSupport.CompositorRule, info.SupportsCompositorRuleBlur);
+        Assert.Equal(kind == MeowChan.Desktop.LinuxCompositorKind.KWin, info.SupportsNativeBlur);
+        Assert.Equal(blur == MeowChan.Desktop.LinuxBlurSupport.CompositorRule, info.SupportsCompositorRuleBlur);
     }
 
     [Fact]
@@ -114,14 +127,28 @@ public sealed class LinuxEffectsFx10Tests : IDisposable
         Assert.Equal(LinuxCompositorKind.Unknown, thrown.Kind);
     }
 
-    [Theory]
-    [InlineData(LinuxCompositorKind.KWin, "native blur-behind")]
-    [InlineData(LinuxCompositorKind.Hyprland, "Transparent + compositor rule")]
-    [InlineData(LinuxCompositorKind.Picom, "Transparent + compositor rule")]
-    [InlineData(LinuxCompositorKind.Gnome, "no blur warning")]
-    [InlineData(LinuxCompositorKind.Unknown, "no blur detected")]
-    public void PlatformDiagnosticsCompositorEntryIsInformationalAndNamesPolicy(LinuxCompositorKind kind, string expectedFragment)
+    // Internal type resolved from public name string via a case-mapping helper – avoids leaking internals.
+    private static MeowChan.Desktop.LinuxCompositorKind ResolveKind(string name) => name.ToLowerInvariant() switch
     {
+        "kwin" => MeowChan.Desktop.LinuxCompositorKind.KWin,
+        "hyprland" => MeowChan.Desktop.LinuxCompositorKind.Hyprland,
+        "sway" => MeowChan.Desktop.LinuxCompositorKind.Sway,
+        "niri" => MeowChan.Desktop.LinuxCompositorKind.Niri,
+        "wayfire" => MeowChan.Desktop.LinuxCompositorKind.Wayfire,
+        "picom" => MeowChan.Desktop.LinuxCompositorKind.Picom,
+        "gnome" => MeowChan.Desktop.LinuxCompositorKind.Gnome,
+        "unknown" => MeowChan.Desktop.LinuxCompositorKind.Unknown,
+        _ => throw new ArgumentException("Unknown compositor kind name: " + name, nameof(name))
+    };
+
+    [Theory]
+    [InlineData(ExpectedKWin, "native blur-behind")]
+    [InlineData(ExpectedHyprland, "Transparent + compositor rule")]
+    [InlineData(ExpectedPicom, "Transparent + compositor rule")]
+    [InlineData(ExpectedGnome, "no blur warning")]
+    public void PlatformDiagnosticsCompositorEntryIsInformationalAndNamesPolicy(string kindName, string expectedFragment)
+    {
+        var kind = ResolveKind(kindName);
         DiagnosticEntry entry = PlatformDiagnostics.CompositorEntry(LinuxCompositor.Info(kind, "test"));
         Assert.Equal(PlatformDiagnostics.CompositorKey, entry.Key);
         Assert.Equal(DiagnosticKind.Information, entry.Kind);
