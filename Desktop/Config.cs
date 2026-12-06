@@ -1464,6 +1464,7 @@ namespace MeowChan
                 FolderSourceHashReadMiBPerMinuteMinimum, FolderSourceHashReadMiBPerMinuteMaximum);
             SetPhotoHashOptions(GetPhotoHashOptions().Clamped());
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
+            ProfileActivationTimeoutMilliseconds = ClampProfileActivationTimeout(ProfileActivationTimeoutMilliseconds);
             CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
                 Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
             CompletionScanTrayMilliseconds = Math.Clamp(CompletionScanTrayMilliseconds,
@@ -2258,6 +2259,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationReadMiBPerMinute), $"The background recheck read budget must be between {CompletedMediaVerificationReadMiBPerMinuteMinimum} and {CompletedMediaVerificationReadMiBPerMinuteMaximum} MiB per minute.");
             if (TrayHostProbeMinutes is < TrayHostProbeMinutesMinimum or > TrayHostProbeMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(TrayHostProbeMinutes), $"The tray host control probe must be between {TrayHostProbeMinutesMinimum} and {TrayHostProbeMinutesMaximum} minutes.");
+            if (ProfileActivationTimeoutMilliseconds != ClampProfileActivationTimeout(ProfileActivationTimeoutMilliseconds))
+                throw new ArgumentOutOfRangeException(nameof(ProfileActivationTimeoutMilliseconds));
             if (CompletionScanVisibleMilliseconds is < Registry.CompletionScanVisibleMillisecondsMinimum or > Registry.CompletionScanVisibleMillisecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(CompletionScanVisibleMilliseconds), $"Visible completion scan spacing must be between {Registry.CompletionScanVisibleMillisecondsMinimum} and {Registry.CompletionScanVisibleMillisecondsMaximum} milliseconds.");
             if (CompletionScanTrayMilliseconds is < Registry.CompletionScanTrayMillisecondsMinimum or > Registry.CompletionScanTrayMillisecondsMaximum)
@@ -2658,6 +2661,7 @@ namespace MeowChan
                 CompletedMediaVerificationStartDelaySeconds = CompletedMediaVerificationStartDelaySeconds,
                 CompletedMediaVerificationReadMiBPerMinute = CompletedMediaVerificationReadMiBPerMinute,
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
+                ProfileActivationTimeoutMilliseconds = ProfileActivationTimeoutMilliseconds,
                 CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
                 CompletionScanTrayMilliseconds = CompletionScanTrayMilliseconds,
                 DownloadTrimAfterJobs = DownloadTrimAfterJobs,
@@ -3055,6 +3059,7 @@ namespace MeowChan
             CompletedMediaVerificationStartDelaySeconds = source.CompletedMediaVerificationStartDelaySeconds;
             CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
+            ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
@@ -3389,6 +3394,7 @@ namespace MeowChan
             CompletedMediaVerificationStartDelaySeconds = source.CompletedMediaVerificationStartDelaySeconds;
             CompletedMediaVerificationReadMiBPerMinute = source.CompletedMediaVerificationReadMiBPerMinute;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
+            ProfileActivationTimeoutMilliseconds = source.ProfileActivationTimeoutMilliseconds;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;

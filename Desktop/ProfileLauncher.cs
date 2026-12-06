@@ -130,6 +130,8 @@ internal static class ProfileStartup
 {
     internal static StartupFolderSession? FolderSession { get; set; }
     internal static bool AcceptBundledPlugins { get; set; }
+    // A real lease conflict can still arise between the entry-point probe and opening the profile.
+    internal static bool TryActivationOnLockConflict { get; set; }
 
     /// <summary>Set by the app's entry point for an ordinary start; false everywhere else (tests, smokes, tools).</summary>
     internal static bool RecordsInProfileList { get; set; }

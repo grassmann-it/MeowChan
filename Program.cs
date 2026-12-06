@@ -47,6 +47,10 @@ internal static partial class Program
             Config.CommandLineProfile = profile;
             ProfileStartup.MediaFolder = mediaFolder;
             ProfileStartup.AcceptBundledPlugins = acceptBundledPlugins;
+            // Don't claim to have handled startup actions that the activation-only protocol cannot forward.
+            ProfileStartup.TryActivationOnLockConflict = startupFolder == null && mediaFolder == null && !acceptBundledPlugins &&
+                (args.Length == 0 || OperatingSystem.IsMacOS() && args is [string launchArgument] &&
+                    launchArgument.StartsWith("-psn_", StringComparison.Ordinal));
             ProfileStartup.RecordsInProfileList = !ProfileStartup.SelectedByEnvironment(
                 Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE"), Environment.GetEnvironmentVariable("OCHAN_PROFILE"), profile);
             if (startupFolder != null)
@@ -59,6 +63,14 @@ internal static partial class Program
         {
             Console.Error.WriteLine(exception.Message);
             return 2;
+        }
+        // Successful handoff needs neither Avalonia nor a secondary log writer. Keep the usual startup/error
+        // path if the owner cannot acknowledge, including when an older version holds the profile lease.
+        if (ProfileStartup.TryActivationOnLockConflict && ProfileActivation.ResolveStartupWorkingProfile() is { } working &&
+            ProfileActivation.HasContendingLease(working))
+        {
+            ProfileStartup.TryActivationOnLockConflict = false;
+            if (ProfileActivation.TryActivateAsync(working).GetAwaiter().GetResult()) return 0;
         }
         StartupFolderSession? folderSession = startupFolder == null ? null : new StartupFolderSession(startupFolder);
         ProfileStartup.FolderSession = folderSession;
@@ -82,6 +94,7 @@ internal static partial class Program
             removed = folderSession?.RemoveTemporaryProfile() != false;
             watchdog?.Arm(ShutdownExit.WatchdogGrace, () => "the folder session ended, but the process did not exit");
             ProfileStartup.FolderSession = null;
+            ProfileStartup.TryActivationOnLockConflict = false;
             Log.CloseAndFlush();
         }
         return !removed && exitCode == 0 ? 2 : exitCode;

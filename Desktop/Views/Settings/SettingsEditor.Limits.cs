@@ -113,6 +113,11 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.TrayHostProbeMinutes), "budgets.trayHostProbeMinutes",
             Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum,
             config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value, "settings.unitMinutes");
+        AddCatalogLimitRow(nameof(Config.ProfileActivationTimeoutMilliseconds), "budgets.profileActivationTimeoutMilliseconds",
+            Config.ProfileActivationTimeoutMillisecondsDefault, Config.ProfileActivationTimeoutMillisecondsMinimum,
+            Config.ProfileActivationTimeoutMillisecondsMaximum,
+            config => config.ProfileActivationTimeoutMilliseconds, (config, value) => config.ProfileActivationTimeoutMilliseconds = value,
+            "settings.unitMilliseconds");
         AddCatalogLimitRow(nameof(Config.DirtyResourceBudget), "budgets.dirtyResourceBudget",
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum,
             config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value);

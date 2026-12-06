@@ -134,20 +134,29 @@ public partial class App : Application
         desktop.MainWindow = progress;
         progress.Opened += async (_, _) =>
         {
+            bool activated = false;
             try
             {
                 DesktopSessionHost host = await OpenSessionAtStartupAsync(progress, Config.GetConfigDirectory);
                 MainWindow main = new(host);
                 SetMainWindow(desktop, main);
+                EnableProfileActivation(desktop, main);
                 main.Show();
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
+                if (error is IOException io && ProfileLease.IsLockConflict(io) && ProfileStartup.TryActivationOnLockConflict &&
+                    ProfileActivation.ResolveStartupWorkingProfile() is { } working && await ProfileActivation.TryActivateAsync(working))
+                {
+                    activated = true;
+                    desktop.Shutdown(0);
+                    return;
+                }
                 ShowInitializationFailure(desktop, error, Texts.Language);
                 desktop.MainWindow?.Show();
             }
-            finally { progress.Close(); }
+            finally { if (!activated) progress.Close(); }
         };
     }
 
@@ -269,6 +278,7 @@ public partial class App : Application
                 MainWindow main = adopted == null ? CreateMainWindow() : new MainWindow(adopted);
                 main.TemporaryFolderSession = temporary;
                 SetMainWindow(desktop, main);
+                if (!temporary) EnableProfileActivation(desktop, main);
                 main.Show();
             }
             catch
@@ -307,6 +317,10 @@ public partial class App : Application
 
     internal static bool ReopenMainWindow(IClassicDesktopStyleApplicationLifetime desktop) =>
         desktop.MainWindow is MainWindow main && main.RestoreFromReopen();
+
+    internal static void EnableProfileActivation(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main) =>
+        main.SessionHost.EnableProfileActivation(async token => await Dispatcher.UIThread.InvokeAsync(
+            () => desktop.MainWindow == main && main.RestoreFromReopen(activateVisible: true), DispatcherPriority.Normal, token));
 
     private sealed class ReopenActivationSubscription(IActivatableLifetime activatable, EventHandler<ActivatedEventArgs> handler) : IDisposable
     {
