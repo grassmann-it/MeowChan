@@ -1,7 +1,11 @@
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
@@ -9,9 +13,12 @@ using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Theming;
+using ShapePath = Avalonia.Controls.Shapes.Path;
 
 namespace MeowChan.DesktopTests;
 
@@ -20,6 +27,103 @@ public sealed class ComboBoxThemeQuickWinTests
 {
     private static readonly PropertyInfo? CursorPlatformImpl =
         typeof(Cursor).GetProperty("PlatformImpl", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void OpenPopupUsesTheCentralThemeForGeneratedAndExplicitRows(bool dark) =>
+        RunWithTheme(dark, (window, variant) =>
+        {
+            var enabled = new ComboBoxItem { Content = "Custom item" };
+            AutomationProperties.SetHelpText(enabled, "Help for an enabled item");
+            var unavailable = new SettingsEditor.WindowMaterialChoice(WindowMaterialMode.MicaAlt,
+                WindowMaterialUnavailable.Windows11Build22621);
+            var combo = new PrefixedComboBox
+            {
+                Prefix = "Material",
+                Items = { "Short item", enabled, unavailable },
+                ItemTemplate = new FuncDataTemplate<string>((label, _) => new TextBlock { Text = label }),
+                SelectedIndex = 0
+            };
+            window.Content = combo;
+            window.Show();
+            Settle(window);
+            combo.IsDropDownOpen = true;
+            Settle(window);
+
+            var itemTheme = Assert.IsType<ControlTheme>(window.FindResource(variant, "Workspace.ComboBoxItem"));
+            var selected = Assert.IsType<ComboBoxItem>(combo.ContainerFromIndex(0));
+            Assert.Same(itemTheme, combo.ItemContainerTheme);
+            Assert.All(new[] { selected, enabled, unavailable }, row => Assert.Same(itemTheme, row.Theme));
+
+            double rowHeight = Assert.IsType<double>(window.FindResource(variant, "Workspace.Layout.RowHeight.Active"));
+            Assert.True(selected.Bounds.Height >= rowHeight);
+            Assert.Equal(new Thickness(8, 4), Part<Border>(selected, "RowBackground").Padding);
+            Assert.Equal("Short item", Assert.IsType<TextBlock>(Part<ContentPresenter>(selected, "PART_ContentPresenter").Child).Text);
+            Assert.Equal(ColorOf(window.FindResource(variant, "Workspace.AccentSurface")), ColorOf(Part<Border>(selected, "RowBackground").Background));
+            Assert.True(Part<ShapePath>(selected, "SelectionCheck").IsVisible);
+
+            SetPseudoClass(enabled, ":pointerover", true);
+            SetPseudoClass(unavailable, ":pointerover", true);
+            Settle(window);
+            Assert.Equal(ColorOf(window.FindResource(variant, "Workspace.Hover")), ColorOf(Part<Border>(enabled, "RowBackground").Background));
+            Assert.False(Part<ShapePath>(enabled, "SelectionCheck").IsVisible);
+            Assert.False(Part<TextBlock>(enabled, "UnavailableReason").IsVisible);
+            Assert.False(unavailable.IsEffectivelyEnabled);
+            Assert.Equal(Colors.Transparent, ColorOf(Part<Border>(unavailable, "RowBackground").Background));
+
+            var title = Assert.IsType<TextBlock>(Part<ContentPresenter>(unavailable, "PART_ContentPresenter").Child);
+            var caption = Part<TextBlock>(unavailable, "UnavailableReason");
+            Assert.Equal(WindowMaterialTexts.Choice(WindowMaterialMode.MicaAlt), title.Text);
+            Assert.True(caption.IsVisible);
+            Assert.Equal(WindowMaterialTexts.Reason(WindowMaterialUnavailable.Windows11Build22621), caption.Text);
+            Assert.True(caption.FontSize < title.FontSize);
+            Assert.True(caption.TranslatePoint(default, unavailable)!.Value.Y >=
+                        title.TranslatePoint(new Point(0, title.Bounds.Height), unavailable)!.Value.Y);
+
+            combo.SelectedIndex = 1;
+            Settle(window);
+            Assert.False(Part<ShapePath>(selected, "SelectionCheck").IsVisible);
+            Assert.True(Part<ShapePath>(enabled, "SelectionCheck").IsVisible);
+        });
+
+    [Theory, InlineData(160, false), InlineData(160, true), InlineData(420, true)]
+    public void OpenPopupAlignsLeftAndConstrainsPaddedContent(int controlWidth, bool longLabel) =>
+        RunWithTheme(true, (window, _) =>
+        {
+            string label = longLabel ? string.Concat(Enumerable.Repeat("A long translated option ", 12)).TrimEnd() : "Two";
+            var combo = new ComboBox { Width = controlWidth, Items = { "One", label }, SelectedIndex = 0 };
+            window.Content = new Border { Padding = new Thickness(24), Child = combo };
+            window.Show();
+            Settle(window);
+            combo.IsDropDownOpen = true;
+            Settle(window);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Settle(window);
+
+            var popup = Part<Popup>(combo, "PART_Popup");
+            Assert.True(popup.IsUsingOverlayLayer);
+            var frame = Assert.IsType<Border>(popup.Child);
+            var scroll = Assert.IsType<ScrollViewer>(frame.Child);
+            var comboOrigin = combo.TranslatePoint(default, window)!.Value;
+            var frameOrigin = frame.TranslatePoint(default, window)!.Value;
+            Assert.Equal(comboOrigin.X, frameOrigin.X, 1);
+            Assert.Equal(comboOrigin.Y + combo.Bounds.Height, frameOrigin.Y, 1);
+            Assert.Equal(combo.Bounds.Width, popup.MinWidth, 1);
+            if (longLabel && controlWidth < 400)
+                Assert.InRange(frame.Bounds.Width, combo.Bounds.Width + 1, 400);
+            else
+                Assert.Equal(combo.Bounds.Width, frame.Bounds.Width, 1);
+            Assert.Equal(new Thickness(4), frame.Padding);
+            var scrollOrigin = scroll.TranslatePoint(default, frame)!.Value;
+            Assert.Equal(frame.Padding.Left + frame.BorderThickness.Left, scrollOrigin.X, 1);
+            Assert.Equal(frame.Padding.Top + frame.BorderThickness.Top, scrollOrigin.Y, 1);
+
+            var first = Assert.IsType<ComboBoxItem>(combo.ContainerFromIndex(0));
+            var second = Assert.IsType<ComboBoxItem>(combo.ContainerFromIndex(1));
+            var firstLabel = Assert.IsType<TextBlock>(Part<ContentPresenter>(first, "PART_ContentPresenter").Child);
+            var secondLabel = Assert.IsType<TextBlock>(Part<ContentPresenter>(second, "PART_ContentPresenter").Child);
+            Assert.Equal(TextWrapping.Wrap, secondLabel.TextWrapping);
+            Assert.Equal(longLabel, secondLabel.Bounds.Height > firstLabel.Bounds.Height);
+        });
 
     [Theory, InlineData(false), InlineData(true)]
     public void EnabledComboBoxUsesBodyTypographyAndWorkspaceChevronStates(bool dark) =>

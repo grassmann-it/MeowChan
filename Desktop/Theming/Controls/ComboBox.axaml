@@ -1,10 +1,69 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
                     xmlns:iri="https://irihi.tech/shared">
     <!-- Adapted from Semi.Avalonia 12.1.0.2 (MIT, Copyright (c) 2022 IRIHI Technology).
          https://github.com/irihitech/Semi.Avalonia/blob/b9b91a69778afb2ea152a8a9da45a83c4f63fc66/src/Semi.Avalonia/Controls/ComboBox.axaml
          See THIRD-PARTY-NOTICES.md for the MIT notice. -->
+    <ControlTheme x:Key="Workspace.ComboBoxItem" TargetType="ComboBoxItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ComboBoxItem">
+                <Border Name="RowBackground" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}">
+                    <Grid ColumnDefinitions="16,*" ColumnSpacing="8" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                        <Path Name="SelectionCheck" controls:IconRole.Glyph="menu-check"
+                              Stroke="{DynamicResource Workspace.Accent}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{TemplateBinding IsSelected}"
+                              IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                        <StackPanel Grid.Column="1" Spacing="2">
+                            <ContentPresenter Name="PART_ContentPresenter"
+                                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              Foreground="{TemplateBinding Foreground}" TextWrapping="Wrap"
+                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                            <!-- The localized reason is also exposed to assistive technology through the container's help text. -->
+                            <TextBlock Name="UnavailableReason" AutomationProperties.AccessibilityView="Raw"
+                                       Text="{Binding (AutomationProperties.HelpText), RelativeSource={RelativeSource TemplatedParent}}"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Workspace.Muted}"
+                                       FontSize="{DynamicResource Workspace.Type.Caption.Size}"
+                                       LineHeight="{DynamicResource Workspace.Type.Caption.LineHeight}">
+                                <TextBlock.IsVisible>
+                                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                        <Binding Path="IsEffectivelyEnabled" RelativeSource="{RelativeSource TemplatedParent}" Converter="{x:Static BoolConverters.Not}" />
+                                        <Binding Path="Text" RelativeSource="{RelativeSource Self}" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" />
+                                    </MultiBinding>
+                                </TextBlock.IsVisible>
+                            </TextBlock>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover:not(:disabled), ^:focus-visible:not(:disabled)">
+            <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        </Style>
+        <Style Selector="^:pressed:not(:disabled), ^:selected">
+            <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        </Style>
+        <Style Selector="^:focus-visible:not(:disabled), ^:selected:pointerover:not(:disabled)">
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        </Style>
+        <Style Selector="^:disabled">
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        </Style>
+    </ControlTheme>
+
     <ControlTheme x:Key="{x:Type ComboBox}" TargetType="ComboBox">
+        <Setter Property="ItemContainerTheme" Value="{DynamicResource Workspace.ComboBoxItem}" />
         <Setter Property="Padding" Value="{DynamicResource ComboBoxSelectorDefaultPadding}" />
         <Setter Property="MaxDropDownHeight" Value="{DynamicResource ComboBoxPopupMaxDropDownHeight}" />
         <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorBackground}" />
@@ -98,18 +157,21 @@
                         <Popup
                             Name="PART_Popup"
                             Grid.Column="0"
+                            MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
+                            MaxWidth="400"
                             MaxHeight="{TemplateBinding MaxDropDownHeight}"
                             InheritsTransform="True"
                             IsLightDismissEnabled="True"
                             IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
+                            Placement="BottomEdgeAlignedLeft"
+                            PlacementConstraintAdjustment="FlipY, SlideX, SlideY, ResizeX, ResizeY"
                             PlacementTarget="Background"
                             WindowManagerAddShadowHint="False">
                             <Border
                                 Name="PopupBorder"
                                 HorizontalAlignment="Stretch"
-                                MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
-                                Margin="{DynamicResource ComboBoxPopupBorderMargin}"
-                                Padding="{DynamicResource ComboBoxPopupBorderPadding}"
+                                Margin="0,4"
+                                Padding="4"
                                 Background="{DynamicResource ComboBoxPopupBackground}"
                                 BorderBrush="{DynamicResource ComboBoxPopupBorderBrush}"
                                 BorderThickness="{DynamicResource ComboBoxPopupBorderThickness}"

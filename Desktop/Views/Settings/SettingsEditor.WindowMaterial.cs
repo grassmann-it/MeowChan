@@ -27,6 +27,8 @@ public partial class SettingsEditor
     // Real containers also prevent closed-picker keyboard/wheel selection of disabled entries.
     public sealed class WindowMaterialChoice : ComboBoxItem
     {
+        protected override Type StyleKeyOverride => typeof(ComboBoxItem);
+
         public string Value { get; }
 
         internal WindowMaterialChoice(WindowMaterialMode mode, WindowMaterialUnavailable unavailable)
@@ -34,7 +36,7 @@ public partial class SettingsEditor
             Value = mode.ToString();
             string label = WindowMaterialTexts.Choice(mode);
             string? reason = unavailable == WindowMaterialUnavailable.None ? null : WindowMaterialTexts.Reason(unavailable);
-            Content = reason == null ? label : $"{label} · {reason}";
+            Content = label;
             IsEnabled = reason == null;
             AutomationProperties.SetName(this, label);
             if (reason != null) AutomationProperties.SetHelpText(this, reason);

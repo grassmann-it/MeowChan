@@ -1496,23 +1496,19 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
     </Style>
     <!-- Reserve the selection edge in every state so the label holds its position. Special-purpose lists own their row geometry. -->
-    <Style Selector="ComboBoxItem, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item)">
+    <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item)">
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
         <Setter Property="Padding" Value="10,4,12,4" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="ComboBoxItem">
-        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-    </Style>
-    <Style Selector="ComboBoxItem:pointerover, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):pointerover">
+    <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):pointerover">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
-    <Style Selector="ComboBoxItem:pressed, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):pressed">
+    <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):pressed">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected">
+    <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
 

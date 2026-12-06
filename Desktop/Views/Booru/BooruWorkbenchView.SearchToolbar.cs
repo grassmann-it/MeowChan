@@ -35,12 +35,6 @@ internal sealed partial class BooruWorkbenchView
     private ComboBox BuildSourcePicker()
     {
         AutomationProperties.SetAutomationId(_sourcePicker, _sourcePicker.Name);
-        _sourcePicker.TemplateApplied += (_, e) =>
-        {
-            // A long item can make the popup much wider than its selection box.
-            if (e.NameScope.Find<Popup>("PART_Popup") is { } popup)
-                popup.Placement = PlacementMode.BottomEdgeAlignedLeft;
-        };
         IReadOnlyList<BooruDisabledSourceInfo> inactive = _model.DisabledSources;
         ComboBoxItem[] items = _model.Sources.Select(source => new ComboBoxItem
         {

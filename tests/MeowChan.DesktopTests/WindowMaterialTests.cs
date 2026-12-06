@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
@@ -886,7 +887,8 @@ public sealed class WindowMaterialEditorTests
                 ? new SettingsEditor.WindowMaterialChoice(WindowMaterialMode.MicaAlt, WindowMaterialUnavailable.Windows11Build22621)
                 : micaAlt;
             Assert.False(unavailable.IsEnabled);
-            Assert.Equal("Mica Alt (experimental) · Requires Windows 11 build 22621 or later", unavailable.Content);
+            Assert.Equal("Mica Alt (experimental)", unavailable.Content);
+            Assert.Equal("Requires Windows 11 build 22621 or later", AutomationProperties.GetHelpText(unavailable));
             editor.SelectedWindowMaterial = unavailable;
             Assert.NotEqual(WindowMaterialMode.MicaAlt, editor.WindowMaterialDraft.Mode);
 
