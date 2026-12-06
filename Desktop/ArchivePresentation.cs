@@ -57,6 +57,26 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
         _ => "archive.columns.workWatching"
     });
     public string LastCapture => TimestampText.Detail(Summary.LastCapturedAt) ?? Texts.T("gallery.unknown");
+
+    /// <summary>
+    /// Chronological table order for the Last capture column (the displayed text is localized and not sortable as text).
+    /// Compares the UTC instant of <see cref="ArchiveThreadSummary.LastCapturedAt"/>; threads without one rank after every
+    /// dated thread and compare equal to each other, so the list order stays stable. Used as <c>CustomSortComparer</c>; Avalonia
+    /// negates it for descending, which mirrors the whole order (unknown first), like <c>TagColumnComparer</c>.
+    /// </summary>
+    internal sealed class LastCaptureComparer : System.Collections.IComparer
+    {
+        public static readonly LastCaptureComparer Instance = new();
+
+        public int Compare(object? x, object? y)
+        {
+            DateTimeOffset? left = (x as ArchiveThreadRow)?.Summary.LastCapturedAt;
+            DateTimeOffset? right = (y as ArchiveThreadRow)?.Summary.LastCapturedAt;
+            if (left is null) return right is null ? 0 : 1;
+            if (right is null) return -1;
+            return left.Value.CompareTo(right.Value);
+        }
+    }
     public string GalleryLabel => Texts.T("gallery.open");
     public string ReadLabel => Texts.T("gallery.read");
     public string ExportLabel => Texts.T("gallery.export");

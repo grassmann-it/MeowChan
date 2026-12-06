@@ -42,6 +42,9 @@ public partial class ArchivePage
             grid.AddHandler(ContextRequestedEvent, OnArchiveHeaderContextRequested, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // The fonts the fit is measured with are the inherited ones, which are only known once the table is in the window.
         ArchiveThreadTable.AttachedToVisualTree += (_, _) => ApplyArchiveColumns();
+        // Chronological sort for "Last capture": compare by <see cref="ArchiveThreadSummary.LastCapturedAt"/>; threads without
+        // a known timestamp rank after every dated thread (same null-last semantics as the tags column).
+        ArchiveThreadTable.Columns[Array.IndexOf(ThreadColumnKeys, "lastCapture")].CustomSortComparer = ArchiveThreadRow.LastCaptureComparer.Instance;
     }
 
     internal bool TryToggleArchiveColumnsByKey(KeyEventArgs e)
