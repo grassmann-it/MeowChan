@@ -22,7 +22,7 @@ internal sealed class MediaFactGrid : Grid
         Name = name;
         ColumnDefinitions = new ColumnDefinitions("Auto,*");
         ColumnSpacing = WorkspaceMetrics.MediaPanelSectionGap;
-        RowSpacing = 4;
+        RowSpacing = WorkspaceMetrics.Space4;
     }
 
     internal void Add(string label, string? value, string? name = null, bool fileName = false)
@@ -31,7 +31,7 @@ internal sealed class MediaFactGrid : Grid
         TextBlock key = new() { Text = label, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Left };
         SelectableTextBlock text = fileName ? new FileNameValue(value) : new SelectableTextBlock
         {
-            Text = value, Classes = { "media-fact-value" }, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2
+            Text = value, Classes = { "media-fact-value", "tnum" }, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2
         };
         text.Name = name;
         if (name != null) AutomationProperties.SetAutomationId(text, name);
@@ -90,7 +90,7 @@ internal sealed class MediaFactGrid : Grid
             RowDefinitions.Clear();
             for (int i = 0; i < rows; ++i) RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         }
-        RowSpacing = stacked ? 0 : 4;
+        RowSpacing = stacked ? 0 : WorkspaceMetrics.Space4;
         for (int i = 0; i < Children.Count; ++i)
         {
             Control child = Children[i];
@@ -98,7 +98,7 @@ internal sealed class MediaFactGrid : Grid
             SetColumn(child, stacked || label ? 0 : 1);
             SetColumnSpan(child, stacked ? 2 : 1);
             SetRow(child, stacked ? i : i / 2);
-            child.Margin = new Thickness(0, stacked && i > 0 ? label ? 8 : 2 : 0, 0, 0);
+            child.Margin = new Thickness(0, stacked && i > 0 ? label ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space2 : 0, 0, 0);
         }
         return base.MeasureOverride(availableSize);
     }
@@ -115,6 +115,7 @@ internal sealed class MediaFactGrid : Grid
             GotFocus += (_, _) => Text = _fullName;
             LostFocus += (_, _) => InvalidateMeasure();
             Classes.Add("media-fact-value");
+            Classes.Add("tnum");
             TextWrapping = TextWrapping.NoWrap;
             TextTrimming = TextTrimming.CharacterEllipsis;
             MaxLines = 1;
