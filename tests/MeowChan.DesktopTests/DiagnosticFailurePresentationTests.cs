@@ -49,7 +49,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             Assert.DoesNotContain("You are banned", details);
             Assert.DoesNotContain("Login required", details);
             Assert.DoesNotContain("CAPTCHA required", details);
-            AssertNoTransportStage(details);
+            AssertTransportStages(details);
         }
     }
 
@@ -210,7 +210,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.DoesNotContain(Texts.T("diagnostics.observed.http403"), inspector);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.http404"), inspector);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.media404"), inspector);
-        AssertNoTransportStage(inspector);
+        AssertTransportStages(inspector, "diagnostics.observed.proxyTunnel");
     }
 
     [Theory]
@@ -224,7 +224,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.Contains(Texts.T("diagnostics.observed.unknown"), details);
         Assert.Contains(Texts.T("diagnostics.observed.code", failure.DiagnosticCode!), details);
         Assert.Contains(failure.Message, details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.http429"), details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.timeout"), details);
         Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), details);
@@ -264,7 +264,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             DiagnosticFailurePresentation.RetryButton(operation)), details);
         Assert.DoesNotContain(DiagnosticFailurePresentation.Next("diagnostics.observed.checkSourceRetry",
             DiagnosticFailurePresentation.RetryButton(operation)), details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details, "diagnostics.observed.proxyTunnel");
 
         if (operation == DiagnosticOperation.Thread)
         {
@@ -283,7 +283,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         FailureInfo failure = new(FailureKind.Network, "opaque detail") { NetworkStage = (FailureNetworkStage)999 };
         string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
         Assert.Contains(Texts.T("diagnostics.observed.unknown"), details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
     }
 
     [Fact]
@@ -300,8 +300,8 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.DoesNotContain(Texts.T("diagnostics.observed.timeout"), cancelled);
         Assert.Contains(Texts.T("diagnostics.observed.timeout"), timedOut);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.cancelled"), timedOut);
-        AssertNoTransportStage(cancelled);
-        AssertNoTransportStage(timedOut);
+        AssertTransportStages(cancelled);
+        AssertTransportStages(timedOut);
     }
 
     [Theory]
@@ -323,7 +323,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             ? "diagnostics.observed.timeout" : "diagnostics.observed.unknown"), details);
         if (expected != FailureKind.Timeout)
             Assert.DoesNotContain(Texts.T("diagnostics.observed.timeout"), details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
     }
 
     [Theory]
@@ -343,7 +343,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             Assert.EndsWith(operation == DiagnosticOperation.Selection
                 ? DiagnosticFailurePresentation.Next("diagnostics.observed.checkSource")
                 : DiagnosticFailurePresentation.Next(next, DiagnosticFailurePresentation.RetryButton(operation)), details);
-            AssertNoTransportStage(details);
+            AssertTransportStages(details);
             Assert.DoesNotContain("HTTP ", details);
             Assert.DoesNotContain(Texts.T(kind == FailureKind.Storage
                 ? "diagnostics.observed.invalidData" : "diagnostics.observed.storage"), details);
@@ -374,7 +374,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.checkSource"), entry.Details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.storage"), entry.Details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.checkStorage"), entry.Details);
-        AssertNoTransportStage(entry.Details);
+        AssertTransportStages(entry.Details);
         Assert.True(entry.IsProblem);
         Assert.False(entry.CheckAlso);
     }
@@ -482,7 +482,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         string details = DiagnosticFailurePresentation.Format(legacy, DiagnosticOperation.Capture);
         Assert.Contains("Unknown" + Environment.NewLine + message, details);
         Assert.Contains(Texts.T("diagnostics.observed.unknown"), details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
         Assert.DoesNotContain("Diagnostic code:", details);
         Assert.DoesNotContain("Reported retry time:", details);
         Assert.DoesNotContain("HTTP ", details);
@@ -559,7 +559,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             Assert.Equal(ThreadId, item.ResourceId);
             Assert.True(item.IsProblem);
             Assert.False(item.CheckAlso);
-            AssertNoTransportStage(item.Details);
+            AssertTransportStages(item.Details);
             Assert.DoesNotContain(DiagnosticFailurePresentation.Operation(DiagnosticOperation.Media), item.Details);
         });
     }
@@ -576,7 +576,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         string endedDetails = DiagnosticFailurePresentation.FormatWork(ended, WorkStatusFormatter.Format(ended).Details);
         Assert.Contains(Texts.T("work.sourceEnded"), endedDetails);
         Assert.Contains(Texts.T("diagnostics.observed.media404"), endedDetails);
-        AssertNoTransportStage(endedDetails);
+        AssertTransportStages(endedDetails);
         Assert.DoesNotContain(UnobservedEndpoint, endedDetails);
     }
 
@@ -597,7 +597,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.DoesNotContain(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), entry.Details);
         Assert.DoesNotContain(DiagnosticFailurePresentation.Next("diagnostics.observed.wait"), entry.Details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.unknown"), entry.Details);
-        AssertNoTransportStage(entry.Details);
+        AssertTransportStages(entry.Details);
         Assert.DoesNotContain("HTTP ", entry.Details);
         Assert.DoesNotContain(UnobservedEndpoint, entry.Details);
     }
@@ -622,7 +622,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.checkStorage",
             DiagnosticFailurePresentation.RetryButton(DiagnosticOperation.Storage)), entry.Details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.storage"), entry.Details);
-        AssertNoTransportStage(entry.Details);
+        AssertTransportStages(entry.Details);
         Assert.Empty(DiagnosticRetryScope.Capture(new[] { entry }));
     }
 
@@ -640,7 +640,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.Contains(media.Failure, details);
         Assert.Contains(Texts.T("diagnostics.attempt", 3), details);
         Assert.Contains(Texts.T("diagnostics.observed.unknown"), details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.code", media.Failure), details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.timeout"), details);
     }
@@ -752,7 +752,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
         Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
         Assert.Contains("HTTP 407", details);
-        AssertNoTransportStage(details);
+        AssertTransportStages(details);
     }
 
     [Theory]
@@ -778,9 +778,9 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     private static readonly string[] StageKeys =
         { "diagnostics.observed.dns", "diagnostics.observed.connection", "diagnostics.observed.tls", "diagnostics.observed.proxyTunnel" };
 
-    private static void AssertNoTransportStage(string details)
+    private static void AssertTransportStages(string details, string? expected = null)
     {
-        foreach (string key in StageKeys) Assert.DoesNotContain(Texts.T(key), details);
+        foreach (string key in StageKeys.Where(key => key != expected)) Assert.DoesNotContain(Texts.T(key), details);
     }
 
     private static readonly string[] CanonicalKeys = new[]

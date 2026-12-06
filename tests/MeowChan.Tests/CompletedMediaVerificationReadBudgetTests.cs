@@ -75,8 +75,8 @@ public sealed class CompletedMediaVerificationReadBudgetTests
         Assert.Equal(TimeSpan.FromSeconds(1), queue.CompletedMediaVerificationDelay);
     }
 
-    // A recheck is charged with what its integrity hashes read, also on the worker threads they run on; a download that
-    // repaired the file (whose staging hash keeps the page cache) and the file now at the nominal path are not charged.
+    // A recheck charges every local hash in its scope, including staging reads that keep the page cache.
+    // The total follows asynchronous work and records only bytes already read, even if the file is replaced later.
     [Fact]
     public async Task TheChargedBytesAreWhatTheIntegrityHashesOfTheRecheckActuallyRead()
     {
@@ -88,9 +88,9 @@ public sealed class CompletedMediaVerificationReadBudgetTests
         {
             await Task.Run(() => Hash(path, releaseCache: true));
             Hash(path, releaseCache: false);
-            Assert.Equal(12_345L, scope.Bytes);
+            Assert.Equal(24_690L, scope.Bytes);
             File.WriteAllBytes(path, new byte[99]); // a later file at the path changes nothing already charged
-            Assert.Equal(12_345L, scope.Bytes);
+            Assert.Equal(24_690L, scope.Bytes);
         }
 
         // Outside a scope nothing is counted; a scope only sees its own flow.
@@ -119,7 +119,7 @@ public sealed class CompletedMediaVerificationReadBudgetTests
         {
             var hash = typeof(MediaStore).GetMethod("HashFile", Hidden)!;
             using var stream = File.OpenRead(path);
-            hash.Invoke(null, [stream, cancel.Token, counters, Enum.ToObject(hash.GetParameters()[3].ParameterType, 0), null, true]);
+            hash.Invoke(null, [stream, cancel.Token, counters, Enum.ToObject(hash.GetParameters()[3].ParameterType, 0), null, true, false]);
         });
         try
         {
@@ -139,7 +139,7 @@ public sealed class CompletedMediaVerificationReadBudgetTests
     {
         MethodInfo hash = typeof(MediaStore).GetMethod("HashFile", Hidden)!;
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        hash.Invoke(null, [stream, CancellationToken.None, null, Enum.ToObject(hash.GetParameters()[3].ParameterType, 0), null, releaseCache]);
+        hash.Invoke(null, [stream, CancellationToken.None, null, Enum.ToObject(hash.GetParameters()[3].ParameterType, 0), null, releaseCache, false]);
     }
 
     private static void Record(DownloadQueue queue, BudgetTime clock, long bytes)
