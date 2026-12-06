@@ -1115,8 +1115,8 @@
     <Style Selector="Window.workspace-advanced TextBlock.inline-thread-id"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="Border.shell-bar">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
-        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="Border.settings-divider"><Setter Property="Padding" Value="0,8" /><Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" /></Style>
     <Style Selector="Grid.settings-actions">
@@ -1514,6 +1514,12 @@
         <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Section}" />
     </Style>
+    <!-- UIX-02 (frame diet): a container is told apart by its surface step (Panel on Background, E2 on E1), not by an outline. Only the
+         semantic boxes above (error, warning, info, success, status) keep their coloured edge; the layout reads the real BorderThickness,
+         so nothing else moves. Lists and tables inside keep their hairline rows. -->
+    <Style Selector="Border.workspace-section, Border.workspace-section-flush, Border.workspace-media-tools, Border.workspace-media-caption, Border.workspace-media-transport">
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
     <!-- DS-P4: the same surface with no inset, for content that runs to the edge (declared after the shared rule so the inset wins). -->
     <Style Selector="Border.workspace-section-flush"><Setter Property="Padding" Value="0" /></Style>
     <Style Selector="Border.workspace-error">
@@ -1639,11 +1645,24 @@
          dock's own padding is the only inset); the overlay footer and the Windows fallback keep the padding above. -->
     <Style Selector="Border.workspace-media-transport.in-dock"><Setter Property="Padding" Value="0,4" /></Style>
     <!-- S2: an icon-only toolbar button: a square of the input height with the catalog icon centred (IconButtons.Apply). -->
+    <!-- UIX-02: borderless tier of the three button tiers (primary, normal, borderless). At rest only the icon shows (the tooltip and the
+         accessible name carry the meaning); a Hover fill appears under the pointer, the tinted accent surface when pressed or toggled on.
+         Keyboard focus keeps the shared 2 dip focus ring. Disabled: no fill. -->
     <Style Selector="Button.icon-only, ToggleButton.icon-only">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Width" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.icon-only:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.icon-only:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.icon-only:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:disabled /template/ ContentPresenter#PART_ContentPresenter, Button.icon-only:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.icon-only:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <!-- S2: the filter toggle of Archive and Media has the frame, height and corners of the combo box beside it; open = accent surface. -->
     <Style Selector="ToggleButton.filter-toggle">

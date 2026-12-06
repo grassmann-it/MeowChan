@@ -8,6 +8,9 @@
   black, and fields are lighter than the page in Light. The earlier look stays
   available as **Classic (dark)** and **Classic (light)** under **Settings →
   Interface → Theme**.
+- Icon buttons no longer carry an outline, and panels, sections and the title and
+  footer bars are set apart by their surface instead of a frame. Buttons that
+  say something keep their outline.
 - Choose which bundled sources to enable during setup. If a bundled plugin needs
   repair, review it from the startup warning and confirm it for the next start.
 - Search and filter sources and plugins in one place, and open their details
