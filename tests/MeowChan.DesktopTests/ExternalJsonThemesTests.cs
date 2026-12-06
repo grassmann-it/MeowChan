@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using MeowChan.Desktop;
@@ -335,6 +336,33 @@ public sealed class ExternalJsonThemesTests
         ThemeFileData imported = await ReadAsync(settings, "settings.json",
             selectScheme: (_, _) => throw new InvalidOperationException("must not ask"));
         Assert.Equal("Example Nord", imported.Name);
+    }
+
+    [Fact]
+    public async Task EverySchemeIsOfferedWithinTheByteBudgetIncludingLaterOnes()
+    {
+        var schemes = new StringBuilder();
+        for (int i = 1; i <= 300; i++)
+        {
+            if (i > 1) schemes.Append(", ");
+            schemes.Append("{\"name\": \"Scheme ").Append(i.ToString("D3", CultureInfo.InvariantCulture))
+                .Append("\", \"background\": \"#101014\", \"foreground\": \"#EEEEEE\"}");
+        }
+        string settings = "{\"schemes\": [" + schemes + "]}";
+        Assert.True(Encoding.UTF8.GetByteCount(settings) < Config.ForeignThemeFileKiBDefault * 1024);
+
+        IReadOnlyList<string>? offered = null;
+        ThemeFileData chosen = await ReadAsync(settings, "settings.json", selectScheme: (names, _) =>
+        {
+            offered = names;
+            return Task.FromResult<int?>(299);
+        });
+        // Every valid scheme in the byte budget is offered in file order; no count may hide a later scheme.
+        Assert.Equal(300, offered!.Count);
+        Assert.Equal("Scheme 001", offered[0]);
+        Assert.Equal("Scheme 300", offered[299]);
+        Assert.Equal("Scheme 300", chosen.Name);
+        Assert.Equal("#101014", chosen.Overrides.Dark["Workspace.Background"]);
     }
 
     [Theory]

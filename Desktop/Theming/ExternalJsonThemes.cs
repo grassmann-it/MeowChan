@@ -25,7 +25,6 @@ internal delegate Task<int?> ThemeSchemeSelector(IReadOnlyList<string> names, Ca
 internal static class ExternalJsonThemes
 {
     internal const int MaximumDepth = 16;
-    internal const int MaximumSchemes = 256;
 
     private static readonly JsonDocumentOptions Options = new()
     {
@@ -140,7 +139,8 @@ internal static class ExternalJsonThemes
         {
             if (scheme.ValueKind != JsonValueKind.Object || !IsString(scheme, "background") || !IsString(scheme, "foreground")
                 || !UserThemeLibrary.TryNormalizeName(StringOf(scheme, "name"), out string name)) continue;
-            if (candidates.Count >= MaximumSchemes) break;
+            // Every valid scheme in the byte budget is offered: the foreign-file limit already bounds the list,
+            // and a count cap would silently make later schemes unreachable.
             candidates.Add(scheme);
             names.Add(name);
         }
