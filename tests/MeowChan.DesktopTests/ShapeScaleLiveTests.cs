@@ -1,11 +1,14 @@
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
 using MeowChan.DesktopTests.DesignLint;
+using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
@@ -111,6 +114,44 @@ public sealed class ShapeScaleLiveTests
         while (dir != null && !File.Exists(Path.Combine(dir, "Desktop", "WorkspaceStyles.axaml"))) dir = Path.GetDirectoryName(dir);
         return dir ?? throw new InvalidOperationException("Repository root not found.");
     }
+
+    [Fact]
+    public void TheDisplayedTaggingThumbnailKeepsItsTwoDipMaskWhenShapeChanges() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var pixels = new SKBitmap(32, 32);
+        pixels.Erase(SKColors.Red);
+        using SKData png = pixels.Encode(SKEncodedImageFormat.Png, 100);
+        using Stream stream = png.AsStream();
+        using var source = new Bitmap(stream);
+        var thumbnail = new TaggingThumbnail(showText: false) { Width = 32, Height = 32 };
+        var window = new Window { Width = 200, Height = 120, Content = thumbnail };
+        try
+        {
+            window.Show();
+            Assert.Single(thumbnail.GetVisualDescendants().OfType<Image>()).Source = source;
+            SKColor[]? baseline = null;
+            foreach ((int percent, int frameRadius) in new[] { (100, 4), (0, 0), (150, 6) })
+            {
+                foreach ((object key, object? value) in Published(percent)) window.Resources[key] = value;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.Equal(new CornerRadius(frameRadius), thumbnail.CornerRadius);
+                using var render = new RenderTargetBitmap(new PixelSize(32, 32));
+                render.Render(thumbnail);
+                using var renderedPng = new MemoryStream();
+                render.Save(renderedPng, PngBitmapEncoderOptions.Default);
+                renderedPng.Position = 0;
+                using SKBitmap actual = SKBitmap.Decode(renderedPng);
+                Assert.True(actual.GetPixel(0, 0).Alpha < 250, "The image corner was not clipped.");
+                Assert.Equal(SKColors.Red, actual.GetPixel(2, 0));
+                Assert.Equal(SKColors.Red, actual.GetPixel(0, 2));
+                baseline ??= actual.Pixels;
+                Assert.Equal(baseline, actual.Pixels);
+            }
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void WorkspaceStylesBindEveryRadiusToARoleExceptNamedCircles()
