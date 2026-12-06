@@ -1,6 +1,7 @@
 using System.Text;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -61,7 +62,7 @@ public sealed class PerformancePageTests
         Assert.True(page.ThreadsSparkline.HasActivity);
 
         Assert.Equal("save", IconButtons.KeyOf(page.ExportButton));
-        Assert.Equal("rotate-ccw", IconButtons.KeyOf(page.ClearButton));
+        Assert.Equal("more-horizontal", IconButtons.KeyOf(page.MenuButton));
         Assert.NotNull(page.FindControl<ContentControl>("CpuCardIcon")!.Content);
         Assert.NotNull(page.FindControl<ContentControl>("MemoryCardIcon")!.Content);
         Assert.NotNull(page.FindControl<ContentControl>("DiskCardIcon")!.Content);
@@ -193,6 +194,56 @@ public sealed class PerformancePageTests
     });
 
     [Fact]
+    public void ClearHistoryConfirmationCancelKeepsHistoryAndConfirmClearsIt() => Run(() =>
+    {
+        IoManualClock clock = new(BaseUtc);
+        StaticProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(
+            probe,
+            clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 60, ExportMinutes = 10 },
+            activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        clock.Advance(TimeSpan.Zero);
+
+        for (int i = 0; i < 16; i++)
+        {
+            probe.Advance(TimeSpan.FromSeconds(2));
+            clock.Advance(TimeSpan.FromSeconds(2));
+        }
+
+        using PerformancePage page = new();
+        page.Attach(hub);
+        using PageHostWindow window = new(page);
+        page.Apply(hub.Snapshot());
+        Settle(window);
+
+        Assert.True(page.ClearAvailable);
+        int samplesBefore = hub.Snapshot().SampleCount;
+        Assert.True(samplesBefore > 0);
+
+        page.OpenClearConfirmation();
+        Settle(window);
+        Assert.True(page.ClearConfirmation.IsOpen);
+
+        page.ClearConfirmation.CancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Settle(window);
+        Assert.False(page.ClearConfirmation.IsOpen);
+        Assert.Equal(samplesBefore, hub.Snapshot().SampleCount);
+
+        page.OpenClearConfirmation();
+        Settle(window);
+        Assert.True(page.ClearConfirmation.IsOpen);
+        page.ClearConfirmation.ConfirmButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Settle(window);
+
+        Assert.False(page.ClearConfirmation.IsOpen);
+        Assert.Equal(0, hub.Snapshot().SampleCount);
+        Assert.True(page.CpuSparkline.IsIdle);
+        Assert.Equal(Texts.T("perf.clear.done"), page.StatusMessage.Text);
+    });
+
+    [Fact]
     public void EllipsizedMetricCaptionsKeepTheirFullLocalizedTooltips() => Run(() =>
     {
         using PerformancePage page = new();
@@ -237,38 +288,30 @@ public sealed class PerformancePageTests
     });
 
     [Fact]
-    public void DisabledActionButtonsExplainWaitingStateUntilSamplesArrive() => Run(() =>
+    public void ExportAndClearAvailabilityExplainWaitingStateUntilSamplesArrive() => Run(() =>
     {
         using PerformancePage page = new();
         using PageHostWindow window = new(page);
 
         Assert.False(page.ExportButton.IsEnabled);
-        Assert.False(page.ClearButton.IsEnabled);
+        Assert.False(page.ClearAvailable);
         Assert.True(ToolTip.GetShowOnDisabled(page.ExportButton));
-        Assert.True(ToolTip.GetShowOnDisabled(page.ClearButton));
         Assert.Equal(Texts.T("perf.export.empty"), ToolTip.GetTip(page.ExportButton));
-        Assert.Equal(Texts.T("perf.recording.waiting"), ToolTip.GetTip(page.ClearButton));
         Assert.Equal(Texts.T("perf.export.empty"), AutomationProperties.GetHelpText(page.ExportButton));
-        Assert.Equal(Texts.T("perf.recording.waiting"), AutomationProperties.GetHelpText(page.ClearButton));
 
         Texts.SetLanguage("de");
         Assert.Equal(Texts.T("perf.export.empty"), ToolTip.GetTip(page.ExportButton));
-        Assert.Equal(Texts.T("perf.recording.waiting"), ToolTip.GetTip(page.ClearButton));
 
         page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, canExport: false));
         Assert.False(page.ExportButton.IsEnabled);
-        Assert.True(page.ClearButton.IsEnabled);
+        Assert.True(page.ClearAvailable);
         Assert.Equal(Texts.T("perf.export.empty"), ToolTip.GetTip(page.ExportButton));
-        Assert.Null(ToolTip.GetTip(page.ClearButton));
-        Assert.Null(AutomationProperties.GetHelpText(page.ClearButton));
 
         page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, canExport: true));
         Assert.True(page.ExportButton.IsEnabled);
-        Assert.True(page.ClearButton.IsEnabled);
+        Assert.True(page.ClearAvailable);
         Assert.Null(ToolTip.GetTip(page.ExportButton));
-        Assert.Null(ToolTip.GetTip(page.ClearButton));
         Assert.Null(AutomationProperties.GetHelpText(page.ExportButton));
-        Assert.Null(AutomationProperties.GetHelpText(page.ClearButton));
     });
 
     [Fact]
