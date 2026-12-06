@@ -6,7 +6,8 @@ namespace MeowChan.Desktop.WorkViews;
 // PT2 (PLAN-POWER-TAGGEN §1.3): the tagging page. Progress, the start button, the queue list and its errors are the page itself
 // and the same in every view; the stamp set and the state filter are working tools shown in every view as well (a filter that is
 // not "All entries" is a state, R6). Only the toolbar thins out: TQ2 moved removing the finished entries and clearing the whole queue (destructive,
-// rare) under More in every view, so no destructive action stands beside "Add…". Every row command stays in the list's context menu.
+// rare) under More in every view, so no destructive action stands beside "Add…". A-TA keeps "Apply stamp" under the selection menu by
+// default and allows pinning a populated stamp onto the selection bar. Every row command stays in the list's context menu.
 public static partial class WorkViewPolicy
 {
     private static IEnumerable<WorkViewEntry> TaggingEntries() =>
@@ -27,6 +28,8 @@ public static partial class WorkViewPolicy
         Same("tagging.selection.status", WorkViewPage.Tagging, WorkViewKind.Element, Required),
         Same("tagging.selection.tag", WorkViewPage.Tagging, WorkViewKind.Action, Required),
         Same("tagging.selection.done", WorkViewPage.Tagging, WorkViewKind.Action, Required),
+        new("tagging.selection.stamp", WorkViewPage.Tagging, WorkViewKind.Action, Overflow, Overflow, Overflow,
+            CommandId: "tags.quick.stamp-apply", OverflowOrder: 10),
         Same("tagging.selection.more", WorkViewPage.Tagging, WorkViewKind.Action, Required),
         Same("tagging.selection.clear", WorkViewPage.Tagging, WorkViewKind.Action, Required),
         Same("tagging.toolbar.add", WorkViewPage.Tagging, WorkViewKind.Action, Required, "tagging.add"),

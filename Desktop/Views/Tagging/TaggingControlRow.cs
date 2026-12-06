@@ -173,13 +173,19 @@ internal sealed class TaggingHeader : Panel
         Control[] tools = Visible(_stamp, _filters, _more, _presentation);
         Control[] all = [_walk, _addAndHelp, ..tools];
         bool wide = width >= TaggingHeaderSettings.SingleRowMinWidth;
+        Compact previousCompact = _compact;
         if (wide && Fit(all, width))
         {
             AddLine(all, width);
         }
         else
         {
-            if (wide) MeasureFullWalk();
+            // A failed single-row probe must not carry its temporary compact flags into the two-row fallback.
+            if (wide)
+            {
+                _compact = previousCompact;
+                MeasureFullWalk();
+            }
             _addAndHelp.Measure(Size.Infinity);
             Control[] upper = [_walk, _addAndHelp];
             Control[] lower = tools;

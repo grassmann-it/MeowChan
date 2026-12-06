@@ -571,6 +571,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         TagQueueSnapshot queue = _queueWork.Queue;
         bool hadResultFocus = ActiveList.IsKeyboardFocusWithin;
         bool hadSelectionFocus = _selectionBar.IsKeyboardFocusWithin || OpenSelectionMenu != null;
+        CloseOpenMenus();
         TagQueueKey? focused = FocusedResultKey();
         TagQueueKey[] selected = carry ?? SelectedKeys();
         TagQueueKey? lead = carry != null ? carryLead : Lead?.Key;
@@ -641,7 +642,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         UpdateActions();
         // Error visibility is work-view gated, so refresh it after the text has been replaced.
         RefreshWorkView();
-        UpdateSelectionBar();
         if (hadResultFocus || hadSelectionFocus && SelectedCount == 0) FocusContent(focused);
         RestoreQueueOffset(offset);
         RebindPanel();
@@ -666,6 +666,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         RefreshCommandStates();
         RefreshPanelActions();
         UpdateStampUndo();
+        UpdateStampPinState();
+        UpdateSelectionBar();
         if (!IsBusy && _pendingStartReturn is { } restore)
         {
             _pendingStartReturn = null;
@@ -807,6 +809,13 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _lifetime.Dispose();
         Texts.Changed -= OnLanguageChanged;
         _host.StateChanged -= OnHostChanged;
+        ToolbarCustomization.Changed -= OnToolbarCustomizationChanged;
+        if (_sharedStamp != null) _sharedStamp.Changed -= OnSharedStampChanged;
+        if (_trackedQueueMore != null)
+        {
+            _trackedQueueMore.PropertyChanged -= OnQueueMorePropertyChanged;
+            _trackedQueueMore = null;
+        }
     }
 
     private sealed class TaggingProgressDock : DockPanel
