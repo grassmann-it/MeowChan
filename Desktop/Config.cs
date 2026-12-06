@@ -935,7 +935,9 @@ namespace MeowChan
         public bool ReaderFocusedMediaEnlarge { get; set; } = false;
         // The media sidebar of the large reader (R8): on by default (Tom, 15.11.2026; a saved choice stays), switched in the View menu or Settings, on the left unless set to the right.
         public bool ReaderMediaSidebar { get; set; } = true;
-        private string _readerMediaSidebarSide = ReaderMediaSidebarSideLeft;
+        // BD-05 (06.12.2026): a new profile starts with the media sidebar on the right, beside the posts as an inspector (the bottom dock
+        // takes the media strip below them); a saved choice, "Left" included, stays.
+        private string _readerMediaSidebarSide = ReaderMediaSidebarSideRight;
         internal const string ReaderMediaSidebarSideLeft = "Left", ReaderMediaSidebarSideRight = "Right";
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string ReaderMediaSidebarSide

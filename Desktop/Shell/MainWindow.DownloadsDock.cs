@@ -31,6 +31,7 @@ public partial class MainWindow
 
     private Grid? _downloadsDockBody;
     private BottomDockViewState? _pendingDownloadsDockState;
+    private BottomDockViewState? _pendingArchiveDockState;
     private (bool Previews, string? Tab) _syncedDockPreviews;
     private bool _applyingDockState;
 
@@ -109,6 +110,21 @@ public partial class MainWindow
     {
         if (DownloadsDock == null) return;
         DownloadsDock.Limits = _config.GetBottomDockLimits();
+        _archivePage?.ApplyDockPreferences(_config.GetBottomDockLimits());
+    }
+
+    /// <summary>
+    /// BD-05: the Archive's dock gets the limits and the state remembered for the view (rail unless the person chose otherwise), and
+    /// its changes are remembered with the window preferences like the Downloads dock's.
+    /// </summary>
+    private void InitializeArchiveDock(ArchivePage page)
+    {
+        page.ApplyDockPreferences(_config.GetBottomDockLimits(), _config.GetBottomDockState(BottomDockViewKind.Archive));
+        page.DockStateChanged += state =>
+        {
+            _pendingArchiveDockState = state;
+            QueueWindowPreferences();
+        };
     }
 
     /// <summary>
@@ -184,8 +200,10 @@ public partial class MainWindow
     /// </summary>
     private bool TryToggleDownloadsDockFromOutside(KeyEventArgs e)
     {
-        if (e.Handled || DownloadsDock == null || _selectedPage != WorkspacePage.Downloads || _gallery != null || _largeReaderOpen || DownloadsDock.Suppressed
-            || !DownloadsDock.IsEffectivelyVisible || HasVisibleShellDialog()) return false;
+        bool downloads = _selectedPage == WorkspacePage.Downloads;
+        bool archive = _selectedPage == WorkspacePage.Archive && _archivePage?.Dock is { Suppressed: false, IsEffectivelyVisible: true };
+        if (e.Handled || DownloadsDock == null || !(downloads || archive) || _gallery != null || _largeReaderOpen || (downloads && DownloadsDock.Suppressed)
+            || (downloads && !DownloadsDock.IsEffectivelyVisible) || HasVisibleShellDialog()) return false;
         if (ShellKeyContext(e) is { } context)
         {
             using var scope = EffectiveShortcutBindings.EnterKeyContext(context);
@@ -193,7 +211,8 @@ public partial class MainWindow
         }
         else if (!CommandBindings.Matches(e, "dock.bottom.toggle")) return false;
         e.Handled = true;
-        DownloadsDock.ToggleFocusOrCollapse();
+        if (archive) _archivePage!.ToggleDockFromShortcut();
+        else DownloadsDock.ToggleFocusOrCollapse();
         return true;
     }
 }
