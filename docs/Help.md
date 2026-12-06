@@ -2729,11 +2729,18 @@ In the **Theme library** you can keep several named themes in the same profile.
    the name and colors in the editor. If the name is already in use, enter a
    different one. Choose **Apply** to save and activate the imported theme or
    **Cancel** to leave the profile as it was.
-5. The same picker opens KDE Plasma `.colors` and Base16 `.yaml` or `.yml`.
-   MeowChan imports five roles (background, panel, text, muted text and
-   accent) and builds the remaining colors from its Light or Dark base.
-   For Tinted Base16, MeowChan uses the `variant` field when present.
-   For KDE and Base16 files without a variant, it infers the base from
+5. The same picker opens KDE Plasma `.colors` and Base16 or Base24 `.yaml` or
+   `.yml`. MeowChan imports colors only, never window frames or effects. Base16
+   maps all 16 palette slots to background, panel, raised, hover, border, text,
+   muted text, hover text, accent, status, tag and statistics colors; Base24
+   maps all 24 slots and also fills cards, popups, selected chip outlines and
+   hover accents. KDE fills the same core roles plus about nine more
+   semantic roles when the scheme defines them. MeowChan builds every remaining
+   color from its Light or Dark base. An import report in the preview lists, per
+   role, what was taken directly, derived, adjusted for contrast or not used.
+   The Reader keeps its own color scheme unless it is set to **App theme**.
+   For Tinted Base16 and Base24, MeowChan uses the `variant` field when present.
+   For KDE and files without a variant, it infers the base from
    the background and text. MeowChan can adapt link and muted text colors and
    derived surfaces for readable text, with a note in the preview. Check the
    base, preview and contrast messages before applying. Exports from the library use MeowChan's `.theme.json`.
@@ -2777,11 +2784,20 @@ Profil speichern.
    Namen und die Farben im Editor. Ist der Name bereits vergeben, gib einen
    anderen ein. Mit **Übernehmen** speicherst und aktivierst du das importierte
    Theme. Mit **Abbrechen** bleibt das Profil wie zuvor.
-5. Dieselbe Dateiauswahl öffnet KDE-Plasma-`.colors` und Base16-`.yaml` oder
-   `.yml`. MeowChan übernimmt fünf Farbrollen (Hintergrund, Fläche, Text,
-   gedämpfter Text und Akzent) und erzeugt die übrigen Farben aus der
-   hellen oder dunklen Basis. Bei Tinted Base16 gilt das Feld `variant`,
-   sofern es angegeben ist. Bei KDE und Base16 ohne Variante leitet
+5. Dieselbe Dateiauswahl öffnet KDE-Plasma-`.colors` sowie Base16- oder
+   Base24-`.yaml` und `.yml`. MeowChan übernimmt nur Farben, nie Fensterrahmen
+   oder Effekte. Base16 ordnet alle 16 Palettenplätze Hintergrund, Fläche,
+   Erhöhung, Hover, Rand, Text, gedämpftem Text, Hover-Text, Akzent sowie
+   Status-, Tag- und Statistikfarben zu; Base24 ordnet alle 24 Plätze zu und
+   füllt zusätzlich Karten, Popups, Auswahlränder für Chips und Akzent-Hover.
+   KDE füllt dieselben
+   Kernrollen und rund neun weitere semantische Rollen, wenn das Schema sie
+   enthält. Alle übrigen Farben erzeugt MeowChan aus der hellen oder dunklen
+   Basis. Ein Importbericht in der Vorschau nennt je Rolle, was direkt
+   übernommen, abgeleitet, für den Kontrast angepasst oder nicht verwendet
+   wurde. Der Reader behält sein eigenes Farbschema, außer er steht auf
+   **App-Farbschema**. Bei Tinted Base16 und Base24 gilt das Feld `variant`,
+   sofern es angegeben ist. Bei KDE und Dateien ohne Variante leitet
    MeowChan die Basis aus Hintergrund und Text ab. Für lesbaren Text kann
    MeowChan Linkfarben, gedämpfte Schriftfarben und abgeleitete Flächen anpassen.
    Die Vorschau weist darauf hin. Prüfe Basis und Kontrasthinweise vor dem Übernehmen. Die Bibliothek exportiert MeowChan-`.theme.json`.

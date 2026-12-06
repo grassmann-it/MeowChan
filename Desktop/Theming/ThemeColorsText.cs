@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Media;
 using MeowChan.Desktop.Localization;
 
@@ -91,5 +93,76 @@ internal static class ThemeColorsText
     {
         (int hue, int saturation, int value) = ThemeColorMath.RoundHsv(color);
         return $"{ThemeColorMath.FormatRgb(color)} · HSV {Texts.T("theme.colors.picker.degrees", hue)}, {Texts.T("theme.colors.picker.percent", saturation)}, {Texts.T("theme.colors.picker.percent", value)}";
+    }
+
+    /// <summary>Catalog key for the format-specific import notice shown in the color dialog, or null for native themes.</summary>
+    internal static string? ImportOriginNoticeKey(ThemeImportOrigin? origin) => origin switch
+    {
+        ThemeImportOrigin.Kde => "settings.userThemes.importKdeNotice",
+        ThemeImportOrigin.Base16 => "settings.userThemes.importBase16Notice",
+        ThemeImportOrigin.Base16Inferred => "settings.userThemes.importBase16InferredNotice",
+        ThemeImportOrigin.Base24 => "settings.userThemes.importBase24Notice",
+        ThemeImportOrigin.Base24Inferred => "settings.userThemes.importBase24InferredNotice",
+        _ => null
+    };
+
+    /// <summary>Explains why a separate Reader palette preset stays active instead of following the edited App theme.</summary>
+    internal static string? ReaderSeparateNotice(string? readerPaletteName)
+    {
+        if (string.IsNullOrWhiteSpace(readerPaletteName)
+            || string.Equals(readerPaletteName, ReaderPalette.AppTheme, StringComparison.OrdinalIgnoreCase))
+            return null;
+        return Texts.T("settings.userThemes.readerSeparateNotice", readerPaletteName, Texts.T("settings.reader.palette.app"));
+    }
+
+    /// <summary>Localized display name for a Workspace seed: the curated role name when primary, else the short token suffix.</summary>
+    internal static string SeedDisplayName(string seed)
+    {
+        foreach (ThemeUserColor role in ThemeUserColors.All)
+            if (string.Equals(role.Seed, seed, StringComparison.Ordinal))
+                return RoleName(role.Id);
+        const string prefix = "Workspace.";
+        return seed.StartsWith(prefix, StringComparison.Ordinal) ? seed[prefix.Length..] : seed;
+    }
+
+    /// <summary>Single-line summary of the four import report categories for the dialog expander header.</summary>
+    internal static string ImportReportSummary(ThemeImportReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return string.Join(" · ",
+            Texts.T("settings.userThemes.importReport.title"),
+            Texts.T("settings.userThemes.importReport.direct", report.DirectCount),
+            Texts.T("settings.userThemes.importReport.derived", report.DerivedCount),
+            Texts.T("settings.userThemes.importReport.adjusted", report.AdjustedCount),
+            Texts.T("settings.userThemes.importReport.omitted", report.OmittedCount));
+    }
+
+    /// <summary>Per-role breakdown grouped into the four report categories.</summary>
+    internal static string ImportReportDetails(ThemeImportReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return string.Join(Environment.NewLine,
+            FormatCategory("settings.userThemes.importReport.direct", report.ByOutcome(ThemeImportOutcome.Direct)),
+            FormatCategory("settings.userThemes.importReport.derived", report.ByOutcome(ThemeImportOutcome.Derived)),
+            FormatCategory("settings.userThemes.importReport.adjusted", report.ByOutcome(ThemeImportOutcome.AdjustedForContrast)),
+            FormatCategory("settings.userThemes.importReport.omitted", report.ByOutcome(ThemeImportOutcome.Omitted)));
+    }
+
+    private static string FormatCategory(string key, IReadOnlyList<ThemeImportEntry> entries)
+    {
+        string list = entries.Count == 0
+            ? Texts.T("settings.userThemes.importReport.none")
+            : string.Join(", ", entries.Select(FormatEntry));
+        return Texts.T(key, list);
+    }
+
+    private static string FormatEntry(ThemeImportEntry entry)
+    {
+        string label = entry.TargetSeed != null
+            ? (entry.SourceKey != null ? $"{SeedDisplayName(entry.TargetSeed)} ({entry.SourceKey})" : SeedDisplayName(entry.TargetSeed))
+            : (entry.SourceKey ?? string.Empty);
+        if (entry.Outcome == ThemeImportOutcome.AdjustedForContrast && entry.OriginalHex != null && entry.FinalHex != null)
+            return $"{label}: {entry.OriginalHex} → {entry.FinalHex}";
+        return label;
     }
 }

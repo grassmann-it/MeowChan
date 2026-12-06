@@ -5,47 +5,182 @@ using Avalonia.Media;
 
 namespace MeowChan.Desktop.Theming;
 
-/// <summary>Fits foreign foregrounds and derived surfaces to MeowChan's contrast requirements.</summary>
+/// <summary>Fits foreign foregrounds, borders and derived surfaces to MeowChan's contrast requirements.</summary>
 internal static class ExternalThemeContrast
 {
-    private static readonly string[] ImportedForegrounds = ["Workspace.Muted", "Workspace.Accent"];
     private static readonly string[] AdjustableSurfaces =
     [
         "Workspace.Hover", "Workspace.ReaderSpoiler", "Workspace.ReaderCodeSurface",
-        "Workspace.Raised", "Workspace.Card", "Workspace.Overlay", "Workspace.ChipSurface", "Workspace.AccentSurface"
+        "Workspace.Raised", "Workspace.Card", "Workspace.Overlay", "Workspace.ChipSurface",
+        "Workspace.AccentSurface", "Workspace.ErrorSurface", "Workspace.WarningSurface", "Workspace.SuccessSurface"
+    ];
+
+    private static readonly string[] AdjustableForegrounds =
+    [
+        "Workspace.Muted",
+        "Workspace.Accent",
+        "Workspace.AccentHover",
+        "Workspace.AccentHoverText",
+        "Workspace.Error",
+        "Workspace.Warning",
+        "Workspace.Success",
+        "Workspace.ReaderGreentext",
+        "Workspace.TagCategory.Artist",
+        "Workspace.TagCategory.Copyright",
+        "Workspace.TagCategory.Character",
+        "Workspace.TagCategory.Meta",
+        "Workspace.TagCategory.General"
     ];
 
     internal static ThemeFileData Fit(ThemeFileData file, ThemePaletteBase basePalette)
     {
         if (file.Origin == null) return file;
-        var colors = new Dictionary<string, Color>(file.Overrides.ColorsFor(file.BaseTheme), StringComparer.Ordinal);
-        ThemePreview preview = ThemeCustomization.Preview(basePalette, colors);
-        if (preview.Accepted) return file;
+        var initialOverrides = file.Overrides.ColorsFor(file.BaseTheme);
+        var colors = new Dictionary<string, Color>(initialOverrides, StringComparer.Ordinal);
+        ThemePreview initialPreview = ThemeCustomization.Preview(basePalette, colors);
+        if (initialPreview.Accepted) return file;
 
+        ThemePreview preview = initialPreview;
+        ThemeTokenTheme theme = file.BaseTheme;
         bool changed = false;
-        Color background = colors["Workspace.Background"];
+        Color background = preview.Palette.Colors["Workspace.Background"];
+        Color foregroundLimit = basePalette.Theme == ThemeTokenTheme.Dark ? ThemeCustomization.White : ThemeCustomization.Black;
+
+        // If an imported explicit OnAccent causes contrast errors, temporarily release it so Accent fitting
+        // is not fought by a wrong-polarity OnAccent. We try restoring it once Accent has been fitted.
+        Color? droppedOnAccent = null;
+        if (colors.TryGetValue("Workspace.OnAccent", out Color explicitOnAccent)
+            && preview.Contrast.Errors.Any(issue => Touches("Workspace.OnAccent", issue)))
+        {
+            droppedOnAccent = explicitOnAccent;
+            colors.Remove("Workspace.OnAccent");
+            preview = ThemeCustomization.Preview(basePalette, colors);
+        }
+
+        // 1. Recover surfaces where body text itself fails contrast.
         foreach (string surface in AdjustableSurfaces)
         {
-            // Recover a readable text surface where the native derived shading moves it too far.
-            if (preview.Contrast.Errors.Any(issue => issue.Foreground == "Workspace.Text" && issue.Background == surface))
+            if (preview.Accepted) break;
+            if (preview.Contrast.Errors.Any(issue => ForegroundUses("Workspace.Text", issue) && BackgroundUses(surface, issue)))
                 Improve(surface, preview.Palette.Colors[surface], background);
         }
 
-        Color foregroundLimit = basePalette.Theme == ThemeTokenTheme.Dark ? ThemeCustomization.White : ThemeCustomization.Black;
-        foreach (string foreground in ImportedForegrounds)
+        // 1b. When primary Text passes on Background (>= 4.5:1) but misses on Panel by a small margin
+        // (e.g. Solarized Light: #586E75 on #EEE8D5 is 4.39:1 while on #FDF6E3 it is 5.05:1),
+        // nudge Panel minimally toward Background. Truly unreadable Text-on-Background themes stay refused.
+        if (!preview.Accepted
+            && !preview.Contrast.Errors.Any(issue => ForegroundUses("Workspace.Text", issue) && BackgroundUses("Workspace.Background", issue))
+            && preview.Contrast.Errors.Any(issue => ForegroundUses("Workspace.Text", issue) && BackgroundUses("Workspace.Panel", issue)))
         {
-            IReadOnlyList<ThemeContrastIssue> issues = ThemeCustomization.ForRole(preview.Contrast, file.BaseTheme,
-                foreground == "Workspace.Muted" ? ThemeUserColors.Muted : ThemeUserColors.Accent);
-            if (issues.Any(issue => issue.Severity == ThemeContrastSeverity.Error))
-                Improve(foreground, colors[foreground], foregroundLimit);
+            Improve("Workspace.Panel", preview.Palette.Colors["Workspace.Panel"], background);
+        }
+
+        // 2. Fit imported and derived foreground roles toward the high-contrast text limit.
+        foreach (string foreground in AdjustableForegrounds)
+        {
+            if (preview.Accepted) break;
+            bool isAccentBackground = foreground is "Workspace.Accent" or "Workspace.AccentHover";
+            if (preview.Contrast.Errors.Any(issue => ForegroundUses(foreground, issue)
+                || (isAccentBackground && Touches(foreground, issue))))
+            {
+                Color start = colors.TryGetValue(foreground, out Color explicitColor)
+                    ? explicitColor
+                    : preview.Palette.Colors[foreground];
+                Improve(foreground, start, foregroundLimit);
+                // If a mid-tone Accent or AccentHover still fails an OnAccent contrast pair, try nudging toward the opposite polarity.
+                if (isAccentBackground
+                    && preview.Contrast.Errors.Any(issue => Touches(foreground, issue) || Touches("Workspace.OnAccent", issue)))
+                {
+                    Color oppositeLimit = basePalette.Theme == ThemeTokenTheme.Dark ? ThemeCustomization.Black : ThemeCustomization.White;
+                    Color currentColor = colors.TryGetValue(foreground, out Color fittedColor)
+                        ? fittedColor
+                        : preview.Palette.Colors[foreground];
+                    Improve(foreground, currentColor, oppositeLimit);
+                }
+            }
+        }
+
+        // 3. Re-try the imported OnAccent once Accent has been fitted; keep it if it adds no errors.
+        if (droppedOnAccent is { } originalOnAccent)
+        {
+            colors["Workspace.OnAccent"] = originalOnAccent;
+            ThemePreview restored = ThemeCustomization.Preview(basePalette, colors);
+            if (restored.Contrast.Errors.Count <= preview.Contrast.Errors.Count)
+            {
+                preview = restored;
+            }
+            else
+            {
+                colors.Remove("Workspace.OnAccent");
+                changed = true;
+            }
+        }
+
+        // 4. Fit ControlBorder when ToggleSwitch (OnAccent vs ControlBorder) or Light outline rules fail.
+        if (!preview.Accepted && preview.Contrast.Errors.Any(issue => Touches("Workspace.ControlBorder", issue)))
+        {
+            Color onAccent = preview.Palette.Colors["Workspace.OnAccent"];
+            Color awayFromOnAccent = ContrastRules.Luminance(ThemeColorMath.Format(onAccent)) < 0.5
+                ? ThemeCustomization.White
+                : ThemeCustomization.Black;
+            Improve("Workspace.ControlBorder", preview.Palette.Colors["Workspace.ControlBorder"], awayFromOnAccent);
+            if (!preview.Accepted && preview.Contrast.Errors.Any(issue => Touches("Workspace.ControlBorder", issue)))
+                Improve("Workspace.ControlBorder", preview.Palette.Colors["Workspace.ControlBorder"], foregroundLimit);
+        }
+
+        // 5. Final pass on any remaining failing surfaces toward Background.
+        if (!preview.Accepted)
+        {
+            foreach (string surface in AdjustableSurfaces)
+            {
+                if (preview.Accepted) break;
+                if (preview.Contrast.Errors.Any(issue => BackgroundUses(surface, issue)))
+                    Improve(surface, preview.Palette.Colors[surface], background);
+            }
+        }
+
+        // 6. Final pass on any remaining failing foregrounds after surface recovery.
+        if (!preview.Accepted)
+        {
+            foreach (string foreground in AdjustableForegrounds)
+            {
+                if (preview.Accepted) break;
+                if (preview.Contrast.Errors.Any(issue => ForegroundUses(foreground, issue)))
+                {
+                    Color start = colors.TryGetValue(foreground, out Color explicitColor)
+                        ? explicitColor
+                        : preview.Palette.Colors[foreground];
+                    Improve(foreground, start, foregroundLimit);
+                }
+            }
         }
 
         if (!changed) return file;
+
+        var netAdjustments = new Dictionary<string, (string OriginalHex, string FinalHex)>(StringComparer.Ordinal);
+        foreach (string seed in initialOverrides.Keys.Union(colors.Keys, StringComparer.Ordinal))
+        {
+            Color before = initialPreview.Palette.Colors[seed];
+            Color after = preview.Palette.Colors[seed];
+            if (before != after)
+                netAdjustments[seed] = (ThemeColorMath.Format(before), ThemeColorMath.Format(after));
+        }
+
         var result = colors.ToDictionary(pair => pair.Key, pair => (string?)ThemeColorMath.Format(pair.Value), StringComparer.Ordinal);
         ThemeColorOverrides overrides = file.BaseTheme == ThemeTokenTheme.Light
             ? ThemeColorOverrides.Create(result, null)
             : ThemeColorOverrides.Create(null, result);
-        return file with { Overrides = overrides, AdjustedForContrast = true };
+        ThemeImportReport? report = file.ImportReport?.WithContrastAdjustments(netAdjustments);
+        return file with { Overrides = overrides, AdjustedForContrast = true, ImportReport = report };
+
+        bool ForegroundUses(string seed, ThemeContrastIssue issue) =>
+            ThemeCustomization.SeedsOf(theme, issue.Foreground).Contains(seed, StringComparer.Ordinal);
+
+        bool BackgroundUses(string seed, ThemeContrastIssue issue) =>
+            ThemeCustomization.SeedsOf(theme, issue.Background).Contains(seed, StringComparer.Ordinal);
+
+        bool Touches(string seed, ThemeContrastIssue issue) =>
+            ForegroundUses(seed, issue) || BackgroundUses(seed, issue);
 
         void Improve(string seed, Color from, Color toward)
         {
@@ -53,8 +188,8 @@ internal static class ExternalThemeContrast
             ThemePreview best = preview;
             Color bestColor = from;
 
-            // Limit the work for the preview. Keep the closest visible change that removes the most errors.
-            const int steps = 16;
+            // Keep the closest visible change that removes the most contrast errors.
+            const int steps = 24;
             for (int step = 1; step <= steps; step++)
             {
                 colors[seed] = ThemePalette.Mix(toward, from, (double)step / steps);

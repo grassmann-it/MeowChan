@@ -17,3 +17,7 @@
 # Exact predecessor sources for the bundled Booru family upgrade tests.
 /tests/MeowChan.DesktopTests/Fixtures/Danbooru.before-aibooru.cs.txt -text
 /tests/MeowChan.DesktopTests/Fixtures/Gelbooru02.before-gelbooru.cs.txt -text
+# Verbatim upstream Tinted Theming Base16/Base24 reference schemes pinned by SHA-256 in manifest.json.
+/tests/MeowChan.DesktopTests/Fixtures/Themes/LICENSE.tinted-theming.txt -text
+/tests/MeowChan.DesktopTests/Fixtures/Themes/base16/*.yaml -text
+/tests/MeowChan.DesktopTests/Fixtures/Themes/base24/*.yaml -text

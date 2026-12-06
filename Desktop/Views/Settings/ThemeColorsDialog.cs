@@ -26,15 +26,21 @@ internal sealed class ThemeColorsDialog : Window
 {
     /// <summary>A single-base theme. Name validation is supplied when creating a new library entry.</summary>
     internal sealed record NamedTheme(string TitleKey, string? Name, Func<string?, string?>? NameError = null,
-        ThemeImportOrigin? ImportOrigin = null, bool AdjustedForContrast = false);
+        ThemeImportOrigin? ImportOrigin = null, bool AdjustedForContrast = false,
+        ThemeImportReport? ImportReport = null, string? ReaderPaletteName = null);
 
     private readonly ThemeConfiguratorModel _model;
     private readonly Func<string?, ThemeColorOverrides, Task> _commit;
     private readonly NamedTheme? _namedTheme;
+    private readonly string? _readerPaletteName;
     private readonly TextBlock _nameLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
     private readonly TextBox _name = new() { Name = "ThemeNameInput" };
     private readonly TwoWayToggle _variant = new() { Name = "ThemeColorsVariant" };
     private readonly TextBlock _intro = new() { Name = "ThemeColorsIntro", TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+    private readonly TextBlock _readerNotice = new() { Name = "ThemeColorsReaderNotice", TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "muted" } };
+    private readonly TextBlock _importReportSummary = new() { Name = "ThemeImportReportSummary", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _importReportDetails = new() { Name = "ThemeImportReportDetails", TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+    private readonly Expander _importReportExpander = new() { Name = "ThemeImportReportExpander", IsVisible = false, IsExpanded = false, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _presetsLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
     private readonly TextBlock _presetsHint = new() { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
     private readonly WrapPanel _presetRow = new() { Name = "ThemeAccentPresets", ItemSpacing = 8, LineSpacing = 8 };
@@ -56,18 +62,19 @@ internal sealed class ThemeColorsDialog : Window
     private sealed record PresetButton(ThemeAccentPreset Preset, ToggleButton Button, Border Light, Border Dark, TextBlock Caption);
 
     internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant, Func<ThemeColorOverrides, Task> commit,
-        Action<ThemeColorOverrides>? applyLive = null, Action<ThemeTokenTheme?>? applyTrialVariant = null)
-        : this(model, initialVariant, (_, overrides) => commit(overrides), null, applyLive, applyTrialVariant)
+        Action<ThemeColorOverrides>? applyLive = null, Action<ThemeTokenTheme?>? applyTrialVariant = null, string? readerPaletteName = null)
+        : this(model, initialVariant, (_, overrides) => commit(overrides), null, applyLive, applyTrialVariant, readerPaletteName)
     {
         ArgumentNullException.ThrowIfNull(commit);
     }
 
     internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant, Func<string?, ThemeColorOverrides, Task> commit,
-        NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant)
+        NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant, string? readerPaletteName = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _commit = commit ?? throw new ArgumentNullException(nameof(commit));
         _namedTheme = namedTheme;
+        _readerPaletteName = namedTheme?.ReaderPaletteName ?? readerPaletteName;
         if (applyLive != null) _trial = new ThemeTrialSession(model, applyLive, ScheduleTrialApply, applyTrialVariant);
         _theme = initialVariant;
         _trial?.SetVariant(_theme);
@@ -101,12 +108,22 @@ internal sealed class ThemeColorsDialog : Window
         Grid presetsHead = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
         presetsHead.Children.Add(_presetsLabel);
         Grid.SetColumn(_presetsHint, 1); presetsHead.Children.Add(_presetsHint);
+        _importReportExpander.Header = _importReportSummary;
+        _importReportExpander.Content = new ScrollViewer
+        {
+            Content = _importReportDetails,
+            MaxHeight = 140,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
         StackPanel header = new()
         {
             Spacing = 8,
             Children =
             {
                 introRow,
+                _readerNotice,
+                _importReportExpander,
                 new StackPanel { Spacing = 4, Children = { presetsHead, _presetRow } },
                 variantRow
             }
@@ -182,6 +199,11 @@ internal sealed class ThemeColorsDialog : Window
     internal CheckBox TryCheckBox => _try;
     /// <summary>The "Try in window" state (tests and smokes); null when the owner gave no live-apply callback.</summary>
     internal ThemeTrialSession? Trial => _trial;
+    internal TextBlock IntroText => _intro;
+    internal TextBlock ReaderNoticeText => _readerNotice;
+    internal Expander ImportReportExpander => _importReportExpander;
+    internal TextBlock ImportReportSummaryText => _importReportSummary;
+    internal TextBlock ImportReportDetailsText => _importReportDetails;
     internal TextBlock StatusText => _status;
     internal TextBlock ErrorText => _error;
     internal TextBox ThemeNameInput => _name;
@@ -271,16 +293,27 @@ internal sealed class ThemeColorsDialog : Window
         Title = _namedTheme is { } named ? Texts.T(named.TitleKey, named.Name) : Texts.T("theme.colors.title");
         _intro.Text = _namedTheme == null ? Texts.T("theme.colors.intro")
             : Texts.T("settings.userThemes.base", ThemeColorsText.VariantName(_theme));
-        string? importNotice = _namedTheme?.ImportOrigin switch
-        {
-            ThemeImportOrigin.Kde => "settings.userThemes.importKdeNotice",
-            ThemeImportOrigin.Base16 => "settings.userThemes.importBase16Notice",
-            ThemeImportOrigin.Base16Inferred => "settings.userThemes.importBase16InferredNotice",
-            _ => null
-        };
+        string? importNotice = ThemeColorsText.ImportOriginNoticeKey(_namedTheme?.ImportOrigin);
         if (importNotice != null) _intro.Text += " " + Texts.T(importNotice);
-        if (_namedTheme?.AdjustedForContrast == true)
+        if (_namedTheme?.AdjustedForContrast == true || _namedTheme?.ImportReport?.HasContrastAdjustments == true)
             _intro.Text += " " + Texts.T("settings.userThemes.importAdjustedContrast");
+        string? readerNotice = ThemeColorsText.ReaderSeparateNotice(_readerPaletteName);
+        _readerNotice.Text = readerNotice ?? string.Empty;
+        _readerNotice.IsVisible = readerNotice != null;
+        if (_namedTheme?.ImportReport is { } report)
+        {
+            string summary = ThemeColorsText.ImportReportSummary(report);
+            _importReportSummary.Text = summary;
+            _importReportDetails.Text = ThemeColorsText.ImportReportDetails(report);
+            AutomationProperties.SetName(_importReportExpander, summary);
+            _importReportExpander.IsVisible = true;
+        }
+        else
+        {
+            _importReportSummary.Text = string.Empty;
+            _importReportDetails.Text = string.Empty;
+            _importReportExpander.IsVisible = false;
+        }
         _nameLabel.Text = Texts.T("settings.userThemes.name");
         AutomationProperties.SetName(_name, _nameLabel.Text);
         _presetsLabel.Text = Texts.T("theme.colors.presets");
