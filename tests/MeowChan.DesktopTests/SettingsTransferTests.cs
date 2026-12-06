@@ -26,6 +26,35 @@ public sealed class SettingsTransferTests
     ];
 
     [Fact]
+    public void HttpDeadlinesKeepLegacyDefaultsAndSurviveTheSettingsDraftAndExport()
+    {
+        Config source = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
+        Assert.Equal((10, 60, 30), (source.HttpHeaderDeadlineSeconds, source.HttpOverallDeadlineSeconds, source.HttpBodyIdleDeadlineSeconds));
+
+        Config draft = source.Clone();
+        draft.HttpHeaderDeadlineSeconds = 30;
+        draft.HttpOverallDeadlineSeconds = 90;
+        draft.HttpBodyIdleDeadlineSeconds = 45;
+        Config saved = new();
+        saved.CopySettingsFieldsFrom(draft.Clone());
+        source.CopyFrom(saved);
+        Config restored = SettingsTransfer.Export(source, "1.2.0").Deserialize(ConfigJsonContext.Default.Config)!;
+        Assert.Equal((30, 90, 45), (restored.HttpHeaderDeadlineSeconds, restored.HttpOverallDeadlineSeconds, restored.HttpBodyIdleDeadlineSeconds));
+    }
+
+    [Fact]
+    public void HttpDeadlinesClampStoredValuesButRejectInvalidDrafts()
+    {
+        Config stored = JsonSerializer.Deserialize("""
+            { "HttpHeaderDeadlineSeconds": 0, "HttpOverallDeadlineSeconds": 601, "HttpBodyIdleDeadlineSeconds": 301 }
+            """, ConfigJsonContext.Default.Config)!;
+        Assert.Equal((1, 600, 300), (stored.HttpHeaderDeadlineSeconds, stored.HttpOverallDeadlineSeconds, stored.HttpBodyIdleDeadlineSeconds));
+
+        stored.HttpHeaderDeadlineSeconds = 0;
+        Assert.Equal(nameof(Config.HttpHeaderDeadlineSeconds), Assert.Throws<System.ArgumentOutOfRangeException>(stored.Validate).ParamName);
+    }
+
+    [Fact]
     public void SidebarPreviewPixelLimitSurvivesCloneCopyAndPortableJson()
     {
         Config source = new() { SidebarPreviewMaximumPixels = 2_000_123 };

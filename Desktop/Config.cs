@@ -1451,6 +1451,7 @@ namespace MeowChan
             BooruHiddenTagTooltipLimit = Math.Clamp(BooruHiddenTagTooltipLimit, BooruHiddenTagTooltipLimitMinimum, BooruHiddenTagTooltipLimitMaximum);
             FollowUpJitterSeconds = Math.Clamp(FollowUpJitterSeconds, FollowUpJitterSecondsMinimum, FollowUpJitterSecondsMaximum);
             HostRecoverySeconds = Math.Clamp(HostRecoverySeconds, HostRecoverySecondsMinimum, HostRecoverySecondsMaximum);
+            ClampHttpDeadlines();
             HostBackoffStartSeconds = Math.Clamp(HostBackoffStartSeconds, Downloader.DownloadQueue.HostBackoffStartMinSeconds, Downloader.DownloadQueue.HostBackoffStartMaxSeconds);
             HostBackoffCapSeconds = Math.Clamp(HostBackoffCapSeconds, Downloader.DownloadQueue.HostBackoffCapMinSeconds, Downloader.DownloadQueue.HostBackoffCapMaxSeconds);
             HostBackoffQuietMinutes = Math.Clamp(HostBackoffQuietMinutes, Downloader.DownloadQueue.HostBackoffQuietMinMinutes, Downloader.DownloadQueue.HostBackoffQuietMaxMinutes);
@@ -2233,6 +2234,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(FollowUpJitterSeconds), $"The follow-up check jitter must be between {FollowUpJitterSecondsMinimum} and {FollowUpJitterSecondsMaximum} seconds.");
             if (HostRecoverySeconds is < HostRecoverySecondsMinimum or > HostRecoverySecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(HostRecoverySeconds), $"The host recovery time must be between {HostRecoverySecondsMinimum} and {HostRecoverySecondsMaximum} seconds.");
+            ValidateHttpDeadlines();
             if (HostBackoffStartSeconds is < Downloader.DownloadQueue.HostBackoffStartMinSeconds or > Downloader.DownloadQueue.HostBackoffStartMaxSeconds)
                 throw new ArgumentOutOfRangeException(nameof(HostBackoffStartSeconds));
             if (HostBackoffCapSeconds is < Downloader.DownloadQueue.HostBackoffCapMinSeconds or > Downloader.DownloadQueue.HostBackoffCapMaxSeconds)
@@ -2641,6 +2643,9 @@ namespace MeowChan
                 BackgroundProfileEnabled = BackgroundProfileEnabled,
                 FollowUpJitterSeconds = FollowUpJitterSeconds,
                 HostRecoverySeconds = HostRecoverySeconds,
+                HttpHeaderDeadlineSeconds = HttpHeaderDeadlineSeconds,
+                HttpOverallDeadlineSeconds = HttpOverallDeadlineSeconds,
+                HttpBodyIdleDeadlineSeconds = HttpBodyIdleDeadlineSeconds,
                 HostBackoffStartSeconds = HostBackoffStartSeconds,
                 HostBackoffCapSeconds = HostBackoffCapSeconds,
                 HostBackoffQuietMinutes = HostBackoffQuietMinutes,
@@ -3035,6 +3040,7 @@ namespace MeowChan
             BackgroundProfileEnabled = source.BackgroundProfileEnabled;
             FollowUpJitterSeconds = source.FollowUpJitterSeconds;
             HostRecoverySeconds = source.HostRecoverySeconds;
+            CopyHttpDeadlinesFrom(source);
             HostBackoffStartSeconds = source.HostBackoffStartSeconds;
             HostBackoffCapSeconds = source.HostBackoffCapSeconds;
             HostBackoffQuietMinutes = source.HostBackoffQuietMinutes;
@@ -3367,6 +3373,7 @@ namespace MeowChan
             BackgroundProfileEnabled = source.BackgroundProfileEnabled;
             FollowUpJitterSeconds = source.FollowUpJitterSeconds;
             HostRecoverySeconds = source.HostRecoverySeconds;
+            CopyHttpDeadlinesFrom(source);
             HostBackoffStartSeconds = source.HostBackoffStartSeconds;
             HostBackoffCapSeconds = source.HostBackoffCapSeconds;
             HostBackoffQuietMinutes = source.HostBackoffQuietMinutes;

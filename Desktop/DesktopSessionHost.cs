@@ -91,6 +91,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         if (_workStateAccess is { } access) access.DirtyResourceBudget = config.DirtyResourceBudget;
         // One profile per process: every session policy without its own value follows this profile's setting (P-075).
         MeowChan.Http.RequestPolicyState.DefaultRecoveryQuietPeriod = TimeSpan.FromSeconds(config.HostRecoverySeconds);
+        MeowChan.Http.HttpDeadlineSettings.Current = config.GetHttpDeadlines();
         if (_backgroundWork.SetEnabled(config.BackgroundProfileEnabled)) ApplyBackgroundWork();
         ApplyPhotoHashSettings(config);
     }

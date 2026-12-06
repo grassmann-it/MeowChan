@@ -10,6 +10,63 @@ public sealed class HttpPolicyTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task HeaderDeadlineCanBeExtendedOnAnExistingClient(bool extendDeadline)
+    {
+        ManualPolicyTime clock = new();
+        using RecordingTransport handler = new(clock, async (_, _, token) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20), clock, token);
+            return Response(HttpStatusCode.OK);
+        });
+        using HttpClient transport = new(handler, disposeHandler: false);
+        RequestPolicyState policy = new(clock);
+        using HttpClient client = Client(transport, "4chan", policy);
+        if (extendDeadline) policy.HeaderDeadline = TimeSpan.FromSeconds(30);
+
+        // POST is not replayable, so a hard-coded 10-second timer fails on this very attempt.
+        using HttpRequestMessage request = new(HttpMethod.Post, "https://a.4cdn.org/slow");
+        Task<HttpResponseMessage> response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(20));
+        clock.Advance(TimeSpan.FromSeconds(10));
+        if (extendDeadline)
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+            using HttpResponseMessage result = await response.WaitAsync(TestWait.Timeout);
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<TimeoutException>(() => response.WaitAsync(TestWait.Timeout));
+        }
+        Assert.Equal(1, handler.Count);
+    }
+
+    [Fact]
+    public async Task OverallDeadlineStillBoundsALongerHeaderDeadline()
+    {
+        ManualPolicyTime clock = new();
+        using RecordingTransport handler = new(clock, async (_, _, token) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20), clock, token);
+            return Response(HttpStatusCode.OK);
+        });
+        using HttpClient transport = new(handler, disposeHandler: false);
+        RequestPolicyState policy = new(clock)
+        {
+            HeaderDeadline = TimeSpan.FromSeconds(30), OverallDeadline = TimeSpan.FromSeconds(15)
+        };
+        using HttpClient client = Client(transport, "4chan", policy);
+        using HttpRequestMessage request = new(HttpMethod.Post, "https://a.4cdn.org/slow");
+        Task<HttpResponseMessage> response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(20));
+        clock.Advance(TimeSpan.FromSeconds(15));
+        await Assert.ThrowsAsync<TimeoutException>(() => response.WaitAsync(TestWait.Timeout));
+        Assert.Equal(1, handler.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Marked429ReturnsWithoutRetryButDefersSecondRequestUntilRetryAfter(bool useDate)
     {
         ManualPolicyTime clock = new();
