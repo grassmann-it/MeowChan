@@ -13,6 +13,14 @@
           "MicroCom.Runtime": "0.11.6"
         }
       },
+      "Avalonia.Controls.ColorPicker": {
+        "type": "Direct",
+        "requested": "[12.2.1, )",
+        "resolved": "12.2.1",
+        "dependencies": {
+          "Avalonia": "12.2.1"
+        }
+      },
       "Avalonia.Controls.DataGrid": {
         "type": "Direct",
         "requested": "[12.1.2, )",
@@ -90,6 +98,15 @@
         "contentHash": "8wSI5jaGOpnWRurYGyaPjccnimVUa2xAsuKqYjJBLXSMbAiYB3QkCtJ/zrWnOVh/wXY4nSKQA1sWqZpcF7pE3g==",
         "dependencies": {
           "Avalonia": "12.1.0",
+          "Irihi.Avalonia.Shared": "0.5.0"
+        }
+      },
+      "Semi.Avalonia.ColorPicker": {
+        "type": "Direct",
+        "requested": "[12.1.0.2, )",
+        "resolved": "12.1.0.2",
+        "dependencies": {
+          "Avalonia.Controls.ColorPicker": "12.1.0",
           "Irihi.Avalonia.Shared": "0.5.0"
         }
       },
