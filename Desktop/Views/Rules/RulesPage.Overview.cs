@@ -93,7 +93,7 @@ public partial class RulesPage
 
         bool ready = _available && _hasConfirmed;
         RulesOverviewEmpty.IsVisible = overview.IsEmpty;
-        // The icon is a catalog mask (the Rules page's own "sliders"); it needs the asset loader, so it is made when first shown.
+        // Create the Rules navigation icon when first shown so the asset loader is available.
         if (overview.IsEmpty) RulesOverviewEmptyIcon.Content ??= CommandBindings.NamedIcon(CommandCatalog.IconForState("navigation.rules", null), 32);
         RulesOverviewEmptyTitle.Text = Texts.T("rules.overview.emptyTitle");
         RulesOverviewEmptyTitle.IsVisible = ready;

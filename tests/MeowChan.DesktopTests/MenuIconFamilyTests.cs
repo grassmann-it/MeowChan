@@ -6,9 +6,15 @@ public sealed class MenuIconFamilyTests
 {
     public static TheoryData<string, string, string[]> Families => new()
     {
-        { "sliders", "Controls, rules and settings currently share this mask.",
-            ["navigation.rules", "plugins.show-settings", "plugins.show-grants", "rules.edit-scope", "gallery.tools-toggle",
+        { "sliders", "Controls and settings.",
+            ["plugins.show-settings", "plugins.show-grants", "gallery.tools-toggle",
                 "gallery.overlay-toggle", "gallery.overlay-autohide-toggle", "video.speed-choose"] },
+        { "shield", "Open rules or edit rules for the current scope.", ["navigation.rules", "rules.edit-scope"] },
+        { "filter", "Open search filters.", ["archive.filters-toggle", "board.filters", "plugins.list.filter", "reader.post-filters"] },
+        { "download", "Open Downloads or fetch remote content.", ["navigation.downloads", "plugins.probe", "booru.search.download-all"] },
+        { "upload", "Export local content.",
+            ["archive.transfer-export", "export.open-all-results-html-dialog", "export.open-html-dialog", "export.open-urltext-dialog",
+                "export.start-html", "export.start-originals", "favorites.export-originals", "media.export-original"] },
         { "maximize", "Media focus and window fullscreen currently share the four corners.",
             ["media.focus-mode", "window.fullscreen"] },
         { "workspace-expand", "Expanding the embedded viewer into its workspace.",
