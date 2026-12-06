@@ -1,0 +1,288 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Views.Shortcuts;
+using Ursa.Controls;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class ShortcutBindingsEditorUxTests : IDisposable
+{
+    private const string ActionId = "navigation.archive";
+    private readonly string _language = Texts.Language;
+
+    public ShortcutBindingsEditorUxTests()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    public void Dispose()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage(_language);
+    }
+
+    [Fact]
+    public void RecorderCommitButtonsFollowCaptureAndPendingStateAndHighlightApply()
+    {
+        using var editor = new ShortcutBindingsEditor();
+        Select(editor, ActionId);
+
+        Button apply = ButtonByKey(editor, "settings.shortcutsEditor.applyRecording");
+        Button takeOver = ButtonByKey(editor, "settings.shortcutsEditor.takeOver");
+        Button cancel = ButtonByKey(editor, "settings.shortcutsEditor.cancelRecording");
+
+        Assert.Contains("primary", apply.Classes);
+        Assert.False(apply.IsEnabled);
+        Assert.False(takeOver.IsEnabled);
+        Assert.False(cancel.IsEnabled);
+
+        ClickKey(editor, "shortcuts.window.recordReplace");
+        Assert.True(editor.IsRecording);
+        Assert.False(apply.IsEnabled);
+        Assert.False(takeOver.IsEnabled);
+        Assert.True(cancel.IsEnabled);
+
+        KeyGestureInput capture = Field<KeyGestureInput>(editor, "_capture");
+        capture.Gesture = new KeyGesture(Key.F9, KeyModifiers.Shift);
+        Assert.True(apply.IsEnabled);
+        Assert.True(takeOver.IsEnabled);
+        Assert.True(cancel.IsEnabled);
+        Assert.Null(ToolTip.GetTip(apply));
+        Assert.Null(ToolTip.GetTip(takeOver));
+
+        // Invalid gesture (Alt+F4): Take over stays disabled with the localized reason;
+        // Apply keeps the reason tooltip and stays reachable for the rejected-Apply smoke flow.
+        capture.Gesture = new KeyGesture(Key.F4, KeyModifiers.Alt);
+        string reservedTip = Texts.T("shortcuts.issue.reservedSystem");
+        Assert.True(apply.IsEnabled);
+        Assert.Equal(reservedTip, ToolTip.GetTip(apply));
+        Assert.False(takeOver.IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(takeOver));
+        Assert.Equal(reservedTip, ToolTip.GetTip(takeOver));
+        Assert.True(cancel.IsEnabled);
+
+        ClickKey(editor, "settings.shortcutsEditor.cancelRecording");
+        Assert.False(editor.IsRecording);
+        Assert.False(apply.IsEnabled);
+        Assert.False(takeOver.IsEnabled);
+        Assert.False(cancel.IsEnabled);
+    }
+
+    [Fact]
+    public void RecordAdditionalAndClearBindingMatchRowMenuAndResetResolvedConflictTooltips()
+    {
+        using var editor = new ShortcutBindingsEditor();
+        editor.Load(editor.Draft.Set(ActionId, Enumerable.Range(1, ShortcutDraftSession.GestureLimit)
+            .Select(number => ShortcutGesture.Parse("Shift+F" + number)).ToArray()));
+        Select(editor, ActionId);
+
+        Button recordAdditional = ButtonByKey(editor, "settings.shortcutsEditor.recordAdditional");
+        Button clearBinding = ButtonByKey(editor, "settings.shortcutsEditor.clearBinding");
+
+        Assert.False(recordAdditional.IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(recordAdditional));
+        Assert.Equal(Texts.T("settings.shortcutsEditor.gestureLimit"), ToolTip.GetTip(recordAdditional));
+        Assert.True(clearBinding.IsEnabled);
+        Assert.Null(ToolTip.GetTip(clearBinding));
+
+        editor.Session.Clear(ActionId);
+        recordAdditional = ButtonByKey(editor, "settings.shortcutsEditor.recordAdditional");
+        clearBinding = ButtonByKey(editor, "settings.shortcutsEditor.clearBinding");
+
+        Assert.True(recordAdditional.IsEnabled);
+        Assert.Null(ToolTip.GetTip(recordAdditional));
+        Assert.False(clearBinding.IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(clearBinding));
+        Assert.Equal(Texts.T("settings.shortcutsEditor.unbound"), ToolTip.GetTip(clearBinding));
+
+        // Conflict tooltip appears while colliding and clears back to null once resolved.
+        editor.Session.Set(ActionId, [ShortcutGesture.Parse("Shift+F9")]);
+        editor.Session.Set("navigation.rules", [ShortcutGesture.Parse("Shift+F9")]);
+        ListBoxItem conflictingRow = editor.ActionList.Items.OfType<ListBoxItem>().Single(item => item.Tag as string == ActionId);
+        Assert.Contains(CommandCatalog.Label("navigation.rules"), Assert.IsType<string>(ToolTip.GetTip(conflictingRow)));
+
+        editor.Session.Clear("navigation.rules");
+        ListBoxItem resolvedRow = editor.ActionList.Items.OfType<ListBoxItem>().Single(item => item.Tag as string == ActionId);
+        Assert.Null(ToolTip.GetTip(resolvedRow));
+        ToolTip.SetTip(resolvedRow, "stale");
+        typeof(ShortcutBindingsEditor).GetMethod("OnLanguageChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(editor, [null, EventArgs.Empty]);
+        Assert.Null(ToolTip.GetTip(resolvedRow));
+    }
+
+    [Fact]
+    public void SaveButtonExplainsNoChangesWhenDisabledAndNamesPrimarySWhenActive()
+    {
+        var session = new ShortcutDraftSession(new ShortcutBindingsSection());
+        using var editor = new ShortcutBindingsEditor(session)
+        {
+            SaveHandler = _ => Task.CompletedTask
+        };
+
+        Assert.False(editor.SaveButton.IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(editor.SaveButton));
+        Assert.Equal(Texts.T("shortcuts.window.noChanges"), ToolTip.GetTip(editor.SaveButton));
+
+        session.Clear(ActionId);
+        Assert.True(editor.SaveButton.IsEnabled);
+        string expectedEn = Texts.T("shortcuts.window.save") + " · "
+            + ShortcutGesture.Parse("Primary+S").Display(EffectiveShortcutBindings.CurrentPlatform);
+        Assert.Equal(expectedEn, ToolTip.GetTip(editor.SaveButton));
+
+        Texts.SetLanguage("de");
+        typeof(ShortcutBindingsEditor).GetMethod("OnLanguageChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(editor, [null, EventArgs.Empty]);
+        string expectedDe = Texts.T("shortcuts.window.save") + " · "
+            + ShortcutGesture.Parse("Primary+S").Display(EffectiveShortcutBindings.CurrentPlatform);
+        Assert.Equal(expectedDe, ToolTip.GetTip(editor.SaveButton));
+
+        session.Discard();
+        Assert.False(editor.SaveButton.IsEnabled);
+        Assert.Equal(Texts.T("shortcuts.window.noChanges"), ToolTip.GetTip(editor.SaveButton));
+    }
+
+    [Fact]
+    public void PrimaryFFocusesSearchPrimarySSavesAndActiveRecordingStillCapturesBoth() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var session = new ShortcutDraftSession(new ShortcutBindingsSection());
+        List<ShortcutBindingsSection> commits = new();
+        using var editor = new ShortcutBindingsEditor(session)
+        {
+            SaveHandler = draft => { commits.Add(draft); return Task.CompletedTask; }
+        };
+        Window window = new() { Width = 800, Height = 600, Content = editor };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            editor.SearchInput.Text = ActionId;
+            Select(editor, ActionId);
+            window.UpdateLayout();
+
+            Button other = ButtonByKey(editor, "settings.shortcutsEditor.restoreDefault");
+            Assert.True(other.Focus());
+            Assert.False(editor.SearchInput.IsFocused);
+
+            KeyModifiers primary = EffectiveShortcutBindings.CurrentPlatform == ShortcutPlatform.MacOS
+                ? KeyModifiers.Meta
+                : KeyModifiers.Control;
+
+            var focusSearch = new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.F,
+                KeyModifiers = primary
+            };
+            other.RaiseEvent(focusSearch);
+            Assert.True(focusSearch.Handled);
+            Assert.True(editor.SearchInput.IsFocused);
+            Assert.Equal(0, Math.Min(editor.SearchInput.SelectionStart, editor.SearchInput.SelectionEnd));
+            Assert.Equal(ActionId.Length, Math.Max(editor.SearchInput.SelectionStart, editor.SearchInput.SelectionEnd));
+
+            session.Clear(ActionId);
+            Assert.True(editor.SaveButton.IsEnabled);
+            var saveShortcut = new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.S,
+                KeyModifiers = primary
+            };
+            editor.SearchInput.RaiseEvent(saveShortcut);
+            Assert.True(saveShortcut.Handled);
+            Assert.Single(commits);
+            Assert.False(session.IsDirty);
+
+            // While recording, Primary+S and Primary+F are captured as shortcuts instead of saving or focusing search.
+            session.RestoreDefault(ActionId);
+            window.UpdateLayout();
+            Assert.True(editor.SaveButton.IsEnabled);
+
+            ClickKey(editor, "shortcuts.window.recordReplace");
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(editor.IsRecording);
+            Assert.True(ShortcutService.IsCapturing);
+
+            KeyGestureInput capture = Field<KeyGestureInput>(editor, "_capture");
+            Assert.True(capture.IsKeyboardFocusWithin);
+            Control captureTarget = window.FocusManager?.GetFocusedElement() as Control ?? capture;
+
+            Assert.False(editor.TryHandleKey(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.S,
+                KeyModifiers = primary
+            }));
+            Assert.False(editor.TryHandleKey(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.F,
+                KeyModifiers = primary
+            }));
+
+            captureTarget.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.S,
+                KeyModifiers = primary
+            });
+            Assert.Single(commits);
+            Assert.True(session.IsDirty);
+            Assert.Equal(Key.S, capture.Gesture?.Key);
+            Assert.Equal(primary, capture.Gesture?.KeyModifiers);
+
+            captureTarget.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.F,
+                KeyModifiers = primary
+            });
+            Assert.False(editor.SearchInput.IsFocused);
+            Assert.Equal(Key.F, capture.Gesture?.Key);
+            Assert.Equal(primary, capture.Gesture?.KeyModifiers);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void ShortcutsWindowForwardsUnhandledWindowKeysToEditor()
+    {
+        string source = Source("Desktop/Views/Shortcuts/ShortcutsWindow.cs");
+        int onKeyDown = source.IndexOf("private void OnKeyDown(", StringComparison.Ordinal);
+        Assert.True(onKeyDown > 0);
+        string handler = source[onKeyDown..source.IndexOf("private void OnClosing(", onKeyDown, StringComparison.Ordinal)];
+        Assert.Contains("if (e.Handled || ShortcutService.IsCapturing) return;", handler);
+        Assert.Contains("if (CommandBindings.Matches(e, \"viewer.shortcut-help\"))", handler);
+        Assert.Contains("Editor.TryHandleKey(e);", handler);
+    }
+
+    private static void Select(ShortcutBindingsEditor editor, string id)
+    {
+        ListBox list = editor.ActionList;
+        list.SelectedItem = list.Items.OfType<ListBoxItem>().Single(item => item.Tag as string == id);
+    }
+
+    private static Button ButtonByKey(ShortcutBindingsEditor editor, string key) =>
+        editor.DescendantsOfType<Button>().Single(button => button.Content as string == Texts.T(key));
+
+    private static void ClickKey(ShortcutBindingsEditor editor, string key) =>
+        ButtonByKey(editor, key).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static T Field<T>(object target, string name) =>
+        (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
+
+    private static string Source(string relative, [CallerFilePath] string caller = "") =>
+        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(caller)!, "../..", relative)));
+}
