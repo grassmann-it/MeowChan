@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
@@ -147,6 +148,7 @@ public sealed class GalleryCacheIntegrityTests
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = "The test returns the acquired lease to the cache and clears the owning cache.")]
     public async Task CancelledWarmVerificationAcquiresNoLease()
     {
         using TempDirectory temp = new();
@@ -169,6 +171,7 @@ public sealed class GalleryCacheIntegrityTests
         Assert.True(cache.TryAcquire(GalleryImageCache.KeyOf(firstEntry)!, Fit, out Img? stillThere, out _));
         Assert.Same(first, stillThere);
         cache.Release(stillThere);
+        cache.Clear();
     }
 
     [Fact]
@@ -548,13 +551,13 @@ public sealed class GalleryCacheIntegrityTests
     // thread is counted and never waits, so a regression fails the assertions instead of hanging the test.
     private sealed class IdentityProbe(int uiThread)
     {
-        private readonly ManualResetEventSlim _gate = new(true);
+        private TaskCompletionSource? _gate;
         private int _onUi, _offUi;
         internal Action<string>? OnRead { get; set; }
         internal int OnUi => Volatile.Read(ref _onUi);
         internal int Calls => Volatile.Read(ref _onUi) + Volatile.Read(ref _offUi);
-        internal void Close() => _gate.Reset();
-        internal void Open() => _gate.Set();
+        internal void Close() => Volatile.Write(ref _gate, new(TaskCreationOptions.RunContinuationsAsynchronously));
+        internal void Open() => Interlocked.Exchange(ref _gate, null)?.TrySetResult();
 
         internal RegularProfileFileIdentity? Read(string path)
         {
@@ -562,7 +565,8 @@ public sealed class GalleryCacheIntegrityTests
             else
             {
                 Interlocked.Increment(ref _offUi);
-                if (!_gate.Wait(Patience)) throw new TimeoutException("The identity gate was never opened.");
+                if (Volatile.Read(ref _gate) is { } gate && !gate.Task.Wait(Patience))
+                    throw new TimeoutException("The identity gate was never opened.");
             }
             OnRead?.Invoke(path);
             return RegularProfileFile.TryGetIdentity(path);

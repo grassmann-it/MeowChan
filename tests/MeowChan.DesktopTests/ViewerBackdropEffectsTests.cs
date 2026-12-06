@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
@@ -239,6 +240,7 @@ public sealed class ViewerBackdropEffectsTests
     });
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = "The cache owns the fake bitmaps and the disposal assertions verify the release of their leases.")]
     public void BackdropCacheEnforcesLruEvictionDeferredLeaseDisposalAndZeroCapacity()
     {
         ViewerBlurredBackdropCache<CountingDisposable> cache = new(capacity: 2);
@@ -450,7 +452,7 @@ public sealed class ViewerBackdropEffectsTests
             LoadVideoBackdropPosterPngAsync = (entry, _) =>
             {
                 posterCalls++;
-                return Task.FromResult<byte[]?>(entry.Asset.FileName == "with-poster.webm" ? posterPng : null);
+                return Task.FromResult<byte[]?>(Path.GetFileName(entry.Asset.Path) == "with-poster.webm" ? posterPng : null);
             }
         };
         try

@@ -419,7 +419,6 @@ public sealed class SettingsResetCoverageTests : IDisposable
         Slider slider => slider.Value.ToString(CultureInfo.InvariantCulture),
         ToggleButton toggle => toggle.IsChecked == true ? "on" : "off",
         ComboBox box => "item " + box.SelectedIndex.ToString(CultureInfo.InvariantCulture) + (box.SelectedItem is { } item ? " (" + item + ")" : string.Empty),
-        Slider slider => slider.Value.ToString(CultureInfo.InvariantCulture),
         TextBox text => "\"" + text.Text + "\"",
         _ => throw new InvalidOperationException(input.GetType().Name + " " + input.Name + " is an input type this test does not know; teach StateOf and Perturb about it."),
     };
@@ -448,12 +447,6 @@ public sealed class SettingsResetCoverageTests : IDisposable
                 bool wanted = ((ToggleButton)twin).IsChecked != true;
                 toggle.IsChecked = wanted;
                 return (toggle.IsChecked == true) == wanted;
-            }
-            case Slider slider:
-            {
-                double shown = ((Slider)twin).Value;
-                slider.Value = shown == slider.Maximum ? slider.Minimum : slider.Maximum;
-                return slider.Value != shown;
             }
             case ComboBox box:
             {

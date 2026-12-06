@@ -171,12 +171,20 @@ internal sealed class TaggerRegistry
     }
 
     // Under _sync. Any consent change invalidates the old job and every service bound to it.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "The consent dictionary owns a published grant and disposes it on replacement or unregistration.")]
     private void SetConsent(TaggerRegistration registration, bool network, bool hashes)
     {
         _consents.GetValueOrDefault(registration)?.Grant?.Dispose();
         bool allowed = (!registration.NeedsNetwork || network) && (!registration.NeedsHashes || hashes);
         TaggerHashFields fields = hashes ? registration.Tagger.RequestedHashes : TaggerHashFields.None;
-        _consents[registration] = new ConsentState(network, hashes, allowed ? new TaggerGrant(registration, fields) : null);
+        TaggerGrant? grant = allowed ? new TaggerGrant(registration, fields) : null;
+        try { _consents[registration] = new ConsentState(network, hashes, grant); }
+        catch
+        {
+            grant?.Dispose();
+            throw;
+        }
     }
 
     internal TaggerGrant? GrantFor(TaggerRegistration registration)

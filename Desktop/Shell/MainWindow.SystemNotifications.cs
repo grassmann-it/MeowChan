@@ -12,6 +12,8 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+        Justification = "DisposeSystemNotifications unsubscribes and disposes the coordinator on shutdown and replacement.")]
     private SystemNotificationCoordinator? _systemNotifications;
     private readonly DownloadCompletionTracker _downloadCompletionTracker = new();
 

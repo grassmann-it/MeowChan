@@ -47,15 +47,15 @@ public sealed class MediaRejectStoreTests
             Assert.True(store.Set(b, false).Changed);
             Assert.Equal(4L, store.Read().Revision);
             Assert.Single(firstCommit.Keys);
-            Assert.Contains(a, firstCommit.Keys);
+            Assert.Contains(a, (IReadOnlySet<FavoriteAssetKey>)firstCommit.Keys);
         }
 
         using ProfileLease reopened = ProfileLease.Acquire(profile);
         MediaRejectSnapshot read = new MediaRejectStore(reopened).Read();
         Assert.Equal(4L, read.Revision);
         Assert.True(read.Keys.SetEquals([a, version]));
-        Assert.DoesNotContain(thread, read.Keys);
-        Assert.DoesNotContain(variant, read.Keys);
+        Assert.DoesNotContain(thread, (IReadOnlySet<FavoriteAssetKey>)read.Keys);
+        Assert.DoesNotContain(variant, (IReadOnlySet<FavoriteAssetKey>)read.Keys);
     }
 
     [Fact]

@@ -39,8 +39,8 @@ public partial class MainWindow
         try
         {
             if ((indexed.BooruPostId != null || BooruMediaIdentity.IsProviderNamespace(indexed.Thread))
-                && (indexed.BooruIdentity is not { } provider
-                    || !await Task.Run(() => session.ReadLocalMediaBoundary().ReasonFor(provider) == BooruContentReason.Allowed, token))) return;
+                && (indexed.BooruIdentity is not { } post
+                    || !await Task.Run(() => session.ReadLocalMediaBoundary().ReasonFor(post) == BooruContentReason.Allowed, token))) return;
             if (!Current()) return;
             MediaOriginalDragFile? verified = null;
             bool WorkerCurrent() => !token.IsCancellationRequested && contentGeneration == GalleryContentGeneration();

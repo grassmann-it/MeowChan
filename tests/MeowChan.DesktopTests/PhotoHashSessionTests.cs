@@ -139,13 +139,13 @@ public sealed class PhotoHashSessionTests
         BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
         int opens = 0;
         host.PhotoPosterOpenedForTests = _ => Interlocked.Increment(ref opens);
-        host.BeforePhotoPosterForTests = (_, _) =>
+        host.BeforePhotoPosterForTests = (_, cancellation) =>
         {
             if (rating)
                 catalog.UpsertPost(new("danbooru", "101", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit, RawRating: "e"),
-                    DateTimeOffset.UtcNow);
+                    DateTimeOffset.UtcNow, cancellation);
             else
-                catalog.LinkLocalAsset("danbooru", "101", "different-asset", Path.Combine(profile.Path, "different.webm"));
+                catalog.LinkLocalAsset("danbooru", "101", "different-asset", Path.Combine(profile.Path, "different.webm"), cancellation);
             return Task.CompletedTask;
         };
         if (rating) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.FindSimilarPhotosAsync(video, token));
@@ -196,9 +196,9 @@ public sealed class PhotoHashSessionTests
         MediaCommitResult result = await new MediaStore().CommitLocalFileAsync(Path.Combine(host.Config.DownloadPath, id), name,
             BooruMediaIdentity.MediaIdentifier(id), name, input, Convert.ToHexStringLower(SHA256.HashData(bytes)), bytes.Length, token);
         BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
-        catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g"), DateTimeOffset.UtcNow);
-        catalog.LinkLocalAsset("danbooru", id, result.AssetId!, result.Path);
-        var (entries, _) = await BooruMediaProjection.EntriesAsync(host.ReadBooruCatalog()!, host.OpenMediaManifestAsync);
+        catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g"), DateTimeOffset.UtcNow, token);
+        catalog.LinkLocalAsset("danbooru", id, result.AssetId!, result.Path, token);
+        var (entries, _) = await BooruMediaProjection.EntriesAsync(host.ReadBooruCatalog()!, host.OpenMediaManifestAsync, token);
         return Assert.Single(entries, entry => entry.BooruPostId == id);
     }
 

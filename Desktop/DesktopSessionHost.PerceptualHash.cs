@@ -753,6 +753,7 @@ internal sealed partial class DesktopSessionHost
     {
         private List<MediaLibraryEntry>? _others;
         internal MediaLibraryEntry First { get; } = first;
+        internal int Count => 1 + (_others?.Count ?? 0);
         internal IEnumerable<MediaLibraryEntry> Entries
         {
             get

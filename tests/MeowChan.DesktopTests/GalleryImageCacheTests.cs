@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
@@ -21,8 +22,10 @@ public sealed class GalleryImageCacheTests
     private static GalleryDecodeRequest.Fit Fit(double width = 100, double height = 100) => new(width, height);
     // A 100x100 image is 40000 bytes.
     private const long Hundred = 100 * 100 * 4;
+    private const string CacheOwnsImages = "The cache owns the fake bitmaps. These tests return leases through Release and assert when the cache disposes them.";
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void TheLeastRecentlyUsedImagesAreDroppedAtTheMemoryBudgetAndDisposed()
     {
         GalleryImageCache<Img> cache = Cache(Hundred * 2);
@@ -38,9 +41,11 @@ public sealed class GalleryImageCacheTests
         Assert.True(b.Disposed);
         Assert.False(a.Disposed);
         Assert.False(cache.TryAcquire("b", Fit(), out _, out _));
+        cache.Clear();
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void AnImageTheViewerStillShowsIsNeverDisposedWhenItIsPushedOut()
     {
         GalleryImageCache<Img> cache = Cache(Hundred);
@@ -55,6 +60,7 @@ public sealed class GalleryImageCacheTests
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void ALowerBudgetDropsImagesAtOnceAndZeroKeepsNothing()
     {
         GalleryImageCache<Img> cache = Cache(Hundred * 3);
@@ -75,6 +81,7 @@ public sealed class GalleryImageCacheTests
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void AnImageLargerThanTheWholeBudgetIsNotKept()
     {
         GalleryImageCache<Img> cache = Cache(Hundred);
@@ -84,9 +91,11 @@ public sealed class GalleryImageCacheTests
         Assert.Equal(1, cache.Count); // the small one stays: a hopeless candidate does not push anything out
         cache.Release(big);
         Assert.True(big.Disposed);
+        cache.Clear();
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void ADuplicateAddSharesTheKeptImageAndALargerDecodeReplacesASmallerOne()
     {
         GalleryImageCache<Img> cache = Cache(Hundred * 10);
@@ -103,9 +112,12 @@ public sealed class GalleryImageCacheTests
         Assert.False(first.Disposed);
         cache.Release(first);
         Assert.True(first.Disposed);
+        cache.Release(larger);
+        cache.Clear();
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void AKeptImageIsAHitOnlyWhenItCoversTheTargetOfTheRequest()
     {
         GalleryImageCache<Img> cache = Cache(Hundred * 10);
@@ -117,9 +129,11 @@ public sealed class GalleryImageCacheTests
         Assert.Equal(Hundred, cache.Touch("k", Fit(100, 100)));
         Assert.Equal(-1, cache.Touch("k", Fit(300, 300)));
         Assert.Equal(-1, cache.Touch("missing", Fit()));
+        cache.Clear();
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void ReleasingABitmapTheSetDoesNotKnowDisposesIt()
     {
         GalleryImageCache<Img> cache = Cache(Hundred);
@@ -155,6 +169,7 @@ public sealed class GalleryImageCacheTests
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void AnImageWhoseFileChangedIsDroppedAtTheNextUseAndNeverShown()
     {
         GalleryImageCache<Img> cache = Cache(Hundred * 10);
@@ -179,6 +194,9 @@ public sealed class GalleryImageCacheTests
         Assert.True(first.Disposed);
         Assert.True(cache.TryAcquire("j", Fit(), out Img? again, out _));
         Assert.Same(fresh, again);
+        cache.Release(again);
+        cache.Release(fresh);
+        cache.Clear();
     }
 
     [Fact]
