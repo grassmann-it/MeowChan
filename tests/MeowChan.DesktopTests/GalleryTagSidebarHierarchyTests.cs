@@ -83,6 +83,7 @@ public sealed class GalleryTagSidebarHierarchyTests
                 GalleryThreadDock dock = ByName<GalleryThreadDock>(surface, "GalleryThreadDock");
                 ScrollViewer flow = ByName<ScrollViewer>(surface, "GalleryTagPanelScroll");
                 ScrollViewer dockFlow = ByName<ScrollViewer>(dock, "GalleryThreadDockScroll");
+                Border footer = ByName<Border>(surface, "GalleryTagPanelPinnedActions");
                 TextBlock summary = ByName<TextBlock>(dock, "GalleryThreadDockSummary");
                 Assert.Same(flow.GetVisualParent(), dock.GetVisualParent());
                 Assert.DoesNotContain(flow.GetVisualDescendants().OfType<Button>(), button => button.Name?.StartsWith("GalleryStamp", StringComparison.Ordinal) == true);
@@ -139,6 +140,25 @@ public sealed class GalleryTagSidebarHierarchyTests
                     Assert.True(flow.Offset.Y > 0);
                     Capture(frame, $"hierarchy-{locale}-{(dark ? "dark" : "light")}-{width}.png");
                 }
+
+                frame.Width = 280;
+                frame.Height = 210;
+                Settle(window);
+                Rect pinned = In(footer, frame);
+                Assert.True(flow.Extent.Height > flow.Viewport.Height);
+                Assert.True(In(flow, frame).Bottom <= pinned.Top + 0.5);
+                foreach (Button button in new[] { surface.UndoButton, surface.StampButton })
+                {
+                    Rect bounds = In(button, frame);
+                    Assert.True(button.IsEffectivelyVisible && bounds.Height >= 31.5);
+                    Assert.True(bounds.Top >= pinned.Top - 0.5 && bounds.Bottom <= pinned.Bottom + 0.5);
+                    Assert.True(bounds.Bottom <= frame.Bounds.Height - WorkspaceMetrics.SectionInset + 0.5);
+                }
+                flow.Offset = new Vector(0, 100);
+                Settle(window);
+                Assert.Equal(pinned, In(footer, frame));
+                frame.Height = 410;
+                Settle(window);
 
                 viewer.RetargetTagPanel(owner.Entries[1]);
                 Assert.True(dock.IsExpanded);
