@@ -131,14 +131,14 @@ internal static class PreviewLanguagePackChecks
         }
 
         var typeface = new Typeface(new FontFamily(ReaderFonts.ReadingFamily("en")));
-        using var sample = new TextLayout("A😀 A →A", typeface, 15, Brushes.Black);
-        using var reference = new TextLayout("AA A →A", typeface, 15, Brushes.Black);
+        var sample = new TextLayout("A😀 A ☀A", typeface, 15, Brushes.Black);
+        var reference = new TextLayout("AA A ☀A", typeface, 15, Brushes.Black);
         ShapedTextRun[] runs = sample.TextLines.Single().TextRuns.OfType<ShapedTextRun>().ToArray();
         ShapedTextRun emojiRun = runs.Single(run => run.Text.ToString().Contains("😀", StringComparison.Ordinal));
-        ShapedTextRun symbolRun = runs.Single(run => run.Text.ToString().Contains('→'));
+        ShapedTextRun symbolRun = runs.Single(run => run.Text.ToString().Contains('☀'));
         Require(emojiRun.GlyphRun.GlyphTypeface.FamilyName == emoji, "Supplementary emoji did not use " + emoji + ".");
         Require(symbolRun.GlyphRun.GlyphTypeface.FamilyName != emoji
-            && symbolRun.GlyphRun.GlyphInfos.All(glyph => glyph.GlyphIndex != 0), "The BMP arrow did not shape in a text font.");
+            && symbolRun.GlyphRun.GlyphInfos.All(glyph => glyph.GlyphIndex != 0), "The BMP sun symbol did not shape in a text font.");
         double space = sample.HitTestTextRange(3, 1).Single().Width;
         double textSpace = reference.HitTestTextRange(2, 1).Single().Width;
         Require(textSpace > 0 && Math.Abs(space - textSpace) <= 0.1, $"Space after emoji is {space:F2} DIP. Text space is {textSpace:F2} DIP.");
