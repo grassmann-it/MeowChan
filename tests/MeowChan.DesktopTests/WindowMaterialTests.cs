@@ -300,7 +300,6 @@ public sealed class WindowMaterialTests
     [InlineData("#101014", "#F2F1F6", true)]
     [InlineData("#EFECE6", "#1A1A1A", false)]
     [InlineData("#EFECE6", "#1A1A1A", true)]
-    [InlineData("#757575", "#757575", false)]
     public void TheRuntimeAlphaAndThePublicGateAgreeOnEveryPalette(string background, string foreground, bool grain)
     {
         // The paint path and the published gate read the same interval, so the alpha the runtime picks is exactly the
@@ -317,6 +316,22 @@ public sealed class WindowMaterialTests
         int floor = (int)Math.Round(settings.Opacity * 255 / 100d);
         if (alpha - 1 >= floor)
             Assert.NotEmpty(ContrastRules.CheckMaterial(values, (alpha - 1) / 255d, grain));
+    }
+
+    [Fact]
+    public void AForegroundOfTheTintsOwnColourIsRefusedAtEveryOpacity()
+    {
+        // The foreground lies inside the interval the tint reaches, so a backdrop of its own colour meets it at 1:1.
+        // No opacity can rescue that palette; the runtime paints it opaque and the gate says so.
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Workspace.Background"] = "#757575", ["Workspace.Text"] = "#757575",
+            ["Workspace.Muted"] = "#757575", ["Workspace.Accent"] = "#757575",
+        };
+        foreach (double opacity in new[] { 0.0, 0.5, 0.8, 1.0 })
+            Assert.NotEmpty(ContrastRules.CheckMaterial(values, opacity));
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, false, true);
+        Assert.Equal((byte)255, WindowMaterialPolicy.ContrastSafeAlpha(Color.Parse("#757575"), settings, Color.Parse("#757575")));
     }
 
     [Fact]
