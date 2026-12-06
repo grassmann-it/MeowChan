@@ -430,8 +430,8 @@ internal static class NativeTransferV4PreviewChecks
         Require(reclaimed == 1, "The confirmed reclaim did not run exactly once.");
         reclaimFake.Close();
 
-        // Startup recovery: discarding an interrupted transfer needs two presses; Escape cancels the
-        // confirmation, and Keep, Escape or closing answer "keep".
+        // Startup recovery: discarding an interrupted transfer opens a separate confirmation; a second
+        // click on Discard confirms nothing, Escape cancels the confirmation, and Keep, Escape or closing answer "keep".
         MeowChan.Archive.InterruptedNativeMediaOperation[] interrupted =
             [new(false, Guid.NewGuid(), new string('a', 64), new("4chan", "b", "7001"),
                 MeowChan.Transfer.NativeMediaImportOperationState.Prepared, DateTimeOffset.UtcNow, 2048)];
@@ -439,17 +439,27 @@ internal static class NativeTransferV4PreviewChecks
         confirmDialog.Show(importDialog);
         await SettleAsync(confirmDialog);
         Button discard = confirmDialog.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "InterruptedTransfersDiscard");
+        Button confirmDiscard = confirmDialog.GetVisualDescendants().OfType<Button>().Single(x => x.Name == "InterruptedTransfersConfirmDiscard");
+        string expectedConfirm = Texts.T("transfer.interrupted.confirmWithSize", 1, SizeText.Format(2048));
         Require(Equals(discard.Content, Texts.T("transfer.interrupted.discard")), "The interrupted-transfer action is not labeled.");
+        Require(!confirmDiscard.IsEffectivelyVisible, "The separate discard confirmation was visible before Discard was clicked.");
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitUntilAsync(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirmWithSize", 1, "2 KiB")));
+        await WaitUntilAsync(() => confirmDiscard.IsEffectivelyVisible && Equals(confirmDiscard.Content, expectedConfirm));
+        Require(!discard.IsEnabled && Equals(discard.Content, Texts.T("transfer.interrupted.discard")),
+            "The original discard button was not disabled while confirming.");
         Require(!confirmDialog.Decision.IsCompleted, "The first press already decided.");
+        // A second click at the original Discard button must not confirm.
+        discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await SettleAsync(confirmDialog);
+        Require(confirmDialog.IsVisible && !confirmDialog.Decision.IsCompleted && confirmDiscard.IsEffectivelyVisible,
+            "A second click on Discard already decided.");
         confirmDialog.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         await SettleAsync(confirmDialog);
-        Require(confirmDialog.IsVisible && !confirmDialog.Decision.IsCompleted && Equals(discard.Content, Texts.T("transfer.interrupted.discard")),
+        Require(confirmDialog.IsVisible && !confirmDialog.Decision.IsCompleted && discard.IsEnabled && !confirmDiscard.IsEffectivelyVisible,
             "Escape did not only cancel the discard confirmation.");
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await WaitUntilAsync(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirmWithSize", 1, "2 KiB")));
-        discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitUntilAsync(() => confirmDiscard.IsEffectivelyVisible && Equals(confirmDiscard.Content, expectedConfirm));
+        confirmDiscard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(await confirmDialog.Decision.WaitAsync(TimeSpan.FromSeconds(5)), "The confirmed discard did not answer true.");
         foreach (string way in new[] { "keep", "escape" })
         {

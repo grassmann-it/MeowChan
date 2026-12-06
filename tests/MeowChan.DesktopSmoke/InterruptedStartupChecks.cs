@@ -56,11 +56,21 @@ internal static class InterruptedStartupChecks
         InterruptedTransfersDialog dialog = window.InterruptedTransfersDialogForTests!;
         Require(window.SessionHost.State == DesktopSessionState.Starting, "Startup did not wait for the recovery decision.");
         Button discard = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "InterruptedTransfersDiscard");
+        Button confirmDiscard = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "InterruptedTransfersConfirmDiscard");
         Require(Equals(discard.Content, Texts.T("transfer.interrupted.discard")), "The discard action is not labeled.");
+        Require(!confirmDiscard.IsEffectivelyVisible, "The separate discard confirmation was visible before Discard was clicked.");
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await until(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirmWithSize", 1, "5 B")));
+        string expectedConfirm = Texts.T("transfer.interrupted.confirmWithSize", 1, SizeText.Format(5));
+        await until(() => confirmDiscard.IsEffectivelyVisible && Equals(confirmDiscard.Content, expectedConfirm));
+        Require(!discard.IsEnabled && Equals(discard.Content, Texts.T("transfer.interrupted.discard")),
+            "The original discard button was not disabled while confirming.");
         Require(Directory.Exists(parent), "The first press already discarded.");
+        // A second click at the original Discard button must not confirm or delete anything.
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Dispatcher.UIThread.InvokeAsync(() => { });
+        Require(!dialog.Decision.IsCompleted && dialog.IsVisible && Directory.Exists(parent),
+            "A second click on the original discard button already discarded.");
+        confirmDiscard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await window.SessionHost.StartAsync();
         Require(window.SessionHost.State == DesktopSessionState.Ready,
             "Startup did not reach Ready after discarding: " + window.SessionHost.StartupError);
