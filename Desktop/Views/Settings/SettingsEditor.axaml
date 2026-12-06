@@ -1,4 +1,12 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ursa="https://irihi.tech/ursa" xmlns:local="clr-namespace:MeowChan" xmlns:commands="clr-namespace:MeowChan.Desktop.Commands" xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:wv="using:MeowChan.Desktop.WorkViews" xmlns:localization="clr-namespace:MeowChan.Desktop.Localization" x:Class="MeowChan.SettingsEditor" x:DataType="local:SettingsEditor" SizeChanged="OnEditorSizeChanged">
+    <UserControl.Resources>
+        <DataTemplate x:Key="FontOptionTemplate" x:DataType="local:SettingsChoice">
+            <TextBlock Text="{Binding Label}" />
+        </DataTemplate>
+        <DataTemplate x:Key="SelectedFontTemplate" x:DataType="local:SettingsChoice">
+            <TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+        </DataTemplate>
+    </UserControl.Resources>
     <UserControl.Styles>
         <Style Selector="ToggleButton.settings-category">
             <Setter Property="Background" Value="Transparent" />
@@ -244,9 +252,7 @@
                             </StackPanel>
                             <ComboBox x:Name="WindowMaterialInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
                                       ItemsSource="{Binding WindowMaterialChoices}" SelectedItem="{Binding SelectedWindowMaterial, Mode=TwoWay}"
-                                      AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialLabel}" AutomationProperties.HelpText="{Binding WindowMaterialHint}">
-                                <ComboBox.Styles><Style Selector="ComboBoxItem TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style></ComboBox.Styles>
-                            </ComboBox>
+                                      AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialFieldLabel}" AutomationProperties.Name="{Binding WindowMaterialLabel}" AutomationProperties.HelpText="{Binding WindowMaterialHint}" />
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
@@ -634,9 +640,8 @@
                                 <TextBlock x:Name="UiFontFieldLabel" Text="{Binding UiFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding UiFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ComboBox x:Name="UiFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding UiFontChoices}" SelectedItem="{Binding SelectedUiFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=UiFontFieldLabel}" AutomationProperties.Name="{Binding UiFontLabel}" AutomationProperties.HelpText="{Binding UiFontHint}">
-                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
-                            </ComboBox>
+                            <ComboBox x:Name="UiFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding UiFontChoices}" SelectedItem="{Binding SelectedUiFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=UiFontFieldLabel}" AutomationProperties.Name="{Binding UiFontLabel}" AutomationProperties.HelpText="{Binding UiFontHint}"
+                                      ItemTemplate="{StaticResource FontOptionTemplate}" SelectionBoxItemTemplate="{StaticResource SelectedFontTemplate}" />
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
@@ -645,9 +650,8 @@
                                 <TextBlock x:Name="ReadingFontFieldLabel" Text="{Binding ReadingFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ReadingFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ComboBox x:Name="ReadingFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding ReadingFontChoices}" SelectedItem="{Binding SelectedReadingFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=ReadingFontFieldLabel}" AutomationProperties.Name="{Binding ReadingFontLabel}" AutomationProperties.HelpText="{Binding ReadingFontHint}">
-                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
-                            </ComboBox>
+                            <ComboBox x:Name="ReadingFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding ReadingFontChoices}" SelectedItem="{Binding SelectedReadingFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=ReadingFontFieldLabel}" AutomationProperties.Name="{Binding ReadingFontLabel}" AutomationProperties.HelpText="{Binding ReadingFontHint}"
+                                      ItemTemplate="{StaticResource FontOptionTemplate}" SelectionBoxItemTemplate="{StaticResource SelectedFontTemplate}" />
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
@@ -656,9 +660,8 @@
                                 <TextBlock x:Name="MonoFontFieldLabel" Text="{Binding MonoFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding MonoFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ComboBox x:Name="MonoFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding MonoFontChoices}" SelectedItem="{Binding SelectedMonoFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=MonoFontFieldLabel}" AutomationProperties.Name="{Binding MonoFontLabel}" AutomationProperties.HelpText="{Binding MonoFontHint}">
-                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
-                            </ComboBox>
+                            <ComboBox x:Name="MonoFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding MonoFontChoices}" SelectedItem="{Binding SelectedMonoFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=MonoFontFieldLabel}" AutomationProperties.Name="{Binding MonoFontLabel}" AutomationProperties.HelpText="{Binding MonoFontHint}"
+                                      ItemTemplate="{StaticResource FontOptionTemplate}" SelectionBoxItemTemplate="{StaticResource SelectedFontTemplate}" />
                         </Grid>
                     </Border>
                     <TextBlock Text="{Binding FontPickerNote}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,4,0,4" />

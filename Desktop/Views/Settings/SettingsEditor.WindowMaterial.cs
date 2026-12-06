@@ -36,7 +36,7 @@ public partial class SettingsEditor
             Value = mode.ToString();
             string label = WindowMaterialTexts.Choice(mode);
             string? reason = unavailable == WindowMaterialUnavailable.None ? null : WindowMaterialTexts.Reason(unavailable);
-            Content = reason == null ? label : $"{label} · {reason}";
+            Content = label;
             IsEnabled = reason == null;
             AutomationProperties.SetName(this, label);
             if (reason != null) AutomationProperties.SetHelpText(this, reason);

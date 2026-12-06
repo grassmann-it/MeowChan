@@ -4,7 +4,6 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -101,27 +100,20 @@ public partial class MainWindow
 
     private void OnDownloadStatusFilterClick(object? sender, RoutedEventArgs e)
     {
-        if (!_workspaceInitialized || sender is not ToggleButton button) return;
-        DownloadStatusFilter selected = ParseDownloadStatusFilter(button.Tag);
-        if (_downloadStatusFilter == selected)
+        if (!_workspaceInitialized || sender is not RadioButton { Tag: DownloadStatusFilter selected }) return;
+        if (_downloadStatusFilter != selected)
         {
-            // Radio-toggle behavior: keep the active chip selected when clicked again.
-            button.IsChecked = true;
-            return;
+            _downloadStatusFilter = selected;
+            _downloadFilterRevision++;
+            _downloadSearchQueryRevision++;
+            RefreshDownloadSearchPresentation();
+            _sessionRefresh.RequestImmediate();
         }
-        _downloadStatusFilter = selected;
-        _downloadFilterRevision++;
-        _downloadSearchQueryRevision++;
-        RefreshDownloadSearchPresentation();
-        _sessionRefresh.RequestImmediate();
+        DownloadFilterButton.Flyout?.Hide();
     }
 
-    private static DownloadStatusFilter ParseDownloadStatusFilter(object? tag) => tag switch
-    {
-        DownloadStatusFilter filter => filter,
-        string name when Enum.TryParse(name, ignoreCase: true, out DownloadStatusFilter parsed) && Enum.IsDefined(parsed) => parsed,
-        _ => DownloadStatusFilter.All
-    };
+    private static string DownloadStatusFilterLabel(DownloadStatusFilter filter) =>
+        Texts.T("downloads.statusFilter." + filter.ToString().ToLowerInvariant());
 
     private void OnDownloadSearchEmptyAction(object? sender, RoutedEventArgs e)
     {
@@ -153,7 +145,7 @@ public partial class MainWindow
             {
                 RefreshDownloadSearchPresentation();
                 _sessionRefresh.RequestImmediate();
-                if (!DownloadList(boards).Focus()) DownloadStatusFilterAll.Focus();
+                if (!DownloadList(boards).Focus()) DownloadFilterButton.Focus();
             }
         }
     }
@@ -306,6 +298,7 @@ public partial class MainWindow
         AutomationProperties.SetName(summary, summary.Text);
         bool boards = DownloadsTabs.SelectedIndex == 1;
         RefreshDownloadStatusFilterBar(watchers, boards, current);
+        RefreshDownloadsFilterButton();
         ThreadsResultPanel.IsVisible = !watchers && !boards;
         BoardsResultPanel.IsVisible = !watchers && boards;
         DownloadsWatcherPanel.IsVisible = watchers;
@@ -350,24 +343,26 @@ public partial class MainWindow
     {
         bool showBar = !watchers && !_startupPreviewShown
             && (UrlList.Count > 0 || BoardsList.Count > 0 || _downloadStatusFilter != DownloadStatusFilter.All);
-        DownloadStatusFilterBar.IsVisible = showBar;
+        DownloadFilterButton.IsVisible = showBar;
+        if (!showBar) DownloadFilterButton.Flyout?.Hide();
         (int all, int active, int waiting, int problems) = boards
             ? DownloadSearch.CountByStatus(BoardsList)
             : DownloadSearch.CountByStatus(UrlList);
-        UpdateDownloadStatusFilterChip(DownloadStatusFilterAll, DownloadStatusFilter.All, "all", all, current);
-        UpdateDownloadStatusFilterChip(DownloadStatusFilterActive, DownloadStatusFilter.Active, "active", active, current);
-        UpdateDownloadStatusFilterChip(DownloadStatusFilterWaiting, DownloadStatusFilter.Waiting, "waiting", waiting, current);
-        UpdateDownloadStatusFilterChip(DownloadStatusFilterProblems, DownloadStatusFilter.Problems, "problems", problems, current);
+        UpdateDownloadStatusFilterRow(DownloadStatusFilterAll, DownloadStatusFilter.All, all, current);
+        UpdateDownloadStatusFilterRow(DownloadStatusFilterActive, DownloadStatusFilter.Active, active, current);
+        UpdateDownloadStatusFilterRow(DownloadStatusFilterWaiting, DownloadStatusFilter.Waiting, waiting, current);
+        UpdateDownloadStatusFilterRow(DownloadStatusFilterProblems, DownloadStatusFilter.Problems, problems, current);
     }
 
-    private void UpdateDownloadStatusFilterChip(ToggleButton chip, DownloadStatusFilter filter, string key, int count, bool current)
+    private void UpdateDownloadStatusFilterRow(RadioButton row, DownloadStatusFilter filter, int count, bool current)
     {
-        string name = Texts.T("downloads.statusFilter." + key);
-        string label = current ? Texts.T("downloads.statusFilter.chip", name, count) : name;
-        if (!Equals(chip.Content, label)) chip.Content = label;
-        if (AutomationProperties.GetName(chip) != label) AutomationProperties.SetName(chip, label);
+        if (row.Content is not CountedPopupOption option) row.Content = option = new CountedPopupOption();
+        string label = DownloadStatusFilterLabel(filter);
+        option.Update(label, current ? count : null);
+        string name = current ? Texts.T("downloads.statusFilter.chip", label, option.Count) : label;
+        if (AutomationProperties.GetName(row) != name) AutomationProperties.SetName(row, name);
         bool selected = _downloadStatusFilter == filter;
-        if (chip.IsChecked != selected) chip.IsChecked = selected;
+        if (row.IsChecked != selected) row.IsChecked = selected;
     }
 
     private static void UpdateDownloadSearchEmptyAction(Button button, string? label)

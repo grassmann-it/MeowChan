@@ -6,7 +6,9 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -159,8 +161,12 @@ internal sealed partial class BooruWorkbenchView
     {
         Name = "BooruLoadFilter",
         VerticalAlignment = VerticalAlignment.Center,
-        SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TrimTipTextBlock { Text = value?.ToString() })
+        SelectionBoxItemTemplate = new FuncDataTemplate<CountedPopupOption>((_, _) => new TrimTipTextBlock
+        {
+            [!TextBlock.TextProperty] = new Binding(nameof(CountedPopupOption.Label))
+        })
     };
+    private readonly CountedPopupOption[] _loadFilterOptions = [new(), new(), new()];
     private BooruResultView _resultView = BooruResultView.List;
     private MediaTileSize _tileSize = MediaTileSize.Medium;
     private BooruTilePanel? _tiles;
@@ -246,6 +252,8 @@ internal sealed partial class BooruWorkbenchView
             if (!_syncingView) SetResultView(_viewToggle.SelectedIndex switch { 1 => BooruResultView.Grid, 2 => BooruResultView.Gallery, _ => BooruResultView.List }, save: true);
         };
         AutomationProperties.SetAutomationId(_loadFilter, _loadFilter.Name);
+        _loadFilter[!ItemsControl.ItemTemplateProperty] = new DynamicResourceExtension("Workspace.CountedPopupOption");
+        _loadFilter.ItemsSource = _loadFilterOptions;
         _loadFilter.SelectionChanged += (_, _) =>
         {
             if (!_applying && _loadFilter.SelectedIndex >= 0)
@@ -266,10 +274,11 @@ internal sealed partial class BooruWorkbenchView
         string filterName = Texts.T("booru.ui.loadFilter.name");
         AutomationProperties.SetName(_loadFilter, filterName);
         ToolTip.SetTip(_loadFilter, filterName);
-        string all = Texts.T("booru.ui.loadFilter.all");
-        if (_loadFilter.ItemsSource is not string[] items || items[0] != all
-            || items[1] != Texts.T("booru.ui.loadFilter.toLoad") || items[2] != Texts.T("booru.ui.loadFilter.saved"))
-            _loadFilter.ItemsSource = new[] { all, Texts.T("booru.ui.loadFilter.toLoad"), Texts.T("booru.ui.loadFilter.saved") };
+        _loadFilterOptions[(int)BooruLoadFilter.All].Update(Texts.T("booru.ui.loadFilter.all"), view.Rows.Length);
+        _loadFilterOptions[(int)BooruLoadFilter.ToLoad].Update(Texts.T("booru.ui.loadFilter.toLoad"),
+            view.Rows.Count(row => row.MatchesLoadFilter(BooruLoadFilter.ToLoad)));
+        _loadFilterOptions[(int)BooruLoadFilter.Saved].Update(Texts.T("booru.ui.loadFilter.saved"),
+            view.Rows.Count(row => row.MatchesLoadFilter(BooruLoadFilter.Saved)));
         if (_loadFilter.SelectedIndex != (int)view.LoadFilter) _loadFilter.SelectedIndex = (int)view.LoadFilter;
         _viewToggle.SetIconItem(0, "list", Texts.T("tagging.page.view.list"), Texts.T("booru.ui.view.listHint"));
         _viewToggle.SetIconItem(1, "grid", Texts.T("tagging.page.view.grid"), Texts.T("booru.ui.view.gridHint"));

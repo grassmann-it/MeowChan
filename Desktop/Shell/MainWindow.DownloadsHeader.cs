@@ -7,6 +7,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -28,11 +30,15 @@ public partial class MainWindow
         BindShellPopup(DownloadFilterButton, DownloadFilterButton.Flyout);
         RestoreDownloadsMenuFocus(DownloadFilterButton);
         RestoreDownloadsMenuFocus(InspectorMoreActions);
-        DownloadStatusFilterBar.AddHandler(Button.ClickEvent, (_, _) =>
+        DownloadFilterButtonContent.Children.Insert(0, CommandBindings.ButtonIcon("filter", 16, DownloadFilterButtonLabel, byKey: true));
+        DownloadFilterButton.Flyout!.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            RefreshDownloadsFilterButton();
-            DownloadFilterButton.Flyout?.Hide();
-        });
+            // Avalonia applies its standard flyout focus after raising Opened.
+            if (DownloadFilterButton.Flyout?.IsOpen != true) return;
+            DownloadStatusFilterBar.Children.OfType<RadioButton>()
+                .FirstOrDefault(row => row.IsChecked == true)?.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+        DownloadStatusFilterBar.AddHandler(KeyDownEvent, OnDownloadStatusFilterKeyDown, RoutingStrategies.Tunnel);
         DownloadsTabs.SelectionChanged += (_, e) =>
         {
             if (!ReferenceEquals(e.Source, DownloadsTabs)) return;
@@ -54,6 +60,24 @@ public partial class MainWindow
         RefreshWorkspaceModeSelectionPresentation(modes);
         modes.DropDownOpened += (_, _) => RefreshWorkspaceModeDescriptions();
         modes.DropDownClosed += (_, _) => RefreshWorkspaceModeDescriptions();
+    }
+
+    private void OnDownloadStatusFilterKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Key == Key.Escape)
+        {
+            DownloadFilterButton.Flyout?.Hide();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key is not (Key.Up or Key.Down) || e.Source is not RadioButton row) return;
+
+        // Move focus independently from the applied radio selection. Enter or Space invokes the row's click.
+        var choices = DownloadStatusFilterBar.Children;
+        int next = Math.Clamp(choices.IndexOf(row) + (e.Key == Key.Down ? 1 : -1), 0, choices.Count - 1);
+        choices[next].Focus(NavigationMethod.Directional);
+        e.Handled = true;
     }
 
     private void RestoreDownloadsMenuFocus(Button owner)
@@ -170,7 +194,6 @@ public partial class MainWindow
     private void UpdateDownloadsHeaderLayout(bool geometryChanged = false)
     {
         if (!_workspaceInitialized) return;
-        RefreshDownloadsFilterButton();
         if (WorkspaceListActions.More is { } more)
         {
             string scope = IsDownloadsWatcherTab ? Texts.T("downloads.watcher.tab") : DownloadsResultScope();
@@ -199,17 +222,12 @@ public partial class MainWindow
     private void RefreshDownloadsFilterButton()
     {
         bool active = _downloadStatusFilter != DownloadStatusFilter.All;
-        string label = active ? Texts.T("media.filters.count", 1) : Texts.T("media.filters");
-        string name = active ? Texts.Count("media.filters.countName", 1) : label;
-        if (active)
-        {
-            string status = Texts.T("downloads.statusFilter." + _downloadStatusFilter.ToString().ToLowerInvariant());
-            label = Texts.T("downloads.statusFilter.chip", status, 1);
-            name += " · " + status;
-        }
+        string label = active ? DownloadStatusFilterLabel(_downloadStatusFilter) : Texts.T("media.filters");
+        string name = active ? Texts.Count("media.filters.countName", 1) + " · " + label : label;
         if (AutomationProperties.GetName(DownloadFilterButton) == name) return;
-        DownloadFilterButton.Content = label;
-        CommandBindings.EnsureIconBeforeText(DownloadFilterButton, "filter");
+        DownloadFilterButtonLabel.Text = label;
+        DownloadFilterBadgeText.Text = 1.ToString(Texts.Culture);
+        DownloadFilterBadge.IsVisible = active;
         AutomationProperties.SetName(DownloadFilterButton, name);
         ToolTip.SetTip(DownloadFilterButton, name);
     }

@@ -6,8 +6,10 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
 using MeowChan.Http;
@@ -212,22 +214,22 @@ public sealed class DownloadStatusFilterTests
     }
 
     [Fact]
-    public void StatusFilterChipsFilterCombineCopyAndResetInMainWindow() =>
+    public void StatusFilterRowsFilterCombineCopyAndResetInMainWindow() =>
         DownloadWindowFixture.Run(async fixture =>
         {
             MainWindow window = fixture.Window;
-            WrapPanel bar = fixture.Find<WrapPanel>("DownloadStatusFilterBar");
-            ToggleButton allChip = fixture.Find<ToggleButton>("DownloadStatusFilterAll");
-            ToggleButton activeChip = fixture.Find<ToggleButton>("DownloadStatusFilterActive");
-            ToggleButton waitingChip = fixture.Find<ToggleButton>("DownloadStatusFilterWaiting");
-            ToggleButton problemsChip = fixture.Find<ToggleButton>("DownloadStatusFilterProblems");
+            Button filter = fixture.Find<Button>("DownloadFilterButton");
+            RadioButton allRow = fixture.Find<RadioButton>("DownloadStatusFilterAll");
+            RadioButton activeRow = fixture.Find<RadioButton>("DownloadStatusFilterActive");
+            RadioButton waitingRow = fixture.Find<RadioButton>("DownloadStatusFilterWaiting");
+            RadioButton problemsRow = fixture.Find<RadioButton>("DownloadStatusFilterProblems");
             Control searchBar = fixture.Find<Control>("DownloadSearchBar");
             Button copy = fixture.Find<Button>("CopyAllUrlsButton");
             TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
 
-            // Empty session hides the status filter bar.
+            // Empty session hides the status filter button.
             fixture.ShowRows([], []);
-            Assert.False(bar.IsVisible);
+            Assert.False(filter.IsVisible);
 
             DesktopThreadEntry[] threads =
             [
@@ -243,40 +245,56 @@ public sealed class DownloadStatusFilterTests
             ];
             fixture.ShowRows(threads, boards);
 
-            Assert.True(bar.IsVisible);
+            Assert.True(filter.IsVisible);
             Assert.False(searchBar.IsVisible);
             Assert.Equal(DownloadStatusFilter.All, window.DownloadStatusFilter);
             Assert.False(window.HasActiveDownloadFilter);
-            Assert.True(allChip.IsChecked);
-            Assert.False(activeChip.IsChecked);
-            Assert.False(waitingChip.IsChecked);
-            Assert.False(problemsChip.IsChecked);
-            Assert.Equal(Texts.T("downloads.statusFilter.chip", Texts.T("downloads.statusFilter.all"), 4), allChip.Content);
-            Assert.Equal(Texts.T("downloads.statusFilter.chip", Texts.T("downloads.statusFilter.active"), 1), activeChip.Content);
-            Assert.Equal(Texts.T("downloads.statusFilter.chip", Texts.T("downloads.statusFilter.waiting"), 1), waitingChip.Content);
-            Assert.Equal(Texts.T("downloads.statusFilter.chip", Texts.T("downloads.statusFilter.problems"), 2), problemsChip.Content);
+            Assert.True(allRow.IsChecked);
+            Assert.False(activeRow.IsChecked);
+            Assert.False(waitingRow.IsChecked);
+            Assert.False(problemsRow.IsChecked);
+            AssertOption(allRow, "downloads.statusFilter.all", 4);
+            AssertOption(activeRow, "downloads.statusFilter.active", 1);
+            AssertOption(waitingRow, "downloads.statusFilter.waiting", 1);
+            AssertOption(problemsRow, "downloads.statusFilter.problems", 2);
+
+            Click(fixture, filter);
+            RadioButton[] rows = [allRow, activeRow, waitingRow, problemsRow];
+            double previousY = -1;
+            double? countRight = null;
+            foreach (RadioButton row in rows)
+            {
+                double y = row.TranslatePoint(default, TopLevel.GetTopLevel(row)!)!.Value.Y;
+                Assert.True(y > previousY);
+                previousY = y;
+                TextBlock figure = Assert.Single(row.GetVisualDescendants().OfType<TextBlock>(), text => text.Classes.Contains("tnum"));
+                double right = figure.TranslatePoint(new Point(figure.Bounds.Width, 0), TopLevel.GetTopLevel(row)!)!.Value.X;
+                if (countRight is { } expectedRight) Assert.Equal(expectedRight, right, 1);
+                countRight = right;
+            }
 
             // Clicking Problems filters to the exact problem rows without opening the text search bar.
-            Click(fixture, problemsChip);
+            Click(fixture, problemsRow);
             string expectedProblemsLabel = Texts.T("downloads.statusFilter.chip", Texts.T("downloads.statusFilter.problems"), 2);
             string expectedProblemsCopy = Texts.T("downloads.copyResultUrls", 3);
             await WaitUntilAsync(() => window.VisibleThreads.Count == 2 && window.VisibleBoards.Count == 1
-                && Equals(problemsChip.Content, expectedProblemsLabel)
+                && AutomationProperties.GetName(problemsRow) == expectedProblemsLabel
                 && AutomationProperties.GetName(copy) == expectedProblemsCopy);
             fixture.Layout();
 
             Assert.Equal(DownloadStatusFilter.Problems, window.DownloadStatusFilter);
             Assert.True(window.HasActiveDownloadFilter);
             Assert.False(searchBar.IsVisible);
-            Assert.True(problemsChip.IsChecked);
-            Assert.False(allChip.IsChecked);
+            Assert.True(problemsRow.IsChecked);
+            Assert.False(allRow.IsChecked);
             Assert.Equal([3L, 4L], window.VisibleThreads.Select(row => row.WatchId).ToArray());
             Assert.Equal(expectedProblemsCopy, AutomationProperties.GetName(copy));
 
-            // Clicking the already active chip keeps it selected (radio-toggle behavior).
-            Click(fixture, problemsChip);
+            // Clicking the already active row keeps it selected.
+            Click(fixture, filter);
+            Click(fixture, problemsRow);
             Assert.Equal(DownloadStatusFilter.Problems, window.DownloadStatusFilter);
-            Assert.True(problemsChip.IsChecked);
+            Assert.True(problemsRow.IsChecked);
             Assert.Equal(2, window.VisibleThreads.Count);
 
             // Combining with text search produces the exact intersection and scopes Copy URLs.
@@ -292,20 +310,20 @@ public sealed class DownloadStatusFilterTests
             Click(fixture, copy);
             Assert.Equal(threads[2].Snapshot.Url, await window.Clipboard.TryGetTextAsync());
 
-            // Switching to Boards updates the chip counts for the Boards tab; Booru Watchers hides the bar.
+            // Switching to Boards updates the row counts for the Boards tab; Booru Watchers hides the filter button.
             tabs.SelectedItem = fixture.Find<TabItem>("BoardsTab");
             fixture.Layout();
-            Assert.True(bar.IsVisible);
-            Assert.Equal(Texts.T("downloads.statusFilter.chip", Texts.T("downloads.statusFilter.all"), 2), allChip.Content);
-            Assert.Equal(Texts.T("downloads.statusFilter.chip", Texts.T("downloads.statusFilter.active"), 1), activeChip.Content);
-            Assert.Equal(Texts.T("downloads.statusFilter.chip", Texts.T("downloads.statusFilter.waiting"), 0), waitingChip.Content);
-            Assert.Equal(Texts.T("downloads.statusFilter.chip", Texts.T("downloads.statusFilter.problems"), 1), problemsChip.Content);
+            Assert.True(filter.IsVisible);
+            AssertOption(allRow, "downloads.statusFilter.all", 2);
+            AssertOption(activeRow, "downloads.statusFilter.active", 1);
+            AssertOption(waitingRow, "downloads.statusFilter.waiting", 0);
+            AssertOption(problemsRow, "downloads.statusFilter.problems", 1);
 
             window.SessionHost.Config.ShowBooruTools = true;
             fixture.CallWindow("RefreshWorkspace");
             tabs.SelectedItem = fixture.Find<TabItem>("BooruWatchersTab");
             fixture.Layout();
-            Assert.False(bar.IsVisible);
+            Assert.False(filter.IsVisible);
 
             // Empty-state reset restores All when a status filter yields 0 hits in both tabs.
             tabs.SelectedItem = fixture.Find<TabItem>("ThreadsTab");
@@ -314,7 +332,8 @@ public sealed class DownloadStatusFilterTests
             if (fixture.Find<ToggleButton>("DownloadSearchButton").IsChecked == true)
                 Click(fixture, fixture.Find<ToggleButton>("DownloadSearchButton"));
             fixture.ShowRows([ThreadEntry(20, board: "g", title: "Healthy", activity: ThreadActivity.Finished)], []);
-            Click(fixture, waitingChip);
+            Click(fixture, filter);
+            Click(fixture, waitingRow);
             Button emptyReset = fixture.Find<Button>("ThreadsEmptySearchButton");
             string resetLabel = Texts.T("downloads.statusFilter.reset");
             await WaitUntilAsync(() => window.DownloadStatusFilter == DownloadStatusFilter.Waiting
@@ -333,9 +352,10 @@ public sealed class DownloadStatusFilterTests
 
             Assert.False(searchBar.IsVisible);
             Assert.False(window.HasActiveDownloadFilter);
-            Assert.True(allChip.IsChecked);
-            Assert.False(waitingChip.IsChecked);
+            Assert.True(allRow.IsChecked);
+            Assert.False(waitingRow.IsChecked);
             Assert.False(emptyReset.IsVisible);
+            Assert.False(fixture.Find<Border>("DownloadFilterBadge").IsVisible);
         }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
 
     [Fact]
@@ -424,12 +444,22 @@ public sealed class DownloadStatusFilterTests
         Status = status
     };
 
+    private static void AssertOption(RadioButton row, string labelKey, int count)
+    {
+        string label = Texts.T(labelKey);
+        CountedPopupOption option = Assert.IsType<CountedPopupOption>(row.Content);
+        Assert.Equal(label, option.Label);
+        Assert.Equal(count.ToString("N0", Texts.Culture), option.Count);
+        Assert.Equal(Texts.T("downloads.statusFilter.chip", label, count), AutomationProperties.GetName(row));
+    }
+
     private static void Click(DownloadWindowFixture fixture, Control control)
     {
         Assert.True(control.IsEffectivelyVisible);
-        Point point = control.TranslatePoint(new Rect(control.Bounds.Size).Center, fixture.Window)!.Value;
-        fixture.Window.MouseDown(point, MouseButton.Left);
-        fixture.Window.MouseUp(point, MouseButton.Left);
+        TopLevel root = TopLevel.GetTopLevel(control)!;
+        Point point = control.TranslatePoint(new Rect(control.Bounds.Size).Center, root)!.Value;
+        root.MouseDown(point, MouseButton.Left);
+        root.MouseUp(point, MouseButton.Left);
         fixture.Layout();
     }
 

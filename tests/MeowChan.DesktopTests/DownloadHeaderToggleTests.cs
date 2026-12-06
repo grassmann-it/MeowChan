@@ -279,19 +279,50 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     {
         fixture.ShowThreads([Thread(1)]);
         Button filter = fixture.Find<Button>("DownloadFilterButton");
-        Click(fixture, filter);
+        var all = fixture.Find<RadioButton>("DownloadStatusFilterAll");
+        var active = fixture.Find<RadioButton>("DownloadStatusFilterActive");
+        var waiting = fixture.Find<RadioButton>("DownloadStatusFilterWaiting");
+        var problems = fixture.Find<RadioButton>("DownloadStatusFilterProblems");
+        var badge = fixture.Find<Border>("DownloadFilterBadge");
+        Assert.False(badge.IsVisible);
+        Assert.True(filter.Focus(NavigationMethod.Tab));
+        Press(fixture, fixture.Window, new KeyGesture(Key.Enter));
         Flyout flyout = Assert.IsType<Flyout>(filter.Flyout);
         Assert.True(flyout.IsOpen);
-        var problems = fixture.Find<ToggleButton>("DownloadStatusFilterProblems");
-        Assert.True(problems.Focus(NavigationMethod.Tab));
-        Press(fixture, TopLevel.GetTopLevel(problems)!, new KeyGesture(Key.Space));
+        Assert.True(all.IsFocused);
+        TopLevel popupRoot = TopLevel.GetTopLevel(all)!;
+        Press(fixture, popupRoot, new KeyGesture(Key.Down));
+        Assert.True(active.IsFocused);
+        Press(fixture, popupRoot, new KeyGesture(Key.Down));
+        Press(fixture, popupRoot, new KeyGesture(Key.Down));
+        Assert.True(problems.IsFocused);
+        Press(fixture, popupRoot, new KeyGesture(Key.Up));
+        Assert.True(waiting.IsFocused);
+        Press(fixture, popupRoot, new KeyGesture(Key.Down));
+        Assert.Equal(DownloadStatusFilter.All, fixture.Window.DownloadStatusFilter);
+        Assert.True(all.IsChecked);
+        Assert.False(problems.IsChecked);
+        Press(fixture, popupRoot, new KeyGesture(Key.Enter));
         await BooruTestSupport.WaitAsync(() => fixture.Window.VisibleThreads.Count == 0, "the selected status filter");
         Assert.False(flyout.IsOpen);
         Assert.True(filter.IsKeyboardFocusWithin);
+        Assert.True(badge.IsVisible);
+        Assert.Equal("1", fixture.Find<TextBlock>("DownloadFilterBadgeText").Text);
+        Assert.Equal(Texts.T("downloads.statusFilter.problems"), fixture.Find<TextBlock>("DownloadFilterButtonLabel").Text);
         string activeFilter = AutomationProperties.GetName(filter) ?? string.Empty;
         Assert.Contains(Texts.Count("media.filters.countName", 1), activeFilter);
         Assert.Contains(Texts.T("downloads.statusFilter.problems"), activeFilter);
         Assert.Equal(Texts.T("downloads.copyResultUrls", 0), AutomationProperties.GetName(fixture.Find<Button>("CopyAllUrlsButton")));
+
+        Press(fixture, fixture.Window, new KeyGesture(Key.Enter));
+        Assert.True(flyout.IsOpen);
+        Assert.True(problems.IsFocused);
+        popupRoot = TopLevel.GetTopLevel(problems)!;
+        Press(fixture, popupRoot, new KeyGesture(Key.Up));
+        Press(fixture, popupRoot, new KeyGesture(Key.Escape));
+        Assert.False(flyout.IsOpen);
+        Assert.True(filter.IsKeyboardFocusWithin);
+        Assert.Equal(DownloadStatusFilter.Problems, fixture.Window.DownloadStatusFilter);
     });
 
     [Theory]
