@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -114,11 +115,11 @@ public partial class PerformancePage : UserControl, IDisposable
         _statusHide = null;
     }
 
-    internal void FocusContent()
+    internal void FocusContent(NavigationMethod method = NavigationMethod.Unspecified)
     {
-        if (ExportTsvButton.IsEnabled && ExportTsvButton.IsEffectivelyVisible) ExportTsvButton.Focus();
-        else if (ClearHistoryButton.IsEffectivelyVisible) ClearHistoryButton.Focus();
-        else PerformanceHelpButton.Focus();
+        if (ExportTsvButton.IsEnabled && ExportTsvButton.IsEffectivelyVisible) ExportTsvButton.Focus(method);
+        else if (ClearHistoryButton.IsEffectivelyVisible) ClearHistoryButton.Focus(method);
+        else PerformanceHelpButton.Focus(method);
     }
 
     private void ApplyIcons()

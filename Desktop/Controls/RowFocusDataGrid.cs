@@ -19,6 +19,12 @@ internal sealed class RowFocusDataGrid : DataGrid
 
     public RowFocusDataGrid()
     {
+        AddHandler(GotFocusEvent, (_, e) => Classes.Set("keyboard-row-focus", WorkspaceFocusInput.IsKeyboard(e.NavigationMethod)),
+            RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, _) => Classes.Remove("keyboard-row-focus"),
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, (_, _) => Classes.Set("keyboard-row-focus", IsKeyboardFocusWithin),
+            RoutingStrategies.Tunnel, handledEventsToo: true);
         LoadingRow += (_, e) =>
         {
             _realizedRows.Add(e.Row);

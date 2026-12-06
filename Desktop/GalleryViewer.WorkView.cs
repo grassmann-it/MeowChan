@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
@@ -163,6 +164,7 @@ internal sealed partial class GalleryViewer
         if (slot.OnBar) return;
         Control control = slot.Control;
         bool hadFocus = control.IsKeyboardFocusWithin;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(control);
         (control.Parent as Panel)?.Children.Remove(control);
         if (control is Button button)
         {
@@ -180,7 +182,7 @@ internal sealed partial class GalleryViewer
         slot.OnBar = true;
         int index = _workViewTools.Children.Count(child => SlotOf(child) is { } other && other.Order < slot.Order);
         _workViewTools.Children.Insert(index, control);
-        if (hadFocus && control.IsEffectivelyVisible) control.Focus(NavigationMethod.Tab);
+        if (hadFocus && control.IsEffectivelyVisible) control.Focus(method);
     }
 
     private void PlaceToolInMenu(ToolSlot slot)

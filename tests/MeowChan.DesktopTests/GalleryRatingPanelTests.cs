@@ -274,11 +274,11 @@ public sealed class GalleryRatingPanelTests : IDisposable
         Assert.Contains("RequestRateAndTag, Priority: 200", viewer);
         // The Tags segment opens first (when it can), then the tag field takes focus; without a field the Post stars remain reachable.
         Assert.Contains("if (!_tagPanelOpen && CanOpenTagPanel) RequestTags();", post);
-        int field = post.IndexOf("if (_tagPanelOpen && _tagSurface != null) { _tagSurface.FocusField(); return; }", StringComparison.Ordinal);
-        int stars = post.IndexOf("if (FocusRatingStars()) return;", StringComparison.Ordinal);
+        int field = post.IndexOf("if (_tagPanelOpen && _tagSurface != null) { _tagSurface.FocusField(method); return; }", StringComparison.Ordinal);
+        int stars = post.IndexOf("if (FocusRatingStars(method)) return;", StringComparison.Ordinal);
         Assert.True(field >= 0 && stars > field, "R must prefer the tag field, not the stars.");
-        Assert.Contains("if (_tagPanelOpen && _decisionRow is { } tagsRow) return _contextOpen && tagsRow.FocusRating();", post);
-        Assert.Contains("return _postDecision is { } row && row.FocusRating();", post);
+        Assert.Contains("if (_tagPanelOpen && _decisionRow is { } tagsRow) return _contextOpen && tagsRow.FocusRating(method);", post);
+        Assert.Contains("return _postDecision is { } row && row.FocusRating(method);", post);
         Assert.DoesNotContain("BuildRatingMenu", post + Source("Desktop", "MediaActions", "MediaMenuBuilder.cs"));
         Assert.DoesNotContain("ShowRatingMenu", viewer + post);
         // R opening the Post segment is an explicit open: the saved panel-open preference follows (notify), as with the Post toggle.

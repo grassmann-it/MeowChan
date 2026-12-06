@@ -54,7 +54,7 @@ public partial class PluginsPage
         list.AddHandler(ContextRequestedEvent, OnPluginActionContextRequested, RoutingStrategies.Tunnel);
         Button more = C<Button>("PluginMoreActions");
         WorkViewMoreSurface.PrepareKeyboardToggle(more);
-        PopupToggle.Prepare(C<Button>("PluginWatches"));
+        WorkViewMoreSurface.PrepareKeyboardToggle(C<Button>("PluginWatches"));
         WorkViewMoreSurface.PrepareKeyboardToggle(C<Button>("PluginsMoreButton"));
         CommandBindings.Apply(more, "plugins.actions", iconOnly: true);
     }
@@ -351,15 +351,7 @@ public partial class PluginsPage
 
     private async Task RunRepairReviewAsync(BundledChangeOffer? offer, Button origin)
     {
-        var services = _services;
-        string? selectedKey = _selectedKey;
-        await OpenActions.RunAsync(() => ReviewBundledBuildsCoreAsync(offer), "plugins.bundled.review");
-        if (!_ended && ReferenceEquals(services, _services) && selectedKey == _selectedKey && IsEffectivelyVisible)
-        {
-            if (origin.IsEffectivelyVisible && origin.IsEffectivelyEnabled && origin.Focus()) return;
-            if (C<Button>("PluginMoreActions").IsEffectivelyVisible && C<Button>("PluginMoreActions").Focus()) return;
-            if (!C<Button>("PluginsMoreButton").Focus()) FocusListOrFilter();
-        }
+        await OpenActions.RunAsync(() => ReviewBundledBuildsCoreAsync(offer, origin), "plugins.bundled.review");
     }
 
     private void OnPluginReviewRepairClick(object? sender, RoutedEventArgs e)
@@ -640,6 +632,7 @@ public partial class PluginsPage
 
     private void RestorePluginMenuFocus(string? key, Control origin, ListActionContext? listContext = null)
     {
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(origin);
         Dispatcher.UIThread.Post(() =>
         {
             if (_ended || !IsEffectivelyVisible || IsDiscardConfirmationOpen || PluginActionMenu is { IsOpen: true }) return;
@@ -647,14 +640,14 @@ public partial class PluginsPage
             if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Button { IsPressed: true }) return;
             if (listContext is { List: var list, RowId: var id })
             {
-                if (ActiveList == list && (listContext.MenuRow != null || list.Current?.Id == id)) list.FocusCursor();
+                if (ActiveList == list && (listContext.MenuRow != null || list.Current?.Id == id)) list.FocusCursor(method);
                 return;
             }
             if (_selectedKey == key && origin is ListBoxItem { DataContext: PluginListRow data } && data.Id != CardKey(key)
-                && !Equals(data.Target, key) && PluginList.FocusId(CardKey(key))) return;
+                && !Equals(data.Target, key) && PluginList.FocusId(CardKey(key), method: method)) return;
             if (_selectedKey == key && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible && origin.IsEffectivelyEnabled && origin.Focusable)
-            { origin.Focus(); return; }
-            if (_selectedKey == key && PluginList.FocusId(CardKey(key))) return;
+            { if (origin.Focus(method)) return; }
+            if (_selectedKey == key && PluginList.FocusId(CardKey(key), method: method)) return;
             if (Selected == null) FocusListOrFilter();
         }, DispatcherPriority.Loaded);
     }

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Input;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -104,6 +105,7 @@ public partial class MainWindow
         bool ownsDialog = !sidebar;
         if (ownsDialog) _mediaTagDialogOpen = true;
         Control? origin = FocusManager?.GetFocusedElement() as Control;
+        NavigationMethod openMethod = WorkspaceFocusInput.ForTransfer(origin);
         QuickTagPopoverCloseReason reason = QuickTagPopoverCloseReason.Stale;
         GalleryEntry? match = null;
         MediaTagSession? session = null;
@@ -141,7 +143,7 @@ public partial class MainWindow
             QuickTagPopoverOptions options = PopoverOptions(context, labelCurrent != null ? EditorCurrent : sidebar ? Current : hostCurrent,
                 restoreFocus: true, "MediaTagPopover") with
             {
-                Decision = decision, TooltipKeyContext = "media", FocusFallback = request.FocusFallback,
+                Decision = decision, TooltipKeyContext = "media", FocusFallback = request.FocusFallback, OpenMethod = openMethod,
                 PerformersAvailable = target != null,
                 ColorLabelEditor = labelCurrent == null ? null
                     : CreateMediaPopoverLabelEditor(indexed, labelCurrent, labelLifetime.Token, showOccurrence: false)
@@ -292,10 +294,11 @@ public partial class MainWindow
         string? blocked = MediaTagSubjects.Of(entry, out GalleryMediaTagUnavailable reason) == null
             ? MediaMenuReasons.Tags(reason, BooruMediaIdentity.IsBooruThread(entry.Key.Thread)) : null;
         // Closed with the focus gone (the filmstrip tile was rebuilt): the gallery's picture takes it, as after its other popups.
-        bool FocusGallery()
+        bool FocusGallery(NavigationMethod method)
         {
             if (_isClosing || !ReferenceEquals(_gallery, gallery)) return false;
-            gallery.FocusGallerySurface();
+            if (WorkspaceFocusInput.IsKeyboard(method)) gallery.FocusGallerySurface();
+            else gallery.ReclaimGallerySurface();
             return true;
         }
         return OpenArchiveMediaTagPopoverAsync(entry, anchor, context, () => !_isClosing && ReferenceEquals(_gallery, gallery), new RateAndTagRequest(TagsBlocked: blocked, FocusFallback: FocusGallery));

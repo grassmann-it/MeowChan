@@ -169,7 +169,7 @@ public partial class SettingsEditor
 
     private void InitializeSectionNavigation()
     {
-        Desktop.Controls.PopupToggle.Prepare(SettingsMoreButton);
+        Desktop.WorkViews.WorkViewMoreSurface.PrepareKeyboardToggle(SettingsMoreButton);
         CommandBindings.BindExisting(SettingsMoreButton, MoreActionsCommandId);
         AutomationProperties.SetAutomationId(SettingsSections, SettingsSections.Name);
         SettingsSections.AddHandler(KeyDownEvent, (_, e) =>

@@ -198,10 +198,10 @@ internal sealed class ReadingHistoryPanel : StackPanel
         _rowButtons.Concat([_showAll]).Where(button => button.Focusable && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
 
     /// <summary>Puts the keyboard focus on the first usable row (a flyout that just opened); false when there is none.</summary>
-    internal bool FocusFirst()
+    internal bool FocusFirst(NavigationMethod method)
     {
         Button? first = Usable().FirstOrDefault();
-        first?.Focus(NavigationMethod.Tab);
+        first?.Focus(method);
         return first != null;
     }
 
@@ -226,7 +226,7 @@ internal sealed class ReadingHistoryPanel : StackPanel
             Key.Down => current < 0 ? 0 : (current + 1) % rows.Length,
             _ => current < 0 ? rows.Length - 1 : (current - 1 + rows.Length) % rows.Length
         };
-        rows[next].Focus(NavigationMethod.Tab);
+        rows[next].Focus(NavigationMethod.Directional);
         rows[next].BringIntoView();
         return true;
     }
@@ -277,6 +277,8 @@ internal sealed class ReadingHistoryFlyout : IDisposable
         _panel.PlaceChosen += place => { _flyout.Hide(); Dispatcher.UIThread.Post(() => jump(place), DispatcherPriority.Input); };
         _panel.ShowAllChosen += () => { _flyout.Hide(); Dispatcher.UIThread.Post(showAll, DispatcherPriority.Input); };
         _panel.CloseRequested += () => _flyout.Hide();
+        _panel.AddHandler(InputElement.PointerPressedEvent, (_, _) => _keyboard = false,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
         _panel.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             _keyboard = true;
@@ -289,10 +291,11 @@ internal sealed class ReadingHistoryFlyout : IDisposable
             else if (_panel.HandleMenuKey(e)) e.Handled = true;
         }, RoutingStrategies.Tunnel);
         _panel.GotFocus += (_, _) => _hadFocus = true;
-        _flyout.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
+        _flyout.Opened += (_, _) =>
         {
-            if (_flyout.IsOpen) _panel.FocusFirst();
-        }, DispatcherPriority.Loaded);
+            NavigationMethod method = _keyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
+            Dispatcher.UIThread.Post(() => { if (_flyout.IsOpen) _panel.FocusFirst(method); }, DispatcherPriority.Loaded);
+        };
         _flyout.Closed += (_, _) => { _closedAt = DateTime.UtcNow; RestoreFocus(); };
     }
 
@@ -364,6 +367,8 @@ internal sealed class ReadingHistoryFlyout : IDisposable
         if (!_hadFocus || _disposed) return;
         _hadFocus = false;
         Control? target = _openedOn;
+        NavigationMethod method = _keyboard && WorkspaceFocusInput.Current != NavigationMethod.Pointer
+            ? NavigationMethod.Tab : NavigationMethod.Pointer;
         Dispatcher.UIThread.Post(() =>
         {
             if (_disposed || _flyout.IsOpen) return;
@@ -373,7 +378,7 @@ internal sealed class ReadingHistoryFlyout : IDisposable
             if (focused is Control current && current.IsEffectivelyVisible && current.IsEffectivelyEnabled
                 && !current.GetSelfAndVisualAncestors().Contains(_panel)) return; // something else took it (the opened page)
             if (target is { Focusable: true } && target.IsAttachedToVisualTree() && target.IsEffectivelyVisible && target.IsEffectivelyEnabled)
-                target.Focus(_keyboard ? NavigationMethod.Tab : NavigationMethod.Pointer);
+                target.Focus(method);
             else _fallbackFocus?.Invoke();
         }, DispatcherPriority.Background);
     }

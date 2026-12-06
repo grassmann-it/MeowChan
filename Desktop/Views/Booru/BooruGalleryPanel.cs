@@ -133,7 +133,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbar.OpenPost = () => { if (_currentPost is not null) OpenPostRequested?.Invoke(); };
         _toolbar.OpenWindow = () => { if (_currentId is { } id) OpenWindowRequested?.Invoke(id); };
         _toolbar.Close = () => LeaveRequested?.Invoke();
-        _toolbarFocus = PointerFocusReclaim.Attach(_toolbar, FocusStage);
+        _toolbarFocus = PointerFocusReclaim.Attach(_toolbar, () => FocusStage(NavigationMethod.Pointer));
         SetDock(BooruGalleryDock.Right, _tags);
 
         Grid middle = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
@@ -204,9 +204,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         host.IsVisible = content is not null;
     }
 
-    internal void FocusStage()
+    internal void FocusStage(NavigationMethod method)
     {
-        if (!_disposed && _currentId is not null && _stage.IsEffectivelyVisible) _stage.Focus(NavigationMethod.Directional);
+        if (!_disposed && _currentId is not null && _stage.IsEffectivelyVisible) _stage.Focus(method);
     }
 
     private void RouteKey(KeyEventArgs e)
@@ -403,6 +403,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     {
         string id = row.Post.PostId;
         Button? focusedNavigation = PreviousButton.IsFocused ? PreviousButton : NextButton.IsFocused ? NextButton : null;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(focusedNavigation);
         _toolbar.Present(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true);
         _tags.Present(row.Post);
         _attribution.Present(row.Post);
@@ -418,7 +419,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         AutomationProperties.SetHelpText(_stage, _status.Text);
         AutomationProperties.SetName(this, Texts.T("booru.gallery.listName"));
         // A button that became disabled (the first or last post) must not take the keyboard focus with it.
-        if (focusedNavigation is { IsEnabled: false }) FocusStage();
+        if (focusedNavigation is { IsEnabled: false }) FocusStage(method);
     }
 
     private void Move(int delta)

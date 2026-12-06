@@ -535,14 +535,14 @@ public partial class ArchivePage
     /// it came from closed): the Media tab's selected tile or its list while that tab is shown, else the selected post's card or the posts list. Then ↑/↓
     /// move through the posts and R opens the popover again at once (Tom, 16.11.2026: after closing it the arrows did nothing).
     /// </summary>
-    internal bool FocusAfterRateAndTag()
+    internal bool FocusAfterRateAndTag(NavigationMethod method = NavigationMethod.Unspecified)
     {
         if (_ended || !ArchiveReaderPane.IsEffectivelyVisible) return false;
-        if (ArchiveMediaTab.IsSelected) return FocusSelectedMedia();
+        if (ArchiveMediaTab.IsSelected) return FocusSelectedMedia(method);
         ListBox posts = ArchivePosts;
         if (!posts.IsEffectivelyVisible) return false;
-        if (posts.SelectedItem is { } item && posts.ContainerFromItem(item) is Control card && card.Focus()) return true;
-        return posts.Focus();
+        if (posts.SelectedItem is { } item && posts.ContainerFromItem(item) is Control card && card.Focus(method)) return true;
+        return posts.Focus(method);
     }
 
     /// <summary>

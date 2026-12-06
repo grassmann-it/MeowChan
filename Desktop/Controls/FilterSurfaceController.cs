@@ -27,10 +27,10 @@ internal sealed class FilterSurfaceController
     private readonly Border _surface;
     private readonly Func<bool> _isEnded;
     private readonly bool _drivesVisibility;
-    private readonly Action? _restoreContentFocus;
+    private readonly Action<NavigationMethod>? _restoreContentFocus;
 
     internal FilterSurfaceController(Visual host, ToggleButton toggle, Border surface, Func<bool> isEnded, bool drivesVisibility,
-        bool overlay = true, Action? restoreContentFocus = null)
+        bool overlay = true, Action<NavigationMethod>? restoreContentFocus = null)
     {
         _host = host;
         _toggle = toggle;
@@ -40,11 +40,12 @@ internal sealed class FilterSurfaceController
         _restoreContentFocus = restoreContentFocus;
         if (overlay) OverlayReveal.Follow(surface);
         surface.KeyDown += OnKeyDown;
-        if (restoreContentFocus != null) toggle.Click += (_, _) =>
+        toggle.Click += (_, _) =>
         {
             if (_isEnded()) return;
-            if (IsOpen) FocusFirstField();
-            else RestoreFocus();
+            NavigationMethod method = WorkspaceFocusInput.ForTransfer(toggle);
+            if (IsOpen) FocusFirstField(method);
+            else if (_restoreContentFocus != null) RestoreFocus(method);
         };
         toggle.PropertyChanged += (_, e) =>
         {
@@ -70,17 +71,13 @@ internal sealed class FilterSurfaceController
             // Hiding the surface must not strand keyboard focus on an invisible field.
             bool focused = FocusWithin(_surface);
             if (_drivesVisibility) _surface.IsVisible = false;
-            if (focused) RestoreFocus();
+            if (focused) RestoreFocus(WorkspaceFocusInput.Current);
             return;
         }
         if (_drivesVisibility) _surface.IsVisible = true;
-        // Only a deliberate open from the toggle moves focus in; programmatic opens
-        // (invalid draft reveal, commands) keep their own focus target.
-        if (!FocusWithin(_toggle)) return;
-        FocusFirstField();
     }
 
-    internal void FocusFirstField()
+    internal void FocusFirstField(NavigationMethod method)
     {
         Border surface = _surface;
         Dispatcher.UIThread.Post(() =>
@@ -90,27 +87,27 @@ internal sealed class FilterSurfaceController
             surface.GetVisualDescendants().OfType<InputElement>()
                 .FirstOrDefault(element => element.Focusable && element.IsEffectivelyEnabled && element.IsEffectivelyVisible
                     && !(element is Control control && HeaderBar.GetIsEnd(control)))
-                ?.Focus(NavigationMethod.Tab);
+                ?.Focus(method);
         }, DispatcherPriority.Loaded);
     }
 
-    internal void Close(bool restoreFocus)
+    internal void Close(bool restoreFocus, NavigationMethod? method = null)
     {
         bool focused = FocusWithin(_surface);
         _toggle.IsChecked = false;
-        if (restoreFocus || focused) RestoreFocus();
+        if (restoreFocus || focused) RestoreFocus(method ?? WorkspaceFocusInput.Current);
     }
 
-    private void RestoreFocus()
+    private void RestoreFocus(NavigationMethod method)
     {
-        if (_restoreContentFocus != null) _restoreContentFocus();
-        else Toggle.Focus(NavigationMethod.Tab);
+        if (_restoreContentFocus != null) _restoreContentFocus(method);
+        else Toggle.Focus(method);
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (IdentitySuggestionBox.IsCompositionEscape(e)) return;
         // Open dropdowns, suggestions and date editors handle their own Escape first (the overlay policy skips handled keys).
-        OverlayFrame.TryHandleEscape(e, () => Close(restoreFocus: true));
+        OverlayFrame.TryHandleEscape(e, () => Close(restoreFocus: true, NavigationMethod.Tab));
     }
 }

@@ -37,6 +37,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
     private DateOnly _month;
     private DateOnly _cursor;
     private bool _syncingMonths;
+    private bool _keyboardCursor;
 
     internal ReaderDayCalendarView(ReaderDayCalendarModel model)
     {
@@ -56,7 +57,11 @@ internal sealed class ReaderDayCalendarView : StackPanel
         _host[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         AutomationProperties.SetAutomationId(_host, "ReaderDayCalendarGrid");
         _host.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel);
-        _host.GotFocus += (_, _) => RefreshCursor();
+        _host.GotFocus += (_, e) =>
+        {
+            _keyboardCursor = WorkspaceFocusInput.IsKeyboard(e.NavigationMethod);
+            RefreshCursor();
+        };
         _host.LostFocus += (_, _) => RefreshCursor();
         Children.Add(_host);
 
@@ -74,7 +79,14 @@ internal sealed class ReaderDayCalendarView : StackPanel
     /// <summary>The month on show, as its first day (test and smoke seam).</summary>
     internal DateOnly Month => _month;
 
-    internal void FocusGrid() => _host.Focus();
+    internal void FocusGrid() => FocusGrid(WorkspaceFocusInput.Current);
+
+    private void FocusGrid(NavigationMethod method)
+    {
+        _keyboardCursor = WorkspaceFocusInput.IsKeyboard(method);
+        _host.Focus(method);
+        RefreshCursor();
+    }
 
     // ---- Month bar, quick row, legend, undated ----------------------------------------------------------------------------------------
 
@@ -132,7 +144,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
             button.Click += (_, _) =>
             {
                 run();
-                _host.Focus();
+                FocusGrid();
             };
         }
 
@@ -399,9 +411,8 @@ internal sealed class ReaderDayCalendarView : StackPanel
             {
                 if (!e.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
-                _host.Focus();
                 _cursor = cell.Date;
-                RefreshCursor();
+                FocusGrid(NavigationMethod.Pointer);
                 Activate();
             };
         }
@@ -412,7 +423,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
 
     private void RefreshCursor()
     {
-        bool focused = _host.IsKeyboardFocusWithin;
+        bool focused = _host.IsKeyboardFocusWithin && _keyboardCursor;
         foreach ((DateOnly date, Border ring) in _rings) ring.IsVisible = focused && date == _cursor;
         string label = _cursor.ToString("D", _culture);
         int posts = _model.PostCount(_cursor);
@@ -483,6 +494,8 @@ internal sealed class ReaderDayCalendarView : StackPanel
                 break;
             default: return;
         }
+        _keyboardCursor = true;
+        RefreshCursor();
         e.Handled = true;
     }
 }

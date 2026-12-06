@@ -1045,14 +1045,14 @@ public sealed partial class MediaPage : UserControl
     }
 
     /// <summary>Puts the keyboard focus back on the grid (its selected tile, else the first) once the tiles are laid out; the list itself is not focusable.</summary>
-    internal void FocusGrid(Func<bool>? current = null) => Dispatcher.UIThread.Post(() =>
+    internal void FocusGrid(Func<bool>? current = null, NavigationMethod method = NavigationMethod.Unspecified) => Dispatcher.UIThread.Post(() =>
     {
         if (_lifetime.IsCancellationRequested || _panelObscured || !_grid.IsEffectivelyVisible || current?.Invoke() == false) return;
         int index = SelectedRow?.Index ?? (_grid.ItemCount > 0 ? 0 : -1);
         if (index < 0) return;
         _grid.ScrollIntoView(index);
         if (_panelObscured || current?.Invoke() == false) return; // Scrolling can run layout and invalidate the presentation.
-        (_grid.ContainerFromIndex(index) as Control ?? _grid).Focus();
+        (_grid.ContainerFromIndex(index) as Control ?? _grid).Focus(method);
     }, DispatcherPriority.Loaded);
 
     internal void RestoreMediaMenuActionFocus(Control? origin, Func<bool> hostCurrent)
@@ -1478,11 +1478,11 @@ public sealed partial class MediaPage : UserControl
     }
 
     /// <summary>The grid's place for the keyboard after a popover closed without its tile (rebuilt, scrolled away): the selected tile, else the grid.</summary>
-    internal bool FocusGridNow()
+    internal bool FocusGridNow(NavigationMethod method = NavigationMethod.Unspecified)
     {
         if (_lifetime.IsCancellationRequested || !_grid.IsEffectivelyVisible) return false;
-        if (SelectedRow is { } row && _grid.ContainerFromItem(row) is Control tile && tile.Focus()) return true;
-        return _grid.Focus();
+        if (SelectedRow is { } row && _grid.ContainerFromItem(row) is Control tile && tile.Focus(method)) return true;
+        return _grid.Focus(method);
     }
 
     internal void InitializeSharedMediaMenus()
@@ -1916,7 +1916,7 @@ public sealed partial class MediaPage : UserControl
         {
             bool menuFocused = HeaderFocusedAction() != null;
             _more.Flyout.Hide();
-            if (menuFocused) _more.Focus(NavigationMethod.Tab);
+            if (menuFocused) _more.Focus(WorkspaceFocusInput.Current);
         }
         CloseSelectionMenu();
         _localizing = true;

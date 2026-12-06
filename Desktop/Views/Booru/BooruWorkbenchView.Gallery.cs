@@ -217,7 +217,7 @@ internal sealed partial class BooruWorkbenchView
     private void FocusGalleryStage()
     {
         if (!_closed && _resultView == BooruResultView.Gallery && _gallery.CurrentPostId is not null
-            && IsSearchItem(_tabs.SelectedItem) && _gallery.IsEffectivelyVisible) _gallery.FocusStage();
+            && IsSearchItem(_tabs.SelectedItem) && _gallery.IsEffectivelyVisible) _gallery.FocusStage(WorkspaceFocusInput.Current);
     }
 
     private async Task ChangePageAsync(int delta, bool fromPagerButton = false)

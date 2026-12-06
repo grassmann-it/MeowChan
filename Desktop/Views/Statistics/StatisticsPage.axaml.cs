@@ -303,6 +303,7 @@ public partial class StatisticsPage : UserControl, IDisposable
         bool compact = e.NewSize.Width < 900;
         if (StatisticsGrid.IsVisible == !compact && CompactSources.IsVisible == compact) return;
         Visual? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused as Control);
         bool gridHadFocus = compact && (StatisticsGrid.IsKeyboardFocusWithin || ContainsFocus(StatisticsGrid, focused));
         bool compactHadFocus = !compact && (CompactSources.IsKeyboardFocusWithin || ContainsFocus(CompactSources, focused));
         StatisticsRow? focusedRow = gridHadFocus
@@ -316,23 +317,23 @@ public partial class StatisticsPage : UserControl, IDisposable
         long generation = ++_layoutFocusGeneration;
         if (compact)
         {
-            if (TryFocusCompactRow(focusedRow)) return;
+            if (TryFocusCompactRow(focusedRow, method)) return;
             Dispatcher.UIThread.Post(() =>
             {
                 if (generation != _layoutFocusGeneration || _ended || !CompactSources.IsVisible || ResetConfirmation.IsOpen) return;
                 if (HasActiveControlFocus()) return;
-                if (!TryFocusCompactRow(focusedRow)) FocusReset();
+                if (!TryFocusCompactRow(focusedRow, method)) FocusReset(method);
             }, DispatcherPriority.Loaded);
         }
         else
         {
             if (focusedRow != null && _rows.Contains(focusedRow)) StatisticsGrid.SelectedItem = focusedRow;
-            if (StatisticsGrid.Focus()) return;
+            if (StatisticsGrid.Focus(method)) return;
             Dispatcher.UIThread.Post(() =>
             {
                 if (generation != _layoutFocusGeneration || _ended || !StatisticsGrid.IsVisible || ResetConfirmation.IsOpen) return;
                 if (HasActiveControlFocus()) return;
-                if (!StatisticsGrid.Focus()) FocusReset();
+                if (!StatisticsGrid.Focus(method)) FocusReset(method);
             }, DispatcherPriority.Loaded);
         }
     }
@@ -356,7 +357,7 @@ public partial class StatisticsPage : UserControl, IDisposable
         return null;
     }
 
-    private bool TryFocusCompactRow(StatisticsRow? preferred = null)
+    private bool TryFocusCompactRow(StatisticsRow? preferred = null, NavigationMethod method = NavigationMethod.Unspecified)
     {
         if (!CompactSources.IsVisible) return false;
         Expander? expander = preferred != null
@@ -371,7 +372,7 @@ public partial class StatisticsPage : UserControl, IDisposable
             ?? expander.GetVisualDescendants().OfType<ToggleButton>()
                 .FirstOrDefault(button => button.IsEffectivelyVisible && button.Focusable)
             ?? (Control?)(expander.Focusable ? expander : null);
-        return target?.Focus() == true;
+        return target?.Focus(method) == true;
     }
 
     private void OnErrorLinkClick(object? sender, RoutedEventArgs e)
@@ -393,12 +394,12 @@ public partial class StatisticsPage : UserControl, IDisposable
         _statusHide?.Dispose();
     }
 
-    internal void FocusContent()
+    internal void FocusContent(NavigationMethod method = NavigationMethod.Unspecified)
     {
         ++_layoutFocusGeneration;
-        if (ResetConfirmation.IsOpen) CancelResetButton.Focus();
-        else if (StatisticsGrid.IsVisible) StatisticsGrid.Focus();
-        else if (!TryFocusCompactRow(StatisticsGrid.SelectedItem as StatisticsRow)) FocusReset();
+        if (ResetConfirmation.IsOpen) CancelResetButton.Focus(method);
+        else if (StatisticsGrid.IsVisible) StatisticsGrid.Focus(method);
+        else if (!TryFocusCompactRow(StatisticsGrid.SelectedItem as StatisticsRow, method)) FocusReset(method);
     }
 
     private void OnResetClick(object? sender, RoutedEventArgs e) => OpenConfirmation();
@@ -426,10 +427,10 @@ public partial class StatisticsPage : UserControl, IDisposable
     }
 
     // Where Reset sits under More, the closed popup cannot take focus: the More button of the same bar does (R11).
-    private void FocusReset()
+    private void FocusReset(NavigationMethod method = NavigationMethod.Unspecified)
     {
-        if (ResetStatisticsButton.IsEffectivelyVisible) ResetStatisticsButton.Focus();
-        else StatisticsActions.More?.Focus();
+        if (ResetStatisticsButton.IsEffectivelyVisible) ResetStatisticsButton.Focus(method);
+        else StatisticsActions.More?.Focus(method);
     }
 
     private void OnResetConfirmationOpened(object? sender, EventArgs e)

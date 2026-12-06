@@ -42,6 +42,7 @@ public sealed partial class MediaPage
     {
         if (!_workViewRegistered || _lifetime.IsCancellationRequested) return;
         Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(previousFocus);
         Button[] preferred = _grid.Selection.Count == 1
             ? [_selGallery, _selTrash, _selTag, _selQueue]
             : [_selQueue, _selTrash, _selGallery, _selTag];
@@ -97,22 +98,22 @@ public sealed partial class MediaPage
         UpdateMore(_selMore, overflow);
         if (!_selectionRow.IsEffectivelyVisible) return;
         if (previousFocus is Button focused && direct.Contains(focused) && !focused.IsKeyboardFocusWithin)
-            focused.Focus(NavigationMethod.Tab);
+            focused.Focus(method);
 
         if (returnAction != null && !overflow.Contains(returnAction))
         {
             _selectionOverflowFocus = null;
-            if (returnAction.IsEffectivelyVisible && returnAction.Focus(NavigationMethod.Tab)) return;
+            if (returnAction.IsEffectivelyVisible && returnAction.Focus(method)) return;
         }
         bool lostInlineFocus = previousFocus != null && _selectionActions.Children.Contains(previousFocus)
             && !previousFocus.IsEffectivelyVisible;
         if (openedAction == null && !lostInlineFocus) return;
-        if (_selMore.IsEffectivelyVisible && (_selMore.IsFocused || _selMore.Focus(NavigationMethod.Tab)))
+        if (_selMore.IsEffectivelyVisible && (_selMore.IsFocused || _selMore.Focus(method)))
         {
             Control? displaced = openedAction ?? previousFocus;
             _selectionOverflowFocus = displaced != null && overflow.Contains(displaced) ? displaced : null;
         }
-        else if (!_selClear.Focus(NavigationMethod.Tab)) FocusGrid();
+        else if (!_selClear.Focus(method)) FocusGrid(method: method);
     }
 
     private void SetSelectionActionLabels(IEnumerable<Button> buttons, bool show)
@@ -136,7 +137,7 @@ public sealed partial class MediaPage
         if (_selMore.Flyout?.IsOpen != true) return;
         bool menuFocused = _selectionMenuSources.Keys.Any(item => item.IsKeyboardFocusWithin);
         _selMore.Flyout.Hide();
-        if (menuFocused && _selMore.IsEffectivelyVisible) _selMore.Focus(NavigationMethod.Tab);
+        if (menuFocused && _selMore.IsEffectivelyVisible) _selMore.Focus(WorkspaceFocusInput.Current);
     }
 
 }

@@ -622,6 +622,12 @@ internal sealed partial class GalleryViewer
             target.Focus(NavigationMethod.Pointer);
     }
 
+    private void RestoreGallerySurfaceFocus()
+    {
+        if (WorkspaceFocusInput.IsKeyboard(WorkspaceFocusInput.Current)) FocusGallerySurface();
+        else ReclaimGallerySurface();
+    }
+
     private void RevealOverlayControls()
     {
         if (IsPictureOnlySlideshow) return;

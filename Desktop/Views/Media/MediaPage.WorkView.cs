@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -190,6 +191,8 @@ public sealed partial class MediaPage
         if (!_workViewRegistered || _lifetime.IsCancellationRequested) return;
         WorkView view = _workView;
         Control? headerFocus = HeaderFocusedAction();
+        NavigationMethod headerFocusMethod = WorkspaceFocusInput.ForTransfer(
+            TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control);
         // Header: the page's own state decides whether a tool applies at all; the view decides where it sits.
         WorkViewGate.Apply(_nameFilter, view);
         WorkViewGate.Apply(_filters, view);
@@ -221,7 +224,7 @@ public sealed partial class MediaPage
         FitTitleActions();
         List<Control> headerItems = HeaderOverflow();
         UpdateMore(_more, headerItems);
-        RestoreHeaderFocus(headerFocus, headerItems);
+        RestoreHeaderFocus(headerFocus, headerItems, headerFocusMethod);
         // Filter fields.
         bool opened = _moreFilters.IsChecked == true, held = false;
         foreach (Control field in FilterFields())

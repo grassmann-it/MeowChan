@@ -9,12 +9,99 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using Ursa.Controls;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Avalonia global state")]
 public sealed class WorkspaceKeyboardFocusTests
 {
+    [Fact]
+    public void ToolbarOverflowPreservesMouseAndKeyboardFocusWhenAnActionMoves() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        WorkspaceFocusInput.Install();
+        Button leading = new() { Content = "Leading", Width = 72 };
+        Button action = new() { Content = "Action", Width = 100 };
+        ToolBar.SetOverflowMode(leading, OverflowMode.Never);
+        ToolBar.SetOverflowMode(action, OverflowMode.AsNeeded);
+        ActionToolBar toolbar = new() { Items = { leading, action } };
+        Window window = new() { Width = 148, Height = 240, Content = new StackPanel { Children = { toolbar } } };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            ToggleButton more = Assert.IsAssignableFrom<ToggleButton>(toolbar.More);
+            Assert.True(more.IsEffectivelyVisible);
+
+            Click(window, more);
+            Assert.True(action.IsFocused);
+            Assert.DoesNotContain(":focus-visible", action.Classes);
+            BooruReviewTestPlatform.Resize(window, 420);
+            ContextGestures.Settle(window);
+            Assert.True(action.IsFocused);
+            Assert.DoesNotContain(":focus-visible", action.Classes);
+
+            BooruReviewTestPlatform.Resize(window, 148);
+            ContextGestures.Settle(window);
+            Assert.True(more.IsFocused);
+            Assert.DoesNotContain(":focus-visible", more.Classes);
+            Assert.True(leading.Focus());
+            Tab(window);
+            Assert.True(more.IsFocused);
+            Press(window, Key.Enter, PhysicalKey.Enter);
+            Assert.True(action.IsFocused);
+            Assert.Contains(":focus-visible", action.Classes);
+            Press(window, Key.Escape, PhysicalKey.Escape);
+            Assert.True(more.IsFocused);
+            Assert.Contains(":focus-visible", more.Classes);
+
+            Press(window, Key.Enter, PhysicalKey.Enter);
+            BooruReviewTestPlatform.Resize(window, 420);
+            ContextGestures.Settle(window);
+            Assert.True(action.IsFocused);
+            Assert.Contains(":focus-visible", action.Classes);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void OpeningAFilterMovesFocusIntoItsFieldAndEscapeReturnsToTheToggle() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        WorkspaceFocusInput.Install();
+        Button previous = new() { Content = "Previous" };
+        FilterToggleButton toggle = new();
+        TextBox field = new() { Text = "draft" };
+        Border surface = new() { IsVisible = false, Child = field };
+        StackPanel host = new() { Children = { previous, toggle, surface } };
+        FilterSurfaceController controller = new(host, toggle, surface, () => false, drivesVisibility: true, overlay: false);
+        Window window = new() { Width = 480, Height = 240, Content = host };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            Click(window, toggle);
+            Assert.True(controller.IsOpen && field.IsFocused);
+            Assert.DoesNotContain(":focus-visible", field.Classes);
+            Assert.Equal("draft", field.Text);
+            Press(window, Key.Escape, PhysicalKey.Escape);
+            Assert.False(controller.IsOpen);
+            Assert.True(toggle.IsFocused);
+            Assert.Contains(":focus-visible", toggle.Classes);
+
+            Assert.True(previous.Focus());
+            Tab(window);
+            Assert.True(toggle.IsFocused);
+            Press(window, Key.Enter, PhysicalKey.Enter);
+            Assert.True(controller.IsOpen && field.IsFocused);
+            Assert.Contains(":focus-visible", field.Classes);
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void RatingDrawsAnAdornerForTabAndClearsItOnAClickOnTheSameStar() => BooruComponentDispatcher.Run(() =>
     {
@@ -100,10 +187,13 @@ public sealed class WorkspaceKeyboardFocusTests
     private static IEnumerable<WorkspaceFocusRing> VisibleRings(Window window) =>
         window.GetVisualDescendants().OfType<WorkspaceFocusRing>().Where(ring => ring.IsEffectivelyVisible);
 
-    private static void Tab(Window window)
+    private static void Tab(Window window) => Press(window, Key.Tab, PhysicalKey.Tab);
+
+    private static void Press(Window window, Key key, PhysicalKey physicalKey)
     {
-        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
-        window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+        TopLevel root = window.FocusManager?.GetFocusedElement() is Visual focused ? TopLevel.GetTopLevel(focused) ?? window : window;
+        root.KeyPress(key, RawInputModifiers.None, physicalKey, null);
+        window.KeyRelease(key, RawInputModifiers.None, physicalKey, null);
         ContextGestures.Settle(window);
     }
 

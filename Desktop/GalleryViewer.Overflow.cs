@@ -198,11 +198,11 @@ internal sealed partial class GalleryViewer
         {
             RevealOverlayControls();
             RefreshPlaybackControls();
-            // Move the focus into the menu so the keyboard continues there (the first usable entry).
+            NavigationMethod method = WorkspaceFocusInput.ForTransfer(_overflowButton);
             Dispatcher.UIThread.Post(() =>
             {
                 if (_overflowFlyout.IsOpen && !_overflowPanel.IsKeyboardFocusWithin)
-                    OverflowFocusables().FirstOrDefault()?.Focus(NavigationMethod.Tab);
+                    OverflowFocusables().FirstOrDefault()?.Focus(method);
             }, DispatcherPriority.Loaded);
         };
         _overflowFlyout.Closed += (_, _) =>
@@ -211,8 +211,7 @@ internal sealed partial class GalleryViewer
             RevealOverlayControls();
             if (!_overflowHadFocus || _terminalRetirement || _viewerInteractionStopped || !IsGalleryWindowActive || _overflowFlyout.IsOpen) return;
             _overflowHadFocus = false;
-            if (_keyboardInteraction) FocusGallerySurface();
-            else ReclaimGallerySurface();
+            RestoreGallerySurfaceFocus();
         };
         _overflowPanel.GotFocus += (_, _) => _overflowHadFocus = true;
         ApplyOverflowButtonText();
@@ -428,6 +427,7 @@ internal sealed partial class GalleryViewer
         bool inMenu = _slideshowToggle.Tag is OverflowItem;
         if (inline != inMenu && _slideshowToggle.Parent != null) return;
         bool hadFocus = _slideshowToggle.IsKeyboardFocusWithin || _slideshowMenuButton.IsKeyboardFocusWithin;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(_slideshowToggle);
         if (!inline) CloseSlideshowMenu(); // G2: the menu button leaves the bar with the toggle, so its flyout (the borrowed rows) goes back first
         string name = AutomationProperties.GetName(_slideshowToggle) ?? string.Empty;
         (_slideshowToggle.Parent as Panel)?.Children.Remove(_slideshowToggle);
@@ -451,7 +451,8 @@ internal sealed partial class GalleryViewer
             ((OverflowItem)_slideshowToggle.Tag!).Label.Text = name;
         }
         PresentSlideshowIcon(); // GL3: play/pause icon for the new place (bar: icon + text, menu: the row's lead icon)
-        if (hadFocus && _slideshowToggle.IsEffectivelyVisible) _slideshowToggle.Focus(NavigationMethod.Tab);
+        if (hadFocus && _slideshowToggle.IsEffectivelyVisible) _slideshowToggle.Focus(method);
+        else if (hadFocus && WorkspaceFocusInput.IsKeyboard(method)) FocusGallerySurface();
         else if (hadFocus) ReclaimGallerySurface();
     }
 

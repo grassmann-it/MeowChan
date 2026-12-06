@@ -163,10 +163,10 @@ internal sealed class LayoutMenuPanel : StackPanel
         Buttons.Where(button => button.Focusable && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
 
     /// <summary>Puts the keyboard focus on the first usable row (a flyout that just opened); false when there is none.</summary>
-    internal bool FocusFirst()
+    internal bool FocusFirst(NavigationMethod method = NavigationMethod.Tab)
     {
         Button? first = UsableButtons().FirstOrDefault();
-        first?.Focus(NavigationMethod.Tab);
+        first?.Focus(method);
         return first != null;
     }
 
@@ -195,7 +195,7 @@ internal sealed class LayoutMenuPanel : StackPanel
             Key.Down => current < 0 ? 0 : (current + 1) % rows.Length,
             _ => current < 0 ? rows.Length - 1 : (current - 1 + rows.Length) % rows.Length
         };
-        rows[next].Focus(NavigationMethod.Tab);
+        rows[next].Focus(NavigationMethod.Directional);
         return true;
     }
 

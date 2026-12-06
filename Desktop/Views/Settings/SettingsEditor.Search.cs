@@ -537,12 +537,12 @@ public partial class SettingsEditor
     }
 
     // Leaving the field with Escape (it is already empty): the first editor of the open group takes the focus.
-    private void FocusSettingsContent()
+    private void FocusSettingsContent(NavigationMethod method = NavigationMethod.Tab)
     {
         Control? page = CategoryPages().FirstOrDefault(item => item.Id == _selectedCategoryId).Page;
         Control? input = page?.GetSelfAndLogicalDescendants().OfType<Control>()
             .FirstOrDefault(control => IsSettingInput(control) && control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
-        if (input != null) input.Focus(NavigationMethod.Tab);
+        if (input != null) input.Focus(method);
         else OpenSectionNavigation();
     }
 

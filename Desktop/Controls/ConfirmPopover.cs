@@ -48,7 +48,7 @@ internal sealed class ConfirmPopover
         CancelButton.Click += (_, _) => Cancel();
         ConfirmButton.Click += (_, _) => Confirmed?.Invoke();
         _panel.KeyDown += (_, e) => OverlayFrame.TryHandleEscape(e, Cancel);
-        _flyout.Opened += (_, _) => CancelButton.Focus();
+        _flyout.Opened += (_, _) => CancelButton.Focus(WorkspaceFocusInput.ForTransfer(_flyout.Target));
         _flyout.Closed += (_, _) => Closed?.Invoke();
     }
 
@@ -84,7 +84,7 @@ internal sealed class ConfirmPopover
     {
         ArgumentNullException.ThrowIfNull(origin);
         _flyout.ShowAt(origin);
-        if (_flyout.IsOpen) CancelButton.Focus();
+        if (_flyout.IsOpen && !CancelButton.IsFocused) CancelButton.Focus(WorkspaceFocusInput.ForTransfer(origin));
     }
 
     internal void Hide() => _flyout.Hide();

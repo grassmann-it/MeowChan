@@ -70,7 +70,7 @@ internal enum QuickTagInitialFocus { TagInput, Rating }
 /// <param name="SidebarToken">The lifetime of the displayed sidebar target, from resolution through tag writes. Tile and menu requests use the default.</param>
 /// <param name="ColorLabelCurrent">The lifetime of a single Media editor target, including the presenting row and selection.</param>
 internal sealed record RateAndTagRequest(QuickTagInitialFocus InitialFocus = QuickTagInitialFocus.TagInput, string? TagsBlocked = null,
-    Func<bool>? FocusFallback = null, CancellationToken SidebarToken = default, Func<bool>? ColorLabelCurrent = null);
+    Func<NavigationMethod, bool>? FocusFallback = null, CancellationToken SidebarToken = default, Func<bool>? ColorLabelCurrent = null);
 
 /// <summary>What a host passes besides the target: the suggestion source, the guard and the tag dialog hand-over.</summary>
 internal sealed record QuickTagPopoverOptions
@@ -105,7 +105,8 @@ internal sealed record QuickTagPopoverOptions
     /// the selected post card, the selected tile, the list. True when it took the focus. Tried before the anchor, which can be a toolbar button that
     /// keeps neither ↑/↓ nor R for the medium (the focus must never stay null or on a hidden control after the popover closed).
     /// </summary>
-    internal Func<bool>? FocusFallback { get; init; }
+    internal Func<NavigationMethod, bool>? FocusFallback { get; init; }
+    internal NavigationMethod? OpenMethod { get; init; }
     /// <summary>Base name of the controls (<c>QuickTagPopoverInput</c>, …).</summary>
     internal string Name { get; init; } = "QuickTagPopover";
     /// <summary>
@@ -178,6 +179,8 @@ internal sealed class QuickTagPopover
     private DispatcherTimer? _guard;
     private bool _decisionRunning;
     private Control? _origin;
+    private NavigationMethod _openMethod;
+    private NavigationMethod _returnMethod;
     private TopLevel? _keyGuardRoot;
     private bool _shown;
     private bool _closed;
@@ -265,7 +268,8 @@ internal sealed class QuickTagPopover
                 FormatTargetLabel = options.FormatTargetLabel,
                 TargetLabel = label ?? string.Empty,
                 ReadSourceTags = options.ReadSourceTags,
-                NavigationEnabled = false
+                NavigationEnabled = false,
+                FocusOnAttach = false
             };
             surface = createdSurface;
             Button? performers = options.PerformersAvailable ? new Button { Name = options.Name + "Performers" } : null;
@@ -293,10 +297,8 @@ internal sealed class QuickTagPopover
             {
                 decisionRow = NewDecisionRow(options, decision);
                 decisionRow.FieldFocused = () => createdSurface.Input.IsKeyboardFocusWithin;
-                decisionRow.ReturnFocus = () => createdSurface.FocusField();
+                decisionRow.ReturnFocus = () => createdSurface.FocusField(NavigationMethod.Pointer);
                 createdSurface.DecisionContent = decisionRow;
-                // An explicit star-focus request suppresses the surface's automatic field focus; general rate-and-tag entry keeps it.
-                if (decision.InitialFocus == QuickTagInitialFocus.Rating) createdSurface.FocusOnAttach = false;
             }
             popover = new(anchor, options, createdSurface, session, createdSurface, unsubscribe, decisionRow);
             popover.WireDecision(decisionRow);
@@ -449,6 +451,7 @@ internal sealed class QuickTagPopover
         Current = this;
         LatchOpeningKeys();
         _origin = OriginOf(TopLevel.GetTopLevel(_anchor), TopLevel.GetTopLevel(_anchor)?.FocusManager?.GetFocusedElement() as Control);
+        _openMethod = _options.OpenMethod ?? WorkspaceFocusInput.ForTransfer(_origin);
         _flyout.Opened += OnOpened;
         try { showAt(_flyout, _anchor); }
         catch
@@ -488,7 +491,7 @@ internal sealed class QuickTagPopover
         if (_closed) return;
         AttachKeyGuard();
         // Run after the flyout has attached and laid out its field. Reuse the same focus contract when Tab repairs a lost focus.
-        Dispatcher.UIThread.Post(FocusInside, DispatcherPriority.Input);
+        Dispatcher.UIThread.Post(() => FocusInside(_openMethod), DispatcherPriority.Input);
         if (_options.IsCurrent != null)
         {
             _guard = new DispatcherTimer(GuardInterval, DispatcherPriority.Background, (_, _) => CheckCurrent());
@@ -546,6 +549,7 @@ internal sealed class QuickTagPopover
         _session?.Dispose();
         try { _options.Decision?.Release?.Invoke(); }
         catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException) { }
+        _returnMethod = WorkspaceFocusInput.Current;
         if (_shown && _options.RestoreFocus && RestoresFocus(reason)) RestoreFocus();
         Closed?.Invoke(reason);
         _result.TrySetResult(reason);
@@ -577,10 +581,10 @@ internal sealed class QuickTagPopover
         if (root == null) return false;
         Control? focused = root.FocusManager?.GetFocusedElement() as Control;
         if (!FocusIsLost(focused, _anchor, _frame, Usable)) return true;
-        if (Usable(_origin) && !IsInside(_origin!, _frame) && _origin!.Focus()) return true;
-        try { if (_options.FocusFallback?.Invoke() == true) return true; }
+        if (Usable(_origin) && !IsInside(_origin!, _frame) && _origin!.Focus(_returnMethod)) return true;
+        try { if (_options.FocusFallback?.Invoke(_returnMethod) == true) return true; }
         catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException) { }
-        return NearestFocusable(_anchor, Usable) is { } owner && owner.Focus();
+        return NearestFocusable(_anchor, Usable) is { } owner && owner.Focus(_returnMethod);
     }
 
     private static bool Usable(Control? control) =>
@@ -636,7 +640,7 @@ internal sealed class QuickTagPopover
         if (GuardedRootKey(e, visual => ReferenceEquals(TopLevel.GetTopLevel(visual), root), _frame, Surface != null) is not { } action) return;
         e.Handled = true;
         if (action == GuardedKeyAction.Close) Close(QuickTagPopoverCloseReason.Closed);
-        else if (action == GuardedKeyAction.FocusInside) FocusInside();
+        else if (action == GuardedKeyAction.FocusInside) FocusInside(NavigationMethod.Tab);
         else if (action == GuardedKeyAction.TypeIntoField) Surface?.TypeIntoField(TextEntryKeys.TextOf(e)!);
     }
 
@@ -672,12 +676,12 @@ internal sealed class QuickTagPopover
         or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin;
 
     // General entry and focus repair prefer the tag field. An explicit star request, or no field, uses the stars; otherwise ×.
-    private void FocusInside()
+    private void FocusInside(NavigationMethod method)
     {
         if (_closed) return;
-        if ((Surface == null || _options.Decision is { InitialFocus: QuickTagInitialFocus.Rating }) && _decisionRow?.FocusRating(NavigationMethod.Tab) == true) return;
-        if (Surface != null) Surface.FocusField();
-        else BlockedClose?.Focus(NavigationMethod.Tab);
+        if ((Surface == null || _options.Decision is { InitialFocus: QuickTagInitialFocus.Rating }) && _decisionRow?.FocusRating(method) == true) return;
+        if (Surface != null) Surface.FocusField(method);
+        else BlockedClose?.Focus(method);
     }
 
     // A plain Esc left by the content closes the popover. Composition keys and text typed into the field pass through.

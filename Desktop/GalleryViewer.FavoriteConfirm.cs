@@ -120,7 +120,7 @@ internal sealed partial class GalleryViewer
         RefreshPlaybackControls();
         if (!this.IsAttachedToVisualTree()) return;
         UpdateLayout();
-        _favoriteConfirmKeep.Focus(NavigationMethod.Tab);
+        _favoriteConfirmKeep.Focus(WorkspaceFocusInput.Current);
     }
 
     // Called with every settled/pending state report of the shown medium: a question is only
@@ -139,7 +139,7 @@ internal sealed partial class GalleryViewer
         _favoriteConfirmKey = null;
         _favoriteConfirmPanel.IsVisible = _favoriteConfirmScrim.IsVisible = false;
         RefreshPlaybackControls();
-        if (hadFocus && !_terminalRetirement) FocusGallerySurface();
+        if (hadFocus && !_terminalRetirement) RestoreGallerySurfaceFocus();
     }
 
     private void KeepFavoriteFromConfirm() => CloseFavoriteConfirm();

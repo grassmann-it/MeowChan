@@ -183,7 +183,7 @@ public sealed class PluginSelectionList : ListBox
 
     internal ListBoxItem? Realized(string? id) => FindIndex(id) is int index && index >= 0 ? ContainerFromIndex(index) as ListBoxItem : null;
 
-    internal bool FocusId(string? id, string? part = null)
+    internal bool FocusId(string? id, string? part = null, NavigationMethod? method = null)
     {
         int index = FindIndex(id);
         if (!IsEffectivelyVisible || index < 0) return false;
@@ -194,8 +194,8 @@ public sealed class PluginSelectionList : ListBox
             if (Realized(id) is not { IsEffectivelyVisible: true } item) return false;
             if (part != null && item.GetVisualDescendants().OfType<Control>()
                 .FirstOrDefault(child => AutomationProperties.GetAutomationId(child) == part && child.IsEffectivelyVisible) is { } child
-                && child.Focus()) return true;
-            return item.Focus(NavigationMethod.Directional);
+                && child.Focus(method ?? NavigationMethod.Unspecified)) return true;
+            return item.Focus(method ?? NavigationMethod.Directional);
         }
         if (!FocusContainer()) Dispatcher.UIThread.Post(() =>
         {
@@ -204,7 +204,8 @@ public sealed class PluginSelectionList : ListBox
         return true;
     }
 
-    internal bool FocusCursor() => FocusId(Current?.Id ?? _selectedId) || FocusId(_visible.FirstOrDefault()?.Id);
+    internal bool FocusCursor(NavigationMethod? method = null) =>
+        FocusId(Current?.Id ?? _selectedId, method: method) || FocusId(_visible.FirstOrDefault()?.Id, method: method);
 
     internal void AttachTypeAhead()
     {

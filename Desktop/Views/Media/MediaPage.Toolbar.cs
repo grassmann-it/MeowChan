@@ -202,7 +202,7 @@ public sealed partial class MediaPage
         return CustomizableHeaderTools().FirstOrDefault(tool => tool.IsKeyboardFocusWithin);
     }
 
-    private void RestoreHeaderFocus(Control? action, IReadOnlyList<Control> items)
+    private void RestoreHeaderFocus(Control? action, IReadOnlyList<Control> items, NavigationMethod method)
     {
         bool menuChanged = !_openingHeaderMenu && _more.Flyout?.IsOpen == true
             && !_headerMenuSources.Values.SequenceEqual(items);
@@ -211,13 +211,13 @@ public sealed partial class MediaPage
         if (action == null || _more.Flyout?.IsOpen == true || _focusMode) return;
         if (action.IsEffectivelyVisible)
         {
-            if (!action.IsKeyboardFocusWithin && !action.Focus(NavigationMethod.Tab) && _more.IsEffectivelyVisible)
-                _more.Focus(NavigationMethod.Tab);
+            if (!action.IsKeyboardFocusWithin && !action.Focus(method) && _more.IsEffectivelyVisible)
+                _more.Focus(method);
             _headerResizeFocus = null;
         }
-        else if (items.Contains(action) && _more.Focus(NavigationMethod.Tab))
+        else if (items.Contains(action) && _more.Focus(method))
             _headerResizeFocus = action;
-        else if (!_filters.IsEffectivelyVisible || !_filters.Focus(NavigationMethod.Tab))
-            FocusGrid();
+        else if (!_filters.IsEffectivelyVisible || !_filters.Focus(method))
+            FocusGrid(method: method);
     }
 }

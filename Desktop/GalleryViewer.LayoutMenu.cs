@@ -121,11 +121,11 @@ internal sealed partial class GalleryViewer
         {
             RevealOverlayControls();
             RefreshPlaybackControls();
-            // The keyboard continues in the menu: the first usable row.
+            NavigationMethod method = WorkspaceFocusInput.ForTransfer(_layoutButton);
             Dispatcher.UIThread.Post(() =>
             {
                 if (_layoutFlyout.IsOpen && !_layoutPanel.IsKeyboardFocusWithin)
-                    MenuFocusables(_layoutPanel).FirstOrDefault()?.Focus(NavigationMethod.Tab);
+                    MenuFocusables(_layoutPanel).FirstOrDefault()?.Focus(method);
             }, DispatcherPriority.Loaded);
         };
         _layoutFlyout.Closed += (_, _) =>
@@ -134,12 +134,11 @@ internal sealed partial class GalleryViewer
             RevealOverlayControls();
             if (!_layoutMenuHadFocus || _terminalRetirement || _viewerInteractionStopped || !IsGalleryWindowActive || _layoutFlyout.IsOpen) return;
             _layoutMenuHadFocus = false;
-            if (_keyboardInteraction) FocusGallerySurface();
-            else ReclaimGallerySurface();
+            RestoreGallerySurfaceFocus();
         };
         // The dock shares these rows between its free-area right click and the Menu key or Shift+F10.
         _layoutContextHost = new ContextMenuHost(_layoutButton,
-            () => LayoutMenuBuilder.ToContextMenu(LayoutMenuNow(), ApplyLayoutRow, Texts.T("gallery.layout.button")), FocusGallerySurface,
+            () => LayoutMenuBuilder.ToContextMenu(LayoutMenuNow(), ApplyLayoutRow, Texts.T("gallery.layout.button")), RestoreGallerySurfaceFocus,
             () => _layoutButton.IsEffectivelyVisible ? _layoutButton : _overflowButton); // under "More" the menu opens on that button
         foreach (Control area in new Control[] { _dockStack, _overlayFooter, _filmstrip })
             area.AddHandler(ContextRequestedEvent, OnDockContextRequested, RoutingStrategies.Bubble);

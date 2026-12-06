@@ -608,16 +608,16 @@ public partial class ArchivePage
     private bool IsMediaSidebarSource(object? source) =>
         _mediaSidebarShown && _mediaSidebar is { } sidebar && source is Visual visual && visual.GetSelfAndVisualAncestors().Contains(sidebar);
 
-    private void FocusSelectedPostOrList()
+    private void FocusSelectedPostOrList(NavigationMethod method = NavigationMethod.Unspecified)
     {
         if (ArchiveMediaTab.IsSelected)
         {
-            FocusSelectedMedia();
+            FocusSelectedMedia(method);
             return;
         }
         ListBox posts = ArchivePosts;
-        if (posts.SelectedItem is { } item && posts.ContainerFromItem(item) is Control container && container.Focus()) return;
-        posts.Focus();
+        if (posts.SelectedItem is { } item && posts.ContainerFromItem(item) is Control container && container.Focus(method)) return;
+        posts.Focus(method);
     }
 
     internal bool CanStepMediaSidebar(int delta) => !_ended && _mediaSidebarShown && !IsReaderDialogOpen && !ArchiveMediaTab.IsSelected

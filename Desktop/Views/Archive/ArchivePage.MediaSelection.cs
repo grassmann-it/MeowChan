@@ -169,7 +169,8 @@ public partial class ArchivePage
 
     private Control VisibleMediaList => _mediaTiles ? ArchiveMediaTiles : ArchiveMediaGrid;
 
-    private bool FocusSelectedMedia() => SelectedMediaFocusTarget()?.Focus() == true || VisibleMediaList.Focus();
+    private bool FocusSelectedMedia(NavigationMethod method = NavigationMethod.Unspecified) =>
+        SelectedMediaFocusTarget()?.Focus(method) == true || VisibleMediaList.Focus(method);
 
     private Control? SelectedMediaFocusTarget()
     {
@@ -577,7 +578,8 @@ public partial class ArchivePage
                 IsCurrent = () => !_ended && _available && ReferenceEquals(_thread, thread) && _selectedThread == threadId,
                 Name = "ArchiveSelectionTagPopover",
                 TooltipKeyContext = "reader",
-                FocusFallback = () => ((threadCount != null || ReferenceEquals(origin, _readerMediaSelectionMenu)) && origin.Focus()) || FocusAfterRateAndTag(),
+                FocusFallback = method => ((threadCount != null || ReferenceEquals(origin, _readerMediaSelectionMenu))
+                    && origin.Focus(method)) || FocusAfterRateAndTag(method),
                 Decision = DecisionFor?.Invoke(decided, initialFocus)
             });
             shown = popover;

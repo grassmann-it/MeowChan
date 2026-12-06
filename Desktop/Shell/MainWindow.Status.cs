@@ -1,10 +1,12 @@
 using System;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Stats;
 using Serilog;
 
@@ -168,11 +170,12 @@ public partial class MainWindow
     // layout, so the focus lands on a control that is already visible).
     private void FocusStatusSegment()
     {
-        if (DiagnosticsSegmentShown) _diagnosticsPage?.FindControl<DataGrid>("DiagnosticsGrid")?.Focus();
+        NavigationMethod method = WorkspaceFocusInput.Current;
+        if (DiagnosticsSegmentShown) _diagnosticsPage?.FindControl<DataGrid>("DiagnosticsGrid")?.Focus(method);
         else if (StatisticsSegmentShown)
-            Dispatcher.UIThread.Post(() => { if (!_isClosing && StatisticsSegmentShown) _statisticsPage?.FocusContent(); }, DispatcherPriority.Input);
+            Dispatcher.UIThread.Post(() => { if (!_isClosing && StatisticsSegmentShown) _statisticsPage?.FocusContent(method); }, DispatcherPriority.Input);
         else if (PerformanceSegmentShown)
-            Dispatcher.UIThread.Post(() => { if (!_isClosing && PerformanceSegmentShown) _performancePage?.FocusContent(); }, DispatcherPriority.Input);
+            Dispatcher.UIThread.Post(() => { if (!_isClosing && PerformanceSegmentShown) _performancePage?.FocusContent(method); }, DispatcherPriority.Input);
     }
 
     // The segment used last is a per-profile view preference: the live copy at once, the write through the preference path.
