@@ -6306,6 +6306,7 @@
     "profile.folderSession.adoptHint": "Añade la carpeta al perfil seleccionado como fuente de solo lectura. Los archivos multimedia se quedan donde están.",
     "profile.folderSession.temporary": "Abrir temporalmente",
     "profile.folderSession.temporaryHint": "Abre la carpeta con un perfil temporal independiente. Los cambios en ese perfil se descartan al cerrarlo.",
+    "profile.folderSession.recheck": "Comprobar de nuevo",
     "profile.folderSession.discard": "Descartar y cerrar",
     "profile.folderSession.discardHint": "¿Descartar el perfil temporal y todos sus cambios? La carpeta de medios quedará intacta.",
     "profile.startMedia.added": "La carpeta de medios «{0}» se añadió como carpeta de solo lectura. MeowChan la está revisando ahora.",

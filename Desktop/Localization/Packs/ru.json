@@ -6345,6 +6345,7 @@
     "profile.folderSession.adoptHint": "Добавьте папку в выбранный профиль как источник только для чтения. Медиафайлы останутся на прежнем месте.",
     "profile.folderSession.temporary": "Открыть временно",
     "profile.folderSession.temporaryHint": "Откройте папку в отдельном временном профиле. Изменения в этом профиле будут отброшены при закрытии.",
+    "profile.folderSession.recheck": "Проверить снова",
     "profile.folderSession.discard": "Отбросить и закрыть",
     "profile.folderSession.discardHint": "Отбросить временный профиль и все изменения в нём? Папка с медиафайлами останется без изменений.",
     "profile.startMedia.added": "Папка с медиа «{0}» добавлена как папка только для чтения. MeowChan сейчас просматривает её.",
