@@ -35,6 +35,12 @@ internal static class BooruMediaIdentity
     internal static bool IsBooruThread(ResourceId? thread) =>
         TryGetPostKey(thread, out _);
 
+    /// <summary>Recognizes synthetic provider namespaces even when a post key in them cannot be validated.</summary>
+    internal static bool IsReservedThread(ResourceId thread) =>
+        thread.Board.StartsWith(ScopedBoardPrefix, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(thread.Source, Source, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(thread.Board, Board, StringComparison.OrdinalIgnoreCase);
+
     internal static bool TryGetPostId(ResourceId? thread, out string postId)
     {
         postId = thread?.Thread ?? string.Empty;

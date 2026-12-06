@@ -120,11 +120,11 @@ public partial class Config
     internal const int BottomDockMaxHeightPercentDefault = 70, BottomDockMaxHeightPercentMinimum = 40,
         BottomDockMaxHeightPercentMaximum = 85;
 
-    // ---- View preference (profile-local): what each view remembers -------------------------------------------------
-
     /// <summary>The minimum gallery picture height protected by the half-dock layout in DIP.</summary>
     public int GalleryMinPictureHeight { get; set; } = GalleryMinPictureHeightDefault;
     internal const int GalleryMinPictureHeightDefault = 240, GalleryMinPictureHeightMinimum = 160, GalleryMinPictureHeightMaximum = 480;
+
+    // ---- View preference (profile-local): what each view remembers -------------------------------------------------
 
     private Dictionary<string, BottomDockViewPreference> _bottomDockViews = new(StringComparer.Ordinal);
 

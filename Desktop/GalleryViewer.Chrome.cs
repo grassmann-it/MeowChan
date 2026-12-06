@@ -192,6 +192,7 @@ internal sealed partial class GalleryViewer
         if (mode == GalleryChromeMode.Tag) _tagChoice = choice; else _viewChoice = choice;
         ApplyChrome();
         UpdateFilmstripPlacement();
+        BottomDock?.RefreshFit();
         RefreshSlideshowStatus();
     }
 

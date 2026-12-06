@@ -90,7 +90,8 @@ internal sealed partial class GalleryViewer
     private Panel FooterOverlayHost => _nativeOverlayActive ? _nativeVideoOverlay : (Panel?)_body ?? _visualRoot;
     // True while the bottom dock / floating footer sits in _body Col 0 alongside a visible docked side panel in Col 1;
     // _body.ColumnSpacing supplies the shared GalleryChromeGap between them so dock children drop their own right margin.
-    private bool DockSharesColumnWithPanel => _contextOpen && !ContextOverPicture && !IsPictureOnlySlideshow
+    private bool ContextInOwnColumn => !ContextOverPicture || BottomDock != null && _nativeOverlayFallback;
+    private bool DockSharesColumnWithPanel => _contextOpen && ContextInOwnColumn && !IsPictureOnlySlideshow
         && !(OverlayControlsEffective && _nativeOverlayActive);
 
     private bool HasGalleryPopup => Commands.CommandRouter.HasOpenPopup((Control?)TopLevel.GetTopLevel(this) ?? this)
@@ -227,21 +228,23 @@ internal sealed partial class GalleryViewer
         };
         _postEdgeIndicator.Click += (_, e) =>
         {
-            // Transient access, like the edge: do not persist a hover/open preference.
-            OpenEdgePostContext();
+            // Explicit access owns the right overlay without persisting an open preference.
+            OpenEdgePostContext(hover: BottomDock == null);
             _lastPostActivity = Stopwatch.GetTimestamp();
-            FocusRevealedPanel(_contextPanel);
+            if (BottomDock != null) FocusRightOverlayAfterPlacement(_contextPanel, () => FocusRevealedPanel(_contextPanel));
+            else FocusRevealedPanel(_contextPanel);
             UpdateViewerInteractionTimer();
             e.Handled = true;
         };
     }
 
-    private void OpenEdgePostContext()
+    private void OpenEdgePostContext(bool hover = true)
     {
+        if (!PrepareRightOverlayForOpen(hover)) return;
         // SetContextOpen also stops advancement. Stop it here without changing the
         // native playing/paused intent, even with the legacy PauseSlideshow default.
         PauseSlideshow(pauseVideo: false);
-        SetContextOpen(true, notify: false, hover: true);
+        SetContextOpen(true, notify: false, hover: hover);
     }
 
     private void FocusRevealedPanel(Control panel)
@@ -261,6 +264,7 @@ internal sealed partial class GalleryViewer
     private void UpdateEdgeIndicators()
     {
         UpdateFilmstripPlacement();
+        UpdateBottomDockFooterInset();
         // Buttons have no native resources to Dispose. On stop/detach release their
         // parent and any tooltip popup; do not reparent them into a closing window.
         if (_viewerInteractionStopped)
@@ -379,6 +383,12 @@ internal sealed partial class GalleryViewer
         _overlayFooter.Children.Add(_overlayTransportHost);
         _overlayFooter.SizeChanged += (_, _) =>
         {
+            if (BottomDock != null && _overlayFooter.IsVisible && _overlayFooter.Bounds.Height > 0
+                && _bottomDockFooterHeight != _overlayFooter.Bounds.Height)
+            {
+                _bottomDockFooterHeight = _overlayFooter.Bounds.Height;
+                BottomDock.RefreshFit();
+            }
             UpdateEdgeIndicators();
             if (_contextOpen) LayoutContextPlacement();
         };
@@ -430,6 +440,7 @@ internal sealed partial class GalleryViewer
                 && (_playbackPreferences.OverlayControls || _playbackPreferences.OverlayPostContext);
             ApplyOverlayBackgrounds();
             LayoutContext();
+            BottomDock?.RefreshFit();
             ApplyChrome();
             UpdateFavoriteIndicators();
             RefreshPlaybackControls();
@@ -483,14 +494,20 @@ internal sealed partial class GalleryViewer
         // Narrow viewers (below CompactPostWidth) lay the post panel over the picture, as the overlay option does, so the
         // picture keeps its area instead of being replaced by the panel.
         bool overlay = ContextOverPicture;
+        if (_contextOpen && overlay && BottomDock is { } dock)
+        {
+            if (dock.Plan.IsOverlay && _contextPanel.IsKeyboardFocusWithin) dock.DismissOverlay(restoreFocus: false);
+            else if (dock.Plan.IsOverlay || dock.Plan.IsFull) QueueBottomDockPlacement();
+        }
         bool overlayOption = PostOverlayEffective;
         if (overlay != _contextOverPicture) { _contextOverPicture = overlay; ApplyOverlayBackgrounds(); }
-        MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body);
+        bool alongside = ContextInOwnColumn;
+        MoveOverlayControl(_contextPanel, alongside ? _body : OverlayHost);
         bool panelVisible = _contextOpen && !IsPictureOnlySlideshow;
         _contextPanel.IsVisible = panelVisible;
         double gap = WorkspaceMetrics.GalleryChromeGap;
-        _body.ColumnSpacing = panelVisible && !overlay ? gap : 0;
-        if (overlay)
+        _body.ColumnSpacing = panelVisible && alongside ? gap : 0;
+        if (!alongside)
         {
             _contextPanel.Width = ContextOverlayWidth;
             _contextPanel.HorizontalAlignment = HorizontalAlignment.Right;
@@ -501,6 +518,8 @@ internal sealed partial class GalleryViewer
                 ? (_overlayFooter is { IsVisible: true } ? _overlayFooter.Bounds.Height : 0)
                 : (!_nativeOverlayActive && _dockStack is { IsVisible: true } ? _dockStack.Bounds.Height : 0);
             double bottomMargin = footerHeight > 0 ? footerHeight + gap : transportInset + gap;
+            if (!_nativeOverlayActive && BottomDock is { Plan.IsPinned: true } pinnedDock)
+                bottomMargin += pinnedDock.Plan.ReservedHeight;
             // Both the optional overlay and the narrow panel share the shared GalleryChromeGap and stay above whichever footer is shown.
             _contextPanel.Margin = new Thickness(gap, PostPanelTopInset(ContextOverlayWidth, gap, gap), gap, bottomMargin);
             Grid.SetColumn(_contextPanel, 0); Grid.SetColumnSpan(_contextPanel, 1);
@@ -508,13 +527,14 @@ internal sealed partial class GalleryViewer
         }
         else
         {
-            _contextPanel.Width = DockedContextWidth;
+            double width = overlay ? ContextOverlayWidth : DockedContextWidth;
+            _contextPanel.Width = width;
             _contextPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
             _contextPanel.VerticalAlignment = VerticalAlignment.Stretch;
             // F1: full-height docked side panel spans all rows of _body (Col 1) and keeps the shared GalleryChromeGap
             // on top, right, and bottom; _body.ColumnSpacing supplies the same gap between picture/dock and panel,
             // so the panel bottom stays flush with the dock regardless of footer visibility or external native roots.
-            _contextPanel.Margin = new Thickness(0, PostPanelTopInset(DockedContextWidth, gap, gap), gap, gap);
+            _contextPanel.Margin = new Thickness(0, PostPanelTopInset(width, gap, gap), gap, gap);
             Grid.SetColumn(_contextPanel, 1); Grid.SetColumnSpan(_contextPanel, 1);
             Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 3);
         }
@@ -665,7 +685,7 @@ internal sealed partial class GalleryViewer
             _pointerInPost = Inside(_contextPanel);
             _pointerOnControlsIndicator = _overlayHidden && Inside(_controlsEdgeIndicator);
             _pointerOnPostIndicator = Inside(_postEdgeIndicator);
-            if (surface.IsAttachedToVisualTree())
+            if (surface.IsAttachedToVisualTree() && BottomDock?.ContainsDockPoint(pixel) != true)
             {
                 var hit = GalleryEdgeHit.At(surface.PointToClient(pixel), surface.Bounds.Size)
                     .WithoutPanelOverlap(_pointerInControls, _pointerInPost,
@@ -812,6 +832,7 @@ internal sealed partial class GalleryViewer
     {
         if (_terminalRetirement || _viewerInteractionStopped) return;
         _keyboardInteraction = false;
+        if (BottomDock?.IsDockInput(e.Source) == true) return;
         bool hidden = _overlayHidden, postWasOpen = _contextOpen;
         bool contact = e.Pointer.Type != PointerType.Mouse;
         // Ignore the new contact's implicit capture when it begins in the bottom reveal zone.
@@ -847,7 +868,7 @@ internal sealed partial class GalleryViewer
     }
     private void OnOverlayPointerWheel(object? sender, PointerWheelEventArgs e)
     {
-        if (_terminalRetirement || _viewerInteractionStopped) return;
+        if (_terminalRetirement || _viewerInteractionStopped || BottomDock?.IsDockInput(e.Source) == true) return;
         bool hidden = _overlayHidden, postWasOpen = _contextOpen;
         RememberPointer(sender, e);
         RevealHoveredPanels();
@@ -855,7 +876,7 @@ internal sealed partial class GalleryViewer
     }
     private void OnOverlayTap(object? sender, TappedEventArgs e)
     {
-        if (_terminalRetirement || _viewerInteractionStopped) return;
+        if (_terminalRetirement || _viewerInteractionStopped || BottomDock?.IsDockInput(e.Source) == true) return;
         if (_swallowRevealTap) e.Handled = true;
     }
 

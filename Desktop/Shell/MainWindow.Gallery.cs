@@ -259,6 +259,7 @@ public partial class MainWindow
             StampOmittedEntries = stampOmittedEntries,
             StampScopeTotal = stampScopeTotal
         };
+        ConfigureGalleryBottomDock(_gallery);
         _gallery.Filmstrip.AllowsMedia = _gallery.AllowsMedia;
         SetBooruFilmstripPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         ConfigureGalleryScrubPreview();
@@ -621,20 +622,22 @@ public partial class MainWindow
             ? new(media.NumberAt(_galleryIndex) ?? 0, media.Count, false) : current);
     }
 
-    private async Task ReadGalleryPostAsync(GalleryEntry entry)
+    private Task ReadGalleryPostAsync(GalleryEntry entry) => entry.Post is { } post
+        ? ReadGalleryPostAsync(new ArchivePostId(entry.Key.Thread, post.PostId)) : Task.CompletedTask;
+
+    private async Task ReadGalleryPostAsync(ArchivePostId post)
     {
-        if (entry.Post == null) return;
         int request = _galleryRequest;
         // F1: the gallery stays open (and says so) for a thread the archive does not hold, before anything is suspended.
-        if (!await ArchiveHoldsJumpTargetAsync(entry.Key.Thread, () => request == _galleryRequest && _gallery != null && !_isClosing)) return;
+        if (!await ArchiveHoldsJumpTargetAsync(post.Thread, () => request == _galleryRequest && _gallery != null && !_isClosing)) return;
         if (!NavigateWorkspace(WorkspacePage.Archive, activateArchive: false)) return;
         request = _galleryRequest;
         OpenGalleryReader();
         if (!_largeReaderOpen) return;
         SuspendGallery();
-        await ArchivePage.LoadThreadAsync(entry.Key.Thread);
+        await ArchivePage.LoadThreadAsync(post.Thread);
         if (request == _galleryRequest && _gallerySuspended && _gallery != null)
-            await ArchivePage.FocusPostAsync(entry.Post.PostId);
+            await ArchivePage.FocusPostAsync(post.PostId);
     }
 
     private async Task ReadGalleryQuoteAsync(ArchiveQuote quote)

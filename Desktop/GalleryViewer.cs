@@ -306,6 +306,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_helpOpen) { SetHelp(false); return true; }
         if (TryDismissThreadTagSection()) return true;
         if (_contextOpen) { SetContextOpen(false); return true; }
+        if (BottomDock is { } dock && (dock.Plan.IsFull || dock.Plan.IsOverlay))
+        {
+            dock.DismissByEscape();
+            return true;
+        }
         return false;
     }
 
@@ -595,6 +600,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             UpdateToolbarDensity();
             LayoutContext();
             ApplyChrome(); // the width moves blocks under "More" in the plan's overflow order
+            BottomDock?.RefreshFit();
         };
         _viewport.SizeChanged += (_, _) =>
         {
@@ -693,6 +699,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         RefreshTaggingTexts();
         UpdateGalleryStampBar();
         PresentModeSwitch();
+        LocalizeBottomDock();
     }
 
     // Names, icons, labels and tooltips of the toolbar and menu controls from the current language, shortcuts and density.
@@ -1139,13 +1146,23 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ApplyChrome();
     }
 
-    private void SetContextOpen(bool open, bool notify = true, bool hover = false)
+    private void SetContextOpen(bool open, bool notify = true, bool hover = false) =>
+        ApplyContextOpen(open, notify, hover, restoreFocus: true);
+
+    private void ApplyContextOpen(bool open, bool notify, bool hover, bool restoreFocus)
     {
+        if (open && !_contextOpen && !PrepareRightOverlayForOpen(hover)) return;
         bool hadFocus = _contextPanel.IsKeyboardFocusWithin;
         _hoverContextOpen = hover && open;
         if (!hover && !open && notify) _suppressPostHoverUntilExit = true;
         if (_contextOpen == open) return;
         _contextOpen = open;
+        if (!open && _bottomDockSelectedPost != null)
+        {
+            _bottomDockSelectedPost = null;
+            _contextDirty = true;
+            ++_contextGeneration;
+        }
         bool tagOnly = !open && ReleaseTagPanel(); // the slot closed under the tag panel: it goes, the post panel's preference stays
         // Deliberate reading stops automatic progression until explicit restart;
         // opening a panel is never permission to pause the native video itself.
@@ -1157,7 +1174,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         UpdateContextButton();
         ApplyChrome(); // the info line's rating yields to the panel's rows while the panel is open (QW5)
         RefreshPlaybackControls();
-        if (!open && (!hover || hadFocus)) FocusGallerySurface();
+        if (restoreFocus && !open && (!hover || hadFocus)) FocusGallerySurface();
         if (notify && !hover && !tagOnly) ContextOpenChanged?.Invoke(open);
     }
 
@@ -1409,6 +1426,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ResetViewForMedium(entry);
         ReleaseTransientOverlays();
         TrackFocusTagTransfer(entry, _entry);
+        _bottomDockSelectedPost = null;
         _entry = entry; _manualZoom = _actualZoom = false; _panX = _panY = 0;
         RefreshSpread();
         RefreshFitModeRows();
@@ -1460,7 +1478,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 _video.ShortcutFocusRequested += ReclaimGallerySurface;
                 _video.DurationChanged += OnVideoDurationChanged;
                 _video.LoopChanged += OnVideoLoopChanged;
-                _video.TransportControl.SizeChanged += (_, _) => { if (_contextOpen) LayoutContextPlacement(); };
+                _video.TransportControl.SizeChanged += (_, _) =>
+                {
+                    if (_contextOpen) LayoutContextPlacement();
+                    BottomDock?.RefreshFit();
+                };
                 WorkViewElement.SetId(_video.TransportControl, "gallery.video.transport"); Mark(_video.TransportControl);
                 WorkViewElement.SetId(_video.PlayerMenuControl, "gallery.video.player-menu"); Mark(_video.PlayerMenuControl);
                 _video.FullscreenRequested += () => FullscreenRequested?.Invoke();
@@ -1476,6 +1498,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             BindVideoPlaybackSignals(request);
             ApplyEffectiveVideoLoop();
             _video.Configure(resumeAutoplay ?? EffectiveVideoAutoplay, _videoStartMuted, _videoVolume);
+            _video.SetNativeSurfaceCovered(_bottomDockFull);
             _image.IsVisible = _status.IsVisible = false; _video.IsVisible = true;
             ApplyOverlayPlacement();
             if (_nativeOverlayUnsupported)
@@ -1641,6 +1664,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void UpdateContext()
     {
         ++_contextGeneration; // Invalidate callbacks retained by controls from an older entry/revision/language.
+        RefreshBottomDockThread();
         _provenance.Text = MediaProvenanceText.Summary(_entry?.AttachmentResolution?.Binding, _entry?.Asset);
         _provenance.IsVisible = !_mediaFocus && !string.IsNullOrEmpty(_provenance.Text);
         if (_entry == null) { ClearPostSections(); _contextDirty = false; return; }
@@ -1673,11 +1697,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         });
         try
         {
-            GalleryPostParts parts = BuildPostParts(entry, ContextCommand);
-            _context.Rating = PostDecisionSection();
-            _context.Tags = BuildPostTagsSection();
+            CapturedPost? selectedPost = _bottomDockSelectedPost;
+            GalleryPostParts parts = selectedPost == null ? BuildPostParts(entry, ContextCommand)
+                : BuildBottomDockPostParts(entry, selectedPost, ContextCommand);
+            _context.Rating = selectedPost == null ? PostDecisionSection() : null;
+            _context.Tags = selectedPost == null ? BuildPostTagsSection() : null;
             _context.Info = _postFactsVisible ? parts.Info : null;
-            if (_tagNames != null)
+            if (selectedPost == null && _tagNames != null)
             {
                 Button edit = ContextCommand(parts.Actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.edit"),
                     () => OnSidePanelSegmentRequested(GallerySidePanelSegment.Tags, focusContent: true));
@@ -1731,23 +1757,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         }
         if (entry.Post is { } post)
         {
-            string subject = ArchivePresentation.PlainText(post.Subject);
-            if (!string.IsNullOrWhiteSpace(subject)) AddContext(info, subject, "workspace-panel-title", "GalleryPostSubject");
-            string text = ArchivePresentation.PlainText(post.Html);
-            if (!string.IsNullOrWhiteSpace(text)) AddContext(info, text, "workspace-post-body", "GalleryPostText");
-            if (Uri.TryCreate(entry.ThreadUrl, UriKind.Absolute, out Uri? threadUrl) && threadUrl.Scheme is "http" or "https")
-            {
-                WrapPanel quotes = new() { Name = "GalleryPostQuotes", ItemSpacing = 8, LineSpacing = 8 };
-                foreach (ArchiveQuote quote in ArchiveQuoteParser.Parse(entry.Key.Thread, entry.ThreadUrl!, post))
-                {
-                    if (quote.Target == null || quote.IsExternal) continue;
-                    Button chip = command(quotes, "GalleryQuote", quote.Label, () => { PauseSlideshow(); QuoteRequested?.Invoke(quote); });
-                    CommandBindings.BindExisting(chip, "reader.open-quote");
-                    WorkspaceChips.MarkOffered(chip);
-                    chip.Tag = quote.Target;
-                }
-                if (quotes.Children.Count > 0) info.Children.Add(quotes);
-            }
+            AddPostContent(entry, post, info, command);
             Button show = command(actions, "GalleryReadPost", Texts.T("gallery.viewer10"),
                 () => { PauseSlideshow(); ReadPostRequested?.Invoke(entry); });
             PanelActionStack.Present(show, CommandCatalog.Get("gallery.show-in-thread").Icon,
@@ -1776,6 +1786,28 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         }
         AddFileFacts(info, entry);
         return new(info, actions);
+    }
+
+    private void AddPostContent(GalleryEntry entry, CapturedPost post, StackPanel info,
+        Func<Panel, string, string, Action, Button> command)
+    {
+        string subject = ArchivePresentation.PlainText(post.Subject);
+        if (!string.IsNullOrWhiteSpace(subject)) AddContext(info, subject, "workspace-panel-title", "GalleryPostSubject");
+        string text = ArchivePresentation.PlainText(post.Html);
+        if (!string.IsNullOrWhiteSpace(text)) AddContext(info, text, "workspace-post-body", "GalleryPostText");
+        if (Uri.TryCreate(entry.ThreadUrl, UriKind.Absolute, out Uri? threadUrl) && threadUrl.Scheme is "http" or "https")
+        {
+            WrapPanel quotes = new() { Name = "GalleryPostQuotes", ItemSpacing = 8, LineSpacing = 8 };
+            foreach (ArchiveQuote quote in ArchiveQuoteParser.Parse(entry.Key.Thread, entry.ThreadUrl!, post))
+            {
+                if (quote.Target == null || quote.IsExternal) continue;
+                Button chip = command(quotes, "GalleryQuote", quote.Label, () => { PauseSlideshow(); QuoteRequested?.Invoke(quote); });
+                CommandBindings.BindExisting(chip, "reader.open-quote");
+                WorkspaceChips.MarkOffered(chip);
+                chip.Tag = quote.Target;
+            }
+            if (quotes.Children.Count > 0) info.Children.Add(quotes);
+        }
     }
 
     internal static string FormatPostAssociation(GalleryEntry entry)
@@ -1879,6 +1911,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             return;
         }
         if (QuickTagFieldOwnsKey(e)) return;
+        if (RouteBottomDockKey(routingOwner, e)) return;
         if (RevealForKeyboard(e)) return;
         if (CommandBindings.Matches(e, "window.fullscreen")) { FullscreenRequested?.Invoke(); e.Handled = true; return; }
         if (CommandBindings.Matches(e, "viewer.shortcut-help"))
@@ -1985,7 +2018,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         else if (CommandBindings.Matches(e, "media.details")) { if (_entry != null) DetailsRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "gallery.show-in-thread"))
         {
-            if (_entry?.Post != null) { PauseSlideshow(); ReadPostRequested?.Invoke(_entry); }
+            if (_bottomDockSelectedPost is { } post && _entry is { } current) RequestBottomDockPostInThread(current, post);
+            else if (_entry?.Post != null) { PauseSlideshow(); ReadPostRequested?.Invoke(_entry); }
             else if (_entry != null) ExplainBlocked(MeowChan.Desktop.MediaActions.MediaMenuReasons.NoPost); // as the menu entry says
         }
         else if (CommandBindings.Matches(e, ReaderPlaybackMenu.GalleryExtras.PostBookmarkCommandId)) { if (_entry != null && PostBookmarkRequested != null) RequestPostBookmark(_entry); }
@@ -2151,6 +2185,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private VideoPlaybackMode? _suspendedPlaybackMode;
     internal async Task SuspendMediaAsync()
     {
+        SuspendBottomDock(true);
         // Reader suspension retires the drawable/input, not the user's play/pause choice.
         // Returning must not turn a paused video into autoplay because config still says On.
         if (!_videoSuspended) _suspendedPlaybackMode = _video?.PlaybackMode;
@@ -2171,6 +2206,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
     internal Task ResumeMediaAsync()
     {
+        SuspendBottomDock(false);
         UpdateGifPresentation();
         if (!_videoSuspended || _entry == null || _video == null) return Task.CompletedTask;
         _videoSuspended = false;
@@ -2181,6 +2217,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal async Task StopAsync()
     {
         Volatile.Write(ref _terminalRetirement, true);
+        SuspendBottomDock(true);
         ReleaseGalleryStampBar();
         _galleryStampRun?.Dispose();
         foreach (var reclaim in _pointerFocusReclaims) reclaim.Dispose();

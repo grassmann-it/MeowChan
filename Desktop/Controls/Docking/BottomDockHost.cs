@@ -54,6 +54,8 @@ internal sealed class BottomDockHost : Decorator
     private bool _tabLoadingSuspended;
     private bool _presentationSuppressed;
     private bool _applyingFit;
+    private bool _fitInvalidated;
+    private double _bottomInset;
     private Control? _lastMainFocus;
     private Control? _focusBeforeDock;
 
@@ -160,6 +162,9 @@ internal sealed class BottomDockHost : Decorator
     internal BottomDockTabStrip TabStrip => _tabStrip;
     internal bool IsOverlayOpen => Plan.IsOverlay;
     internal bool IsFocusWithinDock => _dockFrame.IsKeyboardFocusWithin || _grip.IsKeyboardFocusWithin;
+    internal bool IsDockInput(object? source) => source is Visual visual && IsInsideDock(visual);
+    internal bool ContainsDockPoint(PixelPoint screenPoint) => _dockFrame.IsEffectivelyVisible && _dockFrame.IsAttachedToVisualTree()
+        && new Rect(_dockFrame.Bounds.Size).Contains(_dockFrame.PointToClient(screenPoint));
 
     internal bool HandleToggleShortcut { get; set; } = true;
     internal Func<Size, string?, BottomDockFitContext>? FitContext { get; set; }
@@ -167,6 +172,17 @@ internal sealed class BottomDockHost : Decorator
     internal Action? FocusMainFallback { get; set; }
     internal Func<bool>? TryDismissLightbox { get; set; }
     internal Func<bool>? TryDismissOpenPost { get; set; }
+
+    internal double BottomInset
+    {
+        get => _bottomInset;
+        set
+        {
+            if (_bottomInset == value) return;
+            _bottomInset = value;
+            ReapplyIfLaidOut();
+        }
+    }
 
     internal string? HintText
     {
@@ -393,19 +409,19 @@ internal sealed class BottomDockHost : Decorator
         Size size = new(
             double.IsFinite(availableSize.Width) ? availableSize.Width : 1280,
             double.IsFinite(availableSize.Height) ? availableSize.Height : 720);
-        if (_viewport != size) Apply(size);
-        _grid.Measure(size);
+        if (_viewport != size || _fitInvalidated) Apply(size);
+        _grid.Measure(DockViewport(size));
         return size;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        if (_viewport != finalSize)
+        if (_viewport != finalSize || _fitInvalidated)
         {
             Apply(finalSize);
-            _grid.Measure(finalSize);
+            _grid.Measure(DockViewport(finalSize));
         }
-        _grid.Arrange(new Rect(finalSize));
+        _grid.Arrange(new Rect(DockViewport(finalSize)));
         return finalSize;
     }
 
@@ -533,8 +549,10 @@ internal sealed class BottomDockHost : Decorator
     }
 
     private BottomDockPlan Fit(Size viewport, bool overlayOpen) =>
-        BottomDockPlan.Fit(viewport, _presentationSuppressed ? _wish with { Mode = DockMode.Hidden } : _wish,
+        BottomDockPlan.Fit(DockViewport(viewport), _presentationSuppressed ? _wish with { Mode = DockMode.Hidden } : _wish,
             _limits, overlayOpen, _forceOverlay, FitContext?.Invoke(viewport, _activeTabId));
+
+    private Size DockViewport(Size viewport) => new(viewport.Width, Math.Max(0, viewport.Height - _bottomInset));
 
     private void SetWishInternal(DockWish wish, bool notify)
     {
@@ -548,13 +566,15 @@ internal sealed class BottomDockHost : Decorator
 
     private void ReapplyIfLaidOut()
     {
-        if (!_applyingFit && _viewport is { } size) Apply(size);
+        if (_applyingFit) _fitInvalidated = true;
+        else if (_viewport is { } size) Apply(size);
         InvalidateMeasure();
     }
 
     private void Apply(Size viewport)
     {
         _applyingFit = true;
+        _fitInvalidated = false;
         try { ApplyFit(viewport); }
         finally { _applyingFit = false; }
     }
