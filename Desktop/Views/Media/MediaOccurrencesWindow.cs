@@ -8,7 +8,9 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
@@ -55,26 +57,51 @@ internal sealed class MediaOccurrencesWindow : Window
         summary.Classes.Add("workspace-meta");
         TextBlock favorite = new() { Name = "MediaOccurrencesFavorite", IsVisible = tile.IsGroup };
         favorite.Classes.Add("workspace-meta");
-        StackPanel rows = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 16) };
+        StackPanel rows = new()
+        {
+            Spacing = WorkspaceMetrics.Space8,
+            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset)
+        };
         List<FolderVersionNoticeControl> versionNotices = [];
         List<Action> localizeRows = new(tile.Occurrences.Count);
         foreach (MediaLibraryEntry entry in tile.Occurrences)
         {
             // A folder file is told apart by its folder's name; it has no board or thread.
             bool folderFile = entry.FolderItemId != null;
+            bool threadOccurrence = !folderFile && entry.BooruPostId == null;
             string thread = string.IsNullOrWhiteSpace(entry.ThreadTitle) ? "#" + entry.Thread.Thread : entry.ThreadTitle;
-            TextBlock where = new() { Name = "MediaOccurrenceWhere", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+            SelectableTextBlock where = new()
+            {
+                Name = "MediaOccurrenceWhere",
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                Focusable = true,
+                IsTabStop = false,
+                [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Section")
+            };
             where.Classes.Add("section-title");
-            TextBlock file = new() { Name = "MediaOccurrenceFile", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+            SelectableTextBlock file = new()
+            {
+                Name = "MediaOccurrenceFile",
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                Focusable = true,
+                IsTabStop = false
+            };
             TextBlock tags = new() { Name = "MediaOccurrenceTags", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
             TextBlock claims = new() { Name = "MediaOccurrenceFindings", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-            foreach (TextBlock text in new[] { file, tags, claims }) text.Classes.Add("workspace-meta");
-            Button show = new() { Name = "MediaOccurrenceShow", IsEnabled = canJump(entry),
-                HorizontalAlignment = HorizontalAlignment.Left };
+            foreach (TextBlock text in new TextBlock[] { file, tags, claims }) text.Classes.Add("workspace-meta");
+            Button show = new()
+            {
+                Name = "MediaOccurrenceShow",
+                IsVisible = threadOccurrence,
+                IsEnabled = threadOccurrence && canJump(entry),
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            ToolTip.SetShowOnDisabled(show, true);
             show.Click += (_, _) => showInThread(entry);
             // Every row has its own Show in thread: the name says which occurrence it opens.
             string Description() => string.Join(Environment.NewLine, new[] { where.Text, file.Text, tags.Text, claims.Text }.Where(part => !string.IsNullOrEmpty(part)));
-            StackPanel row = new() { Name = "MediaOccurrence", Spacing = 4, Children = { where, file, claims, tags, show } };
+            StackPanel row = new() { Name = "MediaOccurrence", Spacing = WorkspaceMetrics.Space4, Children = { where, file, claims, tags, show } };
             // Extra content of a row (the hint about a changed folder file) can ask for the row's own tags to be shown again.
             if (extraOf?.Invoke(entry, () => { tags.Text = tagsOf(entry); AutomationProperties.SetName(row, Description()); }) is { } extra)
             {
@@ -104,6 +131,10 @@ internal sealed class MediaOccurrencesWindow : Window
                 claims.IsVisible = !string.IsNullOrEmpty(claims.Text);
                 show.Content = Texts.T("media.showInThread");
                 AutomationProperties.SetName(show, ShowName((string)show.Content, where.Text));
+                string? showUnavailable = threadOccurrence && !show.IsEnabled && entry.PostId == null
+                    ? Texts.T("media.tile.unassigned") : null;
+                ToolTip.SetTip(show, showUnavailable);
+                AutomationProperties.SetHelpText(show, showUnavailable);
                 if (_sourceTagRows.TryGetValue(entry, out SourceTagRow? source))
                 {
                     source.Description = Description();
@@ -125,7 +156,13 @@ internal sealed class MediaOccurrencesWindow : Window
         DialogWindow.Frame(this, DialogFrame.Build(header, rows, footer: null), modal: false);
         DialogEscape.Attach(this, tryCancelLocal: () => versionNotices.Any(notice => notice.TryCancel()));
         Localize();
-        Opened += (_, _) => Texts.Changed += OnLanguageChanged;
+        Opened += (_, _) =>
+        {
+            Texts.Changed += OnLanguageChanged;
+            Control? firstAction = rows.GetVisualDescendants().OfType<Button>()
+                .FirstOrDefault(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Focusable && button.IsTabStop);
+            if (firstAction == null || !firstAction.Focus()) Focus();
+        };
         Closed += (_, _) => Texts.Changed -= OnLanguageChanged;
 
         if (_sourceTagRows.Count != 0)

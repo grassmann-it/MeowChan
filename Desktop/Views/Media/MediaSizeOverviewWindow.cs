@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -29,7 +31,7 @@ internal sealed class MediaSizeOverviewWindow : Window
     private readonly ComboBox _format = new() { Name = "MediaSizeFormat", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _listLabel = Text("MediaSizeLargestLabel");
     private readonly ListBox _largest = new() { Name = "MediaSizeLargest", MaxHeight = 260 };
-    private readonly TextBlock _details = Text("MediaSizeDetails");
+    private readonly SelectableTextBlock _details = new() { Name = "MediaSizeDetails", TextWrapping = TextWrapping.Wrap, Focusable = true };
     private readonly TextBlock _empty = Text("MediaSizeEmpty");
 
     private IReadOnlyList<MediaLibraryEntry>? _matches;
@@ -54,7 +56,18 @@ internal sealed class MediaSizeOverviewWindow : Window
         foreach (Control control in new Control[] { _format, _largest, _totals, _coverage, _details, _status })
             AutomationProperties.SetAutomationId(control, control.Name);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16), Spacing = 8 };
+        ScrollViewer.SetHorizontalScrollBarVisibility(_largest, ScrollBarVisibility.Disabled);
+        _largest.ItemTemplate = new FuncDataTemplate<string>((value, _) =>
+        {
+            TextBlock text = new() { Text = value, TextTrimming = TextTrimming.CharacterEllipsis };
+            ToolTip.SetTip(text, string.IsNullOrEmpty(value) ? null : value);
+            return text;
+        });
+        StackPanel body = new()
+        {
+            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset),
+            Spacing = WorkspaceMetrics.Space8
+        };
         foreach (Control control in new Control[] { _basis, _status, _formatLabel, _format, _totals, _coverage, _aliases, _listLabel, _largest, _empty, _details })
             body.Children.Add(control);
         DialogWindow.Frame(this, DialogFrame.Build(null, body, footer: null), modal: false);
