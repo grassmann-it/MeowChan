@@ -144,8 +144,8 @@
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="DiskPeakDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
-                            <TextBlock x:Name="ProcessDiskReadText" TextWrapping="Wrap" FontFeatures="tnum" />
-                            <TextBlock x:Name="UnattributedDiskReadText" TextWrapping="Wrap" FontFeatures="tnum" />
+                            <TextBlock x:Name="ProcessDiskReadText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
+                            <TextBlock x:Name="UnattributedDiskReadText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             <TextBlock x:Name="ProcessDiskReadSourceText" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                                 <Grid Width="82" RowDefinitions="*,*">

@@ -89,17 +89,17 @@ internal sealed class IoGraphPenCache
 
     internal (Pen Baseline, Pen Primary, Pen Secondary, Pen? Guide) Get(
         IBrush? stroke, IBrush? secondaryStroke, IBrush? guideStroke, double thickness,
-        IReadOnlyList<double> dashes, ThemeVariant? theme)
+        IReadOnlyList<double> dashes, ThemeVariant? theme, double guideThickness = 0.5)
     {
         if (_pens is { } pens && ReferenceEquals(pens.Baseline.Brush, stroke)
             && ReferenceEquals(pens.Secondary.Brush, secondaryStroke) && ReferenceEquals(pens.Guide?.Brush, guideStroke)
-            && pens.Primary.Thickness.Equals(thickness) && Equals(_theme, theme) && SameDashes(dashes))
+            && pens.Primary.Thickness.Equals(thickness) && (pens.Guide?.Thickness ?? guideThickness).Equals(guideThickness) && Equals(_theme, theme) && SameDashes(dashes))
             return pens;
 
         _dashes = new ImmutableDashStyle(dashes, 0);
         _theme = theme;
         _pens = (new Pen(stroke, 1), new Pen(stroke, thickness), new Pen(secondaryStroke, thickness, _dashes),
-            guideStroke is null ? null : new Pen(guideStroke, 0.5));
+            guideStroke is null ? null : new Pen(guideStroke, guideThickness));
         return _pens.Value;
     }
 

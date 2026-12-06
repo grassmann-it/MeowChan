@@ -57,9 +57,12 @@ public sealed class MetricSparkline : Control
     internal int SecondarySampleCount => _secondary.Length;
     internal bool HasActivity => !_idle;
     internal bool IsIdle => _idle;
+    /// <summary>Full-pixel guide lines: half-pixel pens washed out to half intensity, most visibly on the light theme.</summary>
+    private const double GuideThickness = 1.0;
+
     internal IBrush? EffectiveSecondaryStroke => SecondaryStroke ?? Stroke;
     internal (Pen Baseline, Pen Primary, Pen Secondary, Pen? Guide) RenderPens =>
-        _penCache.Get(Stroke, EffectiveSecondaryStroke, GuideStroke, LineThickness, IoGraph.SecondaryDashes, ActualThemeVariant);
+        _penCache.Get(Stroke, EffectiveSecondaryStroke, GuideStroke, LineThickness, IoGraph.SecondaryDashes, ActualThemeVariant, GuideThickness);
 
     internal void SetSeries(float[] primary, float[]? secondary, int capacity)
     {
@@ -129,7 +132,8 @@ public sealed class MetricSparkline : Control
             context.DrawLine(guidePen, new Point(1, bottom - 0.5 * height), new Point(width + 1, bottom - 0.5 * height));
             context.DrawLine(guidePen, new Point(1, bottom - height), new Point(width + 1, bottom - height));
         }
-        using (context.PushOpacity(_idle ? 0.55 : 0.35))
+        bool light = ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light;
+        using (context.PushOpacity(light ? (_idle ? 0.9 : 0.7) : (_idle ? 0.55 : 0.35)))
             context.DrawLine(pens.Baseline, new Point(1, bottom), new Point(width + 1, bottom));
         if (_idle || (_primary.Length < 2 && _secondary.Length < 2)) return;
         if (_geometryDirty || _geometrySize != Bounds.Size) BuildGeometry(bottom);

@@ -178,5 +178,11 @@
   "gallery.post.associationPost": {"text": "#{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "gallery.quality.zoomPercent": {"text": "{0}%", "reason": "Number formatted with a percent sign matching locale convention."},
   "gallery.quality.dimensions": {"text": "{0} × {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
-  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."}
+  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "perf.unit.perMinute": {"text": "/min", "reason": "Per-minute unit suffix; the abbreviation “min” is identical in this language."},
+  "perf.span.minutes": {"text": "−{0} min", "reason": "Minus sign, count and the minute abbreviation “min”, identical in this language."},
+  "perf.span.seconds": {"text": "−{0} s", "reason": "Minus sign, count and the SI second symbol “s”."},
+  "perf.duration.hoursMinutes": {"text": "{0} h {1} min", "reason": "Hour symbol “h” and minute abbreviation “min” are identical in this language."},
+  "perf.duration.minutesSeconds": {"text": "{0} min {1} s", "reason": "Minute abbreviation “min” and SI second symbol “s” are identical in this language."},
+  "perf.duration.seconds": {"text": "{0} s", "reason": "Count and the SI second symbol “s”."}
 }

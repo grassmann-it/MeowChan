@@ -459,9 +459,9 @@ public partial class PerformancePage : UserControl, IDisposable
         string top = format(graph.Peak);
         string half = format(graph.Peak / 2.0);
         SetText(scaleText, Texts.T("perf.scale", top));
-        bool active = graph.HasActivity;
-        axisTop.IsVisible = active;
-        axisHalf.IsVisible = active;
+        // Y-axis labels stay visible when idle so every chart keeps the same left gutter.
+        axisTop.IsVisible = true;
+        axisHalf.IsVisible = true;
         SetText(axisTop, top);
         SetText(axisHalf, half);
         string graphName = Texts.T("perf.graph.name", Texts.T(metricKey), top);
