@@ -139,7 +139,10 @@ internal sealed class LayoutMenuPanel : StackPanel
     private readonly Func<LayoutMenuModel> _source;
     private readonly Action<LayoutMenuRow> _invoke;
     private readonly string _rowClass;
-    private readonly TextBlock _title = new() { Classes = { "workspace-meta" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(16, 8, 16, 4) };
+    private readonly TextBlock _title = new MenuSubtitle
+    {
+        Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 8, 16, 4)
+    };
     private readonly List<RowView> _views = [];
     private string? _signature;
 
@@ -262,7 +265,7 @@ internal sealed class LayoutMenuPanel : StackPanel
                     [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Border")
                 });
             case LayoutMenuRowKind.Note:
-                TextBlock note = new() { Text = row.Label, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(16, 4) };
+                TextBlock note = new MenuSubtitle { Text = row.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 4) };
                 note.Classes.Add("workspace-meta");
                 return new RowView(row, null, null, note, null, null, note);
         }
