@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -187,16 +188,48 @@ public sealed class GalleryCacheIntegrityTests
         (Img first, _) = await GalleryImageCache.DecodeThrough(cache, Decode, firstEntry, Fit, CancellationToken.None);
         cache.Release(first);
         int preloaded = 0;
-        GalleryPreloader<Img> preloader = new(cache, async (entry, request, token) =>
+        GalleryPreloader<Img> preloader = new(cache, (_, _, _, _) =>
         {
             preloaded++;
-            return await Decode(entry, request, token);
+            return Task.FromResult((new Img(100, 100), Info));
         }, TimeSpan.Zero);
 
         await preloader.Schedule(new[] { firstEntry, secondEntry }, 0, Fit, ahead: 1, behind: 0);
 
         Assert.Equal(0, preloaded);
         Assert.Equal(1, cache.Count);
+    }
+
+    [Fact]
+    public async Task AStaleSharedCacheCandidateDoesNotMakePreloadReadTheReplacementSourceTwice()
+    {
+        using TempDirectory temp = new();
+        byte[] bytes = "identical image bytes"u8.ToArray();
+        GalleryEntry stale = await EntryAsync(Path.Combine(temp.Path, "stale"), "image.png", bytes);
+        GalleryEntry neighbor = await EntryAsync(Path.Combine(temp.Path, "neighbor"), "image.png", bytes);
+        GalleryEntry shown = await EntryAsync(Path.Combine(temp.Path, "shown"), "image.png", "different bytes"u8.ToArray());
+        GalleryImageCache<Img> cache = new(image => image.Size, Budget);
+        using Img cached = new(100, 100);
+        cache.Release(cache.Add(GalleryImageCache.KeyOf(stale)!, cached, Info, GalleryImageCache.Capture(stale)!));
+        File.Delete(stale.Asset.Path);
+
+        byte[] observed = new byte[bytes.Length];
+        GalleryPreloader<Img> preloader = new(cache, (_, source, _, _) =>
+        {
+            source.ReadExactly(observed);
+            return Task.FromResult((new Img(100, 100), Info));
+        }, TimeSpan.Zero);
+        IntegrityReadMeter.Scope? reads = null;
+        try
+        {
+            await preloader.Schedule(GalleryPreloadWindow.Capture([shown, neighbor], 0, 1, 0), Fit,
+                measureBackgroundReads: () => reads = IntegrityReadMeter.Measure(new BandwidthLimiter(long.MaxValue)));
+            Assert.Equal(1, preloader.Decoded);
+            Assert.Equal(bytes, observed);
+            Assert.True(cached.Disposed);
+            Assert.Equal(bytes.Length, Assert.IsType<IntegrityReadMeter.Scope>(reads).Bytes);
+        }
+        finally { cache.Clear(); }
     }
 
     [Fact]
@@ -220,7 +253,11 @@ public sealed class GalleryCacheIntegrityTests
         cache.Release(first);
         probe.Close();
 
-        GalleryPreloader<Img> preloader = new(cache, Decode, TimeSpan.Zero);
+        GalleryPreloader<Img> preloader = new(cache, (_, _, _, _) =>
+        {
+            Interlocked.Increment(ref decodes);
+            return Task.FromResult((new Img(100, 100), Info));
+        }, TimeSpan.Zero);
         Task preload = preloader.Schedule(new[] { firstEntry, secondEntry }, 0, Fit, ahead: 1, behind: 0);
 
         // The first warm verification is already completed by the memo, so a direct RunAsync call would reach Capture/Touch
@@ -475,7 +512,11 @@ public sealed class GalleryCacheIntegrityTests
         cache.VerifiedFiles.Clear();
         if (preload)
         {
-            GalleryPreloader<Img> preloader = new(cache, Decode, TimeSpan.Zero);
+            GalleryPreloader<Img> preloader = new(cache, (_, _, _, _) =>
+            {
+                decodes++;
+                return Task.FromResult((new Img(100, 100), Info));
+            }, TimeSpan.Zero);
             await preloader.Schedule(new[] { entry }, 0, Fit, ahead: 1, behind: 0);
         }
         else

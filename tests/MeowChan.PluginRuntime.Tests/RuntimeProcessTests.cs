@@ -439,10 +439,17 @@ public sealed class RuntimeProcessTests
     {
         using Workspace workspace = new();
         await using PluginWorkerManager manager = new();
+        TaskCompletionSource<(IPluginWorkerClient Client, PluginWorkerSnapshot Snapshot)> recovered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.ProductionRecoveryChanged += client => recovered.TrySetResult((client, client.Snapshot));
         await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        Assert.False(recovered.Task.IsCompleted); // ordinary first start is not a recovery outcome
         int original = Assert.IsType<int>(worker.Snapshot.ProcessId);
         using Process process = Process.GetProcessById(original);
         process.Kill();
+        var notice = await recovered.Task.WaitAsync(HangGuard);
+        Assert.Same(worker, notice.Client);
+        Assert.Equal("ready", notice.Snapshot.State);
+        Assert.Equal(1L, notice.Snapshot.RecoveryCount);
         await WaitUntilAsync(() => worker.Snapshot is { State: "ready", RecoveryCount: 1 }, HangGuard);
         Assert.NotEqual(original, worker.Snapshot.ProcessId);
         Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread(), Operation).WaitAsync(HangGuard));
@@ -616,6 +623,8 @@ public sealed class RuntimeProcessTests
                 return artifact;
             }
         };
+        TaskCompletionSource<PluginWorkerSnapshot> blockedNotice = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.ProductionRecoveryChanged += client => blockedNotice.TrySetResult(client.Snapshot);
         PluginWorkerLaunch normal = Launch(workspace.Path);
         List<string> arguments = [.. normal.Arguments];
         await using IPluginWorkerClient worker = await manager.StartAsync(normal with { Arguments = arguments }, Artifact(), Configuration, new Services());
@@ -636,6 +645,7 @@ public sealed class RuntimeProcessTests
         PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(() => waiting.WaitAsync(HangGuard));
         Assert.Equal("protocol", failure.Code);
         Assert.Equal("intervention-required", worker.Snapshot.State);
+        Assert.Equal("intervention-required", (await blockedNotice.Task.WaitAsync(HangGuard)).State);
         Assert.Equal(3, Volatile.Read(ref starts));
     }
 

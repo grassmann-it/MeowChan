@@ -99,28 +99,64 @@ public partial class MainWindow
         };
     }
 
-    private DispatcherTimer? _pluginRecoveryNotices;
-    private Dictionary<string, (long Restarts, bool Blocked)> _seenPluginRecovery = new(StringComparer.Ordinal);
+    private readonly object _pluginRecoveryGate = new();
+    private PluginSession? _pluginRecoverySource;
+    private bool _pluginRecoveryPosted;
+    private Dictionary<string, (long Registration, long Restarts, bool Blocked)> _seenPluginRecovery = new(StringComparer.Ordinal);
 
     private void StartPluginRecoveryNotices()
     {
-        if (_session.Plugins is not { } plugins || _pluginRecoveryNotices != null) return;
-        // One notification per sample, even if a shared process affected many plugins.
-        _pluginRecoveryNotices = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background,
-            (_, _) => ShowPluginRecoveryNotices(plugins));
-        _pluginRecoveryNotices.Start();
+        if (_session.Plugins is not { } plugins) return;
+        lock (_pluginRecoveryGate)
+        {
+            if (_pluginRecoverySource != null) return;
+            _pluginRecoverySource = plugins;
+            plugins.ProductionRecoveryChanged += QueuePluginRecoveryNotices;
+        }
+        QueuePluginRecoveryNotices(plugins); // Include outcomes that preceded the restore barrier.
+    }
+
+    private void StopPluginRecoveryNotices()
+    {
+        lock (_pluginRecoveryGate)
+        {
+            if (_pluginRecoverySource is { } plugins) plugins.ProductionRecoveryChanged -= QueuePluginRecoveryNotices;
+            _pluginRecoverySource = null;
+            _pluginRecoveryPosted = false;
+        }
+        _seenPluginRecovery.Clear();
+    }
+
+    private void QueuePluginRecoveryNotices(PluginSession plugins)
+    {
+        lock (_pluginRecoveryGate)
+        {
+            if (_pluginRecoverySource != plugins || _pluginRecoveryPosted) return;
+            _pluginRecoveryPosted = true;
+        }
+        // Coalesce notifications already pending on the dispatcher, with no periodic wakeup.
+        Dispatcher.UIThread.Post(() =>
+        {
+            lock (_pluginRecoveryGate)
+            {
+                if (_pluginRecoverySource != plugins) return;
+                _pluginRecoveryPosted = false;
+            }
+            ShowPluginRecoveryNotices(plugins);
+        }, DispatcherPriority.Background);
     }
 
     private void ShowPluginRecoveryNotices(PluginSession plugins)
     {
         if (_isClosing) return;
-        Dictionary<string, (long Restarts, bool Blocked)> current = new(StringComparer.Ordinal);
+        Dictionary<string, (long Registration, long Restarts, bool Blocked)> current = new(StringComparer.Ordinal);
         List<string> restarted = [], blocked = [];
         foreach (var item in plugins.GetProductionWorkerSnapshots())
         {
             var before = _seenPluginRecovery.GetValueOrDefault(item.PluginId);
+            if (before.Registration != item.RegistrationId) before = default;
             bool needsIntervention = item.Worker.State == "intervention-required";
-            current[item.PluginId] = (item.Worker.RecoveryCount, needsIntervention);
+            current[item.PluginId] = (item.RegistrationId, item.Worker.RecoveryCount, needsIntervention);
             string name = item.Name ?? item.PluginId;
             if (needsIntervention && !before.Blocked) blocked.Add(name);
             else if (!needsIntervention && item.Worker.ProcessId != null && item.Worker.State != "unavailable"

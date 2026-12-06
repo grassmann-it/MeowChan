@@ -215,6 +215,43 @@ public sealed class DiskReadMeteringAuditTests
     }
 
     [Fact]
+    public async Task BufferedManifestProofReturnsTheHashedBytesAcrossSegmentsAndRejectsChangedBytes()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        byte[] payload = new byte[140 * 1024 + 17];
+        new Random(42).NextBytes(payload);
+        using (MemoryStream source = new(payload))
+            await new MediaStore().CommitAsync(CreateItem(board, directory.Path, "buffered", payload), source, CancellationToken.None);
+        MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory.Path);
+        MediaAssetReference asset = Assert.Single(snapshot.GetPage());
+
+        using IntegrityReadMeter.Scope reads = IntegrityReadMeter.Measure(new BandwidthLimiter(long.MaxValue));
+        using (Stream verified = await snapshot.OpenBufferedVerifiedReadAsync(asset.AssetId, payload.Length, CancellationToken.None))
+        {
+            Assert.Equal(0, verified.Position);
+            Assert.Equal(payload.Length, verified.Length);
+            byte[] crossing = new byte[32];
+            verified.Seek(64 * 1024 - 7, SeekOrigin.Begin);
+            verified.ReadExactly(crossing);
+            Assert.Equal(payload.AsSpan(64 * 1024 - 7, crossing.Length).ToArray(), crossing);
+            Assert.Equal(payload.Length - 1, verified.Seek(-1, SeekOrigin.End));
+            Assert.Equal(payload[^1], verified.ReadByte());
+            Assert.Equal(-1, verified.ReadByte());
+            verified.Position = 0;
+            byte[] copy = new byte[payload.Length];
+            verified.ReadExactly(copy);
+            Assert.Equal(payload, copy);
+            Assert.Equal(payload.Length, reads.Bytes);
+        }
+
+        payload[^1] ^= 1;
+        await File.WriteAllBytesAsync(asset.Path, payload);
+        await Assert.ThrowsAsync<InvalidDataException>(() => snapshot.OpenBufferedVerifiedReadAsync(asset.AssetId, payload.Length, CancellationToken.None));
+        Assert.Equal(2L * payload.Length, reads.Bytes);
+    }
+
+    [Fact]
     public async Task BudgetedVerificationAndDecodeCountEachFilePassOnce()
     {
         using TempDirectory directory = new();
@@ -240,9 +277,20 @@ public sealed class DiskReadMeteringAuditTests
             new VerifiedFileMemo(), Reserve, open => open(), CancellationToken.None);
         Assert.Equal(payload.Length, Volatile.Read(ref local.DiskRead) - before);
         using BudgetedMediaReadStream decoder = new(verified, Reserve, CancellationToken.None);
-        decoder.ReadExactly(new byte[payload.Length]);
+        byte[] header = new byte[8];
+        for (int i = 0; i < 20; i++) decoder.ReadExactly(header);
+        Assert.Equal(payload.Length + 64 * 1024, reserved); // one refill, not one reservation per tiny read
+        decoder.Seek(0, SeekOrigin.Begin);
+        await decoder.ReadExactlyAsync(header);
+        Assert.Equal(payload.Length + 64 * 1024, reserved); // a seek and async read inside the block are free
+        decoder.Seek(64 * 1024, SeekOrigin.Begin);
+        decoder.ReadExactly(header);
         Assert.Equal(2 * payload.Length, Volatile.Read(ref local.DiskRead) - before);
         Assert.Equal(2 * payload.Length, reserved);
+        decoder.Seek(0, SeekOrigin.Begin);
+        decoder.ReadExactly(header);
+        Assert.Equal(2 * payload.Length + 64 * 1024, reserved); // an evicted range refills at disk cost
+        Assert.Equal(reserved, Volatile.Read(ref local.DiskRead) - before);
     }
 
     [Fact]

@@ -7,9 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
-using MeowChan.Downloader;
 using MeowChan.Gallery;
-using MeowChan.Storage;
 using SkiaSharp;
 
 namespace MeowChan.Desktop;
@@ -142,22 +140,11 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         return declared;
     }
 
-    private static async Task<bool> NeedsWebpFrameCountAsync(Stream source, CancellationToken token, BandwidthLimiter? limit = null)
+    private static async Task<bool> NeedsWebpFrameCountAsync(Stream source, CancellationToken token)
     {
         const int extendedHeaderLength = 30;
         byte[] header = new byte[(int)Math.Min(source.Length, extendedHeaderLength)];
-        if (limit == null)
-            await source.ReadExactlyAsync(header.AsMemory(), token).ConfigureAwait(false);
-        else
-        {
-            int offset = 0;
-            while (offset < header.Length)
-            {
-                int read = await GalleryImageDecoder.ReadBudgetedAsync(source, header.AsMemory(offset), limit, token).ConfigureAwait(false);
-                if (read == 0) throw new EndOfStreamException();
-                offset += read;
-            }
-        }
+        await source.ReadExactlyAsync(header.AsMemory(), token).ConfigureAwait(false);
         if (!HasWebpHeader(header)) return false;
         long declared = ValidateWebpLength(header, source.Length);
         ReadOnlySpan<byte> chunk = header.AsSpan(12);
@@ -216,29 +203,34 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         finally { if (gateHeld) GlobalGifGate.Release(); }
     }
 
-    internal static async Task<bool> IsAnimatedWebpAsync(GalleryEntry entry, CancellationToken token)
+    internal static bool IsAnimatedWebp(Stream source, CancellationToken token)
     {
-        if (AnimationFormat(entry) != SKEncodedImageFormat.Webp) return false;
-        ValidateSourceLength(entry.Asset.Length);
-        await using Stream raw = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
-        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
-        Stream source = metered ?? raw;
-        BandwidthLimiter? limit = IntegrityReadMeter.ReadLimit;
-        if (!await NeedsWebpFrameCountAsync(source, token, limit).ConfigureAwait(false)) return false;
-        source.Position = 0;
-        using MemoryStream? buffered = limit == null ? null : new(
-            await GalleryImageDecoder.BufferBudgetedSourceAsync(source, entry.Asset.Length, limit, token).ConfigureAwait(false), writable: false);
-        await GlobalGifGate.WaitAsync(token).ConfigureAwait(false);
+        long original = source.Position;
         try
         {
             token.ThrowIfCancellationRequested();
-            using SKManagedStream managed = new(buffered ?? source, disposeManagedStream: false);
-            using SKCodec? codec = SKCodec.Create(managed);
-            bool animated = codec is { EncodedFormat: SKEncodedImageFormat.Webp, FrameCount: > 1 };
-            token.ThrowIfCancellationRequested();
-            return animated;
+            source.Position = 0;
+            Span<byte> header = stackalloc byte[12];
+            if (source.Length < header.Length) return false;
+            source.ReadExactly(header);
+            if (!HasWebpHeader(header)) return false;
+            long end = ValidateWebpLength(header, source.Length);
+            Span<byte> chunk = stackalloc byte[8];
+            int frames = 0;
+            while (source.Position < end)
+            {
+                token.ThrowIfCancellationRequested();
+                if (end - source.Position < chunk.Length) throw new InvalidDataException();
+                source.ReadExactly(chunk);
+                long length = BinaryPrimitives.ReadUInt32LittleEndian(chunk[4..]);
+                long next = source.Position + length + (length & 1); // RIFF pads odd chunks.
+                if (next > end) throw new InvalidDataException();
+                if (chunk[..4].SequenceEqual("ANMF"u8) && length >= 16 && ++frames == 2) return true;
+                source.Position = next;
+            }
+            return false;
         }
-        finally { GlobalGifGate.Release(); }
+        finally { source.Position = original; }
     }
 
     internal static Task<GifFrameDecoder?> OpenAsync(GalleryEntry entry, CancellationToken cancellationToken, PixelSize? viewport = null) =>

@@ -7,7 +7,6 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using MeowChan.Gallery;
 using MeowChan.Diagnostics;
-using MeowChan.Downloader;
 using MeowChan.Storage;
 using SkiaSharp;
 
@@ -113,27 +112,18 @@ internal static class GalleryImageDecoder
     /// A decode for the preloader: it starts only while no decode of the shown image is waiting, does not report to
     /// <see cref="DecodeStarted"/> and never queues ahead of a foreground decode. A decode already running is not interrupted.
     /// </summary>
-    internal static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeBackgroundAsync(GalleryEntry entry,
-        GalleryDecodeRequest request, CancellationToken cancellationToken) => DecodeCoreAsync(entry, request, background: true, cancellationToken);
+    internal static async Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeBackgroundAsync(GalleryEntry entry,
+        Stream verifiedSource, GalleryDecodeRequest request, CancellationToken cancellationToken)
+    {
+        await EnterGateAsync(entry, background: true, cancellationToken).ConfigureAwait(false);
+        try { return DecodeVerified(verifiedSource, entry, request, null, cancellationToken); }
+        finally { Gate.Release(); }
+    }
 
     private static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeCoreAsync(GalleryEntry entry,
         GalleryDecodeRequest request, bool background, CancellationToken cancellationToken,
         int? previewMaximumPixels = null, Action? verified = null) => Task.Run(async () =>
     {
-        // Skia pulls and seeks synchronously. Read the bounded encoded source in budgeted blocks
-        // before taking the shared codec gate, so no budget wait can hold up the shown image.
-        if (background && !previewMaximumPixels.HasValue && IntegrityReadMeter.ReadLimit is { } limit)
-        {
-            RequireImageLength(entry);
-            byte[] bytes;
-            await using (Stream raw = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken).ConfigureAwait(false))
-                bytes = await BufferBudgetedSourceAsync(raw, entry.Asset.Length, limit, cancellationToken).ConfigureAwait(false);
-            using MemoryStream input = new(bytes, writable: false);
-            await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
-            try { return DecodeVerified(input, entry, request, previewMaximumPixels, cancellationToken); }
-            finally { Gate.Release(); }
-        }
-
         await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
         try
         {
@@ -191,33 +181,6 @@ internal static class GalleryImageDecoder
             value: (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height);
         if (cancellationToken.IsCancellationRequested) { bitmap.Dispose(); cancellationToken.ThrowIfCancellationRequested(); }
         return (bitmap, info);
-    }
-
-    internal static async Task<byte[]> BufferBudgetedSourceAsync(Stream raw, long length, BandwidthLimiter limit, CancellationToken token)
-    {
-        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
-        Stream stream = metered ?? raw;
-        byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
-        int offset = 0;
-        while (offset < bytes.Length)
-        {
-            int read = await ReadBudgetedAsync(stream, bytes.AsMemory(offset, Math.Min(64 * 1024, bytes.Length - offset)),
-                limit, token).ConfigureAwait(false);
-            if (read == 0) throw new EndOfStreamException();
-            offset += read;
-        }
-        if (await ReadBudgetedAsync(stream, new byte[1], limit, token).ConfigureAwait(false) != 0)
-            throw new InvalidDataException(Localization.Texts.T("gallery.image.error.unsupported"));
-        return bytes;
-    }
-
-    // The caller already metered the file stream; only charge the shared budget here.
-    internal static async ValueTask<int> ReadBudgetedAsync(Stream stream, Memory<byte> buffer, BandwidthLimiter limit, CancellationToken token)
-    {
-        int read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
-        IntegrityReadMeter.Add(read);
-        if (read > 0) await limit.ThrottleAsync(read, token).ConfigureAwait(false);
-        return read;
     }
 
     // Avalonia's width/height convenience decoders truncate the other dimension
