@@ -9,6 +9,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Commands;
@@ -37,6 +38,7 @@ public partial class StatisticsPage : UserControl, IDisposable
     private IDisposable? _statusHide;
     private bool _restoreResetFocus;
     private long _resetFocusGeneration;
+    private long _layoutFocusGeneration;
     private readonly Thickness _pageMargin;
 
     public StatisticsPage()
@@ -145,6 +147,10 @@ public partial class StatisticsPage : UserControl, IDisposable
         StatisticsHelpButton.HelpTextOverride = Texts.T("stats.footnote");
         ResetStatisticsButton.Content = Texts.T("stats.reset");
         CommandBindings.EnsureIconBeforeText(ResetStatisticsButton, "rotate-ccw");
+        CommandBindings.BindExisting(ResetStatisticsButton, StatisticsRowMenu.Reset);
+        string resetTip = CommandBindings.Tooltip(StatisticsRowMenu.Reset);
+        ToolTip.SetTip(ResetStatisticsButton, resetTip);
+        AutomationProperties.SetHelpText(ResetStatisticsButton, resetTip);
         StatisticsActions.RefreshOverflowLabel();
         ResetConfirmTitle.Text = Texts.T("stats.reset");
         OverlayFrame.MakeClose(ResetConfirmClose, Texts.T("stats.reset.cancel"));
@@ -290,8 +296,77 @@ public partial class StatisticsPage : UserControl, IDisposable
     private void OnSourcesSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         bool compact = e.NewSize.Width < 900;
+        if (StatisticsGrid.IsVisible == !compact && CompactSources.IsVisible == compact) return;
+        Visual? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+        bool gridHadFocus = compact && (StatisticsGrid.IsKeyboardFocusWithin || ContainsFocus(StatisticsGrid, focused));
+        bool compactHadFocus = !compact && (CompactSources.IsKeyboardFocusWithin || ContainsFocus(CompactSources, focused));
+        StatisticsRow? focusedRow = gridHadFocus
+            ? StatisticsGrid.SelectedItem as StatisticsRow
+            : compactHadFocus ? CompactRowOf(focused) : null;
+
         StatisticsGrid.IsVisible = !compact;
         CompactSources.IsVisible = compact;
+
+        if (!gridHadFocus && !compactHadFocus) return;
+        long generation = ++_layoutFocusGeneration;
+        if (compact)
+        {
+            if (TryFocusCompactRow(focusedRow)) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation != _layoutFocusGeneration || _ended || !CompactSources.IsVisible || ResetConfirmation.IsOpen) return;
+                if (HasActiveControlFocus()) return;
+                if (!TryFocusCompactRow(focusedRow)) FocusReset();
+            }, DispatcherPriority.Loaded);
+        }
+        else
+        {
+            if (focusedRow != null && _rows.Contains(focusedRow)) StatisticsGrid.SelectedItem = focusedRow;
+            if (StatisticsGrid.Focus()) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation != _layoutFocusGeneration || _ended || !StatisticsGrid.IsVisible || ResetConfirmation.IsOpen) return;
+                if (HasActiveControlFocus()) return;
+                if (!StatisticsGrid.Focus()) FocusReset();
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
+    private static bool ContainsFocus(Control surface, Visual? focused) =>
+        focused != null && (ReferenceEquals(focused, surface) || surface.IsVisualAncestorOf(focused));
+
+    private bool HasActiveControlFocus() =>
+        TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control current
+        && current.IsEffectivelyVisible && !ReferenceEquals(current, TopLevel.GetTopLevel(this));
+
+    private StatisticsRow? CompactRowOf(Visual? source)
+    {
+        if (source == null) return null;
+        Expander? expander = null;
+        foreach (Visual node in source.GetSelfAndVisualAncestors())
+        {
+            if (ReferenceEquals(node, StatisticsCompactList)) return expander?.DataContext as StatisticsRow;
+            if (node is Expander candidate && expander == null) expander = candidate;
+        }
+        return null;
+    }
+
+    private bool TryFocusCompactRow(StatisticsRow? preferred = null)
+    {
+        if (!CompactSources.IsVisible) return false;
+        Expander? expander = preferred != null
+            ? StatisticsCompactList.GetVisualDescendants().OfType<Expander>()
+                .FirstOrDefault(candidate => ReferenceEquals(candidate.DataContext, preferred) && candidate.IsEffectivelyVisible)
+            : null;
+        expander ??= StatisticsCompactList.GetVisualDescendants().OfType<Expander>()
+            .FirstOrDefault(candidate => candidate.IsEffectivelyVisible);
+        if (expander == null) return false;
+        Control? target = expander.GetVisualDescendants().OfType<ToggleButton>()
+            .FirstOrDefault(button => button.Name == "ExpanderHeader" && button.IsEffectivelyVisible && button.Focusable)
+            ?? expander.GetVisualDescendants().OfType<ToggleButton>()
+                .FirstOrDefault(button => button.IsEffectivelyVisible && button.Focusable)
+            ?? (expander.Focusable ? expander : null);
+        return target?.Focus() == true;
     }
 
     private void OnErrorLinkClick(object? sender, RoutedEventArgs e)
@@ -307,6 +382,7 @@ public partial class StatisticsPage : UserControl, IDisposable
     /// <summary>Leaving the page withdraws an open question: it would still be there on the way back.</summary>
     internal void Deactivate()
     {
+        ++_layoutFocusGeneration;
         CloseConfirmation(focusReset: false);
         ResetStatusPanel.IsVisible = false;
         _statusHide?.Dispose();
@@ -314,9 +390,10 @@ public partial class StatisticsPage : UserControl, IDisposable
 
     internal void FocusContent()
     {
+        ++_layoutFocusGeneration;
         if (ResetConfirmation.IsOpen) CancelResetButton.Focus();
         else if (StatisticsGrid.IsVisible) StatisticsGrid.Focus();
-        else FocusReset();
+        else if (!TryFocusCompactRow(StatisticsGrid.SelectedItem as StatisticsRow)) FocusReset();
     }
 
     private void OnResetClick(object? sender, RoutedEventArgs e) => OpenConfirmation();
@@ -324,6 +401,7 @@ public partial class StatisticsPage : UserControl, IDisposable
     private void OpenConfirmation()
     {
         if (_ended || _hub == null || _resetting) return;
+        ++_layoutFocusGeneration;
         ResetStatusPanel.IsVisible = false;
         _statusHide?.Dispose();
         _restoreResetFocus = true;
