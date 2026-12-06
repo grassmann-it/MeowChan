@@ -278,7 +278,7 @@ public sealed class PluginSelectionList : ListBox
         private readonly StatusLabel _repairStatus = new();
         private readonly Button _repair = new() { Classes = { "bar-flat", "plugin-row-review" }, Focusable = false };
         private readonly CheckBox _mark = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 0, IsTabStop = false };
-        private readonly ToggleSwitch _toggle = new() { OnContent = null, OffContent = null, Width = 40, VerticalAlignment = VerticalAlignment.Center, IsTabStop = false };
+        private readonly ToggleSwitch _toggle = new() { OnContent = null, OffContent = null, [!WidthProperty] = new DynamicResourceExtension("Workspace.Size.SwitchTrack"), VerticalAlignment = VerticalAlignment.Center, IsTabStop = false };
         private readonly TrimTipTextBlock _groupName = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock _groupCount = new() { Classes = { "muted", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
 
@@ -294,10 +294,16 @@ public sealed class PluginSelectionList : ListBox
             };
             var identity = new Grid { ColumnDefinitions = new("Auto,*"), Children = { _mark, _name } };
             Grid.SetColumn(_name, 1);
-            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,40"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { identity, statusSlot, _toggle } };
+            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { identity, statusSlot, _toggle } };
             Grid.SetColumn(statusSlot, 1);
             Grid.SetColumn(_toggle, 2);
-            var rowBody = new Border { Child = rowGrid, MinHeight = 40, Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4), Classes = { "plugin-list-row" } };
+            var rowBody = new Border
+            {
+                Child = rowGrid,
+                [!MinHeightProperty] = new DynamicResourceExtension("Workspace.Layout.RowHeight.Comfortable"),
+                Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4),
+                Classes = { "plugin-list-row" }
+            };
             var groupGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { _groupName, _groupCount } };
             Grid.SetColumn(_groupCount, 1);
             var groupBody = new Border { Child = groupGrid, MinHeight = WorkspaceMetrics.CompactRowHeight, Padding = new Thickness(WorkspaceMetrics.Space12, 0) };

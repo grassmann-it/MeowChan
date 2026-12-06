@@ -16,7 +16,8 @@
                     <TextBlock x:Name="SourcesEmpty" Classes="workspace-empty-text" />
                     <Button x:Name="SourcesEmptyAdd" HorizontalAlignment="Center" Click="OnSourcesEmptyAddClick" />
                 </controls:WorkspaceEmptyState>
-                <TextBlock x:Name="SourcesListNoMatches" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False"
+                <TextBlock x:Name="SourcesListNoMatches" Classes="workspace-empty-text" TextWrapping="Wrap" IsVisible="False"
+                           TextAlignment="Center" HorizontalAlignment="Center" Margin="{StaticResource Workspace.Inset.EmptyState}"
                            AutomationProperties.LiveSetting="Polite" />
                 <plugins:PluginSelectionList x:Name="SourceCards" Grid.Row="1" />
               </Grid>
@@ -28,7 +29,7 @@
                         <TextBlock x:Name="SourceOverviewSummary" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                     </ToggleButton>
                     <ScrollViewer Grid.Row="1" x:Name="SourceOverviewScroll" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Spacing="8">
+                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="SourceOverviewTitle" Classes="section-title" TextWrapping="Wrap" />
                             <TextBlock x:Name="SourceOverviewStatus" Classes="workspace-meta" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             <TextBlock x:Name="SourceOverviewAttention" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
@@ -39,10 +40,10 @@
                                 </Expander.Header>
                                 <StackPanel x:Name="SourceOverviewInactiveActions" />
                             </Expander>
-                            <Border x:Name="SourceOverviewWorkersPanel" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Workspace.Border}" Padding="0,8,0,0" IsVisible="False">
-                                <StackPanel Spacing="4">
+                            <Border x:Name="SourceOverviewWorkersPanel" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Workspace.Line.Subtle}" IsVisible="False">
+                                <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                     <TextBlock x:Name="SourceOverviewWorkersTitle" Classes="section-title" TextWrapping="Wrap" />
-                                    <StackPanel x:Name="SourceOverviewWorkers" Spacing="4" />
+                                    <StackPanel x:Name="SourceOverviewWorkers" Spacing="{StaticResource Workspace.Space.4}" />
                                 </StackPanel>
                             </Border>
                             <TextBlock Tag="sources.overview.pick" Classes="workspace-help localized plugin-prose" TextWrapping="Wrap" />
@@ -55,16 +56,16 @@
                 </Grid>
               </Border>
               <Border x:Name="SourceDetailsPanel" Grid.Column="1" Grid.Row="1" Classes="workspace-section">
-                <ScrollViewer x:Name="SourcesScroll" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer x:Name="SourcesScroll" HorizontalScrollBarVisibility="Disabled" Padding="0,0,12,0">
                 <StackPanel Spacing="{StaticResource Workspace.Space.12}">
                     <!-- The way back at the far left, then the heading (HeaderBar back slot, Tom's rule 14.11.). -->
                     <controls:HeaderBar>
-                        <Button x:Name="SourceBackButton" controls:HeaderBar.IsBack="True" VerticalAlignment="Top" IsVisible="False" Click="OnBackClick" />
-                        <TextBlock x:Name="SourceHeading" Classes="section-title" TextWrapping="Wrap" Focusable="True" />
-                        <Button x:Name="SourceShowOverview" controls:HeaderBar.IsEnd="True" Classes="bar-flat" IsVisible="False" Click="OnShowSourceOverviewClick" />
+                        <Button x:Name="SourceBackButton" controls:HeaderBar.IsBack="True" VerticalAlignment="Center" IsVisible="False" Click="OnBackClick" />
+                        <TextBlock x:Name="SourceHeading" Classes="section-title" TextWrapping="Wrap" Focusable="True" VerticalAlignment="Center" />
+                        <Button x:Name="SourceShowOverview" controls:HeaderBar.IsEnd="True" Classes="bar-flat" VerticalAlignment="Center" IsVisible="False" Click="OnShowSourceOverviewClick" />
                     </controls:HeaderBar>
                     <controls:WorkspaceBanner x:Name="SourceAttentionBanner" Type="Warning" ShowSeverityIcon="True" IsVisible="False">
-                        <StackPanel Spacing="8">
+                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="SourceAttentionReason" Classes="plugin-prose" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             <WrapPanel Classes="workspace-toolbar">
                                 <Button x:Name="SourcePluginSdk" Click="OnSourcePluginSdkClick" IsVisible="False" />
@@ -98,11 +99,18 @@
                     <!-- The capability cards fold in Barebones; whether capture works at all stays visible below them. -->
                     <Expander x:Name="CapabilitiesExpander" wv:WorkViewElement.Id="sources.detail.capabilities" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <Expander.Header><TextBlock Tag="ud.sources.capabilities" Classes="section-title localized" TextWrapping="Wrap" /></Expander.Header>
-                        <WrapPanel x:Name="CapabilityCards" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0" />
+                        <WrapPanel x:Name="CapabilityCards" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
+                            <WrapPanel.Margin>
+                                <Thickness Top="{StaticResource Workspace.Space.8}" />
+                            </WrapPanel.Margin>
+                        </WrapPanel>
                     </Expander>
                     <TextBlock x:Name="SourceCaptureAvailability" Classes="workspace-help plugin-prose" TextWrapping="Wrap" />
                     <Expander x:Name="AdapterDetails" wv:WorkViewElement.Id="sources.detail.technical" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                        <StackPanel Spacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0">
+                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                            <StackPanel.Margin>
+                                <Thickness Top="{StaticResource Workspace.Space.8}" />
+                            </StackPanel.Margin>
                             <TextBlock x:Name="SourceIdentity" Classes="workspace-meta mono" TextWrapping="Wrap" />
                             <TextBlock x:Name="SourceHosts" Classes="workspace-help" TextWrapping="Wrap" />
                             <TextBlock x:Name="SourceVersion" Classes="workspace-help" TextWrapping="Wrap" />
@@ -124,7 +132,10 @@
                              DoubleTapped="OnWatchDoubleTapped" KeyDown="OnWatchKeyDown">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="desktop:SourceWatchRow">
-                                <StackPanel Spacing="{StaticResource Workspace.Space.2}" Margin="0,4">
+                                <StackPanel Spacing="{StaticResource Workspace.Space.2}">
+                                    <StackPanel.Margin>
+                                        <Thickness Top="{StaticResource Workspace.Space.4}" Bottom="{StaticResource Workspace.Space.4}" />
+                                    </StackPanel.Margin>
                                     <TextBlock Text="{Binding Resource}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Resource}" />
                                     <TextBlock Text="{Binding Status}" Classes="workspace-meta" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -136,7 +147,10 @@
                         <Button x:Name="SourceOpenWatchButton" Tag="diagnostics.openWatch" Classes="localized bar-flat" Click="OnOpenWatchClick" ToolTip.ShowOnDisabled="True" />
                         <Button x:Name="SourceAllWatchesButton" Classes="bar-flat" Click="OnAllWatchesClick" IsVisible="False" />
                     </WrapPanel>
-                    <Border x:Name="SourcePluginBlock" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Workspace.Border}" Padding="0,12,0,0" IsVisible="False">
+                    <Border x:Name="SourcePluginBlock" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Workspace.Line.Subtle}" IsVisible="False">
+                        <Border.Padding>
+                            <Thickness Top="{StaticResource Workspace.Space.12}" />
+                        </Border.Padding>
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="SourcePluginSummary" Classes="section-title" TextWrapping="Wrap" />
                             <WrapPanel x:Name="SourcePluginSteps" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" />
@@ -147,7 +161,7 @@
                                 <Button x:Name="SourcePluginEnabled" Click="OnSourcePluginEnabledClick" />
                                 <Button x:Name="SourcePluginCandidate" Click="OnSourcePluginCandidateClick" />
                                 <Button x:Name="SourcePluginButton" wv:WorkViewElement.Id="sources.detail.plugin" Click="OnPluginClick" />
-                                <Button x:Name="SourcePluginMore" Classes="icon-square" Click="OnSourcePluginMoreClick" />
+                                <Button x:Name="SourcePluginMore" Classes="bar-flat icon-square" Click="OnSourcePluginMoreClick" />
                             </WrapPanel>
                         </StackPanel>
                     </Border>
