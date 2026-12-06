@@ -62,7 +62,8 @@ internal static partial class MediaPageChecks
 
             page.ResetFilters();
             await UntilAsync(() => page.ShownEntries.Count == 3 && page.FilterRevision == page.PublishedFilterRevision);
-            page.Grid.Selection.SelectedIndex = page.ShownEntries.ToList().FindIndex(entry => entry.PostId == "100");
+            MediaCollectionSnapshot beforeCheck = await session.MediaCollections.ReadAsync();
+            page.Grid.SelectedIndex = page.ShownEntries.ToList().FindIndex(entry => entry.PostId == "100");
             Button check = C<Button>(page, "MediaCheckCollection");
             await UntilAsync(() => check.IsEnabled);
             if (check.IsEffectivelyVisible) SmokeActionClick.Execute(check);
@@ -81,8 +82,10 @@ internal static partial class MediaPageChecks
             SmokeActionClick.Execute(open);
             await UntilAsync(() => !picker.IsVisible && page.ShownEntries.Count == 0 && page.FilterRevision == page.PublishedFilterRevision);
             Require(page.CurrentFilter() is { Label: "blue", MinimumRating: 3 }, "Checking a drop must use the saved filters.");
-            page.ApplyCollection((await session.MediaCollections.ReadAsync()).Searches.Single().Definition);
+            RemoveChip(page.FilterChips, 0);
             await UntilAsync(() => page.ShownEntries.Count == 1 && page.ShownEntries[0].PostId == "200");
+            Require((await session.MediaCollections.ReadAsync()).Identity == beforeCheck.Identity,
+                "Checking a drop must leave the saved collection intact.");
 
             dialog = await OpenAsync(shell, page, compact: true);
             SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsRename"));
