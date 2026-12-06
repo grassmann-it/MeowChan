@@ -920,10 +920,10 @@
                                 <TextBlock Text="{Binding GalleryFrameDirectoryHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBox x:Name="GalleryFrameDirectoryInput" Text="{Binding GalleryFrameDirectory, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=GalleryFrameDirectoryFieldLabel}" AutomationProperties.Name="{Binding GalleryFrameDirectoryLabel}" AutomationProperties.HelpText="{Binding GalleryFrameDirectoryHelp}" />
+                                <TextBox x:Name="GalleryFrameDirectoryInput" Text="{Binding GalleryFrameDirectory, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" AutomationProperties.LabeledBy="{Binding ElementName=GalleryFrameDirectoryFieldLabel}" AutomationProperties.Name="{Binding GalleryFrameDirectoryLabel}" AutomationProperties.HelpText="{Binding GalleryFrameDirectoryHelp}" />
                                 <Grid Classes="settings-actions" ColumnDefinitions="*,*">
-                                    <Button x:Name="GalleryFrameDirectoryBrowseButton" Content="{Binding BrowseLabel}" Click="OnBrowseGalleryFrameDirectoryClick" />
-                                    <Button x:Name="GalleryFrameDirectoryResetButton" Grid.Column="1" Content="{Binding GalleryFrameDirectoryResetLabel}" Click="OnResetGalleryFrameDirectoryClick" IsEnabled="{Binding CanResetGalleryFrameDirectory}" />
+                                    <Button x:Name="GalleryFrameDirectoryBrowseButton" Classes="settings-action-text" Content="{Binding BrowseLabel}" AutomationProperties.Name="{Binding BrowseLabel}" Click="OnBrowseGalleryFrameDirectoryClick" IsEnabled="{Binding IsEditable}" />
+                                    <Button x:Name="GalleryFrameDirectoryResetButton" Grid.Column="1" Classes="settings-action-text" Content="{Binding GalleryFrameDirectoryResetLabel}" AutomationProperties.Name="{Binding GalleryFrameDirectoryResetLabel}" Click="OnResetGalleryFrameDirectoryClick" IsEnabled="{Binding CanResetGalleryFrameDirectory}" />
                                 </Grid>
                                 <TextBlock x:Name="GalleryFrameDirectoryInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                             </StackPanel>

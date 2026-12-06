@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -86,12 +87,12 @@ public partial class SettingsEditor
         get => _galleryFrameDirectory;
         set
         {
-            SetField(ref _galleryFrameDirectory, value, nameof(GalleryFrameDirectory));
+            SetField(ref _galleryFrameDirectory, value ?? string.Empty, nameof(GalleryFrameDirectory));
             Raise(new[] { nameof(CanResetGalleryFrameDirectory) });
         }
     }
 
-    public bool CanResetGalleryFrameDirectory => !string.IsNullOrWhiteSpace(GalleryFrameDirectory);
+    public bool CanResetGalleryFrameDirectory => IsEditable && !string.IsNullOrWhiteSpace(GalleryFrameDirectory);
 
     public SettingsChoice? SelectedGallerySlideshowVideoRule
     {
@@ -167,6 +168,7 @@ public partial class SettingsEditor
                 ClearGalleryFrameDirectoryError();
             }
         }
+        catch (Exception exception) { SetErrorMessage("settings.notSaved", exception.Message); }
         finally { IsBusy = false; }
     }
 
@@ -435,7 +437,7 @@ public partial class SettingsEditor
         candidate.GalleryPostTagChipLimit = GetInteger(GalleryPostTagChipLimit, GalleryPostTagChipLimitLabel, Config.GalleryPostTagChipLimitMinimum, Config.GalleryPostTagChipLimitMaximum);
         candidate.GalleryFilmstripPreload = GetInteger(GalleryFilmstripPreload, GalleryFilmstripPreloadLabel, Config.GalleryFilmstripPreloadMinimum, Config.GalleryFilmstripPreloadMaximum);
         candidate.GalleryVideoSeekStepSeconds = GetInteger(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsLabel, Config.GalleryVideoSeekStepSecondsMinimum, Config.GalleryVideoSeekStepSecondsMaximum);
-        candidate.GalleryFrameDirectory = GalleryFrameDirectory;
+        candidate.GalleryFrameDirectory = GalleryFrameDirectory.Trim();
         candidate.MediaBadgeCollapseBelow = GetInteger(MediaBadgeCollapseBelow, MediaBadgeCollapseBelowLabel, Config.MediaBadgeCollapseBelowMinimum, Config.MediaBadgeCollapseBelowMaximum);
         candidate.MediaBadgeHideBelow = GetInteger(MediaBadgeHideBelow, MediaBadgeHideBelowLabel, Config.MediaBadgeHideBelowMinimum, Config.MediaBadgeHideBelowMaximum);
         candidate.MediaBadgeMaxPerCorner = GetInteger(MediaBadgeMaxPerCorner, MediaBadgeMaxPerCornerLabel, Config.MediaBadgeMaxPerCornerMinimum, Config.MediaBadgeMaxPerCornerMaximum);

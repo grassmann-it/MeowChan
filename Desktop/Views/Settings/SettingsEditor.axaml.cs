@@ -211,6 +211,7 @@ namespace MeowChan
                 {
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                 }
             }
         }
@@ -786,6 +787,7 @@ namespace MeowChan
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BusyStatusMessage)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                     BusyChanged?.Invoke(this, EventArgs.Empty);
                 }
             }

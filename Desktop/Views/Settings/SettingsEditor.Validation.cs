@@ -402,11 +402,11 @@ public partial class SettingsEditor
             SetErrorMessage(null);
     }
 
-    private void ShowGalleryFrameDirectoryError(string message)
+    private void ShowGalleryFrameDirectoryError(Func<string> message)
     {
-        GalleryFrameDirectoryInputError.Text = message;
+        GalleryFrameDirectoryInputError.Text = message();
         GalleryFrameDirectoryInputError.IsVisible = true;
-        SetFieldErrorHelp(GalleryFrameDirectoryInput, () => message);
+        SetFieldErrorHelp(GalleryFrameDirectoryInput, message);
         _firstInvalidInput ??= GalleryFrameDirectoryInput;
     }
 
@@ -414,7 +414,8 @@ public partial class SettingsEditor
     {
         string value = GalleryFrameDirectory;
         string trimmed = value.Trim();
-        bool invalidPath = value.Length > 4096 || value.Any(char.IsControl);
+        bool invalidPath = value.Length > 4096 || value.Any(char.IsControl)
+            || (!string.IsNullOrWhiteSpace(trimmed) && !System.IO.Path.IsPathFullyQualified(trimmed));
         bool exportConflict = !invalidPath && !string.IsNullOrWhiteSpace(trimmed)
             && !GalleryFrameFile.IsDedicatedFolder(trimmed, _config.LastExportDirectory);
         if (!invalidPath && !exportConflict)
@@ -422,9 +423,9 @@ public partial class SettingsEditor
             ClearGalleryFrameDirectoryError();
             return true;
         }
-        string message = exportConflict
-            ? Texts.T("settings.galleryFrameDirectoryExportConflict")
-            : Texts.T("settings.pathInvalid");
+        Func<string> message = exportConflict
+            ? () => Texts.T("settings.galleryFrameDirectoryExportConflict")
+            : () => Texts.T("profile.error.folderAbsolute");
         ShowGalleryFrameDirectoryError(message);
         return FinishFieldValidation(focusError);
     }

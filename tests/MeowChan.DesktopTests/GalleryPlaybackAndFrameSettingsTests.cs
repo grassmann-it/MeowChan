@@ -51,6 +51,25 @@ public sealed class GalleryPlaybackAndFrameSettingsTests : IDisposable
         Assert.True(clone.GalleryKeepVideoSpeed);
         Assert.Equal("/tmp/frames", clone.GalleryFrameDirectory);
 
+        Config copy = new();
+        copy.CopyFrom(source);
+        Assert.True(copy.GalleryKeepVideoSpeed);
+        Assert.Equal("/tmp/frames", copy.GalleryFrameDirectory);
+
+        Config live = new();
+        Config draft = live.Clone();
+        draft.GalleryKeepVideoSpeed = true;
+        draft.GalleryFrameDirectory = "/tmp/frames";
+        live.CopySettingsFieldsFrom(draft);
+        Assert.True(live.GalleryKeepVideoSpeed);
+        Assert.Equal("/tmp/frames", live.GalleryFrameDirectory);
+
+        Config live2 = new();
+        Config unchangedDraft = live2.Clone();
+        live2.GalleryKeepVideoSpeed = true;
+        live2.CopySettingsFieldsFrom(unchangedDraft);
+        Assert.True(live2.GalleryKeepVideoSpeed);
+
         Config applied = new();
         GalleryPlaybackPreferences.FromConfig(source).ApplyTo(applied);
         Assert.True(applied.GalleryKeepVideoSpeed);
@@ -71,13 +90,18 @@ public sealed class GalleryPlaybackAndFrameSettingsTests : IDisposable
     [MemberData(nameof(PackCodes))]
     public void BundledPackTranslatesAllSixGalleryPlaybackAndFrameSettingsKeys(string code)
     {
-        string path = Source(Path.Combine("Desktop", "Localization", "Packs", code + ".json"));
-        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        string json = Source(Path.Combine("Desktop", "Localization", "Packs", code + ".json"));
+        using JsonDocument document = JsonDocument.Parse(json);
         JsonElement strings = document.RootElement.GetProperty("strings");
+        Texts.SetLanguage(code);
+        Assert.Equal(code, Texts.Language);
         foreach (string key in NewKeys)
         {
             Assert.True(strings.TryGetProperty(key, out JsonElement value), code + " is missing " + key);
-            Assert.False(string.IsNullOrWhiteSpace(value.GetString()), code + " has an empty " + key);
+            string? translated = value.GetString();
+            Assert.False(string.IsNullOrWhiteSpace(translated), code + " has an empty " + key);
+            Assert.NotEqual(BuiltInCatalog.English[key], translated);
+            Assert.Equal(translated, Texts.T(key));
         }
     }
 
