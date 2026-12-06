@@ -1861,6 +1861,7 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="ToggleButton.segment-first"><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" /></Style>
+    <Style Selector="ToggleButton.segment-middle"><Setter Property="Margin" Value="-1,0,0,0" /></Style>
     <Style Selector="ToggleButton.segment-last"><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlEnd}" /><Setter Property="Margin" Value="-1,0,0,0" /></Style>
     <Style Selector="ToggleButton.segment:checked">
         <Setter Property="ZIndex" Value="1" /><Setter Property="FontWeight" Value="SemiBold" />
@@ -2827,7 +2828,7 @@
     <Style Selector="Button.bar-icons-only:not(:in-overflow) StackPanel > TextBlock, ToggleButton.bar-icons-only:not(:in-overflow) StackPanel > TextBlock">
         <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- Toolbar switches share the flat action styles until checked. Segments use the shared segment states. -->
+    <!-- Sidebar switches keep the toolbar's checked colors inside their joined segment frame. -->
     <Style Selector="ToggleButton.toolbar-toggle.filter-toggle">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
@@ -2841,12 +2842,16 @@
     </Style>
     <Style Selector="ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter,
                      ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow):pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter">
+                     ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.sidebar-toggle:checked:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.sidebar-toggle:checked:not(:disabled):pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.sidebar-toggle:checked:not(:disabled):pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.ToolbarToggleSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="Foreground" Value="White" />
     </Style>
-    <Style Selector="ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow) TextBlock:not(.chip-label)">
+    <Style Selector="ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow) TextBlock:not(.chip-label),
+                     ToggleButton.sidebar-toggle:checked:not(:disabled) TextBlock">
         <Setter Property="Foreground" Value="White" />
     </Style>
     <Style Selector="ToggleButton.toolbar-toggle.surface-toggle:checked:not(:disabled):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter">

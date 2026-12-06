@@ -84,7 +84,14 @@ public sealed class TaggingRowStructureTests
         Assert.Equal(8, filters.ColumnSpacing);
         Assert.Equal(OverflowMode.Always, ToolBar.GetOverflowMode(page.GroupManageButton));
         ActionToolBar presentation = Find<ActionToolBar>(page, "TaggingListPresentation");
-        Assert.Equal(new Control[] { page.ColumnsButton, page.PanelToggle }, presentation.Items.Cast<Control>());
+        var slot = Assert.IsType<SidebarToggleGroup>(presentation.Items[^1]);
+        Assert.Equal(new Control[] { page.ColumnsButton, slot }, presentation.Items.Cast<Control>());
+        Assert.Equal(ToolBarPanelSlot.Right, ActionToolBar.GetPanelSlot(slot));
+        Assert.Same(page.PanelToggle, Assert.Single(slot.Children));
+        page.ReadPanelLayout = () => MediaPageLayout.Standard with { PanelSide = MediaPanelSide.Left };
+        page.ApplyPanelLayout();
+        Assert.Same(slot, presentation.Items[^1]);
+        Assert.Same(page.PanelToggle, Assert.Single(slot.Children));
     });
 
     [Fact]

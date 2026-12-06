@@ -52,7 +52,8 @@ public sealed class MediaToolbarLabelsTests
                 Assert.Equal(showsLabels, page.SidebarLabelsShown);
                 Assert.True(page.BooruModeButton.IsEffectivelyVisible);
                 Assert.True(page.PanelToggleButton.IsEffectivelyVisible);
-                Assert.InRange(group.TranslatePoint(new Point(group.Bounds.Width, 0), page.ToolbarRow)!.Value.X, 0, page.ToolbarRow.Bounds.Width);
+                Assert.Equal(page.ToolbarRow.Bounds.Width,
+                    group.TranslatePoint(new Point(group.Bounds.Width, 0), page.ToolbarRow)!.Value.X, precision: 0);
                 Assert.Equal(showsLabels, tagsLabel.IsVisible);
                 Assert.Equal(showsLabels, mediaLabel.IsVisible);
                 Assert.Same(tagsParent, tagsIcon.GetVisualParent());
@@ -100,12 +101,11 @@ public sealed class MediaToolbarLabelsTests
         lifetime.Window.Content = group;
         lifetime.Show();
 
-        Assert.Equal(4, second.Bounds.Left - first.Bounds.Right);
-        Assert.All(new[] { first, second }, button =>
-        {
-            Assert.True(button.CornerRadius.TopLeft > 0);
-            Assert.Equal(button.CornerRadius.TopLeft, button.CornerRadius.TopRight);
-        });
+        Assert.InRange(second.Bounds.Left - first.Bounds.Right, -1, 0);
+        Assert.True(first.CornerRadius.TopLeft > 0);
+        Assert.Equal(0, first.CornerRadius.TopRight);
+        Assert.Equal(0, second.CornerRadius.TopLeft);
+        Assert.True(second.CornerRadius.TopRight > 0);
         Assert.True(first.Focus(NavigationMethod.Tab));
         Press(first, Key.Space);
         Assert.True(first.IsChecked);

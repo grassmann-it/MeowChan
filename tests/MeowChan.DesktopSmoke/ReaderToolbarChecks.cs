@@ -544,16 +544,17 @@ internal static class ReaderToolbarChecks
             && Equals(ToolTip.GetTip(fullscreen), tip) && AutomationProperties.GetHelpText(fullscreen) == tip,
             $"Full screen must stay square and retain its icon, accessible name and shortcut at {context}.");
         ActionToolBarPanel panel = PanelOf(bar, fullscreen);
-        double rightEdge = bar.More is { IsEffectivelyVisible: true } more
-            ? more.TranslatePoint(default, bar)!.Value.X - more.Margin.Left
-            : bar.Bounds.Width;
         Require(media.Parent is SidebarToggleGroup group && panel.Children.Contains(group)
             && Math.Abs(group.Bounds.Left - fullscreen.Bounds.Right - ActionToolBarPanel.ItemGap) <= 1
             && Math.Abs(group.Bounds.Center.Y - fullscreen.Bounds.Center.Y) <= 1
             && media.TranslatePoint(new Point(media.Bounds.Width, 0), bar) is { } edge
-            && Math.Abs(edge.X - rightEdge) <= 1,
+            && Math.Abs(edge.X - bar.Bounds.Width) <= 1,
             $"Full screen must immediately precede the sidebar group and Media must end the row at {context}. "
             + $"Toolbar: {string.Join(", ", panel.Children.Where(item => item.IsVisible).Select(item => $"{item.Name} {item.Bounds}"))}.");
+        Button threads = Named(page, "ArchiveThreadListToggle");
+        Require(ReferenceEquals(threads.Parent, media.Parent) && (!threads.IsVisible
+            || media.Bounds.Left - threads.Bounds.Right is >= -1.5 and <= 0.5),
+            $"Threads and Media must share a joined sidebar group at {context}.");
     }
 
     private static async Task CheckOrderAsync(ArchivePage page, Window window)

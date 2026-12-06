@@ -700,7 +700,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                     Assert.DoesNotContain(copy, toolbar.OverflowHost!.Children);
                     Assert.Same(copy, Assert.Single(menu.ItemsSource!.OfType<MenuItem>(), item => item == copy));
                     Assert.False(toolbar.More!.IsVisible);
-                    Assert.Contains(fixture.Find<Button>("DetailsToggleButton"), toolbar.DirectHost.Children);
+                    var slot = Assert.IsType<SidebarToggleGroup>(toolbar.DirectHost.Children[^1]);
+                    Assert.Same(fixture.Find<Button>("DetailsToggleButton"), Assert.Single(slot.Children));
                     Assert.Same(command, copy.Command);
                     Assert.Equal(resultLabel, AutomationProperties.GetName(copy));
                     Assert.Equal("CopyListUrlsMenuItem", AutomationProperties.GetAutomationId(copy));
@@ -881,6 +882,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
         var columns = fixture.Find<ToggleButton>("DownloadsColumnsButton");
         var details = fixture.Find<ToggleButton>("DetailsToggleButton");
+        var slot = Assert.IsType<SidebarToggleGroup>(details.Parent);
         ToolbarLayoutSet original = ToolbarCustomization.Current;
         try
         {
@@ -893,9 +895,11 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                 fixture.Layout();
                 Assert.False(toolbar.More!.IsVisible);
                 Assert.Contains(columns, toolbar.DirectHost!.Children);
-                Assert.Same(details, toolbar.DirectHost.Children[^1]);
-                Assert.True(columns.Bounds.Right <= details.Bounds.Left);
-                Assert.Equal(toolbar.DirectHost.Bounds.Width, details.Bounds.Right, precision: 1);
+                Assert.Same(slot, toolbar.DirectHost.Children[^1]);
+                Assert.Same(details, Assert.Single(slot.Children));
+                Assert.DoesNotContain(slot, toolbar.OverflowHost!.Children);
+                Assert.True(columns.Bounds.Right <= slot.Bounds.Left);
+                Assert.Equal(toolbar.DirectHost.Bounds.Width, slot.Bounds.Right, precision: 1);
             }
         }
         finally { ToolbarCustomization.Load(original.Format()); }

@@ -306,7 +306,6 @@ internal sealed partial class BooruWorkbenchView
             _view._compactResults = compact;
             _view._compactTileSizes = width < 536;
             _view._sizeGroup.IsVisible = _view._resultView == BooruResultView.Grid && !_view._compactTileSizes;
-            _view._panelSlot.IsVisible = panelWidth > 0;
             _view._tagsLabel.ShowLabel = !compact;
             _view._tagsToggle.Width = compact ? _height : Math.Max(_height, tagsWidth);
             _view._previous.Width = _view._next.Width = _height;

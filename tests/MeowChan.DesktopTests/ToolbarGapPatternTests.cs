@@ -10,6 +10,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using Ursa.Controls;
 
@@ -279,9 +280,14 @@ public sealed class ToolbarGapPatternTests
         XElement[] items = Items(Toolbar("Desktop/Shell/MainWindow.axaml", "WorkspaceListActions"));
         string[] ends = items.Where(item => Attribute(item, "ActionToolBar.End") == "True").Select(item => (string)item.Attribute(X + "Name")!).ToArray();
         Assert.Equal(["DownloadsColumnsButton"], ends);
-        Assert.Equal("Right", Attribute(items[^1], "ActionToolBar.PanelSlot"));
-        // The End run is the tail of the bar, so item order (and with it focus order) stays: primary actions first.
-        Assert.Equal(["DownloadSearchButton", "DownloadsColumnsButton", "DetailsToggleButton"], items.Select(item => (string)item.Attribute(X + "Name")!));
+        XElement slot = Assert.Single(items.Where(item => Attribute(item, "ActionToolBar.PanelSlot") is not null));
+        Assert.Same(items[^1], slot);
+        Assert.Equal("SidebarToggleGroup", slot.Name.LocalName);
+        Assert.Equal("Right", Attribute(slot, "ActionToolBar.PanelSlot"));
+        Assert.Equal("Never", Attribute(slot, "ToolBar.OverflowMode"));
+        Assert.Equal("DetailsToggleButton", (string?)Assert.Single(slot.Elements()).Attribute(X + "Name"));
+        Assert.Equal(["DownloadSearchButton", "DownloadFilterButton", "DownloadsColumnsButton", "DownloadsSidebarToggles"],
+            items.Select(item => (string)item.Attribute(X + "Name")!));
     }
 
     [Fact]
@@ -291,7 +297,9 @@ public sealed class ToolbarGapPatternTests
             bar => AutomationProperties.GetAutomationId(bar) == id);
         ActionToolBar presentation = FindBar("TaggingListPresentation");
         ActionToolBar actions = FindBar("TaggingActions");
-        Assert.Equal(new Control[] { page.ColumnsButton, page.PanelToggle }, presentation.Items.Cast<Control>());
+        var slot = Assert.IsType<SidebarToggleGroup>(presentation.Items[^1]);
+        Assert.Equal(new Control[] { page.ColumnsButton, slot }, presentation.Items.Cast<Control>());
+        Assert.Same(page.PanelToggle, Assert.Single(slot.Children));
         Assert.Same(page.Actions, actions);
         Assert.Equal(new Control[] { actions, presentation }, page.Header.Children.TakeLast(2));
         Assert.Equal(new Control[] { page.GroupManageButton, page.ClearDoneButton, page.ClearButton, page.ListViewAction, page.GridViewAction },

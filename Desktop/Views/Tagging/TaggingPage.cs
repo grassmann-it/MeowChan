@@ -184,9 +184,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             [!Grid.ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap"), Children = { _group, _filter } };
         filters.MinWidth = groupColumn.MinWidth + filterColumn.MinWidth + WorkspaceMetrics.Space8;
         Grid.SetColumn(_filter, 1);
-        DockPanel.SetDock(_leadingPanelSlot, Dock.Left);
-        DockPanel filtersAndPanel = new() { Children = { _leadingPanelSlot, filters } };
-        return new TaggingHeader(walk, _addAndHelp, BuildStamp(), filtersAndPanel, _actions, _listPresentation,
+        return new TaggingHeader(walk, _addAndHelp, BuildStamp(), filters, _actions, _listPresentation,
             SetStampCompact, SetViewCompact, TrimStartLabel, SetWalkStacked) { Name = "TaggingHeader" };
 
         void SetWalkStacked(bool stacked)

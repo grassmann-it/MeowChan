@@ -638,6 +638,10 @@ public sealed class GalleryChromePlanTests
 
             Button button = viewer.TagInputButton;
             string expectedLabel = Texts.T("gallery.tagInput.open");
+            string expectedName = expectedLabel + ": " + Texts.T("window.fullscreen.off");
+            var slot = Assert.IsType<SidebarToggleGroup>(button.Parent);
+            Assert.Equal(["GalleryToggleContext", "GalleryTagInputOpen"], slot.Children.Select(control => control.Name));
+            Assert.Same(slot, Assert.IsType<StackPanel>(slot.Parent).Children[^1]);
             Assert.Equal("GalleryTagInputOpen", button.Name);
             Assert.True(button.IsVisible);
             Assert.True(ToolTip.GetShowOnDisabled(button));
@@ -650,7 +654,7 @@ public sealed class GalleryChromePlanTests
             Assert.Equal(expectedLabel, content.Text);
             Assert.True(content.ShowLabel);
             Assert.True(content.AllowLabel);
-            Assert.Equal(expectedLabel, AutomationProperties.GetName(button));
+            Assert.Equal(expectedName, AutomationProperties.GetName(button));
             Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(button) as string));
 
             BooruReviewTestPlatform.Resize(window, 900);
@@ -666,7 +670,7 @@ public sealed class GalleryChromePlanTests
             Assert.False(content.AllowLabel);
             Assert.InRange(button.Bounds.Width, 31.5, 32.5);
             Assert.InRange(button.Bounds.Height, 31.5, 32.5);
-            Assert.Equal(expectedLabel, AutomationProperties.GetName(button));
+            Assert.Equal(expectedName, AutomationProperties.GetName(button));
             Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(button) as string));
 
             BooruReviewTestPlatform.Resize(window, 1440);

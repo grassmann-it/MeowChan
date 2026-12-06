@@ -57,7 +57,8 @@ public sealed class ReaderWorkViewTests
         XElement readerToolbar = Bar("ReaderToolbar");
         XNamespace toolbarNamespace = readerToolbar.Name.Namespace;
         XElement[] toolbar = Items(readerToolbar);
-        XElement[] viewGroup = toolbar.Where(item => (bool?)item.Attribute(toolbarNamespace + "ActionToolBar.End") == true).ToArray();
+        XElement[] viewGroup = toolbar.Where(item => (bool?)item.Attribute(toolbarNamespace + "ActionToolBar.End") == true
+            || (string?)item.Attribute(toolbarNamespace + "ActionToolBar.PanelSlot") == "Right").ToArray();
         Assert.Equal(new[] { "reader.toolbar.unread-return", "reader.toolbar.history-back", "reader.toolbar.history-forward", "reader.toolbar.fullscreen", null }, viewGroup.Select(Id));
         Assert.Equal(new[] { "reader.toolbar.thread-list", "reader.toolbar.media-sidebar" }, viewGroup[^1].Elements().Select(Id));
         Assert.Equal(viewGroup, toolbar.TakeLast(viewGroup.Length));

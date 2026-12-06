@@ -112,6 +112,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     // "Save frame as image" (⋯ and Shift+S): the shown video frame as a PNG; only while a video is shown.
     private readonly Button _saveFrame;
     private readonly ToggleButton _favorite;
+    private readonly SidebarToggleGroup _panelSlot = new() { Name = "GalleryPanelSlot" };
     private readonly ToggleButton _contextToggle;
     private GalleryToolbarPanel _toolbar = null!;
     private readonly Button _helpButton;
@@ -445,7 +446,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         StackPanel media = _mediaTools = ToolGroup("GalleryMediaTools", rightSide);
         StackPanel view = _viewTools = ToolGroup("GalleryViewTools", rightSide);
         view.Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0);
-        StackPanel panelSlot = ToolGroup("GalleryPanelSlot", rightSide);
+        rightSide.Children.Add(_panelSlot);
         StackPanel zoom = _zoomTools = ToolGroup("GalleryZoomTools", view);
         // The tools a work view brings onto the bar (rating, tags, slideshow numbers, mode, help): a group of its own, away from
         // the favourite and the way back; empty (hidden) in Barebones.
@@ -474,8 +475,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _actual = Command(zoom, "GalleryActual", "1:1", ActualPixels);
         _previous.Classes.Add("gallery-toolbar-action");
         _next.Classes.Add("gallery-toolbar-action");
-        _contextToggle = (ToggleButton)Command(panelSlot, "GalleryToggleContext", Texts.T("gallery.context"), OpenOrClosePanelFromToolbar);
-        InitializeTagInputButton(panelSlot);
+        _contextToggle = (ToggleButton)Command(_panelSlot, "GalleryToggleContext", Texts.T("gallery.context"), OpenOrClosePanelFromToolbar);
+        InitializeTagInputButton();
         _favorite = (ToggleButton)Command(media, "GalleryFavorite", Texts.T("viewer.favorite.add"), ToggleFavorite);
         InitializeAlbumDragControls(media);
         media.Children.Add(_overflowButton);
@@ -1037,7 +1038,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         }
         else
         {
-            Border icon = favorite ? FavoriteStar.Create(_favoriteSelected, tinted: false) : (Border)CommandBindings.Icon(id, 16);
+            Border icon = name switch
+            {
+                "GalleryFavorite" => FavoriteStar.Create(_favoriteSelected, tinted: false),
+                "GalleryToggleContext" => (Border)CommandBindings.NamedIcon("panel-right"),
+                _ => (Border)CommandBindings.Icon(id, 16)
+            };
             if (!favorite) icon.Bind(Border.BackgroundProperty, icon.GetObservable(TextElement.ForegroundProperty));
             button.Content = new GalleryToolbarActionContent(icon, label);
             button.Classes.Set("icon-only", false);
@@ -1257,9 +1263,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         string label = _contextOpen ? Texts.T("gallery.toolbar.panelClose") : Texts.T("viewer.context.show");
         string tip = _contextOpen && _tagPanelOpen ? label : CommandBindings.Tooltip("gallery.context-toggle", visibleLabel: label);
         _contextToggle.IsChecked = _contextOpen;
-        AutomationProperties.SetName(_contextToggle, label);
-        AutomationProperties.SetHelpText(_contextToggle, tip);
-        ToolTip.SetTip(_contextToggle, tip);
+        _tagInputButton.IsChecked = _tagPanelOpen;
+        _panelSlot.Describe(_contextToggle, label, tip);
         SyncSidePanel();
     }
 

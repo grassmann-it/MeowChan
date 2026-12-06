@@ -28,7 +28,6 @@ public sealed partial class MediaPage
     private Border _viewDivider = null!;
     private Control? _headerResizeFocus;
     private readonly Dictionary<MenuItem, Control> _headerMenuSources = new();
-    private readonly SidebarToggleGroup _leadingSidebarToggles = new() { Name = "MediaLeadingSidebarToggles" };
     private readonly SidebarToggleGroup _sidebarToggles = new() { Name = "MediaSidebarToggles" };
     private Func<bool>? _canOpenBooru;
     private Action? _openBooru;
@@ -77,10 +76,10 @@ public sealed partial class MediaPage
         _nameFilter.HorizontalAlignment = HorizontalAlignment.Stretch;
         _nameFilter.MinWidth = MediaToolbarLayout.SearchMinWidth;
         _nameFilter.VerticalAlignment = VerticalAlignment.Center;
-        Grid tools = new MediaToolbarGrid(this) { Name = "MediaToolbar", ColumnDefinitions = new("Auto,1000*,Auto,Auto,*,Auto"), RowDefinitions = new("Auto,Auto,Auto") };
+        Grid tools = new MediaToolbarGrid(this) { Name = "MediaToolbar", ColumnDefinitions = new("1000*,Auto,Auto,*,Auto,Auto"), RowDefinitions = new("Auto,Auto,Auto") };
         _toolbar = tools;
-        tools.ColumnDefinitions[1].MinWidth = MediaToolbarLayout.SearchMinWidth;
-        tools.ColumnDefinitions[1].MaxWidth = MediaToolbarLayout.SearchMaxWidth;
+        tools.ColumnDefinitions[0].MinWidth = MediaToolbarLayout.SearchMinWidth;
+        tools.ColumnDefinitions[0].MaxWidth = MediaToolbarLayout.SearchMaxWidth;
 
         var query = new StackPanel
         {
@@ -102,13 +101,14 @@ public sealed partial class MediaPage
         {
             Name = "MediaToolbarEnd", Orientation = Orientation.Horizontal, Spacing = ToolbarGap,
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { _viewDivider, _layoutButton, _sidebarToggles }
+            Children = { _viewDivider, _layoutButton }
         };
         foreach (Button button in new Button[] { _filters, _shuffle, _sortDirection, _layoutButton })
             StyleToolbarButton(button);
-        tools.Children.AddRange([_leadingSidebarToggles, _nameFilter, query, order, view]);
-        Avalonia.Controls.Grid.SetColumn(_nameFilter, 1);
-        Avalonia.Controls.Grid.SetColumn(query, 2);
+        _sidebarToggles.Children.AddRange([_booruMode, _panelToggle]);
+        tools.Children.AddRange([_nameFilter, query, order, view, _sidebarToggles]);
+        Avalonia.Controls.Grid.SetColumn(query, 1);
+        Avalonia.Controls.Grid.SetColumn(_sidebarToggles, 5);
         UpdateSidebarTogglePlacement();
         InstallToolbarAlignment(query, order, view);
         AttachToolbarCustomizer(tools);
@@ -119,19 +119,9 @@ public sealed partial class MediaPage
 
     private void UpdateSidebarTogglePlacement()
     {
-        Place(_booruMode, _layout.TagListSide == MediaTagListSide.Left);
-        Place(_panelToggle, _layout.PanelSide == MediaPanelSide.Left);
-        foreach (SidebarToggleGroup group in new[] { _sidebarToggles, _leadingSidebarToggles })
-            if (group.Children.Count == 2 && group.Children[0] != _booruMode) group.Children.Move(1, 0);
-        _leadingSidebarToggles.Margin = new Thickness(0, 0, ToolbarGap, 0);
-
-        void Place(ToggleButton button, bool left)
-        {
-            SidebarToggleGroup group = left ? _leadingSidebarToggles : _sidebarToggles;
-            if (ReferenceEquals(button.Parent, group)) return;
-            (button.Parent as SidebarToggleGroup)?.Children.Remove(button);
-            group.Children.Add(button);
-        }
+        // The tag list sits outside the media panel when both use the same side.
+        Control first = _layout.TagListSide == MediaTagListSide.Right ? _panelToggle : _booruMode;
+        if (_sidebarToggles.Children[0] != first) _sidebarToggles.Children.Move(1, 0);
     }
 
     private sealed class MediaToolbarGrid(MediaPage page) : Grid
@@ -187,8 +177,9 @@ public sealed partial class MediaPage
         bool stacked = false, splitQuery = false;
         if (measured && _headerBody.IsVisible)
         {
-            double queryRoom = _toolbarWidth - NaturalWidth(_leadingSidebarToggles) - NaturalWidth(query);
-            bool Fits() => MediaToolbarLayout.Fits(queryRoom, NaturalWidth(order), NaturalWidth(view));
+            double queryRoom = _toolbarWidth - NaturalWidth(query);
+            double panelWidth = NaturalWidth(_sidebarToggles);
+            bool Fits() => MediaToolbarLayout.Fits(queryRoom, NaturalWidth(order), NaturalWidth(view) + panelWidth);
             if (!Fits()) ApplySortPrefix(false, _toolbarLevel);
             if (!Fits()) SetLayoutLabelVisible(false);
             if (!Fits()) _sort.MaxWidth = _sort.MinWidth;
@@ -197,7 +188,7 @@ public sealed partial class MediaPage
             splitQuery = queryRoom < MediaToolbarLayout.SearchMinWidth + NaturalWidth(order);
             double searchMin = splitQuery ? Math.Max(0, Math.Min(MediaToolbarLayout.SearchMinWidth, queryRoom))
                 : MediaToolbarLayout.SearchMinWidth;
-            if (_nameFilter.MinWidth != searchMin) _nameFilter.MinWidth = _toolbar!.ColumnDefinitions[1].MinWidth = searchMin;
+            if (_nameFilter.MinWidth != searchMin) _nameFilter.MinWidth = _toolbar!.ColumnDefinitions[0].MinWidth = searchMin;
         }
         _viewDivider.IsVisible = _layoutButton.IsVisible || _sidebarToggles.IsVisible;
         ApplyToolbarAlignment(stacked, splitQuery);

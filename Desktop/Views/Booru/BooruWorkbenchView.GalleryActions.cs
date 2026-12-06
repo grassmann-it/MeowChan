@@ -99,11 +99,9 @@ internal sealed partial class BooruWorkbenchView
         string title = Texts.T("booru.toolbar.postActions");
         AutomationProperties.SetName(_galleryMore, title);
         ToolTip.SetTip(_galleryMore, title);
-        string tags = Texts.T(_gallery.SourceTagsOpen ? "booru.toolbar.hideTags" : "booru.toolbar.showTags");
-        _tagsLabel.Text = Texts.T("booru.toolbar.tags");
-        AutomationProperties.SetName(_tagsToggle, tags);
-        ToolTip.SetTip(_tagsToggle, tags);
-        AutomationProperties.SetHelpText(_tagsToggle, tags);
+        string tags = Texts.T("booru.toolbar.tags");
+        _tagsLabel.Text = tags;
+        _panelSlot.Describe(_tagsToggle, tags, Texts.T(_gallery.SourceTagsOpen ? "booru.toolbar.hideTags" : "booru.toolbar.showTags"));
 
         string icon = target.Row.CanRetry ? "refresh-cw" : "download-cloud";
         if (_downloadIcon != icon)
