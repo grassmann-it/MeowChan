@@ -103,8 +103,8 @@
                     <StackPanel Spacing="{StaticResource Workspace.Space.16}" Margin="12">
                         <TextBlock x:Name="HistoryText"/>
                         <WrapPanel ItemSpacing="{StaticResource Workspace.Space.16}" LineSpacing="{StaticResource Workspace.Space.8}">
-                            <Button Content="YChan" Classes="link" Tag="https://sourceforge.net/projects/ychan/" Click="OnLinkClick"/>
-                            <Button Content="Issung / GChan" Classes="link" Tag="https://github.com/Issung/GChan" Click="OnLinkClick"/>
+                            <Button x:Name="YChanLink" Content="YChan" Classes="link" Tag="https://sourceforge.net/projects/ychan/" Click="OnLinkClick"/>
+                            <Button x:Name="GChanLink" Content="Issung / GChan" Classes="link" Tag="https://github.com/Issung/GChan" Click="OnLinkClick"/>
                         </WrapPanel>
                         <TextBlock x:Name="VideoCreditsText"/>
                         <TextBlock x:Name="UICreditsText"/>
@@ -122,7 +122,7 @@
                 </ScrollViewer>
             </TabItem>
             <TabItem x:Name="LicensesTab">
-                <Grid RowDefinitions="Auto,Auto,*" Margin="8" RowSpacing="{StaticResource Workspace.Space.8}">
+                <Grid RowDefinitions="Auto,Auto,*" Margin="12" RowSpacing="{StaticResource Workspace.Space.8}">
                     <controls:SearchBox x:Name="LicenseSearchBox" Grid.Row="0" TextChanged="OnLicenseSearchChanged"/>
                     <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}">
                         <TextBlock x:Name="LicenseHintText" Classes="workspace-help" AutomationProperties.LiveSetting="Polite"/>

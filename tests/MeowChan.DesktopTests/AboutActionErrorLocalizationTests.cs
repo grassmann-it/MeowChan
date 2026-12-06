@@ -1,11 +1,20 @@
+using System.Net;
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Legal;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
 
@@ -187,5 +196,173 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
         Assert.DoesNotContain("old link detail", current.Render());
         current = null;
         Assert.Equal(string.Empty, current?.Render() ?? string.Empty);
+    }
+
+    [Fact]
+    public void CopyVersionShowsTimedConfirmationAndUpdatesAcrossLanguageChanges() => BooruComponentDispatcher.Run(async () =>
+    {
+        RecordingClipboard clipboard = new();
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard);
+        Texts.SetLanguage("en");
+        AboutWindow? window = null;
+        try
+        {
+            window = new AboutWindow(null, informationalVersion: "1.2.0");
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Button copy = window.FindControl<Button>("CopyVersionButton")!;
+            string expectedVersion = InstallChannelDetector.Current.FormatVersion("1.2.0");
+            Assert.Same(clipboard, window.Clipboard);
+            Assert.Equal("copy", IconButtons.KeyOf(copy));
+            Assert.Equal(Texts.T("about.copyVersion"), copy.Content);
+
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => clipboard.Writes.Count == 1 && IconButtons.KeyOf(copy) == "check",
+                "copy version confirmation");
+            Assert.Equal(expectedVersion, Assert.Single(clipboard.Writes));
+            Assert.Equal(Texts.T("archive.columns.workDone"), copy.Content);
+
+            const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+            DispatcherTimer timer = Assert.IsType<DispatcherTimer>(typeof(AboutWindow)
+                .GetField("_copyFeedbackTimer", privateInstance)!.GetValue(window));
+            Assert.True(timer.IsEnabled);
+            Assert.Equal(TimeSpan.FromSeconds(2), timer.Interval);
+
+            Texts.SetLanguage("de");
+            await BooruTestSupport.WaitAsync(() => Equals(copy.Content, "Fertig"),
+                "localized copy version confirmation");
+            Assert.Equal("check", IconButtons.KeyOf(copy));
+
+            typeof(AboutWindow).GetMethod("OnCopyFeedbackTimerTick", privateInstance)!
+                .Invoke(window, new object?[] { timer, EventArgs.Empty });
+            Assert.False(timer.IsEnabled);
+            Assert.Equal("copy", IconButtons.KeyOf(copy));
+            Assert.Equal(Texts.T("about.copyVersion"), copy.Content);
+
+            // Re-trigger and ensure closing stops the active feedback timer.
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => clipboard.Writes.Count == 2 && timer.IsEnabled,
+                "second copy version confirmation");
+            window.Close();
+            window = null;
+            Assert.False(timer.IsEnabled);
+        }
+        finally { window?.Close(); }
+    });
+
+    [Fact]
+    public void ExternalLinksUpdateControlsAndLicensesTabExposeTooltipsAndConsistentMargins() => BooruComponentDispatcher.Run(async () =>
+    {
+        string profile = Path.Combine(Path.GetTempPath(), "meowchan-about-tooltips-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(profile);
+        string rid = UpdateServiceOptions.CurrentRuntimeIdentifier();
+        (string channel, string suffix) = rid.StartsWith("win-", StringComparison.Ordinal)
+            ? (InstallChannel.WindowsPortableZip, ".zip")
+            : rid.StartsWith("osx-", StringComparison.Ordinal)
+                ? (InstallChannel.MacOsApp, ".dmg")
+                : (InstallChannel.LinuxSystemVlc, "-system-vlc.tar.gz");
+        string assetName = $"MeowChan-9.8.7-{rid}{suffix}";
+        const string releaseUrl = "https://github.com/grassmann-it/MeowChan/releases/tag/v9.8.7";
+        string downloadUrl = $"https://github.com/grassmann-it/MeowChan/releases/download/v9.8.7/{assetName}";
+        string? disabled = null;
+
+        try
+        {
+            using StaticUpdateHandler handler = new(releaseUrl, assetName, downloadUrl);
+            using HttpClient client = new(handler);
+            Config config = new() { AutomaticUpdateChecks = false };
+            await using UpdateSession updates = new(profile, config, client, disableEnvironment: () => disabled,
+                currentVersion: SemanticVersion.Parse("1.0.0"), channel: channel);
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.SetLanguage("en");
+            AboutWindow? window = null;
+            try
+            {
+                window = new AboutWindow(updates);
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                Grid licensesGrid = Assert.IsType<Grid>(window.FindControl<TabItem>("LicensesTab")!.Content);
+                Assert.Equal(new Thickness(12), licensesGrid.Margin);
+
+                string[] linkNames =
+                [
+                    "ProjectLink", "UserGuideLink", "AuthorLink", "DonationLink",
+                    "ContributeLink", "ReportIssueLink", "TranslationLink",
+                    "YChanLink", "GChanLink", "PhotoCreditLink", "PhotoCreditFlickrLink"
+                ];
+                foreach (string name in linkNames)
+                {
+                    Button link = window.FindControl<Button>(name)!;
+                    string expectedUri = Assert.IsType<string>(link.Tag);
+                    Assert.False(string.IsNullOrWhiteSpace(expectedUri));
+                    Assert.Equal(expectedUri, ToolTip.GetTip(link));
+                }
+
+                await updates.CheckAsync();
+                Button releaseButton = window.FindControl<Button>("UpdateReleaseButton")!;
+                Button downloadButton = window.FindControl<Button>("UpdateDownloadButton")!;
+                Button checkButton = window.FindControl<Button>("CheckUpdatesButton")!;
+                await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(releaseButton), releaseUrl),
+                    "release link tooltip");
+                Assert.Equal(updates.View.Update!.DownloadUri.AbsoluteUri, ToolTip.GetTip(downloadButton));
+                Assert.True(ToolTip.GetShowOnDisabled(checkButton));
+                Assert.True(checkButton.IsEnabled);
+
+                disabled = "1";
+                await updates.ConfigureAsync(config);
+                await BooruTestSupport.WaitAsync(() => !checkButton.IsEnabled, "environment-disabled update button");
+                Assert.True(ToolTip.GetShowOnDisabled(checkButton));
+                Assert.Equal(UpdatePresentation.Status(updates.View), ToolTip.GetTip(checkButton));
+
+                Texts.SetLanguage("de");
+                await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(checkButton), Texts.T("updates.disabled")),
+                    "localized disabled update tooltip");
+                Assert.Equal(HelpGuide.Address, ToolTip.GetTip(window.FindControl<Button>("UserGuideLink")!));
+            }
+            finally { window?.Close(); }
+        }
+        finally
+        {
+            if (Directory.Exists(profile)) Directory.Delete(profile, recursive: true);
+        }
+    });
+
+    private sealed class RecordingClipboard : IClipboard
+    {
+        internal List<string> Writes { get; } = [];
+
+        public async Task SetDataAsync(IAsyncDataTransfer? dataTransfer)
+        {
+            using IAsyncDataTransfer transfer = dataTransfer!;
+            string value = (await transfer.TryGetValueAsync(DataFormat.Text))!;
+            Writes.Add(value);
+        }
+
+        public Task<IAsyncDataTransfer?> TryGetDataAsync() => throw new InvalidOperationException("Unexpected read.");
+        public Task<IAsyncDataTransfer?> TryGetInProcessDataAsync() => throw new InvalidOperationException("Unexpected read.");
+        public Task ClearAsync() => throw new InvalidOperationException("Unexpected clear.");
+        public Task FlushAsync() => throw new InvalidOperationException("Unexpected flush.");
+    }
+
+    private sealed class StaticUpdateHandler(string releaseUrl, string assetName, string downloadUrl) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string body = JsonSerializer.Serialize(new
+            {
+                tag_name = "v9.8.7",
+                html_url = releaseUrl,
+                draft = false,
+                prerelease = false,
+                assets = new[] { new { name = assetName, browser_download_url = downloadUrl } }
+            });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            });
+        }
     }
 }
