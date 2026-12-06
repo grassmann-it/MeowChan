@@ -4,17 +4,30 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls.Docking;
 
 internal sealed class DockReplyList : Grid
 {
-    private readonly TextBlock _heading = new TextBlock().CaptionText();
-    private readonly TextBlock _empty = new TextBlock().CaptionText();
+    private readonly TextBlock _heading = new TextBlock { FontWeight = FontWeight.SemiBold }.CaptionText();
+    private readonly TextBlock _empty = new TextBlock
+    {
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        TextAlignment = TextAlignment.Center,
+        TextWrapping = TextWrapping.Wrap
+    }.CaptionText();
     private readonly ListBox _list = new()
     {
-        ItemTemplate = new FuncDataTemplate<InspectorReplyRef>((reply, _) => new TextBlock { Text = reply?.Label })
+        ItemTemplate = new FuncDataTemplate<InspectorReplyRef>((reply, _) =>
+        {
+            TextBlock label = new() { Text = reply?.Label };
+            label.Classes.Add("tnum");
+            return label;
+        })
     };
 
     private string? _target, _language;
@@ -23,10 +36,12 @@ internal sealed class DockReplyList : Grid
     internal DockReplyList(string name, Action<string, Control> open)
     {
         Name = name;
-        Margin = new Thickness(12, 4, 8, 8);
+        Margin = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8);
+        RowSpacing = WorkspaceMetrics.Space4;
         RowDefinitions = new RowDefinitions("Auto,*");
         SetRow(_list, 1);
         SetRow(_empty, 1);
+        _heading.Classes.Add("tnum");
         Children.Add(_heading);
         Children.Add(_list);
         Children.Add(_empty);

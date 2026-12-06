@@ -164,7 +164,15 @@ public partial class ArchivePage
             e.Handled = true;
             OpenDockMedium(row, list);
         };
-        TextBlock empty = _dockMediaEmpty = new TextBlock { Margin = new Thickness(12, 8), IsVisible = false, TextWrapping = TextWrapping.Wrap }.CaptionText();
+        TextBlock empty = _dockMediaEmpty = new TextBlock
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(WorkspaceMetrics.Space16, WorkspaceMetrics.Space8),
+            IsVisible = false,
+            TextWrapping = TextWrapping.Wrap
+        }.CaptionText();
         empty.Text = Texts.T("bottomDock.archive.noMedia");
         return new Grid { Name = "ArchiveDockMediaBody", Children = { list, empty } };
     }
@@ -191,7 +199,15 @@ public partial class ArchivePage
             e.Handled = true;
             ShowPost(line.PostId, null, reveal: false);
         };
-        TextBlock empty = _dockPostEmpty = new TextBlock { Margin = new Thickness(12, 8), IsVisible = false, TextWrapping = TextWrapping.Wrap }.CaptionText();
+        TextBlock empty = _dockPostEmpty = new TextBlock
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(WorkspaceMetrics.Space16, WorkspaceMetrics.Space8),
+            IsVisible = false,
+            TextWrapping = TextWrapping.Wrap
+        }.CaptionText();
         empty.Text = Texts.T("bottomDock.archive.noPosts");
         return new Grid { Name = "ArchiveDockPostsBody", Children = { list, empty } };
     }
@@ -203,8 +219,9 @@ public partial class ArchivePage
     internal static Control BuildDockPostLine()
     {
         TextBlock header = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap }.CaptionText();
+        header.Classes.Add("tnum");
         TextBlock body = new() { TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
-        StackPanel row = new() { Spacing = 0, Margin = new Thickness(4, 2), Children = { header, body } };
+        StackPanel row = new() { Spacing = 2, Margin = new Thickness(WorkspaceMetrics.Space4, 2), Children = { header, body } };
         row.DataContextChanged += (_, _) =>
         {
             ArchiveDockPostLine? line = row.DataContext as ArchiveDockPostLine;
