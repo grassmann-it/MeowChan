@@ -17,6 +17,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
+using MeowChan.Storage;
 using MeowChan.Testing;
 using SkiaSharp;
 
