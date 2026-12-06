@@ -226,6 +226,72 @@ public sealed class PostBookmarksDialogValidationTests
         Dispatcher.UIThread.RunJobs();
     });
 
+    [Fact]
+    public void ValidNoteAfterOverflowRestoresConflictNoticeForDraftKeptOnReload() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        CancellationToken token = BooruComponentDispatcher.Cancellation;
+        string profile = await CreateSeededProfileAsync(temp.Path, token);
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        await host.SavePostBookmarkAsync(Key, "original note", 0, false, token);
+
+        using (PostBookmarksDialog dialog = new(host, (_, _) => Task.FromResult(false)))
+        {
+            dialog.Show();
+            await dialog.InitializeAsync(Key);
+            Dispatcher.UIThread.RunJobs();
+
+            Button save = dialog.FindControl<Button>("Save")!;
+            Button reload = dialog.FindControl<Button>("Reload")!;
+            TextBox note = dialog.FindControl<TextBox>("Note")!;
+            TextBlock status = dialog.FindControl<TextBlock>("Status")!;
+            TextBlock statusError = dialog.FindControl<TextBlock>("StatusError")!;
+            Border errorStrip = dialog.FindControl<Border>("DialogFrameErrorStrip")!;
+            ScrollViewer statusHost = dialog.FindControl<ScrollViewer>("StatusHost")!;
+
+            Assert.Equal(Texts.T("bookmarks.available", ThreadTitle), status.Text);
+            await EditNoteAsync(note, "local draft");
+            await host.SavePostBookmarkAsync(Key, "updated elsewhere", 1, true, token);
+
+            reload.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(
+                () => reload.IsEnabled && status.Text == Texts.T("bookmarks.conflict"),
+                "existing bookmark reloaded with local draft");
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("local draft", note.Text);
+            Assert.True(errorStrip.IsVisible);
+            Assert.Equal(Texts.T("bookmarks.conflict"), statusError.Text);
+            Assert.True(save.IsEnabled);
+            Assert.True(save.Command!.CanExecute(null));
+
+            string tooLong = new('a', 8_001);
+            await EditNoteAsync(note, tooLong);
+            Assert.True(errorStrip.IsVisible);
+            Assert.Equal(Texts.T("bookmarks.invalidNote"), statusError.Text);
+            Assert.Equal(Texts.T("bookmarks.invalidNote"), status.Text);
+            Assert.False(statusHost.IsVisible);
+            Assert.False(save.IsEnabled);
+            Assert.False(save.Command!.CanExecute(null));
+
+            await EditNoteAsync(note, tooLong[..8_000]);
+            Assert.True(errorStrip.IsVisible);
+            Assert.Equal(Texts.T("bookmarks.conflict"), statusError.Text);
+            Assert.Equal(Texts.T("bookmarks.conflict"), status.Text);
+            Assert.False(statusHost.IsVisible);
+            Assert.True(save.IsEnabled);
+            Assert.True(save.Command!.CanExecute(null));
+
+            PostBookmarkSnapshot snapshot = await host.ReadPostBookmarksAsync(token);
+            Assert.Equal(2, snapshot.Revision);
+            Assert.Equal("updated elsewhere", Assert.Single(snapshot.Bookmarks).Note);
+        }
+        Dispatcher.UIThread.RunJobs();
+    });
+
     private static async Task<string> CreateSeededProfileAsync(string root, CancellationToken token)
     {
         string profile = Path.Combine(root, "profile");

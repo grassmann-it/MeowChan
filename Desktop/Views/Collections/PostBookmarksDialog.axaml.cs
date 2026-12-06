@@ -45,6 +45,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     private event Action? AvailabilityChanged;
     private event Action? RowLanguageChanged;
     private string? _statusKey;
+    private bool _restoreConflictAfterValidation;
     private bool _actionError;
     private object?[] _statusArguments = [];
     private readonly List<IDisposable> _registrations = new();
@@ -95,7 +96,9 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             {
                 if (!ValidNote) SetStatus("bookmarks.invalidNote");
                 else if (_statusKey == "bookmarks.invalidNote")
-                    SetStatus(_conflicted ? "bookmarks.conflict" : _orphanDraft ? "bookmarks.removedDraft" : null);
+                    SetStatus(_conflicted ? "bookmarks.conflict"
+                        : _orphanDraft ? "bookmarks.removedDraft"
+                        : _restoreConflictAfterValidation ? "bookmarks.conflict" : null);
             }
             Refresh();
         };
@@ -257,7 +260,12 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         NoteInput.IsEnabled = !_busy && _key != null; List.IsEnabled = !_busy;
     }
     private void SetStatus(string? key, params object?[] arguments)
-    { _actionError = false; _statusKey = key; _statusArguments = arguments; RenderStatus(); }
+    {
+        // A reloaded draft can still show a conflict notice without blocking Save.
+        _restoreConflictAfterValidation = key == "bookmarks.invalidNote"
+            && (_statusKey == "bookmarks.conflict" || _restoreConflictAfterValidation);
+        _actionError = false; _statusKey = key; _statusArguments = arguments; RenderStatus();
+    }
     // States that need the user's action are shown in the local error strip between header and body;
     // Status keeps the same text for its existing readers, other states stay in the footer status line.
     private static readonly HashSet<string> ErrorStatusKeys =
