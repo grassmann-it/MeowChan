@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop.Motion;
@@ -23,7 +26,12 @@ internal sealed class TileLoadingSkeleton : Border
     internal static readonly TimeSpan DefaultDelay = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan SweepDuration = TimeSpan.FromMilliseconds(1500);
 
-    private DispatcherTimer? _delayTimer;
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(50);
+    private static readonly List<TileLoadingSkeleton> Watched = [];
+    private static DispatcherTimer? _sharedTimer;
+
+    private ScrollViewer? _scrollViewer;
+    private long _quietSinceTicks;
     private TopLevel? _topLevel;
     private bool _isLoading;
     private bool _attached;
@@ -56,9 +64,10 @@ internal sealed class TileLoadingSkeleton : Border
             if (_isLoading == value) return;
             _isLoading = value;
             _delayElapsed = false;
-            StopDelayTimer();
+            _quietSinceTicks = Environment.TickCount64;
             if (!value)
             {
+                Unwatch();
                 DeactivateShimmer();
                 IsVisible = false;
                 return;
@@ -78,6 +87,9 @@ internal sealed class TileLoadingSkeleton : Border
         MotionPolicy.Changed += OnMotionPolicyChanged;
         ActualThemeVariantChanged += OnThemeVariantChanged;
         _topLevel = TopLevel.GetTopLevel(this);
+        _scrollViewer = this.FindAncestorOfType<ScrollViewer>();
+        _scrollViewer?.AddHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged, RoutingStrategies.Bubble, true);
+        _quietSinceTicks = Environment.TickCount64;
         if (_topLevel?.Classes is INotifyCollectionChanged classes)
             classes.CollectionChanged += OnTopLevelClassesChanged;
         if (_isLoading) SyncShimmerState();
@@ -87,7 +99,9 @@ internal sealed class TileLoadingSkeleton : Border
     {
         _attached = false;
         _delayElapsed = false;
-        StopDelayTimer();
+        Unwatch();
+        _scrollViewer?.RemoveHandler(ScrollViewer.ScrollChangedEvent, OnScrollChanged);
+        _scrollViewer = null;
         MotionPolicy.Changed -= OnMotionPolicyChanged;
         ActualThemeVariantChanged -= OnThemeVariantChanged;
         if (_topLevel?.Classes is INotifyCollectionChanged classes)
@@ -109,33 +123,72 @@ internal sealed class TileLoadingSkeleton : Border
 
     private void OnThemeVariantChanged(object? sender, EventArgs e) => ApplyThemeColors();
 
-    private void OnDelayElapsed(object? sender, EventArgs e)
+    /// <summary>Any scroll movement restarts the quiet period and stops a running sweep, so only tiles that stay loading while the viewport rests animate.</summary>
+    private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        StopDelayTimer();
-        _delayElapsed = true;
+        if (!_isLoading) return;
+        _quietSinceTicks = Environment.TickCount64;
+        if (Delay <= TimeSpan.Zero) return;
+        _delayElapsed = false;
+        DeactivateShimmer();
         SyncShimmerState();
+    }
+
+    private void OnSharedTick()
+    {
+        if (!_isLoading || !_attached || !IsVisible || !IsEffectivelyVisible || IsMotionOff())
+        {
+            _delayElapsed = false;
+            DeactivateShimmer();
+            if (!_isLoading || !_attached) Unwatch();
+            return;
+        }
+        if (_delayElapsed) return;
+        if (Environment.TickCount64 - _quietSinceTicks < (long)Delay.TotalMilliseconds) return;
+        _delayElapsed = true;
+        ActivateShimmer();
+    }
+
+    private void Watch()
+    {
+        if (!Watched.Contains(this)) Watched.Add(this);
+        if (_sharedTimer != null) return;
+        _sharedTimer = new DispatcherTimer(PollInterval, DispatcherPriority.Background, OnSharedTimerTick);
+        _sharedTimer.Start();
+    }
+
+    private void Unwatch()
+    {
+        Watched.Remove(this);
+        if (Watched.Count != 0 || _sharedTimer == null) return;
+        _sharedTimer.Stop();
+        _sharedTimer.Tick -= OnSharedTimerTick;
+        _sharedTimer = null;
+    }
+
+    private static void OnSharedTimerTick(object? sender, EventArgs e)
+    {
+        foreach (TileLoadingSkeleton skeleton in Watched.ToArray()) skeleton.OnSharedTick();
     }
 
     private void SyncShimmerState()
     {
         if (!_isLoading || !_attached || !IsVisible || !IsEffectivelyVisible || IsMotionOff())
         {
-            StopDelayTimer();
+            _delayElapsed = false;
+            Unwatch();
             DeactivateShimmer();
             return;
         }
-        if (_delayElapsed || Delay <= TimeSpan.Zero)
+        if (Delay <= TimeSpan.Zero)
         {
             _delayElapsed = true;
-            StopDelayTimer();
             ActivateShimmer();
+            Watch();
             return;
         }
-        if (_delayTimer == null)
-        {
-            _delayTimer = new DispatcherTimer(Delay, DispatcherPriority.Background, OnDelayElapsed);
-            _delayTimer.Start();
-        }
+        // One shared poll replaces per-tile timers; it also notices parent views being hidden.
+        Watch();
     }
 
     private void ActivateShimmer()
@@ -168,13 +221,5 @@ internal sealed class TileLoadingSkeleton : Border
         if (this.TryFindResource("Workspace.Hover", ActualThemeVariant, out object? highlightResource)
             && highlightResource is ISolidColorBrush highlightSolid)
             Shimmer.SetHighlightColor(this, highlightSolid.Color);
-    }
-
-    private void StopDelayTimer()
-    {
-        if (_delayTimer == null) return;
-        _delayTimer.Stop();
-        _delayTimer.Tick -= OnDelayElapsed;
-        _delayTimer = null;
     }
 }

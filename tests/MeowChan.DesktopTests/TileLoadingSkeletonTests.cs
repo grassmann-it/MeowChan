@@ -124,6 +124,77 @@ public sealed class TileLoadingSkeletonTests
         }
     });
 
+    [Fact]
+    public void ContinuedScrollingKeepsSlowLoadingTilesStaticUntilViewportRests() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable motion = EnterMotionScope(MotionPolicy.On);
+        TileLoadingSkeleton skeleton = new() { Width = 160, Height = 120, Delay = TimeSpan.FromMilliseconds(150) };
+        StackPanel content = new() { Children = { skeleton, new Border { Height = 4000 } } };
+        ScrollViewer viewer = new() { Content = content };
+        Window window = new() { Width = 320, Height = 240, Content = viewer, RequestedThemeVariant = ThemeVariant.Dark };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            skeleton.IsLoading = true;
+
+            // Keep scrolling for well over the delay while the tile is still loading: it must never animate.
+            DateTime until = DateTime.UtcNow + TimeSpan.FromMilliseconds(450);
+            double offset = 0;
+            while (DateTime.UtcNow < until)
+            {
+                offset += 3;
+                viewer.Offset = new Avalonia.Vector(0, offset);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(skeleton.IsShimmerActive);
+                Thread.Sleep(10);
+            }
+            Assert.True(skeleton.IsVisible);
+
+            // Scroll rest: shimmer starts only after the quiet period.
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "shimmer after scroll rest");
+
+            // Scrolling again stops it immediately.
+            viewer.Offset = new Avalonia.Vector(0, offset + 40);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(skeleton.IsShimmerActive);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void HidingParentViewStopsShimmerAndShowingRestartsAfterDelay() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using IDisposable motion = EnterMotionScope(MotionPolicy.On);
+        TileLoadingSkeleton skeleton = new() { Width = 160, Height = 120, Delay = TimeSpan.FromMilliseconds(20) };
+        Border parent = new() { Child = skeleton };
+        Window window = new() { Width = 320, Height = 240, Content = parent, RequestedThemeVariant = ThemeVariant.Dark };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            skeleton.IsLoading = true;
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "shimmer activation");
+
+            parent.IsVisible = false;
+            BooruComponentDispatcher.WaitUntil(() => !skeleton.IsShimmerActive, "shimmer stops when parent hidden");
+
+            parent.IsVisible = true;
+            BooruComponentDispatcher.WaitUntil(() => skeleton.IsShimmerActive, "shimmer resumes when parent shown");
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
     [Theory]
     [InlineData("setting-off")]
     [InlineData("env-off")]
