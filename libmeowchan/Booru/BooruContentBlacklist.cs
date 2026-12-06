@@ -74,6 +74,51 @@ internal sealed record BooruContentBlacklist(IReadOnlyList<BooruContentBlacklist
         return new(rules, null);
     }
 
+    internal static bool IsStandaloneTag(string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag) || tag != tag.Trim())
+            return false;
+        BooruContentBlacklist parsed = Parse(tag);
+        return parsed.Error is null
+            && parsed.Rules.Count == 1
+            && parsed.Rules[0].Terms.Count == 1
+            && parsed.Rules[0].Terms[0] is { Kind: TermKind.Tag, Negated: false } term
+            && string.Equals(term.Text, tag, StringComparison.Ordinal);
+    }
+
+    internal static bool ContainsStandaloneTag(string globalBlacklist, string tag)
+    {
+        if (string.IsNullOrEmpty(globalBlacklist) || string.IsNullOrWhiteSpace(tag))
+            return false;
+        BooruContentBlacklist parsed = Parse(globalBlacklist);
+        if (parsed.Error is not null)
+            return false;
+        foreach (Rule rule in parsed.Rules)
+        {
+            if (rule.Terms.Count == 1
+                && rule.Terms[0] is { Kind: TermKind.Tag, Negated: false } term
+                && string.Equals(term.Text, tag, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool TryAppendStandaloneTag(string globalBlacklist, string tag, out string updated)
+    {
+        updated = globalBlacklist ?? string.Empty;
+        if (!IsStandaloneTag(tag) || ContainsStandaloneTag(updated, tag))
+            return false;
+        string candidate = updated.Length == 0
+            ? tag
+            : updated.EndsWith('\n')
+                ? updated + tag
+                : updated + "\n" + tag;
+        if (Parse(candidate).Error is not null)
+            return false;
+        updated = candidate;
+        return true;
+    }
+
     private static Term? ParseTerm(string word)
     {
         bool negated = word[0] == '-';
