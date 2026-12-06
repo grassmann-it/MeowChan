@@ -28,6 +28,13 @@ internal sealed partial class GalleryViewer
     /// <summary>The input can open now: collapsed free Tag mode, an owner that made the panel before and a medium to tag.</summary>
     internal bool CanReopenTagInput => IsTagInputCollapsed && _tagOwner != null && _entry != null;
 
+    /// <summary>
+    /// The one availability every way back shares (key, "More" row, button): the same entry and interaction state as the other tag commands
+    /// (no navigation pending, interaction available) and loaded tag data. While it is false the collapsed mode is read-only on purpose: the
+    /// outgoing medium must not get a panel during a change, and a medium without tag data (revoked Booru access) has nothing to write to.
+    /// </summary>
+    internal bool CanOpenTagInputNow => CanReopenTagInput && _tagNames != null && CanRequestFavorite;
+
     private void InitializeTagInputButton(Panel group)
     {
         group.Children.Add(_tagInputButton);
@@ -40,7 +47,7 @@ internal sealed partial class GalleryViewer
     /// </summary>
     internal bool ReopenTagInput()
     {
-        if (!CanReopenTagInput || _tagOwner is not { } owner) return false;
+        if (!CanOpenTagInputNow || _tagOwner is not { } owner) return false;
         ShowTagPanel(owner);
         return _tagPanelOpen;
     }

@@ -480,7 +480,8 @@ public sealed class GalleryChromePlanTests
         // The way back is the existing command (no new binding to collide with K1's macOS decisions) ...
         Assert.Contains("CommandBindings.Tooltip(\"media.tags.edit\"", loupe);
         Assert.Contains("ReopenTagInput()", Source("Desktop/GalleryViewer.Tags.cs"));
-        Assert.Contains("!CanReopenTagInput", Source("Desktop/GalleryViewer.EntryPoints.cs"));
+        Assert.Contains("!CanOpenTagInputNow", Source("Desktop/GalleryViewer.EntryPoints.cs"));
+        Assert.Contains("CanReopenTagInput && _tagNames != null && CanRequestFavorite", loupe);
         Assert.Contains("_tagsButton.Click += (_, _) => RequestTags();", Source("Desktop/GalleryViewer.Tags.cs")); // the "More" row is the same command
         Assert.Contains("Show(_tagInputButton, plan.TagInput);", Source("Desktop/GalleryViewer.Chrome.cs"));
         Assert.Contains("TagInputClosed = CanReopenTagInput", Source("Desktop/GalleryViewer.Chrome.cs"));
