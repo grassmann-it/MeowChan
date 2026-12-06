@@ -35,7 +35,11 @@ internal static class StatisticsReadabilityChecks
                 Texts.SetLanguage(code);
                 page.Apply(Traffic());
                 await WaitForLayoutAsync(page, host, expectTraffic: true, expectCompactRows: true);
-                Require(page.FindControl<TextBlock>("HistoryStart")!.Text == Texts.T("perf.span.seconds", 750.ToString(Texts.Culture)), "The default 300 × 2500 ms axis is not 750 seconds.");
+                Require(page.FindControl<TextBlock>("HistoryStart")!.Text == Texts.T("perf.span.seconds", 7.5.ToString(Texts.Culture)),
+                    "The axis did not span the three 2500 ms intervals between the four readings.");
+                var points = page.Graph.Layout(page.Graph.Bounds.Size).Primary;
+                Require(points.Length == 4 && points[0].X == 1 && points[^1].X == page.Graph.Bounds.Width - 1,
+                    "The partial history did not use the full chart width.");
                 Require(page.FindControl<TextBlock>("HistoryEnd")!.Text == Texts.T("stats.now"), "The newest tick is not localized.");
                 Require(page.FindControl<Control>("CompactSources")!.IsVisible && !page.RowsGrid.IsVisible, "640 dip did not select compact rows.");
                 Expander first = page.GetVisualDescendants().OfType<Expander>().First();
@@ -101,9 +105,13 @@ internal static class StatisticsReadabilityChecks
             hub.Configure(hub.Options with { SampleIntervalMs = 500, HistorySamples = 120 });
             page.Apply(hub.Snapshot());
             await WaitForLayoutAsync(page, host, expectTraffic: false, expectCompactRows: false);
-            Require(page.FindControl<TextBlock>("HistoryStart")!.Text == Texts.T("perf.span.seconds", 60.ToString(Texts.Culture)), "Axis did not follow live options.");
+            Require(string.IsNullOrEmpty(page.FindControl<TextBlock>("HistoryStart")!.Text), "The empty axis still has an elapsed time.");
+            page.Apply(Traffic());
+            await WaitForLayoutAsync(page, host, expectTraffic: true, expectCompactRows: false);
+            Require(page.FindControl<TextBlock>("HistoryStart")!.Text == Texts.T("perf.span.seconds", 1.5.ToString(Texts.Culture)),
+                "The filled axis did not follow the updated 500 ms interval.");
             Require(hub.ActiveTimerCount == 0, "Page created an unexpected sampling or persistence timer.");
-            Console.WriteLine("SMOKE statistics readability: deterministic 750/60 s axes; labeled scale; EN/DE 640 dip expandable counters; wide table; Cancel/Escape/reset without layout shift; zero traffic PASS.");
+            Console.WriteLine("SMOKE statistics readability: 7.5/1.5 s sample axes; labeled scale; EN/DE 640 dip expandable counters; wide table; Cancel/Escape/reset without layout shift; zero traffic PASS.");
         }
         finally
         {

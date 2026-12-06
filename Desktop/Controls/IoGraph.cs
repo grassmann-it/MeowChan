@@ -150,6 +150,8 @@ public sealed class IoGraph : Control
     /// <summary>Zero keeps the page history; a positive value limits this graph to recent seconds.</summary>
     public int HistoryWindowSeconds { get; set; }
     internal Func<int>? SampleIntervalMs { get; set; }
+    /// <summary>For charts with an elapsed-time axis, start the plot at the oldest available sample.</summary>
+    internal bool FitHistoryToSamples { get; set; }
 
     private float[] _values = [];
     private float[] _secondary = [];
@@ -229,7 +231,7 @@ public sealed class IoGraph : Control
         bool reset = _values.Length < previousCount || source != _lastSource;
         _tracked = IoGraphGeometry.Track(reset ? 0 : _tracked, _values, _secondary);
         _lastSource = source;
-        _capacity = capacity;
+        _capacity = FitHistoryToSamples && HistoryWindowSeconds <= 0 ? Math.Max(1, _values.Length) : capacity;
         Peak = IoGraphGeometry.Scale(_tracked);
         PrimaryTrafficPeak = IoGraphGeometry.Largest(_values);
         SecondaryTrafficPeak = IoGraphGeometry.Largest(_secondary);

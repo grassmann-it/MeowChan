@@ -46,6 +46,7 @@ public partial class StatisticsPage : UserControl, IDisposable
         // Keep defaults active here when a saved binding only displaces them in another context.
         _pageKeyContext = KeyContextHost.Install(this, _ => "statistics");
         InitializeComponent();
+        NetGraph.FitHistoryToSamples = DiskWriteGraph.FitHistoryToSamples = DiskReadGraph.FitHistoryToSamples = true;
         _pageMargin = StatisticsContent.Margin;
         StatisticsGrid.ItemsSource = _rows;
         StatisticsCompactList.ItemsSource = _rows;
@@ -205,14 +206,18 @@ public partial class StatisticsPage : UserControl, IDisposable
         ApplyCurrentRates(snapshot.HasFreshSample ? snapshot.Rate : null);
 
         int interval = _hub?.Options.SampleIntervalMs ?? Config.StatsSampleIntervalMsDefault;
-        int seconds = IoStatsDisplay.HistorySeconds(snapshot.Series.Capacity, interval);
+        NetGraph.SetSeries(snapshot.Series);
+        DiskWriteGraph.SetSeries(snapshot.Series);
+        DiskReadGraph.SetSeries(snapshot.Series);
+        string seconds = IoStatsDisplay.HistorySecondsText(NetGraph.WindowIntervals, interval);
         HistoryTitle.Text = Texts.T("stats.history", seconds);
-        string start = Texts.T("perf.span.seconds", seconds.ToString(Texts.Culture)), now = Texts.T("stats.now");
+        string start = NetGraph.WindowIntervals > 0 ? Texts.T("perf.span.seconds", seconds) : string.Empty;
+        string now = Texts.T("stats.now");
         foreach (TextBlock text in new[] { HistoryStart, WriteHistoryStart, ReadHistoryStart }) text.Text = start;
         foreach (TextBlock text in new[] { HistoryEnd, WriteHistoryEnd, ReadHistoryEnd }) text.Text = now;
-        ApplyGraph(NetGraph, NetScale, "stats.metric.net", snapshot.Series, seconds, ref _netGraphName);
-        ApplyGraph(DiskWriteGraph, DiskWriteScale, "stats.metric.diskWrite", snapshot.Series, seconds, ref _writeGraphName);
-        ApplyGraph(DiskReadGraph, DiskReadScale, "stats.metric.diskRead", snapshot.Series, seconds, ref _readGraphName);
+        ApplyGraph(NetGraph, NetScale, "stats.metric.net", seconds, ref _netGraphName);
+        ApplyGraph(DiskWriteGraph, DiskWriteScale, "stats.metric.diskWrite", seconds, ref _writeGraphName);
+        ApplyGraph(DiskReadGraph, DiskReadScale, "stats.metric.diskRead", seconds, ref _readGraphName);
         ApplyAxis(NetGraph, ScaleTop, ScaleHalf);
         ApplyAxis(DiskWriteGraph, WriteScaleTop, WriteScaleHalf);
         ApplyAxis(DiskReadGraph, ReadScaleTop, ReadScaleHalf);
@@ -264,10 +269,9 @@ public partial class StatisticsPage : UserControl, IDisposable
         half.Text = ByteUnits.Rate(graph.Peak / 2);
     }
 
-    // Each source has its own axis; the scale label and accessible name only change when the source scale changes.
-    private static void ApplyGraph(MeowChan.Desktop.Controls.IoGraph graph, TextBlock scaleText, string metricKey, IoSeries series, int seconds, ref string? name)
+    // Each source has its own scale and uses the same elapsed time in its accessible name.
+    private static void ApplyGraph(MeowChan.Desktop.Controls.IoGraph graph, TextBlock scaleText, string metricKey, string seconds, ref string? name)
     {
-        graph.SetSeries(series);
         string scale = ByteUnits.Rate(graph.Peak);
         string text = Texts.T("stats.scale", scale);
         if (!string.Equals(scaleText.Text, text, StringComparison.Ordinal)) scaleText.Text = text;
