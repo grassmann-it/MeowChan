@@ -276,6 +276,8 @@ internal static class DesignTokenKeys
     internal const string LayoutSpaceSectionGap = "Workspace.Layout.Space.SectionGap";
     internal const string LayoutSpacePageInset = "Workspace.Layout.Space.PageInset";
     internal const string LayoutControlHeightCompact = "Workspace.Layout.ControlHeight.Compact";
+    internal const string LayoutControlHeightActive = "Workspace.Layout.ControlHeight.Active";
+    internal const string LayoutRowHeightActive = "Workspace.Layout.RowHeight.Active";
     internal const string LayoutControlHeightNormal = "Workspace.Layout.ControlHeight.Normal";
     internal const string LayoutRowHeightCompact = "Workspace.Layout.RowHeight.Compact";
     internal const string LayoutRowHeightNormal = "Workspace.Layout.RowHeight.Normal";
@@ -288,6 +290,11 @@ internal static class DesignTokenKeys
     // Theme-neutral accent role metric keys.
     internal const string AccentSelectionTintOpacity = "Workspace.AccentRole.SelectionTintOpacity";
     internal const string AccentSelectionBarWidth = "Workspace.AccentRole.SelectionBarWidth";
+    internal const string AccentSelectionBarLeft = "Workspace.Accent.SelectionBar.LeftThickness";
+    internal const string AccentSelectionBarTop = "Workspace.Accent.SelectionBar.TopThickness";
+    internal const string AccentSelectionBarRight = "Workspace.Accent.SelectionBar.RightThickness";
+    internal const string AccentSelectionBarSegment = "Workspace.Accent.SelectionBar.SegmentThickness";
+    internal const string AccentSelectionBarBottom = "Workspace.Accent.SelectionBar.BottomThickness";
     internal const string AccentFocusRingWidth = "Workspace.AccentRole.FocusRingWidth";
 
     internal static string ForElevation(ElevationLevel level) => level switch
@@ -339,10 +346,11 @@ internal static class DesignTokenKeys
         ShapeRadiusCard, ShapeRadiusOverlay, ShapeRadiusPill,
         LayoutDensityScale, LayoutSpaceIconText, LayoutSpaceControlGap, LayoutSpaceToolbarGap,
         LayoutSpaceGroupGap, LayoutSpaceSectionGap, LayoutSpacePageInset,
-        LayoutControlHeightCompact, LayoutControlHeightNormal,
+        LayoutControlHeightCompact, LayoutControlHeightNormal, LayoutControlHeightActive, LayoutRowHeightActive,
         LayoutRowHeightCompact, LayoutRowHeightNormal, LayoutRowHeightComfortable,
         LayoutBandTitleBar, LayoutBandFooter, LayoutBandStatusBar, LayoutMediaGridGap,
-        AccentSelectionTintOpacity, AccentSelectionBarWidth, AccentFocusRingWidth
+        AccentSelectionTintOpacity, AccentSelectionBarWidth, AccentFocusRingWidth,
+        AccentSelectionBarLeft, AccentSelectionBarTop, AccentSelectionBarRight, AccentSelectionBarBottom, AccentSelectionBarSegment
     }.ToFrozenSet(StringComparer.Ordinal);
 }
 
@@ -661,6 +669,8 @@ internal sealed record LayoutTokens(
     double BandStatusBar,
     double MediaGridGap)
 {
+    internal double ActiveControlHeight => Preset == DensityPreset.Compact ? ControlHeightCompact : ControlHeightNormal;
+
     internal double ActiveRowHeight => Preset switch
     {
         DensityPreset.Compact => RowHeightCompact,
@@ -759,6 +769,8 @@ internal sealed record ResolvedDesignTokens(
         target[DesignTokenKeys.LayoutSpacePageInset] = Layout.SpacePageInset;
         target[DesignTokenKeys.LayoutControlHeightCompact] = Layout.ControlHeightCompact;
         target[DesignTokenKeys.LayoutControlHeightNormal] = Layout.ControlHeightNormal;
+        target[DesignTokenKeys.LayoutControlHeightActive] = Layout.ActiveControlHeight;
+        target[DesignTokenKeys.LayoutRowHeightActive] = Layout.ActiveRowHeight;
         target[DesignTokenKeys.LayoutRowHeightCompact] = Layout.RowHeightCompact;
         target[DesignTokenKeys.LayoutRowHeightNormal] = Layout.RowHeightNormal;
         target[DesignTokenKeys.LayoutRowHeightComfortable] = Layout.RowHeightComfortable;
@@ -770,6 +782,13 @@ internal sealed record ResolvedDesignTokens(
         target[DesignTokenKeys.AccentSelectionTintOpacity] = AccentRole.SelectionTintOpacity;
         target[DesignTokenKeys.AccentSelectionBarWidth] = AccentRole.SelectionBarWidthDip;
         target[DesignTokenKeys.AccentFocusRingWidth] = AccentRole.FocusRingWidthDip;
+        double bar = AccentRole.SelectionBarWidthDip;
+        target[DesignTokenKeys.AccentSelectionBarLeft] = new Thickness(bar, 0, 0, 0);
+        target[DesignTokenKeys.AccentSelectionBarTop] = new Thickness(0, bar, 0, 0);
+        target[DesignTokenKeys.AccentSelectionBarRight] = new Thickness(0, 0, bar, 0);
+        target[DesignTokenKeys.AccentSelectionBarBottom] = new Thickness(0, 0, 0, bar);
+        double edge = DesignTokenContract.HairlinePhysicalPixels;
+        target[DesignTokenKeys.AccentSelectionBarSegment] = new Thickness(edge, edge, edge, bar);
     }
 
     private static void WriteTypeRole(ResourceDictionary target, TypographyRoleTokens role)

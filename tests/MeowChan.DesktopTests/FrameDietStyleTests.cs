@@ -34,8 +34,10 @@ public sealed class FrameDietStyleTests
     [Fact]
     public void TheNormalButtonKeepsItsInteractiveOutline()
     {
-        Assert.Equal("{DynamicResource Workspace.ControlBorder}", Setting("Button", "BorderBrush"));
-        Assert.Equal("{DynamicResource Workspace.Raised}", Setting("Button", "Background"));
+        XElement theme = XDocument.Load(Root("Desktop/Theming/Controls/Button.axaml")).Root!.Elements(A + "ControlTheme").Single();
+        string? Value(string property) => (string?)theme.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == property).Attribute("Value");
+        Assert.Equal("{DynamicResource Workspace.ControlBorder}", Value("BorderBrush"));
+        Assert.Equal("{DynamicResource Workspace.Raised}", Value("Background"));
     }
 
     [Theory, InlineData("Dark"), InlineData("Light")]

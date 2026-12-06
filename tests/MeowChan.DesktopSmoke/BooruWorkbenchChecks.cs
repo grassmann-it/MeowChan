@@ -921,14 +921,15 @@ internal static partial class BooruWorkbenchChecks
             TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
             input.Focus(NavigationMethod.Tab);
             await SettleAsync(owner);
-            Border Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "BooruTabSelection");
+            Border Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_RootBorder");
             TabItem selected = (TabItem)tabs.SelectedItem!;
             Border marker = Marker(selected);
             static string Rgb(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
             Require(page.ActualThemeVariant == ThemeVariant.Dark && ReferenceEquals(Focused(page), input)
-                && marker.IsEffectivelyVisible && !Marker(first).IsEffectivelyVisible
-                && marker.Background is ISolidColorBrush mark && selected.Background is ISolidColorBrush activeFill
-                && first.Background is ISolidColorBrush inactiveFill
+                && marker.IsEffectivelyVisible && marker.BorderThickness.Bottom == 2
+                && Marker(first).BorderBrush is ISolidColorBrush inactiveMark && inactiveMark.Color.A == 0
+                && marker.BorderBrush is ISolidColorBrush mark && selected.Background is ISolidColorBrush activeFill
+                && page.FindResource(page.ActualThemeVariant, "Workspace.Background") is ISolidColorBrush inactiveFill
                 && ContrastRules.Contrast(Rgb(mark.Color), Rgb(activeFill.Color)) >= 3
                 && ContrastRules.Contrast(Rgb(mark.Color), Rgb(inactiveFill.Color)) >= 3,
                 "The selected search tab lacks its accent marker after focus moves to the search input in Dark.");

@@ -207,7 +207,7 @@ public partial class SettingsEditor
         NotifyBulkRetryHelpChanged();
         NotifyAdaptiveRecheckHelpChanged();
         NotifyViewerBackdropHelpChanged();
-        Raise([nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp)]);
+        Raise([nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp), nameof(ShapePercentHelp), nameof(DensityPercentHelp)]);
     }
 
     private void SetFieldErrorHelp(Control input, Func<string> message)

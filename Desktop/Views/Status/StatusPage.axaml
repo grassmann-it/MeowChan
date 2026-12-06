@@ -18,11 +18,8 @@
             <TextBlock x:Name="StatusStrip" wv:WorkViewElement.Id="status.strip" controls:PageHeader.Role="Actions" Classes="muted tnum"
                        TextTrimming="CharacterEllipsis" MaxWidth="560" VerticalAlignment="Top" />
         </controls:PageHeader>
-        <TabControl x:Name="StatusSegments" wv:WorkViewElement.Id="status.segments" Grid.Row="1" Margin="12,8,12,0" MinHeight="38" Padding="0"
+        <TabControl x:Name="StatusSegments" wv:WorkViewElement.Id="status.segments" Grid.Row="1" Classes="workspace-tab-headers" Margin="12,8,12,0" Padding="0"
                     SelectionChanged="OnSegmentSelectionChanged">
-            <TabControl.Styles>
-                <Style Selector="TabItem"><Setter Property="MinHeight" Value="38" /><Setter Property="Padding" Value="12,8" /><Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /></Style>
-            </TabControl.Styles>
             <TabItem x:Name="StatisticsSegmentTab" Header="Statistics" />
             <TabItem x:Name="DiagnosticsSegmentTab" Header="Diagnostics" />
             <TabItem x:Name="PerformanceSegmentTab" Header="Performance" />

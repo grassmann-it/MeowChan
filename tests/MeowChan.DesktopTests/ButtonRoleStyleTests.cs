@@ -19,7 +19,14 @@ public sealed class ButtonRoleStyleTests
         Assert.Equal("32", Size("Workspace.Size.Control"));
         Assert.Equal(Size("Workspace.Size.Control"), Size("Workspace.Size.Input"));
         Assert.Equal("30", Size("Workspace.Size.HeaderIcon"));
-        Assert.Equal("{StaticResource Workspace.Size.Control}", Setting("Button", "MinHeight"));
+        const string activeHeight = "{DynamicResource Workspace.Layout.ControlHeight.Active}";
+        foreach (string type in new[] { "Button", "ComboBox" })
+        {
+            XElement theme = XDocument.Load(Root("Desktop/Theming/Controls/" + type + ".axaml")).Root!
+                .Elements(A + "ControlTheme").Single();
+            Assert.Equal(activeHeight, (string?)theme.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "MinHeight").Attribute("Value"));
+        }
+        Assert.Equal(activeHeight, Setting("TextBox, NumericUpDown", "MinHeight"));
         Assert.Equal("{StaticResource Workspace.Size.HeaderIcon}", Setting("Button.header-icon", "Height"));
     }
 

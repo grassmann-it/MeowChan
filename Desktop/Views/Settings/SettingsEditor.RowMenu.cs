@@ -239,6 +239,8 @@ public partial class SettingsEditor
             new(WindowMaterialOpacityInput.Name!, config => WindowMaterialOpacity == config.WindowMaterialOpacity, config => WindowMaterialOpacity = config.WindowMaterialOpacity),
             Flag(WindowMaterialGrainInput, () => WindowMaterialGrain, value => WindowMaterialGrain = value, config => config.WindowMaterialGrain),
             Choice(AnimationsInput, () => SelectedAnimations?.Value, value => SelectedAnimations = AnimationsChoices.FirstOrDefault(item => item.Value == value) ?? SelectedAnimations, config => config.Animations),
+            Number(DensityPercentInput, () => DensityPercent, value => DensityPercent = value, config => config.PersonalAppearance.DensityPercent ?? Desktop.Theming.PersonalAppearance.DensityPercentDefault),
+            Number(ShapePercentInput, () => ShapePercent, value => ShapePercent = value, config => config.PersonalAppearance.ShapePercent ?? Desktop.Theming.PersonalAppearance.ShapePercentDefault),
             Number(UiTextPercentInput, () => UiTextPercent, value => UiTextPercent = value, config => config.UiTextPercent),
             Number(MotionDurationPercentInput, () => MotionDurationPercent, value => MotionDurationPercent = value, config => config.MotionDurationPercent),
             Choice(OverlayDepthInput, () => SelectedOverlayDepth?.Value, value => SelectedOverlayDepth = Choice(OverlayDepthChoices, value), config => config.OverlayDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)),

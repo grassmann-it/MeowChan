@@ -15,8 +15,8 @@ public enum PersonalAppearanceArea { Shape, Density, Font, Reader }
 /// </summary>
 public sealed record PersonalAppearance
 {
-    public const int ShapePercentMinimum = 0, ShapePercentMaximum = 150;
-    public const int DensityPercentMinimum = 80, DensityPercentMaximum = 125;
+    public const int ShapePercentDefault = 100, ShapePercentMinimum = 0, ShapePercentMaximum = 150;
+    public const int DensityPercentDefault = 100, DensityPercentMinimum = 80, DensityPercentMaximum = 125;
     public const int ReaderFontDipMinimum = 11, ReaderFontDipMaximum = 24;
     public const int ReaderLineHeightPercentMinimum = 115, ReaderLineHeightPercentMaximum = 185;
     public const int FontFamilyMaxLength = 128;

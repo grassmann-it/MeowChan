@@ -706,7 +706,6 @@ internal sealed partial class BooruWorkbenchView
 
     private TabHeader MakeClosableHeader(TabItem item, Action closeTab, string? closeName = null)
     {
-        item.Classes.Add("booru-tab");
         TextBlock title = new() { MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         closeName ??= CloseSearchTabName;
         Button close = new() { Name = closeName, Focusable = false, IsTabStop = false, Classes = { "ghost", "booru-tab-close" } };

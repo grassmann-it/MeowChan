@@ -96,10 +96,10 @@
                         <StackPanel x:Name="ContinueReadingGroup" Orientation="Horizontal" IsVisible="False">
                             <Button x:Name="ContinueReadingButton" Classes="subtle header-icon" IsVisible="False"
                                     Width="{StaticResource Workspace.Size.Control}" Height="{StaticResource Workspace.Size.Control}"
-                                    CornerRadius="5,0,0,5" BorderBrush="{DynamicResource Workspace.ControlBorder}" BorderThickness="1,1,0,1" />
+                                    CornerRadius="{DynamicResource Workspace.Radius.ControlStart}" BorderBrush="{DynamicResource Workspace.ControlBorder}" BorderThickness="1,1,0,1" />
                             <ToggleButton x:Name="ContinueReadingHistoryButton" Classes="subtle header-icon surface-toggle" IsVisible="False"
                                     Width="{StaticResource Workspace.Size.Control}" Height="{StaticResource Workspace.Size.Control}" Padding="0"
-                                    CornerRadius="0,5,5,0" BorderBrush="{DynamicResource Workspace.ControlBorder}">
+                                    CornerRadius="{DynamicResource Workspace.Radius.ControlEnd}" BorderBrush="{DynamicResource Workspace.ControlBorder}">
                                 <Path x:Name="ContinueReadingHistoryIcon" Classes="header-icon" Data="M 4,6 L 8,10 L 12,6" />
                             </ToggleButton>
                         </StackPanel>
@@ -257,23 +257,7 @@
                                 BorderBrush="{DynamicResource Workspace.Border}" BorderThickness="0,0,0,1">
                             <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto"
                                   ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <TabControl x:Name="DownloadsTabs" Padding="0" VerticalAlignment="Center" HorizontalAlignment="Left" SelectionChanged="OnWorkspaceTabChanged">
-                                    <TabControl.Styles>
-                                        <Style Selector="TabControl#DownloadsTabs /template/ Border#PART_BorderSeparator">
-                                            <Setter Property="IsVisible" Value="False" />
-                                        </Style>
-                                        <Style Selector="TabItem">
-                                            <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
-                                            <Setter Property="Padding" Value="12,4" />
-                                            <Setter Property="VerticalAlignment" Value="Center" />
-                                            <Setter Property="VerticalContentAlignment" Value="Center" />
-                                            <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
-                                        </Style>
-                                        <!-- Semi reserves a two-DIP underline below the label. Balance it above the label. -->
-                                        <Style Selector="TabItem /template/ ContentPresenter#PART_HeaderPresenter">
-                                            <Setter Property="Margin" Value="0,2,0,0" />
-                                        </Style>
-                                    </TabControl.Styles>
+                                <TabControl x:Name="DownloadsTabs" Classes="workspace-tab-headers" Padding="0" VerticalAlignment="Center" HorizontalAlignment="Left" SelectionChanged="OnWorkspaceTabChanged">
                                     <TabItem x:Name="ThreadsTab" Header="Threads" />
                                     <TabItem x:Name="BoardsTab" Header="Boards" />
                                     <TabItem x:Name="BooruWatchersTab" AutomationProperties.AutomationId="DownloadsBooruWatchersTab" IsVisible="False" />
@@ -591,7 +575,7 @@
                         <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0,12,8" BorderBrush="{DynamicResource Workspace.Border}"
                                 BorderThickness="0,1,0,1" Padding="0,4,0,0" IsVisible="False">
                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                <TabControl x:Name="InspectorPreviewTabs" Classes="inspector-preview-tabs" Padding="0"
+                                <TabControl x:Name="InspectorPreviewTabs" Classes="workspace-tab-headers" Padding="0"
                                             SelectionChanged="OnInspectorPreviewTabChanged" SelectedIndex="0">
                                     <TabControl.ItemsPanel>
                                         <ItemsPanelTemplate><UniformGrid Rows="1" Columns="2" /></ItemsPanelTemplate>

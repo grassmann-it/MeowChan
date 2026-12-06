@@ -71,7 +71,7 @@ public sealed class ReaderPostSurfaceTests
         Assert.Equal("{DynamicResource Reader.Card}", Setting(style, "Background"));
         Assert.Equal("{DynamicResource Reader.Edge}", Setting(style, "BorderBrush"));
         Assert.Equal("1", Setting(style, "BorderThickness"));
-        Assert.Equal("{StaticResource Workspace.Radius.Control}", Setting(style, "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", Setting(style, "CornerRadius"));
         if (selector == "ListBoxItem")
         {
             Assert.Equal("8,4", Setting(style, "Margin"));

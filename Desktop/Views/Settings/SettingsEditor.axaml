@@ -369,6 +369,30 @@
                     </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="DensityPercentFieldLabel" Text="{Binding DensityPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding DensityPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="DensityPercentInput" Value="{Binding DensityPercent, Mode=TwoWay}" Minimum="{x:Static local:SettingsEditor.DensityPercentMin}" Maximum="{x:Static local:SettingsEditor.DensityPercentMax}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=DensityPercentFieldLabel}" AutomationProperties.Name="{Binding DensityPercentLabel}" AutomationProperties.HelpText="{Binding DensityPercentHelp}" />
+                                <TextBlock x:Name="DensityPercentInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ShapePercentFieldLabel" Text="{Binding ShapePercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ShapePercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ShapePercentInput" Value="{Binding ShapePercent, Mode=TwoWay}" Minimum="{x:Static local:SettingsEditor.ShapePercentMin}" Maximum="{x:Static local:SettingsEditor.ShapePercentMax}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=ShapePercentFieldLabel}" AutomationProperties.Name="{Binding ShapePercentLabel}" AutomationProperties.HelpText="{Binding ShapePercentHelp}" />
+                                <TextBlock x:Name="ShapePercentInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                 <TextBlock x:Name="HeaderTaglineFieldLabel" Text="{Binding HeaderTaglineLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding HeaderTaglineHint}" Classes="workspace-help" TextWrapping="Wrap" />
