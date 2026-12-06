@@ -2922,6 +2922,7 @@ namespace MeowChan
                 BottomDockDefaultHeight = BottomDockDefaultHeight,
                 BottomDockMinHeight = BottomDockMinHeight,
                 BottomDockMaxHeightPercent = BottomDockMaxHeightPercent,
+                GalleryMinPictureHeight = GalleryMinPictureHeight,
                 BottomDockViews = new(BottomDockViews, StringComparer.Ordinal),
                 ArchiveSplitWidth = ArchiveSplitWidth,
                 DownloadsInspectorDockWidth = DownloadsInspectorDockWidth,
@@ -3274,9 +3275,7 @@ namespace MeowChan
             TileHoverPreview = source.TileHoverPreview;
             GalleryContextOpen = source.GalleryContextOpen;
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
-            BottomDockDefaultHeight = source.BottomDockDefaultHeight;
-            BottomDockMinHeight = source.BottomDockMinHeight;
-            BottomDockMaxHeightPercent = source.BottomDockMaxHeightPercent;
+            CopyBottomDockLimitsFrom(source);
             BottomDockViews = new(source.BottomDockViews, StringComparer.Ordinal);
             ArchiveSplitWidth = source.ArchiveSplitWidth;
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;

@@ -30,6 +30,7 @@ internal static class SettingsSearchAliases
         ["GalleryAutoHideControls"] = "hide idle auto ausblenden",
         ["GalleryOverlayPostContext"] = "post context kontext text",
         ["MediaFocusHidesHeader"] = "media focus mode fullscreen header title bar hide immersive medien fokusmodus vollbild kopfzeile titelleiste ausblenden",
+        ["GalleryMinPictureHeight"] = "gallery bottom dock minimum picture height dip galerie unteres dock mindestbildhöhe",
         ["GalleryFilmstrip"] = "filmstrip thumbnails strip thumbnail preview filmstreifen vorschau vorschaubilder miniaturen layout reset gallery layout blocks galerie-layout zurücksetzen blöcke",
         ["GalleryFilmstripFlagFavorite"] = "filmstrip thumbnails heart favorite favourite flag badge mark filmstreifen vorschau herz favorit markierung abzeichen",
         ["GalleryFilmstripFlagRating"] = "filmstrip thumbnails rating stars number flag badge mark filmstreifen vorschau bewertung sterne zahl markierung abzeichen",

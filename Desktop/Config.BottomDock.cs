@@ -122,6 +122,10 @@ public partial class Config
 
     // ---- View preference (profile-local): what each view remembers -------------------------------------------------
 
+    /// <summary>The minimum gallery picture height protected by the half-dock layout in DIP.</summary>
+    public int GalleryMinPictureHeight { get; set; } = GalleryMinPictureHeightDefault;
+    internal const int GalleryMinPictureHeightDefault = 240, GalleryMinPictureHeightMinimum = 160, GalleryMinPictureHeightMaximum = 480;
+
     private Dictionary<string, BottomDockViewPreference> _bottomDockViews = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -183,6 +187,9 @@ public partial class Config
         if (BottomDockMaxHeightPercent is < BottomDockMaxHeightPercentMinimum or > BottomDockMaxHeightPercentMaximum)
             throw new ArgumentOutOfRangeException(nameof(BottomDockMaxHeightPercent), $"Supported range is {BottomDockMaxHeightPercentMinimum} to {BottomDockMaxHeightPercentMaximum}.");
         // The default height is what Enter, a double-click on the grip and a new profile use; it must be a height the dock can have.
+        if (GalleryMinPictureHeight is < GalleryMinPictureHeightMinimum or > GalleryMinPictureHeightMaximum)
+            throw new ArgumentOutOfRangeException(nameof(GalleryMinPictureHeight), $"Supported range is {GalleryMinPictureHeightMinimum} to {GalleryMinPictureHeightMaximum}.");
+
         if (BottomDockDefaultHeight < BottomDockMinHeight)
             throw new ArgumentOutOfRangeException(nameof(BottomDockDefaultHeight), "The default height of the bottom dock must be at least its minimum height.");
         if (BottomDockViews == null || BottomDockViews.Count > BottomDockViewPreference.MaximumViews)
@@ -197,6 +204,7 @@ public partial class Config
         BottomDockDefaultHeight = source.BottomDockDefaultHeight;
         BottomDockMinHeight = source.BottomDockMinHeight;
         BottomDockMaxHeightPercent = source.BottomDockMaxHeightPercent;
+        GalleryMinPictureHeight = source.GalleryMinPictureHeight;
     }
 
     /// <summary>
@@ -209,6 +217,7 @@ public partial class Config
         BottomDockMinHeight = Math.Clamp(BottomDockMinHeight, BottomDockMinHeightMinimum, BottomDockMinHeightMaximum);
         BottomDockMaxHeightPercent = Math.Clamp(BottomDockMaxHeightPercent, BottomDockMaxHeightPercentMinimum, BottomDockMaxHeightPercentMaximum);
         if (BottomDockDefaultHeight < BottomDockMinHeight) BottomDockDefaultHeight = BottomDockMinHeight;
+        GalleryMinPictureHeight = Math.Clamp(GalleryMinPictureHeight, GalleryMinPictureHeightMinimum, GalleryMinPictureHeightMaximum);
     }
 }
 
