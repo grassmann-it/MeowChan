@@ -7459,6 +7459,18 @@
     "crashLog.notice.title": "이전 세션이 예기치 않게 종료되었습니다",
     "crashLog.notice.message": "이전 실행 중 MeowChan이 예기치 않게 종료되었습니다. 자세한 내용은 로그 파일에 기록되었습니다.",
     "crashLog.action.openFolder": "로그 폴더 열기",
-    "crashLog.retention.restartHint": "로그 수준({0})과 보관 설정({1}MiB, 파일 {2}개, {3}일, 허용 범위: 1–128MiB, 파일 1–100개, 1–365일)은 환경 변수로 지정하며 다시 시작한 후에 적용됩니다."
+    "crashLog.retention.restartHint": "로그 수준({0})과 보관 설정({1}MiB, 파일 {2}개, {3}일, 허용 범위: 1–128MiB, 파일 1–100개, 1–365일)은 환경 변수로 지정하며 다시 시작한 후에 적용됩니다.",
+    "budgets.photoHashManifestCacheMiB": "사진 유사도: 매니페스트 캐시 한도(MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "비슷한 사진을 색인하고 검색하는 동안 구문 분석된 로컬 미디어 매니페스트용으로 메모리에 유지하는 최대 추정 용량입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "사진 유사도: 매니페스트 캐시 보기 수",
+    "budgets.photoHashManifestCacheViewsHint": "사진 유사도 색인 및 검색을 위해 메모리에 유지하는 구문 분석된 로컬 미디어 매니페스트의 최대 개수입니다. 오래된 보기부터 먼저 제거됩니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.photoHashMemoEntries": "사진 유사도: 검증 및 건너뜀 캐시 항목 수",
+    "budgets.photoHashMemoEntriesHint": "유사도 색인 작업 중 검증된 파일 캐시와 건너뛴 사진 캐시 각각에 대해 메모리에 유지하는 최대 항목 수입니다. 가장 오래된 항목부터 먼저 제거됩니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "사진 유사도: 백그라운드 패스 간격(초)",
+    "budgets.photoHashPassIntervalSecondsHint": "백그라운드 사진 유사도 색인 패스가 완료된 뒤 다음 패스까지의 대기 시간(초)입니다. 기본값: {0}초. 범위: {1}–{2}초.",
+    "budgets.photoHashPreviewParallelism": "사진 유사도: 동시 미리보기 디코딩 수",
+    "budgets.photoHashPreviewParallelismHint": "‘비슷한 사진’ 창에서 동시에 디코딩하는 결과 썸네일의 최대 개수입니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.photoHashCandidateBatchSize": "사진 유사도: 색인 후보 배치 크기",
+    "budgets.photoHashCandidateBatchSizeHint": "백그라운드 사진 유사도 패스 중 하나의 후보 페이지로 묶이는 미디어 라이브러리 항목 수입니다. 기본값: {0}. 범위: {1}–{2}."
   }
 }

@@ -7670,6 +7670,18 @@
     "crashLog.notice.title": "Poprzednia sesja zakończyła się nieoczekiwanie",
     "crashLog.notice.message": "MeowChan zamknął się nieoczekiwanie podczas poprzedniego uruchomienia. Szczegóły zapisano w pliku dziennika.",
     "crashLog.action.openFolder": "Otwórz folder dzienników",
-    "crashLog.retention.restartHint": "Poziom dziennika ({0}) i przechowywanie ({1} MiB, {2} plików, {3} dni; limity: 1–128 MiB, 1–100 plików, 1–365 dni) ustawia się zmiennymi środowiskowymi i zaczynają obowiązywać po ponownym uruchomieniu."
+    "crashLog.retention.restartHint": "Poziom dziennika ({0}) i przechowywanie ({1} MiB, {2} plików, {3} dni; limity: 1–128 MiB, 1–100 plików, 1–365 dni) ustawia się zmiennymi środowiskowymi i zaczynają obowiązywać po ponownym uruchomieniu.",
+    "budgets.photoHashManifestCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej manifestów (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "Maksymalna szacowana pamięć utrzymywana dla wczytanych lokalnych manifestów multimediów podczas indeksowania i wyszukiwania podobnych zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "Podobieństwo zdjęć: widoki w pamięci podręcznej manifestów",
+    "budgets.photoHashManifestCacheViewsHint": "Maksymalna liczba wczytanych lokalnych manifestów multimediów przechowywanych w pamięci na potrzeby indeksowania i wyszukiwania podobieństwa zdjęć; starsze widoki są usuwane w pierwszej kolejności. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.photoHashMemoEntries": "Podobieństwo zdjęć: wpisy pamięci weryfikacji i pominięć",
+    "budgets.photoHashMemoEntriesHint": "Maksymalna liczba wpisów przechowywanych w pamięci dla każdej z pamięci podręcznych zweryfikowanych plików i pominiętych zdjęć podczas indeksowania podobieństwa; najstarsze wpisy są usuwane jako pierwsze. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "Podobieństwo zdjęć: odstęp przebiegów w tle (s)",
+    "budgets.photoHashPassIntervalSecondsHint": "Czas oczekiwania w sekundach między zakończonymi przebiegami indeksowania podobieństwa zdjęć w tle. Domyślnie: {0} s. Zakres: {1}–{2} s.",
+    "budgets.photoHashPreviewParallelism": "Podobieństwo zdjęć: równoległe dekodowanie podglądów",
+    "budgets.photoHashPreviewParallelismHint": "Maksymalna liczba miniatur wyników dekodowanych jednocześnie w oknie „Podobne zdjęcia”. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.photoHashCandidateBatchSize": "Podobieństwo zdjęć: rozmiar partii kandydatów indeksowania",
+    "budgets.photoHashCandidateBatchSizeHint": "Liczba wpisów biblioteki multimediów grupowanych w jedną stronę kandydatów podczas przebiegu indeksowania podobieństwa zdjęć w tle. Domyślnie: {0}. Zakres: {1}–{2}."
   }
 }

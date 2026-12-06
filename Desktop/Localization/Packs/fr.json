@@ -7596,6 +7596,18 @@
     "crashLog.notice.title": "La session précédente s’est terminée de façon inattendue",
     "crashLog.notice.message": "MeowChan s’est fermé de façon inattendue lors de l’exécution précédente. Les détails ont été écrits dans le fichier journal.",
     "crashLog.action.openFolder": "Ouvrir le dossier des journaux",
-    "crashLog.retention.restartHint": "Le niveau de journal ({0}) et la conservation ({1} Mio, {2} fichiers, {3} jours ; limites : 1–128 Mio, 1–100 fichiers, 1–365 jours) se définissent par variables d’environnement et prennent effet après un redémarrage."
+    "crashLog.retention.restartHint": "Le niveau de journal ({0}) et la conservation ({1} Mio, {2} fichiers, {3} jours ; limites : 1–128 Mio, 1–100 fichiers, 1–365 jours) se définissent par variables d’environnement et prennent effet après un redémarrage.",
+    "budgets.photoHashManifestCacheMiB": "Similarité photo : budget du cache de manifestes (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "Mémoire maximale estimée conservée pour les manifestes médias locaux analysés lors de l’indexation et de la recherche de photos similaires. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "Similarité photo : vues en cache des manifestes",
+    "budgets.photoHashManifestCacheViewsHint": "Nombre maximal de manifestes médias locaux analysés conservés en mémoire pour l’indexation et la recherche de similarité photo ; les vues les plus anciennes sont évincées en premier. Défaut : {0}. Plage : {1}–{2}.",
+    "budgets.photoHashMemoEntries": "Similarité photo : entrées de cache de vérification et d’omission",
+    "budgets.photoHashMemoEntriesHint": "Nombre maximal d’entrées conservées en mémoire pour chacun des caches de fichiers vérifiés et de photos ignorées pendant l’indexation de similarité ; les entrées les plus anciennes sont évincées en premier. Défaut : {0}. Plage : {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "Similarité photo : intervalle des passes en arrière-plan (s)",
+    "budgets.photoHashPassIntervalSecondsHint": "Temps d’attente en secondes entre deux passes terminées d’indexation de similarité photo en arrière-plan. Défaut : {0} s. Plage : {1}–{2} s.",
+    "budgets.photoHashPreviewParallelism": "Similarité photo : décodages simultanés d’aperçus",
+    "budgets.photoHashPreviewParallelismHint": "Nombre maximal de vignettes de résultats décodées en même temps dans la fenêtre « Photos similaires ». Défaut : {0}. Plage : {1}–{2}.",
+    "budgets.photoHashCandidateBatchSize": "Similarité photo : taille des lots de candidats à l’indexation",
+    "budgets.photoHashCandidateBatchSizeHint": "Nombre d’entrées de la médiathèque regroupées dans chaque page de candidats lors d’une passe d’indexation de similarité photo en arrière-plan. Défaut : {0}. Plage : {1}–{2}."
   }
 }

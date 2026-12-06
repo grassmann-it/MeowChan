@@ -89,6 +89,7 @@ public partial class MainWindow
             SourceIsVideo: sourceIsVideo,
             CreatePresentationPolicy: CreateSimilarPresentationPolicy,
             ReadDimensionsAsync: ReadSimilarPhotoDimensionsAsync,
+            PreviewParallelism: _config.GetPhotoHashOptions().Clamped().PreviewParallelism,
             CompareEntryAsync: (match, expectedGeneration, token) =>
                 CompareSimilarMatchAsync(comparisonSource, match, expectedGeneration, token));
 

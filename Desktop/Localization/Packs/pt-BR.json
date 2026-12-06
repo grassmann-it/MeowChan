@@ -7602,6 +7602,18 @@
     "crashLog.notice.title": "A sessão anterior terminou inesperadamente",
     "crashLog.notice.message": "O MeowChan foi encerrado inesperadamente na execução anterior. Os detalhes foram gravados no arquivo de log.",
     "crashLog.action.openFolder": "Abrir pasta de logs",
-    "crashLog.retention.restartHint": "O nível de log ({0}) e a retenção ({1} MiB, {2} arquivos, {3} dias; limites: 1–128 MiB, 1–100 arquivos, 1–365 dias) são definidos por variáveis de ambiente e passam a valer após reiniciar."
+    "crashLog.retention.restartHint": "O nível de log ({0}) e a retenção ({1} MiB, {2} arquivos, {3} dias; limites: 1–128 MiB, 1–100 arquivos, 1–365 dias) são definidos por variáveis de ambiente e passam a valer após reiniciar.",
+    "budgets.photoHashManifestCacheMiB": "Semelhança de fotos: limite do cache de manifestos (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "Memória estimada máxima mantida para manifestos locais de mídia analisados durante a indexação e busca de fotos semelhantes. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "Semelhança de fotos: visualizações no cache de manifestos",
+    "budgets.photoHashManifestCacheViewsHint": "Número máximo de manifestos locais de mídia analisados mantidos em memória para indexação e busca de semelhança de fotos; visualizações mais antigas são descartadas primeiro. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.photoHashMemoEntries": "Semelhança de fotos: entradas dos caches de verificação e omissão",
+    "budgets.photoHashMemoEntriesHint": "Número máximo de entradas mantidas em memória para cada um dos caches de arquivos verificados e fotos ignoradas durante a indexação de semelhança; as entradas mais antigas são removidas primeiro. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "Semelhança de fotos: intervalo de passagens em segundo plano (s)",
+    "budgets.photoHashPassIntervalSecondsHint": "Tempo de espera em segundos entre passagens concluídas da indexação de semelhança de fotos em segundo plano. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.photoHashPreviewParallelism": "Semelhança de fotos: decodificações simultâneas de miniaturas",
+    "budgets.photoHashPreviewParallelismHint": "Número máximo de miniaturas de resultados decodificadas ao mesmo tempo na janela “Fotos semelhantes”. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.photoHashCandidateBatchSize": "Semelhança de fotos: tamanho do lote de candidatos na indexação",
+    "budgets.photoHashCandidateBatchSizeHint": "Número de entradas da biblioteca de mídia agrupadas em cada página de candidatos durante uma passagem em segundo plano de indexação de semelhança de fotos. Padrão: {0}. Faixa: {1}–{2}."
   }
 }

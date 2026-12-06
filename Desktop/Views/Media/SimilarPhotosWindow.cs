@@ -56,7 +56,8 @@ internal sealed record SimilarPhotosServices(
     bool SourceIsVideo = false,
     Func<SimilarPhotoPresentationPolicy>? CreatePresentationPolicy = null,
     Func<MediaLibraryEntry, long, CancellationToken, Task<PixelSize?>>? ReadDimensionsAsync = null,
-    Func<MediaLibraryEntry, long, CancellationToken, Task>? CompareEntryAsync = null);
+    Func<MediaLibraryEntry, long, CancellationToken, Task>? CompareEntryAsync = null,
+    int PreviewParallelism = Config.PhotoHashPreviewParallelismDefault);
 
 internal sealed record SimilarPhotoPresentationPolicy(Func<MediaLibraryEntry, BooruPreviewTreatment?> ReadTreatment,
     Func<bool>? IsCurrent = null)
@@ -158,7 +159,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private readonly SimilarPhotosServices _services;
     private readonly object _sync = new();
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly SemaphoreSlim _thumbnailGate = new(4, 4);
+    private readonly int _previewParallelism;
+    private readonly SemaphoreSlim _thumbnailGate;
     private readonly Dictionary<ListBoxItem, SimilarPhotoRowView> _rows = new();
     private PresentedMatch[] _items = [];
     private PresentationRun? _presentationRun;
@@ -239,6 +241,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     internal Task ActiveSearchTask => _activeSearchTask;
     internal Task ActiveThumbnailTasks => Task.WhenAll(_rows.Values.Select(row => row.DecodeTask).ToArray());
     internal Action<MediaLibraryEntry>? BeforeThumbnailPublicationForTests { get; set; }
+    internal int PreviewParallelismForTests => _previewParallelism;
+    internal int ThumbnailGateAvailableForTests => _thumbnailGate.CurrentCount;
 
     internal BooruPreviewTreatment? RowPreviewTreatmentForTests(int index) =>
         index >= 0 && index < _items.Length ? _items[index].Treatment : null;
@@ -253,6 +257,9 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     internal SimilarPhotosWindow(SimilarPhotosServices services)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
+        _previewParallelism = Math.Clamp(_services.PreviewParallelism,
+            Config.PhotoHashPreviewParallelismMinimum, Config.PhotoHashPreviewParallelismMaximum);
+        _thumbnailGate = new(_previewParallelism, _previewParallelism);
         _sourceName = _services.SourceName;
         Name = "SimilarPhotosWindow";
         AutomationProperties.SetAutomationId(this, Name);

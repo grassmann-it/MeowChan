@@ -7602,6 +7602,18 @@
     "crashLog.notice.title": "La sessione precedente è terminata in modo imprevisto",
     "crashLog.notice.message": "MeowChan si è chiuso in modo imprevisto durante l’esecuzione precedente. I dettagli sono stati scritti nel file di log.",
     "crashLog.action.openFolder": "Apri la cartella dei log",
-    "crashLog.retention.restartHint": "Il livello di log ({0}) e la conservazione ({1} MiB, {2} file, {3} giorni; limiti: 1–128 MiB, 1–100 file, 1–365 giorni) si impostano tramite variabili d’ambiente e hanno effetto dopo il riavvio."
+    "crashLog.retention.restartHint": "Il livello di log ({0}) e la conservazione ({1} MiB, {2} file, {3} giorni; limiti: 1–128 MiB, 1–100 file, 1–365 giorni) si impostano tramite variabili d’ambiente e hanno effetto dopo il riavvio.",
+    "budgets.photoHashManifestCacheMiB": "Somiglianza foto: budget cache manifest (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "Memoria stimata massima mantenuta per i manifest multimediali locali analizzati durante l’indicizzazione e la ricerca di foto simili. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "Somiglianza foto: viste in cache dei manifest",
+    "budgets.photoHashManifestCacheViewsHint": "Numero massimo di manifest multimediali locali analizzati mantenuti in memoria per l’indicizzazione e la ricerca di somiglianza foto; le viste meno recenti vengono rimosse per prime. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.photoHashMemoEntries": "Somiglianza foto: voci cache di verifica ed esclusione",
+    "budgets.photoHashMemoEntriesHint": "Numero massimo di voci mantenute in memoria per ciascuna delle cache dei file verificati e delle foto saltate durante l’indicizzazione di somiglianza; le voci più vecchie vengono rimosse per prime. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "Somiglianza foto: intervallo passaggi in background (s)",
+    "budgets.photoHashPassIntervalSecondsHint": "Tempo di attesa in secondi tra passaggi completati di indicizzazione in background della somiglianza fotografica. Predefinito: {0} s. Intervallo: {1}–{2} s.",
+    "budgets.photoHashPreviewParallelism": "Somiglianza foto: decodifiche simultanee delle anteprime",
+    "budgets.photoHashPreviewParallelismHint": "Numero massimo di miniature dei risultati decodificate contemporaneamente nella finestra «Foto simili». Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.photoHashCandidateBatchSize": "Somiglianza foto: dimensione lotto candidati in indicizzazione",
+    "budgets.photoHashCandidateBatchSizeHint": "Numero di voci della libreria multimediale raggruppate in ogni pagina di candidati durante un passaggio in background di indicizzazione della somiglianza foto. Predefinito: {0}. Intervallo: {1}–{2}."
   }
 }

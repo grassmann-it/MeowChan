@@ -162,6 +162,30 @@ public partial class SettingsEditor
             Config.ReaderFindMaxTextMiBDefault, Config.ReaderFindMaxTextMiBMinimum, Config.ReaderFindMaxTextMiBMaximum,
             config => config.ReaderFindMaxTextMiB, (config, value) => config.ReaderFindMaxTextMiB = value,
             "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashManifestCacheMiB), "budgets.photoHashManifestCacheMiB",
+            Config.PhotoHashManifestCacheMiBDefault, Config.PhotoHashManifestCacheMiBMinimum, Config.PhotoHashManifestCacheMiBMaximum,
+            config => config.PhotoHashManifestCacheMiB, (config, value) => config.PhotoHashManifestCacheMiB = value,
+            "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashManifestCacheViews), "budgets.photoHashManifestCacheViews",
+            Config.PhotoHashManifestCacheViewsDefault, Config.PhotoHashManifestCacheViewsMinimum, Config.PhotoHashManifestCacheViewsMaximum,
+            config => config.PhotoHashManifestCacheViews, (config, value) => config.PhotoHashManifestCacheViews = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashMemoEntries), "budgets.photoHashMemoEntries",
+            Config.PhotoHashMemoEntriesDefault, Config.PhotoHashMemoEntriesMinimum, Config.PhotoHashMemoEntriesMaximum,
+            config => config.PhotoHashMemoEntries, (config, value) => config.PhotoHashMemoEntries = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashPassIntervalSeconds), "budgets.photoHashPassIntervalSeconds",
+            Config.PhotoHashPassIntervalSecondsDefault, Config.PhotoHashPassIntervalSecondsMinimum, Config.PhotoHashPassIntervalSecondsMaximum,
+            config => config.PhotoHashPassIntervalSeconds, (config, value) => config.PhotoHashPassIntervalSeconds = value,
+            "settings.unitSeconds", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashCandidateBatchSize), "budgets.photoHashCandidateBatchSize",
+            Config.PhotoHashCandidateBatchSizeDefault, Config.PhotoHashCandidateBatchSizeMinimum, Config.PhotoHashCandidateBatchSizeMaximum,
+            config => config.PhotoHashCandidateBatchSize, (config, value) => config.PhotoHashCandidateBatchSize = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashPreviewParallelism), "budgets.photoHashPreviewParallelism",
+            Config.PhotoHashPreviewParallelismDefault, Config.PhotoHashPreviewParallelismMinimum, Config.PhotoHashPreviewParallelismMaximum,
+            config => config.PhotoHashPreviewParallelism, (config, value) => config.PhotoHashPreviewParallelism = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         AddCatalogLimitRow(nameof(Config.PluginSourcesPerWorker), "budgets.pluginSourcesPerWorker",
             Config.PluginSourcesPerWorkerDefault, Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum,
             config => config.PluginSourcesPerWorker, (config, value) => config.PluginSourcesPerWorker = value,

@@ -7596,6 +7596,18 @@
     "crashLog.notice.title": "La sesión anterior terminó de forma inesperada",
     "crashLog.notice.message": "MeowChan se cerró de forma inesperada durante la ejecución anterior. Los detalles se escribieron en el archivo de registro.",
     "crashLog.action.openFolder": "Abrir carpeta de registros",
-    "crashLog.retention.restartHint": "El nivel de registro ({0}) y la conservación ({1} MiB, {2} archivos, {3} días; límites: 1–128 MiB, 1–100 archivos, 1–365 días) se definen mediante variables de entorno y surten efecto tras reiniciar."
+    "crashLog.retention.restartHint": "El nivel de registro ({0}) y la conservación ({1} MiB, {2} archivos, {3} días; límites: 1–128 MiB, 1–100 archivos, 1–365 días) se definen mediante variables de entorno y surten efecto tras reiniciar.",
+    "budgets.photoHashManifestCacheMiB": "Similitud de fotos: límite de caché de manifiestos (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "Memoria estimada máxima conservada para los manifiestos multimedia locales analizados al indexar y buscar fotos similares. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "Similitud de fotos: vistas en caché de manifiestos",
+    "budgets.photoHashManifestCacheViewsHint": "Número máximo de manifiestos multimedia locales analizados que se mantienen en memoria para la indexación y búsqueda de similitud de fotos; las vistas más antiguas se descartan primero. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.photoHashMemoEntries": "Similitud de fotos: entradas de caché de verificación y omisión",
+    "budgets.photoHashMemoEntriesHint": "Número máximo de entradas mantenidas en memoria para cada una de las cachés de archivos verificados y fotos omitidas durante la indexación de similitud; las entradas más antiguas se expulsan primero. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "Similitud de fotos: intervalo de pasadas en segundo plano (s)",
+    "budgets.photoHashPassIntervalSecondsHint": "Tiempo de espera en segundos entre pasadas completadas de indexación de similitud de fotos en segundo plano. Predeterminado: {0} s. Rango: {1}–{2} s.",
+    "budgets.photoHashPreviewParallelism": "Similitud de fotos: decodificaciones simultáneas de vistas previas",
+    "budgets.photoHashPreviewParallelismHint": "Número máximo de miniaturas de resultados decodificadas al mismo tiempo en la ventana «Fotos similares». Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.photoHashCandidateBatchSize": "Similitud de fotos: tamaño de lote de candidatos al indexar",
+    "budgets.photoHashCandidateBatchSizeHint": "Número de entradas de la biblioteca multimedia agrupadas en cada página de candidatos durante una pasada de indexación de similitud de fotos en segundo plano. Predeterminado: {0}. Rango: {1}–{2}."
   }
 }

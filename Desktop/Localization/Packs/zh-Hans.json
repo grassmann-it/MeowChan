@@ -7459,6 +7459,18 @@
     "crashLog.notice.title": "上一次会话意外结束",
     "crashLog.notice.message": "MeowChan 在上一次运行期间意外关闭。详细信息已写入日志文件。",
     "crashLog.action.openFolder": "打开日志文件夹",
-    "crashLog.retention.restartHint": "日志级别（{0}）和保留设置（{1} MiB、{2} 个文件、{3} 天；范围：1–128 MiB、1–100 个文件、1–365 天）通过环境变量设置，重启后生效。"
+    "crashLog.retention.restartHint": "日志级别（{0}）和保留设置（{1} MiB、{2} 个文件、{3} 天；范围：1–128 MiB、1–100 个文件、1–365 天）通过环境变量设置，重启后生效。",
+    "budgets.photoHashManifestCacheMiB": "照片相似度：清单缓存上限 (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "在索引和搜索相似照片时，为已解析的本地媒体清单保留在内存中的最大估算容量。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "budgets.photoHashManifestCacheViews": "照片相似度：清单缓存视图数",
+    "budgets.photoHashManifestCacheViewsHint": "为照片相似度索引和搜索保留在内存中的已解析本地媒体清单的最大数量；较旧的视图会先被淘汰。默认：{0}。范围：{1}–{2}。",
+    "budgets.photoHashMemoEntries": "照片相似度：校验与跳过缓存条目数",
+    "budgets.photoHashMemoEntriesHint": "相似度索引期间，已校验文件缓存与已跳过照片缓存各自在内存中保留的最大条目数；最早的条目会先被淘汰。默认：{0}。范围：{1}–{2}。",
+    "budgets.photoHashPassIntervalSeconds": "照片相似度：后台轮询间隔 (秒)",
+    "budgets.photoHashPassIntervalSecondsHint": "完成一次后台照片相似度索引轮次后到下一轮之间的等待秒数。默认：{0} 秒。范围：{1}–{2} 秒。",
+    "budgets.photoHashPreviewParallelism": "照片相似度：并行预览解码数",
+    "budgets.photoHashPreviewParallelismHint": "在“相似照片”窗口中同时解码的结果缩略图最大数量。默认：{0}。范围：{1}–{2}。",
+    "budgets.photoHashCandidateBatchSize": "照片相似度：索引候选批大小",
+    "budgets.photoHashCandidateBatchSizeHint": "后台照片相似度索引轮次中每个候选页汇总的媒体库条目数量。默认：{0}。范围：{1}–{2}。"
   }
 }

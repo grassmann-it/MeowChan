@@ -16,6 +16,37 @@ internal sealed class PhotoManifestViews
     private sealed record View(string Name, RegularProfileFileIdentity Identity, MediaAssetSnapshot Snapshot);
     private readonly OrderedDictionary<string, View> _views = new(StringComparer.Ordinal);
     private long _bytes;
+    private int _maxViews;
+    private long _maxBytes;
+
+    internal PhotoManifestViews(int maxViews = MediaManifestBudget.DefaultViews, long maxBytes = MediaManifestBudget.DefaultBytes)
+    {
+        _maxViews = ClampViews(maxViews);
+        _maxBytes = ClampBytes(maxBytes);
+    }
+
+    internal int Count { get { lock (_views) return _views.Count; } }
+    internal long TotalBytes { get { lock (_views) return _bytes; } }
+    internal int MaxViews { get { lock (_views) return _maxViews; } }
+    internal long MaxBytes { get { lock (_views) return _maxBytes; } }
+
+    internal void Configure(int maxViews, long maxBytes)
+    {
+        int views = ClampViews(maxViews);
+        long bytes = ClampBytes(maxBytes);
+        lock (_views)
+        {
+            _maxViews = views;
+            _maxBytes = bytes;
+            EvictLocked();
+        }
+    }
+
+    private static int ClampViews(int maxViews) =>
+        Math.Clamp(maxViews, Config.PhotoHashManifestCacheViewsMinimum, Config.PhotoHashManifestCacheViewsMaximum);
+
+    private static long ClampBytes(long maxBytes) =>
+        Math.Clamp(maxBytes, Config.PhotoHashManifestCacheMiBMinimum * 1048576L, Config.PhotoHashManifestCacheMiBMaximum * 1048576L);
 
     internal static RegularProfileFileIdentity? Probe(string path)
     {
@@ -71,23 +102,37 @@ internal sealed class PhotoManifestViews
         MediaAssetSnapshot snapshot = await MediaAssetReader.OpenLocalForPhotoHashAsync(full, profile, token, guard,
             includeReservations: false, onManifestRead: (fileName, pinned) => (name, identity) = (fileName, pinned),
             chargeRead: chargeRead).ConfigureAwait(false);
-        if (name != null)
-        {
-            View view = new(name, identity, snapshot);
-            lock (_views)
-            {
-                if (_views.Remove(full, out View? replaced)) _bytes -= replaced.Snapshot.EstimatedBytes;
-                _views.Add(full, view);
-                _bytes += snapshot.EstimatedBytes;
-                // Keep even one large manifest: reparsing that manifest for every member is quadratic.
-                while (_views.Count > MediaManifestBudget.DefaultViews || (_views.Count > 1 && _bytes > MediaManifestBudget.DefaultBytes))
-                {
-                    _bytes -= _views.GetAt(0).Value.Snapshot.EstimatedBytes;
-                    _views.RemoveAt(0);
-                }
-            }
-        }
+        if (name != null) Store(full, name, identity, snapshot);
         return snapshot;
+    }
+
+    internal void StoreForTests(string directory, MediaAssetSnapshot snapshot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        Store(Path.GetFullPath(directory), MediaStore.ManifestFileName, default, snapshot);
+    }
+
+    private void Store(string full, string name, RegularProfileFileIdentity identity, MediaAssetSnapshot snapshot)
+    {
+        View view = new(name, identity, snapshot);
+        lock (_views)
+        {
+            if (_views.Remove(full, out View? replaced)) _bytes -= replaced.Snapshot.EstimatedBytes;
+            _views.Add(full, view);
+            _bytes += snapshot.EstimatedBytes;
+            EvictLocked();
+        }
+    }
+
+    private void EvictLocked()
+    {
+        // Keep even one large manifest: reparsing that manifest for every member is quadratic.
+        while (_views.Count > _maxViews || (_views.Count > 1 && _bytes > _maxBytes))
+        {
+            _bytes -= _views.GetAt(0).Value.Snapshot.EstimatedBytes;
+            _views.RemoveAt(0);
+        }
     }
 
     internal void Clear()
