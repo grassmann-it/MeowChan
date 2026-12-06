@@ -7323,6 +7323,23 @@
     "settings.effects.disableOnBatteryOrRdp": "在使用电池或远程桌面时关闭效果",
     "settings.effects.disableOnBatteryOrRdp.hint": "在使用电池供电、节能模式或远程桌面（RDP）会话期间自动关闭视觉效果。",
     "budgets.viewerBackdropCacheEntries": "查看器模糊背景缓存",
-    "budgets.viewerBackdropCacheEntriesHint": "为快速切换而在内存中保留的最大模糊背景数量（默认 {0}，{1}–{2}；0 表示禁用缓存）。"
+    "budgets.viewerBackdropCacheEntriesHint": "为快速切换而在内存中保留的最大模糊背景数量（默认 {0}，{1}–{2}；0 表示禁用缓存）。",
+    "bottomDock.close": "关闭底部停靠栏",
+    "bottomDock.expand": "打开底部停靠栏",
+    "bottomDock.full": "全高",
+    "bottomDock.half": "半高",
+    "bottomDock.name": "底部停靠栏",
+    "bottomDock.rail": "收起为窄栏",
+    "bottomDock.resize": "调整底部停靠栏高度",
+    "bottomDock.resizeHint": "拖动或使用上/下方向键、Home/End、回车键或双击恢复默认高度",
+    "bottomDock.tabs": "底部停靠栏标签页",
+    "command.dock.bottom.toggle": "切换底部停靠栏",
+    "settings.bottomDock.defaultBelowMinimum": "默认高度（{0}）必须不小于最小高度（{1}）。",
+    "settings.bottomDock.defaultHeight": "底部停靠栏默认高度（像素）",
+    "settings.bottomDock.defaultHeightHint": "按回车、双击拖动条或在新配置文件中打开时，半高停靠栏的高度。默认 {0}，范围 {1}～{2}；不得低于最小高度。",
+    "settings.bottomDock.maxHeightPercent": "底部停靠栏最大高度（%）",
+    "settings.bottomDock.maxHeightPercentHint": "停靠栏可占内容高度的最大比例；主区域始终至少保留 240 像素。默认 {0}，范围 {1}～{2}。",
+    "settings.bottomDock.minHeight": "底部停靠栏最小高度（像素）",
+    "settings.bottomDock.minHeightHint": "半高停靠栏的最小高度。拖动到低于其一半时，停靠栏会收起为窄栏。默认 {0}，范围 {1}～{2}。"
   }
 }

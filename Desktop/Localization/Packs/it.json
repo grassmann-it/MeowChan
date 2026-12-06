@@ -7464,6 +7464,23 @@
     "settings.effects.disableOnBatteryOrRdp": "Disattiva effetti a batteria o su desktop remoto",
     "settings.effects.disableOnBatteryOrRdp.hint": "Disattiva automaticamente gli effetti visivi a batteria, in modalità risparmio energetico o durante le sessioni desktop remoto (RDP).",
     "budgets.viewerBackdropCacheEntries": "Cache dello sfondo sfocato del visualizzatore",
-    "budgets.viewerBackdropCacheEntriesHint": "Numero massimo di sfondi sfocati mantenuti in memoria per passare rapidamente da un elemento all'altro (predefinito {0}, {1}–{2}; 0 disattiva la cache)."
+    "budgets.viewerBackdropCacheEntriesHint": "Numero massimo di sfondi sfocati mantenuti in memoria per passare rapidamente da un elemento all'altro (predefinito {0}, {1}–{2}; 0 disattiva la cache).",
+    "bottomDock.close": "Chiudi pannello inferiore",
+    "bottomDock.expand": "Apri pannello inferiore",
+    "bottomDock.full": "Altezza completa",
+    "bottomDock.half": "Mezza altezza",
+    "bottomDock.name": "Pannello inferiore",
+    "bottomDock.rail": "Comprimi nella barra",
+    "bottomDock.resize": "Ridimensiona pannello inferiore",
+    "bottomDock.resizeHint": "Trascina o usa freccia su/giù, Home/Fine, Invio o doppio clic per l’altezza predefinita",
+    "bottomDock.tabs": "Schede del pannello inferiore",
+    "command.dock.bottom.toggle": "Attiva/disabilita dock inferiore",
+    "settings.bottomDock.defaultBelowMinimum": "L’altezza predefinita ({0}) deve essere almeno l’altezza minima ({1}).",
+    "settings.bottomDock.defaultHeight": "Altezza predefinita del pannello inferiore (px)",
+    "settings.bottomDock.defaultHeightHint": "Altezza del pannello a metà dopo Invio, un doppio clic sulla maniglia o in un nuovo profilo. Predefinita {0}, da {1} a {2}; almeno l’altezza minima.",
+    "settings.bottomDock.maxHeightPercent": "Altezza massima del pannello inferiore (%)",
+    "settings.bottomDock.maxHeightPercentHint": "La quota massima dell’altezza del contenuto che il pannello può occupare; l’area principale conserva sempre almeno 240 px. Predefinita {0}, da {1} a {2}.",
+    "settings.bottomDock.minHeight": "Altezza minima del pannello inferiore (px)",
+    "settings.bottomDock.minHeightHint": "L’altezza più piccola del pannello a metà. Trascinare sotto la metà comprime il pannello nella sua barra. Predefinita {0}, da {1} a {2}."
   }
 }

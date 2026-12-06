@@ -7458,6 +7458,23 @@
     "settings.effects.disableOnBatteryOrRdp": "Desactivar efectos con batería o escritorio remoto",
     "settings.effects.disableOnBatteryOrRdp.hint": "Desactiva automáticamente los efectos visuales con batería, en modo de ahorro de energía o durante sesiones de escritorio remoto (RDP).",
     "budgets.viewerBackdropCacheEntries": "Caché del fondo desenfocado del visor",
-    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fondos desenfocados mantenidos en memoria para cambiar rápido de imagen (predeterminado {0}, {1}–{2}; 0 desactiva la caché)."
+    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fondos desenfocados mantenidos en memoria para cambiar rápido de imagen (predeterminado {0}, {1}–{2}; 0 desactiva la caché).",
+    "bottomDock.close": "Cerrar panel inferior",
+    "bottomDock.expand": "Abrir panel inferior",
+    "bottomDock.full": "Altura completa",
+    "bottomDock.half": "Media altura",
+    "bottomDock.name": "Panel inferior",
+    "bottomDock.rail": "Contraer a barra",
+    "bottomDock.resize": "Cambiar altura del panel inferior",
+    "bottomDock.resizeHint": "Arrastre o use flecha arriba/abajo, Inicio/Fin, Intro o doble clic para la altura predeterminada",
+    "bottomDock.tabs": "Pestañas del panel inferior",
+    "command.dock.bottom.toggle": "Alternar dock inferior",
+    "settings.bottomDock.defaultBelowMinimum": "La altura predeterminada ({0}) debe ser al menos la altura mínima ({1}).",
+    "settings.bottomDock.defaultHeight": "Altura predeterminada del panel inferior (px)",
+    "settings.bottomDock.defaultHeightHint": "Altura del panel a media escala tras pulsar Intro, hacer doble clic en el tirador o en un perfil nuevo. Valor predeterminado {0}, de {1} a {2}; al menos la altura mínima.",
+    "settings.bottomDock.maxHeightPercent": "Altura máxima del panel inferior (%)",
+    "settings.bottomDock.maxHeightPercentHint": "La mayor parte de la altura del contenido que puede ocupar el panel; el área principal siempre conserva al menos 240 px. Valor predeterminado {0}, de {1} a {2}.",
+    "settings.bottomDock.minHeight": "Altura mínima del panel inferior (px)",
+    "settings.bottomDock.minHeightHint": "La altura más pequeña del panel a media escala. Arrastrar por debajo de la mitad lo contrae a su barra. Valor predeterminado {0}, de {1} a {2}."
   }
 }

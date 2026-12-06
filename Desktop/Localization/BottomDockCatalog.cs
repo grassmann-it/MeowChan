@@ -1,0 +1,34 @@
+namespace MeowChan.Desktop.Localization;
+
+/// <summary>
+/// Texts of the reusable bottom dock host and its tab strip (BD-01): accessible region names,
+/// rail/half/full/close state actions and resize grip guidance; and of its three limits on the
+/// settings page (BD-02).
+/// </summary>
+internal static class BottomDockCatalog
+{
+    internal static readonly (string Key, string English, string German)[] Entries =
+    {
+        ("bottomDock.name", "Bottom dock", "Unteres Dock"),
+        ("bottomDock.tabs", "Bottom dock tabs", "Tabs im unteren Dock"),
+        ("bottomDock.expand", "Open bottom dock", "Unteres Dock öffnen"),
+        ("bottomDock.rail", "Collapse to rail", "Auf Schiene einklappen"),
+        ("bottomDock.half", "Half height", "Halbe Höhe"),
+        ("bottomDock.full", "Full height", "Volle Höhe"),
+        ("bottomDock.close", "Close bottom dock", "Unteres Dock schließen"),
+        ("bottomDock.resize", "Resize bottom dock", "Höhe des unteren Docks ändern"),
+        ("bottomDock.resizeHint", "Drag or use Up/Down arrows, Home/End, Enter or double-click for default height", "Ziehe oder nutze Pfeil hoch/runter, Pos1/Ende, Eingabetaste oder Doppelklick für die Standardhöhe"),
+        // BD-02: the three limits of the bottom dock on the settings page (Interface) and the rule between the default and the minimum.
+        // The numbers in the hints are the Config constants (the tests hold them together).
+        ("settings.bottomDock.defaultHeight", "Default height of the bottom dock (px)", "Standardhöhe des unteren Docks (px)"),
+        ("settings.bottomDock.defaultHeightHint", "Height of the half-size dock after Enter, a double-click on its grip or in a new profile. Default {0}, from {1} to {2}; at least the minimum height.",
+            "Höhe des halben Docks nach Eingabetaste, Doppelklick auf den Griff oder in einem neuen Profil. Standard {0}, von {1} bis {2}; mindestens die Mindesthöhe."),
+        ("settings.bottomDock.minHeight", "Minimum height of the bottom dock (px)", "Mindesthöhe des unteren Docks (px)"),
+        ("settings.bottomDock.minHeightHint", "The smallest height of the half-size dock. Dragging below half of it collapses the dock onto its rail. Default {0}, from {1} to {2}.",
+            "Die kleinste Höhe des halben Docks. Ziehen unter die Hälfte klappt das Dock auf die Schiene. Standard {0}, von {1} bis {2}."),
+        ("settings.bottomDock.maxHeightPercent", "Maximum height of the bottom dock (%)", "Maximalhöhe des unteren Docks (%)"),
+        ("settings.bottomDock.maxHeightPercentHint", "The largest share of the content height the dock may take; the main area always keeps at least 240 px. Default {0}, from {1} to {2}.",
+            "Der größte Anteil der Inhaltshöhe, den das Dock einnehmen darf; die Hauptfläche behält immer mindestens 240 px. Standard {0}, von {1} bis {2}."),
+        ("settings.bottomDock.defaultBelowMinimum", "The default height ({0}) must be at least the minimum height ({1}).", "Die Standardhöhe ({0}) muss mindestens der Mindesthöhe ({1}) entsprechen."),
+    };
+}

@@ -7323,6 +7323,23 @@
     "settings.effects.disableOnBatteryOrRdp": "배터리 사용 또는 원격 데스크톱에서 효과 끄기",
     "settings.effects.disableOnBatteryOrRdp.hint": "배터리 전원 사용 중, 절전 모드 또는 원격 데스크톱(RDP) 세션 중에 시각 효과를 자동으로 끕니다.",
     "budgets.viewerBackdropCacheEntries": "흐린 뷰어 배경 캐시",
-    "budgets.viewerBackdropCacheEntriesHint": "빠른 전환을 위해 메모리에 유지할 최대 흐린 배경 수입니다(기본값 {0}, {1}–{2}, 0은 캐시를 비활성화)."
+    "budgets.viewerBackdropCacheEntriesHint": "빠른 전환을 위해 메모리에 유지할 최대 흐린 배경 수입니다(기본값 {0}, {1}–{2}, 0은 캐시를 비활성화).",
+    "bottomDock.close": "하단 도크 닫기",
+    "bottomDock.expand": "하단 도크 열기",
+    "bottomDock.full": "전체 높이",
+    "bottomDock.half": "절반 높이",
+    "bottomDock.name": "하단 도크",
+    "bottomDock.rail": "레일로 접기",
+    "bottomDock.resize": "하단 도크 높이 조절",
+    "bottomDock.resizeHint": "끌거나 위/아래 화살표, Home/End, Enter 또는 두 번 클릭으로 기본 높이로 되돌립니다",
+    "bottomDock.tabs": "하단 도크 탭",
+    "command.dock.bottom.toggle": "하단 도크 토글",
+    "settings.bottomDock.defaultBelowMinimum": "기본 높이({0})는 최소 높이({1}) 이상이어야 합니다.",
+    "settings.bottomDock.defaultHeight": "하단 도크 기본 높이(px)",
+    "settings.bottomDock.defaultHeightHint": "Enter, 손잡이 두 번 클릭 또는 새 프로필에서 열 때 반 크기 도크의 높이입니다. 기본 {0}, {1}~{2}; 최소 높이 이상이어야 합니다.",
+    "settings.bottomDock.maxHeightPercent": "하단 도크 최대 높이(%)",
+    "settings.bottomDock.maxHeightPercentHint": "도크가 차지할 수 있는 콘텐츠 높이의 최대 비율입니다. 기본 영역은 항상 240 px 이상을 유지합니다. 기본 {0}, {1}~{2}.",
+    "settings.bottomDock.minHeight": "하단 도크 최소 높이(px)",
+    "settings.bottomDock.minHeightHint": "반 크기 도크의 가장 작은 높이입니다. 절반 아래로 끌면 도크가 레일로 접힙니다. 기본 {0}, {1}~{2}."
   }
 }

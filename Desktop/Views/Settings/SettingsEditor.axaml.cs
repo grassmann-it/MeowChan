@@ -336,6 +336,7 @@ namespace MeowChan
             LoadEffectsDraft(config);
             LoadWindowMaterialDraft(config);
             LoadViewerBackdropInterfaceDraft(config);
+            LoadBottomDockDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             InitializeAccentColorPicker();
             DataContext = this;
@@ -983,6 +984,7 @@ namespace MeowChan
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
+            LoadBottomDockDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
@@ -1152,6 +1154,7 @@ namespace MeowChan
                 RaiseArchiveThumbnailsTextsChanged();
                 RaiseFooterTextsChanged();
                 RaiseViewerBackdropTextsChanged();
+                RaiseBottomDockTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
                 RefreshWorkViewOverviewTexts();
@@ -1522,6 +1525,7 @@ namespace MeowChan
                 ApplyLimitsDraft(candidate);
                 ApplyFooterDraft(candidate);
                 ApplyViewerBackdropDraft(candidate);
+                ApplyBottomDockDraft(candidate);
 
                 if (BandwidthLimiterMB is not decimal rate || !Config.TryConvertBandwidthMiB(rate, out long bandwidth))
                     throw new ArgumentException(Texts.T("settings.bandwidthRange", BandwidthLabel, Config.BandwidthLimiterMaximumMiB));
@@ -1633,6 +1637,7 @@ namespace MeowChan
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
+            LoadBottomDockDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);

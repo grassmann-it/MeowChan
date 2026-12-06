@@ -267,6 +267,7 @@ internal static class CommandLabelCatalog
         ("command.about.show-licenses", "Licenses", "Lizenzen"),
         ("command.export.start-originals", "Export originals", "Originale exportieren"),
         ("command.menu.context-open", "Open context menu", "Kontextmenü öffnen"),
+        ("command.dock.bottom.toggle", "Toggle bottom dock", "Unteres Dock umschalten"),
 
         // Short visible labels; full titles remain the tooltip/accessibility labels.
         ("command.reader.close.compact", "Close", "Schließen"),

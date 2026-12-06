@@ -2073,6 +2073,12 @@ to the same post in the Archive preview.
 **Im großen Reader weiterlesen** den aktuellen Thread. Mit **Esc** kehrst du
 zum selben Beitrag in der Archivvorschau zurück.
 
+### Bottom dock / Unteres Dock
+
+Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move focus into it. When focus is already inside an open dock, the same key collapses it back to its rail and returns focus to the previous element. The dock never closes fully with this key; use its close action or the rail to collapse it. The half/full toggle is a separate command without a default key.
+
+**Deutsch:** Drücke **Strg+Umschalt+B** (**⌘⇧B** auf macOS), um das untere Dock zu öffnen und den Fokus hineinzubewegen. Befindet sich der Fokus bereits in einem geöffneten Dock, klappt derselbe Tastenkombination es zurück auf die Schiene und gibt den Fokus an das vorherige Element zurück. Das Dock schließt sich mit dieser Taste nie vollständig; nutze seine Schließen-Aktion oder die Schiene, um es einzuklappen. Der Halb-/Voll-Umschalt ist ein separater Befehl ohne Standardtaste.
+
 Back and **Back to …** for pages and overlays stand at the far left of their
 header row, before the title, separated by a gap and thin divider, and come first
 in the Tab order. The other buttons are right-aligned. This holds for the Archive

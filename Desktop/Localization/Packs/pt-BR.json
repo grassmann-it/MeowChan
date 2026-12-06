@@ -7464,6 +7464,23 @@
     "settings.effects.disableOnBatteryOrRdp": "Desativar efeitos na bateria ou na área de trabalho remota",
     "settings.effects.disableOnBatteryOrRdp.hint": "Desativa automaticamente os efeitos visuais na bateria, no modo de economia de energia ou durante sessões de área de trabalho remota (RDP).",
     "budgets.viewerBackdropCacheEntries": "Cache do fundo desfocado do visualizador",
-    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fundos desfocados mantidos na memória para troca rápida (padrão {0}, {1}–{2}; 0 desativa o cache)."
+    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fundos desfocados mantidos na memória para troca rápida (padrão {0}, {1}–{2}; 0 desativa o cache).",
+    "bottomDock.close": "Fechar painel inferior",
+    "bottomDock.expand": "Abrir painel inferior",
+    "bottomDock.full": "Altura total",
+    "bottomDock.half": "Meia altura",
+    "bottomDock.name": "Painel inferior",
+    "bottomDock.rail": "Recolher para barra",
+    "bottomDock.resize": "Redimensionar painel inferior",
+    "bottomDock.resizeHint": "Arraste ou use seta para cima/baixo, Home/End, Enter ou clique duplo para a altura padrão",
+    "bottomDock.tabs": "Abas do painel inferior",
+    "command.dock.bottom.toggle": "Alternar dock inferior",
+    "settings.bottomDock.defaultBelowMinimum": "A altura padrão ({0}) deve ser pelo menos a altura mínima ({1}).",
+    "settings.bottomDock.defaultHeight": "Altura padrão do painel inferior (px)",
+    "settings.bottomDock.defaultHeightHint": "Altura do painel no tamanho metade após Enter, um clique duplo na alça ou em um perfil novo. Padrão {0}, de {1} a {2}; pelo menos a altura mínima.",
+    "settings.bottomDock.maxHeightPercent": "Altura máxima do painel inferior (%)",
+    "settings.bottomDock.maxHeightPercentHint": "A maior fatia da altura do conteúdo que o painel pode ocupar; a área principal sempre mantém pelo menos 240 px. Padrão {0}, de {1} a {2}.",
+    "settings.bottomDock.minHeight": "Altura mínima do painel inferior (px)",
+    "settings.bottomDock.minHeightHint": "A menor altura do painel no tamanho metade. Arrastar abaixo da metade recolhe o painel para a barra. Padrão {0}, de {1} a {2}."
   }
 }

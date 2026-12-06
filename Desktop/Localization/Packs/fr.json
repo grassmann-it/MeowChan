@@ -7458,6 +7458,23 @@
     "settings.effects.disableOnBatteryOrRdp": "Désactiver les effets sur batterie ou Bureau à distance",
     "settings.effects.disableOnBatteryOrRdp.hint": "Désactive automatiquement les effets visuels sur batterie, en mode économie d’énergie ou lors d’une session Bureau à distance (RDP).",
     "budgets.viewerBackdropCacheEntries": "Cache d’arrière-plan flouté de la visionneuse",
-    "budgets.viewerBackdropCacheEntriesHint": "Nombre maximal d’arrière-plans floutés conservés en mémoire pour un changement rapide (défaut {0}, {1}–{2} ; 0 désactive le cache)."
+    "budgets.viewerBackdropCacheEntriesHint": "Nombre maximal d’arrière-plans floutés conservés en mémoire pour un changement rapide (défaut {0}, {1}–{2} ; 0 désactive le cache).",
+    "bottomDock.close": "Fermer le panneau inférieur",
+    "bottomDock.expand": "Ouvrir le panneau inférieur",
+    "bottomDock.full": "Pleine hauteur",
+    "bottomDock.half": "Demi-hauteur",
+    "bottomDock.name": "Panneau inférieur",
+    "bottomDock.rail": "Réduire en barre",
+    "bottomDock.resize": "Redimensionner le panneau inférieur",
+    "bottomDock.resizeHint": "Faites glisser ou utilisez flèche haut/bas, Début/Fin, Entrée ou double-clic pour la hauteur par défaut",
+    "bottomDock.tabs": "Onglets du panneau inférieur",
+    "command.dock.bottom.toggle": "Basculer le dock inférieur",
+    "settings.bottomDock.defaultBelowMinimum": "La hauteur par défaut ({0}) doit être au moins égale à la hauteur minimale ({1}).",
+    "settings.bottomDock.defaultHeight": "Hauteur par défaut du panneau inférieur (px)",
+    "settings.bottomDock.defaultHeightHint": "Hauteur du panneau à demi-taille après Entrée, un double-clic sur la poignée ou dans un nouveau profil. Par défaut {0}, de {1} à {2} ; au moins la hauteur minimale.",
+    "settings.bottomDock.maxHeightPercent": "Hauteur maximale du panneau inférieur (%)",
+    "settings.bottomDock.maxHeightPercentHint": "La plus grande part de la hauteur du contenu que le panneau peut occuper ; la zone principale garde toujours au moins 240 px. Par défaut {0}, de {1} à {2}.",
+    "settings.bottomDock.minHeight": "Hauteur minimale du panneau inférieur (px)",
+    "settings.bottomDock.minHeightHint": "La plus petite hauteur du panneau à demi-taille. Glisser en dessous de la moitié replie le panneau sur sa barre. Par défaut {0}, de {1} à {2}."
   }
 }

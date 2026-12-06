@@ -205,6 +205,7 @@ public partial class SettingsEditor
         NotifySystemNotificationsHelpChanged();
         NotifyShutdownLimitHelpChanged();
         NotifyBulkRetryHelpChanged();
+        NotifyBottomDockHelpChanged();
         NotifyAdaptiveRecheckHelpChanged();
         NotifyViewerBackdropHelpChanged();
     }
@@ -353,6 +354,7 @@ public partial class SettingsEditor
         foreach (var field in BooruListNumericFields()) yield return field;
         foreach (var field in ViewerNumericFields()) yield return field;
         foreach (var field in HeaderTaglineNumericFields()) yield return field;
+        foreach (var field in BottomDockNumericFields()) yield return field;
         foreach (var field in QuickTagNumericFields()) yield return field;
         foreach (var field in LimitsNumericFields()) yield return field;
         foreach (var field in BoardSuggestionNumericFields()) yield return field;
@@ -473,6 +475,7 @@ public partial class SettingsEditor
             _firstInvalidInput ??= field.Input;
         }
         ValidateAdaptiveRecheckOrder();
+        ValidateBottomDockOrder();
         return FinishFieldValidation(focusError) && ValidateBooruListDraft(focusError);
     }
 

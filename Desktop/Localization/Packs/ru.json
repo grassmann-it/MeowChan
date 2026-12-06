@@ -7508,6 +7508,23 @@
     "settings.effects.disableOnBatteryOrRdp": "Отключать эффекты от батареи или в удалённом рабочем столе",
     "settings.effects.disableOnBatteryOrRdp.hint": "Автоматически отключает визуальные эффекты при работе от батареи, в режиме энергосбережения или в сеансах удалённого рабочего стола (RDP).",
     "budgets.viewerBackdropCacheEntries": "Кэш размытого фона просмотрщика",
-    "budgets.viewerBackdropCacheEntriesHint": "Максимальное число размытых фонов в памяти для быстрого переключения (по умолчанию {0}, {1}–{2}; 0 отключает кэш)."
+    "budgets.viewerBackdropCacheEntriesHint": "Максимальное число размытых фонов в памяти для быстрого переключения (по умолчанию {0}, {1}–{2}; 0 отключает кэш).",
+    "bottomDock.close": "Закрыть нижнюю панель",
+    "bottomDock.expand": "Открыть нижнюю панель",
+    "bottomDock.full": "Полная высота",
+    "bottomDock.half": "Половина высоты",
+    "bottomDock.name": "Нижняя панель",
+    "bottomDock.rail": "Свернуть в полосу",
+    "bottomDock.resize": "Изменить высоту нижней панели",
+    "bottomDock.resizeHint": "Перетащите или используйте стрелки вверх/вниз, Home/End, Enter или двойной щелчок для высоты по умолчанию",
+    "bottomDock.tabs": "Вкладки нижней панели",
+    "command.dock.bottom.toggle": "Переключить нижний док",
+    "settings.bottomDock.defaultBelowMinimum": "Высота по умолчанию ({0}) должна быть не меньше минимальной высоты ({1}).",
+    "settings.bottomDock.defaultHeight": "Высота нижней панели по умолчанию (пкс)",
+    "settings.bottomDock.defaultHeightHint": "Высота панели в половинном размере после Enter, двойного щелчка по маркеру или в новом профиле. По умолчанию {0}, от {1} до {2}; не меньше минимальной высоты.",
+    "settings.bottomDock.maxHeightPercent": "Максимальная высота нижней панели (%)",
+    "settings.bottomDock.maxHeightPercentHint": "Наибольшая доля высоты содержимого, которую может занимать панель; основная область всегда сохраняет не менее 240 пкс. По умолчанию {0}, от {1} до {2}.",
+    "settings.bottomDock.minHeight": "Минимальная высота нижней панели (пкс)",
+    "settings.bottomDock.minHeightHint": "Наименьшая высота панели в половинном размере. Перетаскивание ниже половины сворачивает панель в полосу. По умолчанию {0}, от {1} до {2}."
   }
 }
