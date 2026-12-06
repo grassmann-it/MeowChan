@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -11,6 +12,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.DesktopTests.Hygiene;
 using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
@@ -269,4 +271,52 @@ public sealed class StatisticsCompactAndShortcutTests
             Texts.SetLanguage("en");
         }
     });
+
+    [Fact]
+    public void FocusContentFallsBackToFocusableExpanderWhenHeaderToggleIsNotFocusable() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using StatisticsPage page = new();
+        Window window = new() { Width = 640, Height = 760, Content = page };
+        try
+        {
+            page.Apply(TwoRowSnapshot());
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+
+            ItemsControl compactList = page.FindControl<ItemsControl>("StatisticsCompactList")!;
+            Expander firstExpander = compactList.GetVisualDescendants().OfType<Expander>().First();
+            foreach (ToggleButton toggle in firstExpander.GetVisualDescendants().OfType<ToggleButton>())
+                toggle.Focusable = false;
+            firstExpander.Focusable = true;
+
+            page.FocusContent();
+            ContextGestures.Settle(window);
+            Assert.Same(firstExpander, window.FocusManager?.GetFocusedElement());
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage("en");
+        }
+    });
+
+    [Fact]
+    public void CopySourceShortcutStartsThroughOpenActionsWithinHygieneBaseline()
+    {
+        const string relative = "Desktop/Views/Statistics/StatisticsPage.RowMenu.cs";
+        string source = File.ReadAllText(Path.Combine(RepoRoot(), relative));
+        Assert.Contains("OpenActions.Start(() => CopyMenuTextAsync(owner, row.Name), \"statistics.copy-source\");", source);
+        int discards = HygieneScanner.ScanFile(relative, source)
+            .Where(finding => finding.Rule == HygieneScanner.DiscardedTask)
+            .Sum(finding => finding.Count);
+        Assert.InRange(discards, 0, 3);
+    }
+
+    private static string RepoRoot([CallerFilePath] string sourcePath = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../.."));
 }

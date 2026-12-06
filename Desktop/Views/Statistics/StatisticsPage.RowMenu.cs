@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -58,7 +59,7 @@ public partial class StatisticsPage
         if (!row.IsTotal && CommandBindings.Matches(e, StatisticsRowMenu.CopySource))
         {
             e.Handled = true;
-            _ = CopyMenuTextAsync(owner, row.Name);
+            OpenActions.Start(() => CopyMenuTextAsync(owner, row.Name), "statistics.copy-source");
         }
     }
 
