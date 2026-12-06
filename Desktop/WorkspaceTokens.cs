@@ -20,6 +20,10 @@ internal static class WorkspaceTokens
     internal const string RadiusBadge = "Workspace.Radius.Badge";
     internal const string RadiusControl = "Workspace.Radius.Control";
     internal const string SizeControl = "Workspace.Size.Control";
+    internal const string SizeInput = "Workspace.Size.Input";
+    internal const string InsetPage = "Workspace.Inset.Page";
+    internal const string InsetPageHeader = "Workspace.Inset.PageHeader";
+    internal const string InsetPageHeading = "Workspace.Inset.PageHeading";
 
     internal static double Space(int dip) =>
         Application.Current?.TryGetResource("Workspace.Space." + dip, null, out object? value) == true && value is double spacing

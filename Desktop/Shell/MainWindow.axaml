@@ -95,10 +95,10 @@
                         </Button>
                         <StackPanel x:Name="ContinueReadingGroup" Orientation="Horizontal" IsVisible="False">
                             <Button x:Name="ContinueReadingButton" Classes="subtle header-icon" IsVisible="False"
-                                    Width="{StaticResource Workspace.Size.Control}" Height="{StaticResource Workspace.Size.Control}"
+                                    Width="{StaticResource Workspace.Size.ChromeUtility}" Height="{StaticResource Workspace.Size.ChromeUtility}"
                                     CornerRadius="{DynamicResource Workspace.Radius.ControlStart}" BorderBrush="{DynamicResource Workspace.ControlBorder}" BorderThickness="1,1,0,1" />
                             <ToggleButton x:Name="ContinueReadingHistoryButton" Classes="subtle header-icon surface-toggle" IsVisible="False"
-                                    Width="{StaticResource Workspace.Size.Control}" Height="{StaticResource Workspace.Size.Control}" Padding="0"
+                                    Width="{StaticResource Workspace.Size.ChromeUtility}" Height="{StaticResource Workspace.Size.ChromeUtility}" Padding="0"
                                     CornerRadius="{DynamicResource Workspace.Radius.ControlEnd}" BorderBrush="{DynamicResource Workspace.ControlBorder}">
                                 <Path x:Name="ContinueReadingHistoryIcon" Classes="header-icon" Data="M 4,6 L 8,10 L 12,6" />
                             </ToggleButton>
@@ -200,7 +200,7 @@
             </Grid>
         </controls:WorkspaceBanner>
         </StackPanel>
-        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,Auto,*" Margin="{StaticResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
+        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
             <Grid x:Name="WorkspaceHeading" wv:WorkViewElement.Id="downloads.header.heading">
                 <TextBlock Tag="downloads.title" Classes="localized page-title" Text="Downloads" />
             </Grid>
@@ -213,7 +213,7 @@
                 </Border>
                 <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                     <TextBox x:Name="UrlInput" AutomationProperties.AutomationId="UrlInput" AcceptsReturn="True" TextWrapping="NoWrap"
-                             Height="{StaticResource Workspace.Size.Input}" VerticalContentAlignment="Center">
+                             Height="{DynamicResource Workspace.Size.Input}" VerticalContentAlignment="Center">
                         <TextBox.InnerRightContent>
                             <Button x:Name="AdmissionStatusButton" AutomationProperties.AutomationId="AdmissionStatusButton"
                                     wv:WorkViewElement.Id="downloads.results.repair" Classes="subtle intake-status"
@@ -228,7 +228,7 @@
                         </TextBox.InnerRightContent>
                     </TextBox>
                     <Button x:Name="AddUrlButton" AutomationProperties.AutomationId="AddUrlButton" Grid.Column="1"
-                            Classes="primary" Height="{StaticResource Workspace.Size.Input}" Click="OnAddUrl" />
+                            Classes="primary" Height="{DynamicResource Workspace.Size.Input}" Click="OnAddUrl" />
                     <Button x:Name="DownloadsIntakeMenuButton" AutomationProperties.AutomationId="DownloadsIntakeMenuButton"
                             Grid.Column="2" Classes="bar-flat icon-square" />
                     <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
@@ -693,7 +693,7 @@
                                 <WrapPanel ItemSpacing="8" LineSpacing="4">
                                     <TextBlock x:Name="DownloadsWatcherFindingsHeading" Classes="card-title" VerticalAlignment="Center" />
                                     <StackPanel x:Name="DownloadsWatcherVisitSummary" IsVisible="False">
-                                        <ToggleButton x:Name="DownloadsWatcherNewFindings" Classes="surface-toggle" Padding="8,4" MinHeight="{StaticResource Workspace.Size.Input}" IsVisible="False">
+                                        <ToggleButton x:Name="DownloadsWatcherNewFindings" Classes="surface-toggle" Padding="8,4" MinHeight="{DynamicResource Workspace.Size.Input}" IsVisible="False">
                                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                                                 <ContentControl x:Name="DownloadsWatcherNewFindingsIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                                 <TextBlock x:Name="DownloadsWatcherNewFindingsText" Grid.Column="1" AutomationProperties.LiveSetting="Polite" />

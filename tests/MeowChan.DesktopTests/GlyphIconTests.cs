@@ -177,7 +177,7 @@ public sealed class GlyphIconTests
         Assert.DoesNotContain("plugin-overflow", File.ReadAllText(Root("Desktop/Views/Plugins/PluginsPage.axaml")));
         Assert.Contains("icon-square", File.ReadAllText(Root("Desktop/Views/Plugins/PluginsPage.axaml")));
         XElement square = styles.Descendants(A + "Style").Single(style => (string?)style.Attribute("Selector") == "Button.icon-square");
-        Assert.Equal("{StaticResource Workspace.Size.Input}", square.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "Width").Attribute("Value")!.Value);
+        Assert.Equal("{DynamicResource Workspace.Size.Input}", square.Elements(A + "Setter").Single(setter => (string?)setter.Attribute("Property") == "Width").Attribute("Value")!.Value);
     }
 
     [Fact]

@@ -688,6 +688,8 @@ internal sealed record LayoutTokens(
     double BandStatusBar,
     double MediaGridGap)
 {
+    internal double HeightScale { get; init; } = DesignTokenBounds.DensityScaleDefault;
+
     internal double ActiveControlHeight => Preset == DensityPreset.Compact ? ControlHeightCompact : ControlHeightNormal;
 
     internal double ActiveRowHeight => Preset switch
@@ -696,6 +698,35 @@ internal sealed record LayoutTokens(
         DensityPreset.Comfortable => RowHeightComfortable,
         _ => RowHeightNormal
     };
+
+    internal Thickness PageInset => new(SpacePageInset);
+    internal Thickness PageHeaderInset => new(SpacePageInset, SpacePageInset, SpacePageInset, 0);
+    internal Thickness PageHeadingInset => new(SpacePageInset, SpacePageInset, SpacePageInset, SpaceControlGap);
+    internal Thickness SectionInset => new(SpaceGroupGap);
+    internal Thickness DialogBodyInset => new(SpaceGroupGap, 0, SpaceGroupGap, SpaceGroupGap);
+    internal Thickness DialogHeaderInset => new(SpaceGroupGap, SpaceGroupGap, SpaceGroupGap, SpaceControlGap);
+    internal Thickness DialogTopInset => new(0, SpaceGroupGap, 0, 0);
+    internal Thickness DialogErrorInset => new(SpaceGroupGap, 0, SpaceGroupGap, SpaceControlGap);
+    internal Thickness DialogFooterInset => new(SpaceGroupGap, SpacePageInset);
+
+    internal double TableHeaderHeight(TypographyTokens type) =>
+        Math.Max(ActiveControlHeight, Math.Ceiling(type.Small.LineHeightDip + 2 * Inset(4) + 1));
+
+    internal Thickness TableHeadingInset(TypographyTokens type)
+    {
+        double room = (TableHeaderHeight(type) - type.Small.LineHeightDip - 1) / 2;
+        return new Thickness(SpacePageInset, Math.Min(Inset(7), room));
+    }
+
+    internal double TableRowHeight(double height, TypographyTokens type) =>
+        Math.Max(height, Math.Ceiling(type.Body.LineHeightDip + 1));
+
+    internal double Inset(double dip) => ScaleSpace(dip, DensityScale);
+    internal double Target(double dip) => ScaleTarget(dip, HeightScale);
+
+    internal static double ScaleSpace(double dip, double scale) => Math.Round(dip * scale, 1, MidpointRounding.AwayFromZero);
+    internal static double ScaleTarget(double dip, double scale) =>
+        Math.Max(DesignTokenBounds.MinimumHitTargetDip, Math.Round(dip * scale, MidpointRounding.AwayFromZero));
 }
 
 /// <summary>Resolved accent-budget geometry metrics (selection tint opacity, 2-px indicator bar, 2-px focus ring).</summary>

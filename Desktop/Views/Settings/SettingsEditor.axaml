@@ -80,7 +80,7 @@
         </Style>
     </UserControl.Styles>
     <Grid x:Name="SettingsRoot" RowDefinitions="Auto,*,Auto">
-        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header" Margin="16,12,16,12" MaxWidth="1088" HorizontalAlignment="Center">
+        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1088" HorizontalAlignment="Center">
             <Button x:Name="SettingsReaderReturn" Classes="subtle" IsVisible="False" IsEnabled="{Binding IsEditable}"
                     Content="{Binding SettingsReturnLabel}" HorizontalAlignment="Left" Click="OnSettingsReturnClick" />
             <StackPanel x:Name="SettingsTitleBlock" Classes="workspace-page-header">

@@ -161,8 +161,8 @@ public sealed class HelpPopoverTests : IDisposable
         Assert.Equal("360", Assert.Single(styles.Descendants(X + "Double"), e => (string?)e.Attribute(X + "Key") == "ToolTipMaxWidth").Value.Trim());
         Assert.Equal("360", Setter(styles, "ToolTip", "MaxWidth"));
         Assert.Equal("Wrap", Setter(styles, "ToolTip TextBlock", "TextWrapping"));
-        Assert.Equal("{StaticResource Workspace.Size.Control}", Setter(styles, "Button.help-round", "Width"));
-        Assert.Equal("{StaticResource Workspace.Size.Control}", Setter(styles, "Button.help-round", "Height"));
+        Assert.Equal("{DynamicResource Workspace.Size.Control}", Setter(styles, "Button.help-round", "Width"));
+        Assert.Equal("{DynamicResource Workspace.Size.Control}", Setter(styles, "Button.help-round", "Height"));
         Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", Setter(styles, "Button.help-round", "CornerRadius"));
         Assert.Equal("Transparent", Setter(styles, "Button.help-round", "Background"));
         Assert.Equal("Transparent", Setter(styles, "Button.help-round", "BorderBrush"));

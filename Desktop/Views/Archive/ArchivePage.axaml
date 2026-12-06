@@ -80,7 +80,7 @@
             </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
-    <Grid x:Name="ArchiveRoot" Margin="{StaticResource Workspace.Inset.Page}" RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
+    <Grid x:Name="ArchiveRoot" Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
         <!-- The shared page head (PageHeader): the header toolbar stands top right while it leaves the title its room, else under the title
              (the toolbar still folds what does not fit into "More"), so the title and description are never pushed out of a narrow window. -->
         <controls:PageHeader x:Name="ArchivePageHeader">

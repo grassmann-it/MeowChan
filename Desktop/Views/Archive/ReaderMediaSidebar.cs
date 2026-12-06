@@ -465,10 +465,14 @@ internal sealed partial class ReaderMediaSidebar : Border
     private void UpdateCardRows()
     {
         _videoRow.IsVisible = _videoRow.Children.Any(child => child.IsVisible);
-        const double inset = WorkspaceMetrics.MediaFirstInset;
-        _stripRow.Margin = new Thickness(inset);
-        _videoRow.Margin = new Thickness(inset, inset, inset, _stripRow.IsVisible ? 0 : inset);
+        UpdateCardInsets();
         UpdateInfoLayout();
+    }
+
+    private void UpdateCardInsets()
+    {
+        _stripRow.Margin = Padding;
+        _videoRow.Margin = new Thickness(Padding.Left, Padding.Top, Padding.Right, _stripRow.IsVisible ? 0 : Padding.Bottom);
     }
 
     internal MediaColorLabelEditor? ColorLabelEditor { get; }
@@ -478,7 +482,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
         _gif = new(_image, () => !PictureIsStale);
         Name = "ReaderMediaSidebar";
-        Padding = new Thickness(WorkspaceMetrics.MediaFirstInset);
+        this[!PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaCard");
+        PropertyChanged += (_, change) => { if (change.Property == PaddingProperty) UpdateCardInsets(); };
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         _placeholder[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
         _placeholder[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");

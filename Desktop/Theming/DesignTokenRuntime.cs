@@ -76,6 +76,7 @@ internal static class DesignTokenRuntime
         resources["Workspace.Size.TagPill"] = tagHeight;
         WriteShapeRoles(resources, shape);
 
+        WriteLayoutRoles(resources, tokens.Layout, tokens.Typography);
         WriteTypography(resources, tokens.Typography);
         MotionTokens motion = tokens.Motion;
         var curve = motion.Easing;
@@ -106,6 +107,30 @@ internal static class DesignTokenRuntime
         {
             new DoubleTransition { Property = Visual.OpacityProperty, Duration = motion.Normal, Easing = easing }
         };
+    }
+
+    private static void WriteLayoutRoles(ResourceDictionary resources, LayoutTokens layout, TypographyTokens type)
+    {
+        resources[WorkspaceTokens.SizeControl] = layout.ActiveControlHeight;
+        resources[WorkspaceTokens.SizeInput] = Math.Max(layout.ActiveControlHeight,
+            Math.Ceiling(type.Body.LineHeightDip + 2 * layout.Inset(3) + 2));
+        resources["Workspace.Size.TableHeader"] = layout.TableHeaderHeight(type);
+        resources["Workspace.Size.TableRow"] = layout.TableRowHeight(layout.ActiveRowHeight, type);
+        resources["Workspace.Size.TableRowCompact"] = layout.TableRowHeight(layout.RowHeightCompact, type);
+        resources["Workspace.Size.TaggingRowPreview"] = Math.Max(56, Math.Max(layout.Target(56), 2 * type.Body.LineHeightDip + 1));
+        resources[WorkspaceTokens.InsetPage] = layout.PageInset;
+        resources[WorkspaceTokens.InsetPageHeader] = layout.PageHeaderInset;
+        resources[WorkspaceTokens.InsetPageHeading] = layout.PageHeadingInset;
+        resources["Workspace.Inset.SettingsHeading"] = new Thickness(layout.SpaceGroupGap, layout.SpacePageInset);
+        resources["Workspace.Inset.MediaCard"] = new Thickness(layout.SpaceControlGap);
+        resources["Workspace.Inset.Section"] = layout.SectionInset;
+        resources["Workspace.Inset.DialogBody"] = layout.DialogBodyInset;
+        resources["Workspace.Inset.DialogHeader"] = layout.DialogHeaderInset;
+        resources["Workspace.Inset.DialogTop"] = layout.DialogTopInset;
+        resources["Workspace.Inset.DialogError"] = layout.DialogErrorInset;
+        resources["Workspace.Inset.Footer"] = layout.DialogFooterInset;
+        resources["Workspace.Inset.Button"] = new Thickness(layout.Inset(10), layout.Inset(5));
+        resources["Workspace.Inset.TableHeading"] = layout.TableHeadingInset(type);
     }
 
     private static void WriteTypography(ResourceDictionary resources, TypographyTokens type)

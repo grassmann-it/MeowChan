@@ -23,6 +23,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Theming;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -206,7 +207,7 @@ public sealed partial class MediaPage : UserControl
         Grid tools = BuildToolbar(); // search and filters left, the order right (MediaPage.Toolbar.cs)
         // The page grid (M1): the head follows the other pages (workspace-page-header owns the 4 dip between title and the first line,
         // margin 12/8/12/8); the lines under it (search row, chips, status, filter section) are 8 apart.
-        // LY-03: the title starts where every page title starts (PageHeader.PageTopOffset); the page has no margin of its own.
+        // The title uses the shared page inset, and the page has no margin of its own.
         _pageHeader.Children.Add(BuildMediaTitleBar()); _pageHeader.Children.Add(_headerBody);
         // Navigation feedback must survive an empty selection and the fully hidden empty-library header.
         _pageHeader.Children.Add(_selectionNote);
@@ -247,6 +248,8 @@ public sealed partial class MediaPage : UserControl
         InstallFocus(body); // M4: the rows the focus mode hides are grouped, its row takes their place (MediaPage.Focus.cs)
         Border surface = new() { Name = "MediaGridSurface", Child = body, Margin = new Thickness(12, 0, 12, 8), Classes = { "workspace-section-flush" } };
         Control bodyRow = WrapWithTagSidebar(surface); // MP4: the tag list of the Booru mode left of the grid (MediaPage.BooruMode.cs)
+        ThemeRuntime.FollowApplied(this, ApplyBodyDensity);
+        ActualThemeVariantChanged += (_, _) => ApplyBodyDensity();
         // The header belongs to the grid/filter column, not above the media sidebar.
         // Both sidebar and divider span the page host independently of that column's chrome.
         _contentGrid!.Children.Add(_pageHeader);

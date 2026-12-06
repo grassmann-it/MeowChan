@@ -47,8 +47,7 @@ public sealed class TaggingQueueRowLayoutTests
                 foreach (bool preview in new[] { true, false, true })
                 {
                     page.RestorePreviewColumn(preview);
-                    double height = compact ? WorkspaceMetrics.CompactRowHeight
-                        : preview ? WorkspaceMetrics.TwoLineRowHeight : WorkspaceMetrics.NormalRowHeight;
+                    double height = compact ? 28 : preview ? 56 : 32;
                     chevron = CheckRow(0, height, preview, compact);
                     CheckRow(65, height, preview, compact);
                 }

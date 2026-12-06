@@ -11,7 +11,7 @@ using MeowChan.Tags;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// One row of the tagging page's queue list (44 dip, 32 in the compact density): #, preview, type, file, thread or source, own tags,
+/// One row of the tagging page's queue list: #, preview, type, file, thread or source, own tags,
 /// state. Built once per container and filled from the <see cref="TaggingQueueRow"/> it is given, so a recycled container never shows
 /// the previous entry. The entry where the walk continues is marked by a bold number and a "next" glyph, and the state is an icon plus
 /// its word, never colour alone.
@@ -89,8 +89,6 @@ internal sealed class TaggingQueueRowView : Grid
     /// <summary>The margin of the tags cell (header and rows): it reaches into the gap that the hidden group column would double.</summary>
     internal static Thickness TagsMargin(bool showGroup) => new(showGroup ? 0 : -ColumnGap, 0, 0, 0);
 
-    internal const double RowHeight = WorkspaceMetrics.NormalRowHeight;
-    internal const double CompactHeight = WorkspaceMetrics.CompactRowHeight;
     /// <summary>The preview's edge in the normal and in the compact density (inside the row's own padding).</summary>
     internal const double PreviewSize = 48, CompactPreviewSize = 24;
 
@@ -124,7 +122,6 @@ internal sealed class TaggingQueueRowView : Grid
         _decisionOf = decisionOf;
         ColumnDefinitions = BuildColumns(showPreview, compactTable, showKind, showGroup);
         ColumnSpacing = ColumnGap;
-        MinHeight = compact ? CompactHeight : showPreview ? WorkspaceMetrics.TwoLineRowHeight : RowHeight;
         if (showPreview && !compact)
         {
             _name.TextWrapping = TextWrapping.Wrap;

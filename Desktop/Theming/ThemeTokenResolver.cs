@@ -255,17 +255,19 @@ internal static class ThemeTokenResolver
         PersonalDesignOverrides personal)
     {
         DensityPreset preset = personal.DensityPreset ?? themeSection?.Preset ?? builtIn.Preset;
-        double scale = Math.Clamp(personal.DensityScale ?? (themeSection != null && personal.DensityPreset is { } personalPreset ? PresetScale(personalPreset) :
-                themeSection?.Scale ?? (themeSection?.Preset is { } themePreset ? PresetScale(themePreset) : builtIn.DensityScale)),
-            DesignTokenBounds.DensityScaleMin, DesignTokenBounds.DensityScaleMax);
-
-        double ScaleSpace(double value) => Math.Round(value * scale, 1, MidpointRounding.AwayFromZero);
-        double ScaleTarget(double value) => Math.Max(DesignTokenBounds.MinimumHitTargetDip, Math.Round(value * scale, MidpointRounding.AwayFromZero));
+        double? explicitScale = personal.DensityScale ?? (personal.DensityPreset == null ? themeSection?.Scale : null);
+        double scale = Clamp(explicitScale ?? PresetScale(preset));
+        // The preset already selects the row height. Only an explicit scale adjusts that height again.
+        double heightScale = Clamp(explicitScale ?? builtIn.DensityScale);
+        double ScaleSpace(double value) => LayoutTokens.ScaleSpace(value, scale);
+        double ScaleTarget(double value) => LayoutTokens.ScaleTarget(value, heightScale);
+        static double Clamp(double value) => Math.Clamp(value, DesignTokenBounds.DensityScaleMin, DesignTokenBounds.DensityScaleMax);
 
         // Fixed band heights (title bar 40, footer 40, status bar 24) are never density-scaled.
         return builtIn with
         {
             DensityScale = scale,
+            HeightScale = heightScale,
             Preset = preset,
             SpaceIconText = ScaleSpace(builtIn.SpaceIconText),
             SpaceControlGap = ScaleSpace(builtIn.SpaceControlGap),

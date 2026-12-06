@@ -304,7 +304,7 @@ public sealed class TaggingLayoutRhythmTests
         var square = System.Xml.Linq.XDocument.Load(Path.Combine(root, "Desktop/WorkspaceStyles.axaml"))
             .Descendants(x + "Style").Single(e => (string?)e.Attribute("Selector") == "Button.icon-square");
         var setters = square.Elements(x + "Setter").ToDictionary(e => (string)e.Attribute("Property")!, e => (string)e.Attribute("Value")!);
-        Assert.Equal("{StaticResource Workspace.Size.Input}", setters["Width"]);
+        Assert.Equal("{DynamicResource Workspace.Size.Input}", setters["Width"]);
         Assert.Equal(setters["Width"], setters["Height"]);
     });
 

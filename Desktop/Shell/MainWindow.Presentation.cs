@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 
@@ -43,6 +44,8 @@ public partial class MainWindow
         Texts.Changed += OnWorkspaceLanguageChanged;
         SizeChanged += OnWorkspaceSizeChanged;
         WorkspaceBody.SizeChanged += OnWorkspaceBodySizeChanged;
+        ThemeRuntime.FollowApplied(this, UpdateWorkspaceLayout);
+        ActualThemeVariantChanged += OnWorkspaceThemeVariantChanged;
         DownloadsListHeader.SizeChanged += OnDownloadsWatcherHeaderSizeChanged;
         ShellActionErrorBanner.PropertyChanged += OnShellFeedbackVisibilityChanged;
         ApplyWindowChrome();
@@ -90,6 +93,7 @@ public partial class MainWindow
         Texts.Changed -= OnWorkspaceLanguageChanged;
         SizeChanged -= OnWorkspaceSizeChanged;
         WorkspaceBody.SizeChanged -= OnWorkspaceBodySizeChanged;
+        ActualThemeVariantChanged -= OnWorkspaceThemeVariantChanged;
         DownloadsListHeader.SizeChanged -= OnDownloadsWatcherHeaderSizeChanged;
         ShellActionErrorBanner.PropertyChanged -= OnShellFeedbackVisibilityChanged;
         PropertyChanged -= OnWindowChromePropertyChanged;
@@ -226,10 +230,6 @@ public partial class MainWindow
 
             WorkspaceHeading.IsVisible = WorkViewGate.Visible(WorkspaceHeading, view);
             UpdatePageNavigation();
-            Grid body = WorkspaceBody;
-            body.Margin = new Thickness(WorkspacePageInset);
-            body.RowSpacing = 8;
-
             DataGrid threads = ThreadsDataGrid;
             _applyingColumnProfile = true;
             try
@@ -654,8 +654,7 @@ public partial class MainWindow
         InspectorStatusChip.Classes.Set("workspace-status-accent", tone == InspectorStatusTone.Accent);
     }
 
-    // Same value as the Workspace.Inset.Page token (12): every work view has the same page margin.
-    private const double WorkspacePageInset = 12;
+    private void OnWorkspaceThemeVariantChanged(object? sender, EventArgs e) => UpdateWorkspaceLayout();
 
     private void UpdateWorkspaceLayout()
     {
@@ -672,6 +671,8 @@ public partial class MainWindow
             bool barebones = WorkViewDensity.Compact(view);
             bool reducedChrome = barebones || shortWindow;
             bool retainedErrorLayout = shortWindow && ShellActionErrorBanner.IsVisible;
+            ResolvedDesignTokens tokens = DesignTokenRuntime.Current(ActualThemeVariant);
+            LayoutTokens density = tokens.Layout;
             Grid feedbackLayout = ShellFeedbackLayout;
             ScrollViewer shellError = ShellActionErrorScroll;
             Button diagnostics = ShellFeedbackDiagnosticsButton;
@@ -691,13 +692,14 @@ public partial class MainWindow
             WorkspaceNavigationButtons.IsVisible = true;
             // Keep the shared footer's height and padding from XAML in every view.
             Grid body = WorkspaceBody;
-            body.RowSpacing = retainedErrorLayout ? 4 : 8;
-            body.Margin = retainedErrorLayout ? new Thickness(barebones ? 8 : WorkspacePageInset, 8)
-                : new Thickness(WorkspacePageInset);
+            body.RowSpacing = retainedErrorLayout ? density.Inset(4) : density.SpaceControlGap;
+            body.Margin = retainedErrorLayout
+                ? new Thickness(barebones ? density.SpaceControlGap : density.SpacePageInset, density.SpaceControlGap)
+                : density.PageInset;
             UpdateDownloadsIntakeLayout();
             ArrangeDownloadsTabsHeader();
-            double rowHeight = ThreadsDataGrid.RowHeight;
-            content.MinHeight = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + 32 + rowHeight + 2 : 0;
+            double headerHeight = density.TableHeaderHeight(tokens.Typography);
+            content.MinHeight = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + headerHeight + ThreadsDataGrid.RowHeight + 2 : 0;
             ColumnDefinition inspectorColumn = content.ColumnDefinitions[2];
             _workspaceNarrowLayout = narrow;
             bool visible = IsDownloadsWatcherTab ? _downloadsWatcherDetailsOpen
@@ -716,7 +718,7 @@ public partial class MainWindow
             Grid.SetColumn(inspector, narrow ? 0 : 2);
             Grid.SetColumnSpan(inspector, narrow ? 3 : 1);
             inspector.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-            inspector.Width = narrow ? Math.Clamp(Bounds.Width - 2 * WorkspacePageInset, 0, 320) : double.NaN;
+            inspector.Width = narrow ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0, 320) : double.NaN;
             // Watcher Details stays clickable in the tabs row when its inspector is open.
             inspector.Margin = narrow && IsDownloadsWatcherTab ? new Thickness(0, DownloadsListHeader.Bounds.Height, 0, 0) : default;
             content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);

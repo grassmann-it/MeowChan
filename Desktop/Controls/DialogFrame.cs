@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -45,11 +46,19 @@ internal static class DialogFrame
             VerticalScrollBarVisibility = fillBody ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto
         };
         Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto") };
-        if (header != null) layout.Children.Add(new Border { Name = HeaderName, Child = header, Padding = new Thickness(WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset, WorkspaceMetrics.Space8) });
-        else layout.Margin = new Thickness(0, WorkspaceMetrics.SectionInset, 0, 0);
+        if (header != null) layout.Children.Add(new Border
+        {
+            Name = HeaderName, Child = header,
+            [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.DialogHeader")
+        });
+        else layout[!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogTop");
         if (errorStrip != null)
         {
-            Border errorHost = new() { Name = ErrorStripName, Child = errorStrip, Padding = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.Space8) };
+            Border errorHost = new()
+            {
+                Name = ErrorStripName, Child = errorStrip,
+                [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.DialogError")
+            };
             // The host follows the strip so a hidden strip leaves no blank band above the body.
             errorHost.IsVisible = errorStrip.IsVisible;
             errorStrip.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) errorHost.IsVisible = errorStrip.IsVisible; };

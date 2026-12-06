@@ -16,11 +16,11 @@
         <!-- UX103 P7 dialog frame: fixed header, local error strip, scrolling body, fixed footer.
              No inner Tab cycle: the window cycle keeps the caption buttons reachable. -->
         <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*,Auto">
-            <Border x:Name="DialogFrameHeader" Padding="{StaticResource Workspace.Inset.Footer}">
+            <Border x:Name="DialogFrameHeader" Padding="{DynamicResource Workspace.Inset.Footer}">
                 <!-- Modals plan MD3: the title stands in the title bar only; the header keeps the introduction. -->
                 <TextBlock x:Name="SetupIntroduction" Classes="workspace-help" />
             </Border>
-            <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="{StaticResource Workspace.Inset.DialogBody}">
+            <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="{DynamicResource Workspace.Inset.DialogBody}">
                 <Border.IsVisible>
                     <MultiBinding Converter="{x:Static BoolConverters.Or}">
                         <Binding ElementName="SetupError" Path="IsVisible" />
@@ -38,7 +38,7 @@
                 </Border>
             </Border>
             <ScrollViewer x:Name="DialogFrameBody" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="SetupFields" Classes="workspace-dialog-content" Margin="{StaticResource Workspace.Inset.DialogBody}">
+                <StackPanel x:Name="SetupFields" Classes="workspace-dialog-content" Margin="{DynamicResource Workspace.Inset.DialogBody}">
                     <StackPanel Classes="workspace-field">
                         <TextBlock x:Name="SetupFolderLabel" Classes="workspace-field-label" />
                         <controls:PageHeader TitleMinWidth="{StaticResource Setup.NumberFieldWidth}">

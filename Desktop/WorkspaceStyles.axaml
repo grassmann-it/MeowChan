@@ -1009,9 +1009,15 @@
         <CornerRadius x:Key="Workspace.Radius.ControlBottom">0,0,4,4</CornerRadius>
         <x:Double x:Key="Workspace.Size.Control">32</x:Double>
         <x:Double x:Key="Workspace.Size.HeaderIcon">30</x:Double>
+        <x:Double x:Key="Workspace.Size.ChromeUtility">32</x:Double>
+        <x:Double x:Key="Workspace.Size.Rating">32</x:Double>
         <!-- Filled outline of the shared disclosure chevron for Semi’s PathIcon template. -->
         <StreamGeometry x:Key="ExpanderIcon">M3.5,5.75 L4.6,4.65 L8,8.05 L11.4,4.65 L12.5,5.75 L8,10.25 Z</StreamGeometry>
         <x:Double x:Key="Workspace.Size.Input">32</x:Double>
+        <x:Double x:Key="Workspace.Size.TableHeader">32</x:Double>
+        <x:Double x:Key="Workspace.Size.TableRow">32</x:Double>
+        <x:Double x:Key="Workspace.Size.TableRowCompact">28</x:Double>
+        <x:Double x:Key="Workspace.Size.TaggingRowPreview">56</x:Double>
         <x:Double x:Key="Workspace.Size.Nav">36</x:Double>
         <!-- The one prominent entry row of the app (Downloads URL box and its Add button): 36 instead of Input 32, by design. -->
         <x:Double x:Key="Workspace.Size.InputProminent">36</x:Double>
@@ -1046,14 +1052,19 @@
         <x:Double x:Key="Workspace.Size.SwitchTrack">40</x:Double>
         <Thickness x:Key="Workspace.Inset.Section">16</Thickness>
         <Thickness x:Key="Workspace.Inset.DialogBody">16,0,16,16</Thickness>
+        <Thickness x:Key="Workspace.Inset.DialogHeader">16,16,16,8</Thickness>
+        <Thickness x:Key="Workspace.Inset.DialogTop">0,16,0,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.DialogError">16,0,16,8</Thickness>
         <Thickness x:Key="Workspace.Inset.Message">12</Thickness>
         <Thickness x:Key="Workspace.Inset.EmptyState">28</Thickness>
         <!-- Typography pass: the reading width (400, about 60 to 65 characters) instead of 360, which left one-word last lines. -->
         <x:Double x:Key="Workspace.Size.EmptyStateWidth">400</x:Double>
         <Thickness x:Key="Workspace.Inset.Footer">16,12</Thickness>
         <Thickness x:Key="Workspace.Inset.Button">10,5</Thickness>
+        <Thickness x:Key="Workspace.Inset.TableHeading">12,7</Thickness>
         <Thickness x:Key="Workspace.Inset.Chip">8,4</Thickness>
         <Thickness x:Key="Workspace.Inset.MediaTools">8,6</Thickness>
+        <Thickness x:Key="Workspace.Inset.MediaCard">8</Thickness>
         <Thickness x:Key="Workspace.Inset.GalleryInfo">9,2</Thickness>
         <Thickness x:Key="Workspace.Inset.MediaDecisionError">8,4,8,8</Thickness>
         <Thickness x:Key="Workspace.Inset.MediaTab">8</Thickness>
@@ -1070,6 +1081,9 @@
         <Thickness x:Key="Workspace.Inset.VolumePopup">0,12</Thickness>
         <!-- Page margin of every work view (Downloads, Sources, Plugins, Diagnostics, Statistics, Media, Archive). -->
         <Thickness x:Key="Workspace.Inset.Page">12</Thickness>
+        <Thickness x:Key="Workspace.Inset.PageHeader">12,12,12,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.PageHeading">12,12,12,8</Thickness>
+        <Thickness x:Key="Workspace.Inset.SettingsHeading">16,12,16,12</Thickness>
         <!-- List cards (Sources list, Plugins list): inner spacing (on the 12 dip grid, one value for both lists) and the start-edge selection bar (LW-06). -->
         <Thickness x:Key="Workspace.Inset.ListCard">12</Thickness>
         <Thickness x:Key="Workspace.ListCard.SelectionBar">3,0,0,0</Thickness>
@@ -1278,9 +1292,12 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="ComboBox.footer-mode"><Setter Property="MinHeight" Value="28" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /></Style>
+    <Style Selector="controls|PageHeader">
+        <Setter Property="Spacing" Value="{DynamicResource Workspace.Layout.Space.PageInset}" />
+    </Style>
     <Style Selector="DataGrid">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="BorderThickness" Value="0" /><Setter Property="RowHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" /><Setter Property="ColumnHeaderHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
+        <Setter Property="BorderThickness" Value="0" /><Setter Property="RowHeight" Value="{DynamicResource Workspace.Size.TableRow}" /><Setter Property="ColumnHeaderHeight" Value="{DynamicResource Workspace.Size.TableHeader}" /><Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
         <Setter Property="GridLinesVisibility" Value="Horizontal" /><Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource Workspace.Border}" />
     </Style>
     <!-- A populated table draws keyboard focus on its current cell or row inside the rows presenter. -->
@@ -1288,19 +1305,19 @@
         <Setter Property="FocusAdorner" Value="{x:Null}" />
     </Style>
     <Style Selector="DataGrid.workspace-compact-table">
-        <Setter Property="RowHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Compact}" />
+        <Setter Property="RowHeight" Value="{DynamicResource Workspace.Size.TableRowCompact}" />
     </Style>
     <!-- Align column headings with the text below them. -->
     <Style Selector="DataGridColumnHeader">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /><Setter Property="Padding" Value="12,7" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" /><Setter Property="Padding" Value="{DynamicResource Workspace.Inset.TableHeading}" />
         <!-- UX review 2026-11-13: Raised head on Panel body is 1.24:1 in Light, so the boundary rests on the fill alone; a lower edge of the
              decorative line colour (2.32:1 on Raised in Light) closes the head. -->
         <Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
     </Style>
     <!-- Custom queue tables share the DataGrid header's Input height, Raised fill and lower rule. -->
     <Style Selector="Border.workspace-table-header">
-        <Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.TableHeader}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
     </Style>
@@ -1365,7 +1382,7 @@
         <Setter Property="TextAlignment" Value="Left" /><Setter Property="Padding" Value="0,4,0,0" />
     </Style>
     <Style Selector="Grid.gallery-menu-setting > :is(Control).gallery-menu-input">
-        <Setter Property="Height" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Control}" />
     </Style>
     <!-- Reserve the selection edge in every state so the label holds its position. Special-purpose lists own their row geometry. -->
     <Style Selector="ComboBoxItem, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid) > ListBoxItem:not(.chip-item)">
@@ -1382,20 +1399,19 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
 
-    <!-- Tagging table heights are COMPLETE container heights, including the invariant selection edge.
-         The normal preview uses the two-line height so its 48-DIP image fits. The compact image fits within 32 DIP. -->
+    <!-- Tagging rows reserve room for their optional preview and grow if the text needs more space. -->
     <Style Selector="ListBox.tagging-table > ListBoxItem">
-        <Setter Property="Height" Value="{x:Static desktop:WorkspaceMetrics.NormalRowHeight}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.TableRow}" />
         <Setter Property="MinHeight" Value="0" /><Setter Property="Margin" Value="0" />
         <Setter Property="Padding" Value="9,0,12,0" /><Setter Property="BorderThickness" Value="3,0,0,0" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="ListBox.tagging-table.with-preview:not(.compact) > ListBoxItem">
-        <Setter Property="Height" Value="{x:Static desktop:WorkspaceMetrics.TwoLineRowHeight}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.TaggingRowPreview}" />
     </Style>
     <Style Selector="ListBox.tagging-table.compact > ListBoxItem">
-        <Setter Property="Height" Value="{x:Static desktop:WorkspaceMetrics.CompactRowHeight}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.TableRowCompact}" />
     </Style>
     <Style Selector="ListBox.tagging-table > ListBoxItem:pointerover">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
@@ -1512,7 +1528,7 @@
     <Style Selector="Border.workspace-section, Border.workspace-section-flush, Border.workspace-error, Border.workspace-warning, Border.workspace-info, Border.workspace-success, Border.workspace-status, Border.workspace-media-tools, Border.workspace-media-caption, Border.workspace-media-transport">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
         <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Section}" />
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.Section}" />
     </Style>
     <!-- UIX-02 (frame diet): a container is told apart by its surface step (Panel on Background, E2 on E1), not by an outline. Only the
          semantic boxes above (error, warning, info, success, status) keep their coloured edge; the layout reads the real BorderThickness,
@@ -1593,7 +1609,7 @@
         <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="ToggleButton.inspector-preview-toggle">
-        <Setter Property="Width" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Width" Value="{DynamicResource Workspace.Size.Control}" />
         <Setter Property="Padding" Value="0" />
     </Style>
     <Style Selector="ToggleButton.inspector-preview-toggle /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-preview-toggle:checked /template/ ContentPresenter#PART_ContentPresenter">
@@ -1624,9 +1640,9 @@
     <Style Selector="Border.workspace-status-warning TextBlock, Border.workspace-status-warning SelectableTextBlock, TextBlock.workspace-status-warning, SelectableTextBlock.workspace-status-warning"><Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" /></Style>
     <Style Selector="Border.workspace-status-error TextBlock, Border.workspace-status-error SelectableTextBlock, TextBlock.workspace-status-error, SelectableTextBlock.workspace-status-error"><Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" /></Style>
     <Style Selector="Border.workspace-status-success TextBlock, Border.workspace-status-success SelectableTextBlock, TextBlock.workspace-status-success, SelectableTextBlock.workspace-status-success"><Setter Property="Foreground" Value="{DynamicResource Workspace.Success}" /></Style>
-    <Style Selector="Border.workspace-dialog-body"><Setter Property="Padding" Value="{StaticResource Workspace.Inset.DialogBody}" /></Style>
+    <Style Selector="Border.workspace-dialog-body"><Setter Property="Padding" Value="{DynamicResource Workspace.Inset.DialogBody}" /></Style>
     <Style Selector="Border.workspace-dialog-footer">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="{StaticResource Workspace.Inset.Footer}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="{DynamicResource Workspace.Inset.Footer}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" /><Setter Property="BorderThickness" Value="0,1,0,0" />
     </Style>
     <Style Selector="Border.workspace-media-tools, Border.workspace-media-caption, Border.workspace-media-transport"><Setter Property="Padding" Value="8" /></Style>
@@ -1645,7 +1661,7 @@
          Keyboard focus keeps the shared 2 dip focus ring. Disabled: no fill. -->
     <Style Selector="Button.icon-only, ToggleButton.icon-only">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="Width" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="Width" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
@@ -1665,7 +1681,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="Padding" Value="10,0" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" />
@@ -1822,14 +1838,14 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Height" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="MinHeight" Value="0" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Control}" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
     </Style>
     <Style Selector="Button.split-main, ToggleButton.split-main"><Setter Property="Padding" Value="10,0" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" /></Style>
     <Style Selector="Button.split-menu">
-        <Setter Property="Width" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="MinWidth" Value="0" /><Setter Property="Padding" Value="0" />
+        <Setter Property="Width" Value="{DynamicResource Workspace.Size.Control}" /><Setter Property="MinWidth" Value="0" /><Setter Property="Padding" Value="0" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlEnd}" /><Setter Property="Margin" Value="-1,0,0,0" />
     </Style>
     <Style Selector="Button.split-main:pointerover, ToggleButton.split-main:pointerover, ToggleButton.split-main:checked, Button.split-menu:pointerover, Button.split-menu:focus-visible, Button.split-menu:pressed">
@@ -1914,7 +1930,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="Padding" Value="{StaticResource Workspace.Inset.MenuItem}" /><Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" /><Setter Property="Padding" Value="{StaticResource Workspace.Inset.MenuItem}" /><Setter Property="FontWeight" Value="Normal" />
     </Style>
     <Style Selector="Button.gallery-overflow-item:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-overflow-item:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.gallery-overflow-item:focus-visible /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-overflow-item:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
@@ -1956,7 +1972,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="ToggleButton.rating-favorite">
-        <Setter Property="Height" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Height" Value="{StaticResource Workspace.Size.Rating}" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Rating}" />
         <Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="Padding" Value="12,0" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
@@ -1994,7 +2010,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-        <Setter Property="Height" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Height" Value="{StaticResource Workspace.Size.Rating}" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Rating}" />
         <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.ControlCompact}" /><Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
@@ -2390,7 +2406,7 @@
     </Style>
 
     <Style Selector="Button.icon-square">
-        <Setter Property="Width" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="Width" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="Padding" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -2398,7 +2414,7 @@
          only its icon when it does not. Without the label it is the icon-square (16 icon, 7 + 7 padding, 1 + 1 edge = the input height),
          with it the label follows the icon inside the same padding. The row decides which labels show; nothing here caps a width. -->
     <Style Selector="Button.detail-action">
-        <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="MinHeight" Value="0" /><Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="Padding" Value="7,0" /><Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -2423,8 +2439,8 @@
         <Setter Property="ToolTip.ShouldUseOverlayLayer" Value="True" />
     </Style>
     <Style Selector="Button.gallery-toolbar-action, ToggleButton.gallery-toolbar-action">
-        <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.Input}" />
-        <Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="Padding" Value="8,0" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -2436,7 +2452,7 @@
          media-control hover), the accent pressed look while its popover opens, and the shared focus ring. Never text, never a font glyph; its
          name is "Help: <section>" and it opens a HelpPopover. -->
     <Style Selector="Button.help-round">
-        <Setter Property="Width" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Width" Value="{DynamicResource Workspace.Size.Control}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.Control}" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" /><Setter Property="Padding" Value="0" />
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
@@ -2492,7 +2508,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-        <Setter Property="Padding" Value="8,4" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Padding" Value="8,4" /><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
         <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.bar-flat.icon-square:not(:in-overflow)">
@@ -2500,7 +2516,7 @@
     </Style>
     <!-- The Booru toolbar measures these text actions to decide when they enter the overflow menu. -->
     <Style Selector="Button.booru-search-action">
-        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Button}" />
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.Button}" />
     </Style>
     <Style Selector="Button.booru-search-compact">
         <Setter Property="Padding" Value="6,5" />
@@ -2509,7 +2525,7 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="FontWeight" Value="Normal" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-        <Setter Property="Padding" Value="8,4" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Padding" Value="8,4" /><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="ursa|ToolBar > Button:not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > ToggleButton:not(.filter-toggle):not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter, :is(Button).bar-flat:not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > SplitButton:not(:in-overflow) /template/ Button /template/ ContentPresenter#PART_ContentPresenter">
@@ -2606,7 +2622,7 @@
     <Style Selector="ToggleButton.disclosure">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="Padding" Value="4,5" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Padding" Value="4,5" /><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <Style Selector="ToggleButton.disclosure /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.disclosure:checked /template/ ContentPresenter#PART_ContentPresenter">
@@ -2860,7 +2876,7 @@
         <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
-        <Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />

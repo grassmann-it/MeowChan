@@ -5,6 +5,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -46,8 +47,14 @@ internal sealed class GalleryThreadDock : Border
         Classes.Add("thread-dock");
         Header = new DisclosureButton(opensUp: true)
         {
-            Name = "GalleryThreadTagsToggle", Classes = { "disclosure" }, Height = WorkspaceMetrics.InputHeight, Focusable = true,
+            Name = "GalleryThreadTagsToggle", Classes = { "disclosure" }, Focusable = true,
+            [!Layoutable.HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput),
             Margin = new Thickness(WorkspaceMetrics.SectionInset, HeaderVerticalInset)
+        };
+        Header.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == Layoutable.HeightProperty && !double.IsNaN(_lastAvailableHeight))
+                LimitHeight(_lastAvailableHeight);
         };
         Control icon = CommandBindings.ButtonIcon(QuickTagCommands.ThreadSection, 16, _title);
         icon.VerticalAlignment = VerticalAlignment.Center;
@@ -89,13 +96,13 @@ internal sealed class GalleryThreadDock : Border
         }
     }
 
-    internal static double ComputeBodyMaxHeight(double availableHeight, int configuredMaxHeight)
+    internal static double ComputeBodyMaxHeight(double availableHeight, int configuredMaxHeight, double chromeHeight = ExpandedChromeHeight)
     {
         double maxHeight = Math.Clamp(configuredMaxHeight, Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum);
         double limit = double.IsFinite(availableHeight)
             ? Math.Min(maxHeight, Math.Min(availableHeight / 2, availableHeight - MinimumMediaViewport))
             : maxHeight;
-        return Math.Max(0, limit - ExpandedChromeHeight);
+        return Math.Max(0, limit - chromeHeight);
     }
 
     internal void SetContent(ContentControl content)
@@ -126,7 +133,8 @@ internal sealed class GalleryThreadDock : Border
     internal void LimitHeight(double height)
     {
         _lastAvailableHeight = height;
-        _body.MaxHeight = ComputeBodyMaxHeight(height, _maximumHeight);
+        double controlHeight = double.IsFinite(Header.Height) ? Header.Height : WorkspaceMetrics.InputHeight;
+        _body.MaxHeight = ComputeBodyMaxHeight(height, _maximumHeight, TopBorderHeight + HeaderVerticalInset * 2 + controlHeight + RuleHeight);
     }
 
     internal void ShowSummary(int tags, int media, int marked, bool offersBatchActions, string? result)
