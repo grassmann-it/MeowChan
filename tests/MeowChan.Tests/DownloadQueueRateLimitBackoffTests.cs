@@ -101,14 +101,17 @@ public sealed class DownloadQueueRateLimitBackoffTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.OK)]
-    [InlineData(HttpStatusCode.NotFound)]
-    [InlineData(HttpStatusCode.TooManyRequests)]
-    [InlineData(HttpStatusCode.ServiceUnavailable)]
-    public async Task MarkedBrowserChallengeNeedsInterventionWithoutPublishingOrBackingOff(HttpStatusCode status)
+    [InlineData(HttpStatusCode.OK, false)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, false)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    public async Task MarkedBrowserChallengeNeedsInterventionAndOnlyExplicit429PausesNextJob(HttpStatusCode status, bool hasRetryAfter)
     {
         using TempDirectory directory = new();
         BudgetTime clock = new();
+        TimeSpan delay = TimeSpan.FromSeconds(90);
+        DateTimeOffset retryAt = clock.GetUtcNow() + delay;
         MemoryWorkStateStore store = new();
         WorkResource owner = store.CommitIntent(new WorkResource
         {
@@ -120,13 +123,18 @@ public sealed class DownloadQueueRateLimitBackoffTests
         {
             token.ThrowIfCancellationRequested();
             Interlocked.Increment(ref requests);
-            HttpResponseMessage response = new(status) { RequestMessage = request };
+            bool challenged = request.RequestUri!.AbsolutePath == "/challenge.jpg";
+            HttpResponseMessage response = new(challenged ? status : HttpStatusCode.OK) { RequestMessage = request };
             try
             {
                 ByteArrayContent body = new(ChanImageFixture.Jpeg);
                 try { response.Content = body; }
                 catch { body.Dispose(); throw; }
-                response.Headers.TryAddWithoutValidation("cf-mitigated", "challenge");
+                if (challenged)
+                {
+                    response.Headers.TryAddWithoutValidation("cf-mitigated", "challenge");
+                    if (hasRetryAfter) response.Headers.RetryAfter = new RetryConditionHeaderValue(delay);
+                }
                 return Task.FromResult(response);
             }
             catch { response.Dispose(); throw; }
@@ -150,9 +158,26 @@ public sealed class DownloadQueueRateLimitBackoffTests
             Assert.Equal(MediaWorkFailureReason.BrowserChallenge, result.FailureReason);
             Assert.Null(result.DueAt);
             Assert.Null(result.CommittedAssetId);
-            Assert.Null(queue.GetHostBackoffUntilForTests("burst.test"));
+            Assert.Equal(hasRetryAfter ? retryAt : (DateTimeOffset?)null, queue.GetHostBackoffUntilForTests("burst.test"));
             Assert.False(File.Exists(destination));
             Assert.Equal(1, Volatile.Read(ref requests));
+
+            if (hasRetryAfter)
+            {
+                clock.Advance(delay - TimeSpan.FromSeconds(1));
+                string nextDestination = Path.Combine(directory.Path, "next.jpg");
+                Assert.True(await queue.EnqueueAsync(new DownloadItem(new Uri("https://burst.test/next.jpg"),
+                    nextDestination, board, thread, "next")));
+                await clock.WaitForTimerAtAsync(delay);
+                Assert.Equal(1, Volatile.Read(ref requests));
+                Assert.False(File.Exists(nextDestination));
+
+                clock.Advance(TimeSpan.FromSeconds(1));
+                await TestWait.UntilAsync(() => queue.GetMemoryTrimProgress().Finished == 2, "The next job did not finish after Retry-After.");
+                Assert.Equal(2, Volatile.Read(ref requests));
+                Assert.True(File.Exists(nextDestination));
+                Assert.False(File.Exists(destination));
+            }
         }
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
     }

@@ -2443,6 +2443,11 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         catch (Exception exception)
         {
+            // A challenged 429 is terminal for this job, but a positive Retry-After
+            // still protects the host, even if the job no longer has a durable row.
+            if (exception is MeowChan.Http.BrowserChallengeException { ObservedStatus: HttpStatusCode.TooManyRequests }
+                && worker?.RetryAfterDelay is TimeSpan challengeDelay && challengeDelay > TimeSpan.Zero)
+                RecordHostRateLimit(worker?.TransferHost ?? job.Item.DownloadUri.IdnHost, _timeProvider.GetUtcNow(), challengeDelay);
             bool standalone = JournalFor(job.Item) == null;
             MediaWork? result = null;
             try { result = await RecordDurableResultAsync(job.Item, exception, admission: producerAdmission, worker: worker).ConfigureAwait(false); }

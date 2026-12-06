@@ -418,8 +418,18 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
                 catch (HttpRequestException exception) { failure = exception; }
                 catch (TimeoutException exception) { failure = exception; }
 
-                if (response != null && (BrowserChallengeException.IsChallenge(response) || !IsTransient(response.StatusCode)))
-                    return response;
+                if (response != null)
+                {
+                    if (BrowserChallengeException.IsChallenge(response))
+                    {
+                        // Honor a provider's explicit cooldown without retrying the challenge itself.
+                        if (response.StatusCode == HttpStatusCode.TooManyRequests
+                            && response.Headers.RetryAfter is { } retryAfter)
+                            _policy.RecordFailure(host, retryAfter, attempt);
+                        return response;
+                    }
+                    if (!IsTransient(response.StatusCode)) return response;
+                }
 
                 _policy.RecordFailure(host, response?.Headers.RetryAfter, attempt);
                 if (attempt == attempts)
