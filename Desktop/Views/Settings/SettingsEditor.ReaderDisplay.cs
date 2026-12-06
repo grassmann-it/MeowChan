@@ -679,6 +679,10 @@ public partial class SettingsEditor
                 case SettingsFieldId.MonitorClipboardUrls:
                     MonitorClipboardUrls = _config.MonitorClipboardUrls;
                     break;
+                case SettingsFieldId.PhotoHashEnabled:
+                    foreach (var row in _catalogToggleRows.Where(row => row.Input.Name == SettingsFieldId.InputName(id)))
+                        row.Input.IsChecked = row.Read(_config);
+                    break;
                 case SettingsFieldId.ReadingFontSize:
                     _initialReadingFontSize = _config.ReadingFontSize;
                     if (_importedReadingFontSize != null) _importedReadingFontSize = _config.ReadingFontSize;

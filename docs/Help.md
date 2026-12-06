@@ -5288,10 +5288,11 @@ distance. Each row shows the bit distance, similarity percentage and grouped
 occurrence count, with actions to **Open in gallery** or jump to the thread,
 plus live index progress (`x of y photos indexed`).
 
-The **Local photo similarity index** is **off by default**. Enable it under
-**Settings → Storage and limits → Archive, media index & export history** (or
-choose **Open settings…** directly in the Similar photos window when it is
-off). Derived hashes are stored in a disposable per-profile SQLite cache
+The **Local photo similarity index** is **off by default**. Use **Enable the
+local photo similarity index** in the Similar photos window to start searching
+there. **Open settings…** closes the window and takes you to the switch under
+**Settings → Storage and limits → Archive, media index & export history**.
+Derived hashes are stored in a disposable per-profile SQLite cache
 (`<profile>/media-phash.db`) created only after opt-in; original files and
 manifests are never modified. Eight tuning settings sit beside the switch (see
 [Performance, photo similarity and plugin worker limits](#performance-photo-similarity-and-plugin-worker-limits)):
@@ -5329,9 +5330,10 @@ Prozent und die gebündelten Fundstellen, öffnet Treffer auf Wunsch in der
 Galerie oder im Thread und zeigt den laufenden Indexfortschritt (*x von y Fotos
 indiziert*).
 
-Der **Lokale Foto-Ähnlichkeitsindex** ist **standardmäßig aus**. Schalte ihn
-unter **Einstellungen → Speicher und Grenzen → Archiv, Medienindex &
-Exporthistorie** ein (oder direkt über **Einstellungen öffnen…** im Dialog).
+Der **Lokale Foto-Ähnlichkeitsindex** ist **standardmäßig aus**. Mit **Lokalen
+Foto-Ähnlichkeitsindex einschalten** startest du die Suche direkt im Dialog.
+**Einstellungen öffnen…** schließt den Dialog und springt zum Schalter unter
+**Einstellungen → Speicher und Grenzen → Archiv, Medienindex & Exporthistorie**.
 Abgeleitete Hashes liegen in einem wegwerfbaren Cache je Profil
 (`<Profil>/media-phash.db`), der erst nach Aktivierung entsteht; Originale und
 Manifeste bleiben unverändert. Die Hintergrund-Indizierung teilt sich das

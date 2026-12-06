@@ -9,7 +9,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -58,7 +57,9 @@ internal sealed record SimilarPhotosServices(
     Func<SimilarPhotoPresentationPolicy>? CreatePresentationPolicy = null,
     Func<MediaLibraryEntry, long, CancellationToken, Task<PixelSize?>>? ReadDimensionsAsync = null,
     Func<MediaLibraryEntry, long, CancellationToken, Task>? CompareEntryAsync = null,
-    int PreviewParallelism = Config.PhotoHashPreviewParallelismDefault);
+    int PreviewParallelism = Config.PhotoHashPreviewParallelismDefault,
+    Func<Task>? EnableIndexAsync = null,
+    Func<bool>? IsIndexEnabled = null);
 
 internal sealed record SimilarPhotoPresentationPolicy(Func<MediaLibraryEntry, BooruPreviewTreatment?> ReadTreatment,
     Func<bool>? IsCurrent = null)
@@ -178,6 +179,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private bool _languageSubscribed;
     private Task _activeSearchTask = Task.CompletedTask;
     private Func<string>? _actionStatusSource;
+    private bool _enablingIndex;
 
     private readonly TextBlock _indexStatus = new()
     {
@@ -200,10 +202,22 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         Classes = { "workspace-meta", "tnum" },
         TextWrapping = TextWrapping.Wrap
     };
-    private readonly Button _disabledSettingsButton = new()
+    private readonly ToggleSwitch _enableIndex = new()
+    {
+        Name = "SimilarPhotosEnableIndex",
+        OnContent = null,
+        OffContent = null,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly TextBlock _enableIndexLabel = new()
+    {
+        VerticalAlignment = VerticalAlignment.Center,
+        TextWrapping = TextWrapping.Wrap
+    };
+    private readonly Grid _enableIndexRow;
+    private readonly Button _settingsButton = new()
     {
         Name = "SimilarPhotosOpenSettings",
-        Classes = { "primary" },
         HorizontalAlignment = HorizontalAlignment.Center,
         IsVisible = false
     };
@@ -217,7 +231,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         SelectionMode = SelectionMode.Single
     };
     private readonly Button _refreshButton = new() { Name = "SimilarPhotosRefresh" };
-    private readonly Button _settingsButton = new() { Name = "SimilarPhotosSettings" };
     private readonly Button _closeButton = new() { Name = "SimilarPhotosClose" };
     private readonly TextBlock _actionStatus = new()
     {
@@ -228,6 +241,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     };
 
     internal SimilarPhotosViewState ViewState => _state;
+    internal bool IsOpeningSettings { get; private set; }
     internal long? ActiveContentGeneration => _activeGeneration;
     internal int DisplayedRowCount => _items.Length;
     internal int DecodedPreviewCount => _rows.Values.Count(row => row.HasBitmap);
@@ -264,7 +278,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         AutomationProperties.SetAutomationId(_indexProgress, _indexProgress.Name!);
         AutomationProperties.SetAutomationId(_summary, _summary.Name!);
         AutomationProperties.SetLiveSetting(_summary, AutomationLiveSetting.Polite);
-        AutomationProperties.SetAutomationId(_disabledSettingsButton, _disabledSettingsButton.Name!);
+        AutomationProperties.SetAutomationId(_enableIndex, _enableIndex.Name!);
+        AutomationProperties.SetLabeledBy(_enableIndex, _enableIndexLabel);
         AutomationProperties.SetAutomationId(_rowsPanel, _rowsPanel.Name!);
         ScrollViewer.SetHorizontalScrollBarVisibility(_rowsPanel, ScrollBarVisibility.Disabled);
         _rowsPanel.ContainerPrepared += (_, e) =>
@@ -288,15 +303,39 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
         CommandBindings.EnsureIconBeforeText(_refreshButton, "refresh-cw");
         CommandBindings.EnsureIconBeforeText(_settingsButton, "settings");
-        CommandBindings.EnsureIconBeforeText(_disabledSettingsButton, "settings");
 
-        _refreshButton.Click += (_, _) => StartSearch();
-        _settingsButton.Click += (_, _) => _services.OpenSettings?.Invoke();
-        _disabledSettingsButton.Click += (_, _) => _services.OpenSettings?.Invoke();
+        _refreshButton.Click += (_, _) => { if (_refreshButton.IsEnabled) StartSearch(); };
+        _settingsButton.Click += (_, _) =>
+        {
+            if (!IsVisible || !_settingsButton.IsEffectivelyVisible || !_settingsButton.IsEnabled
+                || _services.OpenSettings is not { } open) return;
+            IsOpeningSettings = true;
+            Close();
+            open();
+        };
         _closeButton.Click += (_, _) => Close();
-        _settingsButton.IsVisible = _services.OpenSettings != null;
 
-        _emptyPanel = WorkspaceEmptyState.Create("SimilarPhotosEmptyPanel", string.Empty, _disabledSettingsButton, "SimilarPhotosEmptyMessage");
+        _enableIndexRow = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = WorkspaceMetrics.Space12,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Children = { _enableIndexLabel, _enableIndex },
+            IsVisible = false
+        };
+        Grid.SetColumn(_enableIndex, 1);
+        _enableIndex.IsCheckedChanged += (_, _) =>
+        {
+            if (_enableIndex.IsChecked == true && _enableIndex.IsEffectivelyVisible && _enableIndex.IsEnabled
+                && _services.EnableIndexAsync is { } enable)
+                OpenActions.Start(() => EnableIndexAsync(enable), "phash.enable");
+        };
+        StackPanel emptyActions = new()
+        {
+            Spacing = WorkspaceMetrics.Space8,
+            Children = { _enableIndexRow, _settingsButton }
+        };
+        _emptyPanel = WorkspaceEmptyState.Create("SimilarPhotosEmptyPanel", string.Empty, emptyActions, "SimilarPhotosEmptyMessage");
         _emptyPanel.IsVisible = false;
         AutomationProperties.SetAutomationId(_emptyPanel, _emptyPanel.Name!);
         if (_emptyPanel.Sentence is { } emptySentence)
@@ -313,9 +352,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         // The list and the empty state share the one body cell: the state shows only while the list has no rows.
         Grid listHost = new() { Name = "SimilarPhotosBody", Children = { _rowsPanel, _emptyPanel } };
         Control body = DialogFrame.Body(listHost);
-        List<Control> leading = new() { _refreshButton };
-        if (_services.OpenSettings != null) leading.Add(_settingsButton);
-        Control footer = DialogFooter.Build(_closeButton, status: _actionStatus, leading: leading);
+        Control footer = DialogFooter.Build(_closeButton, status: _actionStatus, leading: [_refreshButton]);
 
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, fillBody: true), modal: false);
         DialogEscape.Attach(this);
@@ -334,6 +371,35 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         };
         Closed += (_, _) => Dispose();
         _contentChangedSubscription = _services.SubscribeContentChanged?.Invoke(OnContentChanged);
+    }
+
+    private async Task EnableIndexAsync(Func<Task> enable)
+    {
+        _enablingIndex = true;
+        if (_enableIndex.IsFocused) _closeButton.Focus();
+        ClearActionStatus();
+        ApplyStateText();
+        try
+        {
+            await enable();
+        }
+        catch (Exception error)
+        {
+            _ = UserFacingError.Report(error, "Enabling the local photo similarity index");
+            if (Volatile.Read(ref _disposed) == 0)
+                ShowActionStatus(() => Texts.T("settings.saveFailed", UserFacingError.Describe(error)));
+            return;
+        }
+        finally
+        {
+            _enablingIndex = false;
+            if (Volatile.Read(ref _disposed) == 0)
+            {
+                _enableIndex.IsChecked = false;
+                ApplyStateText();
+            }
+        }
+        StartSearch();
     }
 
     /// <summary>Starts or restarts the similarity search under the current content generation.</summary>
@@ -786,8 +852,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         AutomationProperties.SetName(_refreshButton, Texts.T("phash.action.refresh"));
         _settingsButton.Content = Texts.T("phash.action.openSettings");
         AutomationProperties.SetName(_settingsButton, Texts.T("phash.action.openSettings"));
-        _disabledSettingsButton.Content = Texts.T("phash.action.openSettings");
-        AutomationProperties.SetName(_disabledSettingsButton, Texts.T("phash.action.openSettings"));
+        _enableIndexLabel.Text = Texts.T("phash.action.enableIndex");
         _closeButton.Content = Texts.T("action.close");
         AutomationProperties.SetName(_closeButton, Texts.T("action.close"));
 
@@ -799,10 +864,19 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private void ApplyStateText()
     {
         UpdateWindowTitle();
-        _indexStatus.IsVisible = _state is SimilarPhotosViewState.Searching or SimilarPhotosViewState.Ready
-            or SimilarPhotosViewState.Indexing or SimilarPhotosViewState.Disabled;
+        bool indexOff = _services.IsIndexEnabled?.Invoke() == false;
+        var state = indexOff && _state == SimilarPhotosViewState.Withdrawn ? SimilarPhotosViewState.Disabled : _state;
+        _indexStatus.IsVisible = state is SimilarPhotosViewState.Searching or SimilarPhotosViewState.Ready
+            or SimilarPhotosViewState.Indexing;
+        bool disabled = state == SimilarPhotosViewState.Disabled;
+        bool videoPostersDisabled = state == SimilarPhotosViewState.VideoPostersDisabled;
+        _enableIndexRow.IsVisible = disabled && _services.EnableIndexAsync != null;
+        _enableIndex.IsEnabled = !_enablingIndex;
+        _settingsButton.IsVisible = (disabled || videoPostersDisabled) && _services.OpenSettings != null;
+        _settingsButton.IsEnabled = !_enablingIndex;
+        _refreshButton.IsEnabled = !disabled && !videoPostersDisabled && !_enablingIndex && !indexOff;
         _rowsPanel.IsVisible = _items.Length > 0;
-        switch (_state)
+        switch (state)
         {
             case SimilarPhotosViewState.Searching:
                 _indexStatus.Text = Texts.T("phash.status.searching");
@@ -811,7 +885,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
                 _emptyPanel.IsVisible = false;
-                _disabledSettingsButton.IsVisible = false;
                 _rowsPanel.IsVisible = false;
                 break;
 
@@ -821,7 +894,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.IsVisible = _items.Length > 0 && !string.IsNullOrEmpty(_summary.Text);
                 _indexProgress.IsVisible = false;
                 SetEmptyText(Texts.T("phash.results.empty"));
-                _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = _items.Length == 0;
                 break;
 
@@ -835,18 +907,15 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _indexProgress.Value = Math.Clamp(indexed, 0, Math.Max(1, total));
                 _indexProgress.IsVisible = total > 0;
                 SetEmptyText(Texts.T("phash.results.indexingEmpty"));
-                _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = _items.Length == 0;
                 break;
 
             case SimilarPhotosViewState.Disabled:
-                _indexStatus.Text = Texts.T("phash.status.disabled");
-                _indexStatus.IsVisible = true;
+                _indexStatus.Text = string.Empty;
                 _summary.Text = string.Empty;
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
-                SetEmptyText(Texts.T("phash.results.disabledHint"));
-                _disabledSettingsButton.IsVisible = _services.OpenSettings != null;
+                SetEmptyText(Texts.T(_services.EnableIndexAsync != null ? "phash.results.enableIndexHint" : "phash.results.disabledHint"));
                 _emptyPanel.IsVisible = true;
                 break;
 
@@ -856,7 +925,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
                 SetEmptyText(Texts.T("phash.status.sourceUnavailable"));
-                _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = true;
                 break;
 
@@ -867,7 +935,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
                 SetEmptyText(_indexStatus.Text);
-                _disabledSettingsButton.IsVisible = _state == SimilarPhotosViewState.VideoPostersDisabled && _services.OpenSettings != null;
                 _emptyPanel.IsVisible = true;
                 break;
 
@@ -877,7 +944,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
                 SetEmptyText(Texts.T("phash.status.indexUnavailable"));
-                _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = true;
                 break;
 
@@ -887,7 +953,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
                 SetEmptyText(Texts.T("phash.status.withdrawn"));
-                _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = true;
                 break;
 
@@ -907,7 +972,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
                 SetEmptyText(message);
-                _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = true;
                 _rowsPanel.IsVisible = false;
                 break;
@@ -916,7 +980,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             _indexStatus.Text += "\n" + Texts.T("phash.status.videoCoverage", coverage.Indexed, coverage.WithPoster, coverage.WithoutPoster);
     }
 
-    private void SetEmptyText(string text) => _emptyPanel.Show(text, _disabledSettingsButton);
+    private void SetEmptyText(string text) => _emptyPanel.Show(text, _emptyPanel.Action);
 
     private void ClearRows()
     {

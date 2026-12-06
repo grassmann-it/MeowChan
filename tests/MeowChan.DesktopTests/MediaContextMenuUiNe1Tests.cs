@@ -193,7 +193,7 @@ public sealed class MediaContextMenuUiNe1Tests
                     AddToTagQueue = _ => Task.FromResult("queued"),
                     ResolveComparisonAsync = (_, _) => Task.FromResult<IReadOnlyList<GalleryEntry>>([]),
                     EditThreadRules = _ => { },
-                    FindSimilarPhotosRequested = _ => { }
+                    FindSimilarPhotosRequested = (_, _) => { }
                 };
                 page.InitializeSharedMediaMenus();
                 Window window = new() { Width = 1440, Height = 800, Content = page, Classes = { MotionPolicy.OffClass } };

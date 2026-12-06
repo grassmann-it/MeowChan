@@ -160,7 +160,7 @@ public sealed class MediaSimilarCommandTests : IDisposable
 
         using MediaTileEnterTests.Fixture fixture = new();
         List<MediaLibraryEntry> found = [];
-        fixture.Page.FindSimilarPhotosRequested = found.Add;
+        fixture.Page.FindSimilarPhotosRequested = (entry, _) => found.Add(entry);
 
         KeyGesture defaultKey = Assert.Single(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(CommandId)))
             .Resolve(EffectiveShortcutBindings.CurrentPlatform);
@@ -236,7 +236,7 @@ public sealed class MediaSimilarCommandTests : IDisposable
         GalleryViewer viewer = new() { AllowsMedia = _ => allowed };
         Window window = new() { Width = 1280, Height = 800, Content = viewer };
         List<GalleryEntry> requested = [];
-        viewer.FindSimilarPhotosRequested += requested.Add;
+        viewer.FindSimilarPhotosRequested += (entry, _) => requested.Add(entry);
         try
         {
             window.Show();

@@ -300,12 +300,17 @@ internal sealed partial class DesktopSessionHost
                     BeforeFinalWriteIoForTests?.Invoke(unit);
                     ProfileAdmissionToken admission = batch.Use.Admission ?? throw new InvalidOperationException("Missing final-write authority.");
                     if (unit == "view")
+                    {
+                        bool photoHashWasEnabled = Config.PhotoHashEnabled;
                         _profileLease.Admission.RunWithToken(admission, () =>
                         {
                             Config candidate = Config.Clone(); ApplyPreferenceValues(candidate, batch.Preferences); candidate.Validate();
                             candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission); PublishConfig(candidate);
                             Interlocked.Increment(ref _viewPreferenceWrites); return true;
                         }, ProfileAdmissionKind.Ordinary);
+                        if (Config.PhotoHashEnabled != photoHashWasEnabled)
+                            ApplyPhotoHashSettings(Config);
+                    }
                     else await WriteReadingPositionCoreAsync(batch.Position!, batch.Generation, admission).ConfigureAwait(false);
                 }
                 finally { _commands.Release(); }

@@ -40,15 +40,17 @@ internal sealed partial class GalleryViewer
     /// <summary>The post bookmark entry of the menu (and its key): the shell opens the add / edit dialog for the post the medium belongs to.</summary>
     internal event Action<GalleryEntry>? PostBookmarkRequested;
     /// <summary>Opens the local photo similarity results for the chosen gallery entry (supplied by the shell).</summary>
-    internal event Action<GalleryEntry>? FindSimilarPhotosRequested;
+    internal event Action<GalleryEntry, Action>? FindSimilarPhotosRequested;
 
     private void OnMediaContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (e.Handled || _entry == null || MediaMenuPresenter.IsNativeTextSource(e.Source)) return;
         if (IsPictureOnlySlideshow) { e.Handled = true; return; }
         // Capture the gallery surface, not an unrelated toolbar control, as the menu's return focus.
-        FocusGallerySurface();
-        ShowMediaMenu();
+        bool keyboard = !e.TryGetPosition(this, out _);
+        if (keyboard) FocusGallerySurface();
+        else ReclaimGallerySurface();
+        ShowMediaMenu(keyboard: keyboard);
         e.Handled = true;
     }
 
@@ -57,7 +59,7 @@ internal sealed partial class GalleryViewer
     {
         if (e.Handled || _entry == null || e.TryGetPosition(this, out _) || MediaMenuPresenter.IsNativeTextSource(e.Source)) return;
         if (IsPictureOnlySlideshow) { e.Handled = true; return; }
-        ShowMediaMenu();
+        ShowMediaMenu(keyboard: true);
         e.Handled = true;
     }
 
@@ -144,7 +146,7 @@ internal sealed partial class GalleryViewer
         List<Control> context = new();
         (bool similarAvailable, string? similarReason) = PhotoSimilarityMenu.Evaluate(entry, !_terminalRetirement && FindSimilarPhotosRequested != null);
         context.Add(MediaMenuBuilder.ContextCommandItem(session, PhotoSimilarityMenu.CommandId,
-            Sync(() => { PauseSlideshow(); FindSimilarPhotosRequested?.Invoke(entry); }),
+            Sync(() => OpenFindSimilar(entry, fromFilmstrip: ReferenceEquals(anchor, _filmstrip), keyboard: keyboard)),
             () => similarAvailable && !_terminalRetirement && FindSimilarPhotosRequested != null, run,
             similarReason, CommandCatalog.Label(PhotoSimilarityMenu.CommandId)));
         AddMediaTrashMenuItem(context, session, entry, run);
@@ -222,8 +224,21 @@ internal sealed partial class GalleryViewer
             if (explain && !string.IsNullOrWhiteSpace(reason)) ExplainBlocked(reason);
             return;
         }
+        OpenFindSimilar(entry, fromFilmstrip: _filmstrip.IsKeyboardFocusWithin, keyboard: explain);
+    }
+
+    private void OpenFindSimilar(GalleryEntry entry, bool fromFilmstrip, bool keyboard)
+    {
         PauseSlideshow();
-        FindSimilarPhotosRequested?.Invoke(entry);
+        long navigation = _navigationId;
+        FindSimilarPhotosRequested?.Invoke(entry, () =>
+        {
+            if (_terminalRetirement || _viewerInteractionStopped || navigation != _navigationId) return;
+            var method = keyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
+            if (fromFilmstrip && _filmstrip.FocusCurrentTile(method)) return;
+            if (keyboard) FocusGallerySurface();
+            else ReclaimGallerySurface();
+        });
     }
 
     // The playback group acts on the video that was shown when the menu opened, through the gallery's own commands (the same as its keys).

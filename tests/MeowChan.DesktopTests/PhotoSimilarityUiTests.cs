@@ -8,6 +8,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
@@ -495,6 +497,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             using WriteableBitmap unused = CreateBitmap();
             int decodeCalls = 0;
             int settingsOpened = 0;
+            bool closed = false;
             MediaLibraryEntry unexpected = BooruPhoto("b1", "777", "blocked.jpg");
 
             SimilarPhotosServices services = new(
@@ -512,10 +515,15 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 ReleaseThumbnail: _ => { },
                 OpenEntryAsync: null,
                 ShowInThreadAsync: null,
-                OpenSettings: () => settingsOpened++,
+                OpenSettings: () =>
+                {
+                    Assert.True(closed);
+                    settingsOpened++;
+                },
                 SourceName: "target.jpg");
 
             using SimilarPhotosWindow window = new(services);
+            window.Closed += (_, _) => closed = true;
             try
             {
                 window.Show();
@@ -532,8 +540,13 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Assert.Equal(status is PhotoHashSearchStatus.Disabled or PhotoHashSearchStatus.VideoPostersDisabled, openSettings.IsVisible);
                 if (status is PhotoHashSearchStatus.Disabled or PhotoHashSearchStatus.VideoPostersDisabled)
                 {
+                    Assert.False(ByName<TextBlock>(window, "SimilarPhotosIndexStatus").IsVisible);
+                    Assert.False(ByName<Button>(window, "SimilarPhotosRefresh").IsEnabled);
+                    Assert.Single(window.GetLogicalDescendants().OfType<Button>(), button =>
+                        AutomationProperties.GetName(button) == Texts.T("phash.action.openSettings"));
                     openSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Assert.Equal(1, settingsOpened);
+                    Assert.False(window.IsVisible);
                 }
                 if (status == PhotoHashSearchStatus.SourceUnavailable)
                 {
@@ -547,7 +560,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             }
             finally
             {
-                window.Close();
+                if (!closed) window.Close();
                 Dispatcher.UIThread.RunJobs();
             }
         });
@@ -1003,13 +1016,141 @@ public sealed class PhotoSimilarityUiTests : IDisposable
     }
 
     private static SimilarPhotosWindow OpenShellSimilarPhotos(MainWindow shell, MediaLibraryEntry source,
-        Func<CancellationToken, Task<PhotoHashSearchResult>> search)
+        Func<CancellationToken, Task<PhotoHashSearchResult>> search, bool sourceIsVideo = false)
     {
         MethodInfo open = typeof(MainWindow).GetMethod("OpenSimilarPhotosWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Type sourceType = open.GetParameters()[3].ParameterType;
         object comparisonSource = Activator.CreateInstance(sourceType, source, null, (Func<bool>)(() => true))!;
-        open.Invoke(shell, [source.Name, false, search, comparisonSource]);
+        open.Invoke(shell, [source.Name, sourceIsVideo, search, comparisonSource, null]);
         return Assert.IsType<SimilarPhotosWindow>(shell.SimilarPhotosWindowForTests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OpenSettingsFromMediaOrGalleryClosesTheWindowAndRevealsThePhotoIndex(bool gallery) =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
+        {
+            MediaPage media = await ImportAndShowPhotoAsync(host, shell);
+            SimilarPhotosWindow window;
+            ContentControl galleryHost = shell.FindControl<ContentControl>("GalleryHost")!;
+            if (gallery)
+            {
+                await media.OpenSelectedAsync();
+                var viewer = Assert.IsType<GalleryViewer>(galleryHost.Content);
+                viewer.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent, Source = viewer });
+                window = InvokeFindSimilar(shell, Assert.IsType<ContextMenu>(viewer.MediaMenu));
+            }
+            else
+            {
+                Control tile = Assert.IsAssignableFrom<Control>(media.Grid.ContainerFromIndex(media.Grid.SelectedIndex));
+                ContextGestures.RightClick(tile);
+                window = InvokeFindSimilar(shell, Assert.IsType<ContextMenu>(media.MediaMenu));
+            }
+
+            await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.Equal(SimilarPhotosViewState.Disabled, window.ViewState);
+            if (gallery) Assert.True(galleryHost.IsVisible);
+            ByName<Button>(window, "SimilarPhotosOpenSettings").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Settle(shell);
+
+            Assert.False(window.IsVisible);
+            Assert.Null(shell.SimilarPhotosWindowForTests);
+            Assert.False(galleryHost.IsVisible);
+            AssertPhotoIndexSettingRevealed(shell, SettingsFieldId.PhotoHashEnabled);
+        });
+
+    [Fact]
+    public void OpenSettingsFromVideoPostersDisabledRevealsTheVideoPosterOption() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
+        {
+            MediaLibraryEntry video = ChanPhoto("source", "clip.webm", "1", "1") with { Kind = SavedMediaKind.Video };
+            SimilarPhotosWindow window = OpenShellSimilarPhotos(shell, video, _ => Task.FromResult(
+                new PhotoHashSearchResult(PhotoHashSearchStatus.VideoPostersDisabled, host.PhotoHashContentGeneration, [], 0, 0)),
+                sourceIsVideo: true);
+            await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.Equal(SimilarPhotosViewState.VideoPostersDisabled, window.ViewState);
+            ByName<Button>(window, "SimilarPhotosOpenSettings").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Settle(shell);
+
+            Assert.False(window.IsVisible);
+            AssertPhotoIndexSettingRevealed(shell, SettingsFieldId.PhotoHashVideoPostersEnabled);
+        }, configure: config => config.PhotoHashEnabled = true);
+
+    [Fact]
+    public void EnablingTheIndexFromTheMediaContextMenuSavesAndSearchesInPlaceThenReturnsPointerFocus() =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
+        {
+            SettingsEditor editor = shell.SettingsEditor;
+            editor.RecheckTimer = host.Config.RecheckTimer + 1;
+            MediaPage media = await ImportAndShowPhotoAsync(host, shell);
+            Control tile = Assert.IsAssignableFrom<Control>(media.Grid.ContainerFromIndex(media.Grid.SelectedIndex));
+            ContextGestures.RightClick(tile);
+            SimilarPhotosWindow window = InvokeFindSimilar(shell, Assert.IsType<ContextMenu>(media.MediaMenu));
+            await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.Equal(SimilarPhotosViewState.Disabled, window.ViewState);
+            Button refresh = ByName<Button>(window, "SimilarPhotosRefresh");
+            Task disabledSearch = window.ActiveSearchTask;
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Same(disabledSearch, window.ActiveSearchTask);
+
+            ToggleSwitch enable = ByName<ToggleSwitch>(window, "SimilarPhotosEnableIndex");
+            Assert.True(enable.IsEffectivelyVisible && enable.IsEnabled);
+            enable.IsChecked = true;
+            await BooruTestSupport.WaitAsync(() => window.ViewState is SimilarPhotosViewState.Indexing or SimilarPhotosViewState.Ready,
+                "similarity progress or results after opting in");
+
+            Assert.True(host.Config.PhotoHashEnabled);
+            Assert.True(ByName<ToggleSwitch>(editor, SettingsFieldId.InputName(SettingsFieldId.PhotoHashEnabled)).IsChecked == true);
+            Assert.Equal((decimal)host.Config.RecheckTimer + 1, editor.RecheckTimer);
+            Assert.False(host.Config.PhotoHashVideoPostersEnabled);
+            Assert.True(window.IsVisible);
+            Assert.Same(window, shell.SimilarPhotosWindowForTests);
+            Assert.Equal(MainWindow.WorkspacePage.Media, shell.SelectedPage);
+            Assert.True(refresh.IsEnabled);
+            Assert.False(enable.IsEffectivelyVisible);
+            Assert.True(ByName<TextBlock>(window, "SimilarPhotosIndexStatus").IsEffectivelyVisible);
+
+            Assert.True(shell.FindControl<Button>("MediaNavigationButton")!.Focus(NavigationMethod.Tab));
+            ByName<Button>(window, "SimilarPhotosClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ContextGestures.Settle(shell);
+            Control returnTile = Assert.IsAssignableFrom<Control>(media.Grid.ContainerFromIndex(media.Grid.SelectedIndex));
+            Assert.Same(returnTile, shell.FocusManager?.GetFocusedElement());
+            Assert.DoesNotContain(":focus-visible", returnTile.Classes);
+        }, afterShutdown: profile => Assert.True(Config.LoadConfig(profile).PhotoHashEnabled));
+
+    private static async Task<MediaPage> ImportAndShowPhotoAsync(DesktopSessionHost host, MainWindow shell)
+    {
+        using TempDirectory source = new();
+        await PhotoHashSessionTests.ImportPhotosAsync(host, source.Path, count: 1, BooruComponentDispatcher.Cancellation);
+        shell.FindControl<Button>("MediaNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        MediaPage page = Assert.IsType<MediaPage>(shell.MediaPageForTests);
+        await page.BuildTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        await page.PresentTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+        MediaLibraryTileRow row = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>());
+        page.Grid.SelectedItem = row;
+        ContextGestures.Settle(shell);
+        return page;
+    }
+
+    private static SimilarPhotosWindow InvokeFindSimilar(MainWindow shell, ContextMenu menu)
+    {
+        MenuItem command = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, PhotoSimilarityMenu.CommandId));
+        Assert.True(command.IsEnabled);
+        command.Command!.Execute(command.CommandParameter);
+        menu.Close();
+        Dispatcher.UIThread.RunJobs();
+        return Assert.IsType<SimilarPhotosWindow>(shell.SimilarPhotosWindowForTests);
+    }
+
+    private static void AssertPhotoIndexSettingRevealed(MainWindow shell, string id)
+    {
+        Assert.True(shell.SettingsPageVisible);
+        ToggleSwitch setting = ByName<ToggleSwitch>(shell.SettingsEditor, SettingsFieldId.InputName(id));
+        Assert.True(setting.IsEffectivelyVisible);
+        Assert.Same(setting, shell.FocusManager?.GetFocusedElement());
+        Assert.Contains(setting.GetSelfAndLogicalAncestors().OfType<Control>(),
+            control => control.Classes.Contains("settings-search-hit"));
     }
 
     [Fact]

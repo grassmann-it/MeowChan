@@ -40,7 +40,9 @@ public partial class MainWindow
     internal SimilarPhotosWindow? SimilarPhotosWindowForTests => _similarPhotosWindow;
     internal Func<MediaLibraryEntry, CancellationToken, Task>? AfterSimilarPhotoManifestForTests { get; set; }
 
-    private void OpenSimilarPhotos(MediaLibraryEntry source)
+    private void OpenSimilarPhotos(MediaLibraryEntry source) => OpenSimilarPhotos(source, null);
+
+    private void OpenSimilarPhotos(MediaLibraryEntry source, Action? restoreFocus)
     {
         if (_isClosing || !IsSimilarEntryAllowed(source)) return;
         SimilarComparisonSource comparisonSource = new(
@@ -51,10 +53,13 @@ public partial class MainWindow
             sourceName: source.Name ?? source.MediaId ?? source.AssetId,
             sourceIsVideo: source.Kind == SavedMediaKind.Video,
             searchAsync: token => _session.FindSimilarPhotosAsync(source, token),
-            comparisonSource: comparisonSource);
+            comparisonSource: comparisonSource,
+            restoreFocus: restoreFocus);
     }
 
-    private void OpenSimilarPhotos(GalleryEntry source)
+    private void OpenSimilarPhotos(GalleryEntry source) => OpenSimilarPhotos(source, null);
+
+    private void OpenSimilarPhotos(GalleryEntry source, Action? restoreFocus)
     {
         if (_isClosing || !_session.AllowsLocalMediaThread(source.Key.Thread)) return;
         SimilarComparisonSource comparisonSource = new(
@@ -65,14 +70,18 @@ public partial class MainWindow
             sourceName: source.Asset.OriginalFileName ?? source.Asset.RequestedFileName ?? source.Asset.AssetId,
             sourceIsVideo: source.Kind == SavedMediaKind.Video,
             searchAsync: token => _session.FindSimilarPhotosAsync(source, token),
-            comparisonSource: comparisonSource);
+            comparisonSource: comparisonSource,
+            restoreFocus: restoreFocus);
     }
 
     private void OpenSimilarPhotosWindow(string? sourceName, bool sourceIsVideo,
-        Func<CancellationToken, Task<PhotoHashSearchResult>> searchAsync, SimilarComparisonSource comparisonSource)
+        Func<CancellationToken, Task<PhotoHashSearchResult>> searchAsync, SimilarComparisonSource comparisonSource, Action? restoreFocus)
     {
         if (_isClosing) return;
         CloseSimilarPhotosWindow();
+        var originPage = _selectedPage;
+        var originGallery = _gallery;
+        bool originReader = _largeReaderOpen;
         var dimensions = new ConcurrentDictionary<(string Sha256, long Length), PixelSize>();
         SimilarPhotosServices services = new(
             SearchAsync: searchAsync,
@@ -91,7 +100,9 @@ public partial class MainWindow
             ReadDimensionsAsync: (entry, expectedGeneration, token) => ReadSimilarPhotoDimensionsAsync(entry, expectedGeneration, dimensions, token),
             PreviewParallelism: _config.GetPhotoHashOptions().Clamped().PreviewParallelism,
             CompareEntryAsync: (match, expectedGeneration, token) =>
-                CompareSimilarMatchAsync(comparisonSource, match, expectedGeneration, token));
+                CompareSimilarMatchAsync(comparisonSource, match, expectedGeneration, token),
+            EnableIndexAsync: EnablePhotoSimilarityIndexAsync,
+            IsIndexEnabled: () => _config.PhotoHashEnabled);
 
         SimilarPhotosWindow? created = new(services);
         try
@@ -101,7 +112,16 @@ public partial class MainWindow
             created = null;
             window.Closed += (_, _) =>
             {
-                if (ReferenceEquals(_similarPhotosWindow, window)) _similarPhotosWindow = null;
+                if (!ReferenceEquals(_similarPhotosWindow, window)) return;
+                _similarPhotosWindow = null;
+                if (window.IsOpeningSettings || restoreFocus == null) return;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_isClosing && IsVisible && IsEnabled && !HasVisibleShellDialog()
+                        && _selectedPage == originPage && _largeReaderOpen == originReader
+                        && ReferenceEquals(_gallery, originGallery))
+                        restoreFocus();
+                }, DispatcherPriority.Loaded);
             };
             window.Show(this);
         }
@@ -109,6 +129,12 @@ public partial class MainWindow
         {
             created?.Dispose();
         }
+    }
+
+    private async Task EnablePhotoSimilarityIndexAsync()
+    {
+        await _session.SaveViewPreferencesAsync(config => config.PhotoHashEnabled = true);
+        if (!_isClosing) _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.PhotoHashEnabled]);
     }
 
     private void RefreshSimilarPhotosContentBoundary()
@@ -623,7 +649,7 @@ public partial class MainWindow
     {
         if (_isClosing) return;
         if (_gallery != null) CloseGallery(restoreOrigin: false);
-        ShowSettingsAt(video ? SettingsFieldId.PhotoHashVideoPostersEnabled : SettingsFieldId.PhotoHashEnabled);
+        ShowReaderSettingsAt(video ? SettingsFieldId.PhotoHashVideoPostersEnabled : SettingsFieldId.PhotoHashEnabled);
         Activate();
     }
 

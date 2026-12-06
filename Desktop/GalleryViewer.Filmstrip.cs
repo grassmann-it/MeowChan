@@ -356,7 +356,7 @@ internal sealed partial class GalleryViewer
             || _terminalRetirement || _viewerInteractionStopped || !_interactionAvailable
             || _sessionCancellation.IsCancellationRequested) return;
         _filmstripContextTarget = null;
-        ShowMediaMenu();
+        ShowMediaMenu(anchor: _filmstrip);
     }
 
     // ---- keyboard and commands ----
@@ -405,7 +405,7 @@ internal sealed partial class GalleryViewer
     {
         if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable || _filmstrip.EntryAt(index) is not { } entry) return;
         CancelFilmstripContextRequest();
-        if (index == _filmstrip.CurrentIndex) { ShowMediaMenu(); return; }
+        if (index == _filmstrip.CurrentIndex) { ShowMediaMenu(anchor: _filmstrip); return; }
         _filmstripContextTarget = entry;
         _preserveFilmstripContextRequest = true;
         try { OnFilmstripTileActivated(index); }
