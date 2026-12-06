@@ -323,8 +323,7 @@ public partial class MainWindow
     private static string InspectorSplitFileName(GalleryEntry entry) => entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName;
 
     private static string InspectorSplitKey(GalleryEntry entry) =>
-        string.Join("
-", entry.Key, entry.Asset.Sha256, entry.Post?.PostId, entry.Attachment?.Position);
+        string.Join("\n", entry.Key, entry.Asset.Sha256, entry.Post?.PostId, entry.Attachment?.Position);
 
     private void DescribeInspectorSplitMedia(GalleryEntry entry)
     {
