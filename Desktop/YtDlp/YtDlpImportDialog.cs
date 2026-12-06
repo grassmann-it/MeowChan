@@ -157,7 +157,7 @@ internal sealed class YtDlpImportDialog : Window
                 Texts.Changed -= OnLanguageChanged;
                 Texts.Changed += OnLanguageChanged;
                 ApplyTexts();
-                _ = CheckToolAvailabilityAsync();
+                OpenActions.Start(CheckToolAvailabilityAsync, "ytdlp.check-tool");
             }
             _url.Focus();
         };
