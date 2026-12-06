@@ -7275,7 +7275,7 @@
     "media.albums.createWithSelection": "用所选项目创建",
     "media.albums.open": "在图库中打开",
     "media.albums.filterInMedia": "在媒体中筛选",
-    "media.albums.scope": "相册：{0} · 手动排序 ×",
+    "media.albums.scope": "相册：{0} · 手动排序",
     "media.albums.clearScope": "退出相册筛选：{0}",
     "media.albums.scopeUnavailable": "此相册中不可用的媒体：{0}",
     "media.albums.collectionScope": "请先退出相册筛选，再保存媒体收藏。",

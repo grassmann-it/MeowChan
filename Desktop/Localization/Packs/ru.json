@@ -7452,7 +7452,7 @@
     "media.albums.createWithSelection": "Создать из выделенного",
     "media.albums.open": "Открыть в галерее",
     "media.albums.filterInMedia": "Фильтровать в разделе «Медиа»",
-    "media.albums.scope": "Альбом: {0} · Ручной порядок ×",
+    "media.albums.scope": "Альбом: {0} · Ручной порядок",
     "media.albums.clearScope": "Отключить фильтр альбома: {0}",
     "media.albums.scopeUnavailable": "Недоступно в этом альбоме: {0}",
     "media.albums.collectionScope": "Отключите фильтр альбома перед сохранением медиаколлекции.",

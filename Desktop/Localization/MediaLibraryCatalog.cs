@@ -75,7 +75,7 @@ internal static class MediaLibraryCatalog
         ("media.albums.createWithSelection", "Create with selection", "Mit Auswahl erstellen"),
         ("media.albums.open", "Open in gallery", "In Galerie öffnen"),
         ("media.albums.filterInMedia", "Filter in Media", "In Medien filtern"),
-        ("media.albums.scope", "Album: {0} · Manual order ×", "Album: {0} · Manuelle Reihenfolge ×"),
+        ("media.albums.scope", "Album: {0} · Manual order", "Album: {0} · Manuelle Reihenfolge"),
         ("media.albums.clearScope", "Leave album filter: {0}", "Albumfilter verlassen: {0}"),
         ("media.albums.scopeUnavailable", "Unavailable in this album: {0}", "In diesem Album nicht verfügbar: {0}"),
         ("media.albums.collectionScope", "Leave the album filter before saving a media collection.", "Verlasse den Albumfilter, bevor du eine Mediensammlung speicherst."),

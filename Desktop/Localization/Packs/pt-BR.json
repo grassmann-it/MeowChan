@@ -7412,7 +7412,7 @@
     "media.albums.createWithSelection": "Criar com a seleção",
     "media.albums.open": "Abrir na galeria",
     "media.albums.filterInMedia": "Filtrar em Mídia",
-    "media.albums.scope": "Álbum: {0} · Ordem manual ×",
+    "media.albums.scope": "Álbum: {0} · Ordem manual",
     "media.albums.clearScope": "Sair do filtro do álbum: {0}",
     "media.albums.scopeUnavailable": "Indisponíveis neste álbum: {0}",
     "media.albums.collectionScope": "Saia do filtro do álbum antes de salvar uma coleção de mídia.",

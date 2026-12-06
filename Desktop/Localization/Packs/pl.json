@@ -7474,7 +7474,7 @@
     "media.albums.createWithSelection": "Utwórz z zaznaczenia",
     "media.albums.open": "Otwórz w galerii",
     "media.albums.filterInMedia": "Filtruj w widoku multimediów",
-    "media.albums.scope": "Album: {0} · Kolejność ręczna ×",
+    "media.albums.scope": "Album: {0} · Kolejność ręczna",
     "media.albums.clearScope": "Wyłącz filtr albumu: {0}",
     "media.albums.scopeUnavailable": "Niedostępne w tym albumie: {0}",
     "media.albums.collectionScope": "Wyłącz filtr albumu przed zapisaniem kolekcji multimediów.",

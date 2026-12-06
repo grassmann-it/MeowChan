@@ -35,7 +35,7 @@ internal static class MediaLayoutMenu
     [
         (CaptionNameId, MediaTileCaption.Name, "type"),
         (CaptionTagsId, MediaTileCaption.TagCount, "tag"),
-        (CaptionQueueId, MediaTileCaption.QueueMark, "list"),
+        (CaptionQueueId, MediaTileCaption.QueueMark, MediaBadgeIcons.Queued),
         (CaptionSourceId, MediaTileCaption.Source, "globe"),
         (CaptionDetailsId, MediaTileCaption.Details, "list")
     ];

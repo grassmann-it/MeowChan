@@ -7275,7 +7275,7 @@
     "media.albums.createWithSelection": "선택 항목으로 만들기",
     "media.albums.open": "갤러리에서 열기",
     "media.albums.filterInMedia": "미디어에서 필터링",
-    "media.albums.scope": "앨범: {0} · 수동 순서 ×",
+    "media.albums.scope": "앨범: {0} · 수동 순서",
     "media.albums.clearScope": "앨범 필터 해제: {0}",
     "media.albums.scopeUnavailable": "이 앨범에서 사용할 수 없는 미디어: {0}",
     "media.albums.collectionScope": "미디어 컬렉션을 저장하기 전에 앨범 필터를 해제하세요.",

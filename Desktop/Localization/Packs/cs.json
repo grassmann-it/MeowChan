@@ -7474,7 +7474,7 @@
     "media.albums.createWithSelection": "Vytvořit z výběru",
     "media.albums.open": "Otevřít v galerii",
     "media.albums.filterInMedia": "Filtrovat v médiích",
-    "media.albums.scope": "Album: {0} · Ruční pořadí ×",
+    "media.albums.scope": "Album: {0} · Ruční pořadí",
     "media.albums.clearScope": "Ukončit filtrování v albu: {0}",
     "media.albums.scopeUnavailable": "Nedostupné v tomto albu: {0}",
     "media.albums.collectionScope": "Před uložením sbírky médií ukončete filtrování v albu.",

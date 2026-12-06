@@ -7275,7 +7275,7 @@
     "media.albums.createWithSelection": "選択項目で作成",
     "media.albums.open": "ギャラリーで開く",
     "media.albums.filterInMedia": "メディアで絞り込む",
-    "media.albums.scope": "アルバム: {0} · 手動順 ×",
+    "media.albums.scope": "アルバム: {0} · 手動順",
     "media.albums.clearScope": "アルバムの絞り込みを解除: {0}",
     "media.albums.scopeUnavailable": "このアルバムで利用できないメディア: {0}",
     "media.albums.collectionScope": "メディアコレクションを保存する前にアルバムの絞り込みを解除してください。",
