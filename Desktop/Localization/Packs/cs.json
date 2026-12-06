@@ -53,6 +53,8 @@
     "downloads.collectLinks.group": "Seskupit podle cíle",
     "downloads.collectLinks.submit": "Přidat vybrané odkazy",
     "downloads.collectLinks.checking": "Kontrolují se odkazy…",
+    "downloads.collectLinks.stop": "Zastavit kontrolu",
+    "downloads.collectLinks.stopping": "Kontrola se zastavuje…",
     "downloads.collectLinks.count": "Vybrané odkazy: {0} z {1}",
     "downloads.collectLinks.drop": "Přetažení",
     "downloads.collectLinks.line": "#{0} · {1}, řádek {2}",
