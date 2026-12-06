@@ -35,6 +35,7 @@ public partial class SettingsEditor
 
     private void LoadEffectsDraft(Config config)
     {
+        LoadDesignTokenDraft(config);
         if (WindowBorderColorChoices.Count == 0) RefreshWindowBorderColorChoices(config.WindowBorderColor);
         else SelectedWindowBorderColor = Choice(WindowBorderColorChoices, config.WindowBorderColor);
         DisableEffectsOnBatteryOrRemoteDesktop = config.DisableEffectsOnBatteryOrRemoteDesktop;
@@ -42,6 +43,7 @@ public partial class SettingsEditor
 
     private void RefreshEffectsTexts()
     {
+        RefreshDesignTokenLabels();
         RefreshWindowBorderColorChoices(SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor);
         Raise([nameof(AppearanceLabel), nameof(EffectsLabel), nameof(WindowBorderColorLabel), nameof(WindowBorderColorHint),
             nameof(DisableEffectsOnBatteryOrRemoteDesktopLabel), nameof(DisableEffectsOnBatteryOrRemoteDesktopHint)]);

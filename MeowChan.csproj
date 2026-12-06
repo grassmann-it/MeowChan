@@ -62,8 +62,9 @@
     <!-- Embedded data stays available through the assembly in normal, published and single-file builds. -->
     <EmbeddedResource Include="Desktop/Distribution/SpdxLicenseIds.txt" LogicalName="MeowChan.Marketplace.SpdxLicenseIds.txt" />
     <EmbeddedResource Include="CHANGELOG.md" LogicalName="MeowChan.CHANGELOG.md" />
-    <!-- Fixed presets are pure data and are also read before Avalonia has loaded the application styles. -->
+    <!-- Fixed presets and versioned UIX-10 token defaults are pure data and are also read before Avalonia has loaded the application styles. -->
     <EmbeddedResource Include="Desktop/WorkspaceStyles.axaml" LogicalName="MeowChan.WorkspaceStyles.axaml" />
+    <EmbeddedResource Include="Desktop/Theming/DesignTokens.axaml" LogicalName="MeowChan.DesignTokens.axaml" />
     <!-- Keep production XAML explicit so every build always emits the
          precompiled loaders used by AvaloniaXamlLoader.Load. Samples and
          archived build trees are intentionally not part of the app. -->

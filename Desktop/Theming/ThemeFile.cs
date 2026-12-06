@@ -27,8 +27,8 @@ internal sealed record ThemeFileData(string Name, ThemeTokenTheme BaseTheme, The
 internal static class ThemeFile
 {
     internal const int MaximumBytes = 32 * 1024;
-    private const string Format = "meowchan-theme";
-    private const int Version = 1;
+    private const string Format = DesignTokenContract.FormatName;
+    private const int Version = DesignTokenContract.FormatVersionV1;
 
     internal static Task<ThemeFileData> ReadAsync(Stream source, CancellationToken cancellationToken = default) =>
         ReadAsync(source, fileName: null, cancellationToken);
@@ -69,7 +69,7 @@ internal static class ThemeFile
         return output.WrittenSpan.ToArray();
     }
 
-    private static ThemeFileData Parse(ReadOnlyMemory<byte> bytes)
+    internal static ThemeFileData Parse(ReadOnlyMemory<byte> bytes)
     {
         // Accept a UTF-8 BOM from editors, while applying the size limit to the complete file.
         if (bytes.Span.StartsWith("\uFEFF"u8)) bytes = bytes[3..];

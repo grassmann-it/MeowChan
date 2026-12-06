@@ -105,6 +105,7 @@ public partial class MainWindow : Window
             if (Application.Current != null)
             {
                 _startupThemeColors = ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
+                DesignTokenRuntime.ApplyPreferences(_config);
                 Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
@@ -1427,6 +1428,7 @@ public partial class MainWindow : Window
             });
         if (OperatingSystem.IsWindows()) RefreshTrayMenuIcons();
         WindowsShellBorderColor.Apply(this, _config);
+        DesignTokenRuntime.ApplyPreferences(_config);
         MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
         Texts.SetLanguage(_config.Language);
         UpdateWindowMaterial();

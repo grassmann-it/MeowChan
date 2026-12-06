@@ -2964,6 +2964,9 @@ namespace MeowChan
                 ThemeOverrides = ThemeOverrides,
                 SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides),
                 Animations = Animations,
+                UiTextPercent = UiTextPercent,
+                MotionDurationPercent = MotionDurationPercent,
+                OverlayDepth = OverlayDepth,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
                 CompactDensity = CompactDensity,
@@ -3363,6 +3366,9 @@ namespace MeowChan
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
+            UiTextPercent = source.UiTextPercent;
+            MotionDurationPercent = source.MotionDurationPercent;
+            OverlayDepth = source.OverlayDepth;
             Language = source.Language;
             WorkspaceMode = source.WorkspaceMode;
             CompactDensity = source.CompactDensity;
@@ -3726,6 +3732,9 @@ namespace MeowChan
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
+            UiTextPercent = source.UiTextPercent;
+            MotionDurationPercent = source.MotionDurationPercent;
+            OverlayDepth = source.OverlayDepth;
             Language = source.Language;
             foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })
             {
