@@ -14,13 +14,13 @@ public static partial class WorkViewPolicy
         // The page heading: the selected footer destination names the page where the heading is off.
         new("downloads.header.heading", WorkViewPage.Downloads, WorkViewKind.Element, Hidden, Direct, Direct,
             Alternative: "shell.footer.downloads"),
-        // Search and Details stay longest on a tight header. Copy list URLs follows the measured space.
+        // Search and Details stay longest on a tight header. Copy defaults to the results menu.
         // The bar itself appears only once the list has rows or a search runs (state, not view).
         new("downloads.toolbar.search", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
             "input.focus-download-search", OverflowOrder: 5),
-        new("downloads.toolbar.columns", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, Overflow, Overflow,
+        new("downloads.toolbar.columns", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
             "table.choose-columns", OverflowOrder: 10),
-        new("downloads.toolbar.copy-urls", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
+        new("downloads.toolbar.copy-urls", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, Overflow, Overflow,
             "watch.copy-all-links", OverflowOrder: 20),
         Same("downloads.toolbar.details", WorkViewPage.Downloads, WorkViewKind.Action, Required, "thread.details"),
         // A standing inline warning exposes rejections in every view. Its flyout carries the repair text and full report.
@@ -29,12 +29,12 @@ public static partial class WorkViewPolicy
         // The inspector keeps the same sections and actions across all work views.
         Same("downloads.inspector.error", WorkViewPage.Downloads, WorkViewKind.Element, Required, safety: true),
         Same("downloads.inspector.next-step", WorkViewPage.Downloads, WorkViewKind.Element, Required),
-        Same("downloads.inspector.check", WorkViewPage.Downloads, WorkViewKind.Action, Required, "watch.check", safety: true),
+        Same("downloads.inspector.check", WorkViewPage.Downloads, WorkViewKind.Action, Direct, "watch.check", safety: true),
         Same("downloads.inspector.retry-media", WorkViewPage.Downloads, WorkViewKind.Action, Required, "watch.retry-media", safety: true),
         Same("downloads.inspector.local-actions", WorkViewPage.Downloads, WorkViewKind.Element, Direct),
-        Same("downloads.inspector.folder", WorkViewPage.Downloads, WorkViewKind.Action, Direct, "location.open-folder"),
-        Same("downloads.inspector.browser", WorkViewPage.Downloads, WorkViewKind.Action, Direct, "location.open-source"),
-        Same("downloads.inspector.remove", WorkViewPage.Downloads, WorkViewKind.Action, Direct, "watch.remove"),
+        Same("downloads.inspector.folder", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, "location.open-folder"),
+        Same("downloads.inspector.browser", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, "location.open-source"),
+        Same("downloads.inspector.remove", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, "watch.remove"),
         Same("downloads.inspector.source-details", WorkViewPage.Downloads, WorkViewKind.Section, Direct),
         // Thread table: title and progress carry identity and state in every view (R4, RequiredDownloadIdentityToRestore).
         Same(DownloadColumnId(Threads, "Title"), WorkViewPage.Downloads, WorkViewKind.Column, Required),

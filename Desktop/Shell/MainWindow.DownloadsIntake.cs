@@ -59,12 +59,21 @@ public partial class MainWindow
             ItemsSource = new Control[]
             {
                 _submitOnPasteItem, _monitorClipboardItem, new Separator(),
-                _importClipboardItem, _collectDownloadLinksItem, _archiveThreadOnceItem, _importVideoLinkItem, _lastAdmissionItem,
-                new Separator(), _downloadRecheckSettingsItem, _downloadStorageItem, _confirmStorageItem
+                _importClipboardItem, _collectDownloadLinksItem, _archiveThreadOnceItem, _importVideoLinkItem,
+                new Separator(), _lastAdmissionItem
             }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
         BindShellPopup(DownloadsIntakeMenuButton, menu);
+        RestoreDownloadsMenuFocus(DownloadsIntakeMenuButton);
+        var management = new MenuFlyout
+        {
+            Placement = PlacementMode.BottomEdgeAlignedRight,
+            ItemsSource = new Control[] { _downloadRecheckSettingsItem, _downloadStorageItem, _confirmStorageItem }
+        };
+        management.Opening += (_, _) => RefreshDownloadsManagementMenu();
+        BindShellPopup(DownloadsPageMenuButton, management);
+        RestoreDownloadsMenuFocus(DownloadsPageMenuButton);
         InitializeStorageConfirmation();
         _submitOnPasteItem.Click += OnIntakeSettingClick;
         _monitorClipboardItem.Click += OnIntakeSettingClick;
@@ -95,6 +104,8 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(_submitOnPasteItem, pasteHint);
         RefreshSubmitOnPaste();
         WorkspaceIcons.MakeSquare(DownloadsIntakeMenuButton, WorkspaceIcons.More, Texts.T("downloads.intakeMenu"));
+        WorkspaceIcons.MakeSquare(DownloadsPageMenuButton, WorkspaceIcons.More,
+            Texts.T("downloads.title") + " · " + Texts.T("workview.moreSettings"));
         _monitorClipboardItem.Header = Texts.T("settings.monitorClipboard");
         CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");
         _collectDownloadLinksItem.Header = Texts.T("downloads.collectLinks.menu");
@@ -176,7 +187,12 @@ public partial class MainWindow
             : _lastAdmissionItem.IsEnabled ? null : Texts.T("downloads.noSessionResults");
         ToolTip.SetTip(_lastAdmissionItem, lastResultsHint);
         AutomationProperties.SetHelpText(_lastAdmissionItem, lastResultsHint);
-        _downloadStorageItem.IsEnabled = _restoreCompleted && !_isClosing && !WorkspaceCommandBusy;
+    }
+
+    private void RefreshDownloadsManagementMenu()
+    {
+        _downloadStorageItem.IsEnabled = _restoreCompleted && !_isClosing && !WorkspaceCommandBusy
+            && _selectedPage == WorkspacePage.Downloads && !_largeReaderOpen;
         _downloadRecheckSettingsItem.IsEnabled = _downloadStorageItem.IsEnabled;
         RefreshStorageConfirmation();
     }
@@ -199,7 +215,7 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             if (_isClosing || _selectedPage != WorkspacePage.Downloads || _largeReaderOpen) return;
-            if (!DownloadsIntakeMenuButton.Focus()) DownloadsNavigationButton.Focus();
+            if (!DownloadsPageMenuButton.Focus()) DownloadsNavigationButton.Focus();
         }, DispatcherPriority.Loaded);
     }
 

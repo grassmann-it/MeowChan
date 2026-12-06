@@ -319,17 +319,20 @@ public partial class MainWindow
                 ? list.ContainerFromIndex(list.SelectedIndex) as ListBoxItem : RowAt(source)) is not null);
     }
 
-    private void ArrangeDownloadsTabsHeader()
+    private void ArrangeDownloadsTabsHeader(double measuredWidth = 0)
     {
-        bool compact = _config.ShowBooruTools && Bounds.Width is > 0 and < 560;
+        double width = measuredWidth > 0 ? measuredWidth : DownloadsListHeader.Bounds.Width;
+        if (width <= 0) width = Bounds.Width;
+        bool compact = width is > 0 and < 620;
         bool watchers = IsDownloadsWatcherTab;
         bool stack = compact && !watchers;
         DownloadsTabsHeaderGrid.ColumnDefinitions[0].Width = watchers ? GridLength.Star : GridLength.Auto;
         DownloadsTabsHeaderGrid.ColumnDefinitions[2].Width = watchers ? GridLength.Auto : GridLength.Star;
         DownloadsTabsHeaderGrid.ColumnSpacing = DownloadsWatcherHeaderActions.IsVisible ? 8 : 4;
         // Reserve room for the labeled Details button when the watcher tools share this row.
-        double tabSpace = Bounds.Width - (stack ? 48 : DownloadsWatcherHeaderActions.IsVisible ? 262 : 156);
-        ThreadsTab.MaxWidth = BoardsTab.MaxWidth = compact ? Math.Max(48, tabSpace * 0.29) : double.PositiveInfinity;
+        double tabSpace = width - (stack ? 32 : DownloadsWatcherHeaderActions.IsVisible ? 262 : 156);
+        double tabShare = _config.ShowBooruTools ? 0.29 : 0.5;
+        ThreadsTab.MaxWidth = BoardsTab.MaxWidth = compact ? Math.Max(48, tabSpace * tabShare) : double.PositiveInfinity;
         BooruWatchersTab.MaxWidth = compact ? Math.Max(48, tabSpace * 0.42) : double.PositiveInfinity;
         Grid.SetColumnSpan(DownloadsTabs, stack ? 3 : 1);
         Grid.SetRow(WorkspaceListActions, stack ? 1 : 0);
@@ -1143,7 +1146,9 @@ public partial class MainWindow
         if (SelectedDownloadsWatcherFinding(target) is { State: DownloadsWatcherFindingState.Local } original)
             Add(WatcherAction.OpenOriginal, original);
         builder.Section();
-        Add(WatcherAction.Remove);
+        string? removalProblem = Problem(WatcherAction.Remove);
+        builder.Command("watch.remove", () => RunDownloadsWatcherAction(target, WatcherAction.Remove, fromDetails: fromDetails),
+            removalProblem is null, removalProblem);
         return builder;
     }
 

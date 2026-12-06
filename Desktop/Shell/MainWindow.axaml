@@ -201,9 +201,12 @@
         </controls:WorkspaceBanner>
         </StackPanel>
         <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
-            <Grid x:Name="WorkspaceHeading" wv:WorkViewElement.Id="downloads.header.heading">
-                <TextBlock Tag="downloads.title" Classes="localized page-title" Text="Downloads" />
-            </Grid>
+            <controls:PageHeader Classes="page-header-toolbar">
+                <TextBlock x:Name="WorkspaceHeading" wv:WorkViewElement.Id="downloads.header.heading"
+                           Tag="downloads.title" Classes="localized page-title" Text="Downloads" />
+                <Button x:Name="DownloadsPageMenuButton" AutomationProperties.AutomationId="DownloadsPageMenuButton"
+                        controls:PageHeader.Role="Actions" Classes="bar-flat icon-square" />
+            </controls:PageHeader>
             <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}">
                 <Border x:Name="StartupPreviewPanel" Classes="workspace-section" Padding="12,8" IsVisible="False">
                     <StackPanel Spacing="{StaticResource Workspace.Space.2}">
@@ -252,7 +255,8 @@
             </StackPanel>
             <Grid x:Name="WorkspaceContentGrid" Grid.Row="2" ColumnDefinitions="*,6,320" RowDefinitions="*,0">
                 <Border x:Name="DownloadsPanel" Classes="workspace-section-flush" ClipToBounds="True">
-                    <Grid RowDefinitions="Auto,Auto,*">
+                    <Grid RowDefinitions="Auto,*">
+                        <StackPanel x:Name="DownloadsResultsHeader">
                         <Border x:Name="DownloadsListHeader" Padding="8,4"
                                 BorderBrush="{DynamicResource Workspace.Border}" BorderThickness="0,0,0,1">
                             <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto"
@@ -275,31 +279,38 @@
                                         </Style>
                                     </desktop:ActionToolBar.Styles>
                                     <controls:DisclosureButton x:Name="DownloadSearchButton" AutomationProperties.AutomationId="DownloadSearchButton" wv:WorkViewElement.Id="downloads.toolbar.search" Classes="toolbar-toggle surface-toggle icon-square" Click="OnDownloadSearchClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />
-                                    <Button x:Name="CopyAllUrlsButton" AutomationProperties.AutomationId="CopyAllUrlsButton" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="downloads.toolbar.copy-urls" Tag="action.copyAllUrls" Classes="localized" Content="Copy URLs" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                    <Button x:Name="DownloadFilterButton" AutomationProperties.AutomationId="DownloadFilterButton"
+                                            IsVisible="{Binding #DownloadStatusFilterBar.IsVisible}" ursa:ToolBar.OverflowMode="Never"
+                                            Classes="toolbar-toggle surface-toggle" FontSize="{DynamicResource Workspace.Text.Meta}">
+                                        <Button.Flyout>
+                                            <Flyout Placement="BottomEdgeAlignedLeft">
+                                                <WrapPanel x:Name="DownloadStatusFilterBar" AutomationProperties.AutomationId="DownloadStatusFilterBar"
+                                                           MaxWidth="300" Orientation="Horizontal"
+                                                           ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}"
+                                                           IsVisible="False">
+                                                    <ToggleButton x:Name="DownloadStatusFilterAll" AutomationProperties.AutomationId="DownloadStatusFilterAll" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="All" />
+                                                    <ToggleButton x:Name="DownloadStatusFilterActive" AutomationProperties.AutomationId="DownloadStatusFilterActive" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="Active" />
+                                                    <ToggleButton x:Name="DownloadStatusFilterWaiting" AutomationProperties.AutomationId="DownloadStatusFilterWaiting" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="Waiting" />
+                                                    <ToggleButton x:Name="DownloadStatusFilterProblems" AutomationProperties.AutomationId="DownloadStatusFilterProblems" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="Problems" />
+                                                </WrapPanel>
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                    <Button x:Name="CopyAllUrlsButton" AutomationProperties.AutomationId="CopyAllUrlsButton" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="downloads.toolbar.copy-urls" ursa:ToolBar.OverflowMode="Always" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                     <ToggleButton x:Name="DownloadsColumnsButton" AutomationProperties.AutomationId="DownloadsColumnsButton" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.columns" Content="Columns" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                     <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="toolbar-toggle surface-toggle details-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                 </desktop:ActionToolBar>
                             </Grid>
                         </Border>
-                        <StackPanel Grid.Row="1">
-                            <WrapPanel x:Name="DownloadStatusFilterBar" AutomationProperties.AutomationId="DownloadStatusFilterBar"
-                                       Orientation="Horizontal" Margin="8,4,8,4"
-                                       ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}"
-                                       IsVisible="False">
-                                <ToggleButton x:Name="DownloadStatusFilterAll" AutomationProperties.AutomationId="DownloadStatusFilterAll" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="All" />
-                                <ToggleButton x:Name="DownloadStatusFilterActive" AutomationProperties.AutomationId="DownloadStatusFilterActive" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="Active" />
-                                <ToggleButton x:Name="DownloadStatusFilterWaiting" AutomationProperties.AutomationId="DownloadStatusFilterWaiting" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="Waiting" />
-                                <ToggleButton x:Name="DownloadStatusFilterProblems" AutomationProperties.AutomationId="DownloadStatusFilterProblems" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="Problems" />
-                            </WrapPanel>
-                            <controls:HeaderBar x:Name="DownloadSearchBar" Margin="8,2,8,8" IsVisible="False">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                    <controls:SearchBox x:Name="DownloadSearchInput" AutomationProperties.AutomationId="DownloadSearchInput" MinWidth="100" TextChanged="OnDownloadSearchChanged" />
-                                    <controls:TrimTipTextBlock x:Name="DownloadSearchSummary" Grid.Column="1" VerticalAlignment="Center" MaxWidth="220" />
-                                </Grid>
-                                <Button x:Name="DownloadSearchClear" controls:HeaderBar.IsEnd="True" Classes="localized subtle" Tag="downloads.searchClear" Click="OnDownloadSearchClear" />
-                            </controls:HeaderBar>
+                        <controls:HeaderBar x:Name="DownloadSearchBar" Margin="8,2,8,8" IsVisible="False">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                <controls:SearchBox x:Name="DownloadSearchInput" AutomationProperties.AutomationId="DownloadSearchInput" MinWidth="100" TextChanged="OnDownloadSearchChanged" />
+                                <controls:TrimTipTextBlock x:Name="DownloadSearchSummary" Grid.Column="1" VerticalAlignment="Center" MaxWidth="220" />
+                            </Grid>
+                            <Button x:Name="DownloadSearchClear" controls:HeaderBar.IsEnd="True" Classes="localized subtle" Tag="downloads.searchClear" Click="OnDownloadSearchClear" />
+                        </controls:HeaderBar>
                         </StackPanel>
-                                <Grid x:Name="ThreadsResultPanel" Grid.Row="2">
+                                <Grid x:Name="ThreadsResultPanel" Grid.Row="1">
 <controls:RowFocusDataGrid x:Name="ThreadsDataGrid" Classes="row-focus"
                               ItemsSource="{Binding VisibleThreads}"
                               AutoGenerateColumns="False" HeadersVisibility="Column" CanUserReorderColumns="True" CanUserSortColumns="True"
@@ -409,7 +420,7 @@
                                                 IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                                     </controls:WorkspaceEmptyState>
                                 </Grid>
-                                <Grid x:Name="BoardsResultPanel" Grid.Row="2" IsVisible="False">
+                                <Grid x:Name="BoardsResultPanel" Grid.Row="1" IsVisible="False">
                     <controls:RowFocusDataGrid x:Name="BoardsDataGrid" Classes="row-focus"
                               ItemsSource="{Binding VisibleBoards}"
                               AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" CanUserReorderColumns="True"
@@ -454,7 +465,7 @@
                                                 IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                                     </controls:WorkspaceEmptyState>
                                 </Grid>
-                        <Grid x:Name="DownloadsWatcherPanel" Grid.Row="2" RowDefinitions="Auto,*" IsVisible="False">
+                        <Grid x:Name="DownloadsWatcherPanel" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="False">
                             <StackPanel Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.4}">
                                 <Grid x:Name="DownloadsWatcherFilterBar" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
@@ -483,7 +494,8 @@
                 <GridSplitter x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
                               Classes="inspector-dock" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                               DoubleTapped="OnInspectorSplitterDoubleTapped" />
-                <Border x:Name="WorkspaceInspector" Grid.Column="2" Classes="workspace-section-flush" ClipToBounds="True">
+                <Border x:Name="WorkspaceInspector" Grid.Column="2" ClipToBounds="True">
+                    <Border x:Name="DownloadsInspectorSurface" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid RowDefinitions="Auto,*,Auto,Auto,Auto">
                         <controls:HeaderBar Margin="12,8,8,4">
                             <TextBlock x:Name="InspectorHeading" Tag="detail.title" Classes="localized section-title" Text="Details" VerticalAlignment="Center" />
@@ -532,35 +544,32 @@
                                                 Classes="primary" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnRetryMissingMediaClick" />
                                     </StackPanel>
                                 </Border>
-                                <!-- Details actions (Tom 05.12.2026): icon and label while the row has room. ActionLabelRow gives up room in a
-                                     fixed order: first the optional actions return to "More" (Export, then Retry), then labels
-                                     go from right to left (Browser, Folder, Check, Gallery, Read). The five standing icons and "More" fit the
-                                     narrowest inspector (288 dip), so no standing action ever leaves the row. -->
+                                <!-- Reading, checking or repair follows the current selection. The remaining object actions share its menu. -->
                                 <controls:ActionLabelRow x:Name="InspectorActionRow" AutomationProperties.AutomationId="InspectorActionRow">
                                     <StackPanel x:Name="InspectorLocalActions" wv:WorkViewElement.Id="downloads.inspector.local-actions"
                                                 Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.BarGap}">
                                         <Button x:Name="InspectorReadPosts" Classes="ghost detail-action" Click="OnInspectorReadPosts" />
-                                        <Button x:Name="InspectorGallery" Classes="ghost detail-action" Click="OnInspectorGallery" />
                                     </StackPanel>
                                     <Button x:Name="InspectorCheckButton" wv:WorkViewElement.Id="downloads.inspector.check"
                                             Classes="subtle detail-action" Click="OnCheckSelectionClick" />
-                                    <Button x:Name="InspectorOpenFolderButton" wv:WorkViewElement.Id="downloads.inspector.folder"
-                                            Classes="ghost detail-action" Click="OnInspectorOpenFolderClick" />
-                                    <Button x:Name="InspectorOpenBrowserButton" wv:WorkViewElement.Id="downloads.inspector.browser"
-                                            Classes="ghost detail-action" Click="OnInspectorOpenBrowserClick" />
-                                    <Button x:Name="InspectorRetryAction" Classes="ghost detail-action" controls:ActionLabelRow.Optional="True"
-                                            controls:ActionLabelRow.Offered="False" Click="OnInspectorRetryActionClick" />
-                                    <Button x:Name="InspectorExportAction" Classes="ghost detail-action" controls:ActionLabelRow.Optional="True"
-                                            controls:ActionLabelRow.Offered="False" Click="OnInspectorHtmlExport" />
+                                    <Button x:Name="InspectorRetryAction" Classes="subtle detail-action"
+                                            IsVisible="False" Click="OnInspectorRetryActionClick" />
                                     <Button x:Name="InspectorMoreActions" Classes="ghost icon-square">
                                         <Button.Flyout>
-                                            <MenuFlyout Opening="OnInspectorMoreActionsOpening">
-                                                <MenuItem x:Name="InspectorHtmlExport" Click="OnInspectorHtmlExport" />
-                                                <MenuItem x:Name="InspectorSourceDetailsMenu" Click="OnInspectorSourceDetailsMenuClick" />
-                                                <MenuItem x:Name="InspectorCopyUrlMenu" Click="OnInspectorCopyUrlClick" />
-                                                <MenuItem x:Name="InspectorCopyDirectoryMenu" Click="OnInspectorCopyDirectoryClick" />
+                                            <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnInspectorMoreActionsOpening">
+                                                <MenuItem x:Name="InspectorReadMenu" Click="OnInspectorMoreItemClick" />
+                                                <MenuItem x:Name="InspectorCheckMenu" Click="OnInspectorMoreItemClick" />
+                                                <MenuItem x:Name="InspectorRetryMenu" Click="OnInspectorMoreItemClick" />
+                                                <MenuItem x:Name="InspectorGallery" Click="OnInspectorMoreItemClick" />
+                                                <MenuItem x:Name="InspectorHtmlExport" Click="OnInspectorMoreItemClick" />
+                                                <MenuItem x:Name="InspectorOpenFolderButton" wv:WorkViewElement.Id="downloads.inspector.folder" Click="OnInspectorMoreItemClick" />
+                                                <MenuItem x:Name="InspectorOpenBrowserButton" wv:WorkViewElement.Id="downloads.inspector.browser" Click="OnInspectorMoreItemClick" />
+                                                <MenuItem x:Name="InspectorSourceDetailsMenu" Click="OnInspectorMoreItemClick" />
+                                                <MenuItem x:Name="InspectorCopyUrlMenu" Click="OnInspectorMoreItemClick" />
+                                                <MenuItem x:Name="InspectorCopyDirectoryMenu" Click="OnInspectorMoreItemClick" />
                                                 <MenuItem x:Name="InspectorPriorityMenu" />
-                                                <MenuItem x:Name="InspectorRetryMenu" Click="OnRetryMissingMediaClick" />
+                                                <Separator />
+                                                <MenuItem x:Name="InspectorRemoveButton" wv:WorkViewElement.Id="downloads.inspector.remove" Click="OnInspectorMoreItemClick" />
                                             </MenuFlyout>
                                         </Button.Flyout>
                                     </Button>
@@ -669,12 +678,8 @@
                                     </Button.Flyout>
                                 </Button>
                         </Panel>
-                        <Border x:Name="InspectorFooter" Grid.Row="4" Padding="12,8" IsVisible="False">
-                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                <Button x:Name="InspectorRemoveButton" wv:WorkViewElement.Id="downloads.inspector.remove"
-                                        Classes="subtle danger" HorizontalAlignment="Stretch" Click="OnInspectorRemoveClick" />
-                                <TextBlock x:Name="InspectorRemoveHint" Classes="workspace-meta" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
+                        <Border x:Name="InspectorFooter" Grid.Row="4" IsVisible="False">
+                            <TextBlock x:Name="InspectorRemoveHint" IsVisible="False" />
                         </Border>
                         <ScrollViewer x:Name="DownloadsWatcherInspector" Grid.Row="1" Grid.RowSpan="4" IsVisible="False"
                                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
@@ -740,6 +745,7 @@
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
+                    </Border>
                 </Border>
             </Grid>
         </Grid>

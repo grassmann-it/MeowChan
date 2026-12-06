@@ -7,7 +7,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Templates;
-using Avalonia.Layout;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -17,32 +18,74 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-
     private void InitializeDownloadsHeader()
     {
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
-        CopyAllUrlsButton.Command = new DelegateCommand(
-            async () => await CopyListUrlsAsync(),
-            () => !_isClosing && !IsDownloadsWatcherTab && ListUrlCandidates().Any(url => !string.IsNullOrWhiteSpace(url)));
+        CopyAllUrlsButton.Command = new DelegateCommand(async () => await CopyListUrlsAsync(), () => CanCopyListUrls);
         // With nothing to copy the action stays in place, disabled, and its tooltip names the reason.
         ToolTip.SetShowOnDisabled(CopyAllUrlsButton, true);
+        AutomationProperties.SetName(WorkspaceListActions, Texts.T("toolbar.name.WorkspaceListActions"));
+        BindShellPopup(DownloadFilterButton, DownloadFilterButton.Flyout);
+        RestoreDownloadsMenuFocus(DownloadFilterButton);
+        RestoreDownloadsMenuFocus(InspectorMoreActions);
+        DownloadStatusFilterBar.AddHandler(Button.ClickEvent, (_, _) =>
+        {
+            RefreshDownloadsFilterButton();
+            DownloadFilterButton.Flyout?.Hide();
+        });
+        DownloadsTabs.SelectionChanged += (_, e) =>
+        {
+            if (!ReferenceEquals(e.Source, DownloadsTabs)) return;
+            if (WorkspaceListActions.More is { } more) more.IsChecked = false;
+            DownloadFilterButton.Flyout?.Hide();
+            InspectorMoreActions.Flyout?.Hide();
+            ArrangeDownloadsInspectorInset();
+        };
+        DownloadsListHeader.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) ArrangeDownloadsTabsHeader(e.NewSize.Width);
+        };
+        DownloadsResultsHeader.SizeChanged += (_, _) => ArrangeDownloadsInspectorInset();
+        WorkspaceInspector.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Grid.ColumnProperty) ArrangeDownloadsInspectorInset();
+        };
         ComboBox modes = WorkspaceModeComboBox;
         RefreshWorkspaceModeSelectionPresentation(modes);
         modes.DropDownOpened += (_, _) => RefreshWorkspaceModeDescriptions();
         modes.DropDownClosed += (_, _) => RefreshWorkspaceModeDescriptions();
     }
 
+    private void RestoreDownloadsMenuFocus(Button owner)
+    {
+        if (owner.Flyout is not { } flyout) return;
+        flyout.Closed += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing || _selectedPage != WorkspacePage.Downloads || _largeReaderOpen || _galleryCoversWorkspace
+                || flyout.IsOpen || !owner.IsEffectivelyVisible) return;
+            if (FocusManager?.GetFocusedElement() is not Control { IsEffectivelyVisible: true } focused
+                || !focused.IsAttachedToVisualTree())
+                owner.Focus();
+        }, DispatcherPriority.Input);
+    }
+
     private bool DownloadSearchFiltersList => HasActiveDownloadFilter;
 
-    // "Copy list URLs" copies what the Threads and Boards lists show: every row without a search, and with a search exactly
-    // the rows the search leaves in either tab (the collections the grids display). Both tabs, because the action sits
-    // above both; the label, the tooltip and the confirmation say when only search results are copied.
-    private IEnumerable<string> ListUrlCandidates() => DownloadSearchFiltersList
-        ? VisibleThreads.Select(row => row.Url).Concat(VisibleBoards.Select(row => row.Url))
-        : UrlList.Select(row => row.Url).Concat(BoardsList.Select(row => row.Url));
+    private bool CanCopyListUrls => CanCopyDownloadResults && ListUrlCandidates().Any(url => !string.IsNullOrWhiteSpace(url));
 
-    private string[] GetListUrls() => ListUrlCandidates().Where(url => !string.IsNullOrWhiteSpace(url))
-        .Distinct(StringComparer.Ordinal).ToArray();
+    private bool CanCopyDownloadResults => _selectedPage == WorkspacePage.Downloads && !_largeReaderOpen && !_galleryCoversWorkspace
+        && !IsDownloadsWatcherTab && DownloadResultsCurrent;
+
+    private string DownloadsResultScope() => Texts.T(DownloadsTabs.SelectedIndex == 1 ? "downloads.boards" : "downloads.threads");
+
+    // Both tables bind to their filtered collections even with the search editor folded.
+    private IEnumerable<string> ListUrlCandidates() => DownloadsTabs.SelectedIndex == 1
+        ? VisibleBoards.Select(row => row.Url)
+        : VisibleThreads.Select(row => row.Url);
+
+    private string[] GetListUrls() => CanCopyDownloadResults
+        ? ListUrlCandidates().Where(url => !string.IsNullOrWhiteSpace(url)).Distinct(StringComparer.Ordinal).ToArray()
+        : [];
 
     private void RefreshCopyListUrlsButton()
     {
@@ -50,20 +93,23 @@ public partial class MainWindow
         int count = GetListUrls().Length;
         CopyAllUrlsButton.IsEnabled = !_isClosing && count > 0;
         // A disabled action says why: the startup preview has no live rows yet, otherwise the list (or the search) shows no URL.
-        string? reason = count > 0 ? null
-            : _startupPreviewShown ? DownloadResultsPendingText : Texts.T("downloads.copyListUrlsNone");
+        string? reason = count > 0 ? null : CanCopyDownloadResults
+            ? Texts.T("downloads.copyListUrlsNone") : DownloadResultsPendingText;
+        string scope = DownloadsResultScope();
         CommandBindings.ApplyLabeled(CopyAllUrlsButton, "watch.copy-all-links",
             Texts.T(filtered ? "downloads.copyResultUrls" : "downloads.copyListUrls", count),
-            tip => tip + "\n" + Texts.T("downloads.copyListUrlsHint") + (reason is null ? string.Empty : "\n" + reason));
+            tip => tip + "\n" + scope + (reason is null ? string.Empty : "\n" + reason));
     }
 
     private async Task CopyListUrlsAsync()
     {
         bool filtered = DownloadSearchFiltersList;
+        string scope = DownloadsResultScope();
         string[] urls = GetListUrls();
+        if (urls.Length == 0) return;
         int copied = await CopyUrlsAsync(urls, null);
         if (copied > 0 && !_isClosing)
-            ShowNotification(Texts.T("downloads.title"),
+            ShowNotification(scope,
                 Texts.T(filtered ? "downloads.resultUrlsCopied" : "downloads.listUrlsCopied", copied),
                 NotificationType.Success, operation: "watch.copy-all-links");
     }
@@ -124,6 +170,12 @@ public partial class MainWindow
     private void UpdateDownloadsHeaderLayout(bool geometryChanged = false)
     {
         if (!_workspaceInitialized) return;
+        RefreshDownloadsFilterButton();
+        if (WorkspaceListActions.More is { } more)
+        {
+            string scope = IsDownloadsWatcherTab ? Texts.T("downloads.watcher.tab") : DownloadsResultScope();
+            AutomationProperties.SetHelpText(more, Texts.T("toolbar.name.WorkspaceListActions") + " · " + scope);
+        }
         if (!_downloadsToolbarCustomizable)
         {
             _downloadsToolbarCustomizable = true;
@@ -136,12 +188,38 @@ public partial class MainWindow
         if (!geometryChanged && _downloadsHeaderLayoutKey == key) return;
         _downloadsHeaderLayoutKey = key;
         DownloadsHeaderLayoutInvalidations++;
-        // Search, Columns…, Copy URLs and Details follow the view (WorkViewPolicy.Downloads); under "More" their shortcuts keep working.
+        // Default menu placements stay in the results menu. Explicit toolbar preferences still take precedence.
         ActionToolBar toolbar = WorkspaceListActions;
-        WorkViewPresenter.ApplyToolBar(toolbar, ConfiguredWorkView);
-        AutomationProperties.SetName(toolbar, Texts.T("downloads.title"));
+        WorkViewPresenter.ApplyToolBar(toolbar, ConfiguredWorkView, menuOnly: true);
+        AutomationProperties.SetName(toolbar, Texts.T("toolbar.name.WorkspaceListActions"));
         toolbar.RefreshOverflowLabel();
         toolbar.InvalidateMeasure();
+    }
+
+    private void RefreshDownloadsFilterButton()
+    {
+        bool active = _downloadStatusFilter != DownloadStatusFilter.All;
+        string label = active ? Texts.T("media.filters.count", 1) : Texts.T("media.filters");
+        string name = active ? Texts.Count("media.filters.countName", 1) : label;
+        if (active)
+        {
+            string status = Texts.T("downloads.statusFilter." + _downloadStatusFilter.ToString().ToLowerInvariant());
+            label = Texts.T("downloads.statusFilter.chip", status, 1);
+            name += " · " + status;
+        }
+        if (AutomationProperties.GetName(DownloadFilterButton) == name) return;
+        DownloadFilterButton.Content = label;
+        CommandBindings.EnsureIconBeforeText(DownloadFilterButton, "filter");
+        AutomationProperties.SetName(DownloadFilterButton, name);
+        ToolTip.SetTip(DownloadFilterButton, name);
+    }
+
+    private void ArrangeDownloadsInspectorInset()
+    {
+        // The narrow inspector overlays the table. Leave its toolbar and the open search and filter controls exposed.
+        double top = Grid.GetColumn(WorkspaceInspector) == 0 && !IsDownloadsWatcherTab
+            ? DownloadsResultsHeader.Bounds.Height : 0;
+        DownloadsInspectorSurface.Margin = new Thickness(0, top, 0, 0);
     }
 
     private static bool IsAdvancedWorkColumn(DataGridColumn column) => column.SortMemberPath is nameof(ThreadRow.MissingMedia) or nameof(ThreadRow.EarliestRetry);

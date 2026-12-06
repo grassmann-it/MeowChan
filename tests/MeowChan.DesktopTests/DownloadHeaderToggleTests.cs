@@ -11,10 +11,16 @@ using Avalonia.Input.Raw;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
 using MeowChan.Desktop.Views.Shortcuts;
+using MeowChan.Desktop.WorkViews;
+using MeowChan.Persistence;
 using Semi.Avalonia.DataGrid;
 using Xunit.Abstractions;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
@@ -245,6 +251,161 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void DownloadsPageManagementAndIntakeHaveSeparateMenuOwners() => RunWithGrid(fixture =>
+    {
+        Button intake = fixture.Find<Button>("DownloadsIntakeMenuButton");
+        Button page = fixture.Find<Button>("DownloadsPageMenuButton");
+        Assert.True(page.IsEffectivelyVisible && page.Focusable);
+        Assert.NotEqual(AutomationProperties.GetName(intake), AutomationProperties.GetName(page));
+        var management = Assert.IsType<MenuFlyout>(page.Flyout);
+        Assert.Equal(new[] { "DownloadsRecheckSettings", "DownloadsManageStorage", "DownloadsConfirmStorage" },
+            management.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
+        var inputOptions = Assert.IsType<MenuFlyout>(intake.Flyout);
+        Assert.Contains(inputOptions.Items.OfType<MenuItem>(),
+            item => AutomationProperties.GetAutomationId(item) == "DownloadsCollectLinks");
+        Assert.Contains(inputOptions.Items.OfType<MenuItem>(),
+            item => AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
+        Assert.Empty(inputOptions.Items.OfType<MenuItem>().Intersect(management.Items.OfType<MenuItem>()));
+        Click(fixture, page);
+        Assert.True(management.IsOpen && !inputOptions.IsOpen);
+        Press(fixture, TopLevel.GetTopLevel(management.Items.OfType<MenuItem>().First())!, new KeyGesture(Key.Escape));
+        Assert.False(management.IsOpen);
+        Assert.True(page.IsKeyboardFocusWithin);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void DownloadsStatusFilterShowsTheActiveChoiceAndReturnsFocus() => RunWithGrid(async fixture =>
+    {
+        fixture.ShowThreads([Thread(1)]);
+        Button filter = fixture.Find<Button>("DownloadFilterButton");
+        Click(fixture, filter);
+        Flyout flyout = Assert.IsType<Flyout>(filter.Flyout);
+        Assert.True(flyout.IsOpen);
+        var problems = fixture.Find<ToggleButton>("DownloadStatusFilterProblems");
+        Assert.True(problems.Focus(NavigationMethod.Tab));
+        Press(fixture, TopLevel.GetTopLevel(problems)!, new KeyGesture(Key.Space));
+        await BooruTestSupport.WaitAsync(() => fixture.Window.VisibleThreads.Count == 0, "the selected status filter");
+        Assert.False(flyout.IsOpen);
+        Assert.True(filter.IsKeyboardFocusWithin);
+        string activeFilter = AutomationProperties.GetName(filter) ?? string.Empty;
+        Assert.Contains(Texts.Count("media.filters.countName", 1), activeFilter);
+        Assert.Contains(Texts.T("downloads.statusFilter.problems"), activeFilter);
+        Assert.Equal(Texts.T("downloads.copyResultUrls", 0), AutomationProperties.GetName(fixture.Find<Button>("CopyAllUrlsButton")));
+    });
+
+    [Theory]
+    [InlineData("Barebones")]
+    [InlineData("Simple")]
+    [InlineData("Advanced")]
+    public void InspectorLeavesSearchAndObjectActionsReachableAcrossWidths(string mode) => RunWithGrid(fixture =>
+    {
+        var window = fixture.Window;
+        var details = fixture.Find<ToggleButton>("DetailsToggleButton");
+        var search = fixture.Find<Button>("DownloadSearchButton");
+        var field = fixture.Find<TextBox>("DownloadSearchInput");
+        var read = fixture.Find<Button>("InspectorReadPosts");
+        var more = fixture.Find<Button>("InspectorMoreActions");
+        var inspector = fixture.Find<Border>("DownloadsInspectorSurface");
+        var repair = fixture.Find<Button>("InspectorMediaRetryButton");
+        var check = fixture.Find<Button>("InspectorCheckButton");
+        DesktopThreadEntry captured = Thread(1);
+        captured = captured with { Snapshot = captured.Snapshot with
+        {
+            Content = new ThreadContentStatus(true, DateTimeOffset.UnixEpoch, null, null, 0)
+        }};
+        var rows = new[] { captured, Thread(2, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture:known") };
+        fixture.ShowThreads(rows, 1, 2);
+        fixture.Select(1);
+        window.FocusDownloadSearch();
+
+        foreach (int width in new[] { 800, 1280, 1920, 800 })
+        {
+            BooruReviewTestPlatform.Resize(window, width);
+            fixture.Layout();
+            if (details.IsChecked != true) Click(fixture, details);
+            Assert.True(details.IsChecked == true);
+            Assert.True(read.IsEffectivelyVisible && read.IsEnabled);
+            Assert.False(check.IsEffectivelyVisible || repair.IsEffectivelyVisible);
+            Assert.True(more.IsEffectivelyVisible && more.Focusable);
+            foreach (Control tool in new Control[] { details, search, field })
+            {
+                Assert.True(tool.IsEffectivelyVisible);
+                var button = new Rect(tool.TranslatePoint(default, window)!.Value, tool.Bounds.Size);
+                var surface = new Rect(inspector.TranslatePoint(default, window)!.Value, inspector.Bounds.Size);
+                Assert.False(button.Intersects(surface));
+            }
+
+            var menu = Assert.IsType<MenuFlyout>(more.Flyout);
+            Click(fixture, more);
+            Assert.True(menu.IsOpen);
+            fixture.Select(2);
+            Assert.False(menu.IsOpen);
+            Assert.True(repair.IsEffectivelyVisible && repair.IsEnabled);
+            Assert.False(read.IsEffectivelyVisible || check.IsEffectivelyVisible);
+            Click(fixture, more);
+            Assert.False(menu.Items.OfType<MenuItem>().Single(item => item.Name == "InspectorRetryMenu").IsVisible);
+            menu.Hide();
+            fixture.Select(1);
+        }
+
+        Assert.True(fixture.Threads.Focus());
+        Press(fixture, window, new KeyGesture(Key.Enter));
+        Assert.True(fixture.Find<ContentControl>("ReaderHost").IsVisible);
+        return Task.CompletedTask;
+    }, mode, "ru");
+
+    [Fact]
+    public void AddUrlAndStopWatchingThroughInspectorKeepsTheCapturedFile() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        BooruComponentDispatcher.Wait(ExerciseAsync());
+
+        async Task ExerciseAsync()
+        {
+            using TempDirectory profile = new();
+            new Config
+            {
+                DownloadPath = Path.Combine(profile.Path, "Downloads"), DownloadsPaused = true,
+                FirstRunSetupVersion = 1, WorkspaceMode = "Advanced", Language = "en"
+            }.SaveConfig(profile.Path);
+            await using DesktopSessionHost host = new(profile.Path, [new FourChanImageBoard()],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            await using MainWindow window = new(host) { Width = 800, Height = 900, Classes = { MotionPolicy.OffClass } };
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask;
+            Assert.True(host.IsPaused);
+            var fixture = new DownloadWindowFixture(window, host);
+            const string address = "https://boards.4chan.org/g/thread/101";
+            fixture.Find<TextBox>("UrlInput").Text = address;
+            fixture.Layout();
+            Click(fixture, fixture.Find<Button>("AddUrlButton"));
+            await BooruTestSupport.WaitAsync(() => !window.SessionRowsApplying && window.UrlList.Count == 1
+                && fixture.Find<Button>("AdmissionStatusButton").IsVisible, "the admitted URL and its result");
+            ThreadRow thread = Assert.Single(window.UrlList);
+            Assert.Equal(address, thread.Url);
+            Assert.False(string.IsNullOrWhiteSpace(thread.DownloadDirectory));
+            Directory.CreateDirectory(thread.DownloadDirectory);
+            string path = Path.Combine(thread.DownloadDirectory, "fixture.jpg");
+            await File.WriteAllTextAsync(path, "captured media fixture");
+
+            fixture.Select(thread.WatchId);
+            fixture.CallWindow("OpenWorkspaceDetails");
+            var more = fixture.Find<Button>("InspectorMoreActions");
+            Click(fixture, more);
+            var menu = Assert.IsType<MenuFlyout>(more.Flyout);
+            var stop = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorRemoveButton");
+            Assert.True(stop.IsEffectivelyVisible && stop.IsEnabled);
+            Assert.Equal(CommandCatalog.Label("watch.remove"), AutomationProperties.GetName(stop));
+            stop.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => host.GetView().Threads.Count == 0, "the stopped watch");
+            Assert.Equal("captured media fixture", await File.ReadAllTextAsync(path));
+        }
+    });
+
+    [Fact]
     public void DownloadsInspectorSourceIsBehindTheMoreMenuAndShowsBothCopyActionsOnDemand() => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
@@ -392,7 +553,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         window.FocusDownloadSearch();
         fixture.Layout();
         Button copy = fixture.Find<Button>("CopyAllUrlsButton");
-        Assert.True(copy.IsEffectivelyVisible);
+        Assert.True(copy.IsVisible);
+        Assert.Contains(copy, fixture.Find<ActionToolBar>("WorkspaceListActions").OverflowHost!.Children);
         Assert.False(copy.IsEnabled);
 
         var clipboard = window.Clipboard!;
@@ -421,112 +583,89 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     [InlineData("Barebones")]
     [InlineData("Simple")]
     [InlineData("Advanced")]
-    public void CopyListUrlsFollowsAvailableWidthAndCopiesExactlyTheSearchResults(string mode) => RunWithGrid(async fixture =>
+    public void CopyListUrlsUsesOnlyTheActiveTabsFilteredResults(string mode) => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
         ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
         Button copy = fixture.Find<Button>("CopyAllUrlsButton");
         Assert.False(copy.IsVisible);
         var command = copy.Command!;
-        const string boardUrl = "https://downloads.invalid/a/";
-        DesktopThreadEntry[] threads = [Thread(1), Thread(2), Thread(4, boardUrl), Thread(5, ""), Thread(6, " ")];
-        DesktopBoardEntry board = new(3, new(new("offline", "a"), boardUrl, "Board", "", null, null), "Offline", "/a/");
-        fixture.ShowRows(threads, [board]);
-        string all = string.Join(Environment.NewLine, new[] { threads[0].Snapshot.Url, threads[1].Snapshot.Url, boardUrl });
-        // With a search the action copies exactly the rows the search leaves in either tab and says so.
-        string expected = threads[0].Snapshot.Url;
-        string resultLabel = Texts.T("downloads.copyResultUrls", 1);
+        DesktopThreadEntry[] threads = [Thread(1, "https://downloads.invalid/match/thread/1"), Thread(2)];
+        const string boardMatch = "https://downloads.invalid/match/";
+        DesktopBoardEntry board = new(3, new(new("offline", "match"), boardMatch, "Match", "", null, null), "Offline", "/match/");
+        DesktopBoardEntry other = new(4, new(new("offline", "b"), "https://downloads.invalid/b/", "Board", "", null, null), "Offline", "/b/");
+        fixture.ShowRows(threads, [board, other]);
         var tabs = fixture.Find<TabControl>("DownloadsTabs");
         window.SessionHost.Config.ShowBooruTools = true;
         fixture.CallWindow("RefreshWorkspace");
         window.FocusDownloadSearch();
-        fixture.Find<TextBox>("DownloadSearchInput").Text = "Thread 1";
-        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
-        // Downloads applies the thread and board search plans in separate dispatcher slices; the label follows the finished search.
-        while (window.VisibleThreads.Count != 1 || window.VisibleBoards.Count != 0 || AutomationProperties.GetName(copy) != resultLabel)
-            await Task.Delay(10, deadline.Token);
+        fixture.Find<TextBox>("DownloadSearchInput").Text = "match";
+        string resultLabel = Texts.T("downloads.copyResultUrls", 1);
+        await BooruTestSupport.WaitAsync(() => window.VisibleThreads.Count == 1 && window.VisibleBoards.Count == 1
+            && AutomationProperties.GetName(copy) == resultLabel, "one filtered result in both tabs");
 
-        foreach (int width in new[] { 760, 1440, 1920, 760 })
-        {
-            BooruReviewTestPlatform.Resize(window, width);
-            Assert.Equal(width, window.ClientSize.Width);
-            foreach (string tab in new[] { "ThreadsTab", "BoardsTab" })
-            {
-                tabs.SelectedItem = fixture.Find<TabItem>(tab);
-                fixture.Layout();
-                bool direct = toolbar.DirectHost!.Children.Contains(copy);
-                Assert.NotEqual(direct, toolbar.OverflowHost!.Children.Contains(copy));
-                Assert.True(direct, $"The English result label fits the {toolbar.Bounds.Width} DIP toolbar.");
-                if (width >= 1440)
-                {
-                    Assert.Contains(fixture.Find<Button>("DownloadsColumnsButton"), toolbar.DirectHost.Children);
-                    Assert.False(toolbar.More!.IsVisible);
-                    Assert.Empty(toolbar.OverflowHost.Children);
-                }
-                Assert.Same(command, copy.Command);
-                Assert.Equal(resultLabel, AutomationProperties.GetName(copy));
-                Assert.Equal("CopyAllUrlsButton", AutomationProperties.GetAutomationId(copy));
-                Assert.Contains(Texts.T("downloads.copyListUrlsHint"), AutomationProperties.GetHelpText(copy));
-                Assert.InRange(copy.TranslatePoint(new Point(copy.Bounds.Width, 0), toolbar)!.Value.X, copy.Bounds.Width, toolbar.Bounds.Width + 1);
-                output.WriteLine($"{mode} {tab} {window.ClientSize.Width} DIP, bar {toolbar.Bounds.Width} DIP, direct={direct}");
-            }
-        }
-        toolbar.MaxWidth = 160;
-        fixture.Layout();
-        Assert.Contains(copy, toolbar.OverflowHost!.Children);
-        Assert.Contains(fixture.Find<Button>("DetailsToggleButton"), toolbar.DirectHost!.Children);
         var clipboard = window.Clipboard!;
         ShortcutBindingsSection original = ShortcutService.CurrentSection;
         try
         {
             ShortcutService.Publish(original.Set("watch.copy-all-links", [ShortcutGesture.Parse("F8")]));
-            string expectedHelp = resultLabel + " · F8\n" + Texts.T("downloads.copyListUrlsHint");
-            AssertCopyHelp();
-            fixture.CallWindow("RefreshWorkspace");
-            AssertCopyHelp();
-            fixture.CallWindow("LocalizeWorkspace");
-            AssertCopyHelp();
-
-            void AssertCopyHelp()
+            foreach (int width in new[] { 800, 1280, 1920, 800 })
             {
-                Assert.Equal(expectedHelp, ToolTip.GetTip(copy));
-                Assert.Equal(expectedHelp, AutomationProperties.GetHelpText(copy));
+                BooruReviewTestPlatform.Resize(window, width);
+                Assert.Equal(width, window.ClientSize.Width);
+                foreach ((string tab, string scope, string expected) in new[]
+                {
+                    ("ThreadsTab", "downloads.threads", threads[0].Snapshot.Url),
+                    ("BoardsTab", "downloads.boards", boardMatch)
+                })
+                {
+                    tabs.SelectedItem = fixture.Find<TabItem>(tab);
+                    fixture.Layout();
+                    Assert.DoesNotContain(copy, toolbar.DirectHost!.Children);
+                    Assert.Contains(copy, toolbar.OverflowHost!.Children);
+                    Assert.Contains(fixture.Find<Button>("DetailsToggleButton"), toolbar.DirectHost.Children);
+                    Assert.Same(command, copy.Command);
+                    Assert.Equal(resultLabel, AutomationProperties.GetName(copy));
+                    Assert.Equal("CopyAllUrlsButton", AutomationProperties.GetAutomationId(copy));
+                    string help = resultLabel + " · F8\n" + Texts.T(scope);
+                    Assert.Equal(help, AutomationProperties.GetHelpText(copy));
+                    Assert.Equal(help, ToolTip.GetTip(copy));
+
+                    await clipboard.SetTextAsync("");
+                    Assert.True(fixture.Find<DataGrid>(tab == "BoardsTab" ? "BoardsDataGrid" : "ThreadsDataGrid").Focus());
+                    Press(fixture, window, new KeyGesture(Key.F8));
+                    Assert.Equal(expected, await clipboard.TryGetTextAsync());
+
+                    await clipboard.SetTextAsync("");
+                    Click(fixture, toolbar.More!);
+                    Assert.True(copy.IsEffectivelyVisible && copy.IsKeyboardFocusWithin);
+                    Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Space));
+                    Assert.Equal(expected, await clipboard.TryGetTextAsync());
+                    Assert.False(toolbar.More!.IsChecked);
+                    output.WriteLine($"{mode} {tab} {window.ClientSize.Width} DIP, bar {toolbar.Bounds.Width} DIP");
+                }
             }
 
-            Assert.True(fixture.Find<DataGrid>("BoardsDataGrid").Focus());
-            Press(fixture, window, new KeyGesture(Key.F8));
-            Assert.Equal(expected, await clipboard.TryGetTextAsync());
+            Click(fixture, toolbar.More!);
+            tabs.SelectedItem = fixture.Find<TabItem>("BooruWatchersTab");
+            fixture.Layout();
+            Assert.False(toolbar.More!.IsChecked);
+            Assert.False(copy.IsVisible);
+            Assert.False(command.CanExecute(null));
+
+            tabs.SelectedItem = fixture.Find<TabItem>("ThreadsTab");
+            fixture.Layout();
+            Assert.True(command.CanExecute(null));
+            fixture.Find<TextBox>("DownloadSearchInput").Text = "";
+            await BooruTestSupport.WaitAsync(() => window.VisibleThreads.Count == threads.Length
+                && window.VisibleBoards.Count == 2 && AutomationProperties.GetName(copy) == Texts.T("downloads.copyListUrls", 2),
+                "the full active thread list");
+            await clipboard.SetTextAsync("");
+            Click(fixture, toolbar.More!);
+            Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Space));
+            Assert.Equal(string.Join(Environment.NewLine, threads.Select(thread => thread.Snapshot.Url)), await clipboard.TryGetTextAsync());
         }
         finally { ShortcutService.Publish(original); }
-        await clipboard.SetTextAsync("");
-        Click(fixture, toolbar.More!);
-        Assert.True(copy.IsKeyboardFocusWithin);
-        Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Space));
-        Assert.Equal(expected, await clipboard.TryGetTextAsync());
-        toolbar.MaxWidth = double.PositiveInfinity;
-        BooruReviewTestPlatform.Resize(window, 1440);
-        tabs.SelectedItem = fixture.Find<TabItem>("BooruWatchersTab");
-        fixture.Layout();
-        Assert.False(copy.IsVisible);
-        Assert.False(command.CanExecute(null));
-        tabs.SelectedItem = fixture.Find<TabItem>("ThreadsTab");
-        fixture.Layout();
-        Assert.True(copy.IsEffectivelyVisible && command.CanExecute(null));
-        await clipboard.SetTextAsync("");
-        Click(fixture, copy);
-        Assert.Equal(expected, await clipboard.TryGetTextAsync());
-
-        // Without the search the same action copies every list URL once and its label names the list again.
-        fixture.Find<TextBox>("DownloadSearchInput").Text = "";
-        using CancellationTokenSource cleared = new(TimeSpan.FromSeconds(5));
-        string listLabel = Texts.T("downloads.copyListUrls", 3);
-        while (window.VisibleThreads.Count != threads.Length || window.VisibleBoards.Count != 1 || AutomationProperties.GetName(copy) != listLabel)
-            await Task.Delay(10, cleared.Token);
-        fixture.Layout();
-        Assert.Contains(Texts.T("downloads.copyListUrlsHint"), AutomationProperties.GetHelpText(copy));
-        await clipboard.SetTextAsync("");
-        Click(fixture, copy);
-        Assert.Equal(all, await clipboard.TryGetTextAsync());
     }, mode);
 
     [Fact]
@@ -548,78 +687,62 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.False(copy.Command!.CanExecute(null));
         Assert.True(ToolTip.GetShowOnDisabled(copy));
         string tip = Assert.IsType<string>(ToolTip.GetTip(copy));
-        Assert.Contains(Texts.T("downloads.copyListUrlsHint"), tip);
+        Assert.Contains(Texts.T("downloads.threads"), tip);
         Assert.Contains(Texts.T("downloads.copyListUrlsNone"), tip);
     });
 
     [Theory]
-    [InlineData("Barebones", "de", "Listen-URLs kopieren (3)", false)]
-    [InlineData("Simple", "de", "Listen-URLs kopieren (3)", false)]
-    [InlineData("Advanced", "de", "Listen-URLs kopieren (3)", false)]
-    [InlineData("Barebones", "ru", "Копировать URL списка (3)", false)]
-    [InlineData("Simple", "ru", "Копировать URL списка (3)", false)]
-    [InlineData("Advanced", "ru", "Копировать URL списка (3)", false)]
-    public void LocalizedCopyListUrlsFitsOrRemainsReachableUnderMore(string mode, string language, string label, bool directAt760) => RunWithGrid(async fixture =>
+    [InlineData("Barebones", "de", "Listen-URLs kopieren (2)")]
+    [InlineData("Simple", "de", "Listen-URLs kopieren (2)")]
+    [InlineData("Advanced", "ru", "Копировать URL списка (2)")]
+    public void LocalizedCopyListUrlsFitsTheMenuAndRespectsPersonalPlacement(string mode, string language, string label) =>
+        RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
         ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
         Button copy = fixture.Find<Button>("CopyAllUrlsButton");
-        const string boardUrl = "https://downloads.invalid/a/";
-        DesktopThreadEntry[] threads = [Thread(1), Thread(2)];
-        DesktopBoardEntry board = new(3, new(new("offline", "a"), boardUrl, "Board", "", null, null), "Offline", "/a/");
-        fixture.ShowRows(threads, [board]);
-        string expected = string.Join(Environment.NewLine, threads.Select(thread => thread.Snapshot.Url).Append(boardUrl));
-        window.SessionHost.Config.ShowBooruTools = true;
-        fixture.CallWindow("RefreshWorkspace");
-        TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
-        ToggleButton more = toolbar.More!;
-        var clipboard = window.Clipboard!;
+        DesktopThreadEntry[] threads = [Thread(1), Thread(2), Thread(5, ""), Thread(6, " ")];
+        fixture.ShowThreads(threads);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
 
-        foreach (int width in new[] { 760, 1440, 760 })
+        foreach (int width in new[] { 800, 1280, 1920, 800 })
         {
             BooruReviewTestPlatform.Resize(window, width);
-            Assert.Equal(width, window.ClientSize.Width);
-            foreach (string tab in new[] { "ThreadsTab", "BoardsTab" })
+            fixture.Layout();
+            ToggleButton more = toolbar.More!;
+            Assert.Contains(copy, toolbar.OverflowHost!.Children);
+            Assert.True(more.Focus(NavigationMethod.Tab));
+            Press(fixture, window, new KeyGesture(Key.Space));
+            Assert.True(more.IsChecked);
+            await BooruTestSupport.WaitAsync(() => copy.IsEffectivelyVisible && copy.IsKeyboardFocusWithin, "focus on the copy action");
+
+            Assert.Equal(label, AutomationProperties.GetName(copy));
+            TextBlock caption = Assert.Single(copy.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text == label);
+            Assert.InRange(caption.TextLayout.WidthIncludingTrailingWhitespace, 1, caption.Bounds.Width + 1);
+            Assert.False(Assert.Single(caption.TextLayout.TextLines).HasCollapsed);
+
+            Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Escape));
+            Assert.False(more.IsChecked);
+            Assert.True(more.IsKeyboardFocusWithin);
+        }
+
+        ToolbarLayoutSet original = ToolbarCustomization.Current;
+        try
+        {
+            ToolbarCustomization.Load(original.With("WorkspaceListActions", new ToolbarLayout(ToolbarLabels.Icons,
+                ["downloads.toolbar.copy-urls"],
+                [new ToolbarItemChoice("downloads.toolbar.copy-urls", ToolbarPlacement.Bar, true)])).Format());
+            foreach (int width in new[] { 800, 1280, 1920, 800 })
             {
-                tabs.SelectedItem = fixture.Find<TabItem>(tab);
+                BooruReviewTestPlatform.Resize(window, width);
                 fixture.Layout();
-                bool direct = toolbar.DirectHost!.Children.Contains(copy);
-                string state = $"{language}/{mode}/{tab} at {width} DIP, bar {toolbar.Bounds.Width} DIP, direct={direct}";
-                Assert.True(direct == (width > 760 || directAt760), state);
-                Assert.Equal(!direct, toolbar.OverflowHost!.Children.Contains(copy));
-
-                if (!direct)
-                {
-                    Assert.False(copy.IsAttachedToVisualTree() && copy.IsEffectivelyVisible);
-                    AssertFits(more, toolbar);
-                    Assert.True(more.Focus(NavigationMethod.Tab), state);
-                    Press(fixture, window, new KeyGesture(Key.Space));
-                    Assert.True(more.IsChecked, state);
-                    await BooruTestSupport.WaitAsync(() => copy.IsEffectivelyVisible && copy.IsKeyboardFocusWithin, state + ": focus on the copy action under More");
-                }
-                else AssertFits(copy, toolbar);
-
+                Assert.Contains(copy, toolbar.DirectHost!.Children);
                 Assert.Equal(label, AutomationProperties.GetName(copy));
-                TextBlock caption = Assert.Single(copy.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == label);
-                Assert.InRange(caption.TextLayout.WidthIncludingTrailingWhitespace, 1, caption.Bounds.Width + 1);
-                Assert.False(Assert.Single(caption.TextLayout.TextLines).HasCollapsed);
-                AssertFits(caption, copy);
-
-                await clipboard.SetTextAsync("");
-                if (direct) Click(fixture, copy);
-                else Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Space));
-                Assert.Equal(expected, await clipboard.TryGetTextAsync());
-                Assert.False(more.IsChecked);
-                output.WriteLine(state);
             }
         }
-
-        static void AssertFits(Visual child, Visual host)
-        {
-            Assert.True(child.IsEffectivelyVisible);
-            Point origin = child.TranslatePoint(default, host)!.Value;
-            Assert.InRange(origin.X, 0, host.Bounds.Width - child.Bounds.Width + 1);
-        }
+        finally { ToolbarCustomization.Load(original.Format()); }
     }, mode, language);
 
     [Theory]
@@ -631,7 +754,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         fixture.ShowThreads([Thread(1), Thread(2)]);
         fixture.Select(1);
         var columns = fixture.Find<ToggleButton>("DownloadsColumnsButton");
-        KeepOnlyColumnsUnderMore(fixture);
+        PlaceColumnsUnderMore(fixture);
         Assert.True(columns.IsVisible && !columns.IsAttachedToVisualTree(),
             $"{mode}: Columns is expected under the closed More (IsVisible={columns.IsVisible}, attached={columns.IsAttachedToVisualTree()}).");
 
@@ -675,13 +798,13 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     public void ColumnsShortcutWorksFromTheOpenDownloadsOverflow(string mode) => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
-        ActionToolBar toolbar = KeepOnlyColumnsUnderMore(fixture);
+        ActionToolBar toolbar = PlaceColumnsUnderMore(fixture);
         var more = Assert.IsAssignableFrom<ToggleButton>(toolbar.More);
         Click(fixture, more);
         Assert.True(more.IsChecked);
         var overflow = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(toolbar.OverflowHost));
         var columns = ById<ToggleButton>(overflow, "DownloadsColumnsButton");
-        Assert.True(columns.IsKeyboardFocusWithin, "The sole More action must receive keyboard focus.");
+        Assert.True(columns.Focus(NavigationMethod.Tab), "Columns is keyboard reachable alongside Copy URLs.");
 
         ShortcutBindingsSection original = ShortcutService.CurrentSection;
         try
@@ -703,15 +826,17 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         return Task.CompletedTask;
     }, mode);
 
-    private static ActionToolBar KeepOnlyColumnsUnderMore(DownloadWindowFixture fixture)
+    private static ActionToolBar PlaceColumnsUnderMore(DownloadWindowFixture fixture)
     {
         ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
         BooruReviewTestPlatform.Resize(fixture.Window, 1440);
         fixture.Layout();
-        Assert.False(toolbar.More!.IsVisible);
-        toolbar.MaxWidth = toolbar.DirectHost!.DesiredSize.Width - 1;
+        var columns = fixture.Find<ToggleButton>("DownloadsColumnsButton");
+        Assert.Contains(columns, toolbar.DirectHost!.Children);
+        Assert.True(toolbar.More!.IsVisible);
+        toolbar.MaxWidth = toolbar.DirectHost.DesiredSize.Width - 1;
         fixture.Layout();
-        Assert.Same(fixture.Find<ToggleButton>("DownloadsColumnsButton"), Assert.Single(toolbar.OverflowHost!.Children));
+        Assert.Contains(columns, toolbar.OverflowHost!.Children);
         return toolbar;
     }
 
