@@ -1059,7 +1059,15 @@ public static class ActionOverflowLayout
             {
                 int i = order[k];
                 if (!visible[i] || !result[i]) continue;
-                if (restorePreferred ? !preferred![i] : modes[i] == OverflowMode.Always) continue;
+                if (restorePreferred)
+                {
+                    if (!preferred![i])
+                    {
+                        if (reentryMargin > 0 && modes[i] == OverflowMode.AsNeeded) break;
+                        continue;
+                    }
+                }
+                else if (modes[i] == OverflowMode.Always) continue;
                 bool[]? unitPreferences = restorePreferred ? preferred : null;
                 int start = UnitStart(i, groups, segments, modes, visible, unitPreferences);
                 int end = UnitEnd(i, count, groups, segments, modes, visible, unitPreferences);

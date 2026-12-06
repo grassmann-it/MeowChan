@@ -338,6 +338,40 @@ public sealed class ActionOverflowLayoutTests
         Assert.Contains("More.Margin = MoreMargin(More.Margin);", source);
     }
 
+    [Fact]
+    public void HysteresisNeverRestoresALowerPriorityItemAheadOfASpilledAction()
+    {
+        bool[] result = new bool[3], previous = new bool[3];
+        double[] gaps = new double[3], widths = new double[3];
+        int[] order = new int[3];
+        int[] groups = [0, 0, 0], priorities = [0, 20, 30];
+        bool[] segments = [false, false, false], visible = [true, true, true];
+
+        // Item 1 (wide AsNeeded, rank 20) spills on shrink; narrower item 2 (rank 30, held in overflow) must not jump ahead.
+        double bar = ActionOverflowLayout.ResolveSpaced(3, [100, 200, 50], groups, segments,
+            [OverflowMode.Never, OverflowMode.AsNeeded, OverflowMode.Always], visible,
+            available: 260, moreWidth: 40, priorities, result, gaps, widths, previous, order,
+            preferred: [false, false, true], reentryMargin: 16);
+        Assert.Equal(new[] { false, true, true }, result);
+        Assert.Equal(100, bar);
+
+        // An explicitly menu-only item (Always, not preferred) does not block a later held item once the reentry margin fits.
+        bar = ActionOverflowLayout.ResolveSpaced(3, [100, 60, 50], groups, segments,
+            [OverflowMode.Never, OverflowMode.Always, OverflowMode.Always], visible,
+            available: 220, moreWidth: 40, priorities, result, gaps, widths, previous, order,
+            preferred: [false, false, true], reentryMargin: 16);
+        Assert.Equal(new[] { false, true, false }, result);
+        Assert.Equal(158, bar);
+
+        // One DIP short of the reentry margin keeps item 2 in overflow.
+        bar = ActionOverflowLayout.ResolveSpaced(3, [100, 60, 50], groups, segments,
+            [OverflowMode.Never, OverflowMode.Always, OverflowMode.Always], visible,
+            available: 213, moreWidth: 40, priorities, result, gaps, widths, previous, order,
+            preferred: [false, false, true], reentryMargin: 16);
+        Assert.Equal(new[] { false, true, true }, result);
+        Assert.Equal(100, bar);
+    }
+
     private static string Root([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "../.."));
 }
