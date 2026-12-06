@@ -101,9 +101,12 @@ public sealed class FooterStatisticsTests : IDisposable
                     }
                 }
 
+                Click(statistics);
+                AssertDiagnosticsOpen();
+                Click(Assert.IsType<Button>(counts.Children[2]));
+                Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
                 Click(Assert.IsType<Button>(counts.Children[0]));
-                Assert.Equal(MainWindow.WorkspacePage.Status, window.SelectedPage);
-                Assert.Equal(StatusSegment.Diagnostics, window.StatusSegmentSelected);
+                AssertDiagnosticsOpen();
                 Click(Assert.IsType<Button>(counts.Children[1]));
                 Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
 
@@ -120,6 +123,12 @@ public sealed class FooterStatisticsTests : IDisposable
 
             void SetWindowField(string name, object? value) =>
                 typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, value);
+
+            void AssertDiagnosticsOpen()
+            {
+                Assert.Equal(MainWindow.WorkspacePage.Status, window.SelectedPage);
+                Assert.Equal(StatusSegment.Diagnostics, window.StatusSegmentSelected);
+            }
 
             void AssertChip(Button chip, string number, string tip)
             {
