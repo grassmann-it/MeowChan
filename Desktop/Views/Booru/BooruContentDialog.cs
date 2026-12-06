@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
@@ -36,10 +39,11 @@ internal sealed class BooruContentDialog : Window
         ComboBox maximum = new()
         {
             ItemsSource = ratingLabels,
-            SelectedIndex = MaximumIndex(snapshot)
+            SelectedIndex = MaximumIndex(snapshot),
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
         AutomationProperties.SetAutomationId(maximum, "BooruContentMaximum");
-        AutomationProperties.SetLabeledBy(maximum, header);
+        TextBlock maximumLabel = FieldLabel("booru.content.prompt", maximum);
         TextBox blacklist = new()
         {
             Text = snapshot.Settings.GlobalBlacklist,
@@ -48,8 +52,9 @@ internal sealed class BooruContentDialog : Window
             MinHeight = 80
         };
         AutomationProperties.SetAutomationId(blacklist, "BooruContentBlacklist");
-        AutomationProperties.SetName(blacklist, Texts.T("booru.content.blacklist"));
-        Button cancel = new() { Content = Texts.T("booru.ui.cancel"), IsCancel = true };
+        TextBlock blacklistLabel = FieldLabel("booru.content.blacklist", blacklist);
+        // Escape is the dialog policy; IsCancel would close the window behind its back.
+        Button cancel = new() { Content = Texts.T("booru.ui.cancel") };
         // No IsDefault: Enter in the multi-line blacklist or on the pre-selected rating must not confirm unnoticed.
         Button confirm = new() { Content = Texts.T("booru.content.save") };
         confirm.Classes.Add("primary");
@@ -122,25 +127,45 @@ internal sealed class BooruContentDialog : Window
             IsVisible = !readOnly,
             Spacing = 8,
             Margin = new Thickness(16, 0, 16, 16),
-            Children = { maximum, new TextBlock { Text = Texts.T("booru.content.blacklist") }, blacklist }
+            Children = { maximumLabel, maximum, blacklistLabel, blacklist }
         };
+        List<Action> textUpdates = new()
+        {
+            () =>
+            {
+                Title = Texts.T("booru.content.title");
+                header.Text = readOnly ? Texts.T("booru.content.readError", BooruContentProfileStore.FileName) : Texts.T("booru.content.prompt");
+                maximumLabel.Text = Texts.T("booru.content.prompt");
+                blacklistLabel.Text = Texts.T("booru.content.blacklist");
+                cancel.Content = Texts.T("booru.ui.cancel");
+                confirm.Content = Texts.T("booru.content.save");
+                int index = maximum.SelectedIndex;
+                ratingLabels = [Texts.T("booru.content.general"), Texts.T("booru.content.sensitive"),
+                    Texts.T("booru.content.questionable"), Texts.T("booru.content.explicit")];
+                maximum.ItemsSource = ratingLabels;
+                maximum.SelectedIndex = index;
+            }
+        };
+        _textUpdates.AddRange(textUpdates);
+        Button? profiles = null;
         if (snapshot.State == BooruContentProfileState.Ready && manageProfiles is not null)
         {
-            Button profiles = new() { Content = Texts.T("booru.content.profiles.title") };
-            AutomationProperties.SetAutomationId(profiles, "BooruContentProfilesManage");
+            Button manage = new() { Content = Texts.T("booru.content.profiles.title") };
+            profiles = manage;
+            AutomationProperties.SetAutomationId(manage, "BooruContentProfilesManage");
             void RefreshProfileButton()
             {
-                profiles.IsEnabled = !_busy && maximum.SelectedIndex == MaximumIndex(snapshot)
+                manage.IsEnabled = !_busy && maximum.SelectedIndex == MaximumIndex(snapshot)
                     && string.Equals(blacklist.Text ?? "", snapshot.Settings.GlobalBlacklist, StringComparison.Ordinal);
-                ToolTip.SetTip(profiles, profiles.IsEnabled ? null : Texts.T("booru.content.profiles.editHint"));
+                ToolTip.SetTip(manage, manage.IsEnabled ? null : Texts.T("booru.content.profiles.editHint"));
             }
             maximum.SelectionChanged += (_, _) => RefreshProfileButton();
             blacklist.TextChanged += (_, _) => RefreshProfileButton();
-            ToolTip.SetShowOnDisabled(profiles, true);
+            ToolTip.SetShowOnDisabled(manage, true);
             RefreshProfileButton();
-            profiles.Click += (_, _) => OpenActions.Start(async () =>
+            manage.Click += (_, _) => OpenActions.Start(async () =>
             {
-                if (!profiles.IsEnabled) return;
+                if (!manage.IsEnabled) return;
                 bool selected;
                 _busy = true;
                 RefreshProfileButton();
@@ -148,9 +173,29 @@ internal sealed class BooruContentDialog : Window
                 finally { _busy = false; RefreshProfileButton(); }
                 if (selected && IsVisible) Close(true);
             }, "booru.content.profiles.manage");
-            body.Children.Add(profiles);
+            _textUpdates.Add(() => manage.Content = Texts.T("booru.content.profiles.title"));
         }
+        // Managing the profiles is a leading action; only Cancel and the primary action stand on the right.
         DialogWindow.Frame(this, DialogFrame.Build(header,
-            body, DialogFooter.Build(confirm, new Control[] { cancel }), DialogFrame.ErrorStrip(status)), modal: true);
+            body, DialogFooter.Build(confirm, new Control[] { cancel }, leading: profiles == null ? null : new Control[] { profiles }),
+            DialogFrame.ErrorStrip(status)), modal: true);
+        Texts.Changed += OnLanguageChanged;
+        Closed += (_, _) => Texts.Changed -= OnLanguageChanged;
+    }
+
+    private readonly List<Action> _textUpdates = new();
+
+    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        if (!IsVisible) return;
+        foreach (Action update in _textUpdates) update();
+    });
+
+    private static TextBlock FieldLabel(string key, Control input)
+    {
+        TextBlock label = new() { Text = Texts.T(key), TextWrapping = TextWrapping.Wrap };
+        label.Classes.Add("workspace-field-label");
+        AutomationProperties.SetLabeledBy(input, label);
+        return label;
     }
 }

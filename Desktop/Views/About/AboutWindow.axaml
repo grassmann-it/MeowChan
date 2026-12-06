@@ -52,7 +52,7 @@
                         <TextBlock x:Name="TaglineText" Classes="muted" FontStyle="Italic" TextWrapping="Wrap"/>
                         <TextBlock x:Name="DescriptionText" TextWrapping="Wrap"/>
                         <TextBlock x:Name="AuthorText"/>
-                        <Border x:Name="UpdateSection" Classes="workspace-section">
+                        <Border x:Name="UpdateSection" Classes="dialog-section-card">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                     <TextBlock x:Name="UpdatesTitle" Classes="section-title" VerticalAlignment="Center" />
@@ -77,13 +77,15 @@
                             <Button x:Name="AuthorLink" Classes="link" Tag="https://github.com/grassmann-it" Click="OnLinkClick"/>
                         </WrapPanel>
                         <TextBlock x:Name="LicenseText"/>
-                        <StackPanel Spacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0">
-                            <TextBlock x:Name="SupportTitle" Classes="section-title"/>
-                            <TextBlock x:Name="SupportDescription"/>
-                            <Button x:Name="DonationLink" Classes="link" HorizontalAlignment="Left"
-                                    Tag="https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ" Click="OnLinkClick"/>
-                        </StackPanel>
-                        <Border x:Name="CommunitySection" Classes="workspace-section">
+                        <Border Classes="dialog-section-card">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                <TextBlock x:Name="SupportTitle" Classes="section-title"/>
+                                <TextBlock x:Name="SupportDescription"/>
+                                <Button x:Name="DonationLink" Classes="link" HorizontalAlignment="Left"
+                                        Tag="https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ" Click="OnLinkClick"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="CommunitySection" Classes="dialog-section-card">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <TextBlock x:Name="CommunityTitle" Classes="section-title"/>
                                 <TextBlock x:Name="CommunityDescription"/>

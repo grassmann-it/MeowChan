@@ -66,15 +66,20 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         ToolTip.SetShowOnDisabled(_review, true);
         ToolTip.SetShowOnDisabled(_submit, true);
         _list.ItemTemplate = new FuncDataTemplate<DownloadLinkReviewRow>((row, _) => row == null ? null : PresentRow(row));
-        var input = new StackPanel
+        // The draft and its toolbar are one compact section in the first row of a filling body: the ~220 dip of a fixed
+        // header used to squeeze the result list.
+        var input = DialogSections.Section(null, new StackPanel
         {
             Spacing = 8,
-            Children = { _hint, _draft, new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _review, _paste, _group } } }
-        };
+            Children = { _draft, new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _review, _paste, _group } } }
+        });
         _empty.IsHitTestVisible = false;
         var listArea = new Grid { Children = { _list, _empty } };
-        var body = new Border { Padding = new Thickness(16, 0, 16, 8), Child = listArea };
-        DialogWindow.Frame(this, DialogFrame.Build(input, body,
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8 };
+        body.Children.Add(input);
+        Grid.SetRow(listArea, 1);
+        body.Children.Add(listArea);
+        DialogWindow.Frame(this, DialogFrame.Build(DialogSections.Subtitle(_hint), DialogFrame.Body(body),
             DialogFooter.Build(_submit, [_cancel], _summary, statusAbove: true), DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
         DialogEscape.Attach(this, tryCancelLocal: CancelReview);
         DragDrop.SetAllowDrop(_list, true);

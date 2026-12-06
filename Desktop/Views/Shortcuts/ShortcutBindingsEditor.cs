@@ -490,6 +490,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         Localized(promptText, () => Texts.T("shortcuts.window.closePrompt.text"));
         var keep = Button(() => Texts.T("shortcuts.window.keepEditing"), () => ResolveClose(null), _frameTexts);
         var discardClose = Button(() => Texts.T("shortcuts.window.discard"), () => ResolveClose(false), _frameTexts);
+        discardClose.Classes.Add("danger");
         var saveClose = _closeSave = Button(() => Texts.T("shortcuts.window.save"), () => ResolveClose(true), _frameTexts);
         saveClose.Classes.Add("primary");
         var promptRow = new DockPanel { LastChildFill = true };
@@ -512,7 +513,9 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _save.Classes.Add("primary");
         ToolTip.SetShowOnDisabled(_save, true);
         _frameTexts.Add(RefreshSaveTooltip);
-        Border footer = DialogFooter.Build(_save, new Control[] { _undo, _reset, _discard }, _status);
+        // Rule 2.1: Undo, Reset all and Discard manage the draft and stand at the left edge; only Save is on the right,
+        // which leaves the change count the room it needs.
+        Border footer = DialogFooter.Build(_save, null, _status, leading: new Control[] { _undo, _reset, _discard });
         Grid.SetRow(footer, 6);
         _root.Children.Add(footer);
     }

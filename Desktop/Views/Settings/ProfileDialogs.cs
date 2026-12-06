@@ -71,7 +71,8 @@ internal sealed class NewProfileDialog : Window, IDisposable
         _service = service; _language = language;
         Name = "NewProfileDialog";
         // Modals plan MD1/MD3: a modal form dialog on the factory; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.L, modal: true);
+        // Three fields do not need the L step, and a form whose height follows its content has nothing to maximize.
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         // The folder kind is looked up off the UI thread after a pause in typing (never per keystroke on the UI thread).
         _kindProbe = new ProfileFolderKindProbe(ProfileOpenPolicy.Classify, ProfileFolderKindProbe.DefaultDelay,
             action => Dispatcher.UIThread.Post(action), OnFolderKind);
@@ -100,7 +101,7 @@ internal sealed class NewProfileDialog : Window, IDisposable
         body.Children.Add(nameRow); body.Children.Add(folderRow); body.Children.Add(_downloadsRow);
         body.Children.Add(_mediaOption); body.Children.Add(_mediaRow);
         Border footer = DialogFooter.Build(_create, new Control[] { _cancel });
-        DialogWindow.Frame(this, DialogFrame.Build(_intro, body, footer, DialogFrame.ErrorStrip(_error, maxHeight: 96)), modal: true, captionName: "NewProfileChrome");
+        DialogWindow.Frame(this, DialogFrame.Build(DialogSections.Subtitle(_intro), body, footer, DialogFrame.ErrorStrip(_error, maxHeight: 96)), modal: true, captionName: "NewProfileChrome");
 
         // The Text property, not TextChanged: Avalonia posts TextChanged after the change, so the _syncing guard would already be
         // cleared and a suggested folder would count as the person's own edit (then it stops following the name).
@@ -383,7 +384,8 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
     private readonly TextBlock _listLabel = new() { Name = "SwitchProfileListLabel" };
     private readonly TextBlock _listState = new() { Name = "SwitchProfileListState", TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly StackPanel _rows = new() { Name = "SwitchProfileRows", Spacing = 8 };
-    private readonly TextBlock _empty = new() { Name = "SwitchProfileEmpty", TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("SwitchProfileEmpty", string.Empty,
+        sentenceName: "SwitchProfileEmptyText");
     private readonly CheckBox _closeAfter = new() { Name = "SwitchProfileCloseAfter" };
     private readonly TextBlock _error = new() { Name = "SwitchProfileError", TextWrapping = TextWrapping.Wrap };
     private readonly Button _newProfile;
@@ -399,7 +401,7 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
     internal StackPanel Rows => _rows;
     internal CheckBox CloseAfterBox => _closeAfter;
     internal TextBlock ErrorText => _error;
-    internal TextBlock EmptyText => _empty;
+    internal WorkspaceEmptyState EmptyText => _empty;
     /// <summary>Completes when the list was read and every folder has answered (or timed out). The rows exist before that.</summary>
     internal Task LoadTask { get; private set; } = Task.CompletedTask;
 
@@ -412,11 +414,9 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
         _intro.Classes.Add("workspace-help");
         _listLabel.Classes.Add("workspace-field-label");
         _listState.Classes.Add("workspace-meta");
-        _empty.Classes.Add("workspace-help");
         _newProfile = Commands.CommandBindings.CreateButton("profile.new",
             () => { if (!_busy) Close(new ProfileSwitchOutcome(null, false, NewProfileRequested: true)); }, () => !_busy);
         _newProfile.Name = "SwitchProfileNew";
-        _close.Classes.Add("subtle");
         StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16), Children = { _listLabel, _listState, _rows, _empty, _closeAfter } };
         Border footer = DialogFooter.Build(_close, leading: [_newProfile]);
         DialogWindow.Frame(this, DialogFrame.Build(_intro, body, footer, DialogFrame.ErrorStrip(_error, maxHeight: 96)), modal: true, captionName: "SwitchProfileChrome");
@@ -438,9 +438,9 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
         Title = Texts.T("profile.switch.title");
         _intro.Text = Texts.T("profile.switch.intro");
         _listLabel.Text = Texts.T("profile.switch.list");
-        _empty.Text = Texts.T("profile.switch.empty");
+        _empty.Show(Texts.T("profile.switch.empty"));
         _closeAfter.Content = Texts.T("profile.switch.closeAfter");
-        _close.Content = Texts.T("profile.switch.close");
+        _close.Content = Texts.T("action.close");
         _error.Text = _errorKey == null ? string.Empty : Texts.T(_errorKey);
         // A language change redraws what is known; it never asks the folders again.
         if (_snapshot == null) LoadTask = RefreshAsync(); else Render();

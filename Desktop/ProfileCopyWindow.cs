@@ -17,7 +17,7 @@ internal sealed class ProfileCopyWindow : Window
 {
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
-    private readonly Button _cancel = new() { Content = Texts.T("profile.new.cancel") };
+    private readonly Button _cancel = new() { Content = Texts.T("action.cancel") };
     private CancellationTokenSource? _running;
 
     internal ProfileCopyWindow(string title, bool modal = false)
@@ -32,10 +32,11 @@ internal sealed class ProfileCopyWindow : Window
         _status.Text = Texts.T("profile.state.checking");
         StackPanel body = new()
         {
-            Margin = new Thickness(16), Spacing = 8,
+            Spacing = 8,
             Children = { _status, _details, new ProgressBar { IsIndeterminate = true } }
         };
-        DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(_cancel)), modal);
+        // Without a header the frame already leaves one inset below the title bar: a body margin of its own doubled it to 32.
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), DialogFooter.Build(_cancel)), modal);
         DialogEscape.Attach(this);
         Opened += (_, _) => _cancel.Focus();
         _cancel.Click += (_, _) => Close();
@@ -60,7 +61,7 @@ internal sealed class ProfileCopyWindow : Window
         Title = title;
         _status.Text = status;
         _details.IsVisible = showDetails;
-        _cancel.Content = Texts.T("profile.new.cancel");
+        _cancel.Content = Texts.T("action.cancel");
     }
 
     internal async Task<T> RunAsync<T>(Func<Action<string, long>, CancellationToken, T> work, Func<T, ValueTask>? discardOnCancellation = null)

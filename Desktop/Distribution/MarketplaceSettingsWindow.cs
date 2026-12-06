@@ -29,7 +29,7 @@ internal static class MarketplaceSettingsWindow
         }
         if (!canShow()) return;
 
-        Window window = DialogWindow.Create(Texts.T("marketplace.settings"), DialogSize.M, modal: true);
+        Window window = DialogWindow.Create(Texts.T("marketplace.settings"), DialogSize.M, modal: true, maximize: false);
         TextBox sources = new()
         {
             Name = "MarketplaceSources", AcceptsReturn = true, MinHeight = 104,
@@ -56,7 +56,7 @@ internal static class MarketplaceSettingsWindow
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Assertive);
         StackPanel fields = new()
         {
-            Margin = new Thickness(WorkspaceMetrics.SectionInset), Spacing = 8,
+            Spacing = 8,
             Children =
             {
                 sourceLabel, help, sources, Label("marketplace.sourceLimit", sourceLimit), sourceLimit, sourceError,
@@ -64,7 +64,9 @@ internal static class MarketplaceSettingsWindow
                 Label("marketplace.entryLimit", entries), entries, Label("marketplace.downloadLimit", download), download
             }
         };
-        DialogWindow.Frame(window, DialogFrame.Build(null, fields, DialogFooter.Build(save, [cancel], status, statusAbove: true)), modal: true);
+        // Without a header the frame already leaves one inset below the title bar: a body margin of its own doubled it to 32.
+        // A failure is the local error strip, so the footer carries no status of its own.
+        DialogWindow.Frame(window, DialogFrame.Build(null, DialogFrame.Body(fields), DialogFooter.Build(save, [cancel]), DialogFrame.ErrorStrip(status)), modal: true);
         DialogEscape.Attach(window);
         UpdateSourceLimit();
         sources.TextChanged += (_, _) => UpdateSourceLimit();

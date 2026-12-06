@@ -61,20 +61,22 @@ public sealed class StartupErrorWindow : Window
         };
         _detail.Classes.Add("workspace-error");
         // The failure is the window's whole subject, so it is the scrolling body rather than
-        // a capped local strip; heading and exit stay fixed around it.
+        // a capped local strip; heading and exit stay fixed around it. It is an error surface, not a plain section.
         _errorPanel = new Border
         {
             Margin = new Thickness(16, 0, 16, 16),
             Child = _detail
         };
-        _errorPanel.Classes.Add("workspace-section");
+        _errorPanel.Classes.Add("workspace-error");
         _copyButton = new Button { Name = "StartupErrorCopy" };
+        IconButtons.WithText(_copyButton, "copy");
         _copyButton.Click += CopyMessage;
         _openProfileButton = new Button { Name = "StartupErrorOpenProfile", IsVisible = !string.IsNullOrWhiteSpace(profileDirectory) };
         _openProfileButton.Click += (_, _) => OpenFolder(_profileDirectory);
         _openLogButton = new Button { Name = "StartupErrorOpenLogs", IsVisible = !string.IsNullOrWhiteSpace(logDirectory) };
         _openLogButton.Click += (_, _) => OpenFolder(_logDirectory);
         _exitButton = new Button { Name = "StartupErrorExit" };
+        _exitButton.Classes.Add("primary");
         _exitButton.Click += (_, _) => Close();
         _copyStatus = new TextBlock { Name = "StartupErrorCopyStatus", TextWrapping = TextWrapping.Wrap, IsVisible = false };
         AutomationProperties.SetLiveSetting(_copyStatus, AutomationLiveSetting.Polite);

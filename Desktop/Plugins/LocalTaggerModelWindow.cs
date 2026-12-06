@@ -53,15 +53,18 @@ internal sealed class LocalTaggerModelWindow : Window
         AutomationProperties.SetAutomationId(_cancel, "LocalTaggerCancel");
         AutomationProperties.SetAutomationId(_close, "LocalTaggerClose");
         _limits.Classes.Add("workspace-help");
+        _engine.Classes.Add("workspace-help");
+        _space.Classes.Add("workspace-help");
+        _candidate.Classes.Add("workspace-meta");
         _import.Classes.Add("primary");
         StackPanel body = new()
         {
-            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset),
             Spacing = 12,
             Children = { _availability, _engine, _limits, _candidate, _space, _progress }
         };
-        Border footer = DialogFooter.Build(_import, [_choose, _close, _cancel], _status, statusAbove: true);
-        DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer), modal: true);
+        // Choosing a file manages the draft, so it stands at the left edge and never between Close and the primary action.
+        Border footer = DialogFooter.Build(_import, [_close, _cancel], _status, statusAbove: true, leading: [_choose]);
+        DialogWindow.Frame(this, DialogFrame.Build(header: null, DialogFrame.Body(body), footer), modal: true);
         DialogEscape.Attach(this, CancelOperation, isBusy: () => _picking);
         _choose.Click += async (_, _) => await ChooseAsync();
         _import.Click += async (_, _) => await ImportAsync();

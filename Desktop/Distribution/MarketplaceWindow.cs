@@ -26,7 +26,7 @@ internal sealed class MarketplaceWindow : Window
     private readonly Button _cancel = new() { Name = "MarketplaceCancel" };
     private readonly Button _close = new() { Name = "MarketplaceClose" };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _empty = new() { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MarketplaceEmpty", string.Empty, sentenceName: "MarketplaceEmptyText");
     private MarketplaceCatalog _catalog = new([], 0);
     private CancellationTokenSource? _operation;
     private string? _statusKey;
@@ -41,9 +41,10 @@ internal sealed class MarketplaceWindow : Window
         AutomationProperties.SetAutomationId(_status, "marketplace.status");
         _list.ItemTemplate = new FuncDataTemplate<MarketplaceItem>((item, _) => item is null ? null : Row(item));
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
-        Grid body = new() { Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, 0), Children = { _list, _empty } };
-        DialogWindow.Frame(this, DialogFrame.Build(null, body,
-            DialogFooter.Build(_install, [_close, _cancel, _load], _status, statusAbove: true), fillBody: true), modal: true);
+        Grid body = new() { Children = { _list, _empty } };
+        // Reload manages the catalog, so it stands at the left edge; the body gets the frame's bottom inset.
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body),
+            DialogFooter.Build(_install, [_close, _cancel], _status, statusAbove: true, leading: [_load]), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
             if (_operation is not { } operation) return false;
@@ -171,7 +172,7 @@ internal sealed class MarketplaceWindow : Window
         _list.IsVisible = _catalog.Items.Length != 0;
         AutomationProperties.SetName(_list, Texts.T("marketplace.title"));
         _empty.IsVisible = !_list.IsVisible;
-        _empty.Text = Texts.T("marketplace.empty");
+        _empty.Show(Texts.T("marketplace.empty"));
         _status.Text = _statusKey is null ? string.Empty : Texts.T(_statusKey);
         _status.IsVisible = _statusKey != null;
     }

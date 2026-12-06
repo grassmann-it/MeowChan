@@ -56,8 +56,8 @@ internal sealed class FolderSourceDialog : Window
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _renaming = renaming;
         Name = "FolderSourceDialog";
-        // Modals plan MD1/MD3: a modal form dialog on the factory; "Rename" is a short form whose height follows its content.
-        DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: renaming != null);
+        // Modals plan MD1/MD3: a modal form dialog on the factory; both forms are short, so the height follows the content.
+        DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);
         _intro.Classes.Add("workspace-help");
         _nameLabel.Classes.Add("workspace-field-label"); _folderLabel.Classes.Add("workspace-field-label");
         _folderHint.Classes.Add("workspace-help");
@@ -106,7 +106,7 @@ internal sealed class FolderSourceDialog : Window
         _choose.Content = Texts.T("folderSource.add.choose");
         AutomationProperties.SetName(_choose, Texts.T("folderSource.add.chooseFolder"));
         _subfolders.Content = Texts.T("folderSource.add.subfolders");
-        _cancel.Content = Texts.T("folderSource.add.cancel");
+        _cancel.Content = Texts.T("action.cancel");
         _confirm.Content = Texts.T(_renaming == null ? "folderSource.add.confirm" : "folderSource.rename.confirm");
         AutomationProperties.SetName(_confirm, (string)_confirm.Content!);
         _error.Text = _errorKey == null ? string.Empty : Texts.T(_errorKey);

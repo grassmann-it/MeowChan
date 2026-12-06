@@ -41,7 +41,7 @@ internal sealed class ThemeColorsDialog : Window
     private readonly List<PresetButton> _presets = new();
     private readonly List<ThemeColorRow> _rows = new();
     private readonly ThemeColorPreviewCard _preview = new();
-    private readonly TextBlock _status = new() { Name = "ThemeColorsStatus", TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "workspace-error" } };
+    private readonly TextBlock _status = new() { Name = "ThemeColorsStatus", TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "workspace-meta" } };
     private readonly TextBlock _error = new() { Name = "ThemeColorsError", TextWrapping = TextWrapping.Wrap };
     private readonly Button _apply = new() { Name = "ThemeColorsApply", Classes = { "primary" } };
     private readonly Button _cancel = new() { Name = "ThemeColorsCancel" };
@@ -97,13 +97,17 @@ internal sealed class ThemeColorsDialog : Window
         _try.HorizontalAlignment = HorizontalAlignment.Right; _try.VerticalAlignment = VerticalAlignment.Center; _try.IsVisible = _trial != null;
         variantRow.IsVisible = _variant.IsVisible || _try.IsVisible;
         Grid.SetColumn(_try, 1); variantRow.Children.Add(_try);
+        // The presets' label and its hint share one line: every row of the fixed header costs the colour list height.
+        Grid presetsHead = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+        presetsHead.Children.Add(_presetsLabel);
+        Grid.SetColumn(_presetsHint, 1); presetsHead.Children.Add(_presetsHint);
         StackPanel header = new()
         {
-            Spacing = 12,
+            Spacing = 8,
             Children =
             {
                 introRow,
-                new StackPanel { Spacing = 4, Children = { _presetsLabel, _presetsHint, _presetRow } },
+                new StackPanel { Spacing = 4, Children = { presetsHead, _presetRow } },
                 variantRow
             }
         };
