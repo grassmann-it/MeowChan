@@ -5,8 +5,11 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 
 namespace MeowChan.Desktop;
@@ -24,6 +27,18 @@ internal sealed class ArchiveDockMediaThumb : Border
 
     private readonly Image _image = new() { Stretch = Stretch.UniformToFill, Width = Slot, Height = Slot };
     private readonly Border _frame;
+    // The media canvas: a bound E0 surface, so loading, transparent PNGs and unreadable files show the canvas instead of a hole.
+    // The play badge marks videos before they are opened (pictures and videos look alike in the strip); it never takes a tap.
+    private readonly Border _videoBadge = new()
+    {
+        IsVisible = false, IsHitTestVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(WorkspaceMetrics.Space4), Padding = new Thickness(WorkspaceMetrics.Space4, 2),
+        [!BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaScrim"),
+        [!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
+        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Media.PlaceholderText"),
+        Child = CommandBindings.NamedIcon("play", 12)
+    };
     private readonly TextBlock _name = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, MaxWidth = TileWidth - 8 }.CaptionText();
     private Bitmap? _bitmap;
     private CancellationTokenSource? _loading;
@@ -46,12 +61,16 @@ internal sealed class ArchiveDockMediaThumb : Border
     internal ArchiveDockMediaThumb()
     {
         Width = TileWidth;
-        Padding = new Thickness(4);
+        Padding = new Thickness(WorkspaceMetrics.Space4);
         Background = Brushes.Transparent;
+        Cursor = PointerCursors.Hand;
         Focusable = false;
         _frame = new Border
         {
-            Width = Slot, Height = Slot, ClipToBounds = true, CornerRadius = new CornerRadius(4), Child = _image
+            Width = Slot, Height = Slot, ClipToBounds = true,
+            [!BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0"),
+            [!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
+            Child = new Grid { Children = { _image, _videoBadge } }
         };
         Child = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, Children = { _frame, _name } };
         DataContextChanged += (_, _) => { Reset(); Refresh(); };
@@ -71,6 +90,7 @@ internal sealed class ArchiveDockMediaThumb : Border
             return;
         }
         _name.Text = row.Name;
+        _videoBadge.IsVisible = ArchiveMediaTileView.UsesVideoPoster(row);
         string description = row.Name + " · " + row.TileSummary;
         ToolTip.SetTip(this, description);
         AutomationProperties.SetName(this, description);
@@ -110,6 +130,7 @@ internal sealed class ArchiveDockMediaThumb : Border
         _loading?.Cancel();
         _loading = null;
         _image.Source = null;
+        _videoBadge.IsVisible = false;
         if (_bitmap != null) MediaTileThumbnails.Release(_bitmap);
         _bitmap = null;
     }
