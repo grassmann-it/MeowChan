@@ -604,7 +604,7 @@ public sealed partial class MediaPage
         bool Current() => !_lifetime.IsCancellationRequested && IsEffectivelyVisible && boundary == _stampBoundaryVersion
             && (isCurrent?.Invoke() ?? query == _queryVersion);
         tiles = await WithHashedFolderFilesAsync(tiles);
-        if (!Current()) return;
+        if (!Current() || droppedTag != null && (_selectionBusy || OwnedWindowOpen())) return;
         using CancellationTokenSource writes = CancellationTokenSource.CreateLinkedTokenSource(_lifetime, matchQuery);
         if (matchQuery.CanBeCanceled || droppedTag != null) services = GuardTagWrites(services, Current, writes.Token);
         MediaSelectionTagSession session = NewSelectionTagSession(tiles, services);
