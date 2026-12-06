@@ -1,8 +1,8 @@
 > **Not part of 1.2.0.** The marketplace is hidden in 1.2.0 and arrives with 1.4.0. This page describes the planned design; saved marketplace settings in profiles are preserved.
 
-# Marketplace-lite in MeowChan 1.2.0
+# Marketplace-lite (planned for MeowChan 1.4.0)
 
-Select **Load catalog** under **Plugins → Marketplace** to fetch the enabled repositories. MeowChan starts with `https://github.com/grassmann-it/meowplugins`. In **Settings → Storage limits → Marketplace settings**, enter public GitHub repository URLs, one per line. The source limit defaults to 8 and can be set from 1 to 32. Remove a URL to hide its catalog. An empty list disables catalog sources. The resolver strips a trailing slash and optional `.git` suffix and fetches `https://raw.githubusercontent.com/<owner>/<repo>/main/index.json`.
+In the planned design, **Load catalog** under **Plugins → Marketplace** fetches the enabled repositories. MeowChan would start with `https://github.com/grassmann-it/meowplugins`. In the planned **Marketplace settings**, enter public GitHub repository URLs, one per line. The source limit defaults to 8 and can be set from 1 to 32. Remove a URL to hide its catalog. An empty list disables catalog sources. The resolver strips a trailing slash and optional `.git` suffix and fetches `https://raw.githubusercontent.com/<owner>/<repo>/main/index.json`.
 
 Opening the catalog reads the last successfully parsed index for each configured source from disk. A failed refresh keeps the previous valid index available. Installation downloads only the selected package after explicit confirmation. The source repository, publisher, license identifiers, download hosts, and size are displayed before confirmation. The Official label is reserved for entries marked official by the built-in project source. It is a catalog classification. All v1 indices are unsigned.
 

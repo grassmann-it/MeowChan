@@ -90,7 +90,7 @@ other builds without changing the active one.
 
 Bundled source plugins can share worker processes to save memory (configured
 under **Settings → Storage and limits → Advanced: plugin processes**, default
-**8**, range **1–32**; own builds, marketplace packages, filters and taggers
+**8**, range **1–32**; own builds, installed packages, filters and taggers
 always run in their own process). If a worker exits unexpectedly or loses its
 channel, the host restarts it automatically in the background with shared
 backoff (**1 / 5 / 30 s**) and restart limits; regular disable/unload and

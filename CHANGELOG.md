@@ -6,6 +6,106 @@
   key) and choose **Customize toolbar…**. Choose which actions stand on the bar and which always sit under **More (⋯)**, pin actions so they leave the
   bar last when the window is narrow, reorder them by dragging the handle or with Alt+↑/↓ (⌥ on macOS), and show icons only or icons with text.
   **Restore defaults** brings back the work view's layout. The choice is saved per profile and included in the settings export.
+- MeowChan 1.2.0 runs on Avalonia 12.2 (with Semi 12.1 and Ursa 2.3 themes).
+  Tiles show a calm loading shimmer, and the shortcut recorder shows key caps,
+  held modifiers and a **Clear recorded shortcut** button.
+- **Window material** under **Settings → Interface → Effects** is off by
+  default and does nothing until you choose a mode: **Automatic** (Mica, then
+  Acrylic, then Blur, then opaque), **Mica (Windows 11)**, **Mica Alt
+  (experimental, Windows 11 build 22621 or later)**, **Acrylic**, **Blur** or
+  **Transparent**. Material is an accent only: choose which chrome areas use it
+  (title bar, sidebar and navigation, docks and toolbars, popups, settings and
+  About); content, the viewer, gallery grids and video stay opaque. Set the
+  opacity (default 80%, range 50–100%) and a subtle grain. Effects pause in
+  full screen, high contrast, system power saving, reduced transparency and
+  while a video is visible, and optionally on battery or in remote sessions.
+  macOS offers a system blur only; on Linux blur needs KWin. Unsupported modes
+  are greyed out with the reason.
+- Optional effects, all off or neutral by default: a **Viewer background** from
+  the shown medium (**Blurred media** or **Ambient glow**, intensity 0–100%,
+  default 40%), **Accent color from medium** (System, From medium or Custom),
+  a **Motion** setting (Auto, Full, Reduced, Off) with animation duration and
+  curve, **Elevation shadows and focus glow**, a Windows 11 **window border
+  color**, and **Disable effects on battery or remote desktop** (on by default).
+- A new design direction: soft surface steps instead of outlines, a calmer
+  typography scale, slimmer bars, icon-only footer buttons on request, a denser
+  media grid with a configurable gap (default 8, range 0–32 dip) and optional
+  extra caption lines, empty states with Mila and Simba, one page header across
+  pages, and platform-aware dialog button order (primary action left of
+  Cancel on Windows and KDE, right elsewhere). **Use system accent color** and
+  **Use system font** are opt-in.
+- **Theme format v2, imports and theme packs.** Themes can describe both light
+  and dark variants with palette aliases, shape, density, type, motion,
+  elevation and reader colors (see `docs/theming/README.md`); version 1 files
+  keep working. **Import theme…** reads Base16 and Base24 (`.yaml`), KDE color
+  schemes (`.colors`), Visual Studio Code themes (`.json`, `.jsonc`), Windows
+  Terminal schemes and GTK/libadwaita colors (`.css`), shows an import report
+  and fits colors for readable contrast before you apply them. On Linux,
+  **Import from desktop…** lists installed KDE and GTK themes. **Export theme
+  pack…** and **Import theme…** also handle `.meowpack` packages that bundle a
+  theme with fonts, icons and a mascot; a license is required, and packages are
+  checked against size limits before anything is installed. The theme studio
+  (**Customize colors…**) previews drafts live with **Try in window** and has a
+  **Fix contrast** action. Choose the interface, reader and monospace fonts,
+  control rounding (default 100%, range 0–150%), row density (80–125%), text
+  scale (90–150%), overlay shadows, animation duration and curve in
+  **Settings → Interface**, and use your own mascot (with a required license) in
+  the header and tray. Limits sit under **Settings → Storage and limits**.
+  Theme sharing through the marketplace comes later.
+- The Downloads details panel became a mini reader: open a recent post in
+  place with its media over the full panel width, step through images with ←/→,
+  open the gallery with Space, follow `>>` quotes inline and see replies. The
+  panel can be widened to 720 px (double-click its edge to switch between 320
+  and 560 px). Advanced preview settings are under the panel's settings gear.
+- A **bottom dock** in Downloads, Archive and the media library holds posts,
+  media and replies (Downloads, Archive) or the post and its thread (media
+  library) in a rail, half-height or full-height state. Toggle it with
+  Ctrl/Cmd+Shift+B, switch tabs with Ctrl+Tab, resize it with the grip (arrow
+  keys, Home/End, double-click for the default height) and set its default,
+  minimum and maximum height under **Settings → Interface**. The gallery and
+  the reader do not use the bottom dock in 1.2.0.
+- Reader find has options for case, whole word and regular expressions,
+  post filters (with media, with replies, own tags, author or post ID), F3 and
+  Shift+F3, a result list and a search history (**Find history size**, default
+  12, range 0–50). **Thread overview** shows counts, media and external links,
+  and **Jump to day…** opens a calendar of the thread's posting days. Threads
+  without a subject get a readable title from the opening post. The Reader
+  settings popover has View & Text, Media and Videos tabs.
+- Own tags in the Reader sit in a joined-pill bar: click a tag to filter the
+  archive, remove it with × and undo. **Often used** suggestions
+  (**Quick tag suggestions**, default 8, range 0–24) speed up tagging, and
+  **Manage own tags** can show only the tags of the current thread.
+- Own tags can have a **kind** (Artist, Character, Work / series, General, Meta)
+  and **parent tags** (default up to 8 per tag), and are managed in **Manage own
+  tags** with an **Artist overview…**. **Preview tag adoption…** lets you review
+  Booru source tags and tagger suggestions before they become private tags.
+  Filter the media page with `kind:artist` or `booru-artist:name`, and keep
+  searches with **Saved filters** (default 128, range 8–1,024). Source
+  categories that a Booru does not really provide are shown as unknown.
+- **Mark for deletion** flags a saved original for later review from the
+  context menu in the Gallery and the media library. Nothing is deleted. Review
+  the flagged files with **Marked only**; a badge marks them in the library and
+  the filmstrip.
+- **Find similar…** (Alt+S, ⌃⌘S on macOS) also works for saved videos when
+  **Include saved video poster images** is on. It uses only poster images
+  that already exist in the cache and never decodes a video. The Similar photos
+  window shows file size and dimensions and can **Compare** a match with the
+  original.
+- Drag and drop: drop files, folders and thread links onto MeowChan to import
+  them or add threads, drag a tile out to copy the original into a file manager,
+  Shift-drag a tile to the album target or **Check in a collection…**, drag
+  your own tags onto tiles, and reorder the tagging queue and album members.
+  Link files (`.url`, `.webloc`, `.desktop`, `.txt`) can be dropped too.
+- A color picker with spectrum, palette, hex, RGB and HSV and a live contrast
+  check replaces the plain color fields for the accent and theme colors.
+- System notifications report finished downloads, imports and exports while
+  MeowChan is in the background, with a per-minute cap and optional quiet hours
+  under **Settings → Notifications**. Where the system backend is unavailable,
+  MeowChan falls back to in-window notifications.
+- The quick-tag mode of the gallery stays active when the Tags panel is
+  collapsed; **Tag input** returns to the field. New default shortcuts cover
+  starting tagging, the next untagged medium and copying tags from the previous
+  medium.
 - Archive, Media, Plugins and Status share one page header: the title, one primary
   action and a "More" menu on a single row. Under Interface, set how much room the
   title keeps before the actions move below it.
@@ -76,8 +176,8 @@
   read at full speed. Downloads, repairs and retries are not limited by either
   budget.
 - Find visually similar photos offline with **Find similar…** from the context
-  menu of any locally saved static original photo in **Media** or the
-  **Gallery** (excluding videos, animations, preview-only entries, missing files
+  menu of any locally saved original photo in **Media** or the
+  **Gallery** (excluding animations, preview-only entries, missing files
   and multi-selections). The non-modal **Similar photos** window ranks verified
   matches by 64-bit perceptual DCT Hamming distance, shows distance, similarity
   percentage, grouped occurrence counts and live indexing progress, and opens
@@ -97,7 +197,8 @@
   and plugins) with operating-system process read counters (Linux `/proc/self/io`,
   Windows `GetProcessIoCounters`, macOS `proc_pid_rusage`), showing app reads,
   total process disk reads and unattributed reads in binary units. A diagnostic
-  note appears after two consecutive completed minutes at or above
+  note appears after consecutive completed minutes (default 2, range 1–60,
+  **Sustained unattributed disk read duration**) at or above
   **Unattributed read warning threshold (MiB/min)** under
   **Settings → Session and window → Statistics** (default 64 MiB/min, range
   1–16384). Performance TSV exports and `MEOWCHAN_PERF_MINUTES_FILE` now write
@@ -135,7 +236,7 @@
   which plugins share a worker. Under
   **Settings → Storage and limits**, set how many delivered source plugins may
   share one worker (default 8, range 1–32; 1 gives every source plugin its own
-  process). Own builds, marketplace packages, filters and taggers always run
+  process). Own builds, installed packages, filters and taggers always run
   in their own process. The change applies after a restart.
 - Plugin workers recover automatically in the background after an unexpected
   exit or lost channel using shared backoff (1/5/30 s) and restart limits,
