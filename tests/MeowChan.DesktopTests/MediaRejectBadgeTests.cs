@@ -285,7 +285,7 @@ public sealed class MediaRejectBadgeUnitTests : IDisposable
         HashSet<int> blocked = [];
         List<int> queried = [];
         Dictionary<GalleryEntry, int> indexOf = entries.Select((entry, index) => (entry, index))
-            .ToDictionary(pair => pair.entry, pair => pair.index, ReferenceEqualityComparer.Instance);
+            .ToDictionary(pair => pair.entry, pair => pair.index, (IEqualityComparer<GalleryEntry>)ReferenceEqualityComparer.Instance);
 
         GalleryFilmstrip strip = new()
         {
