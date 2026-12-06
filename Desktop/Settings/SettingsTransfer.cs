@@ -462,6 +462,8 @@ public static class SettingsTransfer
             StatsMaxSources = source.StatsMaxSources,
             PerfSampleIntervalMs = source.PerfSampleIntervalMs,
             PerfHistorySamples = source.PerfHistorySamples,
+            PerfGraphMinutes = source.PerfGraphMinutes,
+            PerfCpuSingleCore = source.PerfCpuSingleCore,
             PerfExportMinutes = source.PerfExportMinutes,
             PerfUnattributedReadThresholdMiB = source.PerfUnattributedReadThresholdMiB,
             PerfUnattributedReadMinutes = source.PerfUnattributedReadMinutes,

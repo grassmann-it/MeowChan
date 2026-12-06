@@ -4089,6 +4089,36 @@
                         <Border Classes="settings-divider">
                             <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                 <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PerfCpuDisplayFieldLabel" Text="{Binding PerfCpuDisplayLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding PerfCpuDisplayHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ComboBox x:Name="PerfCpuDisplayInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                                          SelectedIndex="{Binding PerfCpuDisplayIndex, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=PerfCpuDisplayFieldLabel}" AutomationProperties.Name="{Binding PerfCpuDisplayLabel}" AutomationProperties.HelpText="{Binding PerfCpuDisplayHint}">
+                                    <ComboBoxItem Content="{Binding PerfCpuAllCoresLabel}" />
+                                    <ComboBoxItem Content="{Binding PerfCpuOneCoreLabel}" />
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PerfGraphMinutesFieldLabel" Text="{Binding PerfGraphMinutesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding PerfGraphMinutesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <desktop:SettingsNumberInput x:Name="PerfGraphMinutesInput" Value="{Binding PerfGraphMinutes, Mode=TwoWay}" Minimum="1" Maximum="60" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=PerfGraphMinutesFieldLabel}" AutomationProperties.Name="{Binding PerfGraphMinutesLabel}" AutomationProperties.HelpText="{Binding PerfGraphMinutesHelp}" />
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Classes="bar-flat" Tag="1" Content="{Binding PerfGraphOneMinuteLabel}" Click="OnPerfGraphPresetClick" />
+                                        <Button Classes="bar-flat" Tag="6" Content="{Binding PerfGraphSixMinutesLabel}" Click="OnPerfGraphPresetClick" />
+                                        <Button Classes="bar-flat" Tag="30" Content="{Binding PerfGraphThirtyMinutesLabel}" Click="OnPerfGraphPresetClick" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="PerfGraphMinutesInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                     <TextBlock x:Name="PerfExportMinutesFieldLabel" Text="{Binding PerfExportMinutesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding PerfExportMinutesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 </StackPanel>

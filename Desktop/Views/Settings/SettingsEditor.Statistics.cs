@@ -19,6 +19,8 @@ public partial class SettingsEditor
 {
     private decimal? _statsSampleIntervalMs, _statsHistorySamples, _statsBackgroundIntervalMs, _statsRetentionDays, _statsPersistIntervalMinutes, _statsMaxSources;
     private decimal? _perfSampleIntervalMs, _perfHistorySamples, _perfExportMinutes, _perfUnattributedReadThresholdMiB;
+    private decimal? _perfGraphMinutes = Config.PerfGraphMinutesDefault;
+    private int _perfCpuDisplayIndex;
     private decimal? _perfUnattributedReadMinutes = Config.PerfUnattributedReadMinutesDefault;
     private bool _statsTrayTooltip = true, _statsTrayMenu = true, _statsPersist = true;
 
@@ -33,6 +35,28 @@ public partial class SettingsEditor
     public decimal? StatsMaxSources { get => _statsMaxSources; set => SetField(ref _statsMaxSources, value, nameof(StatsMaxSources)); }
     public decimal? PerfSampleIntervalMs { get => _perfSampleIntervalMs; set => SetField(ref _perfSampleIntervalMs, value, nameof(PerfSampleIntervalMs)); }
     public decimal? PerfHistorySamples { get => _perfHistorySamples; set => SetField(ref _perfHistorySamples, value, nameof(PerfHistorySamples)); }
+    public decimal? PerfGraphMinutes { get => _perfGraphMinutes; set => SetField(ref _perfGraphMinutes, value, nameof(PerfGraphMinutes)); }
+    public int PerfCpuDisplayIndex { get => _perfCpuDisplayIndex; set => SetField(ref _perfCpuDisplayIndex, value, nameof(PerfCpuDisplayIndex)); }
+
+    public string PerfCpuDisplayLabel => Texts.T("perf.settings.cpuDisplay");
+    public string PerfCpuDisplayHint => Texts.T("perf.cpu.explanation");
+    public string PerfCpuAllCoresLabel => Texts.T("perf.settings.allCores");
+    public string PerfCpuOneCoreLabel => Texts.T("perf.settings.oneCore");
+    public string PerfGraphMinutesLabel => Texts.T("perf.settings.graphMinutes");
+    public string PerfGraphMinutesHint => Texts.T("perf.settings.graphMinutes.hint");
+    public string PerfGraphOneMinuteLabel => GraphPresetLabel(1);
+    public string PerfGraphSixMinutesLabel => GraphPresetLabel(6);
+    public string PerfGraphThirtyMinutesLabel => GraphPresetLabel(30);
+
+    private static string GraphPresetLabel(int minutes) => Texts.T("perf.settings.graphMinutes.preset", minutes.ToString(Texts.Culture));
+
+    private void OnPerfGraphPresetClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string value } || !int.TryParse(value, out int minutes)) return;
+        PerfGraphMinutes = minutes;
+        ResetNumber(PerfGraphMinutesInput, minutes);
+    }
+
     public decimal? PerfExportMinutes { get => _perfExportMinutes; set => SetField(ref _perfExportMinutes, value, nameof(PerfExportMinutes)); }
     public decimal? PerfUnattributedReadThresholdMiB { get => _perfUnattributedReadThresholdMiB; set => SetField(ref _perfUnattributedReadThresholdMiB, value, nameof(PerfUnattributedReadThresholdMiB)); }
     public decimal? PerfUnattributedReadMinutes { get => _perfUnattributedReadMinutes; set => SetField(ref _perfUnattributedReadMinutes, value, nameof(PerfUnattributedReadMinutes)); }
@@ -105,6 +129,7 @@ public partial class SettingsEditor
     public string StatsMaxSourcesHelp => StatisticsHelp(nameof(StatsMaxSourcesInput), "stats.settings.unitSources", StatsMaxSourcesHint, null);
     public string PerfSampleIntervalMsHelp => StatisticsHelp(nameof(PerfSampleIntervalMsInput), "stats.settings.unitMs", PerfSampleIntervalMsHint + " " + Texts.T("perf.settings.sampleInterval.help"), null);
     public string PerfHistorySamplesHelp => StatisticsHelp(nameof(PerfHistorySamplesInput), "stats.settings.unitReadings", PerfHistorySamplesHint + " " + Texts.T("perf.settings.historySamples.help"), null);
+    public string PerfGraphMinutesHelp => StatisticsHelp(nameof(PerfGraphMinutesInput), "settings.unitMinutes", PerfGraphMinutesHint, null);
     public string PerfExportMinutesHelp => StatisticsHelp(nameof(PerfExportMinutesInput), "settings.unitMinutes", PerfExportMinutesHint + " " + Texts.T("perf.settings.exportMinutes.help"), null);
     public string PerfUnattributedReadThresholdMiBHelp => StatisticsHelp(nameof(PerfUnattributedReadThresholdMiBInput), "settings.unitMiBPerMinute", PerfUnattributedReadThresholdMiBHint, null);
     public string PerfUnattributedReadMinutesHelp => StatisticsHelp(nameof(PerfUnattributedReadMinutesInput), "settings.unitMinutes", PerfUnattributedReadMinutesHint, null);
@@ -113,12 +138,15 @@ public partial class SettingsEditor
     {
         nameof(StatsSampleIntervalMsHelp), nameof(StatsHistorySamplesHelp), nameof(StatsBackgroundIntervalMsHelp),
         nameof(StatsRetentionDaysHelp), nameof(StatsPersistIntervalMinutesHelp), nameof(StatsMaxSourcesHelp),
-        nameof(PerfSampleIntervalMsHelp), nameof(PerfHistorySamplesHelp), nameof(PerfExportMinutesHelp), nameof(PerfUnattributedReadThresholdMiBHelp), nameof(PerfUnattributedReadMinutesHelp)
+        nameof(PerfGraphMinutesHelp), nameof(PerfSampleIntervalMsHelp), nameof(PerfHistorySamplesHelp), nameof(PerfExportMinutesHelp), nameof(PerfUnattributedReadThresholdMiBHelp), nameof(PerfUnattributedReadMinutesHelp)
     };
 
     private static readonly string[] StatisticsTextProperties =
     {
         nameof(StatisticsTitle), nameof(StatisticsIntro),
+        nameof(PerfCpuDisplayLabel), nameof(PerfCpuDisplayHint), nameof(PerfCpuAllCoresLabel), nameof(PerfCpuOneCoreLabel),
+        nameof(PerfGraphMinutesLabel), nameof(PerfGraphMinutesHint),
+        nameof(PerfGraphOneMinuteLabel), nameof(PerfGraphSixMinutesLabel), nameof(PerfGraphThirtyMinutesLabel),
         nameof(StatsSampleIntervalMsLabel), nameof(StatsHistorySamplesLabel), nameof(StatsBackgroundIntervalMsLabel), nameof(StatsTrayTooltipLabel),
         nameof(StatsTrayMenuLabel), nameof(StatsPersistLabel), nameof(StatsRetentionDaysLabel), nameof(StatsPersistIntervalMinutesLabel), nameof(StatsMaxSourcesLabel),
         nameof(PerfSampleIntervalMsLabel), nameof(PerfHistorySamplesLabel), nameof(PerfExportMinutesLabel), nameof(PerfUnattributedReadThresholdMiBLabel), nameof(PerfUnattributedReadMinutesLabel),
@@ -161,6 +189,8 @@ public partial class SettingsEditor
         StatsMaxSources = config.StatsMaxSources;
         PerfSampleIntervalMs = config.PerfSampleIntervalMs;
         PerfHistorySamples = config.PerfHistorySamples;
+        PerfGraphMinutes = config.PerfGraphMinutes;
+        PerfCpuDisplayIndex = config.PerfCpuSingleCore ? 1 : 0;
         PerfExportMinutes = config.PerfExportMinutes;
         PerfUnattributedReadThresholdMiB = config.PerfUnattributedReadThresholdMiB;
         PerfUnattributedReadMinutes = config.PerfUnattributedReadMinutes;
@@ -172,6 +202,7 @@ public partial class SettingsEditor
         ResetNumber(StatsMaxSourcesInput, StatsMaxSources.Value);
         ResetNumber(PerfSampleIntervalMsInput, PerfSampleIntervalMs.Value);
         ResetNumber(PerfHistorySamplesInput, PerfHistorySamples.Value);
+        ResetNumber(PerfGraphMinutesInput, PerfGraphMinutes.Value);
         ResetNumber(PerfExportMinutesInput, PerfExportMinutes.Value);
         ResetNumber(PerfUnattributedReadThresholdMiBInput, PerfUnattributedReadThresholdMiB.Value);
         ResetNumber(PerfUnattributedReadMinutesInput, PerfUnattributedReadMinutes.Value);
@@ -192,6 +223,8 @@ public partial class SettingsEditor
         candidate.StatsMaxSources = GetInteger(StatsMaxSources, StatsMaxSourcesLabel, Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum);
         candidate.PerfSampleIntervalMs = GetInteger(PerfSampleIntervalMs, PerfSampleIntervalMsLabel, Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum);
         candidate.PerfHistorySamples = GetInteger(PerfHistorySamples, PerfHistorySamplesLabel, Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum);
+        candidate.PerfGraphMinutes = GetInteger(PerfGraphMinutes, PerfGraphMinutesLabel, Config.PerfGraphMinutesMinimum, Config.PerfGraphMinutesMaximum);
+        candidate.PerfCpuSingleCore = PerfCpuDisplayIndex == 1;
         candidate.PerfExportMinutes = GetInteger(PerfExportMinutes, PerfExportMinutesLabel, Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum);
         candidate.PerfUnattributedReadThresholdMiB = GetInteger(PerfUnattributedReadThresholdMiB, PerfUnattributedReadThresholdMiBLabel,
             Config.PerfUnattributedReadThresholdMiBMinimum, Config.PerfUnattributedReadThresholdMiBMaximum);
@@ -227,6 +260,8 @@ public partial class SettingsEditor
             Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum, true);
         yield return (PerfHistorySamplesInput, PerfHistorySamples, PerfHistorySamplesLabel, Texts.T("stats.settings.unitReadings"),
             Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum, true);
+        yield return (PerfGraphMinutesInput, PerfGraphMinutes, PerfGraphMinutesLabel, Texts.T("settings.unitMinutes"),
+            Config.PerfGraphMinutesMinimum, Config.PerfGraphMinutesMaximum, true);
         yield return (PerfExportMinutesInput, PerfExportMinutes, PerfExportMinutesLabel, Texts.T("settings.unitMinutes"),
             Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum, true);
         yield return (PerfUnattributedReadThresholdMiBInput, PerfUnattributedReadThresholdMiB, PerfUnattributedReadThresholdMiBLabel, Texts.T("settings.unitMiBPerMinute"),

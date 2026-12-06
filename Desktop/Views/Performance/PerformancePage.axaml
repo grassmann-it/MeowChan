@@ -2,8 +2,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
              x:Class="MeowChan.PerformancePage">
-    <Grid>
-        <ScrollViewer x:Name="PerformanceScroll" HorizontalScrollBarVisibility="Disabled">
+    <UserControl.Resources>
+        <x:Double x:Key="Performance.ChartHeight">72</x:Double>
+    </UserControl.Resources>
+    <Grid RowDefinitions="*,Auto">
+        <ScrollViewer x:Name="PerformanceScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="PerformanceContent" Margin="{DynamicResource Workspace.Inset.Page}" Spacing="{StaticResource Workspace.Space.8}" SizeChanged="OnContentSizeChanged">
                 <StackPanel x:Name="PerformanceHeader" Classes="workspace-page-header">
                     <TextBlock x:Name="PerformanceTitle" Classes="page-title" Text="Performance" />
@@ -36,26 +39,27 @@
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <ContentControl x:Name="CpuCardIcon" Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                 <TextBlock x:Name="CpuCardTitle" Grid.Column="1" Classes="section-title" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <TextBlock x:Name="CpuScaleText" Grid.Column="2" Classes="muted stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Top">
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                <Grid ColumnDefinitions="2*,*,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.2}">
                                         <TextBlock x:Name="CpuCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="CpuValue" Classes="stats-value" />
+                                        <TextBlock x:Name="CpuValue" Classes="stats-value" TextWrapping="Wrap" />
                                     </StackPanel>
-                                    <TextBlock x:Name="CpuPeakDetail" Grid.Column="1" Classes="muted stats-num" VerticalAlignment="Bottom" />
+                                    <TextBlock x:Name="CpuCoreValue" Grid.Column="1" Classes="stats-value" TextWrapping="Wrap" VerticalAlignment="Bottom" />
+                                    <TextBlock x:Name="CpuPeakDetail" Grid.Column="2" Classes="muted stats-num" TextWrapping="Wrap" VerticalAlignment="Bottom" />
                                 </Grid>
                                 <TextBlock x:Name="WindowMaterialLoadHint" Classes="muted" TextWrapping="Wrap" IsVisible="False"
                                            AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
-                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="82" RowDefinitions="*,*">
-                                    <TextBlock x:Name="CpuAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="CpuAxisHalf" Grid.Row="1" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                                <Grid Width="82">
+                                    <TextBlock x:Name="CpuAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="CpuAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                                    <TextBlock x:Name="CpuAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                                 </Grid>
-                                <controls:MetricSparkline x:Name="CpuGraph" Grid.Column="1" Height="56" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="10"
-                                                          Stroke="{DynamicResource Workspace.Accent}" Fill="{DynamicResource Workspace.AccentSurface}"
+                                <controls:MetricSparkline x:Name="CpuGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="0.2"
+                                                          Stroke="{DynamicResource Workspace.Accent}"
                                                           GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="CpuAxisStart" Classes="workspace-meta tnum" />
@@ -71,18 +75,16 @@
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <ContentControl x:Name="MemoryCardIcon" Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                 <TextBlock x:Name="MemoryCardTitle" Grid.Column="1" Classes="section-title" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <TextBlock x:Name="MemoryScaleText" Grid.Column="2" Classes="muted stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.12}" VerticalAlignment="Top">
                                 <StackPanel Spacing="{StaticResource Workspace.Space.2}">
                                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                         <Panel Width="24" Height="12" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                            <Path Data="M 0,11 L 0,3 L 24,3 L 24,11 Z" Fill="{DynamicResource Workspace.Stats.DiskSurface}" />
                                             <Path Data="M 0,3 L 24,3" Stroke="{DynamicResource Workspace.Stats.Disk}" StrokeThickness="1.5" />
                                         </Panel>
                                         <TextBlock x:Name="MemoryRssCaption" Grid.Column="1" Classes="muted" TextTrimming="CharacterEllipsis" />
                                     </Grid>
-                                    <TextBlock x:Name="MemoryRssValue" Classes="stats-value" />
+                                    <TextBlock x:Name="MemoryRssValue" Classes="stats-value" TextWrapping="Wrap" />
                                     <TextBlock x:Name="MemoryPeakRssDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
@@ -92,17 +94,18 @@
                                         </Panel>
                                         <TextBlock x:Name="MemoryHeapCaption" Grid.Column="1" Classes="muted" TextTrimming="CharacterEllipsis" />
                                     </Grid>
-                                    <TextBlock x:Name="MemoryHeapValue" Classes="stats-value" />
+                                    <TextBlock x:Name="MemoryHeapValue" Classes="stats-value" TextWrapping="Wrap" />
                                     <TextBlock x:Name="MemoryGcDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                                 </StackPanel>
                             </Grid>
-                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="82" RowDefinitions="*,*">
-                                    <TextBlock x:Name="MemoryAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="MemoryAxisHalf" Grid.Row="1" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                                <Grid Width="82">
+                                    <TextBlock x:Name="MemoryAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="MemoryAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                                    <TextBlock x:Name="MemoryAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                                 </Grid>
-                                <controls:MetricSparkline x:Name="MemoryGraph" Grid.Column="1" Height="56" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="64"
-                                                          Stroke="{DynamicResource Workspace.Stats.Disk}" Fill="{DynamicResource Workspace.Stats.DiskSurface}"
+                                <controls:MetricSparkline x:Name="MemoryGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="64"
+                                                          Stroke="{DynamicResource Workspace.Stats.Disk}"
                                                           SecondaryStroke="{DynamicResource Workspace.Accent}"
                                                           GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
@@ -122,19 +125,17 @@
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <ContentControl x:Name="DiskCardIcon" Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                 <TextBlock x:Name="DiskCardTitle" Grid.Column="1" Classes="section-title" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <TextBlock x:Name="DiskScaleText" Grid.Column="2" Classes="muted stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Top">
                                 <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.2}">
                                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                             <Panel Width="24" Height="12" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                                <Path Data="M 0,11 L 0,3 L 24,3 L 24,11 Z" Fill="{DynamicResource Workspace.Stats.ReadSurface}" />
                                                 <Path Data="M 0,3 L 24,3" Stroke="{DynamicResource Workspace.Stats.Read}" StrokeThickness="1.5" />
                                             </Panel>
                                             <TextBlock x:Name="DiskReadCaption" Grid.Column="1" Classes="muted" TextTrimming="CharacterEllipsis" />
                                         </Grid>
-                                        <TextBlock x:Name="DiskReadValue" Classes="stats-value" />
+                                        <TextBlock x:Name="DiskReadValue" Classes="stats-value" TextWrapping="Wrap" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
                                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.4}">
@@ -143,7 +144,7 @@
                                             </Panel>
                                             <TextBlock x:Name="DiskWriteCaption" Grid.Column="1" Classes="muted" TextTrimming="CharacterEllipsis" />
                                         </Grid>
-                                        <TextBlock x:Name="DiskWriteValue" Classes="stats-value" />
+                                        <TextBlock x:Name="DiskWriteValue" Classes="stats-value" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="DiskPeakDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
@@ -151,13 +152,14 @@
                                 <TextBlock x:Name="UnattributedDiskReadText" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                                 <TextBlock x:Name="ProcessDiskReadSourceText" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
                             </StackPanel>
-                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="82" RowDefinitions="*,*">
-                                    <TextBlock x:Name="DiskAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="DiskAxisHalf" Grid.Row="1" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                                <Grid Width="82">
+                                    <TextBlock x:Name="DiskAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="DiskAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                                    <TextBlock x:Name="DiskAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                                 </Grid>
-                                <controls:MetricSparkline x:Name="DiskGraph" Grid.Column="1" Height="56" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="1"
-                                                          Stroke="{DynamicResource Workspace.Stats.Read}" Fill="{DynamicResource Workspace.Stats.ReadSurface}"
+                                <controls:MetricSparkline x:Name="DiskGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="0.015625"
+                                                          Stroke="{DynamicResource Workspace.Stats.Read}"
                                                           SecondaryStroke="{DynamicResource Workspace.Stats.Disk}"
                                                           GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
@@ -174,28 +176,28 @@
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <ContentControl x:Name="WorkersCardIcon" Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                 <TextBlock x:Name="WorkersCardTitle" Grid.Column="1" Classes="section-title" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <TextBlock x:Name="WorkersScaleText" Grid.Column="2" Classes="muted stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Top">
                                 <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.2}">
                                         <TextBlock x:Name="WorkersCountCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="WorkersCountValue" Classes="stats-value" />
+                                        <TextBlock x:Name="WorkersCountValue" Classes="stats-value" TextWrapping="Wrap" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
                                         <TextBlock x:Name="WorkersRamCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="WorkersRamValue" Classes="stats-value" />
+                                        <TextBlock x:Name="WorkersRamValue" Classes="stats-value" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="WorkersDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             </StackPanel>
-                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="82" RowDefinitions="*,*">
-                                    <TextBlock x:Name="WorkersAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="WorkersAxisHalf" Grid.Row="1" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                                <Grid Width="82">
+                                    <TextBlock x:Name="WorkersAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="WorkersAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                                    <TextBlock x:Name="WorkersAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                                 </Grid>
-                                <controls:MetricSparkline x:Name="WorkersGraph" Grid.Column="1" Height="56" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="16"
-                                                          Stroke="{DynamicResource Workspace.Warning}" Fill="{DynamicResource Workspace.WarningSurface}"
+                                <controls:MetricSparkline x:Name="WorkersGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="16"
+                                                          Stroke="{DynamicResource Workspace.Warning}"
                                                           GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="WorkersAxisStart" Classes="workspace-meta tnum" />
@@ -215,18 +217,17 @@
                             <Border x:Name="VerificationStateBadge" Grid.Column="2" Classes="workspace-status-chip" VerticalAlignment="Center">
                                 <TextBlock x:Name="VerificationStateText" Classes="workspace-meta" FontWeight="SemiBold" />
                             </Border>
-                            <TextBlock x:Name="RecheckScaleText" Grid.Column="3" Classes="muted stats-num" VerticalAlignment="Center" />
                         </Grid>
 
                         <Grid x:Name="VerificationMetricsGrid" ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.8}">
                             <StackPanel x:Name="RecheckRateBlock" Grid.Row="0" Grid.Column="0" Spacing="{StaticResource Workspace.Space.2}">
                                 <TextBlock x:Name="RecheckRateCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="RecheckRateValue" Classes="stats-value" />
+                                <TextBlock x:Name="RecheckRateValue" Classes="stats-value" TextWrapping="Wrap" />
                                 <TextBlock x:Name="RecheckRateDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             </StackPanel>
                             <StackPanel x:Name="RecheckPendingBlock" Grid.Row="0" Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
                                 <TextBlock x:Name="RecheckPendingCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="RecheckPendingValue" Classes="stats-value" />
+                                <TextBlock x:Name="RecheckPendingValue" Classes="stats-value" TextWrapping="Wrap" />
                                 <TextBlock x:Name="RecheckPendingDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             </StackPanel>
                             <StackPanel x:Name="RecheckRoundBlock" Grid.Row="0" Grid.Column="2" Spacing="{StaticResource Workspace.Space.4}">
@@ -243,13 +244,14 @@
                             </StackPanel>
                         </Grid>
 
-                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                            <Grid Width="82" RowDefinitions="*,*">
-                                <TextBlock x:Name="RecheckAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" />
-                                <TextBlock x:Name="RecheckAxisHalf" Grid.Row="1" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                            <Grid Width="82">
+                                <TextBlock x:Name="RecheckAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                <TextBlock x:Name="RecheckAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                                <TextBlock x:Name="RecheckAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                             </Grid>
-                            <controls:MetricSparkline x:Name="RecheckGraph" Grid.Column="1" Height="56" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="1"
-                                                      Stroke="{DynamicResource Workspace.Stats.Read}" Fill="{DynamicResource Workspace.Stats.ReadSurface}"
+                            <controls:MetricSparkline x:Name="RecheckGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="0.015625"
+                                                      Stroke="{DynamicResource Workspace.Stats.Read}"
                                                       GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
                             <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                 <TextBlock x:Name="RecheckAxisStart" Classes="workspace-meta tnum" />
@@ -267,20 +269,20 @@
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <ContentControl x:Name="DownloadsCardIcon" Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                 <TextBlock x:Name="DownloadsCardTitle" Grid.Column="1" Classes="section-title" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <TextBlock x:Name="DownloadsScaleText" Grid.Column="2" Classes="muted stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.2}" VerticalAlignment="Top">
                                 <TextBlock x:Name="DownloadsActiveCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="DownloadsActiveValue" Classes="stats-value" />
+                                <TextBlock x:Name="DownloadsActiveValue" Classes="stats-value" TextWrapping="Wrap" />
                                 <TextBlock x:Name="DownloadsQueueDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             </StackPanel>
-                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="82" RowDefinitions="*,*">
-                                    <TextBlock x:Name="DownloadsAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="DownloadsAxisHalf" Grid.Row="1" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                                <Grid Width="82">
+                                    <TextBlock x:Name="DownloadsAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="DownloadsAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                                    <TextBlock x:Name="DownloadsAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                                 </Grid>
-                                <controls:MetricSparkline x:Name="DownloadsGraph" Grid.Column="1" Height="56" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="4"
-                                                          Stroke="{DynamicResource Workspace.Success}" Fill="{DynamicResource Workspace.SuccessSurface}"
+                                <controls:MetricSparkline x:Name="DownloadsGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="4"
+                                                          Stroke="{DynamicResource Workspace.Success}"
                                                           GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="DownloadsAxisStart" Classes="workspace-meta tnum" />
@@ -296,20 +298,20 @@
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <ContentControl x:Name="ThreadsCardIcon" Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
                                 <TextBlock x:Name="ThreadsCardTitle" Grid.Column="1" Classes="section-title" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <TextBlock x:Name="ThreadsScaleText" Grid.Column="2" Classes="muted stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.2}" VerticalAlignment="Top">
                                 <TextBlock x:Name="ThreadsProcessCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="ThreadsProcessValue" Classes="stats-value" />
+                                <TextBlock x:Name="ThreadsProcessValue" Classes="stats-value" TextWrapping="Wrap" />
                                 <TextBlock x:Name="ThreadsPoolDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             </StackPanel>
-                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="82" RowDefinitions="*,*">
-                                    <TextBlock x:Name="ThreadsAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" />
-                                    <TextBlock x:Name="ThreadsAxisHalf" Grid.Row="1" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                            <Grid Grid.Row="2" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                                <Grid Width="82">
+                                    <TextBlock x:Name="ThreadsAxisTop" Classes="workspace-meta tnum" VerticalAlignment="Top" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,-5,0,0" />
+                                    <TextBlock x:Name="ThreadsAxisHalf" Classes="workspace-meta tnum" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" />
+                                    <TextBlock x:Name="ThreadsAxisZero" Classes="workspace-meta tnum" VerticalAlignment="Bottom" HorizontalAlignment="Right" TextAlignment="Right" Margin="0,0,0,-5" />
                                 </Grid>
-                                <controls:MetricSparkline x:Name="ThreadsGraph" Grid.Column="1" Height="56" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="16"
-                                                          Stroke="{DynamicResource Workspace.Accent}" Fill="{DynamicResource Workspace.AccentSurface}"
+                                <controls:MetricSparkline x:Name="ThreadsGraph" Grid.Column="1" Height="{StaticResource Performance.ChartHeight}" HorizontalAlignment="Stretch" LineThickness="1.5" MinimumPeak="16"
+                                                          Stroke="{DynamicResource Workspace.Accent}"
                                                           GuideStroke="{DynamicResource Workspace.Border}" Focusable="False" />
                                 <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
                                     <TextBlock x:Name="ThreadsAxisStart" Classes="workspace-meta tnum" />
@@ -319,6 +321,14 @@
                         </Grid>
                     </Border>
                 </Grid>
+
+                <Expander x:Name="PerformanceExplanation" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                        <TextBlock x:Name="CpuExplanation" TextWrapping="Wrap" />
+                        <TextBlock x:Name="MemoryExplanation" TextWrapping="Wrap" />
+                        <TextBlock x:Name="ActivityExplanation" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Expander>
 
                 <!-- Compact Diagnostics Phases Footer -->
                 <Border x:Name="DiagnosticsFooterBar" Classes="workspace-section">
@@ -333,8 +343,7 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- Transient status confirmation overlay (TSV exported / history cleared / error) -->
-        <Border x:Name="ExportStatusPanel" Classes="workspace-overlay" Padding="{StaticResource Workspace.Inset.Overlay}" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="{DynamicResource Workspace.Inset.Page}" MaxWidth="360">
+        <Border x:Name="ExportStatusPanel" Grid.Row="1" Classes="workspace-overlay" Padding="{StaticResource Workspace.Inset.Overlay}" IsVisible="False" HorizontalAlignment="Right" Margin="{DynamicResource Workspace.Inset.Page}" MaxWidth="360">
             <TextBlock x:Name="PerformanceStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
         </Border>
     </Grid>

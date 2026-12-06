@@ -49,13 +49,32 @@ internal static class PerformanceUnits
     internal static string RatePerMinuteFromMiB(double mibPerMinute, CultureInfo? culture = null) =>
         RatePerMinute((double.IsFinite(mibPerMinute) && mibPerMinute > 0 ? mibPerMinute : 0) * BytesPerMiB, culture);
 
+    internal static string SizeAxis(double valueMiB, double peakMiB, bool perMinute)
+    {
+        int unit = 2;
+        while (peakMiB >= 1024 && unit < Units.Length - 1)
+        {
+            unit++;
+            valueMiB /= 1024;
+            peakMiB /= 1024;
+        }
+        while (peakMiB < 1 && unit > 0)
+        {
+            unit--;
+            valueMiB *= 1024;
+            peakMiB *= 1024;
+        }
+        return valueMiB.ToString("0.##", Texts.Culture) + Nbsp + Units[unit]
+            + (perMinute ? Texts.T("perf.unit.perMinute") : string.Empty);
+    }
+
     internal static string Percent(double value, CultureInfo? culture = null)
     {
         double clean = double.IsFinite(value) && value > 0 ? value : 0;
         CultureInfo format = culture ?? Texts.Culture;
         return clean >= 100
             ? Math.Round(clean, 0, MidpointRounding.AwayFromZero).ToString("0", format) + Nbsp + "%"
-            : clean.ToString("0.0", format) + Nbsp + "%";
+            : clean.ToString(clean < 1 ? "0.0#" : "0.0", format) + Nbsp + "%";
     }
 
     internal static string Count(double value, CultureInfo? culture = null)
@@ -66,10 +85,13 @@ internal static class PerformanceUnits
 
     /// <summary>Compact history span for the left side of sparkline X-axes (e.g. "−6 min" or "−90 s").</summary>
     internal static string HistorySpanAxis(int samples, int sampleIntervalMs, CultureInfo? culture = null)
+        => HistorySpanAxis(Math.Max(samples, 0) * (double)Math.Max(sampleIntervalMs, 0) / 1000.0, culture);
+
+    internal static string HistorySpanAxis(double seconds, CultureInfo? culture = null)
     {
-        int totalSeconds = (int)Math.Round(Math.Max(samples, 0) * (double)Math.Max(sampleIntervalMs, 0) / 1000.0, MidpointRounding.AwayFromZero);
+        int totalSeconds = (int)Math.Ceiling(seconds);
         CultureInfo format = culture ?? Texts.Culture;
-        if (totalSeconds >= 120 && totalSeconds % 60 == 0)
+        if (totalSeconds >= 60 && totalSeconds % 60 == 0)
             return Texts.T("perf.span.minutes", (totalSeconds / 60).ToString(format));
         return Texts.T("perf.span.seconds", totalSeconds.ToString(format));
     }

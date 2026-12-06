@@ -45,6 +45,8 @@ internal sealed class PerformanceMonitorSnapshot
     internal PerformanceMonitorMode Mode { get; init; }
     internal int SampleIntervalMs { get; init; }
     internal int HistoryCapacity { get; init; }
+    internal bool CpuSingleCore { get; init; }
+    internal int LogicalCores { get; init; } = Environment.ProcessorCount;
     internal int SampleCount { get; init; }
     internal int CompletedMinutesCount { get; init; }
     internal bool CanExport { get; init; }
@@ -155,6 +157,17 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
     /// <summary>Raised by the sampling timer for readings committed in <see cref="PerformanceMonitorMode.Visible"/> mode.</summary>
     internal event Action? Sampled;
+    /// <summary>Updates the shell's CPU status in both visible and tray modes.</summary>
+    internal event Action? ReadingUpdated;
+
+    internal (double OneCorePercent, bool SingleCore)? CurrentCpu
+    {
+        get
+        {
+            lock (_gate)
+                return _mode != PerformanceMonitorMode.None && _hasRates ? (_latestSample.CpuPct, _options.CpuSingleCore) : null;
+        }
+    }
 
     internal PerformanceMonitorOptions Options { get { lock (_gate) return _options; } }
     internal int ActiveTimerCount { get { lock (_gate) return _sampleTimer != null ? 1 : 0; } }
@@ -236,7 +249,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 || _options.UnattributedReadMinutes != options.UnattributedReadMinutes)
                 _highUnattributedMinutes = 0;
             _options = options;
-            _ring?.Resize(options.HistorySamples);
+            _ring?.Resize(options.HistoryCapacity);
             TrimExportHistoryLocked(_minuteHistory);
             TrimExportHistoryLocked(_partialHistory);
             if (_mode != PerformanceMonitorMode.None && _sampleTimer != null && _sampleIntervalMs != options.SampleIntervalMs)
@@ -283,13 +296,14 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 HasRates = _hasRates,
                 Mode = _mode,
                 SampleIntervalMs = _options.SampleIntervalMs,
-                HistoryCapacity = _ring?.Capacity ?? _options.HistorySamples,
+                HistoryCapacity = _ring?.Capacity ?? _options.HistoryCapacity,
+                CpuSingleCore = _options.CpuSingleCore,
                 SampleCount = _ring?.Count ?? 0,
                 CompletedMinutesCount = _minuteHistory?.Count ?? 0,
                 CanExport = CanExportLocked(),
                 RecordingStartedUtc = _recordingStartedUtc,
                 Latest = _latestSample,
-                Series = _ring?.ToSeries() ?? PerformanceSeries.Empty,
+                Series = _ring?.ToSeries(_options.GraphMinutes * 60.0) ?? PerformanceSeries.Empty,
                 PeakCpuPct = _peakCpuPct,
                 PeakRssBytes = _peakRssBytes,
                 PeakDiskReadBytesPerMinute = _peakDiskReadPerMin,
@@ -302,28 +316,29 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
     /// <summary>
     /// Builds a UTF-8 tab-separated document in the unified schema of
-    /// <see cref="PerformanceMinuteFormatter.TsvHeader"/> (consumed directly by <c>scripts/perf/parse-perf-minutes.py</c>
-    /// and <c>scripts/perf/meowperf-real.sh</c>). Includes retained full minutes and the final partial row
+    /// <see cref="PerformanceMinuteFormatter.ExportTsvHeader"/>. Includes retained full minutes and the final partial row
     /// of each recording segment, including the open segment if it has enough sampled time.
     /// </summary>
     internal (string Content, int RowCount) BuildExportTsv()
     {
         List<PerformanceMinuteDelta> rows;
+        bool singleCore;
         lock (_gate)
         {
+            singleCore = _options.CpuSingleCore;
             rows = new List<PerformanceMinuteDelta>((_minuteHistory?.Count ?? 0) + (_partialHistory?.Count ?? 0) + 1);
             if (_minuteHistory != null) rows.AddRange(_minuteHistory);
             if (_partialHistory != null) rows.AddRange(_partialHistory);
             if (BuildPartialRowLocked() is { } partial) rows.Add(partial);
         }
 
-        StringBuilder sb = new(PerformanceMinuteFormatter.TsvHeader.Length + rows.Count * 240);
-        sb.Append(PerformanceMinuteFormatter.TsvHeader);
+        StringBuilder sb = new(PerformanceMinuteFormatter.ExportTsvHeader.Length + rows.Count * 240);
+        sb.Append(PerformanceMinuteFormatter.ExportTsvHeader);
         sb.Append('\n');
         // Stable ordering retains the order of partials if they end within the same uptime second.
         foreach (PerformanceMinuteDelta row in rows.OrderBy(row => row.UptimeSeconds))
         {
-            sb.Append(PerformanceMinuteFormatter.FormatTsvRow(in row));
+            sb.Append(PerformanceMinuteFormatter.FormatExportTsvRow(in row, Environment.ProcessorCount, singleCore));
             sb.Append('\n');
         }
         return (sb.ToString(), rows.Count);
@@ -382,7 +397,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
         if (wanted != PerformanceMonitorMode.Visible) StopWindowMaterialLoadLocked();
         if (wasInactive)
         {
-            _ring ??= new PerformanceRing(_options.HistorySamples);
+            _ring ??= new PerformanceRing(_options.HistoryCapacity);
             _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportMinutes, 64));
             if (_activateGlobalCounters)
             {
@@ -487,7 +502,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
         {
             if (_disposed || generation != _sampleGeneration || recordingGeneration != _recordingGeneration
                 || _mode == PerformanceMonitorMode.None) return;
-            _ring ??= new PerformanceRing(_options.HistorySamples);
+            _ring ??= new PerformanceRing(_options.HistoryCapacity);
             _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportMinutes, 64));
 
             if (_previousReading is not { } previous)
@@ -510,7 +525,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 PerformanceWorkTotals workDelta = current.Minute.Work.Since(previous.Minute.Work);
                 TransferMeterTotals transferDelta = current.Minute.Transfer.Since(previous.Minute.Transfer);
                 long procCpuDeltaMs = Math.Max(0L, current.Minute.Runtime.CpuMs - previous.Minute.Runtime.CpuMs);
-                double procCpuPct = elapsedMs > 0.0 ? procCpuDeltaMs * 100.0 / elapsedMs : 0.0;
+                double procCpuPct = PerformanceCpu.OneCorePercent(procCpuDeltaMs, elapsedMs);
 
                 // Use the larger of PerformanceWorkCounters (Recheck+Legacy) and DownloadQueue's own completed verification counter
                 // so recheck bytes/min stays accurate even when another component toggles counters or during legacy migrations.
@@ -574,6 +589,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 {
                     RawProcessDiskRead = processRead,
                     ProcessDiskReadBytesPerMinute = processReadPerMin,
+                    UptimeExactSeconds = current.Minute.Uptime.TotalSeconds,
                     RecordingGeneration = recordingGeneration
                 };
 
@@ -611,6 +627,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
             Interlocked.Increment(ref _visibleNotifications);
             Sampled?.Invoke();
         }
+        ReadingUpdated?.Invoke();
     }
 
     private PerformanceMinuteDelta BuildMinuteDelta(PerformanceProbeReading start, PerformanceProbeReading end,

@@ -1600,6 +1600,7 @@ namespace MeowChan
             MediaBadgeMaxPerCorner = Math.Clamp(MediaBadgeMaxPerCorner, MediaBadgeMaxPerCornerMinimum, MediaBadgeMaxPerCornerMaximum);
             NormalizeYtDlp();
             PerfUnattributedReadMinutes = Math.Clamp(PerfUnattributedReadMinutes, PerfUnattributedReadMinutesMinimum, PerfUnattributedReadMinutesMaximum);
+            PerfGraphMinutes = Math.Clamp(PerfGraphMinutes, PerfGraphMinutesMinimum, PerfGraphMinutesMaximum);
             // f-H3: clamp every feedback limit to its own bounds so Validate never fails after loading; the
             // pairing of the two reading-time bounds is handled by ToastDuration.For (effective maximum).
             ToastActionSeconds = Math.Clamp(ToastActionSeconds, ToastActionSecondsMinimum, ToastActionSecondsMaximum);
@@ -2592,6 +2593,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(StatsMaxSources), "StatsMaxSources is outside its supported range (" + StatsMaxSourcesMinimum + " to " + StatsMaxSourcesMaximum + ").");
             if (PerfSampleIntervalMs is < PerfSampleIntervalMsMinimum or > PerfSampleIntervalMsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(PerfSampleIntervalMs), "PerfSampleIntervalMs is outside its supported range (" + PerfSampleIntervalMsMinimum + " to " + PerfSampleIntervalMsMaximum + ").");
+            if (PerfGraphMinutes is < PerfGraphMinutesMinimum or > PerfGraphMinutesMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfGraphMinutes), "PerfGraphMinutes is outside its supported range (" + PerfGraphMinutesMinimum + " to " + PerfGraphMinutesMaximum + ").");
             if (PerfHistorySamples is < PerfHistorySamplesMinimum or > PerfHistorySamplesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(PerfHistorySamples), "PerfHistorySamples is outside its supported range (" + PerfHistorySamplesMinimum + " to " + PerfHistorySamplesMaximum + ").");
             if (PerfExportMinutes is < PerfExportMinutesMinimum or > PerfExportMinutesMaximum)
@@ -3023,6 +3026,8 @@ namespace MeowChan
                 StatsMaxSources = StatsMaxSources,
                 PerfSampleIntervalMs = PerfSampleIntervalMs,
                 PerfHistorySamples = PerfHistorySamples,
+                PerfGraphMinutes = PerfGraphMinutes,
+                PerfCpuSingleCore = PerfCpuSingleCore,
                 PerfExportMinutes = PerfExportMinutes,
                 PerfUnattributedReadThresholdMiB = PerfUnattributedReadThresholdMiB,
                 PerfUnattributedReadMinutes = PerfUnattributedReadMinutes,
@@ -3536,6 +3541,8 @@ namespace MeowChan
             StatsMaxSources = source.StatsMaxSources;
             PerfSampleIntervalMs = source.PerfSampleIntervalMs;
             PerfHistorySamples = source.PerfHistorySamples;
+            PerfGraphMinutes = source.PerfGraphMinutes;
+            PerfCpuSingleCore = source.PerfCpuSingleCore;
             PerfExportMinutes = source.PerfExportMinutes;
             PerfUnattributedReadThresholdMiB = source.PerfUnattributedReadThresholdMiB;
             PerfUnattributedReadMinutes = source.PerfUnattributedReadMinutes;
@@ -3974,6 +3981,8 @@ namespace MeowChan
             StatsMaxSources = source.StatsMaxSources;
             PerfSampleIntervalMs = source.PerfSampleIntervalMs;
             PerfHistorySamples = source.PerfHistorySamples;
+            PerfGraphMinutes = source.PerfGraphMinutes;
+            PerfCpuSingleCore = source.PerfCpuSingleCore;
             PerfExportMinutes = source.PerfExportMinutes;
             PerfUnattributedReadThresholdMiB = source.PerfUnattributedReadThresholdMiB;
             PerfUnattributedReadMinutes = source.PerfUnattributedReadMinutes;

@@ -139,7 +139,9 @@ public sealed class PerformanceMonitorHubTests
             activateGlobalCounters: false);
 
         int sampledEvents = 0;
+        int readingUpdates = 0;
         hub.Sampled += () => sampledEvents++;
+        hub.ReadingUpdated += () => readingUpdates++;
 
         using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
         clock.Advance(TimeSpan.Zero);
@@ -165,8 +167,9 @@ public sealed class PerformanceMonitorHubTests
             clock.Advance(TimeSpan.FromSeconds(2));
         }
 
-        // Zero UI notifications while hidden, but all 5 samples were recorded into the ring buffer!
+        // The tray tooltip receives updates while the page's rendering notification stays quiet.
         Assert.Equal(visibleBeforeTray, sampledEvents);
+        Assert.Equal(visibleBeforeTray + 5, readingUpdates);
         Assert.Equal(5, hub.HiddenSampleCount);
 
         // Restore window from tray
@@ -202,7 +205,7 @@ public sealed class PerformanceMonitorHubTests
         using PerformanceMonitorHub hub = new(
             probe,
             clock,
-            new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 30, ExportMinutes = 10 },
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 30, GraphMinutes = 1, ExportMinutes = 10 },
             activateGlobalCounters: false);
         using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
         clock.Advance(TimeSpan.Zero);
@@ -215,14 +218,14 @@ public sealed class PerformanceMonitorHubTests
         }
 
         PerformanceMonitorSnapshot wrapped = hub.Snapshot();
-        Assert.Equal(30, wrapped.SampleCount);
-        Assert.Equal(6f, wrapped.Series.ActiveDownloads[0]);
+        Assert.Equal(31, wrapped.SampleCount);
+        Assert.Equal(5f, wrapped.Series.ActiveDownloads[0]);
         Assert.Equal(35f, wrapped.Series.ActiveDownloads[^1]);
 
-        hub.Configure(new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 40, ExportMinutes = 10 });
+        hub.Configure(new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 40, GraphMinutes = 1, ExportMinutes = 10 });
         PerformanceMonitorSnapshot grown = hub.Snapshot();
         Assert.Equal(40, grown.HistoryCapacity);
-        Assert.Equal(30, grown.SampleCount);
+        Assert.Equal(31, grown.SampleCount);
         Assert.Equal(35f, grown.Series.ActiveDownloads[^1]);
 
         int capturesBeforeClear = probe.CaptureCount;
@@ -356,7 +359,7 @@ public sealed class PerformanceMonitorHubTests
         hub.Clear();
         clock.Advance(TimeSpan.Zero);
         Assert.False(hub.Snapshot().CanExport);
-        Assert.Equal((PerformanceMinuteFormatter.TsvHeader + "\n", 0), hub.BuildExportTsv());
+        Assert.Equal((PerformanceMinuteFormatter.ExportTsvHeader + "\n", 0), hub.BuildExportTsv());
     }
 
     [Fact]
@@ -399,7 +402,7 @@ public sealed class PerformanceMonitorHubTests
     }
 
     [Fact]
-    public void BuildExportTsvMatchesUnified66ColumnSchemaUnderGermanCultureAndIsNonDestructive()
+    public void BuildExportTsvRetainsLegacyColumnsAndIncludesTheSelectedCpuBasisUnderGermanCulture()
     {
         CultureInfo previous = CultureInfo.CurrentCulture;
         try
@@ -437,10 +440,10 @@ public sealed class PerformanceMonitorHubTests
 
             string[] lines = tsv1.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Assert.Equal(3, lines.Length);
-            Assert.Equal(PerformanceMinuteFormatter.TsvHeader, lines[0]);
+            Assert.Equal(PerformanceMinuteFormatter.ExportTsvHeader, lines[0]);
 
-            int expectedCols = PerformanceMinuteFormatter.TsvHeader.Split('\t').Length;
-            Assert.Equal(66, expectedCols);
+            int expectedCols = PerformanceMinuteFormatter.ExportTsvHeader.Split('\t').Length;
+            Assert.Equal(69, expectedCols);
             string[] minuteCols = lines[1].Split('\t');
             string[] finalCols = lines[2].Split('\t');
             Assert.Equal(expectedCols, minuteCols.Length);
@@ -451,9 +454,19 @@ public sealed class PerformanceMonitorHubTests
             Assert.Equal("10.0", finalCols[3]);
             Assert.DoesNotContain(",", minuteCols[3]);
             Assert.DoesNotContain(",", finalCols[3]);
-            Assert.Equal(new[] { "proc_disk_read_mib", "disk_read_unattributed_mib", "proc_disk_read_source" }, lines[0].Split('\t')[^3..]);
-            Assert.Equal(new[] { "75", "15", "linux_read_bytes" }, minuteCols[^3..]);
-            Assert.Equal(new[] { "12.5", "2.5", "linux_read_bytes" }, finalCols[^3..]);
+            Assert.Equal(new[] { "proc_disk_read_mib", "disk_read_unattributed_mib", "proc_disk_read_source" }, lines[0].Split('\t')[^6..^3]);
+            Assert.Equal(new[] { "75", "15", "linux_read_bytes" }, minuteCols[^6..^3]);
+            Assert.Equal(new[] { "12.5", "2.5", "linux_read_bytes" }, finalCols[^6..^3]);
+            Assert.Equal(new[] { "proc_cpu_display_pct", "proc_cpu_display_basis", "logical_cores" }, lines[0].Split('\t')[^3..]);
+            string expected = (12.5 / Environment.ProcessorCount).ToString("0.0#", CultureInfo.InvariantCulture);
+            string logicalCores = Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture);
+            Assert.Equal(new[] { expected, "all_cores", logicalCores }, minuteCols[^3..]);
+            Assert.Equal((12.5, false), hub.CurrentCpu!.Value);
+
+            hub.Configure(hub.Options with { CpuSingleCore = true });
+            Assert.Equal((12.5, true), hub.CurrentCpu!.Value);
+            Assert.Equal(new[] { "12.5", "one_core", logicalCores },
+                hub.BuildExportTsv().Content.Split('\n')[1].Split('\t')[^3..]);
         }
         finally
         {
