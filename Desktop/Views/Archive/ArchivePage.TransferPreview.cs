@@ -8,6 +8,7 @@ using Avalonia.Platform.Storage;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -83,6 +84,15 @@ public partial class ArchivePage
         NativeTransferImportSession? session = null;
         NativeTransferImportDialog? dialog = null;
         string? workDirectory = null;
+        void OnTransferImportCompleted(NativeTransferImportResult applied)
+        {
+            int threads = applied.ThreadsApplied > 0 ? applied.ThreadsApplied : Math.Max(1, applied.NewThreads);
+            BackgroundNotification?.Invoke(new SystemNotificationRequest(
+                SystemNotificationKind.Import,
+                Texts.T("systemNotify.import.title"),
+                Texts.T("systemNotify.import.transferBody", threads),
+                Tag: "import:transfer"));
+        }
         _transferPreviewOpening = true;
         UpdateTransferPreviewAction();
         try
@@ -103,6 +113,7 @@ public partial class ArchivePage
             });
             dialog = TransferImportDialogFactoryForTests?.Invoke(session, chooseFile)
                 ?? new NativeTransferImportDialog(session, chooseFile);
+            dialog.ImportCompleted += OnTransferImportCompleted;
             _transferImportDialog = dialog;
             _transferPreviewOpening = false;
             UpdateTransferPreviewAction();
@@ -118,6 +129,7 @@ public partial class ArchivePage
             bool retained = false;
             if (dialog != null)
             {
+                dialog.ImportCompleted -= OnTransferImportCompleted;
                 try
                 {
                     Task cleanup = dialog.TerminateAsync();

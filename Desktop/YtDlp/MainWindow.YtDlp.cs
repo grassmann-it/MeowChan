@@ -17,8 +17,12 @@ public partial class MainWindow
         YtDlpImportDialog dialog = new(ManualImportIdentity.ImportRoot(target.DownloadRoot), async (url, progress, token) =>
         {
             ManualImportBatch batch = await session.ImportVideoLinkAsync(url, target, progress, token);
-            if (!_isClosing && ReferenceEquals(session, _session) && _mediaPage is { } media)
-                OpenActions.Start(media.RebuildAsync, "media.rebuild-after-video-import");
+            if (!_isClosing && ReferenceEquals(session, _session))
+            {
+                if (_mediaPage is { } media)
+                    OpenActions.Start(media.RebuildAsync, "media.rebuild-after-video-import");
+                NotifyBackgroundVideoImportCompleted(batch);
+            }
             return batch;
         });
         _videoImportDialog = dialog;

@@ -112,10 +112,19 @@ public partial class MainWindow
             MaximumDropRoots = _session.Config.ImportMaxFilesPerBatch
         };
         _manualImportDialog = dialog;
+        bool notifiedCompletion = false;
         void RefreshAfterImport()
         {
             // A finished import changes the library: the Media page reads it again (imports are always derived fresh).
-            if (session.Stage == ManualImportStage.Done && session.Outcome != null) _ = _mediaPage?.RebuildAsync();
+            if (session.Stage == ManualImportStage.Done && session.Outcome is { } outcome)
+            {
+                _ = _mediaPage?.RebuildAsync();
+                if (!notifiedCompletion)
+                {
+                    notifiedCompletion = true;
+                    NotifyBackgroundManualImportCompleted(outcome);
+                }
+            }
         }
         session.Updated += RefreshAfterImport;
         dialog.Closed += OnClosed;

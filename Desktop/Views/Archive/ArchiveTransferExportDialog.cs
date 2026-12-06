@@ -151,6 +151,7 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
     internal TextBlock ResultText => _result;
     internal TextBlock DestinationText => _destination;
     internal ArchiveTransferExportResult? LastResult => _last;
+    internal event Action<ArchiveTransferExportResult>? ExportCompleted;
     internal ArchiveTransferExportCount? Counted => _counted;
     /// <summary>The running count or export; the page awaits it after the window closed so the host operation has ended.</summary>
     internal Task Completion => _completion;
@@ -307,6 +308,7 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
                     _stateKey = "transfer.export.completed"; _errorKey = null;
                     // The same name cannot be used again; the next export needs a new file name.
                     _target = null;
+                    ExportCompleted?.Invoke(result);
                     break;
                 case ArchiveTransferExportError.Canceled:
                     _stateKey = "transfer.export.canceled"; _errorKey = null;

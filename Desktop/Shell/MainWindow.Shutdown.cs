@@ -354,6 +354,7 @@ public partial class MainWindow
     {
         _session.ProjectionPublished -= OnSessionChanged;
         DisposeHiddenShell();
+        DisposeSystemNotifications();
         _session.StartupPreviewChanged -= OnStartupPreviewChanged;
         _session.CatalogReadableChanged -= OnCatalogReadableChanged;
         Texts.Changed -= OnLanguageChanged;

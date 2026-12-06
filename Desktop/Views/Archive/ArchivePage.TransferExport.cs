@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -66,6 +67,12 @@ public partial class ArchivePage
         // The checked rows of the current results page, in list order; an empty selection offers the whole archive only.
         IReadOnlyList<ResourceId> selected = FrozenArchiveSelection();
         ArchiveTransferExportDialog? dialog = null;
+        void OnTransferExportCompleted(ArchiveTransferExportResult result) =>
+            BackgroundNotification?.Invoke(new SystemNotificationRequest(
+                SystemNotificationKind.Export,
+                Texts.T("systemNotify.export.title"),
+                Texts.T("systemNotify.export.transferBody", Math.Max(1, result.Parts.Count)),
+                Tag: "export:transfer"));
         try
         {
             Func<string, Task<string?>> chooseFile = TransferExportChooseFileForTests ?? (async suggested =>
@@ -86,6 +93,7 @@ public partial class ArchivePage
                 finally { file?.Dispose(); }
             });
             dialog = new ArchiveTransferExportDialog(_transferExportHost, selected, chooseFile, _openFolder, _lifetime.Token);
+            dialog.ExportCompleted += OnTransferExportCompleted;
             _transferExportDialog = dialog;
             UpdateTransferHeaderActions();
             if (TransferExportShowForTests is { } show) await show(dialog, owner);
@@ -96,6 +104,7 @@ public partial class ArchivePage
         {
             if (dialog != null)
             {
+                dialog.ExportCompleted -= OnTransferExportCompleted;
                 dialog.Dispose();
                 // Closing cancels the operation; wait until the host has let go of its reader and stage before re-enabling.
                 try { await dialog.Completion; } catch { /* Reported inside the dialog. */ }
