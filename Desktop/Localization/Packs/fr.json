@@ -7171,6 +7171,7 @@
     "booru.searchMemory.clear": "Effacer l’historique",
     "booru.searchMemory.clearPrompt": "Effacer tout l’historique de recherche de cette instance de la source ?",
     "booru.searchMemory.pin": "Épingler le tag",
+    "booru.searchMemory.pinned": "Tag {0} épinglé.",
     "booru.searchMemory.unpin": "Désépingler le tag",
     "booru.searchMemory.tag": "Tag de la source",
     "booru.searchMemory.noPins": "Aucun tag épinglé pour cette source.",

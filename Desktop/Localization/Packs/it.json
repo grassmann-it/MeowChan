@@ -7177,6 +7177,7 @@
     "booru.searchMemory.clear": "Cancella cronologia",
     "booru.searchMemory.clearPrompt": "Cancellare tutta la cronologia delle ricerche di questa istanza della fonte?",
     "booru.searchMemory.pin": "Fissa tag",
+    "booru.searchMemory.pinned": "Tag {0} fissato.",
     "booru.searchMemory.unpin": "Sgancia tag",
     "booru.searchMemory.tag": "Tag della fonte",
     "booru.searchMemory.noPins": "Nessun tag fissato per questa fonte.",

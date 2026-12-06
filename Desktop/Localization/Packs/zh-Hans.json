@@ -7040,6 +7040,7 @@
     "booru.searchMemory.clear": "清空历史",
     "booru.searchMemory.clearPrompt": "要清空此来源实例的全部搜索历史吗？",
     "booru.searchMemory.pin": "固定标签",
+    "booru.searchMemory.pinned": "已固定标签 {0}。",
     "booru.searchMemory.unpin": "取消固定标签",
     "booru.searchMemory.tag": "来源标签",
     "booru.searchMemory.noPins": "此来源没有已固定的标签。",

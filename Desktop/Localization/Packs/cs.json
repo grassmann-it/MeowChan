@@ -7239,6 +7239,7 @@
     "booru.searchMemory.clear": "Vymazat historii",
     "booru.searchMemory.clearPrompt": "Vymazat všechny položky historie pro tuto instanci zdroje?",
     "booru.searchMemory.pin": "Připnout štítek",
+    "booru.searchMemory.pinned": "Štítek {0} připnut.",
     "booru.searchMemory.unpin": "Odepnout štítek",
     "booru.searchMemory.tag": "Štítek zdroje",
     "booru.searchMemory.noPins": "Pro tento zdroj nejsou připnuté žádné štítky.",
