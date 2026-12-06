@@ -164,7 +164,8 @@ internal static class WindowMaterialPolicy
         return None;
     }
 
-    internal const double GrainOpacity = 0.02;
+    // The grain layer the painted surface draws; the contrast gate reads the same value.
+    internal const double GrainOpacity = Theming.ContrastRules.MaterialGrainOpacity;
 
     // A theme's surface.tintHint (0.72..1.00) can only make the tint MORE opaque than the user's slider, never less, so a shared theme
     // cannot force clear glass. No hint (null) states no preference; 1.00 asks for a fully opaque surface.
@@ -206,25 +207,13 @@ internal static class WindowMaterialPolicy
 
     private static bool HasTextContrast(Color background, byte alpha, bool grain, ReadOnlySpan<Color> foregrounds)
     {
-        double opacity = alpha / 255d;
-        double noise = grain ? GrainOpacity : 0;
-        double Bound(byte channel, int under) => (channel * opacity + under * (1 - opacity)) * (1 - noise) + under * noise;
-        // A channel can round once during each of the two compositor blends.
-        double Dark(byte channel) => Math.Max(0, Math.Floor(Bound(channel, 0)) - 1);
-        double Light(byte channel) => Math.Min(255, Math.Ceiling(Bound(channel, 255)) + 1);
-        double min = Luminance(Dark(background.R), Dark(background.G), Dark(background.B));
-        double max = Luminance(Light(background.R), Light(background.G), Light(background.B));
+        // The gate and the painted surface read the same interval: the luminance range the tint reaches over every
+        // backdrop, grain and compositor rounding included.
+        Theming.ContrastRules.MaterialInterval interval = Theming.ContrastRules.MaterialIntervalOf(
+            background.R, background.G, background.B, alpha / 255d, grain);
         foreach (Color foreground in foregrounds)
-        {
-            double ink = Luminance(foreground.R, foreground.G, foreground.B);
-            if ((min + 0.05) / (ink + 0.05) < 4.5 && (ink + 0.05) / (max + 0.05) < 4.5) return false;
-        }
+            if (Theming.ContrastRules.WorstCaseRatio(Theming.ContrastRules.Luminance(foreground.R, foreground.G, foreground.B), interval) < 4.5)
+                return false;
         return true;
-    }
-
-    private static double Luminance(double r, double g, double b)
-    {
-        static double Linear(double value) => value <= 255 * 0.04045 ? value / (255 * 12.92) : Math.Pow((value / 255 + 0.055) / 1.055, 2.4);
-        return 0.2126 * Linear(r) + 0.7152 * Linear(g) + 0.0722 * Linear(b);
     }
 }

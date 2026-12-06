@@ -189,7 +189,7 @@ public sealed class ContrastRulesTests
         Assert.Throws<ArgumentOutOfRangeException>(() => ContrastRules.For((ContrastTheme)42));
     }
 
-    // TS-26: the worst-case composite gate for window material (text over #000 and #FFF behind the tint).
+    // TS-26: the worst-case composite gate for window material (text over every backdrop behind the tint).
     private static readonly Dictionary<string, string> MaterialDark = new(StringComparer.Ordinal)
     {
         ["Workspace.Background"] = "#101014", ["Workspace.Text"] = "#F2F1F6",
@@ -197,25 +197,49 @@ public sealed class ContrastRulesTests
     };
 
     [Theory]
-    [InlineData(0.50, 3.1, 3.2)]
-    [InlineData(0.80, 9.0, 9.4)]
-    [InlineData(1.00, 16.8, 17.0)]
-    public void WorstCaseCompositeMatchesTheReviewedNumbers(double opacity, double low, double high)
+    [InlineData(0.50, 3.107)]
+    [InlineData(0.80, 9.053)]
+    [InlineData(1.00, 16.763)]
+    public void WorstCaseCompositeMatchesTheReviewedNumbers(double opacity, double expected)
     {
-        double ratio = ContrastRules.WorstCaseComposite("#F2F1F6", "#101014", opacity);
-        Assert.InRange(ratio, low, high);
+        // The worst case is the contrast against the interval end nearest the foreground, not against the two extreme backdrops.
+        Assert.Equal(expected, ContrastRules.WorstCaseComposite("#F2F1F6", "#101014", opacity), 3);
     }
 
     [Fact]
-    public void WorstCaseCompositeIsTheLowerOfTheBlackAndWhiteBackdrop()
+    public void WorstCaseCompositeIsTheContrastAgainstTheNearestIntervalEnd()
     {
-        double black = ContrastRules.Contrast("#F2F1F6", ContrastRules.Blend("#101014", "#000000", 0.5));
-        double white = ContrastRules.Contrast("#F2F1F6", ContrastRules.Blend("#101014", "#FFFFFF", 0.5));
-        Assert.True(white < black, "a light backdrop is the worst case for light text on a dark tint");
-        Assert.Equal(white, ContrastRules.WorstCaseComposite("#F2F1F6", "#101014", 0.5));
-        // A light tint with dark text flips the worst case to the black backdrop.
-        double lightWorst = ContrastRules.WorstCaseComposite("#1A1A1A", "#EFECE6", 0.5);
-        Assert.Equal(ContrastRules.Contrast("#1A1A1A", ContrastRules.Blend("#EFECE6", "#000000", 0.5)), lightWorst);
+        ContrastRules.MaterialInterval interval = ContrastRules.MaterialIntervalOf("#101014", 0.5);
+        Assert.True(interval.Max < ContrastRules.Luminance("#F2F1F6"), "light text lies above the interval of a dark tint");
+        Assert.Equal((ContrastRules.Luminance("#F2F1F6") + 0.05) / (interval.Max + 0.05),
+            ContrastRules.WorstCaseComposite("#F2F1F6", "#101014", 0.5));
+        // A light tint with dark text flips the worst case to the dark end of the interval.
+        ContrastRules.MaterialInterval light = ContrastRules.MaterialIntervalOf("#EFECE6", 0.5);
+        Assert.True(ContrastRules.Luminance("#1A1A1A") < light.Min, "dark text lies below the interval of a light tint");
+        Assert.Equal((light.Min + 0.05) / (ContrastRules.Luminance("#1A1A1A") + 0.05),
+            ContrastRules.WorstCaseComposite("#1A1A1A", "#EFECE6", 0.5));
+    }
+
+    [Fact]
+    public void ATransparentTintMeetsItsOwnColourBackdropAndReachesOneToOne()
+    {
+        // At an opacity of 0 the tint is invisible, so the backdrop shows through unchanged and a mid grey meets a mid grey
+        // backdrop at 1:1. Comparing only the two extreme backdrops reported 4.56:1 and passed the gate that the paint path refuses.
+        ContrastRules.MaterialInterval interval = ContrastRules.MaterialIntervalOf("#757575", 0.0);
+        Assert.Equal(0, interval.Min, 6);
+        Assert.Equal(1, interval.Max, 6);
+        Assert.Equal(1, ContrastRules.WorstCaseComposite("#757575", "#757575", 0.0));
+        Assert.True(ContrastRules.WorstCaseComposite("#757575", "#757575", 0.0) < ContrastRules.MaterialMinimum);
+    }
+
+    [Fact]
+    public void TheGrainWidensTheIntervalAndDemandsMoreOpacity()
+    {
+        ContrastRules.MaterialInterval plain = ContrastRules.MaterialIntervalOf("#101014", 0.8);
+        ContrastRules.MaterialInterval grainy = ContrastRules.MaterialIntervalOf("#101014", 0.8, grain: true);
+        Assert.True(grainy.Max > plain.Max, "the grain layer lifts the brightest tint");
+        Assert.True(grainy.Min < plain.Min, "the grain layer darkens the darkest tint");
+        Assert.True(ContrastRules.MinimumMaterialPercent(MaterialDark, grain: true) >= ContrastRules.MinimumMaterialPercent(MaterialDark));
     }
 
     [Fact]
@@ -249,7 +273,7 @@ public sealed class ContrastRulesTests
     public void MinimumMaterialPercentIsTheStartOfAGapFreeAllowedRange()
     {
         int minimum = ContrastRules.MinimumMaterialPercent(MaterialDark);
-        Assert.InRange(minimum, 51, 80);
+        Assert.Equal(62, minimum);
         for (int percent = minimum; percent <= 100; percent++) Assert.Empty(ContrastRules.CheckMaterial(MaterialDark, percent / 100d));
         Assert.NotEmpty(ContrastRules.CheckMaterial(MaterialDark, (minimum - 1) / 100d));
     }

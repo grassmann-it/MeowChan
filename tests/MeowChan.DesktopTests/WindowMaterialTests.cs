@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
@@ -295,10 +296,52 @@ public sealed class WindowMaterialTests
     }
 
     [Theory]
-    [InlineData(60, 1.0, 153, WindowMaterialTintReason.None)]
+    [InlineData("#101014", "#F2F1F6", false)]
+    [InlineData("#101014", "#F2F1F6", true)]
+    [InlineData("#EFECE6", "#1A1A1A", false)]
+    [InlineData("#EFECE6", "#1A1A1A", true)]
+    [InlineData("#757575", "#757575", false)]
+    public void TheRuntimeAlphaAndThePublicGateAgreeOnEveryPalette(string background, string foreground, bool grain)
+    {
+        // The paint path and the published gate read the same interval, so the alpha the runtime picks is exactly the
+        // lowest one the public gate accepts.
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, grain, true);
+        byte alpha = WindowMaterialPolicy.ContrastSafeAlpha(Color.Parse(background), settings, Color.Parse(foreground));
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Workspace.Background"] = background, ["Workspace.Text"] = foreground,
+            ["Workspace.Muted"] = foreground, ["Workspace.Accent"] = foreground,
+        };
+        Assert.Empty(ContrastRules.CheckMaterial(values, alpha / 255d, grain));
+        // The runtime never paints below the slider, so a lower alpha is only comparable when it is still above the floor.
+        int floor = (int)Math.Round(settings.Opacity * 255 / 100d);
+        if (alpha - 1 >= floor)
+            Assert.NotEmpty(ContrastRules.CheckMaterial(values, (alpha - 1) / 255d, grain));
+    }
+
+    [Fact]
+    public void TheGrainDemandsMoreOpacityThanThePlainTint()
+    {
+        // The grain layer widens the interval the tint reaches, so it can only raise the required opacity.
+        Color background = Color.Parse("#101014"), text = Color.Parse("#F2F1F6");
+        var plain = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, false, true);
+        var grainy = plain with { Grain = true };
+        byte withoutGrain = WindowMaterialPolicy.ContrastSafeAlpha(background, plain, text);
+        byte withGrain = WindowMaterialPolicy.ContrastSafeAlpha(background, grainy, text);
+        Assert.True(withGrain >= withoutGrain, "grain must not reduce the required opacity");
+        Assert.True(ContrastRules.MinimumMaterialPercent(
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["Workspace.Background"] = "#101014", ["Workspace.Text"] = "#F2F1F6",
+                ["Workspace.Muted"] = "#F2F1F6", ["Workspace.Accent"] = "#F2F1F6",
+            }, grain: true) >= 62);
+    }
+
+    [Theory]
+    [InlineData(60, null, 153, WindowMaterialTintReason.None)]
     [InlineData(60, 0.90, 230, WindowMaterialTintReason.ThemeHint)]
     [InlineData(60, 0.80, 240, WindowMaterialTintReason.Legibility)]
-    public void TintDescriptionNamesWhyThePaintedTintIsMoreOpaqueThanTheSlider(int slider, double hint, int alpha, WindowMaterialTintReason reason)
+    public void TintDescriptionNamesWhyThePaintedTintIsMoreOpaqueThanTheSlider(int slider, double? hint, int alpha, WindowMaterialTintReason reason)
     {
         var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, slider, false, true);
         WindowMaterialTint tint = WindowMaterialPolicy.DescribeTint(settings, hint, (byte)alpha);
