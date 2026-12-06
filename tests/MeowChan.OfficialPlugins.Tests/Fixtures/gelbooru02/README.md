@@ -30,3 +30,4 @@ a first live comparison needs separate approval in the chat.
 | `malformed-json.json`, `html-page.html`, `xml-error.xml`, `wrong-shape.json` | truncated JSON, an HTML page, an XML authentication error, an object without posts |
 | `too-many-posts.json`, `duplicate-ids.json` | four posts for a limit of three; one id twice |
 | `post-single.json` | a one-element array as the single-post read returns it |
+| `search-tag-categories.json` | three posts separating flat DAPI tags (`Unknown`, including colon-prefixed names and HTML entities), empty `tags`, and missing/null `tags` |

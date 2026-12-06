@@ -39,3 +39,4 @@ that the plugin reads: `id`, `created_at`, `rating`, `score`, `fav_count`,
 | `wrong-shape.json` | an object where a search array is expected |
 | `too-many-posts.json` | four posts (descending ids) for a request limit of three |
 | `search-live-shape.json` | three real general-rated posts of a live search response (see above) |
+| `search-tag-categories.json` | three posts separating grouped fields + flat/unknown fallback, flat-only `tag_string`, and missing/null tag fields |
