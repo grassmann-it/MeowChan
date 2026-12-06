@@ -7,6 +7,50 @@ namespace MeowChan.Tests;
 
 public sealed class HttpPolicyTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Marked429ReturnsWithoutRetryButDefersSecondRequestUntilRetryAfter(bool useDate)
+    {
+        ManualPolicyTime clock = new();
+        TimeSpan delay = TimeSpan.FromSeconds(30);
+        DateTimeOffset retryAt = clock.GetUtcNow() + delay;
+        using RecordingTransport handler = new(clock, (count, _, _) =>
+        {
+            if (count != 1) return Task.FromResult(Response(HttpStatusCode.OK));
+            HttpResponseMessage response = Response(HttpStatusCode.TooManyRequests);
+            try
+            {
+                response.Headers.RetryAfter = useDate ? new RetryConditionHeaderValue(retryAt) : new RetryConditionHeaderValue(delay);
+                response.Headers.TryAddWithoutValidation("cf-mitigated", "challenge");
+                return Task.FromResult(response);
+            }
+            catch { response.Dispose(); throw; }
+        });
+        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
+        using HttpResponseMessage first = await client.GetAsync("https://a.4cdn.org/g/catalog.json",
+            HttpCompletionOption.ResponseHeadersRead).WaitAsync(TestWait.Timeout);
+        Assert.Throws<BrowserChallengeException>(() => BrowserChallengeException.ThrowIfPresent(first));
+        Assert.Equal(1, handler.Count);
+
+        clock.Advance(delay - TimeSpan.FromSeconds(1));
+        using HttpRequestMessage second = new(HttpMethod.Get, "https://a.4cdn.org/a/catalog.json");
+        second.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, true);
+        RequestPolicyDeferredException deferred = await Assert.ThrowsAsync<RequestPolicyDeferredException>(
+            () => client.SendAsync(second).WaitAsync(TestWait.Timeout));
+        Assert.Equal("cooldown", deferred.ReasonCode);
+        Assert.Equal(retryAt, deferred.RetryAt);
+        Assert.Equal(1, handler.Count);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        using HttpRequestMessage resumed = new(HttpMethod.Get, "https://a.4cdn.org/a/catalog.json");
+        resumed.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, true);
+        using HttpResponseMessage next = await client.SendAsync(resumed).WaitAsync(TestWait.Timeout);
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+        Assert.Equal(2, handler.Count);
+    }
+
     [Fact]
     public async Task DeferredModeReturnsCooldownThenReservesNextSlotWithoutHoldingAdmission()
     {

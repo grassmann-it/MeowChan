@@ -539,8 +539,10 @@ public sealed partial class BooruHostHttp : IDisposable
                     job.Close();
                     return deferred;
                 }
+                bool htmlContentType = status == 200 && IsHtml(response.Content.Headers.ContentType?.MediaType);
                 if (browserChallenge)
-                    return Failure(BrowserChallengeException.Code, BrowserChallengeException.Description);
+                    return htmlContentType ? StopForChallenge(state, isCurrent, browserChallenge: true)
+                        : Failure(BrowserChallengeException.Code, BrowserChallengeException.Description);
                 // Decide on redirects and retries before any body byte is read.
                 // A 304 answers the plugin's own conditional request: it is not a redirect and
                 // carries no body. An unconditional 304 stays a terminal 3xx like any other.
@@ -564,7 +566,6 @@ public sealed partial class BooruHostHttp : IDisposable
                     return ProbeFailure(probe, request.Url, status);
                 if (request.SourceId == "gelbooru" && attempt.IsAuthenticated && status is 401 or 403)
                     return Failure("access-denied", "The provider denied access to the Gelbooru account request.", status);
-                bool htmlContentType = status == 200 && IsHtml(response.Content.Headers.ContentType?.MediaType);
                 if (htmlContentType && !allowMislabeledJson) return StopForChallenge(state, isCurrent);
                 byte[] body = await ReadBodyAsync(response.Content, window, abort).ConfigureAwait(false);
                 bool published = false;
@@ -712,7 +713,7 @@ public sealed partial class BooruHostHttp : IDisposable
         return reserveSend(status);
     }
 
-    private HostHttpFailure StopForChallenge(SourceState state, Func<bool> isCurrent)
+    private HostHttpFailure StopForChallenge(SourceState state, Func<bool> isCurrent, bool browserChallenge = false)
     {
         DateTimeOffset until = AddSaturating(_clock.GetUtcNow(), MinimumCooldown);
         lock (state.Gate)
@@ -722,7 +723,7 @@ public sealed partial class BooruHostHttp : IDisposable
             state.CooldownVersion++;
             state.ChallengeUntil = until;
         }
-        return Challenge();
+        return browserChallenge ? Failure(BrowserChallengeException.Code, BrowserChallengeException.Description) : Challenge();
     }
 
     private static HostHttpFailure Challenge() => Failure("http-challenge", "The provider returned an HTML challenge.", 200);

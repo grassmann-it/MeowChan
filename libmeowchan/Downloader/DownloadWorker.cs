@@ -156,6 +156,8 @@ public sealed class DownloadWorker
         using HttpResponseMessage response = await client.SendAsync(request,
             HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         TransferHost = response.RequestMessage?.RequestUri?.IdnHost;
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            RetryAfterDelay = ParseRetryAfter(response.Headers.RetryAfter, _timeProvider);
         MeowChan.Http.BrowserChallengeException.ThrowIfPresent(response);
         MediaRangeValidator? validator = resumable ? MediaRangeValidator.FromResponse(response, acquiringItem.DownloadUri) : null;
         long? contentLength = response.Content.Headers.ContentLength;
@@ -179,8 +181,6 @@ public sealed class DownloadWorker
                 throw new ResumeMediaFromStartException();
         }
         // An unavailable media file is a failed media job, never a thread-removal signal.
-        if (response.StatusCode == HttpStatusCode.TooManyRequests)
-            RetryAfterDelay = ParseRetryAfter(response.Headers.RetryAfter, _timeProvider);
         response.EnsureSuccessStatusCode();
         if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
             throw new HttpRequestException(HttpRequestError.InvalidResponse, response.StatusCode.ToString(), statusCode: response.StatusCode);

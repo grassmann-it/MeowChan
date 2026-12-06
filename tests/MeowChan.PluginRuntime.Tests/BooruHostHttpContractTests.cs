@@ -107,6 +107,48 @@ public sealed class BooruHostHttpContractTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task MarkedHtml200ReturnsBrowserChallengeAndFencesSecondJobForSixtySeconds()
+    {
+        using Rig rig = new((n, _, _) =>
+        {
+            if (n != 1) return Task.FromResult(Response(HttpStatusCode.OK, "[]"));
+            HttpResponseMessage response = new(HttpStatusCode.OK);
+            try
+            {
+                response.Content = new StreamContent(new ThrowingBody(httpException: false));
+                response.Content.Headers.ContentType = new("text/html");
+                response.Headers.TryAddWithoutValidation("cf-mitigated", "challenge");
+                return Task.FromResult(response);
+            }
+            catch { response.Dispose(); throw; }
+        });
+        BooruJob first = rig.Services.OpenJob();
+        try
+        {
+            HostHttpFailure failure = Assert.IsType<HostHttpFailure>(await rig.Send(first).WaitAsync(Bound));
+            Assert.Equal(BrowserChallengeException.Code, failure.Failure.Code);
+            Assert.Equal(1, rig.Sends);
+        }
+        finally { rig.Services.CloseJob(first); }
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(59));
+        BooruJob second = rig.Services.OpenJob();
+        try
+        {
+            HostHttpFailure blocked = Assert.IsType<HostHttpFailure>(await rig.Send(second).WaitAsync(Bound));
+            Assert.Equal("http-challenge", blocked.Failure.Code);
+            Assert.Equal(0, second.Sends);
+            Assert.Equal(1, rig.Sends);
+
+            rig.Clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.IsType<HostHttpResponse>(await rig.Send(second).WaitAsync(Bound));
+            Assert.Equal(1, second.Sends);
+            Assert.Equal(2, rig.Sends);
+        }
+        finally { rig.Services.CloseJob(second); }
+    }
+
+    [Fact]
     public async Task SafebooruDapiEmptyHtml200FailsClosed()
     {
         SourceDescription source = new("safebooruorg", "Safebooru", new("https://safebooru.org/"),
