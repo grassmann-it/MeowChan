@@ -16,12 +16,10 @@ public sealed class MediaWorkViewTests
                 Assert.Equal(Presence.Required, P(id, view));
         Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.toolbar.refresh", view)));
         Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.toolbar.shuffle", view)));
-        // S3: exporting every match is under More in every view, like the ratings manager; "missing files" is a filter field (below).
+        // S3: exporting every match is under More in every view, and "missing files" is a filter field (below).
         Assert.DoesNotContain(WorkViewPolicy.Entries, entry => entry.Id == "media.toolbar.missing");
         Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.toolbar.export-all", view)));
-        // After AP6 the ratings manager is under More in every view; its command (and so its shortcut) is the catalog's.
-        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.toolbar.manage-ratings", view)));
-        Assert.Equal("media.rating.manage", WorkViewPolicy.Get("media.toolbar.manage-ratings").CommandId);
+        Assert.DoesNotContain(WorkViewPolicy.Entries, entry => entry.Id == "media.toolbar.manage-ratings");
     }
 
     [Fact]

@@ -297,12 +297,12 @@ internal sealed partial class GalleryViewer
         foreach (Button button in new Button[] { _overlayToggle, _postOverlayToggle, _fullscreenButton })
         {
             _overflowPanel.Children.Remove(button);
-            _overflowPanel.Children.Insert(_overflowPanel.Children.IndexOf(_manageRatingsButton) - 1, button);
+            _overflowPanel.Children.Insert(_overflowPanel.Children.IndexOf(_findSimilarButton) - 1, button);
         }
         AddMenuHeading("GalleryMenuZoom", "viewer.playback.group.zoom", _fitModeRows.Count > 0 ? _fitModeRows[0].Button : _zoomIn);
         AddMenuHeading("GalleryMenuRotate", "viewer.playback.group.rotate", _rotate);
         AddMenuHeading("GalleryMenuSpread", "viewer.playback.group.spread", _spreadSingle, _spreadSingle);
-        AddMenuHeading("GalleryMenuTags", "viewer.playback.group.tags", _manageRatingsButton);
+        AddMenuHeading("GalleryMenuTags", "viewer.playback.group.tags", _findSimilarButton);
         AddMenuHeading("GalleryMenuFile", "viewer.playback.group.file", _exportOriginal);
         _slideshowHome.Children.Insert(_slideshowHome.Children.IndexOf(_modeSetting), _slideshowHeading);
     }

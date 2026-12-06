@@ -129,10 +129,6 @@ public partial class MainWindow
             _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, readerPane, ReaderShown,
                 () => live.CanFindSimilarCurrentMedium(), live.FindSimilarCurrentMedium, Priority: 100));
         }
-        // The saved-ratings manager is a dialog of the shell; it opens from the media page, the archive and the gallery (which routes it itself).
-        _shortcutRouter.RegisterOwned(new CommandRegistration("media.rating.manage", this,
-            () => _gallery == null && _selectedPage is WorkspacePage.Media or WorkspacePage.Archive,
-            () => !_isClosing && !_ratingManagerOpen, () => _ = ManageMediaRatingsAsync(), Priority: 100));
         RegisterMediaPageCommands();
     }
 

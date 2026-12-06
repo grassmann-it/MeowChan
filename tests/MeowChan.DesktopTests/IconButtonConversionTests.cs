@@ -99,11 +99,11 @@ public sealed class IconButtonConversionTests
         }
         Assert.Equal(new[] { "ArchiveAddBoard", "ArchiveAddSource", "ArchiveEditRatingButton", "ArchiveEmptySearchInMedia", "ArchiveFavoritesFilter",
             // Toggle audit, Archive filters: Apply stays in the footer, the header owns the single close action.
-            "ArchiveFilterApply", "ArchiveLayoutList", "ArchiveLayoutTable", "ArchiveManageRatingsButton",
+            "ArchiveFilterApply", "ArchiveLayoutList", "ArchiveLayoutTable",
             "ArchiveMediaLayoutTable", "ArchiveMediaLayoutTiles",
             "ArchiveMediaSelectionClear", "ArchiveMediaSelectionExport", "ArchiveMediaSelectionGallery", "ArchiveMediaSelectionQueue",
             "ArchiveMediaSelectionSimilar", "ArchiveMediaSelectionStamp", "ArchiveMediaSelectionTag", "ArchiveMediaStampUndo", "ArchiveResetFilters", "ArchiveRetrySearch", "ArchiveRetrySuggestions", "ArchiveTagManage",
-            "ArchiveThreadMediaMenuButton", "ArchiveUseDeviceZone", "PreviewArchiveMediaButton",
+            "ArchiveThreadMediaMenuButton", "ArchiveUseDeviceZone",
             "ReaderFindFilterMedia", "ReaderFindFilterOwnTags", "ReaderFindFilterReplies", "ReaderFindListToggle", "ReaderFindRetry", "ReaderFindSearch",
             "ReaderReferenceClose", "ReaderReferenceToggle", "ReaderReplyDraftCopy", "ReaderReplyDraftHide",
             "ReaderShowNewPosts", "ReaderTagAdd", "ReaderTagManage", "ReaderThreadDayOpen", "ReaderThreadInfoOpen" },

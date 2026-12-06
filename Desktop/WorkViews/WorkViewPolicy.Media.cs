@@ -46,9 +46,6 @@ public static partial class WorkViewPolicy
         // (showing missing files moved to the filter fields below: it is a filter, and its chip shows while it is on).
         new("media.toolbar.export-all", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 40),
         new("media.toolbar.size-overview", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 51),
-        // After AP6 the saved-ratings manager lives under the media page's More in every view; its shortcut is routed by the shell.
-        new("media.toolbar.manage-ratings", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow,
-            "media.rating.manage", OverflowOrder: 50),
         // Filter fields: Barebones keeps name (above), type and favourites; Simple adds source, board, rating and tags;
         // Advanced adds sound, "without media tags" and the tag mode. The rest is under "More filters" (never lost).
         Same("media.filter.kind", WorkViewPage.Media, WorkViewKind.Element, Direct),

@@ -502,9 +502,9 @@ public sealed class ToolbarLayoutTests : IDisposable
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         const string collections = "media.toolbar.collections", refresh = "media.toolbar.refresh";
-        const string ratings = "media.toolbar.manage-ratings", sizes = "media.toolbar.size-overview";
+        const string retiredRatings = "media.toolbar.manage-ratings", sizes = "media.toolbar.size-overview";
         string previous = ToolbarCustomization.Current.Format();
-        var saved = ToolbarLayoutSet.Empty.With(ToolbarCustomizer.MediaBarKey, Layout(order: [sizes, refresh, ratings],
+        var saved = ToolbarLayoutSet.Empty.With(ToolbarCustomizer.MediaBarKey, Layout(order: [sizes, refresh, retiredRatings],
             items: [new(collections, ToolbarPlacement.Bar, false), new(refresh, ToolbarPlacement.Menu, false)]));
         MediaPage page = new(_ => throw new InvalidOperationException("The toolbar does not read media."));
         Window window = new() { Content = page, Width = 1920, Height = 750 };
@@ -520,15 +520,16 @@ public sealed class ToolbarLayoutTests : IDisposable
             string[] Visible() => titleActions.Children.Where(control => control.IsEffectivelyVisible).Select(control => control.Name!).ToArray();
             Assert.Equal(new[] { "MediaCollections", "MediaMore" }, Visible());
             Assert.DoesNotContain(collections, page.HeaderMoreIds);
-            Assert.Equal(new[] { sizes, refresh, ratings }, page.HeaderMoreIds.Where(id => id == refresh || id == ratings || id == sizes));
+            Assert.Equal(new[] { sizes, refresh }, page.HeaderMoreIds.Where(id => id == refresh || id == sizes));
+            Assert.DoesNotContain(retiredRatings, page.HeaderMoreIds);
             Assert.IsType<ContextMenu>(page.ToolbarRow.ContextMenu);
 
             var more = Assert.IsType<Button>(titleActions.Children[^1]);
             var menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
             menu.ShowAt(more);
             Assert.True(menu.IsOpen);
-            Assert.Equal(new[] { "MediaFormatsAndSizes", "MediaRefresh", "MediaManageRatings" }, menu.Items.OfType<MenuItem>()
-                .Where(item => item.Name is "MediaFormatsAndSizes" or "MediaRefresh" or "MediaManageRatings").Select(item => item.Name));
+            Assert.Equal(new[] { "MediaFormatsAndSizes", "MediaRefresh" }, menu.Items.OfType<MenuItem>()
+                .Where(item => item.Name is "MediaFormatsAndSizes" or "MediaRefresh").Select(item => item.Name));
             menu.Hide();
 
             ToolbarCustomization.Load(null);
@@ -536,7 +537,7 @@ public sealed class ToolbarLayoutTests : IDisposable
             window.UpdateLayout();
             Assert.Equal(new[] { "MediaMore" }, Visible());
             Assert.Contains(collections, page.HeaderMoreIds);
-            Assert.Equal(new[] { refresh, ratings, sizes }, page.HeaderMoreIds.Where(id => id == refresh || id == ratings || id == sizes));
+            Assert.Equal(new[] { refresh, sizes }, page.HeaderMoreIds.Where(id => id == refresh || id == sizes));
         }
         finally
         {

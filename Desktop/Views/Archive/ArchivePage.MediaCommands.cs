@@ -859,14 +859,6 @@ public partial class ArchivePage
             if (target != null) FindSimilarMediaRequested?.Invoke(target);
         }, () => similarAvailable && FindSimilarMediaRequested != null && (!frameMenu || menuSidebar!.CanUseMediaActions), Run,
             similarReason ?? MediaMenuReasons.Unavailable, CommandCatalog.Label(PhotoSimilarityMenu.CommandId)));
-        if (surface is MediaMenuSurface.ArchiveTiles or MediaMenuSurface.ArchiveTable && ManageMediaRatingsAsync != null)
-        {
-            const string manageCommand = "media.rating.manage";
-            MenuItem manage = MediaMenuBuilder.ContextCommandItem(session, manageCommand,
-                ManageSelectedMediaRatingsAsync, () => ManageMediaRatingsAsync != null, Run, null, CommandCatalog.Label(manageCommand));
-            AutomationProperties.SetAutomationId(manage, "ArchiveManageRatingsMenu");
-            context.Add(manage);
-        }
         if (_mediaSidebar is { } sidebar && ReferenceEquals(origin, sidebar.FrameArea)
             && sidebar.ExpandedTagsMenuItem(session, Run) is { } tags) context.Add(tags);
         if (surface is MediaMenuSurface.ArchiveTiles or MediaMenuSurface.ArchiveTable && asset?.Asset.Sha256 is { Length: 64 } hash)
@@ -880,7 +872,7 @@ public partial class ArchivePage
             // acts on the whole selection, frozen now, exactly like the media page.
             context.Add(MediaMenuBuilder.Note(Texts.T("media.menu.note.selection", selection.Length)));
             string unavailable = Texts.T("media.selection.reason.unavailable");
-            // Keep the menu selection actions in the same order as the selection bar. The tag action uses the same
+            // The tag action uses the same
             // frozen rows/entries and opens the same quick-tag session as the visible button; it must not fall back
             // to the single file's Rate-and-tag action.
             static string Icon(string commandId) => CommandCatalog.Get(commandId).Icon;

@@ -196,7 +196,8 @@ public sealed class MotionPolicyTests
         Assert.Contains("MotionPolicy.Install()", File.ReadAllText(Root("App.axaml.cs")));
         string main = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml.cs"));
         Assert.Contains("MotionPolicy.SetSetting(_config.Animations)", main);
-        Assert.Contains("await OpenAssetGalleryAsync(row, sender as Control)", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs")));
+        Assert.Contains("await OpenActions.RunAsync(() => OpenAssetGalleryAsync(row, e.Source as Control), \"archive.media.open\")",
+            File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.Gallery.cs")));
         OwnedUiDispatcher.Run(() =>
         {
             Image image = new() { Opacity = 0.25 };

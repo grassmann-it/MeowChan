@@ -323,7 +323,7 @@ internal static class MediaMenuSurfacesChecks
         list.Focus();
         await KeyAsync(list, Key.A, KeyModifiers.Control);
         Require(page.SelectedMediaRows().Count == 2, "Ctrl+A did not select both archive files in " + mode + " mode.");
-        WrapPanel bar = page.FindControl<WrapPanel>("ArchiveMediaSelectionBar")!;
+        Grid bar = page.FindControl<Grid>("ArchiveMediaSelectionStrip")!;
         TextBlock status = page.FindControl<TextBlock>("ArchiveMediaSelectionStatus")!;
         Require(bar.IsVisible && status.Text == Texts.T("media.selection.count", 2), "The selection status is missing or wrong in " + mode + " mode: " + status.Text);
         // D4: a selected tile shows a check mark, so the selection is not colour alone.

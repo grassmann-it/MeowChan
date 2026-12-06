@@ -318,6 +318,7 @@ internal static class MediaLibraryCatalog
         ("media.selection.tag.noneChosen", "Tick at least one occurrence first.", "Hake zuerst mindestens eine Fundstelle an."),
         ("archive.media.selection.name", "Selection in the media tab", "Auswahl im Medien-Tab"),
         ("archive.media.selection.help", "{0}+click adds a file, Shift+click or Shift+arrow keys select a range, {1} selects all, Esc clears the selection. The context menu acts on the focused file; its selection actions act on all selected files.", "{0}+Klick fügt eine Datei hinzu, Umschalt+Klick oder Umschalt+Pfeiltasten wählen einen Bereich, {1} alle, Esc hebt die Auswahl auf. Das Kontextmenü wirkt auf die fokussierte Datei; seine Auswahlaktionen wirken auf alle ausgewählten Dateien."),
+        ("archive.media.selection.quickView", "Press {0} for a quick view of the selected file.", "{0} öffnet die Schnellansicht der ausgewählten Datei."),
         ("media.group.favorite.all", "Favorite: all", "Favorit: alle"),
         ("media.group.favorite.some", "Favorite: some", "Favorit: einige"),
         ("media.group.favorite.none", "Favorite: none", "Favorit: keine"),

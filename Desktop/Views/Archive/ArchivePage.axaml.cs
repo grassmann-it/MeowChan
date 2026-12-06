@@ -771,6 +771,7 @@ public partial class ArchivePage : UserControl
 
     private void RenderMedia()
     {
+        CloseMediaSelectionOverflow();
         ConfigureArchiveMediaFavorites();
         ConfigureMediaRatings();
         DataGrid grid = ArchiveMediaGrid;
@@ -802,12 +803,17 @@ public partial class ArchivePage : UserControl
         empty.IsVisible = shown.Count == 0;
         ArchiveNoMediaState.IsVisible = shown.Count == 0;
         LocalizeArchiveMediaEmptyState();
-        int total = _thread?.MediaPositions.Count ?? 0;
-        ArchiveThreadMediaTotal.IsVisible = total > 0;
-        if (total > 0) ArchiveThreadMediaTotal.Text = Texts.T("thread.media.total", total);
+        UpdateSavedMediaTabHeader();
         UpdateActions();
         FollowSavedMediaSelection();
         SyncArchiveDock();
+    }
+
+    private void UpdateSavedMediaTabHeader()
+    {
+        ArchiveMediaTab.Header = _thread?.MediaPositions.Count is > 0 and var total
+            ? Texts.T("archive.mediaCount", total.ToString("N0", Texts.Culture))
+            : Texts.T("archive.media");
     }
 
     private IReadOnlyList<ArchiveAssetRow> VisibleAssets()
@@ -854,7 +860,6 @@ public partial class ArchivePage : UserControl
         RefreshArchiveButton.IsEnabled = readReady;
         PreviousThreadsButton.IsEnabled = readReady && _listOffset > 0;
         NextThreadsButton.IsEnabled = readReady && _listOffset + _archivePageSize < _listTotal;
-        PreviewArchiveMediaButton.IsEnabled = ready && SelectedMediaRow() != null;
         ArchiveOpenGallery.IsEnabled = ready && _selectedThread != null;
         ArchiveReadPosts.IsEnabled = CanExpandReader;
         ArchiveResultsGallery.IsEnabled = ready && _listTotal > 0;
@@ -1192,12 +1197,6 @@ public partial class ArchivePage : UserControl
         finally { bitmap?.Dispose(); }
     }
 
-    private async void OnPreviewClick(object? sender, RoutedEventArgs e)
-    {
-        if (_ended || _busy || !_available || SelectedMediaRow() is not ArchiveAssetRow row) return;
-        await OpenAssetGalleryAsync(row, sender as Control);
-    }
-
     private void ClosePreview()
     {
         ++_previewRequest;
@@ -1225,6 +1224,7 @@ public partial class ArchivePage : UserControl
         if (!_applyingMediaRestore && !IsPendingMediaSelectionEcho(sender)) ++_mediaPositionRequest;
         // Only the list that is shown is read; switching between list and tiles carries the selection over (RestoreMediaPosition).
         if (sender is DataGrid && _mediaTiles || sender is ListBox && !_mediaTiles) return;
+        CloseMediaSelectionOverflow();
         UpdateActions();
         FollowSavedMediaSelection();
     }
@@ -1445,7 +1445,7 @@ public partial class ArchivePage : UserControl
         CommandBindings.Apply(ArchiveFavoritesOverview, "favorites.open", iconWithLabel: true);
         ArchiveReferencesTab.Header = ReferencesTabHeader();
         ArchivePostsTab.Header = Texts.T("archive.posts");
-        ArchiveMediaTab.Header = Texts.T("archive.media");
+        UpdateSavedMediaTabHeader();
         LocalizeMediaLayoutSwitch();
         ArchiveFavoritesFilter.Content = Texts.T("archive.favoritesOnly");
         // Replacing translated labels clears selection synchronously; it is not a new user choice.

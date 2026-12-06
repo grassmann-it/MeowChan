@@ -18,6 +18,50 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class ActionToolBarRenderedStretchTests
 {
+    [Fact]
+    public void WidthDrivenOverflowReturnsOnlyAfterTheHysteresisMargin() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        const int margin = 16;
+        ActionToolBar bar = new() { OverflowHysteresis = margin, HorizontalAlignment = HorizontalAlignment.Left };
+        Button first = new() { Width = 70 }, second = new() { Width = 90 };
+        Button third = new() { Width = 100 }, fourth = new() { Width = 110 };
+        ToolBar.SetOverflowMode(first, OverflowMode.Never);
+        ToolBar.SetOverflowMode(second, OverflowMode.Never);
+        ToolBar.SetOverflowMode(third, OverflowMode.AsNeeded);
+        ToolBar.SetOverflowMode(fourth, OverflowMode.AsNeeded);
+        foreach (Button button in new[] { first, second, third, fourth }) bar.Items.Add(button);
+        Window window = new() { Width = 720, Height = 300, Content = bar };
+        try
+        {
+            window.Show();
+            double fullWidth = first.Width + second.Width + third.Width + fourth.Width + 3 * ActionToolBarPanel.ItemGap;
+            Check(fullWidth + margin, overflow: false);
+            Check(fullWidth - 1, overflow: true);
+            Check(fullWidth + 1, overflow: true);
+            Check(fullWidth - 1, overflow: true);
+            Check(fullWidth + margin - 1, overflow: true);
+            Check(fullWidth + margin, overflow: false);
+            Check(fullWidth + 1, overflow: false);
+            Check(fullWidth - 1, overflow: true);
+
+            void Check(double width, bool overflow)
+            {
+                bar.Width = width;
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    Assert.Equal(overflow, bar.More!.IsVisible);
+                    Assert.Equal(overflow ? new[] { fourth } : Array.Empty<Button>(), bar.OverflowHost!.Children.OfType<Button>());
+                    Assert.Equal(overflow ? new[] { first, second, third } : new[] { first, second, third, fourth },
+                        bar.DirectHost!.Children.OfType<Button>());
+                }
+            }
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

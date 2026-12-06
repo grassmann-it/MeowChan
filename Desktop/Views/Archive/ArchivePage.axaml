@@ -983,25 +983,32 @@
                                         </Grid>
                                         <StackPanel x:Name="ArchiveMediaFooter" AutomationProperties.AutomationId="ArchiveMediaFooter" Grid.Row="2" Spacing="{StaticResource Workspace.Space.8}">
                                             <TextBlock x:Name="ArchiveRatingStatus" wv:WorkViewElement.Id="reader.media.rating-error" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" />
-                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                                <controls:TrimTipTextBlock x:Name="ArchiveThreadMediaTotal" Classes="muted tnum"
-                                                                           VerticalAlignment="Center" IsVisible="False" />
-                                                <desktop:ActionToolBar x:Name="ReaderMediaActions" AutomationProperties.AutomationId="ReaderMediaActions" Grid.Column="1" HorizontalAlignment="Right" PrioritizedOverflow="True">
-                                                    <desktop:ActionToolBar.Styles>
-                                                        <!-- Direct actions leave focus on the selected media. Menu actions need keyboard focus. -->
-                                                        <Style Selector="Button.reader-media-footer-action:not(:in-overflow)">
-                                                            <Setter Property="Focusable" Value="False" />
-                                                            <Setter Property="IsTabStop" Value="False" />
-                                                        </Style>
-                                                        <Style Selector="Button.reader-media-footer-action:in-overflow">
-                                                            <Setter Property="Focusable" Value="True" />
-                                                            <Setter Property="IsTabStop" Value="True" />
-                                                        </Style>
-                                                    </desktop:ActionToolBar.Styles>
-                                                    <Button x:Name="ArchiveEditRatingButton" AutomationProperties.AutomationId="ArchiveEditRatingButton" Classes="reader-media-footer-action" wv:WorkViewElement.Id="reader.media.edit-rating" IsEnabled="False" Click="OnEditMediaRatingClick" />
-                                                    <Button x:Name="PreviewArchiveMediaButton" AutomationProperties.AutomationId="PreviewArchiveMediaButton" wv:WorkViewElement.Id="reader.media.preview" Tag="archive.preview" Classes="localized reader-media-footer-action" Click="OnPreviewClick" />
-                                                    <Button x:Name="ArchiveManageRatingsButton" AutomationProperties.AutomationId="ArchiveManageRatingsButton" Classes="reader-media-footer-action" wv:WorkViewElement.Id="reader.media.manage-ratings" Click="OnManageMediaRatingsClick" />
+                                            <Grid x:Name="ArchiveMediaSelectionStrip" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                                                  AutomationProperties.AutomationId="ArchiveMediaSelectionStrip" IsVisible="False">
+                                                <desktop:ActionToolBar x:Name="ReaderMediaActions" AutomationProperties.AutomationId="ReaderMediaActions"
+                                                                       HorizontalAlignment="Left" PrioritizedOverflow="True" OverflowHysteresis="16">
+                                                    <Button x:Name="ArchiveMediaSelectionGallery" AutomationProperties.AutomationId="ArchiveMediaSelectionGallery"
+                                                            wv:WorkViewElement.Id="reader.media.selection.gallery" Click="OnMediaSelectionGalleryClick" />
+                                                    <Button x:Name="ArchiveEditRatingButton" AutomationProperties.AutomationId="ArchiveEditRatingButton"
+                                                            wv:WorkViewElement.Id="reader.media.edit-rating" IsEnabled="False" Click="OnEditMediaRatingClick" />
+                                                    <Button x:Name="ArchiveMediaSelectionTag" AutomationProperties.AutomationId="ArchiveMediaSelectionTag"
+                                                            wv:WorkViewElement.Id="reader.media.selection.tag" Click="OnMediaSelectionTagClick" />
+                                                    <Button x:Name="ArchiveMediaSelectionQueue" AutomationProperties.AutomationId="ArchiveMediaSelectionQueue"
+                                                            wv:WorkViewElement.Id="reader.media.selection.queue" Click="OnMediaSelectionQueueClick" />
+                                                    <Button x:Name="ArchiveMediaSelectionExport" AutomationProperties.AutomationId="ArchiveMediaSelectionExport"
+                                                            wv:WorkViewElement.Id="reader.media.selection.export" Click="OnMediaSelectionExportClick" />
+                                                    <Button x:Name="ArchiveMediaSelectionStamp" AutomationProperties.AutomationId="ArchiveMediaSelectionStamp"
+                                                            wv:WorkViewElement.Id="reader.media.selection.stamp" Click="OnMediaSelectionStampClick" ToolTip.ShowOnDisabled="True" />
+                                                    <Button x:Name="ArchiveMediaSelectionSimilar" AutomationProperties.AutomationId="ArchiveMediaSelectionSimilar"
+                                                            wv:WorkViewElement.Id="reader.media.selection.similar" Click="OnFindSimilarMediaClick" ToolTip.ShowOnDisabled="True" IsVisible="False" />
                                                 </desktop:ActionToolBar>
+                                                <StackPanel x:Name="ArchiveMediaSelectionBar" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                                            AutomationProperties.AutomationId="ArchiveMediaSelectionBar" Spacing="{StaticResource Workspace.Space.8}">
+                                                    <controls:TrimTipTextBlock x:Name="ArchiveMediaSelectionStatus" Classes="tnum" MaxWidth="132"
+                                                                               VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                                    <Button x:Name="ArchiveMediaSelectionClear" AutomationProperties.AutomationId="ArchiveMediaSelectionClear"
+                                                            Classes="bar-icons-only" Click="OnMediaSelectionClearClick" />
+                                                </StackPanel>
                                             </Grid>
                                         </StackPanel>
                                     </Grid>
@@ -1079,29 +1086,12 @@
                             </WrapPanel>
                             </Border>
                         </Grid>
-                        <StackPanel x:Name="ArchiveMediaSelectionStrip" Grid.Row="1" AutomationProperties.AutomationId="ArchiveMediaSelectionStrip"
-                                    Margin="{StaticResource Workspace.Inset.MediaTab}" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
-                            <WrapPanel x:Name="ArchiveMediaSelectionActions" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
-                                <WrapPanel x:Name="ArchiveMediaSelectionBar" AutomationProperties.AutomationId="ArchiveMediaSelectionBar"
-                                           ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
-                                    <TextBlock x:Name="ArchiveMediaSelectionStatus" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                    <Button x:Name="ArchiveMediaSelectionTag" Click="OnMediaSelectionTagClick" />
-                                    <Button x:Name="ArchiveMediaSelectionQueue" Click="OnMediaSelectionQueueClick" />
-                                    <Button x:Name="ArchiveMediaSelectionGallery" Click="OnMediaSelectionGalleryClick" />
-                                    <Button x:Name="ArchiveMediaSelectionExport" Click="OnMediaSelectionExportClick" />
-                                    <Button x:Name="ArchiveMediaSelectionClear" Click="OnMediaSelectionClearClick" />
-                                </WrapPanel>
-                                <Button x:Name="ArchiveMediaSelectionStamp" AutomationProperties.AutomationId="ArchiveMediaSelectionStamp"
-                                        Click="OnMediaSelectionStampClick" ToolTip.ShowOnDisabled="True" />
-                                <Button x:Name="ArchiveMediaSelectionSimilar" AutomationProperties.AutomationId="ArchiveMediaSelectionSimilar"
-                                        Click="OnFindSimilarMediaClick" ToolTip.ShowOnDisabled="True" IsVisible="False" />
-                            </WrapPanel>
-                            <WrapPanel x:Name="ArchiveMediaStampResult" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
-                                <TextBlock x:Name="ArchiveMediaStampStatus" AutomationProperties.AutomationId="ArchiveMediaStampStatus"
-                                           VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                <Button x:Name="ArchiveMediaStampUndo" AutomationProperties.AutomationId="ArchiveMediaStampUndo" Click="OnMediaStampUndoClick" />
-                            </WrapPanel>
-                        </StackPanel>
+                        <WrapPanel x:Name="ArchiveMediaStampResult" Grid.Row="1" Margin="{StaticResource Workspace.Inset.MediaTab}"
+                                   ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+                            <TextBlock x:Name="ArchiveMediaStampStatus" AutomationProperties.AutomationId="ArchiveMediaStampStatus"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <Button x:Name="ArchiveMediaStampUndo" AutomationProperties.AutomationId="ArchiveMediaStampUndo" Click="OnMediaStampUndoClick" />
+                        </WrapPanel>
                     </Grid>
                 </Border>
             </Grid>

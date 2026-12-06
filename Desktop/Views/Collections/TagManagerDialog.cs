@@ -17,6 +17,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Tags;
 
@@ -31,6 +32,7 @@ namespace MeowChan;
 /// </summary>
 internal sealed class TagManagerDialog : Window
 {
+    private const string ManageRatingsCommand = "media.rating.manage";
     private readonly TagManagerSession _session;
     private readonly TextBlock _intro = new() { TextWrapping = TextWrapping.Wrap };
     private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("TagManagerEmpty", string.Empty, sentenceName: "TagManagerEmptyText");
@@ -60,6 +62,7 @@ internal sealed class TagManagerDialog : Window
     private readonly TextBlock _error = new() { Name = "TagManagerError", TextWrapping = TextWrapping.Wrap };
     private readonly Button _close = new() { Name = "TagManagerClose" };
     private readonly Button _artistOverview = new() { Name = "TagManagerArtistOverview" };
+    private readonly Button _manageRatings = new() { Name = "TagManagerManageRatings", IsVisible = false };
     // Orphaned local media tag assignments: shown and removable explicitly, never retargeted.
     private readonly StackPanel _orphans = new() { Name = "TagManagerOrphans", Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _orphanText = new() { Name = "TagManagerOrphanText", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
@@ -148,17 +151,33 @@ internal sealed class TagManagerDialog : Window
     internal Button DuplicateMergeButton => _duplicateMerge;
     private readonly Func<CancellationToken, Task<IReadOnlyList<ArtistOverviewRow>>>? _readArtists;
     private readonly CancellationToken _lifetime;
+    private readonly CommandRouter _commands;
     private CancellationTokenSource? _artistLoading;
     private ArtistOverviewDialog? _artistWindow;
     internal MediaFilterTerm? ArtistFilter { get; private set; }
 
     internal TagManagerDialog(TagManagerSession session, Func<CancellationToken, Task<IReadOnlyList<ArtistOverviewRow>>>? readArtists = null,
-        CancellationToken lifetime = default)
+        CancellationToken lifetime = default, Func<Window, Task>? manageRatings = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _readArtists = readArtists;
         _lifetime = lifetime;
         Name = "TagManagerDialog";
+        _commands = new CommandRouter(this);
+        if (manageRatings != null)
+        {
+            _manageRatings.IsVisible = true;
+            AutomationProperties.SetAutomationId(_manageRatings, _manageRatings.Name);
+            void OpenRatings() => OpenActions.Start(() => manageRatings(this), ManageRatingsCommand);
+            _manageRatings.Command = new DelegateCommand(OpenRatings);
+            _commands.RegisterOwned(new(ManageRatingsCommand, this, () => IsVisible && !_closed,
+                () => _manageRatings.IsEnabled, OpenRatings));
+            KeyDown += (_, e) =>
+            {
+                using var context = EffectiveShortcutBindings.EnterKeyContext("dialog:tag-manager");
+                _commands.Route(e);
+            };
+        }
         // R15 modal pass: L-step master-detail layout with fillBody so the virtualized tag list grows with the window.
         DialogWindow.Configure(this, DialogSize.L, modal: true);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
@@ -279,7 +298,7 @@ internal sealed class TagManagerDialog : Window
         _empty.IsVisible = false;
         body.Children.Add(_empty);
         body.Children.Add(_populated);
-        var footer = DialogFooter.Build(_close, leading: new[] { _artistOverview }, status: _status, statusAbove: true);
+        var footer = DialogFooter.Build(_close, leading: new[] { _artistOverview, _manageRatings }, status: _status, statusAbove: true);
         DialogWindow.Frame(this, DialogFrame.Build(DialogSections.Subtitle(_intro), DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error), fillBody: true),
             modal: true, captionName: "TagManagerChrome");
 
@@ -694,6 +713,7 @@ internal sealed class TagManagerDialog : Window
         Label(_duplicateMerge, "tags.duplicates.merge");
         Label(_artistOverview, "tags.manage.artistOverview");
         _artistOverview.IsVisible = _readArtists is not null;
+        if (_manageRatings.IsVisible) CommandBindings.Apply(_manageRatings, ManageRatingsCommand, iconWithLabel: true);
         _selectHint.Text = Texts.T("tags.merge.selectHint", PlatformKeyNames.Primary());
         _mergeTargetLabel.Text = Texts.T("tags.merge.target");
         string targetName = (_mergeTarget.SelectedItem as TagManagerRow)?.Name ?? string.Empty;
@@ -924,6 +944,7 @@ internal sealed class TagManagerDialog : Window
         _aliasAdd.IsEnabled = ready && current != null && !string.IsNullOrWhiteSpace(_aliasName.Text);
         _aliasRemove.IsEnabled = ready && _aliasList.SelectedItem != null;
         _artistOverview.IsEnabled = _artistLoading is null && !_session.Busy && !asking;
+        _manageRatings.IsEnabled = _artistOverview.IsEnabled;
         _parentAdd.IsEnabled = ready && !asking && current != null && _parentPicker.SelectedItem is TagManagerRow;
         _parentRemove.IsEnabled = ready && !asking && current != null && _parentList.SelectedItem is TagManagerRow;
         _duplicateMerge.IsEnabled = ready && _duplicateList.SelectedItem != null && !asking;
@@ -946,6 +967,7 @@ internal sealed class TagManagerDialog : Window
     {
         if (_closed) return;
         _closed = true;
+        _commands.Dispose();
         _artistLoading?.Cancel();
         _search.CancelPendingQuery();
         _session.Updated -= OnSessionUpdated; Texts.Changed -= OnLanguageChanged;

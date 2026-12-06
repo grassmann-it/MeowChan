@@ -127,8 +127,8 @@ public sealed class ThreadMediaCountTests
             {
                 ArchivedThreadView view = BooruComponentDispatcher.Wait(ReadViewAsync(OpenReader));
                 Await(archive.LoadThreadAsync(ThreadId, true, view));
-                TextBlock archiveCount = archive.FindControl<TextBlock>("ArchiveThreadMediaTotal")!;
-                Assert.Equal(Texts.T("thread.media.total", 100), archiveCount.Text);
+                TabItem archiveTab = archive.FindControl<TabItem>("ArchiveMediaTab")!;
+                Assert.Equal(Texts.T("archive.mediaCount", "100"), archiveTab.Header);
 
                 media.ShowOnlyThread(ThreadId, "Captured media");
                 Task build = media.ActivateAsync();

@@ -1,9 +1,12 @@
 using System.Runtime.CompilerServices;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.DesktopTests;
 
@@ -96,20 +99,34 @@ public sealed class A11ySollteTests : IDisposable
         Assert.Equal(expected, Texts.Count("export.scope.selection", count));
     }
 
-    [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public void AReducedMediaActionReturnsFocusToTheSelectedRevision(bool omitted, bool moreVisible) =>
-        SavedMediaReaderTests.CheckFooterPreviewFocus((bar, preview) =>
+    [Fact]
+    public void TheCompactArchiveActionsKeepAccessibleNamesAndTheClearButtonRestoresListFocus() =>
+        SavedMediaReaderTests.Run((page, window) =>
         {
-            // FOK review §1: “Fokus beim Klick bzw. nach Dialogschluss auf das Leitelement zurückgeben.”
-            ActionToolBar.SetOmitted(preview, omitted);
-            bar.Width = moreVisible ? 64 : 1600;
-            TopLevel.GetTopLevel(bar)!.UpdateLayout();
-            Assert.Contains(preview, omitted ? bar.OmittedHost.Children : bar.OverflowHost!.Children);
-            Assert.Equal(moreVisible, bar.More!.IsEffectivelyVisible);
-            Assert.False(bar.More.IsChecked == true);
+            page.OpenMediaGallery = (_, _, _) => Task.CompletedTask;
+            page.MediaTilesPreference = true;
+            ListBox tiles = page.FindControl<ListBox>("ArchiveMediaTiles")!;
+            tiles.SelectedItem = tiles.Items.OfType<ArchiveAssetRow>().Single(row => !row.Asset.IsCurrent);
+            Grid row = page.FindControl<Grid>("ArchiveMediaSelectionStrip")!;
+            row.Width = 330;
+            window.UpdateLayout();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Button gallery = page.FindControl<Button>("ArchiveMediaSelectionGallery")!;
+            Button rate = page.FindControl<Button>("ArchiveEditRatingButton")!;
+            Button clear = page.FindControl<Button>("ArchiveMediaSelectionClear")!;
+            Assert.All(new[] { gallery, rate }, button =>
+            {
+                Assert.Contains(ToolbarBarPresenter.IconsOnlyClass, button.Classes);
+                Assert.True(button.Focusable && button.IsTabStop);
+                Assert.Equal(Assert.IsType<string>(button.Content), AutomationProperties.GetName(button));
+            });
+            Assert.Equal(Texts.T("media.selection.clear"), AutomationProperties.GetName(clear));
+            clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Empty(page.SelectedMediaRows());
+            Assert.False(row.IsVisible);
+            Assert.True(tiles.IsKeyboardFocusWithin);
         });
 
     private static string Source(string relative, [CallerFilePath] string file = "") =>

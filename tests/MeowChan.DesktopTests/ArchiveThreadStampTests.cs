@@ -39,8 +39,8 @@ public sealed class ArchiveThreadStampTests
             foreach (ArchiveAssetRow row in media.ItemsSource!.Cast<ArchiveAssetRow>().Take(2))
                 media.SelectedItems.Add(row);
             Layout(window);
-            WrapPanel actions = Assert.Single(window.GetVisualDescendants().OfType<WrapPanel>(), panel => panel.Name == "ArchiveMediaSelectionActions");
-            Button[] buttons = actions.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible).ToArray();
+            ActionToolBar actions = ById<ActionToolBar>(window, "ReaderMediaActions");
+            Button[] buttons = actions.DirectHost!.Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
             Assert.Contains(buttons, button => button.Name == "ArchiveMediaSelectionTag");
             Assert.Contains(buttons, button => button.Name == "ArchiveMediaSelectionStamp");
             Assert.All(buttons, button => { Assert.True(button.Focusable); Assert.True(button.IsTabStop); });
@@ -130,7 +130,6 @@ public sealed class ArchiveThreadStampTests
             tabs.SelectedItem = ById<TabItem>(window, "ArchiveMediaTab");
             Layout(window);
             DataGrid media = ById<DataGrid>(window, "ArchiveMediaGrid");
-            Button selectionStamp = ById<Button>(window, "ArchiveMediaSelectionStamp");
             Button undo = ById<Button>(window, "ArchiveMediaStampUndo");
             Assert.True(media.Focus());
             TagId tag = store.Define("tabby").Tag;
@@ -142,6 +141,7 @@ public sealed class ArchiveThreadStampTests
             ArchiveAssetRow row = media.ItemsSource!.Cast<ArchiveAssetRow>().First();
             media.SelectedItem = row;
             Layout(window);
+            Button selectionStamp = ById<Button>(window, "ArchiveMediaSelectionStamp");
             Assert.True(selectionStamp.IsEffectivelyVisible);
             Assert.False(selectionStamp.IsEnabled);
             Assert.Contains(Texts.T("tags.quick.archive.emptyStamp"), AutomationProperties.GetHelpText(selectionStamp));

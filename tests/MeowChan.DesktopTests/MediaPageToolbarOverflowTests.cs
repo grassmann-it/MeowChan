@@ -103,13 +103,13 @@ public sealed class MediaPageToolbarOverflowTests
             Assert.Equal("book-open", MenuIcons.KeyOf(groups[0][1]));
             Assert.Equal(4, groups[1].Count(item => item.Name != "MediaMenuSection"));
             Assert.All(groups[1].Where(item => item.Name != "MediaMenuSection"), item => Assert.StartsWith("All matches: ", Assert.IsType<string>(item.Header)));
-            Assert.Equal(new[] { "MediaRefresh", "MediaFolders", "MediaManageRatings", "MediaFormatsAndSizes" }, groups[2].Select(item => item.Name));
+            Assert.Equal(new[] { "MediaRefresh", "MediaFolders", "MediaFormatsAndSizes" }, groups[2].Select(item => item.Name));
             Assert.Equal(new[] { Texts.T("media.toolbar.viewMenu"), Texts.T("media.toolbar.focusMode") }, groups[3].Select(item => item.Header));
             Assert.True(page.HeaderMoreIds.SequenceEqual(new[]
             {
                 "media.toolbar.collections", "media.toolbar.albums", "media.toolbar.queue-walk",
                 "media.toolbar.queue-all", "media.toolbar.tag-all", "media.toolbar.stamp-all", "media.toolbar.export-all",
-                "media.toolbar.refresh", "media.toolbar.folders", "media.toolbar.manage-ratings", "media.toolbar.size-overview", "media.toolbar.focus"
+                "media.toolbar.refresh", "media.toolbar.folders", "media.toolbar.size-overview", "media.toolbar.focus"
             }));
         }
         finally

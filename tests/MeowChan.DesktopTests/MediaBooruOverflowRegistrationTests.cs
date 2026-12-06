@@ -23,7 +23,7 @@ public sealed class MediaBooruOverflowRegistrationTests
             new[]
             {
                 "_layoutButton", "_focus", "_refresh", "_shuffle",
-                "_exportAll", "_manageRatings", "_sizeOverviewTool", "_booruOpen", "_queueWalk", "_taggingPageOpen", "_queueAll",
+                "_exportAll", "_sizeOverviewTool", "_booruOpen", "_queueWalk", "_taggingPageOpen", "_queueAll",
                 "_tagAllMatches", "_stampAllMatches", "_mediaFolders", "_collections", "_albums"
             },
             Regex.Matches(overflow.Groups["controls"].Value, @"\b_[A-Za-z][A-Za-z0-9]*\b")
@@ -53,7 +53,7 @@ public sealed class MediaBooruOverflowRegistrationTests
         Assert.Contains("if (!_lifetime.IsCancellationRequested && _canOpenBooru?.Invoke() == true)", source);
         Assert.Contains("_booruOpen.Click += (_, _) => InvokeBooruOverflow()", view);
         Assert.Contains("LocalizeBooruOverflow();", view);
-        Assert.Contains("_exportAll, _manageRatings, _sizeOverviewTool, _booruOpen,", source);
+        Assert.Contains("_exportAll, _sizeOverviewTool, _booruOpen,", source);
         Assert.Contains("_layoutButton, _focus, _sidebarToggles", source);
     }
 

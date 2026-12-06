@@ -123,6 +123,11 @@ internal static class ArchivePageChecks
         await Program.WaitUntilAsync(() => window.FocusManager!.GetFocusedElement() is Visual focused
             && focused.GetVisualAncestors().Contains(page.FindControl<ListBox>("ArchivePosts")!));
 
+        Click(page.FindControl<Button>("ArchiveOpenGallery")!);
+        await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer viewer
+            && viewer.CurrentEntry?.Key.Thread == id);
+        Click(GalleryControl<Button>((GalleryViewer)gallery.Content!, "GalleryClose"));
+
         // A captured self-quote exercises the real quote/reader path without changing source data.
         CapturedPost quotePost = page.CurrentThread!.GetPosts().Single();
         ArchiveAssetRow quoteAsset = media.ItemsSource.Cast<ArchiveAssetRow>().Single();
@@ -179,17 +184,21 @@ internal static class ArchivePageChecks
         if (mediaTiles.IsVisible) mediaTiles.SelectedItem = previewAsset;
         else media.SelectedItem = previewAsset;
         await FlushAsync();
-        Require(page.FindControl<Button>("PreviewArchiveMediaButton")!.IsEnabled,
-            "Selecting the visible saved-media item did not enable its preview action.");
+        Button openSavedMedia = page.FindControl<Button>("ArchiveMediaSelectionGallery")!;
+        Require(openSavedMedia.IsEffectivelyVisible && openSavedMedia.IsEnabled,
+            "Selecting the visible saved-media item did not enable its gallery action.");
         // Supersede an off-thread saved-media association before it can publish its overlay.
-        Click(page.FindControl<Button>("PreviewArchiveMediaButton")!);
+        Control mediaList = mediaTiles.IsVisible ? mediaTiles : media;
+        KeyEventArgs quickView = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space };
+        mediaList.RaiseEvent(quickView);
+        Require(quickView.Handled, "Space in the saved-media list did not start a quick view.");
         await window.OpenGalleryAsync(id, origin: focusOrigin);
         GalleryViewer associationWinner = (GalleryViewer)gallery.Content!;
         await FlushAsync();
         Require(ReferenceEquals(gallery.Content, associationWinner),
             "A superseded saved-media association replaced the newer gallery.");
         Click(GalleryControl<Button>(associationWinner, "GalleryClose"));
-        Click(page.FindControl<Button>("PreviewArchiveMediaButton")!);
+        Click(openSavedMedia);
         await Program.WaitUntilAsync(() => gallery.IsVisible);
         try
         {

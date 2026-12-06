@@ -60,7 +60,7 @@ public sealed class ReaderToolbarAppearanceTests
                     mediaTools.Any(action => AutomationProperties.GetAutomationId(action) == "ArchiveFavoritesFilter"));
                 Assert.Equal(!tiles && view == WorkView.Advanced,
                     mediaTools.Any(action => AutomationProperties.GetAutomationId(action) == "ArchiveMediaColumnsButton"));
-                AssertBarActions(page, "ReaderMediaActions", mayBeEmpty: view == WorkView.Barebones);
+                Assert.False(page.FindControl<Grid>("ArchiveMediaSelectionStrip")!.IsVisible);
 
                 Assert.Equal(view == WorkView.Barebones, find.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass));
                 Assert.Equal(view == WorkView.Barebones, tags.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass));

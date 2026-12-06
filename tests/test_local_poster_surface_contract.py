@@ -84,7 +84,7 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
             "else if (current is InvalidDataException)",
             'return "archive.invalidImage";')
         decode = section(self.archive_page, "internal static async Task<Bitmap?> DecodeThumbnailAsync(",
-                         "private async void OnPreviewClick(")
+                         "private void ClosePreview()")
         self.assert_ordered(decode,
             "bool distinguishVerificationFailure = false",
             "await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, allowsMedia, cancellationToken)",
