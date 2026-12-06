@@ -17,6 +17,9 @@ internal sealed class DockReplyList : Grid
         ItemTemplate = new FuncDataTemplate<InspectorReplyRef>((reply, _) => new TextBlock { Text = reply?.Label })
     };
 
+    private string? _target, _language;
+    private InspectorReplyList? _shown;
+
     internal DockReplyList(string name, Action<string, Control> open)
     {
         Name = name;
@@ -44,6 +47,10 @@ internal sealed class DockReplyList : Grid
 
     internal void Show(string? target, InspectorReplyList? replies)
     {
+        if (_target == target && ReferenceEquals(_shown, replies) && _language == Texts.Language) return;
+        _target = target;
+        _shown = replies;
+        _language = Texts.Language;
         _heading.Text = target == null ? null : Texts.T("reader.postNumber", target);
         AutomationProperties.SetName(_list, Texts.T("bottomDock.tab.replies"));
         _list.ItemsSource = replies?.Shown;

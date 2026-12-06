@@ -322,11 +322,12 @@ public partial class MainWindow
         RefreshInspectorPreviewHeading();
         InspectorMediaShowAll.IsEnabled = _restoreCompleted && !RowCommandBusy;
 
-        if (_postFilterSession is { Current: null } filterSession)
+        if (!DockPostFiltersReady)
         {
-            PauseInspectorPreviews();
-            SetInspectorPostNotice(filterSession.LoadError == null ? "detail.postsLoading" : "detail.postsError");
-            SetInspectorMediaNotice(filterSession.LoadError == null ? "detail.previewLoading" : "detail.previewError");
+            ClearInspectorPreviews();
+            bool loading = _postFilterSession is { Current: null, LoadError: null };
+            SetInspectorPostNotice(loading ? "detail.postsLoading" : "detail.postsError");
+            SetInspectorMediaNotice(loading ? "detail.previewLoading" : "detail.previewError");
             return;
         }
 
@@ -411,7 +412,7 @@ public partial class MainWindow
                 }
             }
             if (token.IsCancellationRequested || !CanShowInspectorPreviews() || !InspectorMediaBody.IsVisible
-                || InspectorHidesMedia || filters != InspectorPostFilters || mediaOnly != InspectorMediaOnly) return;
+                || !DockPostFiltersReady || InspectorHidesMedia || filters != InspectorPostFilters || mediaOnly != InspectorMediaOnly) return;
             if (!InspectorReads.Accept(generation)) { AbandonInspectorMediaRead(token); return; }
             CancelInspectorMediaRead();
             _inspectorMediaEntries = AllowsInspectorPixels(stamp.Thread) ? entries : [];

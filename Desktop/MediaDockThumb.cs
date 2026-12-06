@@ -105,14 +105,14 @@ internal sealed class MediaDockThumb : Border
     {
         if (Loader is not { } loader || entry.Presence != MediaLibraryPresence.Present) return;
         MediaLibraryTile tile = TileFor(entry);
-        bool? allowed = Allowed?.Invoke(tile, false);
-        if (allowed == false || Treatment?.Invoke(tile) == BooruPreviewTreatment.Hide) return;
         int request = _request;
         using CancellationTokenSource loading = new();
         _loading = loading;
         Bitmap? bitmap = null;
         try
         {
+            bool? allowed = Allowed?.Invoke(tile, false);
+            if (allowed == false || Treatment?.Invoke(tile) == BooruPreviewTreatment.Hide) return;
             if (allowed != true && !await AwaitPermissionAsync()) return;
             if (!Current()) return;
             bitmap = await loader(tile, loading.Token);

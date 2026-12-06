@@ -181,7 +181,11 @@ public partial class MainWindow
         if (now == _syncedDockPreviews) return;
         bool tabChanged = !string.Equals(now.Tab, _syncedDockPreviews.Tab, StringComparison.Ordinal);
         _syncedDockPreviews = now;
-        if (tabChanged) ++_inspectorMediaVisit;
+        if (tabChanged)
+        {
+            ++_inspectorMediaVisit;
+            CancelInspectorPostVisit();
+        }
         RefreshWorkspaceInspector();
     }
 

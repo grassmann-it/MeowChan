@@ -185,6 +185,12 @@ public sealed partial class MediaPage
     private void SyncMediaDock()
     {
         if (Dock == null || _lifetime.IsCancellationRequested) return;
+        if (_dockThreadIndexFor != null && !ReferenceEquals(_dockThreadIndexFor, _snapshot))
+        {
+            _dockThreadIndex = null;
+            _dockThreadIndexFor = null;
+            ClearDockStripFilter();
+        }
         Dock.Suppressed = !MediaDockRules.ShowsDock(_tiles.Count > 0, _focusMode);
         bool read = _mediaDockVisible && Dock.HasPlan && MediaDockRules.MayRead(Dock.Plan.IsBodyOpen, Dock.Suppressed);
         BindMediaDock(read ? SelectedRow?.Entry : null, read);

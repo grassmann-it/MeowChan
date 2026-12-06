@@ -392,7 +392,7 @@ internal sealed class InspectorPostMediaView : Panel
             try
             {
                 Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(Entry.Manifest, Entry.Asset),
-                    posterCacheDirectory: null, token, gate, lowPriority: true), token);
+                    posterCacheDirectory: null, token, gate), token);
                 if (bitmap == null) return;
                 handled = true;
                 if (token.IsCancellationRequested || _disposed || _preview.Value != null || _owner.PreviewAllowed?.Invoke(Entry) == false)

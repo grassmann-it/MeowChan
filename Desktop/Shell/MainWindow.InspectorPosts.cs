@@ -487,7 +487,7 @@ public partial class MainWindow
     private bool InspectorPostSettingsCurrent(InspectorPostStamp stamp) =>
         ReferenceEquals(stamp.Filters, InspectorPostFilters) && stamp.MediaOnly == InspectorMediaOnly
         && stamp.Spoilers == ReaderSettingsPreferences.Spoilers(_config)
-        && _postFilterSession is not { Current: null };
+        && DockPostFiltersReady;
 
     private async Task<bool> OpenInspectorPostAsync(string post, Control origin)
     {
@@ -597,7 +597,7 @@ public partial class MainWindow
         if (thread == null || !CurrentInspectorPost(result, token)) return;
         ReaderPostVerdict[]? verdicts = result.Complete ? result.Verdicts : null;
         InspectorNestedPost? nested = await Task.Run(() =>
-            InspectorPostProjection.BuildNested(thread, verdicts, targetId, result.Stamp.DateStyle));
+            InspectorPostProjection.BuildNested(thread, verdicts, targetId, result.Stamp.DateStyle), token);
         if (!CurrentInspectorPost(result, token) || !InspectorPostBody.IsVisible || InspectorRecentList.OpenPostId != hostId) return;
         if (nested == null) await OpenInspectorPostAsync(targetId, origin);
         else InspectorRecentList.SetNested(hostId, nested);

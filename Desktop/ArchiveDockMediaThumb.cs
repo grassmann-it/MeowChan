@@ -90,16 +90,18 @@ internal sealed class ArchiveDockMediaThumb : Border
             bitmap = await BottomDockThumbnails.LoadAsync(MediaTileThumbnails.Cache, MediaTileThumbnails.Inflight, Gate,
                 visible: true, isOpenPost: false, key, (_, token) => Decoder(row, token), loading.Token);
             if (request != _request || loading.IsCancellationRequested || !_visible || !IsEffectivelyVisible || !ReferenceEquals(DataContext, row) || Allowed?.Invoke() == false)
-            {
-                if (bitmap != null) MediaTileThumbnails.Release(bitmap);
                 return;
-            }
             _bitmap = bitmap;
             _image.Source = bitmap;
+            bitmap = null;
         }
-        catch (OperationCanceledException) { if (bitmap != null && !ReferenceEquals(bitmap, _bitmap)) MediaTileThumbnails.Release(bitmap); }
-        catch (Exception) { /* an unreadable file leaves the empty frame; the Saved media tab names the reason */ }
-        finally { if (ReferenceEquals(_loading, loading)) _loading = null; }
+        catch (OperationCanceledException) { }
+        catch (Exception) { /* An unreadable file leaves the frame empty. */ }
+        finally
+        {
+            if (bitmap != null) MediaTileThumbnails.Release(bitmap);
+            if (ReferenceEquals(_loading, loading)) _loading = null;
+        }
     }
 
     private void Reset()

@@ -875,7 +875,7 @@ internal sealed class InspectorRecentPostList : ListBox
             try
             {
                 Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
-                    posterCacheDirectory: null, token, gate, lowPriority: true), token);
+                    posterCacheDirectory: null, token, gate), token);
                 if (bitmap == null) return;
                 if (token.IsCancellationRequested || _owner.PreviewAllowed?.Invoke(entry) == false)
                 {

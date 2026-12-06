@@ -153,7 +153,7 @@ public partial class MainWindow
             PersonFilterEnabled = true,
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadContentProfile = _session.ReadLocalMediaContentProfile,
-            ReadDockPostFilters = () => _postFilterSession is { Current: null } ? null : InspectorPostFilters,
+            ReadDockPostFilters = () => DockPostFiltersReady ? InspectorPostFilters : null,
             DockMediaOnly = () => InspectorMediaOnly,
             DockHidesMedia = () => InspectorHidesMedia,
             DockExcerptSettings = () => (ArchivePage.QuotePreviewMaxLines, ArchivePage.QuotePreviewMaxCharacters,
