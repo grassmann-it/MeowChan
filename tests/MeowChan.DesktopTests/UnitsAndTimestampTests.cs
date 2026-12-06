@@ -248,10 +248,25 @@ public sealed class UnitsAndTimestampTests : IDisposable
 
                 Button discard = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
                     button => button.Name == "InterruptedTransfersDiscard");
+                Border confirmPanel = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(),
+                    border => border.Name == "InterruptedTransfersConfirmPanel");
+                TextBlock confirmText = Assert.Single(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                    block => block.Name == "InterruptedTransfersConfirmText");
+                Button confirmDiscard = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "InterruptedTransfersConfirmDiscard");
+                Assert.False(confirmPanel.IsVisible);
+                Assert.False(confirmDiscard.IsEffectivelyVisible);
+
                 discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                dialog.UpdateLayout();
                 string confirmation = $"Bestätigen: unterbrochene Operationen verwerfen (2) und {totalSize} löschen";
-                Assert.Equal(confirmation, discard.Content);
-                Assert.Equal(confirmation, AutomationProperties.GetName(discard));
+                Assert.False(discard.IsEnabled);
+                Assert.Equal(Texts.T("transfer.interrupted.discard"), discard.Content);
+                Assert.True(confirmPanel.IsVisible);
+                Assert.Equal(confirmation, confirmText.Text);
+                Assert.True(confirmDiscard.IsEffectivelyVisible);
+                Assert.Equal(confirmation, confirmDiscard.Content);
+                Assert.Equal(confirmation, AutomationProperties.GetName(confirmDiscard));
                 Assert.False(dialog.Decision.IsCompleted);
             }
             finally { dialog.Close(); }
