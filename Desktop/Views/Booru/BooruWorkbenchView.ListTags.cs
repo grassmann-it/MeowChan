@@ -233,7 +233,7 @@ internal sealed class BooruListTagFlow : Panel
 
     private string ToggleIcon => _expanded ? "chevron-up" : "chevron-down";
 
-    private void UpdateToggleIcon() => CommandBindings.ShowIconBeforeText(_toggle, ToggleIcon, ToggleIconSize);
+    private void UpdateToggleIcon() => CommandBindings.ShowIconBeforeText(_toggle, ToggleIcon, ToggleIconSize, wrapLabel: true);
 
     private void Toggle()
     {
@@ -304,7 +304,7 @@ internal sealed class BooruListTagFlow : Panel
             {
                 // Changing the live button's Content at each binary-search step rebuilds its
                 // icon-label template and invalidates the layout that is currently measuring it.
-                toggleSize = MeasureToggleLabel(label);
+                toggleSize = MeasureToggleLabel(label, space.Width);
             }
             else
             {
@@ -356,14 +356,16 @@ internal sealed class BooruListTagFlow : Panel
         }
     }
 
-    private Size MeasureToggleLabel(string label)
+    private Size MeasureToggleLabel(string label, double availableWidth)
     {
         FormattedText text = new(label, Texts.Culture, _toggle.FlowDirection,
             new Typeface(_toggle.FontFamily, _toggle.FontStyle, _toggle.FontWeight, _toggle.FontStretch),
             _toggle.FontSize, _toggle.Foreground);
         Thickness padding = _toggle.Padding;
         Thickness border = _toggle.BorderThickness;
-        return new Size(Math.Ceiling(text.Width) + ToggleIconSize + Gap + padding.Left + padding.Right + border.Left + border.Right,
+        double fixedWidth = ToggleIconSize + Gap + padding.Left + padding.Right + border.Left + border.Right;
+        if (double.IsFinite(availableWidth)) text.MaxTextWidth = Math.Max(1, availableWidth - fixedWidth);
+        return new Size(Math.Ceiling(text.Width) + fixedWidth,
             Math.Max(Math.Ceiling(text.Height), ToggleIconSize) + padding.Top + padding.Bottom + border.Top + border.Bottom);
     }
 

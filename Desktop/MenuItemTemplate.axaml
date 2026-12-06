@@ -58,6 +58,7 @@
                                                   ContentTemplate="{TemplateBinding HeaderTemplate}" />
                                 <TextBlock Name="PART_InputGestureText" Grid.Column="2" HorizontalAlignment="Right"
                                            VerticalAlignment="Center" Margin="{DynamicResource MenuItemInputGestureTextMargin}"
+                                           MaxWidth="{DynamicResource MenuItemInputGestureTextMaxWidth}" TextWrapping="Wrap" TextAlignment="Right"
                                            IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                            FontSize="{DynamicResource Workspace.Type.Small.Size}" FontFeatures="tnum"
                                            Foreground="{DynamicResource MenuItemInputGestureTextForeground}">

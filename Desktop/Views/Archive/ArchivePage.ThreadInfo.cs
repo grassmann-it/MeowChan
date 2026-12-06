@@ -12,7 +12,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -54,6 +53,7 @@ public partial class ArchivePage
 
     /// <summary>The popover is open (test and smoke seam).</summary>
     internal bool IsReaderThreadInfoOpen => _readerThreadInfo?.IsOpen == true;
+    internal Control? ReaderThreadInfoContent => _readerThreadInfo?.Content as Control;
 
     private bool DismissReaderThreadInfo()
     {
@@ -114,7 +114,7 @@ public partial class ArchivePage
             Content = surface,
             OverlayInputPassThroughElement = anchor
         };
-        flyout.FlyoutPresenterClasses.Add("quick-settings");
+        flyout.FlyoutPresenterClasses.Add("reader-thread-info");
         bool jumping = false;
         surface.CloseRequested += () => flyout.Hide();
         surface.JumpRequested += postId => OpenActions.Start(async () =>
@@ -133,8 +133,6 @@ public partial class ArchivePage
 
         flyout.Opened += (_, _) =>
         {
-            // The overlay presenter is capped at 400 dip by its style; this popover is a little wider.
-            if (surface.GetVisualAncestors().OfType<FlyoutPresenter>().FirstOrDefault() is { } presenter) presenter.MaxWidth = 440;
             PopupToggle.Present(origin, true);
             if (!ReferenceEquals(anchor, origin) && anchor is Button anchorButton) PopupToggle.Present(anchorButton, true);
         };

@@ -8,6 +8,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -38,10 +39,8 @@ public partial class MainWindow
     {
         Check, Pause, PauseForOneHour, PauseUntilTomorrow, Resume, Remove, OpenBooru, Account, OpenPost, OpenOriginal, OpenLatestLocal
     }
-    private sealed record WatcherFilterChoice(DownloadsWatcherFilter Filter, string Label)
-    {
-        public override string ToString() => Label;
-    }
+    private readonly CountedPopupOption[] _downloadsWatcherFilterOptions =
+        Enum.GetValues<DownloadsWatcherFilter>().Select(_ => new CountedPopupOption()).ToArray();
     private readonly Dictionary<BooruWorkbenchServices, WatcherSource> _downloadsWatcherSources = new();
     private CoalescedUiUpdate? _downloadsWatcherUpdate;
     private ContextMenuHost? _downloadsWatcherMenu;
@@ -101,8 +100,6 @@ public partial class MainWindow
             (DownloadsWatcherReload, "watch.check"),
             (DownloadsWatcherContentRules, "rules.edit-scope"),
             (DownloadsWatcherBrowse, "booru.search.watch"),
-            (DownloadsWatcherFindingsPrevious, "pagination.previous"),
-            (DownloadsWatcherFindingsNext, "pagination.next"),
             (DownloadsWatcherCheck, DownloadsWatcherIconCommand(WatcherAction.Check)),
             (DownloadsWatcherOpenBooru, DownloadsWatcherIconCommand(WatcherAction.OpenBooru)),
             (DownloadsWatcherOpenLatestLocal, DownloadsWatcherIconCommand(WatcherAction.OpenLatestLocal)),
@@ -111,6 +108,8 @@ public partial class MainWindow
             (DownloadsWatcherOpenMedia, DownloadsWatcherIconCommand(WatcherAction.OpenOriginal))
         })
             CommandBindings.EnsureIconBeforeText(button, CommandCatalog.Get(command).Icon, wrapLabel: true);
+        CommandBindings.EnsureIconBeforeText(DownloadsWatcherFindingsPrevious, WorkspaceIcons.ChevronLeft, size: 12, wrapLabel: true);
+        CommandBindings.EnsureIconBeforeText(DownloadsWatcherFindingsNext, WorkspaceIcons.ChevronRight, size: 12, wrapLabel: true);
 
         _downloadsWatcherUpdate = new(() =>
         {
@@ -158,14 +157,21 @@ public partial class MainWindow
             fallbackFocus: () => DownloadsWatcherMore.Focus(), toggle: true);
         DownloadsWatcherMore.Click += (_, _) => _downloadsWatcherDetailsMenu.Activate();
         DownloadsWatcherCheckReportHost.Content = _downloadsWatcherReport;
+        DownloadsWatcherFilterPicker[!ItemsControl.ItemTemplateProperty] = new DynamicResourceExtension("Workspace.CountedPopupOption");
+        DownloadsWatcherFilterPicker.SelectionBoxItemTemplate = new FuncDataTemplate<CountedPopupOption>((_, _) => new TrimTipTextBlock
+        {
+            [!TextBlock.TextProperty] = new Binding(nameof(CountedPopupOption.Label))
+        });
+        DownloadsWatcherFilterPicker.ItemsSource = _downloadsWatcherFilterOptions;
+        DownloadsWatcherFilterPicker.SelectedIndex = (int)_downloadsWatcherFilter;
         DownloadsWatcherFilterPicker.DropDownClosed += (_, _) => RenderDownloadsWatchers();
         DownloadsWatcherFilterPicker.SelectionChanged += (_, _) =>
         {
-            if (DownloadsWatcherFilterPicker.SelectedItem is not WatcherFilterChoice choice
-                || choice.Filter == _downloadsWatcherFilter) return;
+            int index = DownloadsWatcherFilterPicker.SelectedIndex;
+            if (index < 0 || index == (int)_downloadsWatcherFilter) return;
             CancelDownloadsWatcherRemoval();
             ++_downloadsWatcherNavigationRevision;
-            _downloadsWatcherFilter = choice.Filter;
+            _downloadsWatcherFilter = (DownloadsWatcherFilter)index;
             RenderDownloadsWatchers();
         };
         DownloadsWatcherList.SelectionChanged += (_, _) =>
@@ -237,7 +243,8 @@ public partial class MainWindow
         {
             Setters =
             {
-                new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch)
+                new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
+                new Setter(MinHeightProperty, new DynamicResourceExtension("Workspace.Layout.RowHeight.Active"))
             }
         });
         DownloadsWatcherFindingsList.ItemTemplate = new FuncDataTemplate<DownloadsWatcherFinding>((row, _) =>
@@ -563,13 +570,8 @@ public partial class MainWindow
     private void UpdateDownloadsWatcherFilters(int[] counts, bool showFilter)
     {
         if (DownloadsWatcherFilterPicker.IsDropDownOpen) return;
-        WatcherFilterChoice[] filters = Enum.GetValues<DownloadsWatcherFilter>().Select(filter => new WatcherFilterChoice(filter,
-            Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state." + filter), counts[(int)filter]))).ToArray();
-        if (DownloadsWatcherFilterPicker.ItemsSource is not WatcherFilterChoice[] previous || !previous.SequenceEqual(filters))
-        {
-            DownloadsWatcherFilterPicker.ItemsSource = filters;
-            DownloadsWatcherFilterPicker.SelectedItem = filters[(int)_downloadsWatcherFilter];
-        }
+        foreach (DownloadsWatcherFilter filter in Enum.GetValues<DownloadsWatcherFilter>())
+            _downloadsWatcherFilterOptions[(int)filter].Update(Texts.T("downloads.watcher.state." + filter), counts[(int)filter]);
         DownloadsWatcherFilterBar.IsVisible = showFilter;
         DownloadsWatcherHeaderActions.IsVisible = !showFilter && DownloadsWatcherBrowse.IsVisible;
         StackPanel actions = showFilter ? DownloadsWatcherFilterActions : DownloadsWatcherHeaderActions;
@@ -1304,8 +1306,7 @@ public partial class MainWindow
         DownloadsTabs.SelectedItem = BooruWatchersTab;
         bool Match(WatcherRow row) => row.Key == key && ReferenceEquals(row.Owner.Services.Search, search);
         if (!_downloadsWatcherRows.Any(Match))
-            DownloadsWatcherFilterPicker.SelectedItem = DownloadsWatcherFilterPicker.Items.OfType<WatcherFilterChoice>()
-                .First(choice => choice.Filter == DownloadsWatcherFilter.All);
+            DownloadsWatcherFilterPicker.SelectedIndex = (int)DownloadsWatcherFilter.All;
         if (_downloadsWatcherRows.FirstOrDefault(Match) is not { } target || !IsDownloadsWatcherCurrent(target)) return false;
         _downloadsWatcherFindingsPage = 0;
         DownloadsWatcherList.SelectedItem = target;

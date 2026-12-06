@@ -143,6 +143,50 @@ public sealed class MenuItemTemplateQuickWinTests
     });
 
     [Fact]
+    public void LongShortcutsWrapWithinBothMenuLayouts() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string shortcuts = string.Join(" / ", Enumerable.Repeat("Ctrl+Alt+Shift+PageDown", 8));
+        TextBlock gesture = new() { FontSize = 18 };
+        TextBlock label = new() { Text = "Layout" };
+        Grid layoutRow = MenuLayout.CreateFlyoutRow(new MenuStateChip(), label, gesture);
+        MenuLayout.SetFlyoutShortcut(gesture, shortcuts);
+        var item = new MenuItem { Header = "Settings" };
+        MenuShortcutText.SetText(item, shortcuts);
+        var owner = new MenuItem { Header = "⋯", Items = { item } };
+        MenuLayout.SetIsSubmenuManaged(owner, true);
+        Window window = new()
+        {
+            Width = 340, Height = 620, Classes = { MotionPolicy.OffClass },
+            Content = new StackPanel { Children = { new Menu { Items = { owner } }, layoutRow } }
+        };
+        try
+        {
+            window.Show();
+            Settle(window);
+            owner.IsSubMenuOpen = true;
+            Settle(item);
+            var menuGesture = Part<TextBlock>(item, "PART_InputGestureText");
+            menuGesture.FontSize = 18;
+            Settle(item);
+            foreach (TextBlock block in new[] { gesture, menuGesture })
+            {
+                Assert.Equal(shortcuts, block.Text);
+                Assert.InRange(block.Bounds.Width, 1, block.MaxWidth);
+                Assert.True(block.TextLayout.TextLines.Count > 1);
+                Assert.DoesNotContain(block.TextLayout.TextLines, line => line.HasCollapsed);
+            }
+            Assert.True(label.Bounds.Width > 0);
+            Assert.True(Part<ContentPresenter>(item, "PART_HeaderPresenter").Bounds.Width > 0);
+        }
+        finally
+        {
+            owner.IsSubMenuOpen = false;
+            window.Close();
+        }
+    });
+
+    [Fact]
     public void MenuItemTemplateDefinesArrowCursorOnDisabledAndDropsUnmappedChevronKeys()
     {
         string path = Root("Desktop/MenuItemTemplate.axaml");

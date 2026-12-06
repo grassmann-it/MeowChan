@@ -205,10 +205,28 @@ internal static class ReaderToolbarChecks
             AutomationProperties.GetAutomationId(button) == "ReaderSearchOptions");
         SmokeActionClick.Execute(options);
         Require(optionRows.IsEffectivelyVisible, "Search options did not reveal the filters.");
+        var media = page.FindControl<ToggleButton>("ReaderFindFilterMedia")!;
+        var replies = page.FindControl<ToggleButton>("ReaderFindFilterReplies")!;
+        var ownTags = page.FindControl<ToggleButton>("ReaderFindFilterOwnTags")!;
+        media.IsChecked = replies.IsChecked = ownTags.IsChecked = true;
+        Require(page.CurrentThreadFindOptions() is { HasMedia: true, HasReplies: true, OwnTagsOnly: true },
+            "The three Find filters did not coexist.");
+        replies.IsChecked = false;
+        Require(page.CurrentThreadFindOptions() is { HasMedia: true, HasReplies: false, OwnTagsOnly: true },
+            "Clearing one Find filter changed another.");
+        media.IsChecked = ownTags.IsChecked = false;
         Require(page.TryDismissOverlay(options) && find.IsVisible && !optionRows.IsEffectivelyVisible && options.IsFocused,
             "Escape did not close the options and return to their opener inside Find.");
         Require(page.TryOpenReaderFindByKey(Press(query, Key.F)) && !find.IsVisible,
             "Primary+F did not close Find from its editor.");
+        var findToggle = page.FindControl<ToggleButton>("ReaderFindOpen")!;
+        SmokeActionClick.Execute(findToggle);
+        Require(find.IsVisible && findToggle.IsChecked == true, "The Find opener did not show its active state.");
+        SmokeActionClick.Execute(Named(page, "ReaderFindClose"));
+        Require(!find.IsVisible && findToggle.IsChecked == false, "Find's close button left the opener active.");
+        SmokeActionClick.Execute(findToggle);
+        SmokeActionClick.Execute(findToggle);
+        Require(!find.IsVisible && findToggle.IsChecked == false, "The active Find toggle could not close its bar.");
 
         Require(thread.Focus(), "Thread cannot receive keyboard focus.");
         SmokeActionClick.Execute(thread);
@@ -226,6 +244,18 @@ internal static class ReaderToolbarChecks
             CommandBindings.InvokeAction(entries.Single(item => Equals(item.Tag, command)));
             await Program.WaitUntilAsync(() => page.IsReaderThreadInfoOpen && !menu.IsOpen,
                 () => command + " opened no tool or left its menu underneath.");
+            var surface = page.ReaderThreadInfoContent!;
+            var presenter = surface.GetVisualAncestors().OfType<FlyoutPresenter>().First();
+            var popup = TopLevel.GetTopLevel(presenter)!;
+            await Program.WaitUntilAsync(() => presenter.IsArrangeValid && presenter.Bounds.Width > 0);
+            double outerWidth = popup.Bounds.Width, innerWidth = surface.Bounds.Width, presenterWidth = presenter.Bounds.Width;
+            Require(presenter.MaxWidth == 440 && innerWidth >= (command == "reader.thread-info" ? 435 : 379),
+                "Thread info was measured below its configured first-open width.");
+            presenter.InvalidateMeasure();
+            await Dispatcher.UIThread.InvokeAsync(popup.UpdateLayout, DispatcherPriority.Background);
+            Require(Math.Abs(popup.Bounds.Width - outerWidth) < 1 && Math.Abs(presenter.Bounds.Width - presenterWidth) < 1
+                && Math.Abs(surface.Bounds.Width - innerWidth) < 1,
+                "Thread info changed width on a second layout pass without a resize.");
             Require(page.TryDismissOverlay(), command + " could not be dismissed.");
             await Program.WaitUntilAsync(() => !page.IsReaderThreadInfoOpen && thread.IsFocused,
                 () => command + " did not return focus to Thread.");
@@ -234,6 +264,9 @@ internal static class ReaderToolbarChecks
             "Primary+T did not open tags for the reader's thread.");
         Require(page.TryRouteReaderThreadKey(Press(posts, Key.T)) && !page.FindControl<Control>("ReaderTagBar")!.IsVisible,
             "Primary+T did not close the tag tool.");
+        Require(page.TryRouteReaderThreadKey(Press(posts, Key.T)), "The tag tool did not reopen.");
+        SmokeActionClick.Execute(Named(page, "ReaderTagClose"));
+        Require(!page.FindControl<Control>("ReaderTagBar")!.IsVisible, "Tags' close button left the tag bar open.");
 
         await page.MediaLoadTask;
         await page.FocusPostAsync("7402");

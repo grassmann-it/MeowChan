@@ -33,7 +33,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
 {
     private readonly DesktopSessionHost _host;
     private readonly TaggingQueueController _queueWork;
-    private readonly TextBlock _title = new() { Name = "TaggingTitle", Classes = { "page-title" } };
+    private readonly TextBlock _title = new() { Name = "TaggingTitle", Classes = { "page-title", "workspace-plain-page-title" } };
     private readonly ActionToolBar _addAndHelp = new() { Name = "TaggingAddAndHelp" };
     private readonly ActionToolBar _actions = new() { Name = "TaggingActions" };
     private readonly TaggingHeader _header;
@@ -158,6 +158,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
 
     private TaggingHeader BuildHeader()
     {
+        AutomationProperties.SetHeadingLevel(_title, 1);
         AutomationProperties.SetAutomationId(_bar, "TaggingProgressBar");
         // Reserve the translated count at its measured width before the track takes the remaining space.
         DockPanel.SetDock(_progressText, Dock.Right);

@@ -1,6 +1,8 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -80,6 +82,7 @@ internal static class LanguageSwitchFooterChecks
                 }
 
                 RequireClosedModeSelection(modes);
+                if (language == "ru") await CheckModeReopenAsync(window, modes);
                 Program.CaptureWindow(window, $"smoke-language-footer-{language}-post-close.png");
                 RequireWorkerCNavigationCatalog(language);
                 CheckNavigationCommands(window);
@@ -218,8 +221,43 @@ internal static class LanguageSwitchFooterChecks
     {
         modes.IsDropDownOpen = true;
         await Program.WaitUntilAsync(() => modes.IsDropDownOpen && modes.Items.OfType<ComboBoxItem>()
-            .All(item => item.Content is StackPanel)
+            .All(item => item.IsAttachedToVisualTree() && item.Bounds.Width > 0)
             && VisibleModeSelectionText(modes).SequenceEqual(new[] { ExpectedModeLabel(modes) }));
+    }
+
+    private static async Task CheckModeReopenAsync(MainWindow window, ComboBox modes)
+    {
+        modes.FontSize *= 1.5;
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            var selection = modes.SelectedItem;
+            ComboBoxItem[] items = modes.Items.OfType<ComboBoxItem>().ToArray();
+            var templates = items.Select(item => item.ContentTemplate).ToArray();
+            var closedSize = modes.Bounds.Size;
+            Avalonia.Size[]? first = null;
+            for (int opening = 0; opening < 2; opening++)
+            {
+                await OpenModeDropdownAsync(modes);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                RequireOpenModeDropdown(modes);
+                Require(ReferenceEquals(modes.SelectedItem, selection) && modes.Bounds.Size == closedSize,
+                    "Opening the dropdown changed the footer selection or its size.");
+                var sizes = items.Select(item => item.Bounds.Size).ToArray();
+                if (first != null) Require(first.SequenceEqual(sizes), "The second opening changed the mode row sizes.");
+                first = sizes;
+                Require(items.Select(item => item.ContentTemplate).SequenceEqual(templates),
+                    "Opening the dropdown rebuilt the mode row templates.");
+                modes.IsDropDownOpen = false;
+                await Program.WaitUntilAsync(() => !modes.IsDropDownOpen && items.All(item => !item.IsAttachedToVisualTree()));
+                RequireClosedModeSelection(modes);
+            }
+        }
+        finally
+        {
+            modes.IsDropDownOpen = false;
+            modes.ClearValue(TemplatedControl.FontSizeProperty);
+        }
     }
 
     private static void RequireOpenModeDropdown(ComboBox modes)
@@ -231,15 +269,20 @@ internal static class LanguageSwitchFooterChecks
         foreach (ComboBoxItem item in modes.Items.OfType<ComboBoxItem>())
         {
             if (item.Tag is not string mode) throw new InvalidOperationException("A mode item has no tag.");
-            string key = "mode." + mode.ToLowerInvariant();
-            string title = Texts.T(key);
-            if (item.Content is not StackPanel panel
-                || panel.Children.OfType<TextBlock>().FirstOrDefault()?.Text != title)
-                throw new InvalidOperationException($"Opened mode {mode} kept a stale title in {Texts.Language}.");
-            string accessible = title + ". " + Texts.T(key + "Description") + ". " + Texts.T("mode.sameSession");
-            Require(AutomationProperties.GetName(item) == accessible,
+            string key = mode.ToLowerInvariant();
+            string title = Texts.T("mode." + key);
+            string description = Texts.T("workview.description." + key);
+            string sameSession = Texts.T("mode.sameSession");
+            string[] lines = item.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).OfType<string>().ToArray();
+            Require(item.Content is string shortTitle && shortTitle == title
+                && lines.SequenceEqual(new[] { title, description, sameSession }),
+                $"Opened mode {mode} lost a detail in {Texts.Language}.");
+            Require(AutomationProperties.GetName(item) == title && AutomationProperties.GetHelpText(item) == description + "\n" + sameSession,
                 $"Opened mode {mode} kept a stale accessible description in {Texts.Language}.");
         }
+        Require(modes.Items.OfType<ComboBoxItem>().Single(item => item.IsSelected) == modes.SelectedItem,
+            "The popup did not mark the selected mode.");
     }
 
     private static void RequireClosedModeSelection(ComboBox modes)

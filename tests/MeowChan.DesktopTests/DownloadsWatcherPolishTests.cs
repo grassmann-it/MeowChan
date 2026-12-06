@@ -437,8 +437,9 @@ public sealed class DownloadsWatcherPolishTests
 
     private static void SelectFilter(ComboBox filterPicker, DownloadsWatcherFilter filter, int count)
     {
-        string label = Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state." + filter), count);
-        filterPicker.SelectedItem = filterPicker.Items.Cast<object>().Single(item => item.ToString() == label);
+        string label = Texts.T("downloads.watcher.state." + filter);
+        filterPicker.SelectedItem = Assert.Single(filterPicker.Items.OfType<CountedPopupOption>(),
+            item => item.Label == label && item.Count == count.ToString("N0", Texts.Culture));
     }
 
     private static void SaveTestConfig(string profilePath) =>

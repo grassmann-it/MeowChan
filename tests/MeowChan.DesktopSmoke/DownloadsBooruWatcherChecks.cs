@@ -10,6 +10,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Storage;
@@ -102,7 +103,8 @@ internal static class DownloadsBooruWatcherChecks
             threads.SelectedItem = rows.Threads[0];
             tabs.SelectedItem = watchersTab;
             await Program.WaitUntilAsync(() => watchers.ItemCount == 4);
-            Require(Equals(Find<ComboBox>("DownloadsWatcherFilterPicker").SelectedItem?.ToString(), FilterLabel("All", 4)),
+            Require(Find<ComboBox>("DownloadsWatcherFilterPicker").SelectedItem is CountedPopupOption all
+                    && all.Label == FilterLabel("All") && all.Count == (4).ToString("N0", Texts.Culture),
                 "The default watcher filter was not All with the profile-wide count.");
             Require(!threads.IsEffectivelyVisible && ReferenceEquals(threads.SelectedItem, rows.Threads[0]), "The old thread selection was disturbed on entry.");
             Require(fixture.Watchers.Calls.All(call => call == "list") && search.Requests == 0 && fixture.ProviderRequests == 0,
@@ -623,12 +625,11 @@ internal static class DownloadsBooruWatcherChecks
         void SelectFilter(string state)
         {
             var picker = Find<ComboBox>("DownloadsWatcherFilterPicker");
-            picker.SelectedItem = picker.Items.Cast<object>().Single(item => Enumerable.Range(0, fixture.Watchers.Snapshot.Count + 1)
-                .Any(count => item.ToString() == FilterLabel(state, count)));
+            picker.SelectedItem = picker.Items.OfType<CountedPopupOption>().Single(item => item.Label == FilterLabel(state)
+                && Enumerable.Range(0, fixture.Watchers.Snapshot.Count + 1).Any(count => item.Count == count.ToString("N0", Texts.Culture)));
         }
 
-        static string FilterLabel(string state, int count) =>
-            Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state." + state), count);
+        static string FilterLabel(string state) => Texts.T("downloads.watcher.state." + state);
     }
 
     private static async Task<ListBoxItem> RowAsync(ListBox list, int index)

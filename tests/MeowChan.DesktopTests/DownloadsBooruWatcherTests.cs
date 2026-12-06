@@ -12,6 +12,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -735,14 +736,16 @@ public sealed class DownloadsBooruWatcherTests
 
             // Crash-left Checking watcher must recover in-memory to Paused, never appear as Checking before start.
             var filter = window.FindControl<ComboBox>("DownloadsWatcherFilterPicker")!;
-            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state.Checking"), 0));
-            Assert.Equal(0, list.ItemCount);
-            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state.Paused"), 2));
-            Assert.Equal(2, list.ItemCount);
-            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state.Blocked"), 1));
-            Assert.Equal(1, list.ItemCount);
-            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state.All"), 3));
-            Assert.Equal(3, list.ItemCount);
+            foreach ((DownloadsWatcherFilter state, int count) in new[]
+            {
+                (DownloadsWatcherFilter.Checking, 0), (DownloadsWatcherFilter.Paused, 2),
+                (DownloadsWatcherFilter.Blocked, 1), (DownloadsWatcherFilter.All, 3)
+            })
+            {
+                filter.SelectedItem = Assert.Single(filter.Items.OfType<CountedPopupOption>(),
+                    item => item.Label == Texts.T("downloads.watcher.state." + state) && item.Count == count.ToString("N0", Texts.Culture));
+                Assert.Equal(count, list.ItemCount);
+            }
 
             list.SelectedIndex = 0;
             await BooruTestSupport.WaitAsync(() => window.FindControl<ScrollViewer>("DownloadsWatcherInspector")!.IsVisible

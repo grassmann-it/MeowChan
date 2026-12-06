@@ -110,8 +110,11 @@ internal sealed class MenuLayout : AvaloniaObject
         shortcut.Classes.Add("workspace-meta");
         shortcut.HorizontalAlignment = HorizontalAlignment.Right;
         shortcut.VerticalAlignment = VerticalAlignment.Center;
+        shortcut.TextAlignment = TextAlignment.Right;
+        shortcut.TextWrapping = TextWrapping.Wrap;
         shortcut.IsHitTestVisible = false;
         shortcut[!TextBlock.MarginProperty] = new DynamicResourceExtension("MenuItemInputGestureTextMargin");
+        shortcut[!TextBlock.MaxWidthProperty] = new DynamicResourceExtension("MenuItemInputGestureTextMaxWidth");
         return CreateFlyoutGrid(chip, text, shortcut);
     }
 
@@ -482,8 +485,7 @@ internal sealed class MenuLayout : AvaloniaObject
             double shortcut = 0;
             if (gesture is TextBlock { Text: { Length: > 0 } text } block)
             {
-                // A shortcut keeps its whole width and the theme's gap in front of it.
-                shortcut = TextWidth(block, text) + block.Margin.Right;
+                shortcut = Math.Min(TextWidth(block, text), block.MaxWidth) + block.Margin.Right;
                 gap = Math.Max(gap, block.Margin.Left);
             }
             bool submenu = expand is { IsVisible: true, Bounds.Width: > 0 };

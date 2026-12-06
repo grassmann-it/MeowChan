@@ -9,7 +9,8 @@
         <ScrollViewer x:Name="PerformanceScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="PerformanceContent" Margin="{DynamicResource Workspace.Inset.Page}" Spacing="{StaticResource Workspace.Space.8}" SizeChanged="OnContentSizeChanged">
                 <StackPanel x:Name="PerformanceHeader" Classes="workspace-page-header">
-                    <TextBlock x:Name="PerformanceTitle" Classes="page-title" Text="Performance" />
+                    <TextBlock x:Name="PerformanceTitle" Classes="page-title workspace-plain-page-title"
+                               AutomationProperties.HeadingLevel="1" Text="Performance" />
                     <TextBlock x:Name="PerformanceSubtitle" Classes="muted" TextWrapping="Wrap" />
                 </StackPanel>
 

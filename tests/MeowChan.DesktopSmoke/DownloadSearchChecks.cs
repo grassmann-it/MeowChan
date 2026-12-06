@@ -269,7 +269,9 @@ internal static class DownloadSearchChecks
             double footerHeight = window.FindControl<Border>("WorkspaceNavigation")!.Bounds.Height;
             modes.IsDropDownOpen = true;
             await Task.Delay(60);
-            Require(modes.Items.OfType<ComboBoxItem>().All(item => item.Content is StackPanel), "Opened modes did not explain their detail level.");
+            Require(modes.Items.OfType<ComboBoxItem>().All(item => item.Content is string
+                && item.GetVisualDescendants().OfType<TextBlock>().Count(text => text.IsEffectivelyVisible) == 3),
+                "Opened modes did not show their title, description and same-session hint.");
             Require(Math.Abs(window.FindControl<Border>("WorkspaceNavigation")!.Bounds.Height - footerHeight) < 1,
                 "Opening mode descriptions enlarged the footer.");
             modes.IsDropDownOpen = false;

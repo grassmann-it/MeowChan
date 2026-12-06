@@ -56,10 +56,7 @@ public partial class MainWindow
         {
             if (e.Property == Grid.ColumnProperty) ArrangeDownloadsInspectorInset();
         };
-        ComboBox modes = WorkspaceModeComboBox;
-        RefreshWorkspaceModeSelectionPresentation(modes);
-        modes.DropDownOpened += (_, _) => RefreshWorkspaceModeDescriptions();
-        modes.DropDownClosed += (_, _) => RefreshWorkspaceModeDescriptions();
+        RefreshWorkspaceModeDescriptions();
     }
 
     private void OnDownloadStatusFilterKeyDown(object? sender, KeyEventArgs e)
@@ -155,28 +152,26 @@ public partial class MainWindow
 
     private void RefreshWorkspaceModeDescriptions()
     {
-        ComboBox modes = WorkspaceModeComboBox;
-        bool open = modes.IsDropDownOpen;
         foreach ((string name, string mode) in new[] { ("BarebonesModeItem", "barebones"), ("SimpleModeItem", "simple"), ("AdvancedModeItem", "advanced") })
         {
             ComboBoxItem item = WorkspaceControl<ComboBoxItem>(name);
             string title = Texts.T("mode." + mode);
-            if (open)
-            {
-                item.Content = new StackPanel { Spacing = 4, MaxWidth = 320, Children =
+            string description = Texts.T("workview.description." + mode);
+            string sameSession = Texts.T("mode.sameSession");
+            item.Content = title;
+            item.ContentTemplate = new FuncDataTemplate<string>((label, _) =>
+                new StackPanel { Spacing = 4, MaxWidth = 320, Children =
                 {
-                    new TextBlock { Text = title },
-                    new TextBlock { Text = Texts.T("workview.description." + mode), TextWrapping = Avalonia.Media.TextWrapping.Wrap }.MetaText(),
-                    new TextBlock { Text = Texts.T("mode.sameSession"), TextWrapping = Avalonia.Media.TextWrapping.Wrap }.CaptionText()
-                }};
-            }
-            else item.Content = title;
-            AutomationProperties.SetName(item, open ? title + ". " + Texts.T("workview.description." + mode) + ". " + Texts.T("mode.sameSession") : title);
+                    new TextBlock { Text = label, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                    new TextBlock { Text = description, TextWrapping = Avalonia.Media.TextWrapping.Wrap }.MetaText(),
+                    new TextBlock { Text = sameSession, TextWrapping = Avalonia.Media.TextWrapping.Wrap }.CaptionText()
+                }});
+            AutomationProperties.SetName(item, title);
+            AutomationProperties.SetHelpText(item, description + "\n" + sameSession);
         }
         // The selected item object stays the same when its label is localized. Avalonia
-        // can keep the TextBlock built by SelectionBoxItemTemplate, so replace that
-        // template for both the open detail presentation and the closed title.
-        RefreshWorkspaceModeSelectionPresentation(modes);
+        // can keep its cached selection box content until the template changes.
+        RefreshWorkspaceModeSelectionPresentation(WorkspaceModeComboBox);
     }
 
     private static readonly string[] DownloadsHeaderCommandButtons = ["DownloadSearchButton", "DownloadsColumnsButton", "CopyAllUrlsButton"];

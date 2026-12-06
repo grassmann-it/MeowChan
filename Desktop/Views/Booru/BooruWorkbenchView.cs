@@ -690,7 +690,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 }
             };
             AutomationProperties.SetAutomationId(row, LocalTagPrefix + tag.Name);
-            AutomationProperties.SetName(row, string.Join(", ", tag.Name, BooruText.TagCategory((BooruTagCategory)tag.Category), count));
+            string label = string.Join(", ", tag.Name, BooruText.TagCategory((BooruTagCategory)tag.Category), count);
+            AutomationProperties.SetName(row, label);
+            ToolTip.SetTip(row, label);
             row.Click += (_, _) => CompleteLocalTag(draft, tag.Name);
             _localTagRows.Children.Add(row);
         }

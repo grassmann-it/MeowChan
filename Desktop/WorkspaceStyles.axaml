@@ -908,6 +908,7 @@
         <x:Double x:Key="MenuFlyoutMinWidth">224</x:Double>
         <x:Double x:Key="MenuFlyoutMaxWidth">480</x:Double>
         <Thickness x:Key="MenuItemInputGestureTextMargin">24,0,8,0</Thickness>
+        <x:Double x:Key="MenuItemInputGestureTextMaxWidth">176</x:Double>
         <Thickness x:Key="Workspace.Inset.MenuItem">15,3</Thickness>
         <Thickness x:Key="Workspace.Inset.MenuIconGap">0,0,8,0</Thickness>
         <Thickness x:Key="Workspace.Inset.MenuSeparator">16,4</Thickness>
@@ -1504,6 +1505,8 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
     </Style>
     <!-- Reserve the selection edge in every state so the label holds its position. Special-purpose lists own their row geometry. -->
+    <Style Selector="ListBoxItem.tag-toggle-heading"><Setter Property="MinHeight" Value="0" /></Style>
+    <Style Selector="ListBoxItem.tag-toggle-item"><Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" /></Style>
     <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item)">
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
@@ -1653,7 +1656,7 @@
     <Style Selector="controls|PageHeader.page-header-toolbar, controls|HeaderBar.page-header-toolbar">
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
     </Style>
-    <Style Selector="controls|PageHeader.page-header-toolbar TextBlock.page-title, controls|HeaderBar.page-header-toolbar TextBlock.page-title">
+    <Style Selector="controls|PageHeader.page-header-toolbar TextBlock.page-title, controls|HeaderBar.page-header-toolbar TextBlock.page-title, TextBlock.workspace-plain-page-title">
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.HeaderTitle}" />
         <Setter Property="LineHeight" Value="{StaticResource Workspace.LineHeight.HeaderTitle}" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -1755,7 +1758,8 @@
     <!-- MR-07: rows carry no frame. The selection is a tinted surface with a 2-px bar on the leading edge, not a full accent outline. -->
     <Style Selector="ListBox.inspector-recent-posts > ListBoxItem">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="Padding" Value="6,4" />
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.ListItem}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" />
         <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="ListBox.inspector-recent-posts > ListBoxItem:selected">
@@ -2048,11 +2052,13 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
     <!-- Quick settings popover (R7): the in-window overlay look; the surface brings its own 16 dip inset and its width (360). -->
-    <Style Selector="FlyoutPresenter.quick-settings">
-        <Setter Property="Padding" Value="0" /><Setter Property="MinWidth" Value="0" /><Setter Property="MaxWidth" Value="400" />
+    <Style Selector="FlyoutPresenter.quick-settings, FlyoutPresenter.reader-thread-info">
+        <Setter Property="Padding" Value="0" /><Setter Property="MinWidth" Value="0" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
+    <Style Selector="FlyoutPresenter.quick-settings"><Setter Property="MaxWidth" Value="400" /></Style>
+    <Style Selector="FlyoutPresenter.reader-thread-info"><Setter Property="MaxWidth" Value="440" /></Style>
     <!-- Color picker flyout (Avalonia ColorView + Semi theme + WCAG contrast banner). -->
     <Style Selector="FlyoutPresenter.theme-color-picker">
         <Setter Property="Padding" Value="12" /><Setter Property="MinWidth" Value="0" /><Setter Property="MaxWidth" Value="400" />

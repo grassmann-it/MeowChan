@@ -92,9 +92,9 @@ internal class FilterTermPicker : Button
         string group = "tag-filter-mode-" + Guid.NewGuid().ToString("N");
         _asInclude.GroupName = _asExclude.GroupName = group;
         _list.DataTemplates.Add(new FuncDataTemplate<FilterTermGroup>((item, _) =>
-            new TextBlock { Text = item?.Name ?? string.Empty, Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 320 }));
+            new TrimTipTextBlock { Text = item?.Name ?? string.Empty, Classes = { "workspace-meta" }, MaxWidth = 320, [ToolTip.ShowOnDisabledProperty] = true }));
         _list.DataTemplates.Add(new FuncDataTemplate<FilterTermChoice>((item, _) =>
-            new TextBlock { Text = item?.Label ?? string.Empty, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 320 }));
+            new TrimTipTextBlock { Text = item?.Label ?? string.Empty, MaxWidth = 320 }));
         _list.ContainerPrepared += OnContainerPrepared;
         StackPanel modes = new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _asInclude, _asExclude } };
         StackPanel body = new() { Spacing = 8, MinWidth = 280, MaxWidth = 360, Children = { _search, _list, _empty, modes, _hint, _status, _error } };
