@@ -1000,6 +1000,12 @@
              both by half the pill height. Physical corners, they do not mirror: a right-to-left language pack would swap the two keys. -->
         <CornerRadius x:Key="Workspace.Radius.TagPillStart">14,0,0,14</CornerRadius>
         <CornerRadius x:Key="Workspace.Radius.TagPillEnd">0,14,14,0</CornerRadius>
+        <!-- TS-20 roles written live by DesignTokenRuntime from shape.scale (these are only the pre-publish defaults): Card 6, Micro 2,
+             TabTop 4,4,0,0 (tabs and docks that sit on a bar), ControlBottom 0,0,4,4 (a dock hanging under a bar). -->
+        <CornerRadius x:Key="Workspace.Radius.Card">6</CornerRadius>
+        <CornerRadius x:Key="Workspace.Radius.Micro">2</CornerRadius>
+        <CornerRadius x:Key="Workspace.Radius.TabTop">4,4,0,0</CornerRadius>
+        <CornerRadius x:Key="Workspace.Radius.ControlBottom">0,0,4,4</CornerRadius>
         <x:Double x:Key="Workspace.Size.Control">32</x:Double>
         <x:Double x:Key="Workspace.Size.HeaderIcon">30</x:Double>
         <!-- Filled outline of the shared disclosure chevron for Semi’s PathIcon template. -->
@@ -1077,7 +1083,7 @@
                     CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" Margin="-4"
                     AdornerLayer.IsClipEnabled="False" IsHitTestVisible="False">
                 <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
-                        CornerRadius="{StaticResource Workspace.Radius.Badge}" IsHitTestVisible="False" />
+                        CornerRadius="{DynamicResource Workspace.Radius.Badge}" IsHitTestVisible="False" />
             </Border>
         </Template>
         <!-- Keep the adorner root aligned with the focused element so Avalonia can apply the viewport's clip.
@@ -1087,7 +1093,7 @@
                 <Border BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
                         CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" Margin="-4">
                     <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
-                            CornerRadius="{StaticResource Workspace.Radius.Badge}" />
+                            CornerRadius="{DynamicResource Workspace.Radius.Badge}" />
                 </Border>
             </Panel>
         </Template>
@@ -1096,7 +1102,7 @@
             <Border BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
                     CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" AdornerLayer.IsClipEnabled="True" IsHitTestVisible="False">
                 <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
-                        CornerRadius="{StaticResource Workspace.Radius.Badge}" />
+                        CornerRadius="{DynamicResource Workspace.Radius.Badge}" />
             </Border>
         </Template>
     </Styles.Resources>
@@ -1417,7 +1423,7 @@
                 <Border BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
                         CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsHitTestVisible="False">
                     <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
-                            CornerRadius="{StaticResource Workspace.Radius.Badge}" IsHitTestVisible="False" />
+                            CornerRadius="{DynamicResource Workspace.Radius.Badge}" IsHitTestVisible="False" />
                 </Border>
             </Template>
         </Setter>
@@ -1580,7 +1586,7 @@
     </Style>
     <Style Selector="Border.inspector-video-badge">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="4,2" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Badge}" />
     </Style>
     <Style Selector="TabControl.workspace-tab-headers /template/ Border#PART_BorderSeparator">
         <Setter Property="IsVisible" Value="False" />
@@ -1820,10 +1826,10 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
     </Style>
-    <Style Selector="Button.split-main, ToggleButton.split-main"><Setter Property="Padding" Value="10,0" /><Setter Property="CornerRadius" Value="5,0,0,5" /></Style>
+    <Style Selector="Button.split-main, ToggleButton.split-main"><Setter Property="Padding" Value="10,0" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" /></Style>
     <Style Selector="Button.split-menu">
         <Setter Property="Width" Value="{StaticResource Workspace.Size.Control}" /><Setter Property="MinWidth" Value="0" /><Setter Property="Padding" Value="0" />
-        <Setter Property="CornerRadius" Value="0,5,5,0" /><Setter Property="Margin" Value="-1,0,0,0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlEnd}" /><Setter Property="Margin" Value="-1,0,0,0" />
     </Style>
     <Style Selector="Button.split-main:pointerover, ToggleButton.split-main:pointerover, ToggleButton.split-main:checked, Button.split-menu:pointerover, Button.split-menu:focus-visible, Button.split-menu:pressed">
         <Setter Property="ZIndex" Value="1" />
@@ -2634,7 +2640,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.CardEdge}" />
         <Setter Property="BorderThickness" Value="0,1,0,0" />
-        <Setter Property="CornerRadius" Value="0,0,4,4" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlBottom}" />
     </Style>
     <Style Selector="Border.thread-dock-header">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
@@ -2662,7 +2668,7 @@
     <Style Selector="FlyoutPresenter.help-popover">
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Popover}" /><Setter Property="MaxWidth" Value="434" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Group}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Group}" />
         <!-- UX-LEDGER-02: the flyout frame scrolls its content (the theme template has a ScrollViewer). A help text only ever wraps: never a horizontal scroll bar. -->
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
     </Style>
@@ -2677,7 +2683,7 @@
     </Style>
     <!-- The dot is centred on the first line: (LineHeight.Body 18 - 4) / 2 = 7 from the top. -->
     <Style Selector="Border.help-popover-dot">
-        <Setter Property="Width" Value="4" /><Setter Property="Height" Value="4" /><Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Width" Value="4" /><Setter Property="Height" Value="4" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Micro}" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Muted}" /><Setter Property="VerticalAlignment" Value="Top" />
         <Setter Property="Margin" Value="0,7,0,0" /><Setter Property="IsHitTestVisible" Value="False" />
     </Style>
@@ -2727,7 +2733,7 @@
     <Style Selector="Border.chip-badge.chip-key">
         <Setter Property="Background" Value="{DynamicResource Workspace.Background}" /><Setter Property="BorderThickness" Value="0" />
         <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.TagKey}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.TagKey}" />
-        <Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" />
+        <Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Badge}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Border.chip-badge.chip-key TextBlock.chip-label">
@@ -2759,7 +2765,7 @@
     <!-- Quick tag surface: a source suggestion with a key badge (see chip-key above). -->
     <Style Selector="controls|ChipOutline.chip-source.chip-keyed"><Setter Property="Padding" Value="3,2,8,2" /></Style>
     <Style Selector="Border.chip-category-mark">
-        <Setter Property="Width" Value="3" /><Setter Property="CornerRadius" Value="1.5" /><Setter Property="Margin" Value="0,2,5,2" />
+        <Setter Property="Width" Value="3" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Micro}" /><Setter Property="Margin" Value="0,2,5,2" />
         <Setter Property="Background" Value="{DynamicResource Workspace.TagCategory.General}" />
     </Style>
     <Style Selector="controls|ChipOutline.chip-source-artist Border.chip-category-mark"><Setter Property="Background" Value="{DynamicResource Workspace.TagCategory.Artist}" /></Style>
@@ -2885,7 +2891,7 @@
          so nothing moves and the tile keeps its height. -->
     <Style Selector="Border.tile-mark"><Setter Property="Padding" Value="3" /></Style>
     <!-- D0: a corner mark is under 20 dip high, so it takes the badge corners (like the selection check), not the pill. -->
-    <Style Selector="Border.chip-badge.tile-corner"><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" /></Style>
+    <Style Selector="Border.chip-badge.tile-corner"><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Badge}" /></Style>
     <Style Selector="Path.tile-mark-glyph">
         <Setter Property="Width" Value="10" /><Setter Property="Height" Value="10" />
         <Setter Property="Stroke" Value="{DynamicResource Workspace.Text}" /><Setter Property="StrokeThickness" Value="1.5" />
@@ -3099,7 +3105,7 @@
          is also a shape. A drawn path, not a font glyph; static, shown or hidden with the item's selection, no transition. -->
     <Style Selector="Border.tile-selection-check">
         <Setter Property="Background" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="Padding" Value="3" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" />
+        <Setter Property="Padding" Value="3" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Badge}" />
     </Style>
     <Style Selector="Path.tile-selection-glyph">
         <Setter Property="Width" Value="12" /><Setter Property="Height" Value="12" />
@@ -3282,7 +3288,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Card}" />
         <Setter Property="Padding" Value="0" />
     </Style>
     <Style Selector="ListBox.plugin-data-list ListBoxItem">

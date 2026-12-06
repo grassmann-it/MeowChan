@@ -267,6 +267,12 @@ internal static class DesignTokenKeys
     internal const string ShapeRadiusOverlay = "Workspace.Shape.Radius.Overlay";
     internal const string ShapeRadiusPill = "Workspace.Shape.Radius.Pill";
 
+    // Page-side radius roles derived from the shape scale (TS-20); written by DesignTokenRuntime, never by a theme file.
+    internal const string RadiusCard = "Workspace.Radius.Card";
+    internal const string RadiusMicro = "Workspace.Radius.Micro";
+    internal const string RadiusTabTop = "Workspace.Radius.TabTop";
+    internal const string RadiusControlBottom = "Workspace.Radius.ControlBottom";
+
     // Theme-neutral layout, density, row height and fixed band keys.
     internal const string LayoutDensityScale = "Workspace.Layout.DensityScale";
     internal const string LayoutSpaceIconText = "Workspace.Layout.Space.IconText";

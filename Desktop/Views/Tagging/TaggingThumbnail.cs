@@ -79,7 +79,7 @@ internal sealed class TaggingThumbnail : Border
         _showText = showText;
         Classes.Add("tagging-thumbnail");
         ClipToBounds = true;
-        CornerRadius = new CornerRadius(5);
+        this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control");
         _presentation = new(_image, () => CurrentTreatment == BooruPreviewTreatment.Blur);
         Child = new Grid { Children = { _presentation, _placeholder } };
         AttachedToVisualTree += (_, _) =>

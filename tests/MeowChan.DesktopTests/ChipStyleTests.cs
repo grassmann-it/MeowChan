@@ -214,7 +214,7 @@ public sealed class ChipStyleTests
         // The key hint: a 16 dip rounded square without an edge, Muted digit; the content row puts 6 dip between its parts.
         Assert.Equal("{StaticResource Workspace.Size.TagKey}", Setting("Border.chip-badge.chip-key", "Height"));
         Assert.Equal("{StaticResource Workspace.Size.TagKey}", Setting("Border.chip-badge.chip-key", "MinWidth"));
-        Assert.Equal("{StaticResource Workspace.Radius.Badge}", Setting("Border.chip-badge.chip-key", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Radius.Badge}", Setting("Border.chip-badge.chip-key", "CornerRadius"));
         Assert.Equal("0", Setting("Border.chip-badge.chip-key", "BorderThickness"));
         Assert.Equal("{DynamicResource Workspace.Muted}", Setting("Border.chip-badge.chip-key TextBlock.chip-label", "Foreground"));
         Assert.Equal("{StaticResource Workspace.Space.TagKey}", Setting("StackPanel.tag-pill-content", "Spacing"));

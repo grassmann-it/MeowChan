@@ -35,10 +35,12 @@ internal static class DesignRules
     /// <summary>The page root does not take its inset from Workspace.Inset.Page.</summary>
     public const string PageInset = "page-inset";
     public const string PanelTextStyle = "panel-text-style";
+    /// <summary>A non-zero numeric CornerRadius literal (XAML attribute/setter or <c>new CornerRadius(4)</c>) instead of a Workspace.Radius.* / Workspace.Shape.Radius.* role (TS-20).</summary>
+    public const string RadiusLiteral = "radius-literal";
 
     public static readonly string[] All =
     {
-        FontSizeLiteral, FontSizeOffScale, ColorHex, ColorCode, SpacingOffGrid, GlyphIcon, RowHeightLiteral, ControlHeightLiteral, PageInset, PanelTextStyle
+        FontSizeLiteral, FontSizeOffScale, ColorHex, ColorCode, SpacingOffGrid, GlyphIcon, RowHeightLiteral, ControlHeightLiteral, PageInset, PanelTextStyle, RadiusLiteral
     };
 }
 
@@ -88,6 +90,8 @@ internal static class DesignLintScanner
         new(DesignRules.GlyphIcon, "Desktop/Commands/EffectiveShortcutBindings.cs", "", "Modifier and navigation key symbols (⌘ ⌥ ⇧ ← ↑ ...) in shortcut gesture text."),
         // Reader navigation capsule (reader-navigation-bar): 32 dip buttons + 2 x 3 padding + 2 x 1 border = ReaderNavigationLayout.BarHeight 40.
         new(DesignRules.SpacingOffGrid, "Desktop/Views/Archive/ArchivePage.axaml", "Padding=\"3\"", "Reader navigation capsule inset: keeps the pinned 40 dip bar height (ReaderNavigationBarTests)."),
+        // Circles are not shape-scale controls: the radius is half the fixed element size (TS-20 keeps circles and masks out of shape.scale).
+        new(DesignRules.RadiusLiteral, "Desktop/GalleryVideoPlayer.cs", "CornerRadius(16)", "32 dip round play/pause button: a circle by half its fixed size."),
         new(DesignRules.GlyphIcon, "Desktop/Localization/PlatformKeyNames.cs", "", "The macOS Option key symbol (⌥) as the modifier name inside running texts, the same glyph as the shortcut labels."),
     };
 
@@ -210,6 +214,7 @@ internal static class DesignLintScanner
         ScanSpacing(relativePath, text, xaml, lines, found);
         ScanGlyphs(relativePath, text, xaml, lines, found);
         ScanHeights(relativePath, text, xaml, lines, found);
+        ScanRadiusLiterals(relativePath, text, xaml, lines, found);
         ScanPanelTextStyles(relativePath, text, xaml, lines, found);
         if (xaml) ScanPageInset(relativePath, text, found, mergedInsetOwner);
         else if (CodePageFiles.Contains(relativePath, StringComparer.Ordinal)) ScanCodePageInset(relativePath, text, found);
@@ -217,6 +222,29 @@ internal static class DesignLintScanner
         if (!xaml) ApplyLayoutContracts(relativePath, text, lines, found, contracts);
 
         return found.Where(v => !IsException(v)).OrderBy(v => v.Line).ToList();
+    }
+
+    private static readonly Regex RadiusXaml = new(
+        @"(?:\bCornerRadius\s*=\s*""|Property\s*=\s*""CornerRadius""\s+Value\s*=\s*"")(?<v>[^""{]*)""", RegexOptions.Compiled);
+    private static readonly Regex RadiusCode = new(
+        @"\bnew\s+(?:[A-Za-z_]\w*\.)*CornerRadius\s*\((?<v>[^()]*)\)", RegexOptions.Compiled);
+
+    /// <summary>TS-20: a non-zero numeric corner radius must come from a radius role so shape.scale reaches it. Zero (square) is allowed;
+    /// an argument list with anything but plain numbers (<c>DiscRadius</c>, <c>size / 2</c>) is computed geometry and not flagged.</summary>
+    private static void ScanRadiusLiterals(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found)
+    {
+        foreach (Match m in (xaml ? RadiusXaml : RadiusCode).Matches(text))
+        {
+            string[] parts = m.Groups["v"].Value.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length == 0) continue;
+            double[] numbers = new double[parts.Length];
+            bool literal = true;
+            for (int i = 0; i < parts.Length && literal; i++)
+                literal = double.TryParse(parts[i].TrimEnd('d', 'D', 'f', 'F'), NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[i]);
+            if (!literal || numbers.All(n => n == 0)) continue;
+            found.Add(new DesignViolation(DesignRules.RadiusLiteral, file, lines.LineOf(m.Index),
+                xaml ? "CornerRadius=\"" + string.Join(",", parts) + "\"" : "CornerRadius(" + string.Join(", ", parts) + ")"));
+        }
     }
 
     private static void ScanPanelTextStyles(string file, string text, bool xaml, LineIndex lines, List<DesignViolation> found)

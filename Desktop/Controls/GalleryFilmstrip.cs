@@ -758,7 +758,11 @@ internal sealed class GalleryFilmstrip : Border
             IsHitTestVisible = false, BorderBrush = Brushes.Transparent,
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
         };
-        private readonly Border _frameInner = new() { CornerRadius = new CornerRadius(2), IsHitTestVisible = false, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1) };
+        private readonly Border _frameInner = new()
+        {
+            IsHitTestVisible = false, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Micro")
+        };
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly BooruPreviewPresentation _booruPreview;
         private readonly TextBlock _extension = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,

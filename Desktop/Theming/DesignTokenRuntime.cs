@@ -23,6 +23,34 @@ internal static class DesignTokenRuntime
         return ThemeRuntime.CurrentTokens(theme) ?? DesignTokenCatalog.BuiltIn(theme);
     }
 
+    /// <summary>Semi radius keys mirrored from the shape roles for controls that have no own UIX-14 ControlTheme (THX-05).</summary>
+    internal static readonly string[] SemiControlRadiusKeys =
+    {
+        "TextBoxDefaultCornerRadius", "NumericUpDownCornerRadius", "CheckBoxBoxCornerRadius", "CalendarDatePickerCornerRadius",
+        "CalendarItemCalendarButtonCornerRadius", "CalendarItemCalendarDayButtonCornerRadius", "TreeViewItemDefaultCornerRadius"
+    };
+
+    internal static readonly string[] SemiCardRadiusKeys = { "ExpanderCornerRadius", "TableViewCornerRadius", "CalendarCornerRadius" };
+
+    internal static readonly string[] SemiOverlayRadiusKeys =
+    {
+        "MenuFlyoutCornerRadius", "FlyoutCornerRadius", "ToolTipCornerRadius", "NotificationCardCornerRadius",
+        "ComboBoxPopupBoxCornerRadius", "AutoCompleteBoxPopupCornerRadius", "DateTimePickerPopupCornerRadius"
+    };
+
+    /// <summary>Page-side role keys (tab top, bottom dock edge, card) and the Semi mirror; window chrome is never written here.</summary>
+    private static void WriteShapeRoles(ResourceDictionary resources, ShapeTokens shape)
+    {
+        double r = shape.ControlDip;
+        resources[DesignTokenKeys.RadiusCard] = shape.Card;
+        resources[DesignTokenKeys.RadiusTabTop] = new CornerRadius(r, r, 0, 0);
+        resources[DesignTokenKeys.RadiusControlBottom] = new CornerRadius(0, 0, r, r);
+        resources[DesignTokenKeys.RadiusMicro] = shape.Micro;
+        foreach (string key in SemiControlRadiusKeys) resources[key] = shape.Control;
+        foreach (string key in SemiCardRadiusKeys) resources[key] = shape.Card;
+        foreach (string key in SemiOverlayRadiusKeys) resources[key] = shape.Overlay;
+    }
+
     internal static void WriteResources(ResourceDictionary resources, ResolvedDesignTokens tokens)
     {
         tokens.WriteThemeResources(resources);
@@ -46,6 +74,7 @@ internal static class DesignTokenRuntime
         resources["Workspace.Radius.TagPillStart"] = start;
         resources["Workspace.Radius.TagPillEnd"] = end;
         resources["Workspace.Size.TagPill"] = tagHeight;
+        WriteShapeRoles(resources, shape);
 
         resources[DesignTokenKeys.TypeTabularFontFeatures] = FontFeatureCollection.Parse(tokens.Typography.TabularFeatures);
         MotionTokens motion = tokens.Motion;

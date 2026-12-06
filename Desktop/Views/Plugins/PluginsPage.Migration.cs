@@ -598,7 +598,7 @@ public partial class PluginsPage
         TextBlock text = RepairText(Texts.T(BundledRepairPresentation.StatusKey(status)));
         AutomationProperties.SetAutomationId(text, automationId);
         Border badge = new() { Child = text, HorizontalAlignment = HorizontalAlignment.Left,
-            [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Chip"), CornerRadius = new CornerRadius(5) };
+            [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Chip"), [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control") };
         badge.Classes.Add(status switch
         {
             BundledRepairStatus.Blocked or BundledRepairStatus.MissingCandidate => "workspace-status",

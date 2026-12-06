@@ -384,6 +384,8 @@ partial class MainWindow
             [DesignRules.RowHeightLiteral] = "P7: WorkspaceMetrics",
             [DesignRules.ControlHeightLiteral] = "P1: Workspace.Size token",
             [DesignRules.PageInset] = "P2: Workspace.Inset.Page",
+            [DesignRules.PanelTextStyle] = "panel text class",
+            [DesignRules.RadiusLiteral] = "TS-20: Workspace.Radius.* role",
         };
         foreach (string rule in DesignRules.All)
         {
