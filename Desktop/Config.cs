@@ -1077,6 +1077,17 @@ namespace MeowChan
         internal const int HiddenPostLimitDefault = ProfileStoreLimits.DefaultHiddenPosts;
         internal const int HiddenPostLimitMinimum = ProfileStoreLimits.MinimumHiddenPosts;
         internal const int HiddenPostLimitMaximum = ProfileStoreLimits.HiddenPostCeiling;
+
+        /// <summary>Most gallery deletion marks a write may leave. Lowering it keeps the existing marks and only stops growth.</summary>
+        public int DeletionMarkLimit { get; set; } = DeletionMarkLimitDefault;
+        internal const int DeletionMarkLimitDefault = ProfileStoreLimits.DefaultDeletionMarkEntries;
+        internal const int DeletionMarkLimitMinimum = ProfileStoreLimits.MinimumDeletionMarkEntries;
+        internal const int DeletionMarkLimitMaximum = ProfileStoreLimits.DeletionMarkEntryCeiling;
+        /// <summary>Largest size (MiB) a write may grow the deletion marks file to.</summary>
+        public int DeletionMarkFileLimitMiB { get; set; } = DeletionMarkFileLimitMiBDefault;
+        internal const int DeletionMarkFileLimitMiBDefault = ProfileStoreLimits.DefaultDeletionMarkFileBytes / (1024 * 1024);
+        internal const int DeletionMarkFileLimitMiBMinimum = ProfileStoreLimits.MinimumDeletionMarkFileBytes / (1024 * 1024);
+        internal const int DeletionMarkFileLimitMiBMaximum = ProfileStoreLimits.DeletionMarkFileCeilingBytes / (1024 * 1024);
         // Quick tagging (gallery tag panel and tag popover). The limits come from the quick tag types; a value outside the range is
         // reduced on load and refused by Validate, like the reader display limits.
         /// <summary>Suggestion chips the quick tag surface shows while the field is empty (more than nine have no number key).</summary>
@@ -1427,6 +1438,8 @@ namespace MeowChan
             GalleryMaxZoomPercent = Math.Clamp(GalleryMaxZoomPercent, GalleryMaxZoomPercentMinimum, GalleryMaxZoomPercentMaximum);
             PostFilterRuleLimit = Math.Clamp(PostFilterRuleLimit, PostFilterRuleLimitMinimum, PostFilterRuleLimitMaximum);
             HiddenPostLimit = Math.Clamp(HiddenPostLimit, HiddenPostLimitMinimum, HiddenPostLimitMaximum);
+            DeletionMarkLimit = Math.Clamp(DeletionMarkLimit, DeletionMarkLimitMinimum, DeletionMarkLimitMaximum);
+            DeletionMarkFileLimitMiB = Math.Clamp(DeletionMarkFileLimitMiB, DeletionMarkFileLimitMiBMinimum, DeletionMarkFileLimitMiBMaximum);
             QuickTagSuggestionCount = Math.Clamp(QuickTagSuggestionCount, QuickTagSuggestionCountMinimum, QuickTagSuggestionCountMaximum);
             QuickTagPanelSuggestionLimit = Math.Clamp(QuickTagPanelSuggestionLimit, QuickTagPanelSuggestionLimitMinimum, QuickTagPanelSuggestionLimitMaximum);
             QuickTagRecentCount = Math.Clamp(QuickTagRecentCount, QuickTagRecentCountMinimum, QuickTagRecentCountMaximum);
@@ -2472,6 +2485,10 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(PostFilterRuleLimit), "PostFilterRuleLimit is outside its supported range.");
             if (HiddenPostLimit is < HiddenPostLimitMinimum or > HiddenPostLimitMaximum)
                 throw new ArgumentOutOfRangeException(nameof(HiddenPostLimit), "HiddenPostLimit is outside its supported range.");
+            if (DeletionMarkLimit is < DeletionMarkLimitMinimum or > DeletionMarkLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DeletionMarkLimit), "DeletionMarkLimit is outside its supported range.");
+            if (DeletionMarkFileLimitMiB is < DeletionMarkFileLimitMiBMinimum or > DeletionMarkFileLimitMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DeletionMarkFileLimitMiB), "DeletionMarkFileLimitMiB is outside its supported range.");
             if (QuickTagSuggestionCount is < QuickTagSuggestionCountMinimum or > QuickTagSuggestionCountMaximum)
                 throw new ArgumentOutOfRangeException(nameof(QuickTagSuggestionCount), "QuickTagSuggestionCount is outside its supported range (" + QuickTagSuggestionCountMinimum + " to " + QuickTagSuggestionCountMaximum + ").");
             if (QuickTagPanelSuggestionLimit is < QuickTagPanelSuggestionLimitMinimum or > QuickTagPanelSuggestionLimitMaximum)
@@ -2838,6 +2855,8 @@ namespace MeowChan
                 GalleryMaxZoomPercent = GalleryMaxZoomPercent,
                 PostFilterRuleLimit = PostFilterRuleLimit,
                 HiddenPostLimit = HiddenPostLimit,
+                DeletionMarkLimit = DeletionMarkLimit,
+                DeletionMarkFileLimitMiB = DeletionMarkFileLimitMiB,
                 QuickTagSuggestionCount = QuickTagSuggestionCount,
                 QuickTagPanelSuggestionLimit = QuickTagPanelSuggestionLimit,
                 QuickTagRecentCount = QuickTagRecentCount,
@@ -3221,6 +3240,8 @@ namespace MeowChan
             GalleryMaxZoomPercent = source.GalleryMaxZoomPercent;
             PostFilterRuleLimit = source.PostFilterRuleLimit;
             HiddenPostLimit = source.HiddenPostLimit;
+            DeletionMarkLimit = source.DeletionMarkLimit;
+            DeletionMarkFileLimitMiB = source.DeletionMarkFileLimitMiB;
             QuickTagSuggestionCount = source.QuickTagSuggestionCount;
             QuickTagPanelSuggestionLimit = source.QuickTagPanelSuggestionLimit;
             QuickTagRecentCount = source.QuickTagRecentCount;
@@ -3573,6 +3594,8 @@ namespace MeowChan
             GalleryMaxZoomPercent = source.GalleryMaxZoomPercent;
             PostFilterRuleLimit = source.PostFilterRuleLimit;
             HiddenPostLimit = source.HiddenPostLimit;
+            DeletionMarkLimit = source.DeletionMarkLimit;
+            DeletionMarkFileLimitMiB = source.DeletionMarkFileLimitMiB;
             QuickTagSuggestionCount = source.QuickTagSuggestionCount;
             QuickTagPanelSuggestionLimit = source.QuickTagPanelSuggestionLimit;
             QuickTagRecentCount = source.QuickTagRecentCount;

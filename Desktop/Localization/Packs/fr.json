@@ -7224,6 +7224,15 @@
     "gallery.deleteMark.action.markTarget": "Marquer « {0} » pour suppression (vérifier plus tard ; le fichier reste enregistré)",
     "gallery.deleteMark.action.unmarkTarget": "Retirer la marque de suppression de « {0} »",
     "gallery.deleteMark.error.unavailable": "Impossible de charger les marques de suppression. Rien n’est affiché.",
-    "gallery.deleteMark.error.save": "Impossible d’enregistrer la marque de suppression : {0}"
+    "gallery.deleteMark.error.save": "Impossible d’enregistrer la marque de suppression : {0}",
+    "budgets.deletionMarkLimit": "Marques de suppression",
+    "budgets.deletionMarkLimitHint": "Nombre maximal de médias marqués pour suppression. Une valeur plus basse conserve les marques existantes et bloque seulement les nouvelles ; retirer une marque fonctionne toujours. Valeur par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.deletionMarkFileLimitMiB": "Taille du fichier des marques de suppression (Mio)",
+    "budgets.deletionMarkFileLimitMiBHint": "Limite de taille pour les nouvelles marques de suppression. Une écriture qui n’agrandit pas le fichier est toujours autorisée. Valeur par défaut : {0} Mio. Plage : {1}–{2} Mio.",
+    "gallery.deleteMark.error.reason.invalid": "les marques de suppression enregistrées sont illisibles ou non prises en charge",
+    "gallery.deleteMark.error.reason.io": "impossible d’écrire dans le dossier du profil",
+    "gallery.deleteMark.error.reason.other": "le profil est occupé ou indisponible",
+    "limit.deletionMarkEntries": "La limite de {0} marques de suppression est atteinte. Augmentez « {1} » dans {2} ; les marques existantes restent et leur retrait fonctionne toujours.",
+    "limit.deletionMarkFile": "Le fichier des marques de suppression a atteint sa limite de taille de {0}. Augmentez « {1} » dans {2} ; le retrait des marques fonctionne toujours."
   }
 }

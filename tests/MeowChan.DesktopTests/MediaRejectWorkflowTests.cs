@@ -100,7 +100,12 @@ public sealed class MediaRejectMenuAndLocalizationTests
                 "gallery.deleteMark.action.markTarget",
                 "gallery.deleteMark.action.unmarkTarget",
                 "gallery.deleteMark.error.unavailable",
-                "gallery.deleteMark.error.save"
+                "gallery.deleteMark.error.save",
+                "gallery.deleteMark.error.reason.invalid",
+                "gallery.deleteMark.error.reason.io",
+                "gallery.deleteMark.error.reason.other",
+                "limit.deletionMarkEntries",
+                "limit.deletionMarkFile"
             ];
             var byKey = GalleryDeleteMarkCatalog.Entries.ToDictionary(entry => entry.Key, StringComparer.Ordinal);
             foreach (string key in newKeys)
@@ -125,6 +130,21 @@ public sealed class MediaRejectMenuAndLocalizationTests
             }
         }
         finally { Texts.SetLanguage(previous); }
+    }
+
+    [Fact]
+    public void SaveFailureReasonsAreLocalizedAndNeverExposeExceptionText()
+    {
+        Texts.Initialize();
+        InvalidDataException invalid = new("English store text");
+        Assert.Equal(Texts.T("gallery.deleteMark.error.reason.invalid"), MainWindow.SaveFailureReason(invalid));
+        Assert.Equal(Texts.T("gallery.deleteMark.error.reason.io"), MainWindow.SaveFailureReason(new IOException("English io text")));
+        Assert.Equal(Texts.T("gallery.deleteMark.error.reason.other"), MainWindow.SaveFailureReason(new ArgumentException("English arg text")));
+        string entries = MainWindow.SaveFailureReason(PrivateStoreLimit.Refusal(PrivateStoreLimitKind.DeletionMarkEntries, 256, "English limit text"));
+        Assert.Equal(Texts.T("limit.deletionMarkEntries", 256, Texts.T("budgets.deletionMarkLimit"), Texts.T("settings.storageLimits")), entries);
+        string file = MainWindow.SaveFailureReason(PrivateStoreLimit.Refusal(PrivateStoreLimitKind.DeletionMarkFile, 1024 * 1024, "English limit text"));
+        Assert.DoesNotContain("English", file, StringComparison.Ordinal);
+        Assert.Contains(Texts.T("budgets.deletionMarkFileLimitMiB"), file, StringComparison.Ordinal);
     }
 
     [Fact]

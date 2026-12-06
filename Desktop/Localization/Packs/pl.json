@@ -7296,6 +7296,15 @@
     "gallery.deleteMark.action.markTarget": "Oznacz „{0}” do usunięcia (do późniejszej weryfikacji; plik pozostaje zapisany)",
     "gallery.deleteMark.action.unmarkTarget": "Usuń oznaczenie do usunięcia dla „{0}”",
     "gallery.deleteMark.error.unavailable": "Nie udało się wczytać oznaczeń do usunięcia. Nic nie jest wyświetlane.",
-    "gallery.deleteMark.error.save": "Nie udało się zapisać oznaczenia do usunięcia: {0}"
+    "gallery.deleteMark.error.save": "Nie udało się zapisać oznaczenia do usunięcia: {0}",
+    "budgets.deletionMarkLimit": "Oznaczenia do usunięcia",
+    "budgets.deletionMarkLimitHint": "Maksymalna liczba multimediów oznaczonych do usunięcia. Niższa wartość zachowuje istniejące oznaczenia i blokuje tylko nowe; cofnięcie oznaczenia zawsze działa. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.deletionMarkFileLimitMiB": "Rozmiar pliku oznaczeń do usunięcia (MiB)",
+    "budgets.deletionMarkFileLimitMiBHint": "Limit rozmiaru dla nowych oznaczeń do usunięcia. Zapis, który nie powiększa pliku, jest zawsze dozwolony. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "gallery.deleteMark.error.reason.invalid": "zapisane oznaczenia do usunięcia są nieczytelne lub nieobsługiwane",
+    "gallery.deleteMark.error.reason.io": "nie można zapisać w folderze profilu",
+    "gallery.deleteMark.error.reason.other": "profil jest zajęty lub niedostępny",
+    "limit.deletionMarkEntries": "Osiągnięto limit {0} oznaczeń do usunięcia. Zwiększ „{1}” w {2}; istniejące oznaczenia pozostają, a ich cofnięcie nadal działa.",
+    "limit.deletionMarkFile": "Plik oznaczeń do usunięcia osiągnął limit rozmiaru {0}. Zwiększ „{1}” w {2}; cofanie oznaczeń nadal działa."
   }
 }

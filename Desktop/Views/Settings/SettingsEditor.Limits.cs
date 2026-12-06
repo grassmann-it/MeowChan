@@ -43,6 +43,14 @@ public partial class SettingsEditor
             Config.BooruHiddenTagTooltipLimitDefault, Config.BooruHiddenTagTooltipLimitMinimum, Config.BooruHiddenTagTooltipLimitMaximum,
             config => config.BooruHiddenTagTooltipLimit, (config, value) => config.BooruHiddenTagTooltipLimit = value,
             host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.DeletionMarkLimit), "budgets.deletionMarkLimit",
+            Config.DeletionMarkLimitDefault, Config.DeletionMarkLimitMinimum, Config.DeletionMarkLimitMaximum,
+            config => config.DeletionMarkLimit, (config, value) => config.DeletionMarkLimit = value,
+            host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.DeletionMarkFileLimitMiB), "budgets.deletionMarkFileLimitMiB",
+            Config.DeletionMarkFileLimitMiBDefault, Config.DeletionMarkFileLimitMiBMinimum, Config.DeletionMarkFileLimitMiBMaximum,
+            config => config.DeletionMarkFileLimitMiB, (config, value) => config.DeletionMarkFileLimitMiB = value,
+            "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         // Local photo similarity index (pHash, Zuschnitt B): defaults and bounds follow phash-api-2026-12-06.
         AddCatalogToggleRow(nameof(Config.PhotoHashEnabled), "budgets.photoHashEnabled", defaultValue: false,
             config => config.PhotoHashEnabled, (config, value) => config.PhotoHashEnabled = value,

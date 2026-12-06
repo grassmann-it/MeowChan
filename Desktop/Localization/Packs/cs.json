@@ -7296,6 +7296,15 @@
     "gallery.deleteMark.action.markTarget": "Označit „{0}“ ke smazání (později zkontrolovat; soubor zůstane uložen)",
     "gallery.deleteMark.action.unmarkTarget": "Zrušit označení ke smazání pro „{0}“",
     "gallery.deleteMark.error.unavailable": "Označení ke smazání se nepodařilo načíst. Nic se nezobrazuje.",
-    "gallery.deleteMark.error.save": "Označení ke smazání se nepodařilo uložit: {0}"
+    "gallery.deleteMark.error.save": "Označení ke smazání se nepodařilo uložit: {0}",
+    "budgets.deletionMarkLimit": "Značky ke smazání",
+    "budgets.deletionMarkLimitHint": "Nejvyšší počet médií označených ke smazání. Nižší hodnota zachová stávající značky a jen zastaví nové; zrušení značky funguje vždy. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.deletionMarkFileLimitMiB": "Velikost souboru značek ke smazání (MiB)",
+    "budgets.deletionMarkFileLimitMiBHint": "Limit velikosti pro nové značky ke smazání. Zápis, který soubor nezvětší, je vždy povolen. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "gallery.deleteMark.error.reason.invalid": "uložené značky ke smazání jsou nečitelné nebo nepodporované",
+    "gallery.deleteMark.error.reason.io": "do složky profilu nelze zapisovat",
+    "gallery.deleteMark.error.reason.other": "profil je zaneprázdněný nebo nedostupný",
+    "limit.deletionMarkEntries": "Byl dosažen limit {0} značek ke smazání. Zvyšte „{1}“ v {2}; stávající značky zůstanou a jejich zrušení stále funguje.",
+    "limit.deletionMarkFile": "Soubor značek ke smazání dosáhl limitu velikosti {0}. Zvyšte „{1}“ v {2}; zrušení značek stále funguje."
   }
 }

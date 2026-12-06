@@ -7230,6 +7230,15 @@
     "gallery.deleteMark.action.markTarget": "Marcar \"{0}\" para exclusão (revisar depois; o arquivo continua salvo)",
     "gallery.deleteMark.action.unmarkTarget": "Remover marcação de exclusão de \"{0}\"",
     "gallery.deleteMark.error.unavailable": "Não foi possível carregar as marcações de exclusão. Nada é mostrado.",
-    "gallery.deleteMark.error.save": "Não foi possível salvar a marcação de exclusão: {0}"
+    "gallery.deleteMark.error.save": "Não foi possível salvar a marcação de exclusão: {0}",
+    "budgets.deletionMarkLimit": "Marcações de exclusão",
+    "budgets.deletionMarkLimitHint": "Número máximo de mídias marcadas para exclusão. Um valor menor mantém as marcações existentes e só impede novas; remover uma marcação sempre funciona. Padrão: {0}. Intervalo: {1}–{2}.",
+    "budgets.deletionMarkFileLimitMiB": "Tamanho do arquivo de marcações de exclusão (MiB)",
+    "budgets.deletionMarkFileLimitMiBHint": "Limite de tamanho para novas marcações de exclusão. Uma gravação que não aumenta o arquivo sempre é permitida. Padrão: {0} MiB. Intervalo: {1}–{2} MiB.",
+    "gallery.deleteMark.error.reason.invalid": "as marcações de exclusão salvas estão ilegíveis ou não são compatíveis",
+    "gallery.deleteMark.error.reason.io": "não foi possível gravar na pasta do perfil",
+    "gallery.deleteMark.error.reason.other": "o perfil está ocupado ou indisponível",
+    "limit.deletionMarkEntries": "O limite de {0} marcações de exclusão foi atingido. Aumente “{1}” em {2}; as marcações existentes permanecem e removê-las continua funcionando.",
+    "limit.deletionMarkFile": "O arquivo de marcações de exclusão atingiu o limite de tamanho de {0}. Aumente “{1}” em {2}; remover marcações continua funcionando."
   }
 }

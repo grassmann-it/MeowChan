@@ -7091,6 +7091,15 @@
     "gallery.deleteMark.action.markTarget": "将“{0}”标记为待删除（稍后检查；文件保持已保存状态）",
     "gallery.deleteMark.action.unmarkTarget": "取消“{0}”的删除标记",
     "gallery.deleteMark.error.unavailable": "无法加载删除标记。未显示任何内容。",
-    "gallery.deleteMark.error.save": "无法保存删除标记：{0}"
+    "gallery.deleteMark.error.save": "无法保存删除标记：{0}",
+    "budgets.deletionMarkLimit": "删除标记",
+    "budgets.deletionMarkLimitHint": "可标记为待删除的媒体数量上限。调低后会保留现有标记，只阻止新增标记；取消标记始终可用。默认值：{0}。范围：{1}–{2}。",
+    "budgets.deletionMarkFileLimitMiB": "删除标记文件大小（MiB）",
+    "budgets.deletionMarkFileLimitMiBHint": "新增删除标记的文件大小上限。不会使文件变大的写入始终允许。默认值：{0} MiB。范围：{1}–{2} MiB。",
+    "gallery.deleteMark.error.reason.invalid": "已保存的删除标记无法读取或不受支持",
+    "gallery.deleteMark.error.reason.io": "无法写入配置文件夹",
+    "gallery.deleteMark.error.reason.other": "配置文件正忙或不可用",
+    "limit.deletionMarkEntries": "已达到 {0} 个删除标记的上限。请在{2}中提高“{1}”；现有标记会保留，取消标记仍然可用。",
+    "limit.deletionMarkFile": "删除标记文件已达到 {0} 的大小上限。请在{2}中提高“{1}”；取消标记仍然可用。"
   }
 }
