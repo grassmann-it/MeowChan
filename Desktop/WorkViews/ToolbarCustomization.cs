@@ -120,6 +120,16 @@ public static class ToolbarCustomization
         return result;
     }
 
+    /// <summary>The nearest index to <paramref name="target"/> that keeps row <paramref name="from"/> inside its own group (rows of a group are contiguous).</summary>
+    public static int ClampToGroup(IReadOnlyList<int> groups, int from, int target)
+    {
+        if (from < 0 || from >= groups.Count) return from;
+        target = Math.Clamp(target, 0, groups.Count - 1);
+        while (target > from && groups[target] != groups[from]) target--;
+        while (target < from && groups[target] != groups[from]) target++;
+        return target;
+    }
+
     /// <summary>Moves entry <paramref name="from"/> to <paramref name="to"/> (list editing of the dialog); out of range or equal changes nothing.</summary>
     public static List<T> Move<T>(IReadOnlyList<T> list, int from, int to)
     {

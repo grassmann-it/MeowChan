@@ -51,6 +51,18 @@ public sealed record ToolbarLayout(ToolbarLabels Labels, IReadOnlyList<string> O
             items.Values.OrderBy(item => item.Id, StringComparer.Ordinal).ToArray());
     }
 
+    /// <summary>
+    /// The layout after the dialog edited only <paramref name="editedIds"/> (the actions of the current work view): the choices and the order
+    /// entries of every other action stay as saved, the edited ones and the label mode come from <paramref name="edited"/>.
+    /// </summary>
+    public static ToolbarLayout MergeEdited(ToolbarLayout saved, ToolbarLayout edited, IEnumerable<string> editedIds)
+    {
+        HashSet<string> shown = new(editedIds, StringComparer.Ordinal);
+        string[] order = saved.Order.Where(id => !shown.Contains(id)).Concat(edited.Order).ToArray();
+        ToolbarItemChoice[] items = saved.Items.Where(item => !shown.Contains(item.Id)).Concat(edited.Items).ToArray();
+        return new ToolbarLayout(edited.Labels, order, items).Normalize();
+    }
+
     public bool SameAs(ToolbarLayout other)
     {
         ToolbarLayout a = Normalize(), b = other.Normalize();
@@ -64,7 +76,7 @@ public sealed record ToolbarLayout(ToolbarLabels Labels, IReadOnlyList<string> O
 /// </summary>
 public sealed class ToolbarLayoutSet
 {
-    public const int MaxBars = 32, MaxItemsPerBar = 96, MaxIdLength = 96, MaxKeyLength = 64, MaxTextLength = 64 * 1024;
+    public const int MaxBars = 32, MaxItemsPerBar = 96, MaxIdLength = 96, MaxKeyLength = 64, MaxTextLength = 64 * 1024; // in UTF-8 bytes (64 KiB)
 
     public static ToolbarLayoutSet Empty { get; } = new(new Dictionary<string, ToolbarLayout>(StringComparer.Ordinal));
 
@@ -151,7 +163,8 @@ public sealed class ToolbarLayoutSet
     /// <summary>Reads a saved text; null, empty, oversized or damaged text gives what could be read (at worst <see cref="Empty"/>), never an exception.</summary>
     public static ToolbarLayoutSet Parse(string? text)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Length > MaxTextLength) return Empty;
+        // A UTF-16 unit is at least one byte: a longer string is surely too big, a shorter one is measured as encoded.
+        if (string.IsNullOrWhiteSpace(text) || text.Length > MaxTextLength || Encoding.UTF8.GetByteCount(text) > MaxTextLength) return Empty;
         try
         {
             using JsonDocument document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 8 });

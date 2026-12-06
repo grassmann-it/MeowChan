@@ -13,7 +13,7 @@ using MeowChan.Desktop.WorkViews;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>One action of the dialog: its work-view id, the name it shows, and the state the person edits.</summary>
-internal sealed class ToolbarCustomizeRow(string id, string label, bool defaultOnBar, bool onBar, bool pinned)
+internal sealed class ToolbarCustomizeRow(string id, string label, bool defaultOnBar, bool onBar, bool pinned, int group = 0)
 {
     internal string Id { get; } = id;
     internal string Label { get; } = label;
@@ -21,6 +21,8 @@ internal sealed class ToolbarCustomizeRow(string id, string label, bool defaultO
     internal bool DefaultOnBar { get; } = defaultOnBar;
     internal bool OnBar { get; set; } = onBar;
     internal bool Pinned { get; set; } = pinned;
+    /// <summary>The bar's group of the action: a row moves only inside its group (the bar applies the order per group).</summary>
+    internal int Group { get; } = group;
 }
 
 /// <summary>
@@ -47,6 +49,7 @@ internal sealed class ToolbarCustomizeDialog : Window
     private readonly IReadOnlyList<string> _baselineOrder;
     private readonly ComboBox _labels = new() { Name = "ToolbarCustomizeLabels", MinWidth = 180 };
     private readonly bool _labelsOffered;
+    private readonly bool _pinsOffered;
     private readonly ToolbarLabels _initialLabels;
     private int _dragFrom = -1;
 
@@ -54,11 +57,12 @@ internal sealed class ToolbarCustomizeDialog : Window
     internal ToolbarLayout? Result { get; private set; }
 
     internal ToolbarCustomizeDialog(string barName, IReadOnlyList<ToolbarCustomizeRow> rows, IReadOnlyList<string> baselineOrder,
-        ToolbarLabels labels, bool labelsOffered)
+        ToolbarLabels labels, bool labelsOffered, bool pinsOffered)
     {
-        _initial = rows.Select(row => new ToolbarCustomizeRow(row.Id, row.Label, row.DefaultOnBar, row.OnBar, row.Pinned)).ToArray();
+        _initial = rows.Select(row => new ToolbarCustomizeRow(row.Id, row.Label, row.DefaultOnBar, row.OnBar, row.Pinned, row.Group)).ToArray();
         _baselineOrder = baselineOrder;
         _labelsOffered = labelsOffered;
+        _pinsOffered = pinsOffered;
         _initialLabels = labels;
         Title = Texts.T("toolbar.customize.title");
         AutomationProperties.SetAutomationId(this, "ToolbarCustomizeDialog");
@@ -115,16 +119,16 @@ internal sealed class ToolbarCustomizeDialog : Window
         AutomationProperties.SetName(grip, Texts.T("toolbar.customize.drag") + ": " + row.Label);
         CheckBox onBar = new() { Content = row.Label, IsChecked = row.OnBar, VerticalAlignment = VerticalAlignment.Center, MinWidth = 160 };
         AutomationProperties.SetName(onBar, row.Label + ", " + Texts.T("toolbar.customize.onBar"));
-        CheckBox pinned = new() { Content = Texts.T("toolbar.customize.pinned"), IsChecked = row.Pinned, IsEnabled = row.OnBar, VerticalAlignment = VerticalAlignment.Center, IsVisible = _labelsOffered };
+        CheckBox pinned = new() { Content = Texts.T("toolbar.customize.pinned"), IsChecked = row.Pinned, IsEnabled = row.OnBar, VerticalAlignment = VerticalAlignment.Center, IsVisible = _pinsOffered };
         ToolTip.SetTip(pinned, Texts.T("toolbar.customize.pinnedTip"));
         AutomationProperties.SetName(pinned, row.Label + ", " + Texts.T("toolbar.customize.pinned"));
-        Button up = new() { Content = "▲", MinWidth = 32, Padding = new Thickness(6, 2) };
-        Button down = new() { Content = "▼", MinWidth = 32, Padding = new Thickness(6, 2) };
+        Button up = new() { Content = "▲", MinWidth = 32, Padding = new Thickness(8, 2) };
+        Button down = new() { Content = "▼", MinWidth = 32, Padding = new Thickness(8, 2) };
         ToolTip.SetTip(up, Texts.T("toolbar.customize.moveUp"));
         ToolTip.SetTip(down, Texts.T("toolbar.customize.moveDown"));
         AutomationProperties.SetName(up, Texts.T("toolbar.customize.moveUp") + ": " + row.Label);
         AutomationProperties.SetName(down, Texts.T("toolbar.customize.moveDown") + ": " + row.Label);
-        Grid panel = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = 6, Name = "ToolbarCustomizeRow_" + row.Id.Replace('.', '_') };
+        Grid panel = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = 8, Name = "ToolbarCustomizeRow_" + row.Id.Replace('.', '_') };
         Grid.SetColumn(grip, 0); Grid.SetColumn(onBar, 1); Grid.SetColumn(pinned, 2); Grid.SetColumn(up, 3); Grid.SetColumn(down, 4);
         panel.Children.Add(grip); panel.Children.Add(onBar); panel.Children.Add(pinned); panel.Children.Add(up); panel.Children.Add(down);
         RowView view = new() { Row = row, Panel = panel, OnBar = onBar, Pinned = pinned, Up = up, Down = down };
@@ -161,6 +165,7 @@ internal sealed class ToolbarCustomizeDialog : Window
             int target = _rows.FindIndex(other => y < other.Panel.Bounds.Bottom);
             if (target < 0) target = _rows.Count - 1;
             int from = _rows.IndexOf(view);
+            target = ToolbarCustomization.ClampToGroup(_rows.Select(r => r.Row.Group).ToArray(), from, target);
             if (target != from) MoveRow(view, target - from, focus: null);
         };
         grip.PointerReleased += (_, e) => { _dragFrom = -1; e.Pointer.Capture(null); };
@@ -174,7 +179,7 @@ internal sealed class ToolbarCustomizeDialog : Window
     private void MoveRow(RowView view, int delta, Control? focus)
     {
         int from = _rows.IndexOf(view), to = from + delta;
-        if (from < 0 || to < 0 || to >= _rows.Count) return;
+        if (from < 0 || to < 0 || to >= _rows.Count || _rows[to].Row.Group != view.Row.Group) return; // the bar orders inside a group only
         _rows.RemoveAt(from);
         _rows.Insert(to, view);
         _list.Children.Move(from, to);
@@ -187,8 +192,8 @@ internal sealed class ToolbarCustomizeDialog : Window
     {
         for (int i = 0; i < _rows.Count; i++)
         {
-            _rows[i].Up.IsEnabled = i > 0;
-            _rows[i].Down.IsEnabled = i < _rows.Count - 1;
+            _rows[i].Up.IsEnabled = i > 0 && _rows[i - 1].Row.Group == _rows[i].Row.Group;
+            _rows[i].Down.IsEnabled = i < _rows.Count - 1 && _rows[i + 1].Row.Group == _rows[i].Row.Group;
         }
     }
 
@@ -198,7 +203,7 @@ internal sealed class ToolbarCustomizeDialog : Window
         string[] baseline = _baselineOrder.ToArray();
         ToolbarCustomizeRow[] rows = _initial
             .OrderBy(row => { int index = Array.IndexOf(baseline, row.Id); return index < 0 ? int.MaxValue : index; })
-            .Select(row => new ToolbarCustomizeRow(row.Id, row.Label, row.DefaultOnBar, row.DefaultOnBar, pinned: false))
+            .Select(row => new ToolbarCustomizeRow(row.Id, row.Label, row.DefaultOnBar, row.DefaultOnBar, pinned: false, row.Group))
             .ToArray();
         Build(rows);
         if (_labelsOffered) _labels.SelectedIndex = 0;
@@ -212,7 +217,7 @@ internal sealed class ToolbarCustomizeDialog : Window
             ToolbarCustomizeRow row = view.Row;
             ToolbarPlacement placement = row.OnBar == row.DefaultOnBar ? ToolbarPlacement.Default
                 : row.OnBar ? ToolbarPlacement.Bar : ToolbarPlacement.Menu;
-            items.Add(new ToolbarItemChoice(row.Id, placement, _labelsOffered && row.OnBar && row.Pinned)); // a pin is a feature of the bars that overflow by width
+            items.Add(new ToolbarItemChoice(row.Id, placement, _pinsOffered && row.OnBar && row.Pinned)); // a pin is a feature of the bars that overflow by width
         }
         string[] order = _rows.Select(view => view.Row.Id).ToArray();
         // An unchanged order is saved as "no order", so the bar keeps following its own order (and later additions).

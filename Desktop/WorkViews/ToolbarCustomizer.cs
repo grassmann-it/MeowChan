@@ -28,8 +28,8 @@ internal static class ToolbarCustomizer
         if (key == null) return;
         Func<IEnumerable<(string Id, Control Control)>> actions = () => toolbar.Items.OfType<Control>()
             .Select(control => (Id: WorkViewElement.GetId(control)!, Control: control)).Where(pair => pair.Id != null);
-        toolbar.ContextMenu = CreateMenu(toolbar, key, view, actions, () => ToolbarBarPresenter.BaselineIds(toolbar), labelsOffered: true);
-        void OnPopup() { if (toolbar.OverflowHost is { } host) host.ContextMenu = CreateMenu(toolbar, key, view, actions, () => ToolbarBarPresenter.BaselineIds(toolbar), labelsOffered: true); }
+        toolbar.ContextMenu = CreateMenu(toolbar, key, view, actions, () => ToolbarBarPresenter.BaselineIds(toolbar), labelsOffered: true, pinsOffered: true);
+        void OnPopup() { if (toolbar.OverflowHost is { } host) host.ContextMenu = CreateMenu(toolbar, key, view, actions, () => ToolbarBarPresenter.BaselineIds(toolbar), labelsOffered: true, pinsOffered: true); }
         toolbar.TemplateApplied += (_, _) => OnPopup();
         OnPopup();
     }
@@ -38,11 +38,11 @@ internal static class ToolbarCustomizer
     internal static void Attach(Control host, string key, Func<WorkView> view, Func<IEnumerable<(string Id, Control Control)>> actions)
     {
         if (!ToolbarLayoutSet.IsValidKey(key)) return;
-        host.ContextMenu = CreateMenu(host, key, view, actions, null, labelsOffered: false);
+        host.ContextMenu = CreateMenu(host, key, view, actions, null, labelsOffered: false, pinsOffered: false);
     }
 
     private static ContextMenu CreateMenu(Control owner, string key, Func<WorkView> view,
-        Func<IEnumerable<(string Id, Control Control)>> actions, Func<IReadOnlyList<string>>? baseline, bool labelsOffered)
+        Func<IEnumerable<(string Id, Control Control)>> actions, Func<IReadOnlyList<string>>? baseline, bool labelsOffered, bool pinsOffered)
     {
         ContextMenu menu = new();
         menu.Opening += (_, _) =>
@@ -50,7 +50,7 @@ internal static class ToolbarCustomizer
             menu.Items.Clear();
             MenuItem customize = new() { Header = Texts.T("toolbar.customize.menu"), Name = "ToolbarCustomizeMenu" };
             AutomationProperties.SetName(customize, Texts.T("toolbar.customize.menu"));
-            customize.Click += (_, _) => _ = OpenAsync(owner, key, view(), actions(), baseline?.Invoke(), labelsOffered);
+            customize.Click += (_, _) => _ = OpenAsync(owner, key, view(), actions(), baseline?.Invoke(), labelsOffered, pinsOffered);
             menu.Items.Add(customize);
             if (!ToolbarCustomization.Current.For(key).IsDefault)
             {
@@ -73,7 +73,8 @@ internal static class ToolbarCustomizer
             if (WorkViewPolicy.Find(id) is not { } entry || !ToolbarCustomization.IsCustomizable(entry, view) || !seen.Add(id)) continue;
             bool defaultOnBar = WorkViewPolicy.Rank(entry.For(view)) >= WorkViewPolicy.Rank(Presence.Direct);
             bool onBar = WorkViewPolicy.Rank(ToolbarCustomization.Customize(layouts, id, entry.For(view))) >= WorkViewPolicy.Rank(Presence.Direct);
-            rows.Add(new ToolbarCustomizeRow(id, labelOf ? LabelOf(control, entry) : id, defaultOnBar, onBar, onBar && layouts.ChoiceOf(id) is { Pinned: true }));
+            rows.Add(new ToolbarCustomizeRow(id, labelOf ? LabelOf(control, entry) : id, defaultOnBar, onBar, onBar && layouts.ChoiceOf(id) is { Pinned: true },
+                ActionToolBar.GetGroup(control)));
         }
         return rows;
     }
@@ -102,7 +103,7 @@ internal static class ToolbarCustomizer
     internal static string BarName(string key) => Array.IndexOf(BarKeys, key) >= 0 ? Texts.T("toolbar.name." + key) : key;
 
     private static async Task OpenAsync(Control owner, string key, WorkView view, IEnumerable<(string Id, Control Control)> actions,
-        IReadOnlyList<string>? baselineIds, bool labelsOffered)
+        IReadOnlyList<string>? baselineIds, bool labelsOffered, bool pinsOffered)
     {
         try
         {
@@ -116,9 +117,10 @@ internal static class ToolbarCustomizer
                 rows = rows.OrderBy(row => ToolbarCustomization.OrderOf(row.Id)).ToArray();
                 baselineIds = rows.OrderBy(row => WorkViewPolicy.Get(row.Id).OverflowOrder).Select(row => row.Id).ToArray();
             }
-            ToolbarCustomizeDialog dialog = new(BarName(key), rows, baselineIds, layouts.For(key).Labels, labelsOffered);
+            ToolbarCustomizeDialog dialog = new(BarName(key), rows, baselineIds, layouts.For(key).Labels, labelsOffered, pinsOffered);
             if (!await DialogWindow.ShowActiveDialogAsync<bool>(dialog, window) || dialog.Result is not { } layout) return;
-            await SaveAsync(key, layout);
+            // The dialog saw only the actions this work view offers: what the person saved for the others stays.
+            await SaveAsync(key, ToolbarLayout.MergeEdited(layouts.For(key), layout, rows.Select(row => row.Id)));
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {

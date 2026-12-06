@@ -60,11 +60,12 @@ internal static class ToolbarBarPresenter
 
     private static bool ApplyOrder(ActionToolBar toolbar, BarState state, ToolbarLayout layout)
     {
+        // The default bar (no order, never reordered) costs nothing here: no array, no list copy.
+        if (!state.Reordered && layout.Order.Count == 0) return false;
         Control[] current = toolbar.Items.OfType<Control>().ToArray();
         if (current.Length != toolbar.Items.Count) return false; // a bar with a non-control entry keeps its order
         // The page may add items after the first pass; until we moved something the baseline simply follows the bar.
         if (!state.Reordered) state.Baseline = current.ToList();
-        if (!state.Reordered && layout.Order.Count == 0) return false;
 
         HashSet<Control> present = current.ToHashSet();
         HashSet<Control> known = state.Baseline.Where(present.Contains).ToHashSet();

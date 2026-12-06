@@ -308,4 +308,75 @@ public sealed class ToolbarLayoutTests : IDisposable
         Assert.Contains("AutomationProperties.SetName(item, text)", presenter); // the name stays for assistive technology
         Assert.Contains("ToolTip.SetTip(item, text)", presenter);
     }
+    // ---- Astra review (Misc, wave 2) ----
+
+    [Fact]
+    public void SavingOneWorkViewKeepsTheChoicesOfActionsThatViewDoesNotOffer()
+    {
+        // Work view A edited x.a and x.b; the person had also placed y.only (offered in work view B) and ordered it.
+        ToolbarLayout saved = Layout(ToolbarLabels.Text, ["y.only", "x.a"],
+            new ToolbarItemChoice("y.only", ToolbarPlacement.Menu, false), new ToolbarItemChoice("x.a", ToolbarPlacement.Bar, false));
+        ToolbarLayout edited = Layout(ToolbarLabels.Icons, ["x.b", "x.a"], new ToolbarItemChoice("x.b", ToolbarPlacement.Menu, false));
+        ToolbarLayout merged = ToolbarLayout.MergeEdited(saved, edited, ["x.a", "x.b"]);
+        ToolbarLayoutSet reloaded = ToolbarLayoutSet.Parse(ToolbarLayoutSet.Empty.With("ReaderToolbar", merged).Format());
+        Assert.Equal(ToolbarPlacement.Menu, reloaded.ChoiceOf("y.only")!.Placement); // kept
+        Assert.Null(reloaded.ChoiceOf("x.a")); // edited back to the default
+        Assert.Equal(ToolbarPlacement.Menu, reloaded.ChoiceOf("x.b")!.Placement);
+        Assert.Equal(["y.only", "x.b", "x.a"], reloaded.For("ReaderToolbar").Order);
+        Assert.Equal(ToolbarLabels.Icons, reloaded.For("ReaderToolbar").Labels);
+    }
+
+    [Fact]
+    public void AnUnchangedOrderOfTheEditedActionsStillKeepsTheOrderOfTheOthers()
+    {
+        ToolbarLayout saved = Layout(ToolbarLabels.Text, ["y.only", "x.a"]);
+        ToolbarLayout merged = ToolbarLayout.MergeEdited(saved, Layout(), ["x.a"]);
+        Assert.Equal(["y.only"], merged.Order);
+    }
+
+    [Fact]
+    public void ARowMovesOnlyInsideItsGroup()
+    {
+        int[] groups = [0, 0, 1, 1, 1, 2];
+        Assert.Equal(1, ToolbarCustomization.ClampToGroup(groups, 0, 4));
+        Assert.Equal(2, ToolbarCustomization.ClampToGroup(groups, 3, 0));
+        Assert.Equal(3, ToolbarCustomization.ClampToGroup(groups, 3, 3));
+        Assert.Equal(5, ToolbarCustomization.ClampToGroup(groups, 5, 0));
+        string dialog = Read("Desktop/Controls/ToolbarCustomizeDialog.cs");
+        Assert.Contains("Row.Group != view.Row.Group", dialog); // the arrows and keys cannot offer what the bar would not apply
+    }
+
+    [Fact]
+    public void PinsAndLabelModeAreOfferedPerBarAndSpacingIsOnTheGrid()
+    {
+        string dialog = Read("Desktop/Controls/ToolbarCustomizeDialog.cs");
+        Assert.Contains("IsVisible = _pinsOffered", dialog);
+        Assert.Contains("_pinsOffered && row.OnBar && row.Pinned", dialog);
+        Assert.DoesNotContain("Thickness(6", dialog);
+        Assert.DoesNotContain("ColumnSpacing = 6", dialog);
+        string customizer = Read("Desktop/WorkViews/ToolbarCustomizer.cs");
+        Assert.Contains("labelsOffered: true, pinsOffered: true", customizer);
+        Assert.Contains("labelsOffered: false, pinsOffered: false", customizer);
+    }
+
+    [Fact]
+    public void TheDefaultBarCopiesNoControlsWhenItIsApplied()
+    {
+        string presenter = Read("Desktop/WorkViews/ToolbarBarPresenter.cs");
+        int early = presenter.IndexOf("if (!state.Reordered && layout.Order.Count == 0) return false;", StringComparison.Ordinal);
+        int copy = presenter.IndexOf("toolbar.Items.OfType<Control>().ToArray()", presenter.IndexOf("private static bool ApplyOrder", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.True(early > 0 && early < copy);
+    }
+
+    [Fact]
+    public void TheTextLimitIsCountedInUtf8Bytes()
+    {
+        // 40000 two-byte characters are 40000 UTF-16 units but 80000 bytes: over the 64 KiB limit.
+        string padding = new('é', 40_000);
+        string text = "{\"ReaderToolbar\":{\"menu\":[\"reader.toolbar.find\"]},\"x\":\"" + padding + "\"}";
+        Assert.True(text.Length < ToolbarLayoutSet.MaxTextLength);
+        Assert.True(ToolbarLayoutSet.Parse(text).IsEmpty);
+        string small = "{\"ReaderToolbar\":{\"menu\":[\"reader.toolbar.find\"]},\"x\":\"" + new string('é', 1000) + "\"}";
+        Assert.False(ToolbarLayoutSet.Parse(small).IsEmpty);
+    }
 }
