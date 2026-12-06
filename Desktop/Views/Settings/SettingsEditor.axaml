@@ -2356,6 +2356,7 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <StackPanel x:Name="LimitsMediaDecoderRows" Spacing="0" />
                     <Grid Classes="settings-group-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="LimitsImportHeading" Text="{Binding ImportGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="LimitsImportGroupResetButton" Tag="settings.group-reset.limits-import" Classes="subtle" Content="{Binding ResetGroupLabel}" AutomationProperties.Name="{Binding ResetImportGroupLabel}" ToolTip.Tip="{Binding ResetImportGroupLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />

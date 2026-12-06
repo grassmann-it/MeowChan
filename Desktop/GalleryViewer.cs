@@ -1050,7 +1050,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     // Capture expectedRequestGeneration before asynchronous shell resolution. Admission
     // and native retirement happen synchronously; only the guarded UI teardown awaits.
-    internal Task SetMediaUnavailable(string diagnosis, int? expectedRequestGeneration = null)
+    internal Task SetMediaUnavailable(string diagnosis, int? expectedRequestGeneration = null, bool showDiagnosis = false)
     {
         if (_viewerInteractionStopped || _sessionCancellation.IsCancellationRequested
             || expectedRequestGeneration is int expected && expected != _request) return Task.CompletedTask;
@@ -1066,7 +1066,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _info = null; ClearBitmaps();
         StopSlideshow();
         HideFileOnlyPlate();
-        _status.Text = Texts.T("gallery.mediaUnavailable");
+        _status.Text = showDiagnosis ? diagnosis : Texts.T("gallery.mediaUnavailable");
         _status.IsVisible = true;
         GalleryVideoPlayer? retiring = _video;
         Task cleanup = Task.WhenAll(RetireGifAsync(), retiring?.StopUnavailableAsync() ?? Task.CompletedTask);
@@ -1609,7 +1609,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 {
                     // Preserve the existing failed-decode progression guard, including
                     // an original/detail decode failure with older safe fit pixels present.
-                    await SetMediaUnavailable(error.Message, session);
+                    await SetMediaUnavailable(error.Message, session, showDiagnosis: GalleryImageDecoder.IsLimitError(error));
                 }
             }
             finally

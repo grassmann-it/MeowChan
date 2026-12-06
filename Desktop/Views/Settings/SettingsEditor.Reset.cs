@@ -435,6 +435,7 @@ public partial class SettingsEditor
     private void ResetLimitsPreviewsGroupDraft()
     {
         Config defaults = ResetDefaults.Values;
+        ResetCatalogRows(SettingsResetScope.LimitsPreviews, defaults);
         ExportConfirmFiles = defaults.ExportConfirmFiles;
         ExportConfirmGiB = defaults.ExportConfirmGiB;
         PosterCacheLimitMiB = defaults.PosterCacheLimitMiB;

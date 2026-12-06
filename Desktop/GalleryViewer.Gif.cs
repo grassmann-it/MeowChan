@@ -166,7 +166,7 @@ internal sealed partial class GalleryViewer
                 if (request == _request && !_viewerInteractionStopped)
                     await RequestDecodeAsync(CurrentFitRequest(), debounce: false, retry: true);
             }
-            else await SetMediaUnavailable(error.Message, request);
+            else await SetMediaUnavailable(error.Message, request, showDiagnosis: GalleryImageDecoder.IsLimitError(error));
         }
         catch (Exception cleanup)
         {

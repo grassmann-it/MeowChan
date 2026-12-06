@@ -191,7 +191,7 @@ internal static class GalleryPreload
     internal static bool Eligible(GalleryEntry entry) =>
         entry.Kind is SavedMediaKind.Image or SavedMediaKind.Unknown
         && GifFrameDecoder.AnimationFormat(entry) != SKEncodedImageFormat.Gif
-        && entry.Asset.Length <= GalleryImageDecoder.MaximumBytes;
+        && entry.Asset.Length <= Config.MediaDecoderOptions.Current.ImageBytes;
 
     /// <summary>
     /// Positions to preload, nearest first, alternating the directions while both have images left: index+1, index-1, index+2, ...

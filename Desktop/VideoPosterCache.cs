@@ -69,8 +69,14 @@ internal static class VideoPosterCache
     internal const long DefaultCacheBytes = 512L * 1024 * 1024;
     /// <summary>Default number of files in the cache (the limit is a setting).</summary>
     internal const int DefaultCacheFiles = 2048;
-    // Fixed technical limit (documented in Help.md): videos above this size never get a preview.
-    internal const long MaximumVideoBytes = 512L * 1024 * 1024;
+    internal const long MaximumVideoBytes = Config.VideoPreviewFileMiBDefault * 1048576L;
+
+    internal static bool IsEligibleSource(MediaAssetSnapshot manifest, MediaAssetReference asset, Config.MediaDecoderOptions limits) =>
+        manifest.FindById(asset.AssetId) == asset
+        && SavedMediaTypes.Classify(asset.PreviewFileName) == SavedMediaKind.Video
+        && asset.Length > 0 && asset.Length <= limits.VideoBytes
+        && asset.Sha256.Length == 64 && asset.Sha256.All(char.IsAsciiHexDigit);
+
     private static long _cacheBytes = DefaultCacheBytes;
     private static int _cacheFiles = DefaultCacheFiles;
 
@@ -153,10 +159,16 @@ internal static class VideoPosterCache
     {
         token.ThrowIfCancellationRequested();
         VideoPosterAttemptDiagnostics? diagnostics = testSeam?.Diagnostics;
-        if (manifest.FindById(asset.AssetId) != asset) return null;
-        if (SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Video
-            || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
-            || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return null;
+        var limits = Config.MediaDecoderOptions.Current;
+        if (!IsEligibleSource(manifest, asset, limits))
+        {
+            if (manifest.FindById(asset.AssetId) == asset && asset.Length > limits.VideoBytes)
+            {
+                diagnostics?.Failure = Localization.Texts.T("gallery.video.previewFileLimit", limits.VideoMiB);
+                PerformanceDiagnostics.Record("gallery.poster", "source-limit-mib", asset: asset.AssetId, value: limits.VideoMiB);
+            }
+            return null;
+        }
         // Prefer the actual owner of this manifest, including an upgraded working copy or a folder session.
         cacheDirectory ??= Path.Combine(
             manifest.ProfileDirectory ?? ProfileUpgrade.WorkingDirectoryFor(Config.GetConfigDirectory()),
@@ -348,10 +360,7 @@ internal static class VideoPosterCache
         VerifiedFileMemo verifiedFiles, CancellationToken token, VideoPosterAdmission? admission = null)
     {
         token.ThrowIfCancellationRequested();
-        if (manifest.FindById(asset.AssetId) != asset) return false;
-        if (SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Video
-            || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
-            || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return false;
+        if (!IsEligibleSource(manifest, asset, Config.MediaDecoderOptions.Current)) return false;
         admission ??= Admission;
         if (!await admission.TryEnterAsync(token).ConfigureAwait(false)) return false;
         long request = PerformanceDiagnostics.NextId();

@@ -88,9 +88,10 @@ internal sealed class ApngAnimation : IDisposable
         finally { source.Position = start; }
     }
 
-    internal static ApngAnimation? Parse(byte[] bytes, CancellationToken token)
+    internal static ApngAnimation? Parse(byte[] bytes, CancellationToken token, Config.MediaDecoderOptions? options = null)
     {
         if (!bytes.AsSpan().StartsWith(Signature)) return null;
+        var limits = options ?? Config.MediaDecoderOptions.Default;
         ReadOnlySpan<byte> source = bytes;
         ReadOnlySpan<byte> ihdr = Chunk(source, 8, out ReadOnlySpan<byte> type, out int offset);
         if (!type.SequenceEqual("IHDR"u8) || ihdr.Length != 13) throw Invalid();
@@ -122,9 +123,12 @@ internal sealed class ApngAnimation : IDisposable
                 declared = PositiveInt(payload);
                 uint plays = U32(payload[4..]);
                 // A finite count is stored by the shared player as repetitions after the first pass.
-                if (declared > GifFrameDecoder.MaximumFrames || (long)width * height > GifFrameDecoder.MaximumPixels ||
-                    plays > (uint)int.MaxValue + 1U)
+                if (GifFrameDecoder.ExceedsPlaybackLimits((long)width * height, declared, limits))
+                {
+                    if (options != null) GifFrameDecoder.LogStillFallback((long)width * height, limits);
                     return null;
+                }
+                if (plays > (uint)int.MaxValue + 1U) return null;
                 repetitions = plays == 0 ? -1 : (int)(plays - 1);
             }
             else if (type.SequenceEqual("fcTL"u8))

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -128,6 +129,21 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.Contains(Texts.T("diagnostics.observed.code", failure.DiagnosticCode!), details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.unknown"), details);
         Assert.DoesNotContain("HTTP ", details);
+    }
+
+    [Theory]
+    [InlineData(null, FailureKind.Unknown)]
+    [InlineData(HttpStatusCode.ProxyAuthenticationRequired, FailureKind.Http)]
+    public void ProxyTunnelHasItsOwnDiagnosticWithoutChangingTheFailureKind(HttpStatusCode? status, FailureKind kind)
+    {
+        FailureInfo failure = FailureDiagnostics.FromException(new HttpRequestException(
+            HttpRequestError.ProxyTunnelError, "opaque transport detail", statusCode: status));
+        Assert.Equal(kind, failure.Kind);
+        Assert.Equal(status, failure.HttpStatusCode);
+        Assert.Null(failure.NetworkStage);
+        string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        AssertNoTransportStage(details);
     }
 
     [Theory]
@@ -627,12 +643,12 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     private static readonly string[] CanonicalKeys = new[]
     {
         "operation", "evidence", "next", "watchUrl", "mediaItem", "thread", "board", "media", "capture", "selection",
-        "unknown", "dns", "connection", "tls", "http403", "http404", "media404", "http429", "cancelled", "timeout",
+        "unknown", "dns", "connection", "tls", "proxyTunnel", "http403", "http404", "media404", "http429", "cancelled", "timeout",
         "storage", "invalidData", "retryAt", "retry", "wait", "checkStorage", "checkSource", "checkSourceRetry", "code"
     }.Select(key => "diagnostics.observed." + key)
         .Concat(new[] { "diagnostics.includeWaiting", "diagnostics.copyPrivacy", "check.action", "feedback.open",
             "failure.short.refused", "failure.short.notFound", "failure.short.throttled", "failure.short.dns",
-            "failure.short.connection", "failure.short.tls", "failure.short.timeout", "failure.short.cancelled",
+             "failure.short.connection", "failure.short.tls", "failure.short.proxyTunnel", "failure.short.timeout", "failure.short.cancelled",
             "failure.short.storage", "failure.short.invalidData", "failure.short.unknown", "failure.short.retryAt" }).ToArray();
 
     private static IReadOnlyDictionary<string, string> Catalog(string language)
