@@ -175,8 +175,8 @@ public sealed class ReaderTagBarV2Tests
         string tags = xaml[start..end];
         Assert.Contains("IsVisible=\"{Binding #ReaderTagBar.IsVisible}\" Padding=\"12,8\" BorderThickness=\"1\"", tags);
         Assert.Contains("Background=\"{DynamicResource Workspace.Card}\" BorderBrush=\"{DynamicResource Workspace.Border}\"", tags);
-        Assert.Contains("CornerRadius=\"{StaticResource Workspace.Radius.Group}\"", tags);
-        Assert.Contains("MinWidth=\"220\" MaxWidth=\"380\"", tags);
+        Assert.Contains("CornerRadius=\"{DynamicResource Workspace.Shape.Radius.Card}\"", tags);
+        Assert.Contains("x:Name=\"ReaderTagInput\" MinWidth=\"180\"", tags);
         Assert.DoesNotContain("Width=\"240\"", tags);
         foreach (string name in new[] { "ReaderTagBar", "ReaderTagInput", "ReaderTagAdd", "ReaderTagManage", "ReaderTagClose", "ReaderTagDetails", "ReaderTagChips",
                      "ReaderTagSuggestions", "ReaderTagStatus", "ReaderTagUndoBar", "ReaderTagUndo", "ReaderTagKindBox" })
