@@ -60,6 +60,7 @@ public partial class SettingsEditor
         || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))
         || NumberDraftChanged(ParallelDownloadsInput, MaxParallelDownloads, _config.MaxParallelDownloads)
         || !PersonalAppearanceDraft.Equals(_config.PersonalAppearance)
+        || (PendingImportedReadingFontSize is { } importedSize && importedSize != _config.ReadingFontSize)
         || _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true);
 
     private static bool NumberDraftChanged(NumericUpDown input, decimal? value, decimal confirmed) =>

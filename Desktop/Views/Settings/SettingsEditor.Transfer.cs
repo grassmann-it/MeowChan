@@ -198,6 +198,9 @@ public partial class SettingsEditor
         ArgumentNullException.ThrowIfNull(imported);
         if (_isClosed) return;
         using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
+        _personalAppearanceDraft = imported.PersonalAppearance;
+        _importedReadingFontSize = imported.ReadingFontSize;
+        _readingFontSizeEdited = false;
         ResetInterfaceDraft(imported);
         ResetReadingMediaDraft(imported);
         ResetDownloadsDraft(imported);
@@ -208,6 +211,7 @@ public partial class SettingsEditor
         ShortcutsEditor.ImportDraft(imported.ShortcutBindings);
         ClearFieldErrors();
         ClearGalleryPlaybackError();
+        RaisePersonalAppearanceResetAvailability();
         HideDraftResetStatus();
         ErrorDetails = null;
         SetErrorMessage(null);

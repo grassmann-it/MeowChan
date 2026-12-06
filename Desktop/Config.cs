@@ -3226,6 +3226,7 @@ namespace MeowChan
                 CompactDensity = CompactDensity,
                 SettingsBaselineCompactDensity = CompactDensity,
                 SettingsBaselineReadingFontSize = ReadingFontSize,
+                SettingsBaselinePersonalAppearance = SettingsBaselinePersonalAppearance ?? PersonalAppearance,
                 SettingsBaselineReaderColorScheme = ReaderColorScheme,
                 SettingsBaselineWorkspaceMode = WorkspaceMode,
                 SettingsBaselineVideoVolume = VideoVolume,
@@ -3349,6 +3350,7 @@ namespace MeowChan
             ShowFooterStatus = source.ShowFooterStatus;
             FooterIconsOnly = source.FooterIconsOnly;
             FooterStatusMinWidth = source.FooterStatusMinWidth;
+            PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
@@ -3766,6 +3768,7 @@ namespace MeowChan
             FooterPages = (string[])source.FooterPages.Clone();
             FooterDisplayPreferences.FromConfig(source).ApplyChangesTo(this, source.SettingsBaselineFooterDisplays);
             FooterStatusMinWidth = source.FooterStatusMinWidth;
+            PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;

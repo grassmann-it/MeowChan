@@ -30,6 +30,7 @@ public sealed class SettingsUniformLayoutTests
         // Per-group draft-only reset buttons inside Downloads ("Advanced: storage & performance") and Storage & limits' ten groups.
         "DownloadsPerformanceGroupResetButton",
         "LimitsCatalogsGroupResetButton", "LimitsListsGroupResetButton", "LimitsPreviewsGroupResetButton",
+        "LimitsMascotGroupResetButton",
         "LimitsImportGroupResetButton", "LimitsFolderSourcesGroupResetButton", "LimitsArchiveIndexGroupResetButton",
         "LimitsLocalTaggerGroupResetButton", "LimitsQuickTagGroupResetButton", "LimitsBackgroundPolicyGroupResetButton",
         "LimitsWorkerBudgetsGroupResetButton",
@@ -202,7 +203,7 @@ public sealed class SettingsUniformLayoutTests
     public void EveryGroupHeaderHasASubheadingAndItsSubtleGroupResetButton()
     {
         XElement[] groupHeaders = Markup().Descendants().Where(e => HasClass(e, "settings-group-header")).ToArray();
-        Assert.Equal(8, groupHeaders.Length);
+        Assert.Equal(9, groupHeaders.Length);
         foreach (XElement header in groupHeaders)
         {
             Assert.Equal("Grid", header.Name.LocalName);

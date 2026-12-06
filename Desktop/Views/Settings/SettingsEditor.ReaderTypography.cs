@@ -56,7 +56,7 @@ public partial class SettingsEditor
         int size = GetInteger(ReaderFontDip, ReaderFontDipLabel, (int)ReaderFontDipMin, (int)ReaderFontDipMax);
         int height = GetInteger(ReaderLineHeightPercent, ReaderLineHeightPercentLabel, (int)ReaderLineHeightPercentMin, (int)ReaderLineHeightPercentMax);
         PersonalAppearance appearance = candidate.PersonalAppearance;
-        if (size != _loadedReaderFontDip || candidate.ReadingFontSize != _initialReadingFontSize)
+        if (size != _loadedReaderFontDip || (PendingImportedReadingFontSize == null && candidate.ReadingFontSize != _initialReadingFontSize))
             appearance = appearance with { ReaderFontDip = size == ThemeCustomization.EffectiveReaderFontDip(candidate.ReadingFontSize, null) ? null : size };
         candidate.PersonalAppearance = appearance with
         {

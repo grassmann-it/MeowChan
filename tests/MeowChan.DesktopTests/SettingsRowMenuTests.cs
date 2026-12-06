@@ -55,6 +55,19 @@ public sealed class SettingsRowMenuTests : IDisposable
         Assert.False(string.IsNullOrEmpty(copy.Reason));
     }
 
+    [Fact]
+    public void RowCompositionDisablesResetWhenTheEditorIsUnavailable() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using SettingsEditor editor = new(new Config { RecheckTimer = 125 }) { IsAvailable = false };
+        Control input = editor.FindControl<Control>("RecheckTimerInput")!;
+
+        ContextMenuEntry reset = ResetEntry(editor, input);
+        Assert.False(reset.Available);
+        Assert.Equal(Texts.T("feedback.working"), reset.Reason);
+        Assert.Equal(125m, editor.RecheckTimer);
+    });
+
     [Theory]
     [InlineData("HeaderTaglineInput")]
     [InlineData("WorkViewSwitchNoticeSecondsInput")]

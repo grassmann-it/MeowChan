@@ -439,6 +439,10 @@ public static class SettingsTransfer
             ReaderNavigationShowPosition = source.ReaderNavigationShowPosition,
             GalleryWheelMode = source.GalleryWheelMode,
             GalleryBackground = source.GalleryBackground,
+            MascotMode = source.MascotMode,
+            MascotFileLimitKiB = source.MascotFileLimitKiB,
+            MascotSourceEdgePx = source.MascotSourceEdgePx,
+            MascotLicense = source.MascotLicense,
             ViewerBackdropMode = source.ViewerBackdropMode,
             ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent,
             ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries,
@@ -904,6 +908,22 @@ public static class SettingsTransfer
         nameof(Config.GalleryPostTagChipLimit) => rawValue is >= Config.GalleryPostTagChipLimitMinimum and <= Config.GalleryPostTagChipLimitMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.GalleryFilmstripTileGap) => rawValue is >= Config.GalleryFilmstripTileGapMinimum and <= Config.GalleryFilmstripTileGapMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.FooterStatusMinWidth) => rawValue is >= Config.FooterStatusMinWidthMinimum and <= Config.FooterStatusMinWidthMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.GalleryThreadDockHeight) => rawValue is >= Config.GalleryThreadDockHeightMinimum and <= Config.GalleryThreadDockHeightMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.MascotFileLimitKiB) => rawValue is >= Config.MascotFileLimitKiBMinimum and <= Config.MascotFileLimitKiBMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.MascotSourceEdgePx) => rawValue is >= Config.MascotSourceEdgePxMinimum and <= Config.MascotSourceEdgePxMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.ViewerBackdropCacheEntries) => rawValue is >= Config.ViewerBackdropCacheEntriesMinimum and <= Config.ViewerBackdropCacheEntriesMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.ViewerBackdropIntensityPercent) => rawValue is >= Config.ViewerBackdropIntensityPercentMinimum and <= Config.ViewerBackdropIntensityPercentMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.PageHeaderTitleMinWidth) => rawValue is >= Config.PageHeaderTitleMinWidthMinimum and <= Config.PageHeaderTitleMinWidthMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.WindowMaterialOpacity) => rawValue is >= WindowMaterialPreferences.OpacityMinimum and <= WindowMaterialPreferences.OpacityMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         // BooruSearchTabCapacityConverter persists the count of additional tabs (total - 1).
         nameof(Config.BooruSearchTabs) => rawValue is >= Config.BooruSearchTabsMinimum - 1 and <= Config.BooruSearchTabsMaximum - 1

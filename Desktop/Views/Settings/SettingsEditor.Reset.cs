@@ -501,10 +501,15 @@ public partial class SettingsEditor
         }
         SelectedLanguage = selectedLanguage;
         SelectedWorkspaceMode = Choice(WorkspaceChoices, defaults.WorkspaceMode) ?? WorkspaceChoices.FirstOrDefault();
-        ResetPersonalAppearanceDraft(PersonalAppearanceArea.Shape);
-        if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density))
-            CompactDensity = defaults.CompactDensity;
-        ResetPersonalAppearanceDraft(PersonalAppearanceArea.Font);
+        if (source != null)
+            SetCompactDensityWithoutDraftEdit(source.CompactDensity);
+        else
+        {
+            ResetPersonalAppearanceDraft(PersonalAppearanceArea.Shape);
+            if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density))
+                CompactDensity = defaults.CompactDensity;
+            ResetPersonalAppearanceDraft(PersonalAppearanceArea.Font);
+        }
         ShrinkWindowForBarebones = defaults.ShrinkWindowForBarebones;
         ResetFooterDraft(source);
         // The header tagline (mode and fixed quip) and the header monitor switch are shown in this section. The monitor switch and the
@@ -522,10 +527,18 @@ public partial class SettingsEditor
     private void ResetReadingMediaDraft(Config? source = null)
     {
         Config defaults = source ?? ResetDefaults.Values;
-        if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Reader))
-            SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
-        SetReaderFontDip(PersonalAppearance.ReaderFontDipDefault);
-        SetReaderLineHeightPercent(PersonalAppearance.ReaderLineHeightPercentDefault);
+        if (source != null)
+        {
+            SetReadingFontSizeChoiceWithoutDraftEdit(Choice(ReadingFontSizeChoices, source.EffectiveReadingFontSizeChoice));
+            LoadReaderTypographyDraft(source);
+        }
+        else
+        {
+            if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Reader))
+                SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
+            SetReaderFontDip(PersonalAppearance.ReaderFontDipDefault);
+            SetReaderLineHeightPercent(PersonalAppearance.ReaderLineHeightPercentDefault);
+        }
         SelectedReaderPostWidth = Choice(ReaderPostWidthChoices, defaults.ReaderPostWidth);
         SelectVideoDecoding(defaults.VideoHardwareDecoding);
         VideoAutoplay = defaults.VideoAutoplay;
@@ -850,7 +863,7 @@ public partial class SettingsEditor
         RefreshStatsHeaderGraphChoices(defaults.StatsHeaderGraph);
     }
 
-    private static SettingsChoice? Choice(System.Collections.Generic.IReadOnlyList<SettingsChoice> choices, string value) =>
+    private static SettingsChoice? Choice(System.Collections.Generic.IReadOnlyList<SettingsChoice> choices, string? value) =>
         choices.FirstOrDefault(item => string.Equals(item.Value, value, StringComparison.Ordinal));
 
     private void EndResetLifetime()
