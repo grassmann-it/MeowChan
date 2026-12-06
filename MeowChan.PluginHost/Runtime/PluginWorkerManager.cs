@@ -33,6 +33,14 @@ public sealed class PluginWorkerManager : IAsyncDisposable
 
     internal Func<PluginArtifact, CancellationToken, Task<PluginArtifact>>? PrepareArtifactForStartAsync { get; init; }
     internal Action<ProcessStartInfo>? BeforeWorkerProcessSpawn { get; init; }
+    internal event Action<PluginWorkerClient>? ProductionRecoveryChanged;
+
+    internal void NotifyRecoveryChanged(PluginWorkerClient client)
+    {
+        if (client.IsTestWorker || RecoveryToken.IsCancellationRequested || ProductionRecoveryChanged is not { } changed) return;
+        try { changed(client); }
+        catch (Exception) { /* Presentation is observational and cannot change the worker's recovery outcome. */ }
+    }
 
     public PluginWorkerManager(PluginWorkerOptions? options = null)
     {

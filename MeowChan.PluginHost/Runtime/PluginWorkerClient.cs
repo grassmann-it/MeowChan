@@ -4,11 +4,14 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan.PluginHost.Runtime;
 
+internal sealed record PluginWorkerRecoveryOutcome(long RegistrationId, long RecoveryCount = 0, bool RequiresIntervention = false);
+
 internal sealed class PluginWorkerClient : IPluginWorkerClient
 {
     // Independent of the sliding rate limit: a broken startup must stop even
     // when the backoff ages earlier attempts out of that window.
     private const int MaximumConsecutiveFailedStarts = 3;
+    private static long _nextRegistration;
     private readonly PluginWorkerManager _manager;
     private readonly PluginWorkerLaunch _launch;
     private readonly PluginArtifact _artifact;
@@ -31,7 +34,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private volatile bool _crashIsolated;
     private long _automaticAttempts;
     private int _consecutiveFailedStarts;
-    private long _recoveryCount;
+    private volatile PluginWorkerRecoveryOutcome _recoveryOutcome = new(Interlocked.Increment(ref _nextRegistration));
     private volatile bool _disposed;
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
@@ -46,6 +49,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     public DateTimeOffset LastUsed => new(Interlocked.Read(ref _lastUsedUtcTicks), TimeSpan.Zero);
     public PluginDescription Description { get; private set; } = null!;
     public PluginWorkerIdentity Identity => _identity;
+    internal PluginWorkerRecoveryOutcome RecoveryOutcome => _recoveryOutcome;
     internal (long RssBytes, long CpuMs) SampleResources() => _slot?.Connection.SampleResources() ?? default;
 
     public PluginWorkerSnapshot Snapshot
@@ -53,7 +57,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         get
         {
             // Pair with publication after slot/state assignment: don't attach a newer count to an older slot read.
-            long recoveryCount = Interlocked.Read(ref _recoveryCount);
+            long recoveryCount = RecoveryOutcome.RecoveryCount;
             return (_slot is WorkerSlotLease slot
                 ? slot.Snapshot with { State = slot.IsAlive ? _state : "unavailable" }
                 : new PluginWorkerSnapshot(_identity, _state, null, _lastSnapshot?.FailureCode, _lastSnapshot?.FailureMessage, _lastSnapshot?.Logs ?? []))
@@ -105,7 +109,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 while (_restarts.TryPeek(out DateTimeOffset first) && now - first > window) _restarts.Dequeue();
                 if (_state == "intervention-required" || _restarts.Count >= _options.MaximumAutomaticRestarts)
                 {
-                    _state = "intervention-required";
+                    RequireIntervention();
                     throw new PluginWorkerException("restart-limit", "Automatic worker restart limit reached. Explicit retry is required.");
                 }
                 int attempt = _restarts.Count;
@@ -124,7 +128,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             _consecutiveFailedStarts = 0;
             MarkUsed();
             _state = "ready"; _hadFailure = false;
-            if (recovered) Interlocked.Increment(ref _recoveryCount);
+            if (recovered) PublishRecoveryOutcome(RecoveryOutcome with { RecoveryCount = RecoveryOutcome.RecoveryCount + 1 });
             _ = RecoverOnExitAsync(slot);
             return slot;
         }
@@ -134,10 +138,24 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
             if (_automaticAttempts != attemptsBefore && !token.IsCancellationRequested && exception is not OperationCanceledException
                 && ++_consecutiveFailedStarts >= Math.Min(MaximumConsecutiveFailedStarts, _options.MaximumAutomaticRestarts))
-                _state = "intervention-required";
+                RequireIntervention();
             if (!_disposed && _state != "intervention-required") _state = "unavailable";
             throw;
         }
+    }
+
+    private void RequireIntervention()
+    {
+        _state = "intervention-required";
+        if (!RecoveryOutcome.RequiresIntervention)
+            PublishRecoveryOutcome(RecoveryOutcome with { RequiresIntervention = true });
+    }
+
+    private void PublishRecoveryOutcome(PluginWorkerRecoveryOutcome outcome)
+    {
+        // A later process exit or idle eviction must not erase a successful transition.
+        _recoveryOutcome = outcome;
+        _manager.NotifyRecoveryChanged(this);
     }
 
     private void CountAutomaticAttempt()
@@ -234,13 +252,17 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 _restarts.Clear(); _consecutiveFailedStarts = 0; _hadFailure = false;
                 _state = "starting";
             }
-            try { await EnsureConnectionAsync(linked.Token, manualRetry: true).ConfigureAwait(false); }
+            try
+            {
+                await EnsureConnectionAsync(linked.Token, manualRetry: true).ConfigureAwait(false);
+                if (wasBlocked) PublishRecoveryOutcome(RecoveryOutcome with { RequiresIntervention = false });
+            }
             catch (Exception exception) when (wasBlocked && !_disposed)
             {
                 if (_lastSnapshot != null && exception is PluginWorkerException failure)
                     _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
                 _hadFailure = true;
-                _state = "intervention-required";
+                RequireIntervention();
                 throw;
             }
         }

@@ -156,6 +156,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         {
             ProfileStore.LifecycleChanged += OnLifecycleChanged;
             ProfileStore.GrantChanged += OnGrantChanged;
+            Runtime.ProductionRecoveryChanged += OnProductionRecoveryChanged;
             _transport = transport;
             transport = null;
         }
@@ -595,6 +596,9 @@ internal sealed partial class PluginSession : IAsyncDisposable
                 if (!stale) _clients[pluginId] = client;
             }
             if (stale) { await client.DisposeAsync().ConfigureAwait(false); throw new OperationCanceledException("Plugin activation changed.", cancellationToken); }
+            // A worker can exit immediately after its first handshake, before the session registers it.
+            if (client is PluginWorkerClient worker && worker.RecoveryOutcome is { RecoveryCount: > 0 } or { RequiresIntervention: true })
+                OnProductionRecoveryChanged(worker);
             return client;
         }
         finally { gate.Release(); }
@@ -665,6 +669,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             if (source.MediaIntegrityPolicy is SourceMediaIntegrityPolicyService policy) policy.Retire();
         ProfileStore.LifecycleChanged -= OnLifecycleChanged;
         ProfileStore.GrantChanged -= OnGrantChanged;
+        Runtime.ProductionRecoveryChanged -= OnProductionRecoveryChanged;
         await _lifetime.CancelAsync().ConfigureAwait(false);
         // An early probe that StartAsync never awaited (or abandoned) ends here, before the runtime and
         // compiler go away: describe workers are reaped and no cache write outlives the session.
