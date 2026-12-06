@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Effects;
 using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
@@ -19,29 +20,50 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class GalleryViewer
 {
-    private readonly Image _blurredBackdropImage = new()
-    {
-        Name = "GalleryBlurredBackdropImage",
-        Stretch = Stretch.UniformToFill,
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        VerticalAlignment = VerticalAlignment.Stretch,
-        IsHitTestVisible = false
-    };
+    // Created on first use: the default Solid mode never allocates the host, image, scrim or theme/colour subscription.
+    private Image? _blurredBackdropImage;
+    private Border? _blurredBackdropScrim;
+    private Grid? _blurredBackdropHost;
 
-    private readonly Border _blurredBackdropScrim = new()
+    private Grid EnsureBlurredBackdropHost()
     {
-        Name = "GalleryBlurredBackdropScrim",
-        IsHitTestVisible = false,
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.ViewerBackdrop.Scrim")
-    };
-
-    private readonly Grid _blurredBackdropHost = new()
-    {
-        Name = "GalleryBlurredBackdrop",
-        IsHitTestVisible = false,
-        ClipToBounds = true,
-        IsVisible = false
-    };
+        if (_blurredBackdropHost is { } existing) return existing;
+        Image image = new()
+        {
+            Name = "GalleryBlurredBackdropImage",
+            Stretch = Stretch.UniformToFill,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            IsHitTestVisible = false
+        };
+        Border scrim = new()
+        {
+            Name = "GalleryBlurredBackdropScrim",
+            IsHitTestVisible = false,
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.ViewerBackdrop.Scrim")
+        };
+        Grid host = new()
+        {
+            Name = "GalleryBlurredBackdrop",
+            IsHitTestVisible = false,
+            ClipToBounds = true,
+            IsVisible = false
+        };
+        RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.LowQuality);
+        AutomationProperties.SetAccessibilityView(host, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(image, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(scrim, AccessibilityView.Raw);
+        host.Children.Add(image);
+        host.Children.Add(scrim);
+        // Sits above the opaque viewport matte (_viewport.Background / _themeBackdrop) and strictly
+        // below _image, _spreadStage, _video, _statusPlate and _fileOnlyPlate: viewer and video remain opaque.
+        int index = _viewport.Children.IndexOf(_themeBackdrop);
+        _viewport.Children.Insert(index >= 0 ? index + 1 : 0, host);
+        _blurredBackdropImage = image;
+        _blurredBackdropScrim = scrim;
+        _blurredBackdropHost = host;
+        return host;
+    }
 
     private ViewerBackdropSettings _viewerBackdropSettings = ViewerBackdropSettings.Default;
     private EffectsEnvironmentSnapshot _effectsEnvironment = EffectsEnvironmentSnapshot.Normal;
@@ -83,15 +105,6 @@ internal sealed partial class GalleryViewer
 
     private void InitializeBlurredBackdrop()
     {
-        RenderOptions.SetBitmapInterpolationMode(_blurredBackdropImage, BitmapInterpolationMode.LowQuality);
-        AutomationProperties.SetAccessibilityView(_blurredBackdropHost, AccessibilityView.Raw);
-        AutomationProperties.SetAccessibilityView(_blurredBackdropImage, AccessibilityView.Raw);
-        AutomationProperties.SetAccessibilityView(_blurredBackdropScrim, AccessibilityView.Raw);
-        _blurredBackdropHost.Children.Add(_blurredBackdropImage);
-        _blurredBackdropHost.Children.Add(_blurredBackdropScrim);
-        // Sits above the opaque viewport matte (_viewport.Background / _themeBackdrop) and strictly
-        // below _image, _spreadStage, _video, _statusPlate and _fileOnlyPlate: viewer and video remain opaque.
-        _viewport.Children.Add(_blurredBackdropHost);
         ActualThemeVariantChanged += (_, _) => UpdateBlurredBackdropAppearance();
     }
 
@@ -103,23 +116,31 @@ internal sealed partial class GalleryViewer
         if (!ViewerBackdropPolicy.IsConfiguredEnabled(normalized))
         {
             ClearBlurredBackdrop();
+            DetachBlurredBackdropEnvironment();
             CurrentBlurredBackdropDecision = ViewerBackdropPolicy.Evaluate(
                 normalized, EffectsEnvironmentSnapshot.Normal, IsLightBackdropTheme, mediaEligible: false);
             return;
         }
         _effectsEnvironment = EffectsEnvironment.ReadCurrent();
         _effectsEnvironmentRead = true;
+        if (this.GetVisualRoot() != null) SubscribeBlurredBackdropColorValues();
         RefreshBlurredBackdropForCurrentMedia();
     }
 
     private void AttachBlurredBackdropEnvironment()
     {
         DetachBlurredBackdropEnvironment();
+        if (!ViewerBackdropPolicy.IsConfiguredEnabled(_viewerBackdropSettings)) return;
+        SubscribeBlurredBackdropColorValues();
+        RefreshBlurredBackdropEnvironment();
+    }
+
+    private void SubscribeBlurredBackdropColorValues()
+    {
+        if (_backdropPlatformSettings != null) return;
         _backdropPlatformSettings = Application.Current?.PlatformSettings;
         if (_backdropPlatformSettings != null)
             _backdropPlatformSettings.ColorValuesChanged += OnBackdropPlatformColorValuesChanged;
-        if (ViewerBackdropPolicy.IsConfiguredEnabled(_viewerBackdropSettings))
-            RefreshBlurredBackdropEnvironment();
     }
 
     private void DetachBlurredBackdropEnvironment()
@@ -174,9 +195,10 @@ internal sealed partial class GalleryViewer
             ClearBlurredBackdrop();
             return;
         }
-        _blurredBackdropHost.Opacity = decision.BackdropOpacity;
-        _blurredBackdropScrim.Opacity = decision.ScrimOpacity;
-        if (_blurredBackdropBitmap != null) _blurredBackdropHost.IsVisible = true;
+        if (_blurredBackdropHost is not { } host || _blurredBackdropScrim is not { } scrim) return;
+        host.Opacity = decision.BackdropOpacity;
+        scrim.Opacity = decision.ScrimOpacity;
+        if (_blurredBackdropBitmap != null) host.IsVisible = true;
     }
 
     private bool IsCurrentEntryBackdropEligible() =>
@@ -201,7 +223,7 @@ internal sealed partial class GalleryViewer
     {
         if (!ViewerBackdropPolicy.IsConfiguredEnabled(_viewerBackdropSettings))
         {
-            if (_blurredBackdropHost.IsVisible || _blurredBackdropBitmap != null || _cancelBackdropLoad != null)
+            if (_blurredBackdropHost is { IsVisible: true } || _blurredBackdropBitmap != null || _cancelBackdropLoad != null)
                 ClearBlurredBackdrop();
             CurrentBlurredBackdropDecision = ViewerBackdropPolicy.Evaluate(
                 _viewerBackdropSettings, EffectsEnvironmentSnapshot.Normal, IsLightBackdropTheme, mediaEligible: false);
@@ -218,15 +240,22 @@ internal sealed partial class GalleryViewer
             return;
         }
 
-        _blurredBackdropHost.Opacity = decision.BackdropOpacity;
-        _blurredBackdropScrim.Opacity = decision.ScrimOpacity;
+        // A warm cache entry or the already shown bitmap must never outlive a revoked release (Booru approval, rotate/flip included).
+        if (AllowsMedia?.Invoke(entry) == false)
+        {
+            ClearBlurredBackdrop();
+            return;
+        }
+        Grid host = EnsureBlurredBackdropHost();
+        host.Opacity = decision.BackdropOpacity;
+        _blurredBackdropScrim!.Opacity = decision.ScrimOpacity;
 
         int rotation = _rotation;
         bool flipped = _flipped;
         string? key = ViewerBlurredBackdropCache.KeyFor(entry.Asset, rotation, flipped);
         if (key != null && string.Equals(key, _blurredBackdropKey, StringComparison.Ordinal) && _blurredBackdropBitmap != null)
         {
-            _blurredBackdropHost.IsVisible = true;
+            host.IsVisible = true;
             return;
         }
 
@@ -267,7 +296,7 @@ internal sealed partial class GalleryViewer
     {
         if (!ViewerBackdropPolicy.IsConfiguredEnabled(_viewerBackdropSettings))
         {
-            if (_blurredBackdropHost.IsVisible || _blurredBackdropBitmap != null || _cancelBackdropLoad != null)
+            if (_blurredBackdropHost is { IsVisible: true } || _blurredBackdropBitmap != null || _cancelBackdropLoad != null)
                 ClearBlurredBackdrop();
             CurrentBlurredBackdropDecision = ViewerBackdropPolicy.Evaluate(
                 _viewerBackdropSettings, EffectsEnvironmentSnapshot.Normal, IsLightBackdropTheme, mediaEligible: false);
@@ -283,15 +312,22 @@ internal sealed partial class GalleryViewer
             return;
         }
 
-        _blurredBackdropHost.Opacity = decision.BackdropOpacity;
-        _blurredBackdropScrim.Opacity = decision.ScrimOpacity;
+        // A warm cache entry or the already shown bitmap must never outlive a revoked release (Booru approval, rotate/flip included).
+        if (AllowsMedia?.Invoke(entry) == false)
+        {
+            ClearBlurredBackdrop();
+            return;
+        }
+        Grid host = EnsureBlurredBackdropHost();
+        host.Opacity = decision.BackdropOpacity;
+        _blurredBackdropScrim!.Opacity = decision.ScrimOpacity;
 
         int rotation = _rotation;
         bool flipped = _flipped;
         string? key = ViewerBlurredBackdropCache.KeyFor(entry.Asset, rotation, flipped);
         if (key != null && string.Equals(key, _blurredBackdropKey, StringComparison.Ordinal) && _blurredBackdropBitmap != null)
         {
-            _blurredBackdropHost.IsVisible = true;
+            host.IsVisible = true;
             return;
         }
 
@@ -441,8 +477,9 @@ internal sealed partial class GalleryViewer
         _blurredBackdropBitmap = bitmap;
         _blurredBackdropOwner = owner;
         _blurredBackdropKey = key;
-        _blurredBackdropImage.Source = bitmap;
-        _blurredBackdropHost.IsVisible = true;
+        EnsureBlurredBackdropHost();
+        _blurredBackdropImage!.Source = bitmap;
+        _blurredBackdropHost!.IsVisible = true;
         if (previous != null)
             (previousOwner ?? _backdropCache).Release(previous);
     }
@@ -457,11 +494,11 @@ internal sealed partial class GalleryViewer
 
     private void ClearBlurredBackdrop()
     {
-        if (_cancelBackdropLoad == null && _blurredBackdropBitmap == null && _blurredBackdropKey == null && !_blurredBackdropHost.IsVisible)
+        if (_cancelBackdropLoad == null && _blurredBackdropBitmap == null && _blurredBackdropKey == null && _blurredBackdropHost is not { IsVisible: true })
             return;
         CancelBlurredBackdropLoad();
-        _blurredBackdropHost.IsVisible = false;
-        _blurredBackdropImage.Source = null;
+        if (_blurredBackdropHost != null) _blurredBackdropHost.IsVisible = false;
+        if (_blurredBackdropImage != null) _blurredBackdropImage.Source = null;
         Bitmap? previous = _blurredBackdropBitmap;
         ViewerBlurredBackdropCache<Bitmap>? previousOwner = _blurredBackdropOwner;
         _blurredBackdropBitmap = null;
