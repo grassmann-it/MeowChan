@@ -27,6 +27,8 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
+    private const double InspectorPreviewRowMinimum = 96;
+
     internal readonly record struct InspectorCaptureStamp(long Watch, ResourceId Thread, long? Revision);
     internal readonly record struct InspectorThreadStamp(InspectorCaptureStamp Content, string Directory, int Saved, int Transferred)
     {
@@ -45,7 +47,7 @@ public partial class MainWindow
     private InspectorThreadReads? _inspectorThreadReads;
     private bool _inspectorPreviewVisible;
     private double _inspectorPreviewDragHeight;
-    private int _inspectorPreviewDragPercent;
+    private double _inspectorPreviewDragPercent;
 
     // P-056: posts and media request their archive reads here, one shared read per selection state.
     internal InspectorThreadReads InspectorReads => _inspectorThreadReads ??= new(
@@ -67,7 +69,10 @@ public partial class MainWindow
         InspectorPreviewTabs.SelectionChanged += OnInspectorPreviewTabChanged;
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
         InspectorRecentList.StateChanged += UpdateInspectorHeaderCompact;
-        WorkspaceInspector.SizeChanged += (_, _) => SizeInspectorSummary();
+        InspectorLayout.LayoutUpdated += (_, _) =>
+        {
+            if (InspectorPreviewGrip.IsVisible) FitInspectorPreviewRowMinimums();
+        };
         InspectorPreviewContent.Children.Add(BuildInspectorReplies());
         ThumbnailViewport.TrackWindow(DownloadsDock, visible =>
         {
@@ -100,14 +105,16 @@ public partial class MainWindow
         InspectorPreviewCollapse.Click += (_, _) => ToggleInspectorPreview();
         InspectorPreviewGrip.ResizeStarted = () =>
         {
-            _inspectorPreviewDragHeight = InspectorSummaryScroll.MaxHeight;
+            _inspectorPreviewDragHeight = InspectorLayout.RowDefinitions[1].ActualHeight;
             _inspectorPreviewDragPercent = _config.InspectorHeaderPercent;
         };
         InspectorPreviewGrip.ResizeMoved = delta =>
         {
-            double height = WorkspaceInspector.Bounds.Height;
-            if (height <= 0) return;
-            SetInspectorHeaderPercent((int)Math.Round(100 * (_inspectorPreviewDragHeight + delta) / height));
+            RowDefinition summary = InspectorLayout.RowDefinitions[1];
+            RowDefinition preview = InspectorLayout.RowDefinitions[3];
+            double availableHeight = summary.ActualHeight + preview.ActualHeight;
+            if (availableHeight <= summary.MinHeight + preview.MinHeight) return;
+            SetInspectorHeaderPercent(100 * (_inspectorPreviewDragHeight + delta) / availableHeight);
             _inspectorPreviewDragPercent = _config.InspectorHeaderPercent;
         };
         InspectorPreviewGrip.ResizeCompleted = () =>
@@ -174,11 +181,21 @@ public partial class MainWindow
     {
         bool showReader = InspectorPreviewHeader.IsVisible && !InspectorPreviewCollapsed;
         InspectorPreviewGrip.IsVisible = showReader;
-        InspectorLayout.RowDefinitions[1].Height = showReader ? GridLength.Auto : GridLength.Star;
-        InspectorLayout.RowDefinitions[3].Height = showReader ? GridLength.Star : new GridLength(0);
-        InspectorSummaryScroll.MaxHeight = showReader
-            ? Math.Max(96, WorkspaceInspector.Bounds.Height * _config.InspectorHeaderPercent / 100d)
-            : double.PositiveInfinity;
+        RowDefinition summary = InspectorLayout.RowDefinitions[1];
+        RowDefinition preview = InspectorLayout.RowDefinitions[3];
+        double percent = _config.InspectorHeaderPercent;
+        if (!showReader) summary.MinHeight = preview.MinHeight = 0;
+        summary.Height = showReader ? new GridLength(percent, GridUnitType.Star) : GridLength.Star;
+        preview.Height = showReader ? new GridLength(100 - percent, GridUnitType.Star) : new GridLength(0);
+    }
+
+    private void FitInspectorPreviewRowMinimums()
+    {
+        RowDefinitions rows = InspectorLayout.RowDefinitions;
+        double availableHeight = InspectorLayout.Bounds.Height - rows[0].ActualHeight - rows[2].ActualHeight - rows[4].ActualHeight;
+        // Workspace banners can leave the inspector too short for both minimums.
+        double minimum = Math.Clamp(availableHeight / 2, 0, InspectorPreviewRowMinimum);
+        rows[1].MinHeight = rows[3].MinHeight = minimum;
     }
 
     private bool InspectorPreviewCollapsed => _config.GetLayoutProfile(_config.WorkspaceMode).InspectorPreviewCollapsed;
@@ -203,7 +220,7 @@ public partial class MainWindow
         SetInspectorControlText(InspectorPreviewCollapse, label, label);
     }
 
-    private void SetInspectorHeaderPercent(int percent)
+    private void SetInspectorHeaderPercent(double percent)
     {
         _config.InspectorHeaderPercent = percent;
         SizeInspectorSummary();
@@ -211,13 +228,13 @@ public partial class MainWindow
 
     private void SaveInspectorHeaderPercent()
     {
-        int percent = _config.InspectorHeaderPercent;
+        double percent = _config.InspectorHeaderPercent;
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.InspectorHeaderPercent = percent), "inspector.preview-height");
     }
 
     private bool ResizeInspectorPreviewWithKey(Key key)
     {
-        int percent = key switch
+        double percent = key switch
         {
             Key.Up => _config.InspectorHeaderPercent - 5,
             Key.Down => _config.InspectorHeaderPercent + 5,

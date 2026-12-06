@@ -596,7 +596,7 @@ public sealed class SettingsTransferTests
         source.LastExportDirectory = "sensitive-last-directory";
         source.GalleryFrameDirectory = "sensitive-frame-directory";
         source.GalleryThreadDockExpanded = true;
-        source.InspectorHeaderPercent = 40;
+        source.InspectorHeaderPercent = 40.125;
         source.InspectorMediaHeightPercent = 45;
         source.InspectorMediaStrip = 6;
         source.InspectorQuoteLines = 9;

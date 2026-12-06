@@ -12,7 +12,7 @@ public partial class Config
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
     internal const int InspectorPostLimitDefault = 24, InspectorPostLimitMinimum = 5, InspectorPostLimitMaximum = 100;
-    // MR-01: share of the details panel height the header may take before the post list; the list keeps the rest.
+    // Share of the space available to the details and preview rows, after their fixed chrome.
     internal const int InspectorHeaderPercentDefault = 30, InspectorHeaderPercentMinimum = 20, InspectorHeaderPercentMaximum = 50;
     // MR-02: an opened post's image may take this share of the visible list height; the strip beside a large image holds this many thumbnails.
     internal const int InspectorMediaHeightPercentDefault = 60, InspectorMediaHeightPercentMinimum = 30, InspectorMediaHeightPercentMaximum = 90;
@@ -29,7 +29,7 @@ public partial class Config
     private InspectorSplitMode _inspectorSplitMode;
     private double _downloadsInspectorDockWidth = DownloadsInspectorDockWidthDefault;
     private int _inspectorPostLimit = InspectorPostLimitDefault;
-    private int _inspectorHeaderPercent = InspectorHeaderPercentDefault;
+    private double _inspectorHeaderPercent = InspectorHeaderPercentDefault;
     private int _inspectorMediaHeightPercent = InspectorMediaHeightPercentDefault;
     private int _inspectorMediaStrip = InspectorMediaStripDefault;
     private int _inspectorQuoteLines = InspectorQuoteLinesDefault;
@@ -52,10 +52,12 @@ public partial class Config
         set => _inspectorPostLimit = Math.Clamp(value, InspectorPostLimitMinimum, InspectorPostLimitMaximum);
     }
 
-    public int InspectorHeaderPercent
+    public double InspectorHeaderPercent
     {
         get => _inspectorHeaderPercent;
-        set => _inspectorHeaderPercent = Math.Clamp(value, InspectorHeaderPercentMinimum, InspectorHeaderPercentMaximum);
+        set => _inspectorHeaderPercent = double.IsFinite(value)
+            ? Math.Clamp(value, InspectorHeaderPercentMinimum, InspectorHeaderPercentMaximum)
+            : InspectorHeaderPercentDefault;
     }
 
     public InspectorSplitMode InspectorSplitMode

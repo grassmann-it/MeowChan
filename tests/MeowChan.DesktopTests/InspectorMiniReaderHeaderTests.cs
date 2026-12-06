@@ -1,5 +1,4 @@
 using Avalonia;
-using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -28,8 +27,10 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(Config.InspectorHeaderPercentMinimum, config.InspectorHeaderPercent);
         config.InspectorHeaderPercent = 500;
         Assert.Equal(Config.InspectorHeaderPercentMaximum, config.InspectorHeaderPercent);
-        config.InspectorHeaderPercent = 40;
-        Assert.Equal(40, config.InspectorHeaderPercent);
+        config.InspectorHeaderPercent = 40.125;
+        Assert.Equal(40.125, config.InspectorHeaderPercent);
+        config.InspectorHeaderPercent = double.NaN;
+        Assert.Equal(Config.InspectorHeaderPercentDefault, config.InspectorHeaderPercent);
     }
 
     [Fact]
@@ -45,7 +46,9 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.True(fixture.Find<PanelResizeGrip>("InspectorPreviewGrip").IsEffectivelyVisible);
         Border panel = fixture.Find<Border>("WorkspaceInspector");
         ScrollViewer summary = fixture.Find<ScrollViewer>("InspectorSummaryScroll");
-        Assert.True(summary.Bounds.Height <= panel.Bounds.Height * .30 + 1);
+        Grid preview = fixture.Find<Grid>("InspectorPreviewSlot");
+        double available = summary.Bounds.Height + preview.Bounds.Height;
+        Assert.InRange(summary.Bounds.Height, available * .30 - 1, available * .30 + 1);
         Assert.Contains(fixture.Find<TabControl>("InspectorPreviewTabs"), panel.GetVisualDescendants());
         Assert.Contains(fixture.Find<Control>("InspectorRecentList"), panel.GetVisualDescendants());
         Assert.True(fixture.Find<Grid>("InspectorPostBody").Bounds.Height >= panel.Bounds.Height * .55);
@@ -59,20 +62,28 @@ public sealed class InspectorMiniReaderHeaderTests
     [Fact]
     public void ThePreviewGripResizesAndPersistsTheShareEvenWithACompactHeader() => RunWithGrid(async fixture =>
     {
+        MainWindow window = fixture.Window;
+        window.PlatformImpl!.Resize(new Size(1240, 1000), WindowResizeReason.User);
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();
-        MainWindow window = fixture.Window;
         Config config = window.SessionHost.Config;
         PanelResizeGrip grip = fixture.Find<PanelResizeGrip>("InspectorPreviewGrip");
-        Border panel = fixture.Find<Border>("WorkspaceInspector");
         ScrollViewer summary = fixture.Find<ScrollViewer>("InspectorSummaryScroll");
+        Grid preview = fixture.Find<Grid>("InspectorPreviewSlot");
+        Grid postBody = fixture.Find<Grid>("InspectorPostBody");
         Point GripPoint() => grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
-        void Check(int percent)
+        double AvailableHeight() => summary.Bounds.Height + preview.Bounds.Height;
+        void Check(double percent)
         {
-            Assert.Equal(percent, config.InspectorHeaderPercent);
-            Assert.Equal(panel.Bounds.Height * percent / 100, summary.MaxHeight, 5);
+            Assert.Equal(percent, config.InspectorHeaderPercent, 10);
+            double expected = Math.Max(96, AvailableHeight() * percent / 100);
+            Assert.InRange(summary.Bounds.Height, expected - 1, expected + 1);
+            Assert.True(preview.Bounds.Height >= 96);
+            double summaryEnd = summary.TranslatePoint(new Point(0, summary.Bounds.Height), window)!.Value.Y;
+            double gripStart = grip.TranslatePoint(default, window)!.Value.Y;
+            Assert.InRange(gripStart - summaryEnd, -1, 1);
         }
         void Press(Key key)
         {
@@ -82,26 +93,47 @@ public sealed class InspectorMiniReaderHeaderTests
         }
 
         Check(30);
+        Assert.True(grip.Focus());
+        Press(Key.End);
+        Check(50);
+        fixture.Find<StackPanel>("InspectorSelection").MinHeight = 1200;
+        fixture.Layout();
+        double startSummary = summary.Bounds.Height;
+        double startPreview = postBody.Bounds.Height;
+        double available = AvailableHeight();
         Point start = GripPoint();
-        Point end = start + new Vector(0, panel.Bounds.Height * .10);
+        Point end = start - new Vector(0, 200);
         window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(start - new Vector(0, 90), RawInputModifiers.LeftMouseButton);
+        fixture.Layout();
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         fixture.Layout();
-        Check(40);
         window.MouseUp(end, MouseButton.Left);
+        fixture.Layout();
+        double resizedPercent = 100 * (startSummary - 200) / available;
+        Check(resizedPercent);
+        Assert.InRange(postBody.Bounds.Height - startPreview, 199, 201);
+        Assert.True(summary.Extent.Height > summary.Viewport.Height);
+        summary.Offset = new Vector(0, 100);
+        Assert.Equal(100, summary.Offset.Y);
         await window.SessionHost.FlushPreferencesAsync();
-        Assert.Equal(40, Config.LoadConfig(config.ProfileDirectory!).InspectorHeaderPercent);
+        Assert.Equal(resizedPercent, Config.LoadConfig(config.ProfileDirectory!).InspectorHeaderPercent, 10);
 
         InspectorRecentPost post = new("1", "Post", "", "Excerpt", "Body", "");
         fixture.Find<InspectorRecentPostList>("InspectorRecentList").SetPosts([post], post);
         Assert.Equal(1, fixture.Find<TextBlock>("InspectorTitle").MaxLines);
-        Check(40);
+        Check(resizedPercent);
+
+        window.PlatformImpl!.Resize(new Size(1240, 840), WindowResizeReason.User);
+        fixture.Layout();
+        Assert.True(AvailableHeight() < available);
+        Check(resizedPercent);
 
         Assert.True(grip.Focus());
-        Press(Key.Up);
-        Check(35);
         Press(Key.Down);
-        Check(40);
+        Check(resizedPercent + 5);
+        Press(Key.Up);
+        Check(resizedPercent);
         Press(Key.Home);
         Check(20);
         Press(Key.End);

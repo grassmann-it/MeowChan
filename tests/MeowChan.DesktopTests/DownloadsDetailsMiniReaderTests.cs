@@ -86,6 +86,52 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
     });
 
     [Fact]
+    public void TheBottomPlacementGripResizesTheDockAndGivesItsPreviewTheExtraSpace() => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        Config config = window.SessionHost.Config;
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+        window.PlatformImpl!.Resize(new Size(1240, 1000), WindowResizeReason.User);
+        fixture.ShowThreads([Thread(1)]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        BottomDockHost dock = window.DownloadsDock;
+        Assert.True(dock.Plan.IsPinned);
+        Assert.False(fixture.Find<PanelResizeGrip>("InspectorPreviewGrip").IsEffectivelyVisible);
+        GridSplitter grip = dock.GetVisualDescendants().OfType<GridSplitter>().Single(child => child.Name == "BottomDockGrip");
+        Border frame = dock.GetVisualDescendants().OfType<Border>().Single(child => child.Name == "BottomDockFrame");
+        Grid preview = fixture.Find<Grid>("InspectorPostBody");
+        Assert.True(frame.IsVisualAncestorOf(preview));
+        Border table = fixture.Find<Border>("DownloadsPanel");
+        double startFrame = frame.Bounds.Height;
+        double startPreview = preview.Bounds.Height;
+        double startTable = table.Bounds.Height;
+        Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
+        Point end = start - new Vector(0, 200);
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(start - new Vector(0, 90), RawInputModifiers.LeftMouseButton);
+        fixture.Layout();
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        fixture.Layout();
+        window.MouseUp(end, MouseButton.Left);
+        fixture.Layout();
+
+        Assert.InRange(frame.Bounds.Height - startFrame, 199, 201);
+        Assert.InRange(preview.Bounds.Height - startPreview, 199, 201);
+        Assert.InRange(startTable - table.Bounds.Height, 199, 201);
+        Assert.InRange(dock.Wish.Extent, startFrame + 199, startFrame + 201);
+        double tableEnd = table.TranslatePoint(new Point(0, table.Bounds.Height), window)!.Value.Y;
+        double frameStart = frame.TranslatePoint(default, window)!.Value.Y;
+        Assert.InRange(frameStart - tableEnd, -1, 1);
+        Assert.Equal(Config.InspectorHeaderPercentDefault, config.InspectorHeaderPercent);
+        await (Task)fixture.CallWindow("FlushWindowPreferencesAsync")!;
+        await window.SessionHost.FlushPreferencesAsync();
+        Assert.Equal(dock.Wish.Extent, Config.LoadConfig(config.ProfileDirectory!).DownloadsPreviewDockHeight, 5);
+    });
+
+    [Fact]
     public void TheReadingLayoutResizesAndThePreviewCollapseIsRememberedPerProfile() => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
