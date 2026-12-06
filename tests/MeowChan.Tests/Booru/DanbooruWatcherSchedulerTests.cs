@@ -30,6 +30,38 @@ public sealed class DanbooruWatcherSchedulerTests
     }
 
     [Fact]
+    public async Task LongIntervalSettingDoesNotKeepAnAgedReachabilityProofFresh()
+    {
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch search = new(clock);
+        search.Publish("cat", 100);
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search,
+            new CountingAdmission(), clock, Options());
+        scheduler.Load();
+        string id = scheduler.AddWatcher("cat").Watcher!.WatcherId;
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+        await scheduler.StartAsync();
+
+        // The longest profile setting (10,080 minutes) reaches a running scheduler like a settings save.
+        scheduler.SetInterval(TimeSpan.FromMinutes(10080));
+
+        // The fresh proof still admits the periodic local original check at that cadence ...
+        Assert.True(scheduler.CanPeriodicallyVerifyOriginal(id));
+
+        // ... and the provider cooldown stays an independent barrier on a fresh proof.
+        search.TransportCooldown = T0 + TimeSpan.FromHours(1);
+        Assert.False(scheduler.CanPeriodicallyVerifyOriginal(id));
+        search.TransportCooldown = null;
+
+        // Three days later the weekly cadence has run no new check, so the only proof has aged. Its
+        // validity must not stretch with the interval: the freshness window stays at two hours.
+        clock.Advance(TimeSpan.FromDays(3));
+        Assert.False(scheduler.CanPeriodicallyVerifyOriginal(id));
+    }
+
+    [Fact]
     public async Task NewPostIsAdmittedExactlyOnceThroughTheSharedQueueAndBaselineDownloadsNothing()
     {
         using TempDirectory directory = new();

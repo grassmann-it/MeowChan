@@ -19,7 +19,7 @@ internal static class ArchiveCollectionExportChecks
         selection.Clear(); selection.Add(new ResourceId(first.Source, first.Board, "not-selected"));
         await opening;
         Check(page.FindControl<TextBlock>("ArchiveExportSummary")!.Text!.Contains(second.Thread!), "Collection lost its frozen member set.");
-        Check(!page.FindControl<Expander>("ArchiveExportLegacySection")!.IsVisible, "Collection offered single-thread legacy association.");
+        Check(!page.FindControl<StackPanel>("ArchiveExportLegacySection")!.IsVisible, "Collection offered single-thread legacy association.");
         string original = Path.Combine(root, "collection-original");
         target.Text = original;
         await page.OpenExportForThreadsAsync(new[] { second }, null, () => throw new InvalidOperationException("Duplicate callback replaced original."));
@@ -88,7 +88,7 @@ internal static class ArchiveCollectionExportChecks
         Click("ArchiveExportClose"); Check(closed == 2, "Collection callback was lost or called twice.");
         // Singleton selection returns to the established single-thread workflow.
         await page.OpenExportForThreadsAsync(new[] { first, first }, null);
-        Check(page.FindControl<Expander>("ArchiveExportLegacySection")!.IsVisible && page.LastCollectionExport == null,
+        Check(page.FindControl<StackPanel>("ArchiveExportLegacySection")!.IsVisible && page.LastCollectionExport == null,
             "Singleton export retained collection state.");
         Click("ArchiveExportClose");
         Console.WriteLine("SMOKE collection export: frozen selection, duplicate guard, explicit generation/fingerprint/backup update, new folder, exact result path and cancellation passed.");

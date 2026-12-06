@@ -102,7 +102,12 @@ public sealed class MediaRejectMenuAndLocalizationTests
                 "gallery.deleteMark.action.markTarget",
                 "gallery.deleteMark.action.unmarkTarget",
                 "gallery.deleteMark.error.unavailable",
-                "gallery.deleteMark.error.save"
+                "gallery.deleteMark.error.save",
+                "gallery.deleteMark.error.reason.invalid",
+                "gallery.deleteMark.error.reason.io",
+                "gallery.deleteMark.error.reason.other",
+                "limit.deletionMarkEntries",
+                "limit.deletionMarkFile"
             ];
             var byKey = GalleryDeleteMarkCatalog.Entries.ToDictionary(entry => entry.Key, StringComparer.Ordinal);
             foreach (string key in newKeys)
@@ -127,6 +132,21 @@ public sealed class MediaRejectMenuAndLocalizationTests
             }
         }
         finally { Texts.SetLanguage(previous); }
+    }
+
+    [Fact]
+    public void SaveFailureReasonsAreLocalizedAndNeverExposeExceptionText()
+    {
+        Texts.Initialize();
+        InvalidDataException invalid = new("English store text");
+        Assert.Equal(Texts.T("gallery.deleteMark.error.reason.invalid"), MainWindow.SaveFailureReason(invalid));
+        Assert.Equal(Texts.T("gallery.deleteMark.error.reason.io"), MainWindow.SaveFailureReason(new IOException("English io text")));
+        Assert.Equal(Texts.T("gallery.deleteMark.error.reason.other"), MainWindow.SaveFailureReason(new ArgumentException("English arg text")));
+        string entries = MainWindow.SaveFailureReason(PrivateStoreLimit.Refusal(PrivateStoreLimitKind.DeletionMarkEntries, 256, "English limit text"));
+        Assert.Equal(Texts.T("limit.deletionMarkEntries", 256, Texts.T("budgets.deletionMarkLimit"), Texts.T("settings.storageLimits")), entries);
+        string file = MainWindow.SaveFailureReason(PrivateStoreLimit.Refusal(PrivateStoreLimitKind.DeletionMarkFile, 1024 * 1024, "English limit text"));
+        Assert.DoesNotContain("English", file, StringComparison.Ordinal);
+        Assert.Contains(Texts.T("budgets.deletionMarkFileLimitMiB"), file, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -311,6 +331,34 @@ public sealed class MediaRejectWorkflowTests
             await BooruTestSupport.WaitAsync(() => page.Tiles.Count == 0, "marked duplicate to clear from review list");
             Assert.False(session.IsMediaRejected(nonLeading, new MediaContentBoundary(null, null)));
         }, duplicateBytes: true);
+
+    [Fact]
+    public void AnUnchangedTileBadgeRefreshAllocatesNothingThroughTheSessionsRejectLookup() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page, session) =>
+        {
+            // Astra review UIX-13: the real path, end to end. The tile asks the page (IsEntryRejected), the page asks the session's lookup.
+            // Each refresh of a realized tile used to project the entry's identity twice (the page's pre-check and the lookup).
+            await window.MediaRejectsLoadTaskForTests;
+            MediaLibraryTileView tile = Assert.Single(page.Grid.GetRealizedContainers()
+                .SelectMany(container => container.GetVisualDescendants().OfType<MediaLibraryTileView>()));
+            MediaLibraryEntry entry = Assert.Single(page.ShownEntries);
+            Assert.False(tile.Badges.State.Rejected);
+
+            // The shell's path after a commit (MainWindow.NotifyMediaRejectsChanged → MediaPage.RefreshMediaRejects): the realized tile asks again.
+            await session.SetMediaRejectedAsync(entry, true);
+            page.RefreshMediaRejects();
+            Assert.True(tile.Badges.State.Rejected);
+            Assert.Contains("Marked for deletion", tile.BadgeDescription, StringComparison.Ordinal);
+
+            string sentence = tile.BadgeDescription;
+            for (int warm = 0; warm < 8; warm++) tile.RefreshQueueBadge();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < 2000; index++) tile.RefreshQueueBadge();
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Same(sentence, tile.BadgeDescription);
+            Assert.True(allocated < 16 * 1024, "2000 unchanged badge refreshes through the session's reject lookup allocated " + allocated + " bytes.");
+            Assert.True(tile.Badges.State.Rejected);
+        }, duplicateBytes: false);
 
     [Fact]
     public void HiddenBooruPostNeverAppearsOrLeaksCountsInReviewFilter() => BooruComponentDispatcher.Run(async () =>

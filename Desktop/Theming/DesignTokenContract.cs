@@ -41,10 +41,10 @@ public enum ElevationProfile
     Standard = 2,
 }
 
-/// <summary>Typography roles of the UIX-10 type scale (Inter; regular 400 and strong 600, caption 500 with fallback; tabular figures).</summary>
+/// <summary>Typography roles of the UIX-10 type scale (Inter; regular 400 and strong 600; tabular figures).</summary>
 public enum TypographyRole
 {
-    /// <summary>11 / 14 DIP, weight 500 (meters, badges; smallest size).</summary>
+    /// <summary>11 / 14 DIP, weight 400 (meters, badges; smallest size).</summary>
     Caption = 0,
     /// <summary>12 / 16 DIP, weight 400 (secondary text, metadata).</summary>
     Small = 1,
@@ -151,7 +151,8 @@ internal static class DesignTokenBounds
     internal const double MotionScaleDefault = 1.0, MotionScaleMin = 0.0, MotionScaleMax = 1.5;
     internal const int MotionMaxDurationMs = 300;
     internal const double MotionExitFactorDefault = 0.7;
-    internal const double SurfaceTintHintDefault = 1.0, SurfaceTintHintMin = 0.72, SurfaceTintHintMax = 1.0;
+    // A theme's surface.tintHint is optional: absent means "no preference", 1.0 means "fully opaque".
+    internal const double SurfaceTintHintMin = 0.72, SurfaceTintHintMax = 1.0;
     internal const double MinimumHitTargetDip = 28;
     internal const double LineSubtleOpacity = 0.08;
     internal const double LineStrongOpacity = 0.14;
@@ -267,6 +268,12 @@ internal static class DesignTokenKeys
     internal const string ShapeRadiusOverlay = "Workspace.Shape.Radius.Overlay";
     internal const string ShapeRadiusPill = "Workspace.Shape.Radius.Pill";
 
+    // Page-side radius roles derived from the shape scale (TS-20); written by DesignTokenRuntime, never by a theme file.
+    internal const string RadiusCard = "Workspace.Radius.Card";
+    internal const string RadiusMicro = "Workspace.Radius.Micro";
+    internal const string RadiusTabTop = "Workspace.Radius.TabTop";
+    internal const string RadiusControlBottom = "Workspace.Radius.ControlBottom";
+
     // Theme-neutral layout, density, row height and fixed band keys.
     internal const string LayoutDensityScale = "Workspace.Layout.DensityScale";
     internal const string LayoutSpaceIconText = "Workspace.Layout.Space.IconText";
@@ -276,6 +283,8 @@ internal static class DesignTokenKeys
     internal const string LayoutSpaceSectionGap = "Workspace.Layout.Space.SectionGap";
     internal const string LayoutSpacePageInset = "Workspace.Layout.Space.PageInset";
     internal const string LayoutControlHeightCompact = "Workspace.Layout.ControlHeight.Compact";
+    internal const string LayoutControlHeightActive = "Workspace.Layout.ControlHeight.Active";
+    internal const string LayoutRowHeightActive = "Workspace.Layout.RowHeight.Active";
     internal const string LayoutControlHeightNormal = "Workspace.Layout.ControlHeight.Normal";
     internal const string LayoutRowHeightCompact = "Workspace.Layout.RowHeight.Compact";
     internal const string LayoutRowHeightNormal = "Workspace.Layout.RowHeight.Normal";
@@ -288,6 +297,11 @@ internal static class DesignTokenKeys
     // Theme-neutral accent role metric keys.
     internal const string AccentSelectionTintOpacity = "Workspace.AccentRole.SelectionTintOpacity";
     internal const string AccentSelectionBarWidth = "Workspace.AccentRole.SelectionBarWidth";
+    internal const string AccentSelectionBarLeft = "Workspace.Accent.SelectionBar.LeftThickness";
+    internal const string AccentSelectionBarTop = "Workspace.Accent.SelectionBar.TopThickness";
+    internal const string AccentSelectionBarRight = "Workspace.Accent.SelectionBar.RightThickness";
+    internal const string AccentSelectionBarSegment = "Workspace.Accent.SelectionBar.SegmentThickness";
+    internal const string AccentSelectionBarBottom = "Workspace.Accent.SelectionBar.BottomThickness";
     internal const string AccentFocusRingWidth = "Workspace.AccentRole.FocusRingWidth";
 
     internal static string ForElevation(ElevationLevel level) => level switch
@@ -339,10 +353,11 @@ internal static class DesignTokenKeys
         ShapeRadiusCard, ShapeRadiusOverlay, ShapeRadiusPill,
         LayoutDensityScale, LayoutSpaceIconText, LayoutSpaceControlGap, LayoutSpaceToolbarGap,
         LayoutSpaceGroupGap, LayoutSpaceSectionGap, LayoutSpacePageInset,
-        LayoutControlHeightCompact, LayoutControlHeightNormal,
+        LayoutControlHeightCompact, LayoutControlHeightNormal, LayoutControlHeightActive, LayoutRowHeightActive,
         LayoutRowHeightCompact, LayoutRowHeightNormal, LayoutRowHeightComfortable,
         LayoutBandTitleBar, LayoutBandFooter, LayoutBandStatusBar, LayoutMediaGridGap,
-        AccentSelectionTintOpacity, AccentSelectionBarWidth, AccentFocusRingWidth
+        AccentSelectionTintOpacity, AccentSelectionBarWidth, AccentFocusRingWidth,
+        AccentSelectionBarLeft, AccentSelectionBarTop, AccentSelectionBarRight, AccentSelectionBarBottom, AccentSelectionBarSegment
     }.ToFrozenSet(StringComparer.Ordinal);
 }
 
@@ -420,7 +435,7 @@ internal sealed record ElevationTokens(
     Color TextTertiary,
     Color LineSubtle,
     Color LineStrong,
-    double SurfaceTintHint)
+    double? SurfaceTintHint)
 {
     /// <summary>Opaque fallback of E2 is always identical to the E2 surface color so the hierarchy stays stable without OS material.</summary>
     internal Color E2MaterialFallback => E2;
@@ -468,7 +483,7 @@ internal sealed record TypographyRoleTokens(
 {
     /// <summary>
     /// Maps a role's weight when a custom theme font only supplies Regular (400) and SemiBold (600):
-    /// 400 stays 400, 600 stays 600, and Caption 500 falls back to 600 if strong caption weight is requested or 400 otherwise.
+    /// 400 stays 400, 600 stays 600, and a Medium (500) role falls back to 600 if strong weight is requested or 400 otherwise.
     /// Bold (700) is never produced by the contract.
     /// </summary>
     internal FontWeight ResolveWeight(bool fontSupportsMedium, bool preferStrongForMedium = true) => Weight switch
@@ -480,7 +495,7 @@ internal sealed record TypographyRoleTokens(
     };
 }
 
-/// <summary>Resolved typography scale across all seven roles, with separate theme and personal scale factors.</summary>
+/// <summary>Resolved typography scale across all seven roles, with separate theme and personal scale factors, font families and reader typography.</summary>
 internal sealed record TypographyTokens(
     double ThemeScale,
     double PersonalScale,
@@ -492,8 +507,26 @@ internal sealed record TypographyTokens(
     TypographyRoleTokens Subtitle,
     TypographyRoleTokens Title,
     TypographyRoleTokens Display,
-    string TabularFeatures)
+    string TabularFeatures,
+    string? UiFontFamily = null,
+    string? ReadingFontFamily = null,
+    string? MonoFontFamily = null,
+    double ReaderFontDip = ThemeCustomization.DefaultReaderFontDip,
+    double ReaderLineHeightScale = PersonalAppearance.DefaultReaderLineHeightFactor)
 {
+    internal string? UiFamilyHead { get; init; }
+    internal string? ReadingFamilyHead { get; init; }
+    internal string? MonoFamilyHead { get; init; }
+
+    // UIX-04 also uses two sizes between the catalog roles and compact lines in the fixed title band.
+    internal double SectionDip => ScaleDip(14);
+    internal double HeaderMetricTitleDip => ScaleDip(10);
+    internal double HeaderCompactLineHeightDip => Small.SizeDip;
+
+    internal double ScaleDip(double dip) => ScaleDip(dip, EffectiveScale);
+
+    internal static double ScaleDip(double dip, double scale) => Math.Round(dip * scale, 1, MidpointRounding.AwayFromZero);
+
     internal TypographyRoleTokens For(TypographyRole role) => role switch
     {
         TypographyRole.Caption => Caption,
@@ -661,12 +694,45 @@ internal sealed record LayoutTokens(
     double BandStatusBar,
     double MediaGridGap)
 {
+    internal double HeightScale { get; init; } = DesignTokenBounds.DensityScaleDefault;
+
+    internal double ActiveControlHeight => Preset == DensityPreset.Compact ? ControlHeightCompact : ControlHeightNormal;
+
     internal double ActiveRowHeight => Preset switch
     {
         DensityPreset.Compact => RowHeightCompact,
         DensityPreset.Comfortable => RowHeightComfortable,
         _ => RowHeightNormal
     };
+
+    internal Thickness PageInset => new(SpacePageInset);
+    internal Thickness PageHeaderInset => new(SpacePageInset, SpacePageInset, SpacePageInset, 0);
+    internal Thickness PageHeadingInset => new(SpacePageInset, SpacePageInset, SpacePageInset, SpaceControlGap);
+    internal Thickness SectionInset => new(SpaceGroupGap);
+    internal Thickness DialogBodyInset => new(SpaceGroupGap, 0, SpaceGroupGap, SpaceGroupGap);
+    internal Thickness DialogHeaderInset => new(SpaceGroupGap, SpaceGroupGap, SpaceGroupGap, SpaceControlGap);
+    internal Thickness DialogTopInset => new(0, SpaceGroupGap, 0, 0);
+    internal Thickness DialogErrorInset => new(SpaceGroupGap, 0, SpaceGroupGap, SpaceControlGap);
+    internal Thickness DialogFooterInset => new(SpaceGroupGap, SpacePageInset);
+
+    internal double TableHeaderHeight(TypographyTokens type) =>
+        Math.Max(ActiveControlHeight, Math.Ceiling(type.Small.LineHeightDip + 2 * Inset(4) + 1));
+
+    internal Thickness TableHeadingInset(TypographyTokens type)
+    {
+        double room = (TableHeaderHeight(type) - type.Small.LineHeightDip - 1) / 2;
+        return new Thickness(SpacePageInset, Math.Min(Inset(7), room));
+    }
+
+    internal double TableRowHeight(double height, TypographyTokens type) =>
+        Math.Max(height, Math.Ceiling(type.Body.LineHeightDip + 1));
+
+    internal double Inset(double dip) => ScaleSpace(dip, DensityScale);
+    internal double Target(double dip) => ScaleTarget(dip, HeightScale);
+
+    internal static double ScaleSpace(double dip, double scale) => Math.Round(dip * scale, 1, MidpointRounding.AwayFromZero);
+    internal static double ScaleTarget(double dip, double scale) =>
+        Math.Max(DesignTokenBounds.MinimumHitTargetDip, Math.Round(dip * scale, MidpointRounding.AwayFromZero));
 }
 
 /// <summary>Resolved accent-budget geometry metrics (selection tint opacity, 2-px indicator bar, 2-px focus ring).</summary>
@@ -759,6 +825,8 @@ internal sealed record ResolvedDesignTokens(
         target[DesignTokenKeys.LayoutSpacePageInset] = Layout.SpacePageInset;
         target[DesignTokenKeys.LayoutControlHeightCompact] = Layout.ControlHeightCompact;
         target[DesignTokenKeys.LayoutControlHeightNormal] = Layout.ControlHeightNormal;
+        target[DesignTokenKeys.LayoutControlHeightActive] = Layout.ActiveControlHeight;
+        target[DesignTokenKeys.LayoutRowHeightActive] = Layout.ActiveRowHeight;
         target[DesignTokenKeys.LayoutRowHeightCompact] = Layout.RowHeightCompact;
         target[DesignTokenKeys.LayoutRowHeightNormal] = Layout.RowHeightNormal;
         target[DesignTokenKeys.LayoutRowHeightComfortable] = Layout.RowHeightComfortable;
@@ -770,6 +838,13 @@ internal sealed record ResolvedDesignTokens(
         target[DesignTokenKeys.AccentSelectionTintOpacity] = AccentRole.SelectionTintOpacity;
         target[DesignTokenKeys.AccentSelectionBarWidth] = AccentRole.SelectionBarWidthDip;
         target[DesignTokenKeys.AccentFocusRingWidth] = AccentRole.FocusRingWidthDip;
+        double bar = AccentRole.SelectionBarWidthDip;
+        target[DesignTokenKeys.AccentSelectionBarLeft] = new Thickness(bar, 0, 0, 0);
+        target[DesignTokenKeys.AccentSelectionBarTop] = new Thickness(0, bar, 0, 0);
+        target[DesignTokenKeys.AccentSelectionBarRight] = new Thickness(0, 0, bar, 0);
+        target[DesignTokenKeys.AccentSelectionBarBottom] = new Thickness(0, 0, 0, bar);
+        double edge = DesignTokenContract.HairlinePhysicalPixels;
+        target[DesignTokenKeys.AccentSelectionBarSegment] = new Thickness(edge, edge, edge, bar);
     }
 
     private static void WriteTypeRole(ResourceDictionary target, TypographyRoleTokens role)
@@ -823,7 +898,12 @@ internal static class DesignTokenCatalog
             Subtitle: ReadTypeRole(shared, TypographyRole.Subtitle, tabular: false),
             Title: ReadTypeRole(shared, TypographyRole.Title, tabular: false),
             Display: ReadTypeRole(shared, TypographyRole.Display, tabular: false),
-            TabularFeatures: String(shared, DesignTokenKeys.TypeTabularFeatures));
+            TabularFeatures: String(shared, DesignTokenKeys.TypeTabularFeatures),
+            UiFontFamily: null,
+            ReadingFontFamily: null,
+            MonoFontFamily: null,
+            ReaderFontDip: ThemeCustomization.DefaultReaderFontDip,
+            ReaderLineHeightScale: PersonalAppearance.DefaultReaderLineHeightFactor);
 
         MotionTokens motion = new(
             Scale: Double(shared, DesignTokenKeys.MotionScale),
@@ -900,7 +980,7 @@ internal static class DesignTokenCatalog
                 TextTertiary: Color(entries, DesignTokenKeys.TextTertiary),
                 LineSubtle: Color(entries, DesignTokenKeys.LineSubtle),
                 LineStrong: Color(entries, DesignTokenKeys.LineStrong),
-                SurfaceTintHint: DesignTokenBounds.SurfaceTintHintDefault);
+                SurfaceTintHint: null); // the built-in catalog states no tint preference
             result[theme] = new ResolvedDesignTokens(catalogVersion, theme, elevation, typography, motion, shape, layout, accentRole);
         }
         return result.ToFrozenDictionary();

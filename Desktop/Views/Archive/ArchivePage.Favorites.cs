@@ -65,10 +65,11 @@ public partial class ArchivePage
         }, SelectedIndex = restore?.Scope ?? 3, MinWidth = 210 };
         TextBox search = new MeowChan.Desktop.Controls.SearchBox { Text = restore?.Search, Name = "FavoritesSearch", PlaceholderText = Texts.T("viewer.favorites.search"), MinWidth = 180 };
         TextBlock summary = new() { Name = "FavoritesSummary", TextWrapping = TextWrapping.Wrap };
-        TextBlock empty = new() { Name = "FavoritesEmpty", TextWrapping = TextWrapping.Wrap, IsVisible = false };
-        Button clearSearch = new() { Name = "FavoritesClearSearch", Content = Texts.T("viewer.favorites.clearSearch"),
-            HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
-        StackPanel emptyState = new() { Spacing = 8, Children = { empty, clearSearch } };
+        Button clearSearch = new() { Name = "FavoritesClearSearch", Content = Texts.T("viewer.favorites.clearSearch"), IsVisible = false };
+        // The empty state stands in the area of the list (rule 2.6); its sentence keeps the name FavoritesEmpty.
+        MeowChan.Desktop.Controls.WorkspaceEmptyState emptyState = MeowChan.Desktop.Controls.WorkspaceEmptyState.Create("FavoritesEmptyState", string.Empty, clearSearch, sentenceName: "FavoritesEmpty");
+        TextBlock empty = emptyState.Sentence!;
+        emptyState.IsVisible = empty.IsVisible = false;
         ListBox list = new() { Name = "FavoritesList", SelectionMode = SelectionMode.Single };
         list.ItemTemplate = new FuncDataTemplate<FavoriteOverviewRow>((row, _) =>
         {
@@ -97,31 +98,29 @@ public partial class ArchivePage
         void FailWith(Exception failure) => Fail(FavoriteOverviewError(failure));
         Button export = CommandBindings.CreateButton("favorites.export-originals", () => { });
         export.Name = "FavoritesExportOriginals";
-        MeowChan.Desktop.Controls.IconButtons.WithText(export, "download");
+        MeowChan.Desktop.Controls.IconButtons.WithText(export, CommandCatalog.Get("favorites.export-originals").Icon);
         Button close = new() { Content = Texts.T("action.close") };
         remove.Classes.Add("danger"); summary.Classes.Add("workspace-meta");
         ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        WrapPanel filters = new() { ItemSpacing = 8, LineSpacing = 8 };
+        WrapPanel filters = new() { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
         filters.Children.Add(scope); filters.Children.Add(search);
         // Selection actions stay with the list; export always targets the shown set.
         WrapPanel selectionActions = new() { ItemSpacing = 8, LineSpacing = 8 };
         selectionActions.Children.Add(view); selectionActions.Children.Add(remove);
         StackPanel header = new() { Spacing = 12 };
         header.Children.Add(filters); header.Children.Add(summary);
-        Grid content = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12, Margin = new Thickness(16, 0, 16, 12) };
+        Grid content = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space12 };
         Grid results = new();
         results.Children.Add(list); results.Children.Add(emptyState);
         content.Children.Add(results);
         content.Children.Add(selectionActions); Grid.SetRow(selectionActions, 1);
-        // Close is the way out (primary, right-most); the status keeps the full width above the buttons.
-        Border footer = MeowChan.Desktop.Controls.DialogFooter.Build(close, new Control[] { export },
+        // Close is the way out (primary); the managing export action stands at the left edge (rule 2.1); the status keeps the full width above.
+        Border footer = MeowChan.Desktop.Controls.DialogFooter.Build(close, null,
             new ScrollViewer { Content = status, MaxHeight = 96, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled },
-            statusAbove: true);
-        // Scope and search stay fixed; the list keeps its own virtualized scrolling and fills the body
-        // until the body reaches its minimum height, after which the whole body scrolls.
-        Grid layout = MeowChan.Desktop.Controls.DialogFrame.Build(header, content, footer, MeowChan.Desktop.Controls.DialogFrame.ErrorStrip(error));
-        ScrollViewer bodyScroll = layout.Children.OfType<ScrollViewer>().Single();
-        bodyScroll.SizeChanged += (_, args) => content.Height = Math.Max(180, args.NewSize.Height - content.Margin.Bottom);
+            statusAbove: true, leading: new Control[] { export });
+        // Scope and search stay fixed; the list keeps its own virtualized scrolling and fills the body exactly (fillBody).
+        Grid layout = MeowChan.Desktop.Controls.DialogFrame.Build(header, MeowChan.Desktop.Controls.DialogFrame.Body(content), footer,
+            MeowChan.Desktop.Controls.DialogFrame.ErrorStrip(error), fillBody: true);
         MeowChan.Desktop.Controls.DialogWindow.Frame(dialog, layout, modal: true);
         close.Click += (_, _) => dialog.Close();
         clearSearch.Click += (_, _) => { search.Text = string.Empty; search.Focus(); };
@@ -157,10 +156,10 @@ public partial class ArchivePage
             FavoriteOverviewRow[] rows = visible.Select(entry => new FavoriteOverviewRow(entry, missing.Contains(entry.Key))).ToArray();
             list.ItemsSource = rows;
             list.SelectedItem = rows.FirstOrDefault(row => row.Entry.Key == selection);
-            empty.IsVisible = !scopeLoading && rows.Length == 0;
+            emptyState.IsVisible = empty.IsVisible = !scopeLoading && rows.Length == 0;
             empty.Text = Texts.T(term.Length == 0 ? "viewer.favorites.emptyScope" : "viewer.favorites.noResults");
-            clearSearch.IsVisible = empty.IsVisible && term.Length > 0;
-            list.IsVisible = !empty.IsVisible;
+            clearSearch.IsVisible = emptyState.IsVisible && term.Length > 0;
+            list.IsVisible = !emptyState.IsVisible;
             RefreshActions();
             summary.Text = Texts.T("viewer.favorites.count", scoped.Length, visible.Length);
         }
@@ -347,14 +346,14 @@ public partial class ArchivePage
             .ToArray();
         missingCount += distinct.Length - assets.Length;
         // Modals plan MD3: the form step; the title stands in the title bar only.
-        Window dialog = MeowChan.Desktop.Controls.DialogWindow.Create(Texts.T("export.dialog.title"), DialogSize.M, modal: true);
+        Window dialog = MeowChan.Desktop.Controls.DialogWindow.Create(Texts.T("export.dialog.title"), DialogSize.M, modal: true, maximize: false);
         // The same Export header as the thread dialog: files have one format, so both choices show as text.
         ExportChoiceField format = new("OriginalExportFormat");
         format.Set(Texts.T("export.format"), new[] { new ExportChoiceField.Option("originals", Texts.T("export.format.originals")) }, "originals", true);
         ExportChoiceField scope = new("OriginalExportScope");
         string scopeText = Texts.Count("viewer.export.scope", assets.Length + missingCount, scopeLabel ?? Texts.T("viewer.export.single"), assets.Length + missingCount);
         scope.Set(Texts.T("export.scope"), new[] { new ExportChoiceField.Option("files", scopeText) }, "files", true);
-        WrapPanel choices = new() { Name = "OriginalExportChoices", ItemSpacing = 16, LineSpacing = 8 };
+        WrapPanel choices = new() { Name = "OriginalExportChoices", ItemSpacing = WorkspaceMetrics.Space16, LineSpacing = WorkspaceMetrics.Space8 };
         choices.Children.Add(format); choices.Children.Add(scope);
         TextBox destination = new() { Name = "OriginalExportDestination", IsReadOnly = true, PlaceholderText = Texts.T("viewer.export.destination") };
         TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
@@ -401,7 +400,7 @@ public partial class ArchivePage
         };
         AutomationProperties.SetAutomationId(pairLimit, "OriginalExportSidecarPairLimit");
         AutomationProperties.SetLabeledBy(pairLimit, pairLimitLabel);
-        StackPanel sidecarFields = new() { Spacing = 4, IsVisible = false, Children = { sidecarHint, privateTags, sourceTags, ratingsOption, labelsOption, pairLimitLabel, pairLimit } };
+        StackPanel sidecarFields = new() { Spacing = WorkspaceMetrics.Space4, IsVisible = false, Children = { sidecarHint, privateTags, sourceTags, ratingsOption, labelsOption, pairLimitLabel, pairLimit } };
         void RefreshSidecarFields()
         {
             bool xmp = writeXmp.IsChecked == true;
@@ -419,10 +418,9 @@ public partial class ArchivePage
             if (writeXmp.IsChecked == true) writeSidecar.IsChecked = false;
             RefreshSidecarFields();
         };
-        TextBlock targetLabel = new() { Text = Texts.T("export.target") }; targetLabel.Classes.Add("section-title");
-        TextBlock unavailable = new() { Text = Texts.Count("viewer.favorites.unavailable", missingCount), TextWrapping = TextWrapping.Wrap, IsVisible = missingCount > 0 };
-        unavailable.Classes.Add("workspace-warning");
-        StackPanel content = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 12) };
+        Border unavailable = MeowChan.Desktop.Controls.DialogSections.WarningBanner(Texts.Count("viewer.favorites.unavailable", missingCount));
+        unavailable.IsVisible = missingCount > 0;
+        StackPanel content = new() { Spacing = WorkspaceMetrics.Space12 };
         // Said before the export starts: a filename template renames the copies (a file it cannot name safely keeps its name).
         if (ExportFilenameTemplate?.Invoke() is { Length: > 0 } activeTemplate)
         {
@@ -433,15 +431,19 @@ public partial class ArchivePage
         }
         RefreshSidecarFields();
         content.Children.Add(hint); content.Children.Add(unavailable);
-        content.Children.Add(writeSidecar); content.Children.Add(writeXmp); content.Children.Add(sidecarFields); content.Children.Add(targetLabel);
-        content.Children.Add(destination); content.Children.Add(browse);
-        AutomationProperties.SetLabeledBy(destination, targetLabel);
+        // Hydrus and digiKam sidecars exclude each other (checking one clears the other): one options card, its detail fields below.
+        content.Children.Add(MeowChan.Desktop.Controls.DialogSections.Section(null, new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { writeSidecar, writeXmp, sidecarFields } }));
+        Grid targetRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { destination, browse } };
+        Grid.SetColumn(browse, 1);
+        StackPanel targetField = MeowChan.Desktop.Controls.DialogSections.Field(Texts.T("export.target"), targetRow);
+        AutomationProperties.SetLabeledBy(destination, (TextBlock)targetField.Children[0]);
+        content.Children.Add(MeowChan.Desktop.Controls.DialogSections.Section(null, targetField));
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        // Start is the primary action right-most; Close and Open folder stay left of it; the status keeps the full width above.
-        Border footer = MeowChan.Desktop.Controls.DialogFooter.Build(start, new Control[] { cancel, openFolder },
+        // Start is the primary action; Close stays beside it; Open folder is a managing action at the left edge (rule 2.1); the status keeps the full width above.
+        Border footer = MeowChan.Desktop.Controls.DialogFooter.Build(start, new Control[] { cancel },
             new ScrollViewer { Content = status, MaxHeight = 140, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled },
-            statusAbove: true);
-        MeowChan.Desktop.Controls.DialogWindow.Frame(dialog, MeowChan.Desktop.Controls.DialogFrame.Build(choices, content, footer,
+            statusAbove: true, leading: new Control[] { openFolder });
+        MeowChan.Desktop.Controls.DialogWindow.Frame(dialog, MeowChan.Desktop.Controls.DialogFrame.Build(choices, MeowChan.Desktop.Controls.DialogFrame.Body(content), footer,
             MeowChan.Desktop.Controls.DialogFrame.ErrorStrip(error)), modal: true);
         using CancellationTokenSource run = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         CancellationToken token = run.Token;

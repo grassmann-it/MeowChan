@@ -30,8 +30,8 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     private readonly MediaSelectionTagSession _session;
     private readonly int _tiles;
     // The selection this dialog tags ("Tags for {0} selected files"): the subtitle under the title bar, not a repeat of the title.
-    private readonly TextBlock _subject = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _scope = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _subject = new() { TextWrapping = TextWrapping.Wrap, Classes = { "section-title" } };
+    private readonly TextBlock _scope = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
     private readonly Expander _occurrenceFrame = new() { Name = "MediaSelectionOccurrencesExpander", IsExpanded = false, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _all = new() { Name = "MediaSelectionTagAll" };
     private readonly Button _none = new() { Name = "MediaSelectionTagNone" };
@@ -73,22 +73,25 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         _surface = new TagToggleSurface(true, "MediaSelectionTag", _input, () => _session.Snapshot, _session.Coverage,
             () => _session.LastChange, () => _session.Undone);
 
-        Grid input = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        Grid input = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         input.Children.Add(_input); input.Children.Add(_add); Grid.SetColumn(_add, 1);
         // UX103 P7 frame as in the single-file dialog: the tags first, the occurrences as one collapsed line below them.
-        StackPanel header = new() { Spacing = 8 };
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space4 };
         header.Children.Add(_subject); header.Children.Add(_scope);
-        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 8) };
+        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         body.Children.Add(input);
         body.Children.Add(_surface.SummaryRow); Grid.SetRow(_surface.SummaryRow, 1);
         body.Children.Add(_surface.ListArea); Grid.SetRow(_surface.ListArea, 2);
         body.Children.Add(_occurrenceFrame); Grid.SetRow(_occurrenceFrame, 3);
         // The last change's notice on the left, then Undo, and Close right-most.
         Border footer = DialogFooter.Build(_close, status: _surface.Notice, leading: [_performers, _surface.Undo]);
-        Grid frame = DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_status), fillBody: true);
+        Grid frame = DialogFrame.Build(header, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_status), fillBody: true);
         DialogWindow.Frame(this, frame, modal: true, captionName: "MediaSelectionTagChrome");
 
         _occurrenceFrame.PropertyChanged += OnOccurrenceFrameChanged;
+        IconButtons.WithText(_add, "plus");
+        IconButtons.WithText(_performers, "edit-2");
+
         _all.Click += (_, _) => _session.ChooseAll(true);
         _none.Click += (_, _) => _session.ChooseAll(false);
         _add.Click += OnAdd; _close.Click += OnClose; _surface.Undo.Click += OnUndo;

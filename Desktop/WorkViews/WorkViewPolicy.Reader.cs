@@ -19,8 +19,8 @@ public static partial class WorkViewPolicy
     private static string[] ReaderKeepVisible() =>
     [
         "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags", "reader.toolbar.export",
-        "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward",
-        "reader.toolbar.thread-info", "reader.toolbar.thread-day"
+        "reader.toolbar.thread", "reader.toolbar.thread-info", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward",
+        "reader.toolbar.thread-day"
     ];
 
     private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisible(), id) + 1);
@@ -51,13 +51,16 @@ public static partial class WorkViewPolicy
         ReaderTool("reader.toolbar.gallery", Direct, Direct, Direct, "gallery.open"),
         ReaderTool("reader.toolbar.read", Direct, Direct, Direct, "reader.expand"),
         ReaderTool("reader.toolbar.find", Direct, Direct, Direct, "reader.find"),
-        ReaderTool("reader.toolbar.thread-info", Overflow, Overflow, Overflow, null),
-        ReaderTool("reader.toolbar.thread-day", Overflow, Overflow, Overflow, null),
+        // The date jump (the day calendar) keeps its place under More; the Thread menu and the command palette reach it too.
+        ReaderTool("reader.toolbar.thread-day", Overflow, Overflow, Overflow, "reader.jump-to-day"),
         ReaderTool("reader.toolbar.tags", Overflow, Direct, Direct, "thread.tags"),
         ReaderTool("reader.toolbar.export", Overflow, Direct, Direct, "export.open-html-dialog"),
         // R2: the thread's downloader-side actions (capture, check now, retry media, media rules, details, folder, source, link, watch);
         // a menu button, so Barebones moves it under More, where it opens the same menu. F16 (21.11.): Thread stands before the gear.
         ReaderTool("reader.toolbar.thread", Overflow, Direct, Direct, "reader.thread-menu"),
+        // R15: the thread overview (counts, period, media, links) stands in the thread group beside the Thread menu and the gear, on the bar in
+        // Simple and Advanced like they are, and under More in Barebones; it no longer hops beside Find.
+        ReaderTool("reader.toolbar.thread-info", Overflow, Direct, Direct, "reader.thread-info"),
         // RL1: the gear "Settings" is the former View menu and the quick settings popover in one (a popover, not a menu); under More
         // it opens the same popover, anchored at More.
         ReaderTool("reader.toolbar.settings", Overflow, Direct, Direct, null),

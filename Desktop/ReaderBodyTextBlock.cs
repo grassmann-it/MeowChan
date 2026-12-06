@@ -15,6 +15,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Media.TextFormatting;
 using MeowChan.Archive;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
 
@@ -91,6 +92,21 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         AvaloniaProperty.RegisterAttached<ReaderBodyTextBlock, Control, int>("FoldThresholdLines", ReaderDisplayLimits.FoldLinesDefault,
             inherits: true, coerce: (_, value) => ReaderDisplayLimits.ClampFoldLines(value));
 
+    internal const double DefaultLineHeightFactor = PersonalAppearance.DefaultReaderLineHeightFactor;
+
+    /// <summary>
+    /// Reader body line-height factor (1.15–1.85; default 1.45). Inherited, so one value set on the post list
+    /// (or reader reference pane) updates every realized and future body live.
+    /// </summary>
+    public static readonly AttachedProperty<double> LineHeightFactorProperty =
+        AvaloniaProperty.RegisterAttached<ReaderBodyTextBlock, Control, double>("LineHeightFactor", DefaultLineHeightFactor,
+            inherits: true, coerce: (_, value) => ClampLineHeightFactor(value));
+
+    internal static readonly AttachedProperty<int> LineHeightPercentProperty =
+        AvaloniaProperty.RegisterAttached<ReaderBodyTextBlock, Control, int>("LineHeightPercent", PersonalAppearance.ReaderLineHeightPercentDefault,
+            inherits: true, coerce: (_, value) => Math.Clamp(value, PersonalAppearance.ReaderLineHeightPercentMinimum,
+                PersonalAppearance.ReaderLineHeightPercentMaximum));
+
     /// <summary>
     /// The outline of a hidden spoiler: the interactive outline colour of the theme (Light/Dark review 2026-11-13, item 8).
     /// Bound to <c>Workspace.ControlBorder</c> in the constructor, so a theme switch repaints it.
@@ -102,6 +118,12 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     public static void SetSpoilerMode(Control control, ReaderSpoilerMode value) => control.SetValue(SpoilerModeProperty, value);
     public static int GetFoldThresholdLines(Control control) => control.GetValue(FoldThresholdLinesProperty);
     public static void SetFoldThresholdLines(Control control, int value) => control.SetValue(FoldThresholdLinesProperty, value);
+    public static double GetLineHeightFactor(Control control) => control.GetValue(LineHeightFactorProperty);
+    public static void SetLineHeightFactor(Control control, double value) => control.SetValue(LineHeightFactorProperty, value);
+
+    internal static double ClampLineHeightFactor(double value) => double.IsFinite(value)
+        ? Math.Clamp(value, PersonalAppearance.ReaderLineHeightPercentMinimum / 100d, PersonalAppearance.ReaderLineHeightPercentMaximum / 100d)
+        : DefaultLineHeightFactor;
 
     // Fade of the last lines of a folded body: the surface behind (card, active card or page) shows through.
     private static readonly IBrush FoldFade = new LinearGradientBrush
@@ -256,10 +278,66 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         }
     }
 
-    // Reading line height follows the reading size (13/15/18 px -> 19/22/26 px), never a fixed gap.
-    internal static double ReadingLineHeight(double fontSize) => Math.Round(fontSize * 1.45);
+    // In-thread find: every hit gets a tinted area, the active one an accent edge and a stronger tint. Offsets address the displayed plain text
+    // (the same coordinates as the bookmark ranges). Theme resources only; the areas come from the text layout and are never stored per frame.
+    private IReadOnlyList<(int Start, int Length)>? _findRanges;
+    private int _findActive = -1;
 
-    private static readonly FontFamily CodeFont = new("monospace");
+    internal IReadOnlyList<(int Start, int Length)> FindHighlightRanges => _findRanges ?? Array.Empty<(int, int)>();
+    internal int ActiveFindIndex => _findActive;
+
+    /// <param name="ranges">The hit ranges of this post body; null or empty clears the highlight.</param>
+    /// <param name="activeIndex">The index into <paramref name="ranges"/> of the active hit, or -1.</param>
+    internal void SetFindHighlights(IReadOnlyList<(int Start, int Length)>? ranges, int activeIndex)
+    {
+        var next = ranges is { Count: > 0 } ? ranges : null;
+        int active = next != null && (uint)activeIndex < (uint)next.Count ? activeIndex : -1;
+        if (ReferenceEquals(_findRanges, next) && _findActive == active) return;
+        _findRanges = next;
+        _findActive = active;
+        InvalidateVisual();
+    }
+
+    /// <summary>Brings the active hit (or the given range index) into view inside a long post.</summary>
+    internal void ScrollToFindHit(int activeIndex)
+    {
+        if (_findRanges is not { Count: > 0 } ranges || (uint)activeIndex >= (uint)ranges.Count) return;
+        var (start, length) = ranges[activeIndex];
+        foreach (Rect line in TextLayout.HitTestTextRange(start, length))
+        {
+            this.BringIntoView(new Rect(line.X + Padding.Left, line.Y + Padding.Top, line.Width, line.Height));
+            break;
+        }
+    }
+
+    private IBrush? ThemeBrush(string key) => this.TryFindResource(key, ActualThemeVariant, out object? value) ? value as IBrush : null;
+
+    private void RenderFindHighlights(DrawingContext context, Point origin, IReadOnlyList<(int Start, int Length)> ranges)
+    {
+        IBrush? surface = ThemeBrush("Workspace.AccentSurface"), accent = ThemeBrush("Workspace.Accent");
+        if (surface == null && accent == null) return;
+        Pen? edge = accent == null ? null : new Pen(accent, 1.5);
+        using (context.PushTransform(Matrix.CreateTranslation(origin)))
+            for (int index = 0; index < ranges.Count; index++)
+            {
+                bool active = index == _findActive;
+                foreach (Rect area in TextLayout.HitTestTextRange(ranges[index].Start, ranges[index].Length))
+                {
+                    if (surface != null) context.DrawRectangle(surface, null, area, 3, 3);
+                    if (!active || accent == null) continue;
+                    using (context.PushOpacity(0.35)) context.DrawRectangle(accent, null, area, 3, 3);
+                    context.DrawRectangle(null, edge, area, 3, 3);
+                }
+            }
+    }
+
+    // Reading line height follows the reading size and personal line-height factor (default 1.45: 13/15/18 px -> 19/22/26 px).
+    internal static double ReadingLineHeight(double fontSize) => ReadingLineHeight(fontSize, DefaultLineHeightFactor);
+    internal static double ReadingLineHeight(double fontSize, double factor) => Math.Round(fontSize * ClampLineHeightFactor(factor));
+    // At 145%, the original 13/15/18 DIP sizes still have 19/22/26 DIP lines.
+    internal static double ReadingLineHeight(double fontSize, int percent) =>
+        Math.Round(fontSize * (percent / 100d));
+
     private ReaderBodySegment? _pressedQuote;
     private ArchiveQuoteRow? _hoverQuote;
     private bool _linkCursor;
@@ -325,7 +403,8 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsTextOnlyProperty || change.Property == FontSizeProperty) UpdateReadingMetrics();
+        if (change.Property == IsTextOnlyProperty || change.Property == FontSizeProperty
+            || change.Property == LineHeightFactorProperty || change.Property == LineHeightPercentProperty) UpdateReadingMetrics();
         if (change.Property == SpoilerOutlineBrushProperty)
             _spoilerOutlinePen = change.GetNewValue<IBrush?>() is { } outline ? new ImmutablePen(outline.ToImmutable(), 1) : null;
         if (change.Property == DocumentProperty) ShowDocument(change.GetNewValue<ReaderBodyDocument?>());
@@ -342,12 +421,17 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         // Roughly 80 typical Latin characters at the configured reading size.
         MaxWidth = IsTextOnly ? FontSize * 44 : double.PositiveInfinity;
         HorizontalAlignment = IsTextOnly ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-        LineHeight = ReadingLineHeight(FontSize);
+        double factor = GetValue(LineHeightFactorProperty);
+        LineHeight = factor == DefaultLineHeightFactor
+            ? ReadingLineHeight(FontSize, GetValue(LineHeightPercentProperty))
+            : ReadingLineHeight(FontSize, factor);
     }
 
     private void ShowDocument(ReaderBodyDocument? document)
     {
         _bookmarkRanges = null;
+        _findRanges = null;
+        _findActive = -1;
         _pressedQuote = null;
         SetHoverQuote(null);
         _spoilersHovered = false; // A recycled body starts a new post; its pointer state is unknown until the next enter.
@@ -401,7 +485,8 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
             }
             if ((segment.Style & ArchiveTextStyle.Code) != 0)
             {
-                run.FontFamily = CodeFont;
+                run[!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource);
+                run[!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource);
                 run[!TextElement.BackgroundProperty] = new DynamicResourceExtension("Reader.Code");
             }
             if (segment.IsSpoiler)
@@ -420,6 +505,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     // keeps its plain area without the outline, so the reveal stays a visible change.
     protected override void RenderTextLayout(DrawingContext context, Point origin)
     {
+        if (_findRanges is { Count: > 0 } findRanges) RenderFindHighlights(context, origin, findRanges);
         base.RenderTextLayout(context, origin);
         if (_bookmarkRanges is { Count: > 0 } ranges && SelectionBrush is { } brush)
         {

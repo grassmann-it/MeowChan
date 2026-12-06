@@ -41,8 +41,8 @@ public sealed class OfflineLegalCatalogTests
 
         Assert.Null(catalog.Error);
         Assert.DoesNotContain(catalog.Entries, e => e.Name.StartsWith("Actipro", StringComparison.Ordinal));
-        Assert.Contains(catalog.Entries, e => e.Name == "Irihi.Ursa" && e.Version == "2.2.0" && e.FullText.Contains("2025 .NET Foundation and Contributors"));
-        Assert.Contains(catalog.Entries, e => e.Name == "Avalonia" && e.Version == "12.1.4" && e.FullText.Contains("MIT License"));
+        Assert.Contains(catalog.Entries, e => e.Name == "Irihi.Ursa" && e.Version == "2.3.1" && e.FullText.Contains("2025 .NET Foundation and Contributors"));
+        Assert.Contains(catalog.Entries, e => e.Name == "Avalonia" && e.Version == "12.2.1" && e.FullText.Contains("MIT License"));
         Assert.Contains(catalog.Entries, e => e.Name == "Feather Icons" && e.Copyright.Contains("Cole Bemis") && e.FullText.Contains("THE SOFTWARE IS PROVIDED"));
         if (OperatingSystem.IsMacOS())
             Assert.Contains(catalog.Entries, e => e.Name == "VideoLAN.LibVLC.Mac" && e.License.Contains("GPL-2.0-or-later") && e.FullText.Contains("liblua_plugin.dylib"));

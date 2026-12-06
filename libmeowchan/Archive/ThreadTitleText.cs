@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace MeowChan.Archive;
 
@@ -10,6 +11,9 @@ namespace MeowChan.Archive;
 internal static class ThreadTitleText
 {
     internal const int MaximumTextElements = 160;
+
+    private static readonly Regex VisibleNoise = new(@">>>?(?:/[A-Za-z0-9_]+/)?\d*|(?:https?://|www\.)\S+",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(250));
 
     // Position zero is not proof of an OP: partial responses can start with a reply.
     // The current source contract has no separate OP identifier. Only use an exact
@@ -19,9 +23,29 @@ internal static class ThreadTitleText
 
     internal static string? OpeningHtml(ResourceId id, IEnumerable<CapturedPost> posts) => OpeningPost(id, posts)?.Html;
 
+    /// <summary>
+    /// The one display title of a thread everywhere (downloads, reader, window, gallery, export, info, palette, notifications):
+    /// subject, else the shortened opening text, else "source /board/ number".
+    /// </summary>
+    internal static string Display(ResourceId id, string? subject, string? openingPlainText)
+    {
+        if (!string.IsNullOrWhiteSpace(subject)) return subject;
+        string opening = FromPlainText(openingPlainText);
+        return opening.Length > 0 ? opening : $"{id.Source} /{id.Board}/ {id.Thread}";
+    }
+
+    internal static string Display(ArchivedThreadView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        return Display(view.Summary.Id, view.Summary.Title, string.IsNullOrWhiteSpace(view.Summary.Title)
+            ? ArchiveText.PlainText(view.OpeningHtmlForTitle) : null);
+    }
+
     internal static string FromPlainText(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        // Visible quote links (">>9", ">>>/g/123") and spelled-out URLs are navigation, not a title.
+        text = VisibleNoise.Replace(text, " ");
         StringBuilder line = new();
         bool space = false;
         foreach (Rune rune in text.EnumerateRunes())

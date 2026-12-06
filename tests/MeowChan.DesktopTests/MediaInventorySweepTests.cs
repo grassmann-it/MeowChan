@@ -311,7 +311,7 @@ public sealed class MediaInventorySweepTests
         var last = new DanbooruWatcherCheckSummary(Enum.Parse<DanbooruWatcherCheckKind>(result), finished,
             finished, pages, 0, 0, 0, 0, 0, 0);
         Assert.Equal(expected, DanbooruWatcherScheduler.IsRecentReachableWatch(
-            Enum.Parse<DanbooruWatcherState>(state), last, Now, TimeSpan.FromHours(1)));
+            Enum.Parse<DanbooruWatcherState>(state), last, Now));
     }
 
     [Fact]

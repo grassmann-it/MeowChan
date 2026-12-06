@@ -217,6 +217,10 @@ public sealed partial class TaggingPage
             Grid.SetColumn(panel, pane);
             panel.BorderThickness = new Thickness(right ? 1 : 0, 0, right ? 0 : 1, 0);
             panel.IsVisible = visible;
+            if (visible && !wasVisible)
+                MeowChan.Desktop.Motion.CompositionMotion.RevealDock(panel, right ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
+            else if (!visible && wasVisible)
+                MeowChan.Desktop.Motion.CompositionMotion.ResetDock(panel);
         }
 
         UpdatePanelToggle(layout);

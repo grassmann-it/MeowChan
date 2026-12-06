@@ -97,6 +97,9 @@ public sealed class ThemeColorPickerContractTests : IDisposable
             "settings.accentColor.label",
             "settings.accentColor.hint",
             "settings.accentColor.sepiaHint",
+            "settings.accentColor.classicHint",
+            "theme.classicDark",
+            "theme.classicLight",
             "settings.accentColor.choose",
             "theme.colors.picker.tabSpectrum",
             "theme.colors.picker.tabPalette",
@@ -372,6 +375,17 @@ public sealed class ThemeColorPickerUiTests
                 Assert.False(editor.CanEditAccentColor);
                 Assert.False(editor.CanResetAccentColor);
                 Assert.Equal(Texts.T("settings.accentColor.sepiaHint"), editor.AccentColorHint);
+
+                // Both Klassisch themes are fixed palettes too, with their own hint and their own base swatch.
+                foreach ((string preference, string accent) in new[] { (ThemePreference.ClassicDark, "#82B3FF"), (ThemePreference.ClassicLight, "#803B06") })
+                {
+                    themeInput.SelectedItem = editor.ThemeChoices.Single(choice => choice.Value == preference);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(editor.CanEditAccentColor);
+                    Assert.False(editor.CanResetAccentColor);
+                    Assert.Equal(accent, editor.AccentColorHex);
+                    Assert.Equal(Texts.T("settings.accentColor.classicHint"), editor.AccentColorHint);
+                }
             }
             finally
             {

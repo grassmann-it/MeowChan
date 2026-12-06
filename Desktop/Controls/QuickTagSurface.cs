@@ -34,7 +34,7 @@ internal enum QuickTagKeyAction
     FocusField, FocusSuggestions, FocusAssigned, FocusLastAssigned, Undo, CloseList, Close,
     /// <summary>Esc with text in the field: the text goes (and its suggestion list with it); the next Esc closes the surface.</summary>
     ClearField,
-    Next, Previous, MarkNext, UnmarkPrevious, CommitAndNext, ThreadSection,
+    Next, Previous, MarkNext, UnmarkPrevious, CommitAndNext, CopyPrevious, ThreadSection,
     /// <summary>Ctrl+Shift+Enter (⌘⇧↩): give the stamp set to the shown medium or selection.</summary>
     ApplyStamp
 }
@@ -57,7 +57,7 @@ internal enum QuickTagNavigation { Next, Previous, MarkNext, UnmarkPrevious }
 /// </summary>
 internal static class QuickTagKeys
 {
-    internal static KeyModifiers ChooseModifier(ShortcutPlatform platform) => KeyModifiers.Alt;
+    internal static KeyModifiers ChooseModifier(ShortcutPlatform platform) => platform == ShortcutPlatform.MacOS ? KeyModifiers.Control : KeyModifiers.Alt;
     internal static KeyModifiers PrimaryModifier(ShortcutPlatform platform) => platform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
 
     /// <summary>1–9 of the main row or the number pad, else null.</summary>
@@ -137,7 +137,8 @@ internal static class QuickTagKeys
             if (!bindings.Matches(press, id) || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
             if (route.Action == QuickTagKeyAction.Undo && focus == QuickTagFocus.Field && !fieldEmpty) return QuickTagKeyRoute.None;
             bool moves = route.Action is QuickTagKeyAction.Next or QuickTagKeyAction.Previous or QuickTagKeyAction.MarkNext
-                or QuickTagKeyAction.UnmarkPrevious or QuickTagKeyAction.CommitAndNext or QuickTagKeyAction.ThreadSection;
+                or QuickTagKeyAction.UnmarkPrevious or QuickTagKeyAction.CommitAndNext or QuickTagKeyAction.CopyPrevious
+                or QuickTagKeyAction.ThreadSection;
             if (moves && (!navigation || focus == QuickTagFocus.Field && listOpen)) return QuickTagKeyRoute.None;
             return route;
         }
@@ -160,13 +161,35 @@ internal static class QuickTagKeys
         index is < 0 or >= QuickTagOptions.NumberedSuggestions ? null
         : BoundGesture(QuickTagCommands.Suggestion(index + 1), platform);
 
+    private static readonly object PlatformBindingsLock = new();
+    private static long _cachedRevision = -1;
+    private static ShortcutPlatform _cachedPlatform;
+    private static EffectiveShortcutBindings? _cachedBindings;
+
+    private static EffectiveShortcutBindings BindingsFor(ShortcutPlatform platform)
+    {
+        EffectiveShortcutBindings current = ShortcutService.Current;
+        if (current.Platform == platform) return current;
+        long revision = ShortcutService.Revision;
+        lock (PlatformBindingsLock)
+        {
+            if (_cachedBindings != null && _cachedRevision == revision && _cachedPlatform == platform)
+                return _cachedBindings;
+            EffectiveShortcutBindings built = EffectiveShortcutBindings.Build(ShortcutService.CurrentSection, platform);
+            _cachedRevision = revision;
+            _cachedPlatform = platform;
+            _cachedBindings = built;
+            return built;
+        }
+    }
+
     /// <summary>
     /// The shortcut text of a command as it is bound now (the person may have changed or removed it, or a default may have yielded to another
     /// command), several gestures joined by " / "; null when the command has no key. The help texts name this, never the catalog default.
     /// </summary>
     internal static string? BoundGesture(string commandId, ShortcutPlatform platform)
     {
-        IReadOnlyList<ShortcutGesture> gestures = ShortcutService.Current.For(commandId);
+        IReadOnlyList<ShortcutGesture> gestures = BindingsFor(platform).For(commandId);
         return gestures.Count == 0 ? null : string.Join(" / ", gestures.Select(gesture => gesture.Display(platform)));
     }
 
@@ -351,6 +374,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private int _markedCount;
     // A short host notice (a mark was set or refused) in the polite status line; it gives way to the next step's status.
     private string? _notice;
+    private Func<string?>? _noticeBuilder;
     private QuickTagStatus? _noticeBase;
     private bool _compact;
     private bool _attached;
@@ -535,6 +559,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// <summary>The footer button that gives the stamp set to the shown medium or selection.</summary>
     internal Button StampButton => _stamp;
     internal Button AdvancedButton => _advanced;
+    internal TextBlock SuggestionsHeading => _suggestionsHeading;
     internal Button MoreButton => _more;
     internal TextBlock Status => _status;
     internal TextBlock Title => _title;
@@ -592,12 +617,35 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             IsVisible = _extra.IsVisible
         };
         _sidebarDockShadow = shadow;
-        Grid layout = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _flow, shadow, dock } };
-        Grid.SetRow(dock, 1);
+        // The undo and stamp buttons leave the scrolling flow: a pinned row of two equal columns between the flow and the dock, so the dock never covers them.
+        Border pinned = PinFooter();
+        Grid layout = new() { RowDefinitions = new RowDefinitions("*,Auto,Auto"), Children = { _flow, shadow, pinned, dock } };
+        Grid.SetRow(pinned, 1);
+        Grid.SetRow(dock, 2);
         dock.IsVisible = _extra.IsVisible;
         dock.SetContent(_extra);
         Content = layout;
         UpdateSidebarDockTheme();
+    }
+
+    private Border PinFooter()
+    {
+        if (Footer.Parent is Panel previous) previous.Children.Remove(Footer);
+        if (Footer.Children is [PanelActionStack stack])
+        {
+            stack.FillRow = true;
+            // The pinned undo/stamp row stays one row of two equal columns at every panel width; it never stacks.
+            stack.StackBelowWidth = 0;
+            stack.FixedColumns = 2;
+            PanelActionStack.SizeButton(_undo, compactSpacing: true, fill: true);
+            PanelActionStack.SizeButton(_stamp, compactSpacing: true, fill: true);
+        }
+        return new Border
+        {
+            Name = _name + "PinnedActions",
+            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.MediaPanelSectionGap),
+            Child = Footer
+        };
     }
 
     private void OnActualThemeVariantChanged(object? sender, EventArgs e) => UpdateSidebarDockTheme();
@@ -684,7 +732,21 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// </summary>
     internal void Announce(string? text)
     {
+        _noticeBuilder = null;
         _notice = string.IsNullOrWhiteSpace(text) ? null : text;
+        _noticeBase = _session.Status;
+        RefreshTexts();
+    }
+
+    /// <summary>
+    /// Like <see cref="Announce(string?)"/>, but the text is built from its key and arguments by <paramref name="build"/> and built
+    /// again whenever the panel is rewritten, so a language change turns a shown announcement too.
+    /// </summary>
+    internal void Announce(Func<string?> build)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        _noticeBuilder = build;
+        _notice = build() is { } text && !string.IsNullOrWhiteSpace(text) ? text : null;
         _noticeBase = _session.Status;
         RefreshTexts();
     }
@@ -792,6 +854,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         WriteToken = token;
         _deferredAdd = null;
         _notice = null;
+        _noticeBuilder = null;
     }
 
     internal event Action? CloseRequested;
@@ -801,6 +864,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal event Action<QuickTagNavigation>? NavigationRequested;
     /// <summary>Ctrl+T while navigation is on: the panel opens or focuses its thread tags section.</summary>
     internal event Action? ThreadSectionRequested;
+    /// <summary>K1: copies net own tags added on the previous medium to the current medium in the focus walk.</summary>
+    internal event Action? CopyPreviousRequested;
     /// <summary>
     /// A stamp run was tried (key or footer button) and ended with the given outcome. The tagging mode listens to go on to the next
     /// medium, but only when the outcome is complete for the medium it still shows; a partial or refused run keeps the medium open.
@@ -1115,7 +1180,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
         QuickTagStatus status = _session.Status;
         bool noticed = _notice != null && !status.IsError && ReferenceEquals(_noticeBase, status);
-        if (!noticed) _notice = null;
+        if (!noticed) { _notice = null; _noticeBuilder = null; }
+        else if (_noticeBuilder != null) _notice = _noticeBuilder() is { } rebuilt && !string.IsNullOrWhiteSpace(rebuilt) ? rebuilt : _notice;
         _markBar.IsVisible = _markedCount > 0;
         if (_sidebarSections != null)
             AutomationProperties.SetName(_input, _markedCount > 0
@@ -1186,12 +1252,20 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         return description.StartsWith(label, StringComparison.Ordinal) ? description : label + " · " + description;
     }
 
-    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    // On the UI thread the texts are rewritten at once: a post would leave the panel (and its accessible names) in the old language
+    // for the frames in between, and a label rewritten by another path first would run ahead of its name.
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) { RelocalizeAll(); return; }
+        Dispatcher.UIThread.Post(RelocalizeAll);
+    }
+
+    private void RelocalizeAll()
     {
         if (_disposed) return;
         Localize();
         Refresh();
-    });
+    }
 
     // The help texts name the keys as bound now: a rebinding in the shortcut window rewrites them (the surface is attached while it can show).
     private void OnShortcutsChanged() => Dispatcher.UIThread.Post(() =>
@@ -1278,6 +1352,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         if (button.Content is not Grid { Children: [ContentControl slot, TextBlock text] }) return;
         text.Text = label;
+        // The gallery's Edit tags button is named by its visible label: they change together, whichever path rewrites the label.
+        if (_sidebarSections != null && ReferenceEquals(button, _advanced)) AutomationProperties.SetName(button, label);
         text.Classes.Set("compact-action-label", _sidebarSections != null);
         // At the popover minimum keep the full command names; the outbound editor retains its arrow.
         slot.IsVisible = Footer.Children is [PanelActionStack] || !_compact || FooterStacked || ReferenceEquals(button, _advanced);
@@ -1569,6 +1645,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             case QuickTagKeyAction.ThreadSection:
                 ThreadSectionRequested?.Invoke();
                 return ThreadSectionRequested != null;
+            case QuickTagKeyAction.CopyPrevious:
+                CopyPreviousRequested?.Invoke();
+                return CopyPreviousRequested != null;
             default:
                 return false;
         }
@@ -1733,7 +1812,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         AttachedToVisualTree -= OnAttached;
         DetachedFromVisualTree -= OnDetached;
         ActualThemeVariantChanged -= OnActualThemeVariantChanged;
-        CloseRequested = null; AdvancedRequested = null; NavigationRequested = null; ThreadSectionRequested = null; MarksClearRequested = null; StampApplied = null;
+        CloseRequested = null; AdvancedRequested = null; NavigationRequested = null; ThreadSectionRequested = null; CopyPreviousRequested = null; MarksClearRequested = null; StampApplied = null;
     }
 
     // ---- chips --------------------------------------------------------------------------------------------------------

@@ -8,26 +8,43 @@ using Avalonia.Threading;
 
 namespace MeowChan.Desktop.Motion;
 
+/// <summary>Effective motion tier after environment, setting, OS signal, high-contrast and battery/RDP rules.</summary>
+internal enum MotionLevel
+{
+    /// <summary>No animations or composition transitions run; zero visual/composition cost.</summary>
+    Off,
+    /// <summary>Calm opacity fades only; no hover scaling, slide/translation offsets or animated sidebar playback.</summary>
+    Reduced,
+    /// <summary>Full motion: opacity fades plus composition hover scale, dock transitions and image crossfades.</summary>
+    Full
+}
+
 /// <summary>
-/// D1 (design language E5): the one answer to "may the interface move?". <c>Effective = Environment ?? Setting ?? OsSignal</c>.
+/// D1 / FX-09: the one answer to "may the interface move, and how much?".
 /// <list type="bullet">
-/// <item><b>Environment</b>: <c>MEOWCHAN_MOTION=off|on</c> or <c>MEOWCHAN_REDUCED_MOTION=1|0</c>. Read live, so tests and the harness
+/// <item><b>Environment</b>: <c>MEOWCHAN_MOTION=off|reduced|on|full</c> or <c>MEOWCHAN_REDUCED_MOTION=1|0</c>. Read live, so tests and the harness
 /// (which runs every capture and smoke with motion off) need no restart.</item>
-/// <item><b>Setting</b>: Settings → Interface → Animations: System (default), On, Off.</item>
-/// <item><b>OS signal</b>: the system's reduced-motion setting (<see cref="OsMotionSignal"/>); read at start and on change where the
-/// platform reports it.</item>
+/// <item><b>Setting</b>: Settings → Interface → Effects → Motion: Auto (<c>System</c>, default), Full (<c>On</c>), Reduced (<c>Reduced</c>), Off (<c>Off</c>).</item>
+/// <item><b>OS &amp; environment signals</b>: the system's reduced-motion setting (<see cref="OsMotionSignal"/>), high-contrast mode,
+/// and battery/power-saver/RDP suppression (<see cref="EffectsEnvironmentSignal"/>) when enabled.</item>
 /// </list>
 /// "Off" puts the class <c>motion-off</c> on every TopLevel (windows at once, popups through <see cref="Apply"/>); the transition
 /// styles in WorkspaceStyles.axaml only apply below a TopLevel without that class, so toggling at run time needs no restart.
+/// "Reduced" puts <c>motion-reduced</c> on every TopLevel and keeps only short non-spatial opacity fades.
 /// Progress and spinners are state, not decoration, and are never switched off.
 /// </summary>
 internal static class MotionPolicy
 {
     internal const string OffClass = "motion-off";
-    internal const string System = "System", On = "On", Off = "Off";
+    internal const string ReducedClass = "motion-reduced";
+    internal const string System = "System", On = "On", ReducedMode = "Reduced", Off = "Off";
+    internal const string Auto = System, Full = On;
 
     private static string _setting = System;
     private static bool _osReduced;
+    private static bool _highContrast;
+    private static bool _batteryOrRdpConstrained;
+    private static bool _disableEffectsOnBatteryOrRdp = true;
     private static bool _installed;
     private static int _themeChanges, _subscribers;
     private static readonly ConditionalWeakTable<TopLevel, object> Attached = new();
@@ -35,11 +52,22 @@ internal static class MotionPolicy
     /// <summary>Raised on the UI thread whenever the effective answer may have changed.</summary>
     internal static event EventHandler? Changed;
 
-    /// <summary>True when nothing may animate right now (environment, then setting, then the operating system).</summary>
-    internal static bool IsOff => _themeChanges > 0 || Resolve(FromEnvironment(Environment.GetEnvironmentVariable), _setting, _osReduced);
+    /// <summary>Effective motion tier right now (Off, Reduced or Full).</summary>
+    internal static MotionLevel Level => _themeChanges > 0
+        ? MotionLevel.Off
+        : ResolveLevel(LevelFromEnvironment(Environment.GetEnvironmentVariable), _setting, _osReduced, _highContrast, _batteryOrRdpConstrained, _disableEffectsOnBatteryOrRdp);
 
-    /// <summary>The reader and every other caller ask this: should short fades be skipped?</summary>
-    internal static bool Reduced => IsOff;
+    /// <summary>True when nothing may animate right now (environment, high-contrast/battery/RDP, setting, or the operating system).</summary>
+    internal static bool IsOff => Level == MotionLevel.Off;
+
+    /// <summary>True when spatial micro-animations (scale/slide) are off and only calm opacity fades run.</summary>
+    internal static bool IsReduced => Level == MotionLevel.Reduced;
+
+    /// <summary>True when full motion (including composition hover scale and dock slide) may run.</summary>
+    internal static bool IsFull => Level == MotionLevel.Full;
+
+    /// <summary>True when motion is either Reduced or Off (suppresses spatial motion and auto-looping decoration).</summary>
+    internal static bool Reduced => Level != MotionLevel.Full;
 
     internal static bool DecorationsOff => IsOff || Theming.DesignTokenRuntime.PersonalMotionOff;
 
@@ -48,10 +76,38 @@ internal static class MotionPolicy
 
     internal static string Setting => _setting;
     internal static bool OsReduced => _osReduced;
+    internal static bool HighContrast => _highContrast;
+    internal static bool BatteryOrRdpConstrained => _batteryOrRdpConstrained;
+    internal static bool DisableEffectsOnBatteryOrRdp => _disableEffectsOnBatteryOrRdp;
 
     /// <summary><c>Environment ?? Setting ?? OsSignal</c>; <paramref name="environment"/> is true for off, false for on, null for no say.</summary>
     internal static bool Resolve(bool? environment, string setting, bool osReduced) =>
-        environment ?? NormalizeSetting(setting) switch { Off => true, On => false, _ => osReduced };
+        environment ?? NormalizeSetting(setting) switch { Off => true, On => false, ReducedMode => false, _ => osReduced };
+
+    /// <summary>
+    /// Full FX-09 resolution: environment override wins; otherwise high contrast and (when enabled) battery/power-saver/RDP
+    /// force <see cref="MotionLevel.Off"/>; otherwise the setting (<c>Auto/System</c>, <c>Full/On</c>, <c>Reduced</c>, <c>Off</c>)
+    /// and the OS reduced-motion signal decide.
+    /// </summary>
+    internal static MotionLevel ResolveLevel(
+        MotionLevel? environment,
+        string setting,
+        bool osReduced,
+        bool highContrast,
+        bool batteryOrRdpConstrained,
+        bool disableEffectsOnBatteryOrRdp)
+    {
+        if (environment is { } forced) return forced;
+        if (highContrast) return MotionLevel.Off;
+        if (disableEffectsOnBatteryOrRdp && batteryOrRdpConstrained) return MotionLevel.Off;
+        return NormalizeSetting(setting) switch
+        {
+            Off => MotionLevel.Off,
+            ReducedMode => MotionLevel.Reduced,
+            On => MotionLevel.Full,
+            _ => osReduced ? MotionLevel.Off : MotionLevel.Full
+        };
+    }
 
     /// <summary>
     /// The environment's say: <c>MEOWCHAN_MOTION=off</c> and <c>MEOWCHAN_REDUCED_MOTION=1|true|yes|on</c> mean off (the reader's two
@@ -64,20 +120,51 @@ internal static class MotionPolicy
         string? motion = environment("MEOWCHAN_MOTION")?.Trim().ToLowerInvariant();
         string? reduced = environment("MEOWCHAN_REDUCED_MOTION")?.Trim().ToLowerInvariant();
         if (motion == "off" || reduced is "1" or "true" or "yes" or "on") return true;
-        if (motion == "on" || reduced is "0" or "false" or "no" or "off") return false;
+        if (motion is "on" or "full" || reduced is "0" or "false" or "no" or "off") return false;
         return null;
     }
 
-    internal static string NormalizeSetting(string? value) =>
-        string.Equals(value?.Trim(), Off, StringComparison.OrdinalIgnoreCase) ? Off
-        : string.Equals(value?.Trim(), On, StringComparison.OrdinalIgnoreCase) ? On : System;
+    /// <summary>Environment override with 3-tier support (<c>off</c>, <c>reduced</c>, <c>on</c>/<c>full</c>); <c>off</c> wins when conflicting.</summary>
+    internal static MotionLevel? LevelFromEnvironment(Func<string, string?> environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        string? motion = environment("MEOWCHAN_MOTION")?.Trim().ToLowerInvariant();
+        string? reduced = environment("MEOWCHAN_REDUCED_MOTION")?.Trim().ToLowerInvariant();
+        if (motion == "off" || reduced is "1" or "true" or "yes" or "on") return MotionLevel.Off;
+        if (motion == "reduced") return MotionLevel.Reduced;
+        if (motion is "on" or "full" || reduced is "0" or "false" or "no" or "off") return MotionLevel.Full;
+        return null;
+    }
 
-    /// <summary>Applies the saved "Animations" setting; a change re-evaluates every open window.</summary>
+    internal static string NormalizeSetting(string? value)
+    {
+        string? trimmed = value?.Trim();
+        if (string.Equals(trimmed, Off, StringComparison.OrdinalIgnoreCase)) return Off;
+        if (string.Equals(trimmed, ReducedMode, StringComparison.OrdinalIgnoreCase)) return ReducedMode;
+        if (string.Equals(trimmed, On, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "Full", StringComparison.OrdinalIgnoreCase)) return On;
+        return System;
+    }
+
+    /// <summary>Applies the saved "Motion / Animations" setting; a change re-evaluates every open window.</summary>
     internal static void SetSetting(string? value)
     {
         string normalized = NormalizeSetting(value);
         if (normalized == _setting) return;
+        bool wasOff = _setting == Off;
         _setting = normalized;
+        if (wasOff && normalized != Off && _disableEffectsOnBatteryOrRdp)
+            EffectsEnvironmentSignal.RefreshNow();
+        Raise();
+    }
+
+    /// <summary>Applies the saved "Disable effects on battery or Remote Desktop" setting.</summary>
+    internal static void SetDisableEffectsOnBatteryOrRdp(bool value)
+    {
+        if (value == _disableEffectsOnBatteryOrRdp) return;
+        _disableEffectsOnBatteryOrRdp = value;
+        if (value && _setting != Off)
+            EffectsEnvironmentSignal.RefreshNow();
         Raise();
     }
 
@@ -89,19 +176,55 @@ internal static class MotionPolicy
         Raise();
     }
 
+    /// <summary>Records OS high-contrast state; a change re-evaluates every open window.</summary>
+    internal static void SetHighContrast(bool highContrast)
+    {
+        if (highContrast == _highContrast) return;
+        _highContrast = highContrast;
+        Raise();
+    }
+
+    /// <summary>Records battery/power-saver/RDP suppression state; a change re-evaluates every open window.</summary>
+    internal static void SetBatteryOrRdpConstrained(bool constrained)
+    {
+        if (constrained == _batteryOrRdpConstrained) return;
+        _batteryOrRdpConstrained = constrained;
+        Raise();
+    }
+
     /// <summary>
     /// Who decides right now, for the start-up summary: <c>animations OFF, decided by the environment (MEOWCHAN_MOTION=off)</c>,
-    /// <c>... by the setting (Off)</c> or <c>... by the OS signal (detected OFF)</c>.
+    /// <c>... by high contrast</c>, <c>... by battery/RDP</c>, <c>... by the setting (Off)</c> or <c>... by the OS signal (detected OFF)</c>.
     /// </summary>
-    internal static string DescribeSource() => DescribeSource(Environment.GetEnvironmentVariable, _setting, _osReduced, OsMotionSignal.Status);
+    internal static string DescribeSource() =>
+        DescribeSource(Environment.GetEnvironmentVariable, _setting, _osReduced, OsMotionSignal.Status,
+            _highContrast, _batteryOrRdpConstrained, _disableEffectsOnBatteryOrRdp);
 
-    internal static string DescribeSource(Func<string, string?> environment, string setting, bool osReduced, OsMotionStatus os)
+    internal static string DescribeSource(Func<string, string?> environment, string setting, bool osReduced, OsMotionStatus os) =>
+        DescribeSource(environment, setting, osReduced, os, highContrast: false, batteryOrRdpConstrained: false, disableEffectsOnBatteryOrRdp: false);
+
+    internal static string DescribeSource(
+        Func<string, string?> environment,
+        string setting,
+        bool osReduced,
+        OsMotionStatus os,
+        bool highContrast,
+        bool batteryOrRdpConstrained,
+        bool disableEffectsOnBatteryOrRdp)
     {
-        bool? fromEnvironment = FromEnvironment(environment);
-        string state = "animations " + (Resolve(fromEnvironment, setting, osReduced) ? "OFF" : "ON");
+        MotionLevel? fromEnvironment = LevelFromEnvironment(environment);
+        MotionLevel effective = ResolveLevel(fromEnvironment, setting, osReduced, highContrast, batteryOrRdpConstrained, disableEffectsOnBatteryOrRdp);
+        string state = effective switch
+        {
+            MotionLevel.Off => "animations OFF",
+            MotionLevel.Reduced => "animations REDUCED",
+            _ => "animations ON"
+        };
         if (fromEnvironment != null)
             return state + ", decided by the environment (" + (environment("MEOWCHAN_MOTION") is { Length: > 0 } motion
                 ? "MEOWCHAN_MOTION=" + motion : "MEOWCHAN_REDUCED_MOTION=" + environment("MEOWCHAN_REDUCED_MOTION")) + ")";
+        if (highContrast) return state + ", decided by high contrast";
+        if (disableEffectsOnBatteryOrRdp && batteryOrRdpConstrained) return state + ", decided by battery/RDP";
         string normalized = NormalizeSetting(setting);
         if (normalized != System) return state + ", decided by the setting (" + normalized + ")";
         return state + ", decided by the OS signal (" + PlatformDiagnostics.MotionSummary(os) + ")";
@@ -111,14 +234,17 @@ internal static class MotionPolicy
     internal static void Refresh() => Raise();
 
     /// <summary>
-    /// Puts or removes <c>motion-off</c> on the TopLevel that hosts <paramref name="element"/> (the element itself when it is one),
-    /// so a popup's own root follows the policy too. Safe to call repeatedly.
+    /// Puts or removes <c>motion-off</c> and <c>motion-reduced</c> on the TopLevel that hosts <paramref name="element"/>
+    /// (the element itself when it is one), so a popup's own root follows the policy too. Safe to call repeatedly.
     /// </summary>
     internal static void Apply(StyledElement element)
     {
         ArgumentNullException.ThrowIfNull(element);
         StyledElement target = element is Visual visual && TopLevel.GetTopLevel(visual) is { } top ? top : element;
+        MotionLevel level = Level;
         target.Classes.Set(OffClass, DecorationsOff);
+        target.Classes.Set(ReducedClass, level == MotionLevel.Reduced);
+        MotionRuntime.ApplyClasses(target);
     }
 
     /// <summary>
@@ -182,6 +308,19 @@ internal static class MotionPolicy
             app.ActualThemeVariantChanged += (_, _) => { if (_themeChanges == 0) { BeginThemeChange(); EndThemeChange(); } };
         }
         OsMotionSignal.Start(SetOsReduced);
+        EffectsEnvironmentSignal.Start(
+            shouldReadPowerOrRdp: static () => _setting != Off && _disableEffectsOnBatteryOrRdp,
+            changed: ApplyEnvironmentStatus);
+    }
+
+    private static void ApplyEnvironmentStatus(EffectsEnvironmentStatus status)
+    {
+        bool highContrast = status.HighContrast;
+        bool constrained = status.BatteryOrRdpConstrained;
+        if (highContrast == _highContrast && constrained == _batteryOrRdpConstrained) return;
+        _highContrast = highContrast;
+        _batteryOrRdpConstrained = constrained;
+        Raise();
     }
 
     private static void Raise()

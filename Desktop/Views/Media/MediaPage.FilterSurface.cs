@@ -10,7 +10,7 @@ using MeowChan.Desktop.Localization;
 namespace MeowChan;
 
 // UX103 P8, S1/S2: the media filter fields open as an inline section under the status line that pushes the tile grid down
-// (no overlay, no Close button: the toggle, Escape and the shortcut close it). The toggle is a FilterToggleButton with the
+// (no overlay; a header with its name, "Reset filters" and a cross; the toggle, Escape and the shortcut close it too). The toggle is a FilterToggleButton with the
 // active-filter count as a badge. Presentation only: the fields, their names and their live filtering are those of
 // MediaPage.Filters.cs; the applied chips, error, status and selection bar stay in the header around the section.
 public sealed partial class MediaPage
@@ -22,6 +22,10 @@ public sealed partial class MediaPage
 
     private readonly FilterToggleButton _filters = new() { Name = "MediaFilters", VerticalAlignment = VerticalAlignment.Center };
     private readonly ScrollViewer _filterScroll = new() { Name = "MediaFilterSurfaceScroll", MaxHeight = FilterSectionMaxHeight };
+    // The surface's own header (like the archive's): its name, "Reset filters" while any filter is on, and the cross.
+    private readonly TextBlock _filterSurfaceTitle = new() { Name = "MediaFilterSurfaceTitle", Classes = { "section-title" }, VerticalAlignment = VerticalAlignment.Center, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly Button _filterSurfaceReset = new() { Name = "MediaFilterSurfaceReset", Classes = { "link" }, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _filterSurfaceClose = new() { Name = "MediaFilterSurfaceClose" };
     private Border? _filterSurface;
     private FilterSurfaceController? _filterSurfaceController;
 
@@ -31,10 +35,23 @@ public sealed partial class MediaPage
     private Border BuildFilterSurface(Control fields)
     {
         ScrollViewer.SetHorizontalScrollBarVisibility(_filterScroll, ScrollBarVisibility.Disabled);
-        _filterScroll.Content = new Border { Padding = new Thickness(0, 0, 12, 0), Child = fields };
+        StackPanel body = new() { Spacing = 8, Children = { fields, _savedFilters } };
+        _filterScroll.Content = new Border { Padding = new Thickness(0, 0, 12, 0), Child = body };
+        Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 8) };
+        header.Children.Add(_filterSurfaceTitle);
+        header.Children.Add(_filterSurfaceReset); Avalonia.Controls.Grid.SetColumn(_filterSurfaceReset, 1);
+        header.Children.Add(_filterSurfaceClose); Avalonia.Controls.Grid.SetColumn(_filterSurfaceClose, 2);
+        _filterSurfaceReset.Click += (_, _) =>
+        {
+            ResetFilters(); // the surface stays open: the fields show the cleared state
+            FocusWithinSurfaceOr(_filterSurfaceClose);
+        };
+        _filterSurfaceClose.Click += (_, _) => CloseFilterSurface(restoreFocus: true);
+        Avalonia.Controls.Grid.SetRow(_filterScroll, 1);
         Border surface = new()
         {
-            Name = "MediaFilterSurface", Child = _filterScroll, Padding = new Thickness(12, 8), Margin = new Thickness(0, 4, 0, 4),
+            Name = "MediaFilterSurface", Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { header, _filterScroll } },
+            Padding = new Thickness(12, 8), Margin = new Thickness(0, 4, 0, 4),
             IsVisible = false, Classes = { "workspace-section" }
         };
         KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);
@@ -48,6 +65,12 @@ public sealed partial class MediaPage
     // M5: on a short page the section takes at most 40 % of it, so the tiles keep their room; its fields scroll inside.
     private void ApplyFilterSurfaceHeight(double pageHeight) => _filterScroll.MaxHeight = MediaFilterGridLayout.MaxHeight(pageHeight, FilterSectionMaxHeight);
 
+    // The reset link hides while nothing is filtered: keep the keyboard on the surface instead of on a vanished control.
+    private void FocusWithinSurfaceOr(Control fallback)
+    {
+        if (!_filterSurfaceReset.IsVisible && _filterSurfaceReset.IsKeyboardFocusWithin) fallback.Focus(NavigationMethod.Tab);
+    }
+
     private ToggleButton FilterSurfaceToggle => _filters;
 
     private bool FocusWithin(Control owner) => FilterSurfaceController.FocusWithin(this, owner);
@@ -60,11 +83,18 @@ public sealed partial class MediaPage
         int count = ActiveFilterCount;
         string label = Texts.T("media.filters");
         _filters.Show(label, count, count > 0 ? Texts.Count("media.filters.countName", count) : label);
+        _filterSurfaceReset.IsVisible = count > 0;
     }
 
     private void LocalizeFilterSurface()
     {
+        _savedFilters.Content = Texts.T("media.savedFilters.title");
         AutomationProperties.SetName(_filterSurface!, Texts.T("media.filters"));
+        _filterSurfaceTitle.Text = Texts.T("media.filters");
+        _filterSurfaceReset.Content = Texts.T("media.filter.resetAll");
+        ToolTip.SetTip(_filterSurfaceReset, Texts.T("media.filter.resetAllHint"));
+        AutomationProperties.SetName(_filterSurfaceReset, Texts.T("media.filter.resetAllHint"));
+        OverlayFrame.MakeClose(_filterSurfaceClose, Texts.T("action.close"));
         UpdateFilterToggle();
     }
 }

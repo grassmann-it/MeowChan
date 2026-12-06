@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -13,8 +14,8 @@ using MeowChan.Desktop.Localization;
 namespace MeowChan;
 
 // Audit V4: in the reader (embedded and large) Ctrl+wheel (Cmd+wheel on macOS) and Ctrl+Plus / Ctrl+Minus step the reader's font size, Ctrl+0 sets it back
-// to Normal. The size is the setting "Reading font size" (Small, Normal, Large): a step never leaves its range, and it is saved and applied exactly like the
-// reader settings popover does it (QuickSettingsHost). The wheel with Ctrl never scrolls the reader. Kept apart from the reader's scroll code on purpose.
+// to Normal. Presets step through Small, Normal and Large. Exact sizes step in DIP. Both save through QuickSettingsHost.
+// The wheel with Ctrl never scrolls the reader.
 public partial class ArchivePage
 {
     private readonly WheelSteps _readerFontWheel = new();
@@ -55,19 +56,35 @@ public partial class ArchivePage
         else if (CommandBindings.Matches(e, ReaderFontResetCommandId)) { e.Handled = true; ResetReaderFontSize(); }
     }
 
-    /// <summary>One step larger (positive) or smaller; false at the end of the range, without a host that saves the setting, or after the page ended.</summary>
-    internal bool StepReaderFontSize(int steps) => steps != 0 && ApplyReaderFontSize(ReaderFontSizeSteps.Step(CurrentReaderFontSize(), steps));
-
-    /// <summary>Back to Normal; false when it already is.</summary>
-    internal bool ResetReaderFontSize() => ApplyReaderFontSize(ReaderFontSizeSteps.Default);
-
-    private string CurrentReaderFontSize() => _readerFontTarget ?? QuickSettingsHost?.CurrentConfig().ReadingFontSize ?? ReaderFontSizeSteps.Default;
-
-    private bool ApplyReaderFontSize(string next)
+    /// <summary>Step through the presets or adjust a custom size by one DIP.</summary>
+    internal bool StepReaderFontSize(int steps)
     {
-        if (_ended || QuickSettingsHost is not { } host || string.Equals(next, CurrentReaderFontSize(), StringComparison.Ordinal)) return false;
+        if (steps == 0) return false;
+        string current = CurrentReaderFontSize();
+        if (int.TryParse(current, NumberStyles.Integer, CultureInfo.InvariantCulture, out int dip))
+        {
+            QuickIntegerField field = ReaderFontSizeSteps.DipField;
+            int next = (int)Math.Clamp((long)dip + steps, field.Minimum, field.Maximum);
+            return ApplyReaderFontSize(field, next.ToString(CultureInfo.InvariantCulture));
+        }
+        return ApplyReaderFontSize(ReaderFontSizeSteps.Field, ReaderFontSizeSteps.Step(current, steps));
+    }
+
+    /// <summary>Back to Normal; false when it already is (and no personal DIP override is active).</summary>
+    internal bool ResetReaderFontSize() => ApplyReaderFontSize(ReaderFontSizeSteps.Field, ReaderFontSizeSteps.Default);
+
+    private string CurrentReaderFontSize()
+    {
+        if (_readerFontTarget != null) return _readerFontTarget;
+        Config? config = QuickSettingsHost?.CurrentConfig();
+        return config?.PersonalAppearance.ReaderFontDip?.ToString(CultureInfo.InvariantCulture) ?? config?.ReadingFontSize ?? ReaderFontSizeSteps.Default;
+    }
+
+    private bool ApplyReaderFontSize(QuickSettingField field, string next)
+    {
+        if (_ended || QuickSettingsHost is not { } host || string.Equals(CurrentReaderFontSize(), next, StringComparison.Ordinal)) return false;
         QuickSettingsApplier applier = _readerFontApplier ??= CreateReaderFontApplier(host);
-        if (!applier.Set(ReaderFontSizeSteps.Field, next)) return false;
+        if (!applier.Set(field, next)) return false;
         _readerFontTarget = next;
         return true;
     }

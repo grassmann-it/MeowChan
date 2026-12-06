@@ -21,8 +21,8 @@ public interface IFailureInfoProvider
 /// <summary>Projects exception facts only; never parses messages, performs I/O, or schedules retries.</summary>
 internal static class FailureDiagnostics
 {
-    internal const string ResponseEndedCode = "http-response-ended";
     internal const string ProxyTunnelCode = "http-proxy-tunnel";
+    internal const string ResponseEndedCode = "http-response-ended";
 
     internal static FailureInfo FromException(Exception exception)
     {
@@ -42,8 +42,7 @@ internal static class FailureDiagnostics
             HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } request =>
                 FromProxyTunnel(request, request.StatusCode),
             HttpRequestException request when request.StatusCode != null =>
-                new FailureInfo(FailureKind.Http, request.Message, request.StatusCode)
-                { DiagnosticCode = request.HttpRequestError == HttpRequestError.ProxyTunnelError ? ProxyTunnelCode : null },
+                new FailureInfo(FailureKind.Http, request.Message, request.StatusCode),
             HttpRequestException request => FromHttp(request, request.HttpRequestError),
             HttpIOException io => FromHttp(io, io.HttpRequestError),
             SocketException socket => FromSocket(socket, socket.Message),
@@ -116,7 +115,6 @@ internal static class FailureDiagnostics
         HttpRequestError.HttpProtocolError => "http-protocol",
         HttpRequestError.InvalidResponse => "http-invalid-response",
         HttpRequestError.ResponseEnded => ResponseEndedCode,
-        HttpRequestError.ProxyTunnelError => ProxyTunnelCode,
         _ => null
     };
 

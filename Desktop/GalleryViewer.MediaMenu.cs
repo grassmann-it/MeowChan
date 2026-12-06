@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
@@ -142,9 +143,10 @@ internal sealed partial class GalleryViewer
             action => ExecuteVideoMenuAction(video, action), run);
         List<Control> context = new();
         (bool similarAvailable, string? similarReason) = PhotoSimilarityMenu.Evaluate(entry, !_terminalRetirement && FindSimilarPhotosRequested != null);
-        context.Add(MediaMenuBuilder.ContextItem(session, PhotoSimilarityMenu.ActionId,
+        context.Add(MediaMenuBuilder.ContextCommandItem(session, PhotoSimilarityMenu.CommandId,
             Sync(() => { PauseSlideshow(); FindSimilarPhotosRequested?.Invoke(entry); }),
-            () => similarAvailable && !_terminalRetirement && FindSimilarPhotosRequested != null, run, similarReason, PhotoSimilarityMenu.Icon));
+            () => similarAvailable && !_terminalRetirement && FindSimilarPhotosRequested != null, run,
+            similarReason, CommandCatalog.Label(PhotoSimilarityMenu.CommandId)));
         AddMediaRejectMenuItem(context, session, entry, run);
         if (ReaderPlaybackMenu.GalleryExtras.OffersPostBookmark(entry.Post != null))
             context.Add(MediaMenuBuilder.PostBookmarkItem(session, Sync(() => RequestPostBookmark(entry)),
@@ -192,6 +194,36 @@ internal sealed partial class GalleryViewer
         if (entry.Post == null) return;
         PauseSlideshow();
         PostBookmarkRequested?.Invoke(entry);
+    }
+
+    private (bool Available, string? Reason) EvaluateCurrentFindSimilar()
+    {
+        if (_terminalRetirement || _viewerInteractionStopped || _mediaFailed || _entry is not { } entry)
+            return (false, MediaMenuReasons.Unavailable);
+        if (AllowsMedia?.Invoke(entry) == false) return (false, MediaMenuReasons.Unavailable);
+        return PhotoSimilarityMenu.Evaluate(entry, FindSimilarPhotosRequested != null);
+    }
+
+    private void UpdateFindSimilarButton()
+    {
+        (bool available, string? reason) = EvaluateCurrentFindSimilar();
+        _findSimilarButton.IsEnabled = available;
+        string tip = CommandBindings.Tooltip(PhotoSimilarityMenu.CommandId, available ? null : reason, keyContext: "gallery");
+        ToolTip.SetTip(_findSimilarButton, tip);
+        AutomationProperties.SetHelpText(_findSimilarButton, tip);
+    }
+
+    private void RequestFindSimilar(bool explain)
+    {
+        if (_entry is not { } entry) return;
+        (bool available, string? reason) = EvaluateCurrentFindSimilar();
+        if (!available)
+        {
+            if (explain && !string.IsNullOrWhiteSpace(reason)) ExplainBlocked(reason);
+            return;
+        }
+        PauseSlideshow();
+        FindSimilarPhotosRequested?.Invoke(entry);
     }
 
     // The playback group acts on the video that was shown when the menu opened, through the gallery's own commands (the same as its keys).

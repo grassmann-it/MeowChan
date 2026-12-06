@@ -42,15 +42,17 @@ public partial class MainWindow
     {
         InitializeAdmissionProblemTools();
         InitializeArchiveBridgeHint();
+        BindShellPopovers();
         _admissionLinkStrip = new StackPanel { Name = "AdmissionShowInListLinks", Spacing = 4 };
         var rows = new StackPanel { Spacing = 8, Children =
         {
             _admissionRepair.MetaText(), _admissionProblemTools!, _copyAdmissionReport, _admissionLinkStrip,
             _admissionSources.MetaText(), _archiveBridgeHint!, _admissionHelp.MetaText()
         }};
+        // One scroll area only: the report TextBox grows with its text (its own scroller is off) and this viewer scrolls everything.
         var scroll = new ScrollViewer
         {
-            Name = "AdmissionResultsScroll", MaxHeight = 240, Content = rows,
+            Name = "AdmissionResultsScroll", MaxHeight = 260, Content = rows,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         WorkViewElement.SetId(scroll, "downloads.results.panel");
@@ -60,17 +62,30 @@ public partial class MainWindow
             e.Handled = true;
             _admissionFlyout.Hide();
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        _admissionFlyout.Content = scroll;
+        TextBlock heading = new() { Name = "AdmissionResultsTitle" };
+        Button cross = new() { Name = "AdmissionResultsClose" };
+        cross.Click += (_, _) => _admissionFlyout.Hide();
+        _admissionFlyout.Content = new StackPanel
+        {
+            Spacing = WorkspaceMetrics.Space8,
+            Children = { OverlayFrame.Header(heading, cross, Texts.T("action.close")), scroll }
+        };
         _admissionFlyout.FlyoutPresenterClasses.Add("admission-results");
+        PopupToggle.Prepare(AdmissionStatusButton);
+        _admissionFlyout.Opened += (_, _) => PopupToggle.Present(AdmissionStatusButton, ReferenceEquals(_admissionFlyout.Target, AdmissionStatusButton));
+        _admissionFlyout.Closed += (_, _) => PopupToggle.Present(AdmissionStatusButton, false);
         _admissionFlyout.Opening += (_, _) =>
         {
+            heading.Text = Texts.T("admission.results");
+            OverlayFrame.MakeClose(cross, Texts.T("action.close"));
             SizeAdmissionFlyout(scroll);
             if (_admissionReport == null)
             {
                 _admissionReport = new TextBox
                 {
-                    Name = "AdmissionReport", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 150
+                    Name = "AdmissionReport", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap
                 };
+                ScrollViewer.SetVerticalScrollBarVisibility(_admissionReport, ScrollBarVisibility.Disabled);
                 AutomationProperties.SetAutomationId(_admissionReport, "admission.results");
                 rows.Children.Insert(rows.Children.IndexOf(_admissionSources), _admissionReport);
             }
@@ -89,6 +104,36 @@ public partial class MainWindow
         _copyAdmissionReport.HorizontalAlignment = HorizontalAlignment.Left;
         _copyAdmissionReport.Click += async (_, _) => await CopyUrlsAsync([_admissionReport?.Text ?? string.Empty]);
         AdmissionStatusChevron.Content = WorkspaceIcons.CreateChevron();
+    }
+
+    /// <summary>
+    /// Binds a shell button to the popup it owns (<see cref="PopupToggle.BindFlyout"/>: open state and item status) and keeps it in the Tab
+    /// order, which <see cref="PopupToggle.Prepare"/> would otherwise take out; its automation id stays as declared.
+    /// </summary>
+    private static void BindShellPopup(Button button, FlyoutBase? flyout)
+    {
+        if (flyout == null) return;
+        string? id = AutomationProperties.GetAutomationId(button);
+        PopupToggle.BindFlyout(button, flyout, string.IsNullOrEmpty(id) ? null : id);
+        button.Focusable = true;
+    }
+
+    /// <summary>The shell's popup buttons that open a flyout from XAML: the inspector's preview settings and More, and Tools.</summary>
+    private void BindShellPopovers()
+    {
+        // The (dormant) in-window help is a scrim modal: Tab cycle, Escape and the focus return like every overlay.
+        OverlayFrame.Attach(ShellHelpOverlay, () => DismissShellHelp());
+        BindShellPopup(InspectorMoreActions, InspectorMoreActions.Flyout);
+        BindShellPopup(ToolsNavigationButton, ToolsNavigationButton.Flyout);
+        if (InspectorMediaSettings.Flyout is not Flyout settings) return;
+        BindShellPopup(InspectorMediaSettings, settings);
+        // The popover's header (title and ×) is filled when it opens, so it follows the language.
+        settings.Opening += (_, _) =>
+        {
+            InspectorMediaSettingsTitle.Text = Texts.T("detail.previewSettings");
+            OverlayFrame.MakeClose(InspectorMediaSettingsClose, Texts.T("action.close"));
+        };
+        InspectorMediaSettingsClose.Click += (_, _) => settings.Hide();
     }
 
     private void SizeAdmissionFlyout(Control content) =>
@@ -209,7 +254,8 @@ public partial class MainWindow
             || _admissionFailure || AdmissionStatusButton.IsKeyboardFocusWithin || _admissionFlyout.IsOpen) return;
         StopAdmissionStatusTimeout();
         _admissionStatusTimeout = DispatcherTimer.RunOnce(HideAdmissionStatus, ToastDuration.For(
-            NotificationType.Success, AdmissionStatusText.Text?.Length ?? 0, _archiveBridgeHintVisible) ?? ToastDuration.Minimum);
+            NotificationType.Success, AdmissionStatusText.Text?.Length ?? 0, _archiveBridgeHintVisible,
+            _config.GetFeedbackLimitOptions().Clamped()) ?? ToastDuration.Minimum);
     }
 
     private void RefreshAdmissionReport()

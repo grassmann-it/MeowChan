@@ -413,10 +413,10 @@
       "additionalProperties": false,
       "properties": {
         "tintHint": {
+          "description": "Lowest tint opacity the theme wants when the user enables window material (a floor above the user's slider, never below it). Omit the key for no preference (the user's slider stands); 1 = a fully opaque surface. The worst-case contrast gate (text >= 4.5:1 over the whole backdrop range) can raise it further; reduced transparency and high contrast ignore it.",
           "type": "number",
           "minimum": 0.72,
-          "maximum": 1,
-          "default": 1
+          "maximum": 1
         }
       }
     },
@@ -509,6 +509,30 @@
       "maxLength": 128,
       "not": {"pattern": "[/\\\\:#,]"}
     },
+    "fontAsset": {
+      "type": "string",
+      "pattern": "^pack:fonts/(?:(?!\\.{1,2}/)[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.(?:[tT][tT][fF]|[oO][tT][fF])$",
+      "maxLength": 128
+    },
+    "fontLicense": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(?:(?!NONE$|NOASSERTION$|[Ll][Ii][Cc][Ee][Nn][Ss][Ee][Rr][Ee][Ff]-)[A-Za-z0-9][A-Za-z0-9.+-]*|(?:(?!\\.{1,2}/)[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.(?:[tT][xX][tT]|[mM][dD]))$"
+    },
+    "fontFaces": {
+      "type": "array",
+      "maxItems": 11,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["asset", "license"],
+        "properties": {
+          "asset": {"$ref": "#/$defs/fontAsset"},
+          "license": {"$ref": "#/$defs/fontLicense"}
+        }
+      }
+    },
     "font": {
       "type": "object",
       "additionalProperties": false,
@@ -525,11 +549,9 @@
           ]
         },
         "family": {"$ref": "#/$defs/fontFamily"},
-        "asset": {
-          "type": "string",
-          "pattern": "^pack:(?:(?!\\.{1,2}/)[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.(?:[tT][tT][fF]|[oO][tT][fF])$",
-          "maxLength": 128
-        },
+        "asset": {"$ref": "#/$defs/fontAsset"},
+        "license": {"$ref": "#/$defs/fontLicense"},
+        "faces": {"$ref": "#/$defs/fontFaces"},
         "fallback": {
           "type": "array",
           "maxItems": 8,
@@ -574,14 +596,14 @@
             ]
           },
           "then": {
-            "required": [
-              "asset"
-            ]
+            "required": ["asset", "license"]
           },
           "else": {
             "not": {
-              "required": [
-                "asset"
+              "anyOf": [
+                {"required": ["asset"]},
+                {"required": ["license"]},
+                {"required": ["faces"]}
               ]
             }
           }
@@ -606,11 +628,9 @@
           ]
         },
         "family": {"$ref": "#/$defs/fontFamily"},
-        "asset": {
-          "type": "string",
-          "pattern": "^pack:(?:(?!\\.{1,2}/)[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.(?:[tT][tT][fF]|[oO][tT][fF])$",
-          "maxLength": 128
-        },
+        "asset": {"$ref": "#/$defs/fontAsset"},
+        "license": {"$ref": "#/$defs/fontLicense"},
+        "faces": {"$ref": "#/$defs/fontFaces"},
         "fallback": {
           "type": "array",
           "maxItems": 8,
@@ -661,14 +681,14 @@
             ]
           },
           "then": {
-            "required": [
-              "asset"
-            ]
+            "required": ["asset", "license"]
           },
           "else": {
             "not": {
-              "required": [
-                "asset"
+              "anyOf": [
+                {"required": ["asset"]},
+                {"required": ["license"]},
+                {"required": ["faces"]}
               ]
             }
           }

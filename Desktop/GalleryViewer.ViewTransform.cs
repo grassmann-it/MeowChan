@@ -177,18 +177,38 @@ internal sealed partial class GalleryViewer
         return true;
     }
 
+    internal static string FormatQuality(int width, int height, string? format, bool manualZoom, double zoom,
+        GalleryFitMode fitMode, double? fitScrollPosition, int rotation, bool previewPending, bool stillFrame)
+    {
+        string text = Texts.T("gallery.quality.dimensions", width.ToString(Texts.Culture), height.ToString(Texts.Culture));
+        if (!string.IsNullOrEmpty(format))
+            text = Texts.T("gallery.quality.segment", text, format);
+        string zoomText = manualZoom
+            ? Texts.T("gallery.quality.zoomPercent", (zoom * 100).ToString("0", Texts.Culture))
+            : FitModeLabel(fitMode);
+        text = Texts.T("gallery.quality.segment", text, zoomText);
+        if (fitScrollPosition is { } position)
+            text = Texts.T("gallery.quality.segment", text, Texts.T("gallery.fitMode.position", position.ToString("P0", Texts.Culture)));
+        if (rotation != 0)
+            text = Texts.T("gallery.quality.segment", text, Texts.T("viewer.view.rotationState", rotation.ToString(Texts.Culture)));
+        if (previewPending) text += Texts.T("gallery.viewer11");
+        if (stillFrame) text += Texts.T("gallery.viewer12");
+        return text;
+    }
+
     private void UpdateQuality()
     {
         if (MediaSize is not { } size) return;
-        string zoom = _manualZoom ? (_zoom * 100).ToString("0", Texts.Culture) + "%" : FitModeLabel(EffectiveFitMode);
-        if (CurrentGeometry?.FitScrollPosition(Placement) is { } position)
-            zoom += " · " + Texts.T("gallery.fitMode.position", position.ToString("P0", Texts.Culture));
-        string rotation = _rotation == 0 ? string.Empty : " · " + Texts.T("viewer.view.rotationState", _rotation.ToString(Texts.Culture));
-        if (IsVideoView) { _quality.Text = size.Width + " × " + size.Height + " · " + zoom + rotation; return; }
+        double? scrollPosition = CurrentGeometry?.FitScrollPosition(Placement);
+        if (IsVideoView)
+        {
+            _quality.Text = FormatQuality(size.Width, size.Height, format: null, _manualZoom, _zoom,
+                EffectiveFitMode, scrollPosition, _rotation, previewPending: false, stillFrame: false);
+            return;
+        }
         if (_info == null) return;
-        _quality.Text = _info.Width + " × " + _info.Height + " · " + _info.Format + " · " + zoom + rotation +
-            (_manualZoom && !HasOriginal ? Texts.T("gallery.viewer11") : string.Empty) +
-            (_info.StillFrame ? Texts.T("gallery.viewer12") : string.Empty);
+        _quality.Text = FormatQuality(_info.Width, _info.Height, _info.Format, _manualZoom, _zoom,
+            EffectiveFitMode, scrollPosition, _rotation, previewPending: _manualZoom && !HasOriginal, stillFrame: _info.StillFrame);
     }
 
     // ---- rotation ---------------------------------------------------------------------------------------------------

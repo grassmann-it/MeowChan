@@ -232,7 +232,7 @@ internal static class SelectionChecks
         Image logo = window.FindControl<Image>("WorkspaceLogo")!;
         Require(logo.Source is Bitmap && logo.IsEffectivelyVisible && logo.Bounds.Width == 30 && logo.Bounds.Height == 30,
             "The compact header lost its theme-specific cat asset.");
-        foreach (Control item in new Control[] { logo, window.FindControl<TextBlock>("WorkspaceVersion")!, window.FindControl<ComboBox>("WorkspaceModeComboBox")!, window.FindControl<MenuItem>("WorkspaceMenuItem")! })
+        foreach (Control item in new Control[] { logo, window.FindControl<ComboBox>("WorkspaceModeComboBox")!, window.FindControl<MenuItem>("WorkspaceMenuItem")! })
         {
             Point? position = item.TranslatePoint(default, window);
             Require(position.HasValue && position.Value.X >= 0 && position.Value.X + item.Bounds.Width <= window.Bounds.Width + 1,

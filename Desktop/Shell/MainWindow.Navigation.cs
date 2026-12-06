@@ -163,7 +163,6 @@ public partial class MainWindow
             _settingsEditor?.RefreshConfirmedSettings(fields);
         };
         _archivePage.FullscreenRequested = ToggleFullscreen;
-        _archivePage.ReadingFontSizePreference = ReadingFontSize();
         _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
         ReaderSettingsPreferences.Apply(_archivePage, _config);
         _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
@@ -182,6 +181,7 @@ public partial class MainWindow
         _archivePage.DecisionFor = DecisionFor;
         _archivePage.CopyFilePathAsync = CopyFilePathAsync;
         _archivePage.OpenMediaExternallyAsync = OpenMediaFileExternallyAsync;
+        _archivePage.FindSimilarMediaRequested = OpenSimilarPhotos;
         _archivePage.ManageMediaRatingsAsync = ManageMediaRatingsAsync;
         _archivePage.IsArchiveFavorite = _session.IsFavorite;
         _archivePage.ArchiveFavoritesUnreadable = () => _session.FavoritesUnreadable;
@@ -249,6 +249,7 @@ public partial class MainWindow
             }
         };
         ArchivePageHost.Content = _archivePage;
+        InitializeArchiveDock(_archivePage);
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "archive-done");
         InitializeMediaHostAutomation();
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "media-done");
@@ -258,6 +259,7 @@ public partial class MainWindow
         InitializeTaggingPage();
         InitializePostFilters();
         InitializeGalleryFilmstripFlags();
+        InitializeToolbarLayouts();
         InitializeLocalBooruPreviewPresentation();
         InitializeFolderSources();
         InitializeBooru();
@@ -368,7 +370,8 @@ public partial class MainWindow
         _archivePage.MediaTilesPreference = _config.ArchiveMediaTiles;
         _archivePage.ArchiveLayoutPreference = _config.ArchiveThreadLayout;
         _archivePage.ArchiveSplitPreference = _config.GetLayoutProfile(_config.WorkspaceMode).ArchiveSplitWidthOverride;
-        _archivePage.ReadingFontSizePreference = ReadingFontSize();
+        _archivePage.ApplyReaderTypography(_config.EffectiveReaderFontDip, _config.EffectiveReaderLineHeightPercent);
+        _archivePage.ReaderLineHeightFactorPreference = _config.EffectiveReaderLineHeightFactor;
     }
 
     private static bool IsArchiveColumnKey(string key) =>
@@ -499,6 +502,8 @@ public partial class MainWindow
 
     private bool _measuringPageNavigation;
     private bool? _booruNavigationAvailable;
+    /// <summary>How often the footer navigation was planned since the window opened (tests: one plan per footer change).</summary>
+    internal int PageNavigationPlans { get; private set; }
 
     // The footer's separators: one trailing slot behind every page button (so the order of the children follows the footer layout only), shown
     // where the next shown button belongs to another group and behind the last one. The three XAML separators are the slots behind Booru,
@@ -614,6 +619,7 @@ public partial class MainWindow
     private void UpdatePageNavigation()
     {
         if (_measuringPageNavigation) return;
+        PageNavigationPlans++;
         FooterLayout layout = _config.FooterLayout;
         ApplyFooterNumbering(layout, ConfiguredWorkView, CanOpenBooru);
         _booruNavigationAvailable = CanOpenBooru; // what this refresh builds the Booru button and More entry from (SyncBooruNavigation compares)
@@ -697,9 +703,12 @@ public partial class MainWindow
             double separatorWidth = separatorAfter["navigation.status"].Width + separatorAfter["navigation.status"].Margin.Left + separatorAfter["navigation.status"].Margin.Right;
             double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
             Grid layoutGrid = (Grid)panel.Parent!;
-            // The work view selector is the only fixed item next to the buttons (the former "Show Booru" check box moved to Settings, F1).
-            double fixedFooterWidth = modes.Width + 2 * layoutGrid.ColumnSpacing;
-            double available = width - footer.Padding.Left - footer.Padding.Right - fixedFooterWidth;
+            // UIX-12: status strip (left), navigation (middle) and the work view selector (right) share one band. The selector is fixed and the
+            // status strip keeps its configured minimum (FooterStatusMinWidth) before the navigation compacts (FooterBandLayout).
+            double bandInner = width - footer.Padding.Left - footer.Padding.Right;
+            bool statusVisible = WorkspaceStatusBar.IsVisible;
+            modes.Measure(unconstrained);
+            double modeWidth = modes.DesiredSize.Width;
             // A page the layout or work view moved to More needs the More button; one that is unavailable does not.
             bool NeedsMore() => destinations.Where((destination, index) => destination.Available && !direct[index]).Any();
             // QW-A (review 15.11.2026, item 6): every page button is icon and text; when that does not fit the page buttons become icons (tooltip
@@ -710,10 +719,18 @@ public partial class MainWindow
                 + button.BorderThickness.Left + button.BorderThickness.Right);
             FooterFitButton[] fitPages = destinations.Select((destination, index) => new FooterFitButton(destination.Id,
                 destination.IsDownloads ? downloadsWidth : destinationWidths[index], IconOnlyWidth(destination.Button), direct[index], destination.Available)).ToArray();
+            FooterFitButton settingsFit = new("navigation.settings", settingsWidth, IconOnlyWidth(settings));
+            FooterFitButton toolsFit = new("navigation.tools-menu", toolsWidth, IconOnlyWidth(tools));
+            Func<bool[], int> separatorCount = flags => SeparatorFlags(flags).Count(flag => flag);
+            double minimumNavigation = FooterBandLayout.MinimumNavigationWidth(panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
+                settingsFit, toolsFit, separatorCount);
+            double available = FooterBandLayout.AvailableNavigationWidth(bandInner, modeWidth, layoutGrid.ColumnSpacing, statusVisible,
+                _config.FooterStatusMinWidth, minimumNavigation);
             FooterFitResult fit = FooterFitPlanner.Plan(available, panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
-                new FooterFitButton("navigation.settings", settingsWidth, IconOnlyWidth(settings)),
-                new FooterFitButton("navigation.tools-menu", toolsWidth, IconOnlyWidth(tools)),
-                flags => SeparatorFlags(flags).Count(flag => flag));
+                settingsFit, toolsFit, separatorCount, _config.FooterIconsOnly);
+            // Centered navigation (*,Auto,*) only while both wings have room; otherwise the status column takes what the navigation leaves.
+            layoutGrid.ColumnDefinitions[2].Width = FooterBandLayout.ShouldCenter(bandInner, fit.RequiredWidth, modeWidth,
+                layoutGrid.ColumnSpacing, statusVisible, _config.FooterStatusMinWidth) ? GridLength.Star : GridLength.Auto;
             for (int index = 0; index < destinations.Length; index++)
                 if (fit.MovedToMore.Contains(destinations[index].Id)) direct[index] = false;
             foreach (var destination in destinations.Where(destination => !destination.IsDownloads))

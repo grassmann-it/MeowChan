@@ -138,7 +138,7 @@ internal sealed class LayoutMenuPanel : StackPanel
     {
         Name = name;
         Spacing = 2;
-        // Menu width rules (CM1): at least 280 and at most 416 dip (the MenuFlyoutMaxWidth token); a longer label is trimmed, the shortcut stays whole.
+        // Menu width rules (CM1): at least 280 and at most 480 dip (the MenuFlyoutMaxWidth token); a longer label is trimmed, the shortcut stays whole.
         MinWidth = 280;
         MaxWidth = MenuLayout.DefaultMaximumWidth;
         _source = source ?? throw new ArgumentNullException(nameof(source));

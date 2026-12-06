@@ -16,7 +16,12 @@ internal sealed record PersonalDesignOverrides(
     MotionEasingPreset? MotionEasing = null,
     double? ShapeScale = null,
     DensityPreset? DensityPreset = null,
-    double? DensityScale = null)
+    double? DensityScale = null,
+    string? UiFontFamily = null,
+    string? ReadingFontFamily = null,
+    string? MonoFontFamily = null,
+    double? ReaderFontDip = null,
+    double? ReaderLineHeightScale = null)
 {
     internal static PersonalDesignOverrides Empty { get; } = new();
 }
@@ -55,7 +60,8 @@ internal static class ThemeTokenResolver
         ThemeTokenDocument? document,
         ThemeTokenTheme theme,
         PersonalDesignOverrides? personal = null,
-        SystemDesignSignals? system = null)
+        SystemDesignSignals? system = null,
+        ThemeFontCollection? fonts = null)
     {
         ResolvedDesignTokens builtIn = DesignTokenCatalog.BuiltIn(theme);
         ThemeVariantLayer? layer = document?.VariantOrNull(theme);
@@ -67,7 +73,7 @@ internal static class ThemeTokenResolver
         ElevationTokens elevation = ResolveElevation(builtIn.Elevation, layer?.Elevation, layer?.Surface, personal, system);
 
         // 2. Typography (theme and personal factors multiply up to 150%).
-        TypographyTokens typography = ResolveTypography(builtIn.Typography, layer?.Typography, personal);
+        TypographyTokens typography = ResolveTypography(builtIn.Typography, layer?.Typography, personal, fonts, theme);
 
         // 3. Motion (scale [0.00..1.50], hard 300 ms ceiling, exit ~30% shorter; ReducedMotion forces 0 ms).
         MotionTokens motion = ResolveMotion(builtIn.Motion, layer?.Motion, personal, system);
@@ -130,10 +136,12 @@ internal static class ThemeTokenResolver
             ? ElevationProfile.Flat
             : personal.ElevationProfile ?? themeSection?.Profile ?? builtIn.Profile;
 
-        double tintHint = system.ReducedTransparency || system.HighContrast
-            ? DesignTokenBounds.SurfaceTintHintDefault
-            : Math.Clamp(surfaceSection?.TintHint ?? builtIn.SurfaceTintHint,
-                DesignTokenBounds.SurfaceTintHintMin, DesignTokenBounds.SurfaceTintHintMax);
+        // A theme states no tint preference when it omits surface.tintHint; an explicit 1.0 asks for a fully opaque surface.
+        double? tintHint = system.ReducedTransparency || system.HighContrast
+            ? DesignTokenBounds.SurfaceTintHintMax
+            : surfaceSection?.TintHint;
+        if (tintHint is { } requested)
+            tintHint = Math.Clamp(requested, DesignTokenBounds.SurfaceTintHintMin, DesignTokenBounds.SurfaceTintHintMax);
 
         return new ElevationTokens(
             Theme: builtIn.Theme,
@@ -156,7 +164,7 @@ internal static class ThemeTokenResolver
     private static TypographyTokens ResolveTypography(
         TypographyTokens builtIn,
         ThemeTypographySection? themeSection,
-        PersonalDesignOverrides personal)
+        PersonalDesignOverrides personal, ThemeFontCollection? fonts, ThemeTokenTheme theme)
     {
         double themeScale = Math.Clamp(themeSection?.UiScale ?? builtIn.ThemeScale,
             DesignTokenBounds.TypeThemeScaleMin, DesignTokenBounds.TypeThemeScaleMax);
@@ -166,9 +174,22 @@ internal static class ThemeTokenResolver
 
         TypographyRoleTokens ScaleRole(TypographyRoleTokens role) => role with
         {
-            SizeDip = Math.Round(role.SizeDip * effective, 1, MidpointRounding.AwayFromZero),
-            LineHeightDip = Math.Round(role.LineHeightDip * effective, 1, MidpointRounding.AwayFromZero),
+            SizeDip = TypographyTokens.ScaleDip(role.SizeDip, effective),
+            LineHeightDip = TypographyTokens.ScaleDip(role.LineHeightDip, effective),
         };
+
+        string? uiFont = PersonalAppearance.NormalizeFontFamily(personal.UiFontFamily)
+            ?? ThemeFontName(themeSection?.Ui, themeSection?.UiFontFamily) ?? builtIn.UiFontFamily;
+        string? readingFont = PersonalAppearance.NormalizeFontFamily(personal.ReadingFontFamily)
+            ?? ThemeFontName(themeSection?.Reading, themeSection?.ReadingFontFamily) ?? builtIn.ReadingFontFamily;
+        string? monoFont = PersonalAppearance.NormalizeFontFamily(personal.MonoFontFamily)
+            ?? ThemeFontName(themeSection?.Mono, themeSection?.MonoFontFamily) ?? builtIn.MonoFontFamily;
+        double readerFontDip = personal.ReaderFontDip is { } dip && double.IsFinite(dip)
+            ? Math.Clamp(dip, PersonalAppearance.ReaderFontDipMinimum, PersonalAppearance.ReaderFontDipMaximum)
+            : builtIn.ReaderFontDip;
+        double readerLineHeightScale = personal.ReaderLineHeightScale is { } lh && double.IsFinite(lh)
+            ? Math.Clamp(lh, PersonalAppearance.ReaderLineHeightPercentMinimum / 100d, PersonalAppearance.ReaderLineHeightPercentMaximum / 100d)
+            : builtIn.ReaderLineHeightScale;
 
         return builtIn with
         {
@@ -182,8 +203,21 @@ internal static class ThemeTokenResolver
             Subtitle = ScaleRole(builtIn.Subtitle),
             Title = ScaleRole(builtIn.Title),
             Display = ScaleRole(builtIn.Display),
+            UiFontFamily = uiFont,
+            ReadingFontFamily = readingFont,
+            MonoFontFamily = monoFont,
+            ReaderFontDip = readerFontDip,
+            ReaderLineHeightScale = readerLineHeightScale,
+            UiFamilyHead = ReaderFonts.ResolveFamilyHead(personal.UiFontFamily, themeSection?.Ui, themeSection?.UiFontFamily, FontSlot.Ui, fonts?.Head(theme, FontSlot.Ui)),
+            ReadingFamilyHead = ReaderFonts.ResolveFamilyHead(personal.ReadingFontFamily, themeSection?.Reading, themeSection?.ReadingFontFamily, FontSlot.Reading, fonts?.Head(theme, FontSlot.Reading)),
+            MonoFamilyHead = ReaderFonts.ResolveFamilyHead(personal.MonoFontFamily, themeSection?.Mono, themeSection?.MonoFontFamily, FontSlot.Mono, fonts?.Head(theme, FontSlot.Mono)),
         };
     }
+
+    private static string? ThemeFontName(ThemeFontReference? reference, string? legacy) =>
+        PersonalAppearance.NormalizeFontFamily(reference != null
+            ? (reference.Source is "family" or "bundled" ? reference.Family : null)
+            : legacy);
 
     private static MotionTokens ResolveMotion(
         MotionTokens builtIn,
@@ -249,19 +283,19 @@ internal static class ThemeTokenResolver
         PersonalDesignOverrides personal)
     {
         DensityPreset preset = personal.DensityPreset ?? themeSection?.Preset ?? builtIn.Preset;
-        double themeScale = themeSection?.Scale
-            ?? (themeSection?.Preset is { } themePreset ? PresetScale(themePreset) : builtIn.DensityScale);
-        double scale = Math.Clamp(personal.DensityScale
-            ?? (personal.DensityPreset is { } personalPreset ? PresetScale(personalPreset) : themeScale),
-            DesignTokenBounds.DensityScaleMin, DesignTokenBounds.DensityScaleMax);
-
-        double ScaleSpace(double value) => Math.Round(value * scale, 1, MidpointRounding.AwayFromZero);
-        double ScaleTarget(double value) => Math.Max(DesignTokenBounds.MinimumHitTargetDip, Math.Round(value * scale, MidpointRounding.AwayFromZero));
+        double? explicitScale = personal.DensityScale ?? (personal.DensityPreset == null ? themeSection?.Scale : null);
+        double scale = Clamp(explicitScale ?? PresetScale(preset));
+        // The preset already selects the row height. Only an explicit scale adjusts that height again.
+        double heightScale = Clamp(explicitScale ?? builtIn.DensityScale);
+        double ScaleSpace(double value) => LayoutTokens.ScaleSpace(value, scale);
+        double ScaleTarget(double value) => LayoutTokens.ScaleTarget(value, heightScale);
+        static double Clamp(double value) => Math.Clamp(value, DesignTokenBounds.DensityScaleMin, DesignTokenBounds.DensityScaleMax);
 
         // Fixed band heights (title bar 40, footer 40, status bar 24) are never density-scaled.
         return builtIn with
         {
             DensityScale = scale,
+            HeightScale = heightScale,
             Preset = preset,
             SpaceIconText = ScaleSpace(builtIn.SpaceIconText),
             SpaceControlGap = ScaleSpace(builtIn.SpaceControlGap),

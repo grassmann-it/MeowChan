@@ -18,7 +18,7 @@ internal static class ImageFade
 
     internal static void Show(Image image, IImage? source, bool arrivedAsync)
     {
-        if (!ShouldFade(arrivedAsync, source != null, image.IsEffectivelyVisible, MotionPolicy.DecorationsOff))
+        if (!ShouldFade(arrivedAsync, source != null, image.IsEffectivelyVisible, MotionRuntime.IsOff(MotionCategory.Content)))
         {
             image.Opacity = 1;
             image.Source = source;

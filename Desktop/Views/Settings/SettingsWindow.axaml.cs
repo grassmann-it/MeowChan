@@ -39,8 +39,10 @@ public partial class SettingsWindow : Window
         WindowMaterialPreferences settings = Editor.WindowMaterialDraft;
         if (settings.WantsBackdrop)
         {
-            _windowMaterial ??= new(this, SettingsWindowRoot, RefreshWindowMaterialStatus, AppCaption.MaterialFrame);
-            _windowMaterial.Update(settings);
+            _windowMaterial ??= new(this, SettingsWindowRoot, RefreshWindowMaterialStatus,
+                new(WindowMaterialZones.TitleBar, AppCaption.MaterialFrame), new(WindowMaterialZones.SettingsAndAbout, SettingsWindowBody));
+            var visible = WindowMaterialZones.SettingsAndAbout | (AppCaption.IsVisible ? WindowMaterialZones.TitleBar : WindowMaterialZones.None);
+            _windowMaterial.Update(settings, visible);
         }
         else
         {
@@ -50,7 +52,7 @@ public partial class SettingsWindow : Window
         RefreshWindowMaterialStatus();
     }
 
-    private void RefreshWindowMaterialStatus() => Editor.ShowWindowMaterialState(_windowMaterial?.State ?? WindowMaterialState.Opaque);
+    private void RefreshWindowMaterialStatus() => Editor.ShowWindowMaterialState(_windowMaterial?.State ?? WindowMaterialState.Opaque, _windowMaterial?.Tint ?? default);
 
     private bool _asking;
     private bool _allowClose;

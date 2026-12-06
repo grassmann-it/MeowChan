@@ -24,6 +24,8 @@ public sealed class ReaderSettingsPersistenceTests
         yield return new object[] { nameof(Config.GalleryMaxZoomPercent), 1600, 200, 6400 };
         yield return new object[] { nameof(Config.PostFilterRuleLimit), 200, 20, 2000 };
         yield return new object[] { nameof(Config.HiddenPostLimit), 10000, 1000, 100000 };
+        yield return new object[] { nameof(Config.DeletionMarkLimit), 4096, 256, 100000 };
+        yield return new object[] { nameof(Config.DeletionMarkFileLimitMiB), 2, 1, 32 };
         yield return new object[] { nameof(Config.ReadingHistoryLimit), 50, 10, 500 };
         yield return new object[] { nameof(Config.ReadingHistoryMenuEntries), 10, 3, 25 };
         yield return new object[] { nameof(Config.ReaderTextlessMediaWidth), 360, 120, 960 };
@@ -181,6 +183,8 @@ public sealed class ReaderSettingsPersistenceTests
             Assert.False(host.Config.GalleryFitUpscaleLimited);
             Assert.Equal(initial.PostFilterRuleLimit, host.StoreLimits.PostFilterRules);
             Assert.Equal(initial.HiddenPostLimit, host.StoreLimits.HiddenPosts);
+            Assert.Equal(initial.DeletionMarkLimit, host.StoreLimits.DeletionMarkEntries);
+            Assert.Equal((long)initial.DeletionMarkFileLimitMiB * 1024 * 1024, host.StoreLimits.DeletionMarkFileBytes);
         }
         finally
         {
@@ -196,6 +200,8 @@ public sealed class ReaderSettingsPersistenceTests
         }
         Assert.Equal(draft.PostFilterRuleLimit, host.StoreLimits.PostFilterRules);
         Assert.Equal(draft.HiddenPostLimit, host.StoreLimits.HiddenPosts);
+        Assert.Equal(draft.DeletionMarkLimit, host.StoreLimits.DeletionMarkEntries);
+        Assert.Equal((long)draft.DeletionMarkFileLimitMiB * 1024 * 1024, host.StoreLimits.DeletionMarkFileBytes);
     }
 
     [Fact]

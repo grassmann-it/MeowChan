@@ -22,6 +22,7 @@ public sealed partial class TaggingPage
     private readonly TextBlock _selectionText = new() { Name = "TaggingSelectionStatus", Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _selTag = new TaggingActivationButton() { Name = "TaggingSelectionTag", Classes = { "bar-button" } };
     private readonly Button _selDone = new TaggingActivationButton() { Name = "TaggingSelectionDone", Classes = { "bar-button" } };
+    private readonly Button _selSimilar = new TaggingActivationButton() { Name = "TaggingSelectionSimilar", IsVisible = false, Classes = { "bar-button" } };
     private readonly Button _selSuggestions = new TaggingActivationButton() { Name = "TaggingSelectionSuggestions", IsVisible = false, Classes = { "bar-button" } };
     private readonly Button _selMore = new TaggingActivationButton() { Name = "TaggingSelectionMore", Classes = { "bar-button" } };
     private readonly TaggingControlRow _selectionRow = new() { Name = "TaggingSelectionRow" };
@@ -33,6 +34,7 @@ public sealed partial class TaggingPage
     internal TextBlock SelectionText => _selectionText;
     internal Button SelectionTagButton => _selTag;
     internal Button SelectionDoneButton => _selDone;
+    internal Button SelectionSimilarButton => _selSimilar;
     internal Button SelectionMoreButton => _selMore;
     internal Button SelectionClearButton => _selClear;
 
@@ -42,6 +44,8 @@ public sealed partial class TaggingPage
         _selTag.Click += (_, _) => OpenActions.Start(() => CanRowCommand(SelectionTagCommand)
             ? TagSelectionAsync(_selTag) : System.Threading.Tasks.Task.CompletedTask, "tagging.selection.tag");
         _selDone.Click += (_, _) => OpenActions.Start(() => ExecuteRowCommandAsync(TaggingCommands.MarkDone), "tagging.selection.done");
+        _selSimilar.Click += (_, _) => OpenActions.Start(() => ExecuteRowCommandAsync(TaggingCommands.FindSimilar, explain: true), "tagging.selection.similar");
+        AutomationProperties.SetAutomationId(_selSimilar, "tagging.selection.similar");
         _selSuggestions.Click += (_, _) =>
         {
             if (SelectedCount == 1 && Lead?.Item is { } item) OpenActions.Start(() => ShowTagSuggestionsAsync(item), "tagging.suggestions");
@@ -63,7 +67,7 @@ public sealed partial class TaggingPage
         };
 
         StackPanel actions = new() { Name = "TaggingSelectionActions", Classes = { "workspace-tool-group" },
-            Children = { _selTag, _selDone, _selSuggestions, _selMore } };
+            Children = { _selTag, _selDone, _selSimilar, _selSuggestions, _selMore } };
         AutomationProperties.SetControlTypeOverride(_selectionEnd, AutomationControlType.Group);
         _selectionEnd.Children.AddRange([_selectionText, _selClear]);
         _selectionRow.Children.AddRange([actions, _selectionEnd]);
@@ -127,6 +131,8 @@ public sealed partial class TaggingPage
         TaggingCommandContext context = CommandContext();
         SetSelectionAction(_selTag, SelectionTagCommand, context);
         SetSelectionAction(_selDone, TaggingCommands.MarkDone, context);
+        _selSimilar.IsVisible = count == 1 && FindSimilar != null;
+        if (_selSimilar.IsVisible) SetSelectionAction(_selSimilar, TaggingCommands.FindSimilar, context);
         UpdateSuggestionButton();
         if (count == 0) _selectionMenuHost?.Close();
         WorkViewGate.Apply(_selectionBar, _workView, stateVisible: count > 0);

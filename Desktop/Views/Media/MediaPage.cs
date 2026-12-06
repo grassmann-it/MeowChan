@@ -1,4 +1,5 @@
 using System;
+using Avalonia.Styling;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -23,6 +24,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.Theming;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -54,7 +56,7 @@ public sealed partial class MediaPage : UserControl
     // The saved ratings live with the media: the dialog that lists and removes them opens from here (it used to sit on Diagnostics).
     private readonly Button _manageRatings = new() { Name = "MediaManageRatings" };
     private readonly TextBlock _status = new() { Name = "MediaStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly ListBox _grid = new() { Name = "MediaGrid", SelectionMode = SelectionMode.Multiple, Classes = { "workspace-selection-bar" } };
+    private readonly ListBox _grid = new() { Name = "MediaGrid", SelectionMode = SelectionMode.Multiple, Classes = { "media-tile-grid" } };
     private readonly TextBlock _empty = new() { Name = "MediaEmpty", IsVisible = false };
     // An empty library points back to where media comes from; a filter that matches nothing offers its reset (MediaPage.FilterChips.cs).
     private readonly Button _goDownloads = new() { Name = "MediaGoDownloads" };
@@ -206,11 +208,11 @@ public sealed partial class MediaPage : UserControl
         Grid tools = BuildToolbar(); // search and filters left, the order right (MediaPage.Toolbar.cs)
         // The page grid (M1): the head follows the other pages (workspace-page-header owns the 4 dip between title and the first line,
         // margin 12/8/12/8); the lines under it (search row, chips, status, filter section) are 8 apart.
-        // LY-03: the title starts where every page title starts (PageHeader.PageTopOffset); the page has no margin of its own.
+        // The title uses the shared page inset, and the page has no margin of its own.
         _pageHeader.Children.Add(BuildMediaTitleBar()); _pageHeader.Children.Add(_headerBody);
         // Navigation feedback must survive an empty selection and the fully hidden empty-library header.
         _pageHeader.Children.Add(_selectionNote);
-        _headerBody.Children.Add(_subtitle); _headerBody.Children.Add(tools); _headerBody.Children.Add(_searchCarryOffer);
+        _headerBody.Children.Add(tools); _headerBody.Children.Add(_searchCarryOffer);
         // The filter fields open as an inline section under the status line that pushes the grid down (S1, MediaPage.FilterSurface.cs);
         // what is applied stays in the header above it.
         Border filterSurface = BuildFilterSurface(BuildFilterRow());
@@ -218,7 +220,7 @@ public sealed partial class MediaPage : UserControl
         _albumScope.HorizontalAlignment = HorizontalAlignment.Left;
         _albumScope.Click += (_, _) => ChangeAlbumScope(null);
         _headerBody.Children.Add(_albumScope);
-        _pageHeader.Children.Add(_albumDrop);
+        _pageHeader.Children.Add(_dropDestinations);
         _headerBody.Children.Add(BuildFilterChipRow()); _headerBody.Children.Add(_filterError); _headerBody.Children.Add(_filterRetry); _headerBody.Children.Add(BuildQueryHint()); _headerBody.Children.Add(BuildStatusRow(_status));
         _headerBody.Children.Add(filterSurface);
         _headerBody.Children.Add(BuildExportAllAsk());
@@ -235,9 +237,22 @@ public sealed partial class MediaPage : UserControl
             ThumbnailTreatment = BooruPreviewTreatmentForTile,
             HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release, ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread,
             TagFilter = FilterToTag, TagExclude = ExcludeTag, ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync,
-            CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null, InTagQueue = IsInTagQueue, Appearance = _tileAppearance,
-            EditTags = EditTagsOfTile, OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null });
+            CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null, InTagQueue = IsInTagQueue, IsRejected = IsEntryRejected, Appearance = _tileAppearance,
+            StretchToCell = true, EditTags = EditTagsOfTile, OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null });
         ScrollViewer.SetHorizontalScrollBarVisibility(_grid, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
+        // UI-H7: the theme's list-row inset would push a tile off its selection card's start edge, and the card would run into the surface frame.
+        // The tile brings its own inset (MediaLibraryTileView.TileInset) and the card keeps one inset on every side: no container inset, and the
+        // grid sits WorkspaceMetrics.Space8 inside the surface on the sides where the card margin does not already do it.
+        _grid.Styles.Add(new Avalonia.Styling.Style(selector => selector.OfType<ListBoxItem>())
+        {
+            Setters =
+            {
+                new Avalonia.Styling.Setter(Avalonia.Controls.Primitives.TemplatedControl.PaddingProperty, new Thickness(0)),
+                new Avalonia.Styling.Setter(Layoutable.MarginProperty, new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, 0)),
+                new Avalonia.Styling.Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
+                new Avalonia.Styling.Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Stretch)
+            }
+        });
         Panel body = new();
         _emptyActions.Children.Add(_importFiles); _emptyActions.Children.Add(_linkFolder); _emptyActions.Children.Add(_goDownloads);
         _empty.Classes.Add(WorkspaceEmptyState.TextClass);
@@ -247,10 +262,12 @@ public sealed partial class MediaPage : UserControl
         InstallFocus(body); // M4: the rows the focus mode hides are grouped, its row takes their place (MediaPage.Focus.cs)
         Border surface = new() { Name = "MediaGridSurface", Child = body, Margin = new Thickness(12, 0, 12, 8), Classes = { "workspace-section-flush" } };
         Control bodyRow = WrapWithTagSidebar(surface); // MP4: the tag list of the Booru mode left of the grid (MediaPage.BooruMode.cs)
+        ThemeRuntime.FollowApplied(this, ApplyBodyDensity);
+        ActualThemeVariantChanged += (_, _) => ApplyBodyDensity();
         // The header belongs to the grid/filter column, not above the media sidebar.
         // Both sidebar and divider span the page host independently of that column's chrome.
         _contentGrid!.Children.Add(_pageHeader);
-        Content = bodyRow;
+        InitializeMediaDock(bodyRow); // BD-06: the bottom dock under the body (MediaPage.BottomDock.cs); it becomes the page's content
         InstallLayout(); // MP5: finds the rows the layout shows or hides
 
         _sort.SelectionChanged += (_, _) => OnSortChanged();
@@ -278,6 +295,7 @@ public sealed partial class MediaPage : UserControl
             ShowSelectionNote(null);
             UpdateSelectionBar();
             OnPanelSelectionChanged(e);
+            SyncMediaDock();
         };
         InstallReturnInterruption();
         RegisterWorkViewIds();
@@ -468,6 +486,7 @@ public sealed partial class MediaPage : UserControl
         // the Booru catalog, so a presentation with source tags always runs off the UI thread).
         internal MediaPageTermFilter? PageTerms { get; init; }
         internal Func<IReadOnlyList<MediaLibraryEntry>, int, CancellationToken, Task<ScopedAlbumMembers>>? ResolveAlbum { get; init; }
+        internal IReadOnlySet<MediaAlbumMemberKey>? CollectionMembers { get; init; }
         internal MediaOrientationFilter? OrientationMatches { get; init; }
         internal IReadOnlySet<TagQueueKey>? Queue { get; init; }
         internal Func<MediaSourceTagIndex?>? SourceTags { get; init; }
@@ -519,7 +538,7 @@ public sealed partial class MediaPage : UserControl
         long revision = NextFilterRevision();
         PresentInputs inputs = CapturePresentInputs() with { KeepView = keepView };
         inputs = inputs with { TagBase = CaptureTagBase(inputs) };
-        RefreshThreadMedia(inputs.Filter);
+        RefreshThreadMedia(inputs.CollectionMembers is null ? inputs.Filter : null);
         // Source tags read the Booru catalog: its first read (tens of MiB) never happens on the UI thread (see WarmBooruCatalog).
         if (inputs.ResolveAlbum is null && inputs.All.Count < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
             && inputs.OrientationMatches == null
@@ -538,7 +557,9 @@ public sealed partial class MediaPage : UserControl
         _presentPendingKeepsView = keepView;
         UpdateSizeOverview();
         UpdateSelectionBar();
-        if (boundaryChanged && _tiles.Count != 0)
+        bool newCollectionCheck = inputs.CollectionMembers is not null
+            && !ReferenceEquals(inputs.CollectionMembers, _lastPresent?.Inputs.CollectionMembers);
+        if ((boundaryChanged || newCollectionCheck) && _tiles.Count != 0)
         {
             // Retire the old rows and sidebar before the worker reads the newly restricted catalog or album.
             PresentInputs cleared = inputs with { All = [], Holder = null, KeepView = false, TagBase = null, RejectsOnly = inputs.RejectsOnly && inputs.RejectRevision != null, LoadRejects = null };
@@ -625,6 +646,7 @@ public sealed partial class MediaPage : UserControl
         {
             PageTerms = pageTerms,
             ResolveAlbum = CaptureAlbumScope(snapshot?.Complete != true || _contentProfile?.Filter is not null),
+            CollectionMembers = _collectionMembers,
             OrientationMatches = CaptureOrientationFilter(),
             SearchText = _nameFilter.Text,
             Queue = pageTerms?.NeedsQueue == true ? _queueKeys : null,
@@ -638,8 +660,15 @@ public sealed partial class MediaPage : UserControl
             RejectBoundary = _rejectsOnly ? (_presentIndex?.Boundary ?? CaptureRejectBoundary()) : null,
             SourceTags = pageTerms?.NeedsSourceTags != true ? null : () =>
             {
-                try { return readBooru == null ? null : sourceTagCache.For(readBooru()); }
-                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException) { return null; }
+                try
+                {
+                    if (readBooru is null) return default;
+                    return sourceTagCache.For(readBooru());
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+                {
+                    return default;
+                }
             }
         };
     }
@@ -651,6 +680,18 @@ public sealed partial class MediaPage : UserControl
         // P-058: a change of the own tags alone is patched onto the published presentation when that is exact (MediaPage.RasterRows.cs).
         if (album is null && TryPatchTagDelta(input, input.RowStates, token) is { } patched) return patched;
         (IReadOnlyList<MediaLibraryEntry> all, int boundaryHidden) = input.Holder?.Visible ?? (input.All, 0);
+        if (input.CollectionMembers is { } members)
+        {
+            List<MediaLibraryEntry> scoped = [];
+            foreach (MediaLibraryEntry entry in all)
+            {
+                token.ThrowIfCancellationRequested();
+                if (MatchesCollectionMember(entry, members)) scoped.Add(entry);
+            }
+            all = scoped;
+            boundaryHidden = 0;
+            input = input with { Holder = null, UserOrder = null };
+        }
         if (album is not null)
         {
             all = album.Members.Where(member => member.Tile is not null).SelectMany(member => member.Tile!.Occurrences)
@@ -676,18 +717,19 @@ public sealed partial class MediaPage : UserControl
             try
             {
                 MediaLibraryFilter filter = input.Filter!;
-                filterActive = album is not null || !filter.IsEmpty || input.PageTerms != null || input.OrientationMatches != null || input.RejectsOnly;
+                filterActive = album is not null || input.CollectionMembers is not null || !filter.IsEmpty
+                    || input.PageTerms != null || input.OrientationMatches != null || input.RejectsOnly;
                 // P-058: the scan itself looks at the token, so a replaced filter revision stops inside the loop.
                 MediaLibraryFilterResult result = MediaLibraryFilterEngine.Evaluate(all, filter, input.UserData, input.Audio, token);
                 passing = result.Passing;
                 // MP1/MP4: the tagging queue and the source tags narrow what the core filter let through.
                 tally = result.TextTally;
+                MediaSourceTagIndex? sourceTags = input.SourceTags?.Invoke();
                 if (input.PageTerms is { } pageTerms)
                 {
-                    MediaSourceTagIndex? sourceTags = input.SourceTags?.Invoke();
-                    passing = pageTerms.Apply(passing, input.Queue, sourceTags);
-                    // The row counts after the page-side terms too, so its numbers are exact with a queue or source tag term active.
-                    if (tally != null) tally = KeepTallied(tally, pageTerms.Apply(tally.Select(item => item.Entry).ToArray(), input.Queue, sourceTags));
+                    passing = pageTerms.Apply(passing, input.Queue, sourceTags, input.UserData, token);
+                    if (tally != null) tally = KeepTallied(tally,
+                        pageTerms.Apply(tally.Select(item => item.Entry).ToArray(), input.Queue, sourceTags, input.UserData, token));
                 }
                 if (input.OrientationMatches is { } orientationMatches)
                 {
@@ -718,7 +760,7 @@ public sealed partial class MediaPage : UserControl
                     // Count the same query before the content cap, while retaining only the admitted projection for actions.
                     IReadOnlyList<MediaLibraryEntry> beforeCap = filterActive
                         ? MediaLibraryFilterEngine.Evaluate(input.All, filter, input.UserData, input.Audio, token).Passing : input.All;
-                    if (input.PageTerms is { } terms) beforeCap = terms.Apply(beforeCap, input.Queue, input.SourceTags?.Invoke());
+                    if (input.PageTerms is { } terms) beforeCap = terms.Apply(beforeCap, input.Queue, sourceTags, input.UserData, token);
                     if (input.OrientationMatches != null)
                     {
                         // Only the admitted files have been inspected. Keep the withheld candidates in the action's
@@ -868,6 +910,7 @@ public sealed partial class MediaPage : UserControl
         _sizeIncludesMissing = input.IncludeMissing;
         _presentedQueryVersion = _queryVersion;
         _shown = result.Shown;
+        UpdatePanelEmptyAction();
         _mediaViewRanks = null;
         PresentPositions = result.PresentPositions;
         _shownMissing = result.ShownMissing;
@@ -894,6 +937,7 @@ public sealed partial class MediaPage : UserControl
         // No results: nothing to choose, so the panel gives its place to the empty state (the choice stays); results again bring it back.
         if (_panelHasItems != _tiles.Count > 0) ApplyLayoutPlan();
         SyncPanelToRows(); // the media panel keeps its medium (by its key) or follows the restored selection
+        SyncMediaDock(); // BD-06: the dock follows the restored selection and the new index
         // The data refresh replaced the tile containers. Keep the keyboard in the grid if it owned focus.
         if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
     }
@@ -948,7 +992,7 @@ public sealed partial class MediaPage : UserControl
             : CountPhrases.MediaSummary(_shown.Count, threads, missing));
         if (_unavailableAlbumMembers > 0)
             parts.Add(Texts.T("media.albums.scopeUnavailable", _unavailableAlbumMembers.ToString("N0", Texts.Culture)));
-        if (_scopedAlbum is null)
+        if (_scopedAlbum is null && _collectionMembers is null)
         {
             if (ThreadMediaSummary() is { } threadMedia) parts.Add(threadMedia);
             if (_snapshot != null && _providerEntries - _boundaryHidden is > 0 and int provider)
@@ -1162,6 +1206,13 @@ public sealed partial class MediaPage : UserControl
                 else ShowSelectionNote(MediaMenuReasons.Unavailable);
                 return;
             }
+            // media.similar.find: local similarity search on one eligible saved medium.
+            if (CommandBindings.Matches(e, PhotoSimilarityMenu.CommandId))
+            {
+                e.Handled = true;
+                TryFindSimilarOnSelection(explain: true);
+                return;
+            }
             // media.tags.edit: several selected tiles tag together (the selection bar's action), one edits its own tags.
             if (CommandBindings.Matches(e, "media.tags.edit"))
             {
@@ -1281,8 +1332,9 @@ public sealed partial class MediaPage : UserControl
     };
 
     /// <summary>The shortcut for a menu command of one medium. With several selected tiles (KB-06, never silent): export exports the selection, a
-    /// rating key rates every selected saved tile whose rating is known, and details, folder and file path say that they need a single item (the
-    /// menu's reason, in the selection note line); otherwise they need exactly one saved tile, like the menu entries they stand for.</summary>
+    /// rating key rates every selected saved tile whose rating is known, a colour label key labels every selected saved tile whose label is known
+    /// and reports the count, and details, folder and file path say that they need a single item (the menu's reason, in the selection note line);
+    /// otherwise they need exactly one saved tile, like the menu entries they stand for.</summary>
     internal async Task RunMediaCommandByShortcutAsync(string id)
     {
         if (id == "media.next-untagged") { SelectNextUntagged(); return; }
@@ -1291,12 +1343,22 @@ public sealed partial class MediaPage : UserControl
         if (id == "media.export-original" && _grid.Selection.Count > 1) { await ExportSelectionAsync(); return; }
         if (_grid.Selection.Count > 1)
         {
-            if (!id.StartsWith("media.rating.", StringComparison.Ordinal)) { ShowSelectionNote(MediaMenuReasons.SeveralSelected); return; }
-            await RateSelectionByShortcutAsync(id);
+            if (id.StartsWith("media.rating.", StringComparison.Ordinal))
+            {
+                await RateSelectionByShortcutAsync(id);
+                return;
+            }
+            if (id.StartsWith("media.label.", StringComparison.Ordinal))
+            {
+                await LabelSelectionByShortcutAsync(id);
+                return;
+            }
+            ShowSelectionNote(MediaMenuReasons.SeveralSelected);
             return;
         }
         if (ExecuteMediaMenuActionAsync == null || _grid.Selection.Count != 1 || SelectedRow is not { } row || row.Entry.Presence != MediaLibraryPresence.Present) return;
         if (id.StartsWith("media.rating.", StringComparison.Ordinal) && row.State?.RatingKnown != true) return;
+        if (id.StartsWith("media.label.", StringComparison.Ordinal) && row.State?.LabelKnown != true) return;
         bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
         await ExecuteMediaActionAsync(id, row.Entry, Current);
     }
@@ -1330,6 +1392,45 @@ public sealed partial class MediaPage : UserControl
             if (!_lifetime.IsCancellationRequested) UpdateSelectionBar();
         }
     }
+
+    // Freeze the selected row identities before writing. A colour label write can passively replace the grid rows; that refresh must not cancel
+    // the remaining selected targets or retarget the shortcut to replacement rows. Tiles whose label cannot be written are left alone.
+    private async Task LabelSelectionByShortcutAsync(string id)
+    {
+        bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
+        MediaLibraryTileRow[] targets = _grid.Selection.SelectedItems.OfType<MediaLibraryTileRow>()
+            .Where(row => row.Entry.Presence == MediaLibraryPresence.Present && row.State?.LabelKnown == true)
+            .OrderBy(row => row.Index).ToArray();
+        if (ExecuteMediaMenuActionAsync == null || targets.Length == 0)
+        {
+            ShowSelectionNote(MediaMenuReasons.Unavailable);
+            return;
+        }
+        _selectionBusy = true;
+        UpdateSelectionBar();
+        int applied = 0;
+        try
+        {
+            foreach (MediaLibraryTileRow row in targets)
+            {
+                if (!Current()) { ExplainSelectionUnavailable(); return; }
+                await ExecuteMediaActionAsync(id, row.Entry, Current);
+                applied++;
+            }
+            if (!_lifetime.IsCancellationRequested && applied > 0)
+                ShowSelectionNote(FormatBatchLabelStatus(id, applied));
+        }
+        finally
+        {
+            _selectionBusy = false;
+            if (!_lifetime.IsCancellationRequested) UpdateSelectionBar();
+        }
+    }
+
+    internal static string FormatBatchLabelStatus(string id, int count) =>
+        id == "media.label.clear"
+            ? Texts.Count("media.label.batch.cleared", count, count.ToString("N0", Texts.Culture))
+            : Texts.Count("media.label.batch.applied", count, CommandCatalog.Label(id), count.ToString("N0", Texts.Culture));
 
     /// <summary>
     /// R on the Media page (audit 16.11.2026, "Rate and tag sometimes does not open on R"): the combined popover for the tile the key came from, or for the
@@ -1674,38 +1775,51 @@ public sealed partial class MediaPage : UserControl
         context.Add(MediaMenuBuilder.ContextItem(session, "media.occurrences", () => { ShowOccurrences(tile); return Task.CompletedTask; },
             () => tile.IsGroup, Run, MediaMenuReasons.Unavailable, "list"));
         (bool similarAvailable, string? similarReason) = PhotoSimilarityMenu.Evaluate(entry, several, FindSimilarPhotosRequested != null);
-        context.Add(MediaMenuBuilder.ContextItem(session, PhotoSimilarityMenu.ActionId,
+        context.Add(MediaMenuBuilder.ContextCommandItem(session, PhotoSimilarityMenu.CommandId,
             () => { FindSimilarPhotosRequested?.Invoke(entry); return Task.CompletedTask; },
-            () => similarAvailable && FindSimilarPhotosRequested != null, Run, similarReason, PhotoSimilarityMenu.Icon));
+            () => similarAvailable && FindSimilarPhotosRequested != null, Run, similarReason,
+            CommandCatalog.Label(PhotoSimilarityMenu.CommandId)));
         context.Add(MediaMenuBuilder.ContextCommandItem(session, "rules.edit-scope", () => { EditThreadRules?.Invoke(entry); return Task.CompletedTask; },
             () => EditThreadRules != null && HasThreadRules(entry), Run, Texts.T("media.rulesThreadUnavailable"), Texts.T("rules.thisThread")));
+        IReadOnlyList<MediaLibraryEntry> queueEntries = queueTiles is { Count: > 1 }
+            ? queueTiles.Select(tileEntry => tileEntry.Entry).ToArray() : new[] { entry };
         // "Tag the selection" is the common "Rate and tag…" entry when several tiles are selected (one entry, one surface).
         if (!panel)
         {
-            foreach ((Button action, string key, string icon) in new[] {
-                (_selGallery, "media.selection.gallery", MenuIcon("gallery.open")), (_selExport, "media.selection.export", MenuIcon("media.export-original")) })
+            List<Control> selectionAndMatches = new();
+            foreach ((Button action, string key, string labelKey, string icon) in new[] {
+                (_selGallery, "media.selection.gallery", "media.selection.gallery", MenuIcon("gallery.open")),
+                (_selExport, "media.selection.export", "selection.export", MenuIcon("media.export-original")) })
             {
                 Button selectedAction = action;
-                context.Add(MediaMenuBuilder.ContextItem(session, key, () =>
+                selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, key, Texts.T(labelKey), () =>
                 {
                     selectedAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     return Task.CompletedTask;
                 }, () => selectedAction.IsEnabled, Run, ToolTip.GetTip(selectedAction) as string ?? MediaMenuReasons.Unavailable, icon));
             }
             if (queueTiles is { Count: 2 } && ResolveComparisonAsync != null)
-                context.Add(MediaMenuBuilder.ContextItem(session, CompareAction, () => OpenSelectionComparisonAsync(origin),
+                selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, CompareAction, () => OpenSelectionComparisonAsync(origin),
                     () => _selCompare.IsEnabled, Run, ToolTip.GetTip(_selCompare) as string, CompareIcon));
-            context.Add(MediaMenuBuilder.ContextItem(session, "media.exportAll", ExportAllAsync, () => _exportAll.IsEnabled, Run,
-                icon: MenuIcon("export.open-all-results-html-dialog")));
-            context.Add(MediaMenuBuilder.ContextItem(session, "media.queue.all", AddAllShownToQueueAsync, () => AddToTagQueue != null && _tiles.Count > 0 && MatchProjectionReady, Run,
+            selectionAndMatches.Add(new Separator());
+            selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, "media.exportAll", ExportAllAsync, () => _exportAll.IsEnabled, Run,
+                ToolTip.GetTip(_exportAll) as string ?? MediaMenuReasons.Unavailable, MenuIcon("export.open-all-results-html-dialog")));
+            selectionAndMatches.Add(MediaMenuBuilder.ContextItem(session, "media.queue.all", AddAllShownToQueueAsync, () => AddToTagQueue != null && _tiles.Count > 0 && MatchProjectionReady, Run,
                 MediaMenuReasons.Unavailable, MenuIcon("media.queue.all")));
+            List<Control> md5Batch = new();
+            AddMd5BatchItems(md5Batch, session, queueEntries, Run);
+            if (md5Batch.Count > 0)
+            {
+                selectionAndMatches.Add(new Separator());
+                selectionAndMatches.AddRange(md5Batch);
+            }
+            context.Add(MediaMenuBuilder.Submenu(session, "media.menu.selectionAndMatches",
+                Texts.T("media.menu.selectionAndMatches"), selectionAndMatches, icon: MenuIcon("media.select-all")));
         }
-        IReadOnlyList<MediaLibraryEntry> queueEntries = queueTiles is { Count: > 1 }
-            ? queueTiles.Select(tileEntry => tileEntry.Entry).ToArray() : new[] { entry };
         if (QueueGroupMenu(session, queueEntries, Run) is { } groups) context.Add(groups);
         AddOwnedMediaMenuItems(context, session, entry, several, Run);
         AddMediaRejectMenuItem(context, session, entry, several, Run);
-        AddMd5BatchItems(context, session, queueEntries, Run);
+        if (panel) AddMd5BatchItems(context, session, queueEntries, Run);
         // The media panel's menu of a video starts with the playback group (play / pause, mute, repeat), as the reader's menu of a video does.
         // While the index is being built every action of the menu refuses (the guard above), like the selection bar's: the menu says why, on top.
         List<Control>? leading = ReaderPlaybackMenu.MenuItems(playback, session, Run);
@@ -1845,7 +1959,9 @@ public sealed partial class MediaPage : UserControl
     private readonly IDisposable _pageKeyContext;
     private readonly TileHoverPreview _tileHoverPreview = new();
 
-    internal void ConfigureTileHoverPreview(bool enabled) => _tileHoverPreview.Configure(enabled);
+    internal void ConfigureTileHoverPreview(bool enabled, int delayMilliseconds = Config.TileHoverDelayMillisecondsDefault,
+        int maximumEdgePixels = Config.TileHoverMaximumEdgePixelsDefault)
+        => _tileHoverPreview.Configure(enabled, delayMilliseconds, maximumEdgePixels);
     internal void DismissTileHoverPreview() => _tileHoverPreview.Clear();
 
     internal void EndLifetime()
@@ -1853,6 +1969,7 @@ public sealed partial class MediaPage : UserControl
         if (_lifetime.IsCancellationRequested) return;
         _tileHoverPreview.Configure(false);
         _lifetimeSource.Cancel();
+        UnbindMediaDock();
         _lifetimeSource.Dispose();
         _pageKeyContext.Dispose();
         InvalidateSharedMediaMenu();

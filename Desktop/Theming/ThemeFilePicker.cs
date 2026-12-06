@@ -14,7 +14,8 @@ internal sealed class ThemeExportUnsafeTargetException : IOException { }
 internal static class ThemeFilePicker
 {
     internal static async Task<ThemeFileData?> ImportAsync(IStorageProvider provider, string title, string filterName,
-        CancellationToken cancellationToken = default, ThemePackageLimits? themeLimits = null)
+        CancellationToken cancellationToken = default, int foreignLimitKiB = Config.ForeignThemeFileKiBDefault,
+        ThemeSchemeSelector? selectScheme = null, int gtkCssLimitKiB = GtkCssColorExtractor.DefaultKiB, ThemePackageLimits? themeLimits = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!provider.CanOpen) throw new NotSupportedException();
@@ -22,7 +23,7 @@ internal static class ThemeFilePicker
         {
             Title = title,
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType(filterName) { Patterns = ["*.json", "*.colors", "*.yaml", "*.yml"] }]
+            FileTypeFilter = [new FilePickerFileType(filterName) { Patterns = ["*.json", "*.jsonc", "*.colors", "*.yaml", "*.yml", "*.css", "*.meowpack"] }]
         });
         if (files.Count == 0) return null;
 
@@ -33,10 +34,13 @@ internal static class ThemeFilePicker
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (files.Count != 1) throw new ThemeFileException(ThemeFileError.Invalid);
-                await using Stream stream = await files[0].OpenReadAsync().ConfigureAwait(false);
-                return themeLimits is { } limits
-                    ? await ThemeFile.ReadAsync(stream, files[0].Name, cancellationToken, limits.ManifestKiB, limits.TokenEntries).ConfigureAwait(false)
-                    : await ThemeFile.ReadAsync(stream, files[0].Name, cancellationToken).ConfigureAwait(false);
+                IStorageFile file = files[0];
+                await using Stream stream = await file.OpenReadAsync().ConfigureAwait(false);
+                ThemePackageLimits limits = themeLimits ?? ThemePackageLimits.Default;
+                if (!ThemePackArchive.IsPack(file.Name))
+                    return await ThemeFile.ReadAsync(stream, file.Name, cancellationToken, foreignLimitKiB, selectScheme, gtkCssLimitKiB, limits.ManifestKiB, limits.TokenEntries).ConfigureAwait(false);
+                ThemePack pack = await ThemePackArchive.ReadAsync(stream, file.Name, limits, cancellationToken).ConfigureAwait(false);
+                return pack.Theme with { Pack = pack };
             }
             finally
             {
@@ -48,20 +52,44 @@ internal static class ThemeFilePicker
         }, CancellationToken.None).ConfigureAwait(false);
     }
 
-    internal static async Task<bool> ExportAsync(IStorageProvider provider, UserTheme theme, string title, string filterName,
+    internal static Task<bool> ExportAsync(IStorageProvider provider, UserTheme theme, string title, string filterName,
         CancellationToken cancellationToken = default,
+        Func<Stream, ReadOnlyMemory<byte>, CancellationToken, Task>? writeStageForTests = null) =>
+        ExportBytesAsync(provider, ThemeFile.Serialize(theme), title, JsonFileType(filterName),
+            theme.Document != null ? "theme.meowtheme.json" : "meowchan.theme.json", "json", cancellationToken, writeStageForTests);
+
+    internal static async Task<bool> ExportPackAsync(IStorageProvider provider, UserTheme theme, string profile,
+        string title, string license, ThemePackageLimits limits, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!provider.CanSave) throw new NotSupportedException();
+        byte[] bytes = await Task.Run(() =>
+        {
+            ThemeTokenDocument document = theme.Document ?? ThemeTokenDocument.FromV1(new ThemeFileData(theme.Name, theme.BaseTheme, theme.Overrides));
+            document = document with { Meta = document.Meta with { License = license } };
+            IReadOnlyDictionary<string, byte[]>? files = theme.PackageId is { } id
+                ? ThemePackStore.Read(profile, id, limits, token) : null;
+            // Older settings exports can still contain references to files from the original profile.
+            if (files == null) document = document.WithoutPackageAssets();
+            return ThemePackArchive.Serialize(document, files, limits, token);
+        }, token);
+        return await ExportBytesAsync(provider, bytes, title, new FilePickerFileType(title) { Patterns = ["*.meowpack"] },
+            "theme.meowpack", "meowpack", token);
+    }
+
+    private static async Task<bool> ExportBytesAsync(IStorageProvider provider, byte[] bytes, string title, FilePickerFileType fileType,
+        string name, string extension, CancellationToken cancellationToken,
         Func<Stream, ReadOnlyMemory<byte>, CancellationToken, Task>? writeStageForTests = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!provider.CanSave) throw new NotSupportedException();
-        byte[] bytes = ThemeFile.Serialize(theme);
         IStorageFile? file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = title,
-            SuggestedFileName = theme.Document != null ? "theme.meowtheme.json" : "meowchan.theme.json",
-            DefaultExtension = "json",
+            SuggestedFileName = name,
+            DefaultExtension = extension,
             ShowOverwritePrompt = true,
-            FileTypeChoices = [JsonFileType(filterName)]
+            FileTypeChoices = [fileType]
         });
         if (file == null) return false;
 
@@ -70,6 +98,8 @@ internal static class ThemeFilePicker
             using (file)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (extension == "meowpack" && !ThemePackArchive.IsPack(file.Name))
+                    throw ThemePackArchive.Invalid();
                 if (file.TryGetLocalPath() is { } path && Path.IsPathFullyQualified(path))
                     await WriteLocalAsync(file, Path.GetFullPath(path), bytes, writeStageForTests ?? WriteAndFlushAsync,
                         cancellationToken).ConfigureAwait(false);

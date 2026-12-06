@@ -73,7 +73,7 @@ public sealed class GalleryViewerTests
         using MemoryStream stream = new(bytes);
         GalleryImageInfo info = GalleryImageDecoder.Inspect(stream);
         Assert.Equal(17, info.Width); Assert.Equal(11, info.Height);
-        Assert.Equal(format, info.Format.ToUpperInvariant());
+        Assert.Equal(format, info.Format);
         Assert.Equal(format == "GIF", info.StillFrame);
         using SKBitmap? decoded = SKBitmap.Decode(bytes);
         Assert.NotNull(decoded);

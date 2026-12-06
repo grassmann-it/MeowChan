@@ -44,6 +44,7 @@ internal static partial class Program
         try
         {
             args = BundledPluginCommandLine.Extract(args, out bool acceptBundledPlugins);
+            args = MinimizedStartupCommandLine.Extract(args, out bool startMinimized);
             startupFolder = StartupFolderSession.ReadPositionalPath(args);
             // --profile <folder> chooses the profile like MEOWCHAN_PROFILE (PR1); it is removed before the remaining
             // arguments are read.
@@ -58,6 +59,7 @@ internal static partial class Program
             ProfileStartup.TryActivationOnLockConflict = startupFolder == null && mediaFolder == null && !acceptBundledPlugins &&
                 (args.Length == 0 || OperatingSystem.IsMacOS() && args is [string launchArgument] &&
                     launchArgument.StartsWith("-psn_", StringComparison.Ordinal));
+            ProfileStartup.StartMinimized = startMinimized;
             ProfileStartup.RecordsInProfileList = !ProfileStartup.SelectedByEnvironment(
                 Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE"), Environment.GetEnvironmentVariable("OCHAN_PROFILE"), profile);
             if (startupFolder != null)
@@ -73,17 +75,20 @@ internal static partial class Program
         }
         // Successful handoff needs neither Avalonia nor a secondary log writer. Keep the usual startup/error
         // path if the owner cannot acknowledge, including when an older version holds the profile lease.
-        if (ProfileStartup.TryActivationOnLockConflict && ProfileActivation.ResolveStartupWorkingProfile() is { } working &&
-            ProfileActivation.HasContendingLease(working))
+        if (ProfileStartup.TryActivationOnLockConflict)
         {
-            ProfileStartup.TryActivationOnLockConflict = false;
-            if (ProfileActivation.TryActivateAsync(working).GetAwaiter().GetResult()) return 0;
+            (bool contended, bool activated) = ProfileActivation.TryHandOff();
+            if (contended) ProfileStartup.TryActivationOnLockConflict = false;
+            if (activated) return 0;
         }
         StartupFolderSession? folderSession = startupFolder == null ? null : new StartupFolderSession(startupFolder);
         ProfileStartup.FolderSession = folderSession;
         // The desktop host owns logging; constructing a library session never changes it.
-        var logging = new LoggerConfiguration().MinimumLevel.Information().WriteTo.Console(DesktopLog.ConsoleFormatter);
+        var logging = new LoggerConfiguration().MinimumLevel.Is(DesktopLog.ResolveMinimumLevel()).WriteTo.Console(DesktopLog.ConsoleFormatter);
         Log.Logger = (folderSession == null ? DesktopLog.Configure(logging, DesktopLog.ResolveDirectory()) : logging).CreateLogger();
+        // The buffered file sink holds routine lines for up to a second: write them when the process ends.
+        EventHandler processExit = (_, _) => { DesktopLog.Flush(); Log.CloseAndFlush(); };
+        AppDomain.CurrentDomain.ProcessExit += processExit;
         UnhandledErrors.Install(failHard: false);
         int exitCode;
         bool removed;
@@ -103,15 +108,23 @@ internal static partial class Program
             watchdog?.Arm(ShutdownExit.WatchdogGrace, () => "the folder session ended, but the process did not exit");
             ProfileStartup.FolderSession = null;
             ProfileStartup.TryActivationOnLockConflict = false;
+            ProfileStartup.StartMinimized = false;
+            AppDomain.CurrentDomain.ProcessExit -= processExit;
+            DesktopLog.Flush();
             Log.CloseAndFlush();
         }
         return !removed && exitCode == 0 ? 2 : exitCode;
     }
 
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
+    {
+        // Avalonia creates its compositor timing instrument only when diagnostics are enabled.
+        AppContext.SetSwitch("Avalonia.Diagnostics.Diagnostic.IsEnabled", true);
+        return AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .With(new X11PlatformOptions { WmClass = LinuxCompositor.WmClass })
             .WithInterFont()
             .With(MeowChan.Desktop.ReaderFonts.ManagerOptions())
             .LogToTrace();
+    }
 }

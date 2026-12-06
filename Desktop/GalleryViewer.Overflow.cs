@@ -29,10 +29,10 @@ namespace MeowChan.Desktop;
 // are routed by the viewer's key handler and work without opening the menu.
 internal sealed partial class GalleryViewer
 {
-    /// <summary>Below this viewer width the mode switch and slideshow use their compact presentation.</summary>
-    internal const double CompactToolbarWidth = 1100;
-    /// <summary>Below this viewer width the post panel overlays the picture instead of taking a column from it.</summary>
-    internal const double CompactPostWidth = 900;
+    /// <summary>Below this viewer width the mode switch and slideshow use their compact presentation (owned by <see cref="GalleryChromePlan"/>).</summary>
+    internal const double CompactToolbarWidth = GalleryChromePlan.CompactWidth;
+    /// <summary>Below this viewer width the post panel overlays the picture instead of taking a column from it (owned by <see cref="GalleryChromePlan"/>).</summary>
+    internal const double CompactPostWidth = GalleryChromePlan.NarrowWidth;
     /// <summary>The widest strip of the picture the overlaid post panel leaves free; the panel gives way before the picture does.</summary>
     internal const double MinimumPictureWidth = 300;
 
@@ -53,11 +53,15 @@ internal sealed partial class GalleryViewer
     {
         Name = "GalleryOverflowMenu", MinWidth = 280, MaxWidth = MenuLayout.DefaultMaximumWidth
     };
-    private readonly Button _overflowButton = new() { Name = "GalleryMore", Classes = { "command-icon" } };
+    private readonly Button _overflowButton = new() { Name = "GalleryMore", Classes = { "command-icon", "gallery-toolbar-action" } };
     private readonly Flyout _overflowFlyout = new() { Placement = PlacementMode.TopEdgeAlignedRight };
     private readonly List<Button> _overflowButtons = new();
     private readonly TextBlock _playbackHeading = MenuGroupHeading("GalleryMenuPlayback");
     private readonly TextBlock _viewHeading = MenuGroupHeading("GalleryMenuView");
+    // Section headings of the "⋯" menu: each logical group names itself instead of running on as one list.
+    private readonly List<(TextBlock Heading, string Key)> _menuHeadings = new();
+    private bool _slideshowHomeLent;
+    private bool _repeatRowWasVisible = true;
     private readonly TextBlock _modeCaption = new();
     private readonly TextBlock _secondsCaption = new();
     private StackPanel _focusTools = null!;
@@ -206,7 +210,7 @@ internal sealed partial class GalleryViewer
 
     private Border OverflowGlyph()
     {
-        Border icon = (Border)CommandBindings.Icon("plugins.actions", 16);
+        Border icon = (Border)CommandBindings.NamedIcon("more-horizontal", 16);
         icon.Bind(Border.BackgroundProperty, icon.GetObservable(TextElement.ForegroundProperty));
         return icon;
     }
@@ -264,6 +268,35 @@ internal sealed partial class GalleryViewer
 
     private static Border OverflowSeparator() => new() { Classes = { "gallery-menu-separator" }, IsHitTestVisible = false };
 
+    // Names a group of the "⋯" menu: the heading sits right before <paramref name="before"/> and shows only while <paramref name="visibleWith"/> does.
+    private void AddMenuHeading(string id, string key, Control before, Control? visibleWith = null)
+    {
+        TextBlock heading = MenuGroupHeading(id);
+        if (visibleWith != null) heading.Bind(IsVisibleProperty, visibleWith.GetObservable(IsVisibleProperty));
+        int at = _overflowPanel.Children.IndexOf(before);
+        _overflowPanel.Children.Insert(at < 0 ? _overflowPanel.Children.Count : at, heading);
+        _menuHeadings.Add((heading, key));
+    }
+
+    private void InitializeOverflowHeadings()
+    {
+        AddMenuHeading("GalleryMenuZoom", "viewer.playback.group.zoom", _fitModeRows.Count > 0 ? _fitModeRows[0].Button : _zoomIn);
+        AddMenuHeading("GalleryMenuRotate", "viewer.playback.group.rotate", _rotate);
+        AddMenuHeading("GalleryMenuSpread", "viewer.playback.group.spread", _spreadSingle, _spreadSingle);
+        AddMenuHeading("GalleryMenuTags", "viewer.playback.group.tags", _manageRatingsButton);
+        AddMenuHeading("GalleryMenuFile", "viewer.playback.group.file", _exportOriginal);
+    }
+
+    /// <summary>While the slideshow flyout borrows the settings panel it is "Slideshow" and the video repeat row (a video option) stays home.</summary>
+    private void SetSlideshowHomeLent(bool lent)
+    {
+        if (_slideshowHomeLent == lent) return;
+        _slideshowHomeLent = lent;
+        if (lent) { _repeatRowWasVisible = _videoRepeatToggle.IsVisible; _videoRepeatToggle.IsVisible = false; }
+        else _videoRepeatToggle.IsVisible = _repeatRowWasVisible;
+        _playbackHeading.Text = GalleryPlaybackCatalog.Get(lent ? "viewer.playback.slideshow" : "viewer.playback.group.playback");
+    }
+
     private static TextBlock MenuGroupHeading(string id)
     {
         var label = new TextBlock { Classes = { "menu-group-label" } };
@@ -318,6 +351,7 @@ internal sealed partial class GalleryViewer
             if (!ReferenceEquals(button.Content, item.Root)) button.Content = item.Root;
         }
         _importSidecar.IsEnabled = CanImportSidecar;
+        UpdateFindSimilarButton();
         RefreshFrameCommands(); // the moment-dependent rows are enabled exactly while they can act
         RefreshSavedRotationMenu();
         RefreshFitModeRows();
@@ -330,7 +364,8 @@ internal sealed partial class GalleryViewer
         ToolTip.SetTip(_fitLimitPercent, capRange);
         AutomationProperties.SetHelpText(_fitLimitPercent, capRange);
         _flipHorizontal.IsEnabled = CanFlipView;
-        _playbackHeading.Text = GalleryPlaybackCatalog.Get("viewer.playback.group.playback");
+        _playbackHeading.Text = GalleryPlaybackCatalog.Get(_slideshowHomeLent ? "viewer.playback.slideshow" : "viewer.playback.group.playback");
+        foreach (var (heading, key) in _menuHeadings) heading.Text = GalleryPlaybackCatalog.Get(key);
         _viewHeading.Text = GalleryPlaybackCatalog.Get("viewer.playback.group.view");
         SetSettingLabel(_modeCaption, GalleryPlaybackCatalog.Get("viewer.playback.menu.mode"));
         SetSettingLabel(_secondsCaption, GalleryPlaybackCatalog.Get("viewer.playback.menu.seconds"));
@@ -375,6 +410,7 @@ internal sealed partial class GalleryViewer
             _slideshowToggle.Tag = null;
             StyleAsOverflowRow(_slideshowToggle, false);
             _slideshowToggle.Classes.Set("split-main", true); // the main half of the split button: same height and joined edge as the menu button
+            _slideshowToggle.Classes.Set("gallery-toolbar-action", true);
             _slideshowToggle.Content = name;
             // G2: one split control (the toggle and its menu button), immediately before More on the right side of the bar.
             _slideshowSplit.Children.Insert(0, _slideshowToggle);
@@ -383,6 +419,7 @@ internal sealed partial class GalleryViewer
         else
         {
             _slideshowToggle.Classes.Set("split-main", false); // a menu row, not a half of the split button
+            _slideshowToggle.Classes.Set("gallery-toolbar-action", false);
             AddOverflowItem(_slideshowToggle, "gallery.slideshow-toggle", host: _slideshowHome);
             ((OverflowItem)_slideshowToggle.Tag!).Label.Text = name;
         }

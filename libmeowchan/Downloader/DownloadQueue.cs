@@ -253,6 +253,7 @@ public partial class DownloadQueue : IAsyncDisposable
         catch (ProducerSuspendedException) { }
     }
     internal DownloadTargetGate TargetGate => _targets;
+    internal void UpdateTargetGateLimits(TimeSpan recheckInterval, int maximumTargets) => _targets.UpdateLimits(recheckInterval, maximumTargets);
 
     // Probe the same filesystem as the file-write fence, including mounts below the watch root.
     private static string TargetPath(DownloadItem item) => Path.GetDirectoryName(item.DestinationPath)!;
@@ -349,7 +350,7 @@ public partial class DownloadQueue : IAsyncDisposable
                     catch (ProducerSuspendedException)
                     {
                         // Suspension can win between the resume wait and acquiring a Use.
-                        await Task.Delay(DownloadTargetGate.RecheckInterval, _timeProvider, StoppingToken).ConfigureAwait(false);
+                        await Task.Delay(_targets.EffectiveRecheckInterval, _timeProvider, StoppingToken).ConfigureAwait(false);
                     }
                 }
                 lock (_stateLock) _targetPollingFailures = 0;
@@ -2939,14 +2940,12 @@ public partial class DownloadQueue : IAsyncDisposable
                 bool expired = status == 404 && resource.EndObservedAt is DateTimeOffset end && now >= end.AddHours(12);
                 if (intervention || expired) reusable = null;
                 MediaWorkFailureReason? reason = challenge != null ? MediaWorkFailureReason.BrowserChallenge
-                    : failure is HttpIOException { HttpRequestError: HttpRequestError.ProxyTunnelError }
-                    or HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } ? MediaWorkFailureReason.ProxyTunnel
                     : failure is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
                     or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded } ? MediaWorkFailureReason.ResponseEnded : null;
                 next = basis with { Status = intervention ? MediaWorkStatus.NeedsIntervention
                         : expired ? MediaWorkStatus.Expired : MediaWorkStatus.Waiting,
                     Attempts = attempt, ConsecutiveNotFound = missing, LastAttemptAt = now,
-                    DueAt = expired ? null : due, Failure = reason is null or MediaWorkFailureReason.ProxyTunnel ? failure.Message : null,
+                    DueAt = expired ? null : due, Failure = reason == null ? failure.Message : null,
                     FailureReason = reason, ResumeReceipt = reusable?.ToReceipt(), HttpStatus = status,
                     ManualAttempt = progressed && previous.ManualAttempt, VerificationReceipt = null };
             }

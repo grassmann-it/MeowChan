@@ -24,8 +24,9 @@ internal sealed class MediaRejectStore(ProfileLease lease)
 {
     internal const string FileName = "media-rejects.json";
     internal const string TemporaryFileName = "." + FileName + ".tmp";
-    internal const int MaximumEntries = 4096;
-    internal const int MaximumFileBytes = 2 * 1024 * 1024;
+    // Reads accept up to the fixed technical ceilings; the configurable limits only stop growth (see ProfileStoreLimits).
+    private const int ReadEntryCeiling = ProfileStoreLimits.DeletionMarkEntryCeiling;
+    private const int ReadFileCeilingBytes = ProfileStoreLimits.DeletionMarkFileCeilingBytes;
     private const int SchemaVersion = 1;
     private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -55,14 +56,17 @@ internal sealed class MediaRejectStore(ProfileLease lease)
         // Never substitute an empty list for invalid data, including on an otherwise idempotent set/remove.
         MediaRejectSnapshot current = ReadCore();
         if (current.Contains(key) == marked) return (current, false);
-        if (marked && current.Keys.Count >= MaximumEntries)
-            throw new InvalidDataException("The deletion marks entry limit has been reached.");
+        if (marked && current.Keys.Count >= lease.StoreLimits.DeletionMarkEntries)
+            throw PrivateStoreLimit.Refusal(PrivateStoreLimitKind.DeletionMarkEntries, lease.StoreLimits.DeletionMarkEntries,
+                "The deletion marks entry limit has been reached.");
 
         List<FavoriteAssetKey> entries = marked ? current.Keys.Append(key).ToList()
             : current.Keys.Where(item => item != key).ToList();
         long revision = checked(current.Revision + 1);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(SchemaVersion, revision, entries), Json);
-        if (bytes.Length > MaximumFileBytes) throw new InvalidDataException("The deletion marks file limit has been reached.");
+        if (bytes.Length > lease.StoreLimits.DeletionMarkFileBytes && bytes.Length > ProfileStoreLimits.FileLength(_path))
+            throw PrivateStoreLimit.Refusal(PrivateStoreLimitKind.DeletionMarkFile, lease.StoreLimits.DeletionMarkFileBytes,
+                "The deletion marks file limit has been reached.");
         MediaRejectSnapshot next = new(revision, entries.ToFrozenSet());
         AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, token);
         return (next, true);
@@ -71,14 +75,14 @@ internal sealed class MediaRejectStore(ProfileLease lease)
     private MediaRejectSnapshot ReadCore()
     {
         lease.EnsureDirectoryIdentity();
-        byte[]? bytes = GalleryDiskReadStream.ReadBoundedBytes(_path, MaximumFileBytes);
+        byte[]? bytes = GalleryDiskReadStream.ReadBoundedBytes(_path, ReadFileCeilingBytes);
         // Only the primary is authoritative. An interrupted staging file never resurrects a mark.
         if (bytes == null) return MediaRejectSnapshot.Empty;
         Document? document;
         try { document = JsonSerializer.Deserialize<Document>(bytes, Json); }
         catch (JsonException error) { throw new InvalidDataException("Invalid deletion marks document.", error); }
         if (document == null || document.SchemaVersion != SchemaVersion || document.Revision < 1
-            || document.Entries == null || document.Entries.Count > MaximumEntries)
+            || document.Entries == null || document.Entries.Count > ReadEntryCeiling)
             throw new InvalidDataException("Invalid or unsupported deletion marks document.");
         HashSet<FavoriteAssetKey> keys = new();
         foreach (FavoriteAssetKey key in document.Entries)

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using MeowChan.Desktop;
@@ -78,6 +79,105 @@ public sealed class MediaContactSheetTests
         Assert.Equal("ملف.png", MediaContactSheet.FileName("C:\\private/ملف\u202E.png"));
         Assert.Null(MediaContactSheet.FileName("private/\u202E"));
         Assert.Equal(new string('x', 255), MediaContactSheet.FileName(new string('x', 255) + "e\u0301"));
+    }
+
+    [Fact]
+    public void SuggestedFileNameIncludesLocalTimestampAndPngExtension()
+    {
+        DateTimeOffset timestamp = new(2026, 12, 6, 14, 35, 22, TimeSpan.Zero);
+        string expected = "contact-sheet-" + timestamp.ToLocalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".png";
+        string actual = MediaContactSheet.SuggestedFileName(timestamp);
+        Assert.Equal(expected, actual);
+        Assert.EndsWith(".png", actual, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TrySaveUniqueWritesDistinctNonOverwritingPngsInSameFolder()
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        BooruComponentDispatcher.Run(() =>
+        {
+            using RenderTargetBitmap sheet = MediaContactSheet.Render([null], null, CultureInfo.InvariantCulture);
+            DirectoryInfo directory = Directory.CreateTempSubdirectory("meowchan-contact-sheet-unique-");
+            try
+            {
+                string path = Path.Combine(directory.FullName, "sheet.png");
+                Assert.Throws<OperationCanceledException>(() => MediaContactSheet.TrySaveUnique(sheet, path, new CancellationToken(true)));
+                Assert.Empty(directory.GetFiles());
+
+                string? first = MediaContactSheet.TrySaveUnique(sheet, path, CancellationToken.None);
+                Assert.Equal(Path.GetFullPath(path), first);
+                byte[] pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+                Assert.Equal(pngSignature, File.ReadAllBytes(first!)[..8]);
+
+                File.WriteAllText(first!, "first export");
+                string? second = MediaContactSheet.TrySaveUnique(sheet, path, CancellationToken.None);
+                Assert.Equal(Path.Combine(directory.FullName, "sheet-2.png"), second);
+                Assert.NotEqual(first, second);
+                Assert.Equal("first export", File.ReadAllText(first!));
+                Assert.Equal(pngSignature, File.ReadAllBytes(second!)[..8]);
+
+                string? third = MediaContactSheet.TrySaveUnique(sheet, path, CancellationToken.None);
+                Assert.Equal(Path.Combine(directory.FullName, "sheet-3.png"), third);
+                Assert.Equal(pngSignature, File.ReadAllBytes(third!)[..8]);
+                Assert.Equal(3, directory.GetFiles().Length);
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        });
+    }
+
+    [Fact]
+    public void RenderRespectsConfigurableTileLimitAndBounds()
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        BooruComponentDispatcher.Run(() =>
+        {
+            Bitmap?[] tiles105 = new Bitmap?[105];
+            Assert.Throws<ArgumentOutOfRangeException>(() => MediaContactSheet.Render(tiles105, null, CultureInfo.InvariantCulture));
+            Assert.Throws<ArgumentOutOfRangeException>(() => MediaContactSheet.Render(Array.Empty<Bitmap?>(), null, CultureInfo.InvariantCulture, maxTiles: 150));
+
+            using RenderTargetBitmap sheet = MediaContactSheet.Render(tiles105, null, CultureInfo.InvariantCulture, maxTiles: 150);
+            Assert.True(sheet.PixelSize.Width > 0 && sheet.PixelSize.Height > 0);
+
+            Bitmap?[] tiles501 = new Bitmap?[501];
+            Assert.Throws<ArgumentOutOfRangeException>(() => MediaContactSheet.Render(tiles501, null, CultureInfo.InvariantCulture, maxTiles: 600));
+        });
+    }
+
+    [Fact]
+    public void ContactSheetMaxTilesConfigClampsValidatesCopiesAndExports()
+    {
+        Config defaults = new();
+        Assert.Equal(100, defaults.ContactSheetMaxTiles);
+        Assert.Equal(100, Config.ContactSheetMaxTilesDefault);
+        Assert.Equal(1, Config.ContactSheetMaxTilesMinimum);
+        Assert.Equal(500, Config.ContactSheetMaxTilesMaximum);
+
+        Config tooLow = new() { ContactSheetMaxTiles = 0 };
+        Assert.Equal(nameof(Config.ContactSheetMaxTiles), Assert.Throws<ArgumentOutOfRangeException>(tooLow.Validate).ParamName);
+        Config clampedLow = JsonSerializer.Deserialize(JsonSerializer.Serialize(tooLow, ConfigJsonContext.Default.Config), ConfigJsonContext.Default.Config)!;
+        Assert.Equal(1, clampedLow.ContactSheetMaxTiles);
+        clampedLow.Validate();
+
+        Config tooHigh = new() { ContactSheetMaxTiles = 501 };
+        Assert.Equal(nameof(Config.ContactSheetMaxTiles), Assert.Throws<ArgumentOutOfRangeException>(tooHigh.Validate).ParamName);
+        Config clampedHigh = JsonSerializer.Deserialize(JsonSerializer.Serialize(tooHigh, ConfigJsonContext.Default.Config), ConfigJsonContext.Default.Config)!;
+        Assert.Equal(500, clampedHigh.ContactSheetMaxTiles);
+        clampedHigh.Validate();
+
+        Config source = new() { DownloadPath = Path.GetTempPath(), ContactSheetMaxTiles = 150 };
+        source.Validate();
+        Config cloned = source.Clone();
+        Config copied = new();
+        copied.CopyFrom(source);
+        Config settingsCopied = new();
+        settingsCopied.CopySettingsFieldsFrom(source);
+        Config exported = JsonSerializer.Deserialize(SettingsTransfer.Export(source, "1.2.0").ToJsonString(), ConfigJsonContext.Default.Config)!;
+        foreach (Config candidate in new[] { cloned, copied, settingsCopied, exported })
+            Assert.Equal(150, candidate.ContactSheetMaxTiles);
     }
 
     private static Bitmap SolidPreview(int width, int height, SKColor color)

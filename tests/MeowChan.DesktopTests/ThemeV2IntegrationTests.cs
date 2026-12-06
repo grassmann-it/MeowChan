@@ -41,8 +41,8 @@ public sealed class ThemeV2IntegrationTests
     [InlineData("Light", "#803B06")]
     public void V1MappingReproducesEveryColor(string variant, string color)
     {
-        byte[] file = Encoding.UTF8.GetBytes($$"""
-            {"format":"meowchan-theme","version":1,"name":"Historic","base":"{{variant}}","seeds":{"Workspace.Accent":"{{color}}"}}
+        byte[] file = Encoding.UTF8.GetBytes($$$"""
+            {"format":"meowchan-theme","version":1,"name":"Historic","base":"{{{variant}}}","seeds":{"Workspace.Accent":"{{{color}}}"}}
             """);
         ThemeFileData legacy = ThemeFile.ParseV1(file);
         ThemeFileData imported = ThemeFile.Parse(file);
@@ -92,7 +92,7 @@ public sealed class ThemeV2IntegrationTests
         Assert.Equal(1.32, host.CurrentTokens(ThemeTokenTheme.Dark)!.Typography.EffectiveScale, 8);
         Assert.Equal(0.85, host.CurrentTokens(ThemeTokenTheme.Dark)!.Layout.DensityScale);
         Assert.Equal(0d, host.CurrentTokens(ThemeTokenTheme.Dark)!.Shape.OuterDip);
-        Assert.Equal(0.72, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.SurfaceTintHint);
+        Assert.Equal(0.72, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.SurfaceTintHint!.Value);
         Assert.Equal(ElevationProfile.Subtle, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.Profile);
         Assert.Equal(40d, Assert.IsType<double>(light[DesignTokenKeys.LayoutBandTitleBar]));
         Assert.Equal(WindowChromeMode.NativeCaptionButtons, WindowChrome.Resolve(null, macOS: true));
@@ -102,7 +102,7 @@ public sealed class ThemeV2IntegrationTests
             new SystemDesignSignals(ReducedMotion: true, ReducedTransparency: true, HighContrast: true), out _));
         Assert.Equal(0, host.CurrentTokens(ThemeTokenTheme.Dark)!.Motion.NormalMs);
         Assert.Equal(ElevationProfile.Flat, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.Profile);
-        Assert.Equal(1d, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.SurfaceTintHint);
+        Assert.Equal(1d, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.SurfaceTintHint!.Value);
         Assert.NotSame(both, Assert.Single(resources.MergedDictionaries));
     }
 
@@ -123,6 +123,39 @@ public sealed class ThemeV2IntegrationTests
         Assert.Equal(withSection.Tokens!.Layout, layout);
         Assert.Equal(DensityPreset.Compact, layout.Preset);
         Assert.Equal(0.85, layout.DensityScale);
+    }
+
+    [Fact]
+    public void AnAbsentTintHintStatesNoPreferenceWhileAnExplicitMaximumAsksForAnOpaqueSurface()
+    {
+        // The Dark variant of the sample theme has no surface section at all.
+        ThemeTokenDocument withoutHint = ThemeTokenDocumentFile.Parse(Encoding.UTF8.GetBytes(Dual)).Document!;
+        Assert.Null(withoutHint.VariantOrNull(ThemeTokenTheme.Dark)!.Surface);
+        ResolvedDesignTokens? none = ThemeTokenResolver.Resolve(withoutHint, ThemeTokenTheme.Dark).Tokens;
+        Assert.NotNull(none);
+        Assert.Null(none!.Elevation.SurfaceTintHint);
+
+        // The built-in catalog states no preference either.
+        ResolvedDesignTokens builtIn = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark).Tokens!;
+        Assert.Null(builtIn.Elevation.SurfaceTintHint);
+
+        // An explicit 1.0 asks for a fully opaque surface, 0.72 for a floor above the user's slider.
+        foreach ((string hint, double? expected) in new[] { ("1.0", 1d), ("0.72", 0.72d) })
+        {
+            ThemeTokenDocument document = ThemeTokenDocumentFile.Parse(Encoding.UTF8.GetBytes(
+                $$$"""
+                {
+                  "format":"meowchan-theme","version":2,"tokens":1,
+                  "meta":{"id":"example.tint","name":"Tint","version":"1.0.0"},
+                  "variants":{
+                    "Dark":{"surface":{"tintHint":{{{hint}}} } },
+                    "Light":{"surface":{"tintHint":{{{hint}}} } }
+                  }
+                }
+                """)).Document!;
+            ResolvedDesignTokens resolved = ThemeTokenResolver.Resolve(document, ThemeTokenTheme.Dark).Tokens!;
+            Assert.Equal(expected, resolved.Elevation.SurfaceTintHint);
+        }
     }
 
     [Fact]

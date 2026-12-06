@@ -67,8 +67,8 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     {
         _lifetimeToken = _lifetime.Token;
         AvaloniaXamlLoader.Load(this);
+        // I1b: secondary tools carry a catalog icon before their text; destructive Remove stays text.
         MeowChan.Desktop.Controls.IconButtons.WithText(B("OpenTarget"), "external-link"); MeowChan.Desktop.Controls.IconButtons.WithText(B("Reload"), "refresh-cw");
-        MeowChan.Desktop.Controls.IconButtons.WithText(B("Remove"), CommandCatalog.Get("post-bookmarks.remove").Icon);
         // Also shown modeless (bookmark list beside the reader), so it keeps minimize (modals plan MD3: L step, factory caption).
         MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: false);
         MeowChan.Desktop.Controls.DialogWindow.Wrap(this, modal: false);
@@ -78,8 +78,10 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         _owner = owner; _open = open;
         Title = Texts.T("bookmarks.title");
         this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
-        this.FindControl<TextBlock>("NoteLabel")!.Text = Texts.T("bookmarks.note");
+        TextBlock noteLabel = this.FindControl<TextBlock>("NoteLabel")!;
+        noteLabel.Text = Texts.T("bookmarks.note");
         this.FindControl<TextBlock>("BookmarksEmptyText")!.Text = Texts.T("bookmarks.empty");
+        AutomationProperties.SetLabeledBy(NoteInput, noteLabel);
         AutomationProperties.SetName(NoteInput, Texts.T("bookmarks.note"));
         AutomationProperties.SetName(List, Title);
         AutomationProperties.SetLiveSetting(StatusText, AutomationLiveSetting.Polite);
@@ -132,8 +134,32 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         // Bubble handler lets native text/IME handling consume Escape first; never while busy or asking (the dialog policy).
         MeowChan.Desktop.Controls.DialogEscape.Attach(this, isBusy: () => _busy || _confirming, close: () => _ = RequestCloseAsync());
         Opened += (_, _) => { if (_key != null) NoteInput.Focus(); else if (IsOverviewEmpty) B("Cancel").Focus(); else List.Focus(); };
+        SizeChanged += OnSizeChanged;
+        ArrangeWorkspace();
         Refresh();
         Texts.Changed += OnLanguageChanged;
+    }
+
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs e) => ArrangeWorkspace();
+
+    private void ArrangeWorkspace()
+    {
+        Grid populated = this.FindControl<Grid>("BookmarksPopulated")!;
+        Border detail = this.FindControl<Border>("BookmarksDetail")!;
+        if (_postEditor)
+        {
+            populated.ColumnDefinitions = new ColumnDefinitions("*");
+            populated.RowDefinitions = new RowDefinitions("*");
+            Grid.SetColumn(detail, 0);
+            Grid.SetRow(detail, 0);
+            return;
+        }
+        double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
+        bool stacked = width < 560;
+        populated.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : "1.1*,*");
+        populated.RowDefinitions = new RowDefinitions(stacked ? "*,*" : "*");
+        Grid.SetColumn(detail, stacked ? 0 : 1);
+        Grid.SetRow(detail, stacked ? 1 : 0);
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -142,8 +168,10 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         if (_closed) return;
         Title = Texts.T("bookmarks.title");
         this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
-        this.FindControl<TextBlock>("NoteLabel")!.Text = Texts.T("bookmarks.note");
+        TextBlock noteLabel = this.FindControl<TextBlock>("NoteLabel")!;
+        noteLabel.Text = Texts.T("bookmarks.note");
         this.FindControl<TextBlock>("BookmarksEmptyText")!.Text = Texts.T("bookmarks.empty");
+        AutomationProperties.SetLabeledBy(NoteInput, noteLabel);
         AutomationProperties.SetName(NoteInput, Texts.T("bookmarks.note"));
         AutomationProperties.SetName(List, Title);
         CommandBindings.Apply(B("Save"), "post-bookmarks.save", () => UnavailableReason("post-bookmarks.save"));
@@ -196,7 +224,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
                 if (!_closed && !request.IsCancellationRequested && ownGeneration == generation)
                 {
                     if (target == null) SetRowStatus("bookmarks.missing");
-                    else SetRowStatus("bookmarks.available", target.View.Summary.Title);
+                    else SetRowStatus("bookmarks.available", target.View.DisplayTitle);
                 }
             }
             catch (OperationCanceledException) when (request.IsCancellationRequested) { }
@@ -299,7 +327,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         B("Reload").IsEnabled = !_busy; B("Cancel").IsEnabled = !_busy;
         bool empty = IsOverviewEmpty;
         this.FindControl<MeowChan.Desktop.Controls.WorkspaceEmptyState>("BookmarksEmpty")!.IsVisible = empty;
-        this.FindControl<StackPanel>("BookmarksPopulated")!.IsVisible = !empty;
+        this.FindControl<Grid>("BookmarksPopulated")!.IsVisible = !empty;
         NoteInput.IsEnabled = !_busy && _key != null; List.IsEnabled = !_busy;
         UpdateStatusHostVisibility();
     }
@@ -346,6 +374,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         _key = edit; _postEditor = edit != null;
         List.IsVisible = !_postEditor;
         B("OpenTarget").IsVisible = !_postEditor;
+        ArrangeWorkspace();
         this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
         await ReloadAsync(false);
         if (!_closed)
@@ -429,7 +458,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             PostBookmarkTarget? target = await PostBookmarkTarget.ResolveAsync(reader, key, _lifetimeToken);
             if (!IsCurrent()) return;
             _targetAvailable = target != null;
-            if (_targetAvailable) SetAvailabilityStatus("bookmarks.available", target!.View.Summary.Title);
+            if (_targetAvailable) SetAvailabilityStatus("bookmarks.available", target!.View.DisplayTitle);
             else SetAvailabilityStatus("bookmarks.missing");
         }
         catch (FileNotFoundException) { if (IsCurrent()) SetAvailabilityStatus("bookmarks.missing"); }
@@ -556,6 +585,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         // owns or waits for a permit, the last continuation disposes the semaphore.
         bool rowsDrained = _activeRowResolves == 0;
         _closed = true;
+        SizeChanged -= OnSizeChanged;
         Texts.Changed -= OnLanguageChanged;
         AvailabilityChanged = null;
         RowLanguageChanged = null;
@@ -593,18 +623,8 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         _confirming = true;
         try
         {
-            // Modals plan MD1: a small modal confirmation whose height follows the text; the title stands in the title bar only.
-            Window confirm = MeowChan.Desktop.Controls.DialogWindow.Create(Title ?? string.Empty, DialogSize.S, modal: true, heightToContent: true);
-            Button cancel = new() { Content = Texts.T("bookmarks.keepEditing") };
-            Button accept = new() { Content = action };
-            accept.Classes.Add("danger");
-            TextBlock body = new() { Text = explanation, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 0, 16, 12) };
-            MeowChan.Desktop.Controls.DialogWindow.Frame(confirm, MeowChan.Desktop.Controls.DialogFrame.Build(header: null, body,
-                MeowChan.Desktop.Controls.DialogFooter.Build(accept, new Control[] { cancel })), modal: true);
-            cancel.Click += (_, _) => confirm.Close(false); accept.Click += (_, _) => confirm.Close(true);
-            confirm.Opened += (_, _) => cancel.Focus();
-            MeowChan.Desktop.Controls.DialogEscape.Attach(confirm, close: () => confirm.Close(false));
-            bool accepted = await confirm.ShowDialog<bool>(this);
+            bool accepted = await MeowChan.Desktop.Controls.DialogPrompt.ConfirmAsync(
+                this, Title ?? string.Empty, explanation, action, Texts.T("bookmarks.keepEditing"), danger: true);
             return !_closed && accepted;
         }
         finally { _confirming = false; }

@@ -41,15 +41,59 @@ public sealed record ShortcutGesture(string Key, IReadOnlyList<string> Modifiers
     {
         var resolved = Resolve(platform);
         if (platform == ShortcutPlatform.MacOS) return DisplayMac(resolved);
-        string key = Key.StartsWith("D", StringComparison.Ordinal) && Key.Length == 2 && char.IsDigit(Key[1]) ? Key[1..] : Key;
-        key = key switch
+        // Key names follow the interface language (German: Strg, Umschalt, Entf, Pfeil hoch, Num 0; KeyNames); the stored gesture stays unchanged.
+        return Array.AsReadOnly(Modifiers.Select(m => m is "Primary" or "Control" or "Ctrl" ? Texts.T("key.ctrl")
+            : m == "Shift" ? Texts.T("key.shift") : m).Append(Symbol ?? FormatStandardKey(Key)).ToArray());
+    }
+
+    /// <summary>
+    /// Formats an Avalonia <see cref="KeyGesture"/> into keycap parts for <paramref name="platform"/>, including
+    /// live modifier-only previews (<see cref="Avalonia.Input.Key.None"/> or a physical modifier key while held in
+    /// Ursa 2.3.1's <c>KeyGestureInput</c>). macOS uses Apple order and glyphs (<c>⌃ ⌥ ⇧ ⌘</c>); Windows and Linux
+    /// use the localized key names (<c>Ctrl</c>/<c>Strg</c>, <c>Shift</c>/<c>Umschalt</c>, etc.).
+    /// </summary>
+    internal static IReadOnlyList<string> DisplayParts(KeyGesture gesture, ShortcutPlatform platform)
+    {
+        ArgumentNullException.ThrowIfNull(gesture);
+        KeyModifiers mods = gesture.KeyModifiers;
+        KeyModifiers keyModifier = gesture.Key switch
+        {
+            Avalonia.Input.Key.LeftCtrl or Avalonia.Input.Key.RightCtrl => KeyModifiers.Control,
+            Avalonia.Input.Key.LeftAlt or Avalonia.Input.Key.RightAlt => KeyModifiers.Alt,
+            Avalonia.Input.Key.LeftShift or Avalonia.Input.Key.RightShift => KeyModifiers.Shift,
+            Avalonia.Input.Key.LWin or Avalonia.Input.Key.RWin => KeyModifiers.Meta,
+            _ => KeyModifiers.None
+        };
+        bool modifierOnly = keyModifier != KeyModifiers.None || gesture.Key == Avalonia.Input.Key.None;
+        mods |= keyModifier;
+        List<string> parts = new(5);
+        if (platform == ShortcutPlatform.MacOS)
+        {
+            if (mods.HasFlag(KeyModifiers.Control)) parts.Add("⌃");
+            if (mods.HasFlag(KeyModifiers.Alt)) parts.Add("⌥");
+            if (mods.HasFlag(KeyModifiers.Shift)) parts.Add("⇧");
+            if (mods.HasFlag(KeyModifiers.Meta)) parts.Add(MacCommand);
+            if (!modifierOnly) parts.Add(FormatMacKey(gesture.Key.ToString()));
+        }
+        else
+        {
+            if (mods.HasFlag(KeyModifiers.Control)) parts.Add(Texts.T("key.ctrl"));
+            if (mods.HasFlag(KeyModifiers.Meta)) parts.Add("Meta");
+            if (mods.HasFlag(KeyModifiers.Alt)) parts.Add("Alt");
+            if (mods.HasFlag(KeyModifiers.Shift)) parts.Add(Texts.T("key.shift"));
+            if (!modifierOnly) parts.Add(FormatStandardKey(gesture.Key.ToString()));
+        }
+        return parts.AsReadOnly();
+    }
+
+    private static string FormatStandardKey(string rawKey)
+    {
+        string key = rawKey.StartsWith("D", StringComparison.Ordinal) && rawKey.Length == 2 && char.IsDigit(rawKey[1]) ? rawKey[1..] : rawKey;
+        return key switch
         {
             "OemComma" => ",", "OemPeriod" => ".", "OemPlus" => "+", "OemMinus" => "−",
             "OemOpenBrackets" => "[", "OemCloseBrackets" => "]", _ => KeyNames.Localized(key) ?? key
         };
-        // Key names follow the interface language (German: Strg, Umschalt, Entf, Pfeil hoch, Num 0; KeyNames); the stored gesture stays unchanged.
-        return Array.AsReadOnly(Modifiers.Select(m => m is "Primary" or "Control" or "Ctrl" ? Texts.T("key.ctrl")
-            : m == "Shift" ? Texts.T("key.shift") : m).Append(Symbol ?? key).ToArray());
     }
 
     // Apple's order and glyphs: ⌃ ⌥ ⇧ ⌘ directly before the key, no "+". A typed symbol such as "?" already carries
@@ -62,19 +106,20 @@ public sealed record ShortcutGesture(string Key, IReadOnlyList<string> Modifiers
         if (mods.HasFlag(KeyModifiers.Alt)) parts.Add("⌥");
         if (mods.HasFlag(KeyModifiers.Shift) && Symbol == null) parts.Add("⇧");
         if (mods.HasFlag(KeyModifiers.Meta)) parts.Add(MacCommand);
-        string key = Symbol ?? Key switch
-        {
-            "Back" => "⌫", "Delete" => "⌦", "Enter" or "Return" => "↩", "Escape" => "⎋", "Space" => "␣", "Tab" => "⇥",
-            "Left" => "←", "Right" => "→", "Up" => "↑", "Down" => "↓", "PageUp" or "Prior" => "⇞", "PageDown" or "Next" => "⇟",
-            "Home" => "↖", "End" => "↘", "OemComma" => ",", "OemPeriod" => ".", "OemPlus" => "+", "OemMinus" => "−", "Apps" => "Menu",
-            "OemOpenBrackets" => "[", "OemCloseBrackets" => "]",
-            _ when Key.Length == 2 && Key[0] == 'D' && char.IsDigit(Key[1]) => Key[1..],
-            _ when Key.Length >= 2 && Key[0] == 'F' && int.TryParse(Key.AsSpan(1), out _) => Key + " (Fn)",
-            _ => Key.ToUpperInvariant()
-        };
-        parts.Add(key);
+        parts.Add(Symbol ?? FormatMacKey(Key));
         return parts.AsReadOnly();
     }
+
+    private static string FormatMacKey(string rawKey) => rawKey switch
+    {
+        "Back" => "⌫", "Delete" => "⌦", "Enter" or "Return" => "↩", "Escape" => "⎋", "Space" => "␣", "Tab" => "⇥",
+        "Left" => "←", "Right" => "→", "Up" => "↑", "Down" => "↓", "PageUp" or "Prior" => "⇞", "PageDown" or "Next" => "⇟",
+        "Home" => "↖", "End" => "↘", "OemComma" => ",", "OemPeriod" => ".", "OemPlus" => "+", "OemMinus" => "−", "Apps" => "Menu",
+        "OemOpenBrackets" => "[", "OemCloseBrackets" => "]",
+        _ when rawKey.Length == 2 && rawKey[0] == 'D' && char.IsDigit(rawKey[1]) => rawKey[1..],
+        _ when rawKey.Length >= 2 && rawKey[0] == 'F' && int.TryParse(rawKey.AsSpan(1), out _) => rawKey + " (Fn)",
+        _ => rawKey.ToUpperInvariant()
+    };
 }
 public sealed record ShortcutIssue(string CommandId, string Message, string? OtherCommandId = null, bool BlocksSave = true)
 {
@@ -118,7 +163,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 38;
+    public const int DefaultsRevision = 39;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose (the previous/next media-panel keys).
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -133,6 +178,15 @@ public sealed class EffectiveShortcutBindings
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
         ["gallery.first"] = 38, ["gallery.last"] = 38,
+        // Revision 39 (BD-03): the bottom dock toggle (⌘⇧B / Strg+Umschalt+B) gets a yielding default.
+        ["dock.bottom.toggle"] = 39,
+        // Revision 38 (K1): macOS tag suggestions move from Option+1..9 (types text in the field) to Control+1..9;
+        // the four previously unbound tagging commands and the new "Copy tags from previous media" command get yielding defaults.
+        ["tagging.start"] = 38, ["tagging.mark-open"] = 38, ["tagging.tag-together"] = 38,
+        ["media.next-untagged"] = 38, ["tags.quick.copy-previous"] = 38,
+        ["media.similar.find"] = 38,
+        ["media.select-invert"] = 38,
+        ["booru.tabs.new"] = 38, ["booru.tabs.close"] = 38, ["booru.tabs.previous"] = 38, ["booru.tabs.next"] = 38,
         ["booru.preview-privacy"] = 37,
         ["booru.tabs.reopen"] = 36,
         ["workspace.command-palette"] = 35,
@@ -186,9 +240,9 @@ public sealed class EffectiveShortcutBindings
         // commands are inactive (CommandDefinition.IsAwaitingHandler), their defaults already yield like any new default.
         ["tags.quick.next"] = 6, ["tags.quick.previous"] = 6, ["tags.quick.commit-next"] = 6, ["tags.quick.mark-next"] = 6,
         ["tags.quick.mark-previous"] = 6, ["tags.quick.undo"] = 6, ["tags.quick.thread-section"] = 6, ["tags.quick.stamp-apply"] = 6,
-        ["tags.quick.suggestion-1"] = 6, ["tags.quick.suggestion-2"] = 6, ["tags.quick.suggestion-3"] = 6,
-        ["tags.quick.suggestion-4"] = 6, ["tags.quick.suggestion-5"] = 6, ["tags.quick.suggestion-6"] = 6,
-        ["tags.quick.suggestion-7"] = 6, ["tags.quick.suggestion-8"] = 6, ["tags.quick.suggestion-9"] = 6,
+        ["tags.quick.suggestion-1"] = 38, ["tags.quick.suggestion-2"] = 38, ["tags.quick.suggestion-3"] = 38,
+        ["tags.quick.suggestion-4"] = 38, ["tags.quick.suggestion-5"] = 38, ["tags.quick.suggestion-6"] = 38,
+        ["tags.quick.suggestion-7"] = 38, ["tags.quick.suggestion-8"] = 38, ["tags.quick.suggestion-9"] = 38,
         // New in revision 7: Diagnostics and Statistics are segments of one Status page (MainPageOrder). Status takes Primary+7 and
         // yields to a saved binding of another command; Diagnostics and Statistics lose their digits (Primary+8 is free) and
         // keep any binding the user saved for them.
@@ -475,6 +529,16 @@ public sealed class EffectiveShortcutBindings
             "tags.quick.previous" => Of("Primary+Up", "PageUp"),
             "tags.quick.mark-next" => Of("Primary+Shift+Down", "Shift+PageDown"),
             "tags.quick.mark-previous" => Of("Primary+Shift+Up", "Shift+PageUp"),
+            // K1 (revision 38): Option+digit types characters in macOS text fields, so numbered suggestions use Control+1..9 on macOS.
+            "tags.quick.suggestion-1" => Of("Control+1"),
+            "tags.quick.suggestion-2" => Of("Control+2"),
+            "tags.quick.suggestion-3" => Of("Control+3"),
+            "tags.quick.suggestion-4" => Of("Control+4"),
+            "tags.quick.suggestion-5" => Of("Control+5"),
+            "tags.quick.suggestion-6" => Of("Control+6"),
+            "tags.quick.suggestion-7" => Of("Control+7"),
+            "tags.quick.suggestion-8" => Of("Control+8"),
+            "tags.quick.suggestion-9" => Of("Control+9"),
             // The Apple delete key is Key.Back; forward Delete needs Fn and stays an extra (like watch.remove).
             "tagging.remove" => Of("Primary+Back", "Delete"),
             // Revision 30: F7/F8 need Fn on an Apple keyboard, so the Booru search field's Watch and Download/Stop get ⌥⌘W / ⌥⌘L first
@@ -482,6 +546,13 @@ public sealed class EffectiveShortcutBindings
             "booru.search.watch" => Of("Primary+Alt+W", "Primary+Shift+F7"),
             "booru.search.download-all" => Of("Primary+Alt+L", "Primary+Shift+F8"),
             "booru.preview-privacy" => Of("Primary+Alt+P", "Primary+Shift+F9"),
+            // Revision 38: Option+S types a character on macOS; Ctrl+Cmd+S matches Ctrl+Cmd+F/K/M and avoids macOS system keys.
+            "media.similar.find" => Of("Control+Primary+S"),
+            // Revision 38: ⌘W stays on window.close (which closes the active Booru tab first on the Booru page), avoiding a shell/booru default conflict.
+            // PageUp/PageDown need Fn on Apple keyboards, so ⇧⌘[ and ⇧⌘] come first for tab switching and ⌘⇞/⌘⇟ stay extras.
+            "booru.tabs.close" => Array.Empty<ShortcutGesture>(),
+            "booru.tabs.previous" => Of("Primary+Shift+OemOpenBrackets", "Primary+PageUp"),
+            "booru.tabs.next" => Of("Primary+Shift+OemCloseBrackets", "Primary+PageDown"),
             _ => null
         };
     }
@@ -584,7 +655,8 @@ public sealed class EffectiveShortcutBindings
                     {
                         var gesture = new ShortcutGesture(g.GetProperty("Key").GetString()!, Array.AsReadOnly(g.GetProperty("Modifiers").EnumerateArray().Select(m => m.GetString()!).ToArray()), g.TryGetProperty("Symbol", out var symbol) ? symbol.GetString() : null);
                         if (InvalidIssueReason(gesture, os) is { } reason) throw reason.ToException();
-                        if (entry.Name is "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all" or "booru.tabs.reopen"
+                        if (entry.Name is "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all"
+                            or "booru.tabs.reopen" or "booru.tabs.new" or "booru.tabs.close" or "booru.tabs.previous" or "booru.tabs.next"
                             && !IsBooruSearchInputGesture(gesture.Resolve(os)))
                             throw new ShortcutIssueReason("booruTextInput", "Use Enter, a function key or a Ctrl/Cmd shortcut in the Booru search field.") { Platform = os }.ToException();
                         gestures.Add(gesture);

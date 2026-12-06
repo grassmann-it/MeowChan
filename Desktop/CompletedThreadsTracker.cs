@@ -49,8 +49,7 @@ internal sealed class CompletedThreadsTracker
         if (present == _observed.Count)
         {
             foreach (DesktopThreadEntry thread in threads)
-                if (!_observed.ContainsKey(thread.Snapshot.Url))
-                    _observed.Add(thread.Snapshot.Url, new ObservedThread(thread.Snapshot.Id, thread.Snapshot.Title));
+                _observed[thread.Snapshot.Url] = new ObservedThread(thread.Snapshot.Id, thread.Snapshot.Title);
             return Array.Empty<CompletedThreadNotice>();
         }
 

@@ -19,7 +19,8 @@ public partial class MainWindow
         CloseGalleryLayoutToast();
         string modeName = Texts.T(mode == GalleryChromeMode.Tag ? "gallery.mode.tag" : "gallery.mode.view");
         FeedbackToastContent? content = null;
-        content = ShowTransientActionNotification(Texts.T("gallery.layout.button"), Texts.T("gallery.layout.resetDone", modeName), ToastDuration.Action,
+        content = ShowTransientActionNotification(Texts.T("gallery.layout.button"), Texts.T("gallery.layout.resetDone", modeName),
+            TimeSpan.FromSeconds(_config.GetFeedbackLimitOptions().Clamped().ToastActionSeconds),
             [
                 new FeedbackToastAction(Texts.T("watch.undo"), () =>
                 {

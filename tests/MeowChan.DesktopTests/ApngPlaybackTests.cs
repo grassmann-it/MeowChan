@@ -153,6 +153,63 @@ public sealed class ApngPlaybackTests
     });
 
     [Fact]
+    public void GalleryKeepsDecodedApngStillWhenAnimationFileLimitIsSmaller() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        byte[] source = await ReadFixtureAsync("finite.png");
+        const string name = "animation.png";
+        const int miB = 1 << 20;
+        const long length = 100L * miB;
+        string path = Path.Combine(temp.Path, name);
+        int iend = FindChunk(source, "IEND"u8);
+        await using (var output = File.Create(path))
+        {
+            await output.WriteAsync(source.AsMemory(0, iend));
+            byte[] chunk = new byte[miB];
+            BinaryPrimitives.WriteInt32BigEndian(chunk, miB - 12);
+            "skIp"u8.CopyTo(chunk.AsSpan(4));
+            BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(miB - 4),
+                PreviewPngIntegrity.Crc32(chunk.AsSpan(4, miB - 8)));
+            for (int i = 0; i < 99; i++) await output.WriteAsync(chunk);
+            int last = miB - source.Length;
+            BinaryPrimitives.WriteInt32BigEndian(chunk, last - 12);
+            BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(last - 4),
+                PreviewPngIntegrity.Crc32(chunk.AsSpan(4, last - 8)));
+            await output.WriteAsync(chunk.AsMemory(0, last));
+            await output.WriteAsync(source.AsMemory(iend));
+        }
+        string digest;
+        await using (FileStream input = File.OpenRead(path))
+            digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(input));
+        MediaAssetReference asset = new(name, name, "original", name, path, length, digest, "", name, true);
+        MediaAssetSnapshot snapshot = new(temp.Path, MediaManifestStatus.Available, 1, "fixture", [asset]);
+        GalleryEntry entry = new(new(new("fixture", "b", "apng"), temp.Path, name), snapshot, asset, null, null, false, false);
+
+        Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+        await using GalleryViewer viewer = new();
+        Window window = new() { Width = 840, Height = 680, Content = viewer };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            TextBlock status = SidePanelDesignTests.ById<TextBlock>(viewer, "GalleryStatus");
+            Image image = SidePanelDesignTests.ById<Image>(viewer, "GalleryImage");
+            Config settings = new() { GalleryImageFileMiB = 128, GalleryAnimationFileMiB = 64 };
+            Config.MediaDecoderOptions.Configure(settings.GetMediaDecoderOptions());
+            await viewer.ShowAsync(entry, CancellationToken.None);
+            Assert.Null(viewer.GifPlayback);
+            Assert.IsAssignableFrom<Bitmap>(image.Source);
+            Assert.Equal(string.Empty, status.Text);
+        }
+        finally
+        {
+            Config.MediaDecoderOptions.Configure(prior);
+            window.Close();
+        }
+    });
+
+    [Fact]
     public void GalleryDisplaysOffsetDisposalWithoutClearingUnchangedPixels() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

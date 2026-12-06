@@ -510,9 +510,9 @@ public sealed partial class MediaPage
     {
         if (term.Field == MediaFilterField.Tag) return ToggleTagFilter(Guid.Parse(term.Value));
         IReadOnlyList<MediaFilterTerm> next = MediaFilterTermSet.Toggled(_terms.ToArray(), term);
-        // MP4: a source tag that switches lists counts against the tags-per-list limit of its new list.
-        if (term.Field == MediaFilterField.SourceTag && _terms.FirstOrDefault(other => MediaFilterTermSet.Identity(other) == MediaFilterTermSet.Identity(term)) is { } held
-            && SourceTagRefusal(held.Toggled()) is { } limit)
+        // A tag, artist or kind term that switches lists counts against its new list.
+        if (_terms.FirstOrDefault(other => MediaFilterTermSet.Identity(other) == MediaFilterTermSet.Identity(term)) is { } held
+            && TagListTermRefusal(held.Toggled()) is { } limit)
         {
             ShowFilterError(limit);
             return limit;
@@ -830,7 +830,7 @@ public sealed partial class MediaPage
     // The shortcut in the tooltip follows the user's current binding.
     private void UpdateSearchTip() => ToolTip.SetTip(_nameFilter, CommandBindings.Tooltip("input.focus-media-search") + "\n" + SearchQueryTip());
 
-    private static string SearchQueryTip() => Texts.T("media.query.tip") + "\n" + Texts.T("media.query.tip.person");
+    private static string SearchQueryTip() => Texts.T("media.query.tip") + "\n" + Texts.T("media.query.tip.person") + "\n" + Texts.T("media.query.tip.sourceCategory");
 
     // The count belongs to the text that produced it: none for an empty name or a refused filter.
     private void UpdateSearchResult()

@@ -351,14 +351,27 @@ internal static class MoebooruParser
                     || success.ValueKind == JsonValueKind.String && string.Equals(success.GetString(), "false", StringComparison.OrdinalIgnoreCase)))
                 throw new ResponseException(Failed("provider-error", "The provider returned an error response.", 200));
             if (!postsElement.TryGetProperty("posts", out JsonElement inner)) throw Malformed();
-            if (postsElement.TryGetProperty("tags", out JsonElement table) && table.ValueKind != JsonValueKind.Null)
+            int tagTables = 0;
+            JsonElement table = default;
+            foreach (JsonProperty property in postsElement.EnumerateObject())
+            {
+                if (property.NameEquals("tags"))
+                {
+                    table = property.Value;
+                    tagTables++;
+                }
+            }
+            if (tagTables == 1 && table.ValueKind != JsonValueKind.Null)
             {
                 if (table.ValueKind != JsonValueKind.Object) throw Malformed();
                 tagTypes = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (JsonProperty entry in table.EnumerateObject())
                 {
                     if (entry.Value.ValueKind != JsonValueKind.String) throw Malformed();
-                    tagTypes[entry.Name] = entry.Value.GetString()!;
+                    string type = entry.Value.GetString()!;
+                    // Conflicting duplicate entries in the tag type table leave the category Unknown.
+                    if (!tagTypes.TryAdd(entry.Name, type) && !string.Equals(tagTypes[entry.Name], type, StringComparison.Ordinal))
+                        tagTypes[entry.Name] = string.Empty;
                 }
             }
             postsElement = inner;

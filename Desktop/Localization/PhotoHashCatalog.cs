@@ -40,6 +40,7 @@ internal static class PhotoHashCatalog
         ("phash.match.videoPoster", "Video (poster image)", "Video (Posterbild)"),
 
         ("phash.action.open", "Open in gallery", "In Galerie öffnen"),
+        ("phash.action.compare", "Compare", "Vergleichen"),
         ("phash.action.refresh", "Refresh", "Aktualisieren"),
         ("phash.action.openSettings", "Open settings…", "Einstellungen öffnen…"),
         ("phash.action.entryUnavailable", "This match is no longer available under the current rules or files.", "Dieser Treffer ist unter den aktuellen Regeln oder Dateien nicht mehr verfügbar."),
@@ -70,5 +71,17 @@ internal static class PhotoHashCatalog
         ("budgets.photoHashDecodeMiBHint", "Maximum estimated native decoder buffer memory reserved across running photo similarity jobs. Default: {0} MiB. Range: {1}–{2} MiB.", "Maximaler geschätzter nativer Decoder-Pufferspeicher über laufende Foto-Ähnlichkeitsaufträge hinweg. Standard: {0} MiB. Bereich: {1}–{2} MiB."),
         ("budgets.photoHashCacheMiB", "Photo similarity: index cache limit (MiB)", "Foto-Ähnlichkeit: Index-Cache-Grenze (MiB)"),
         ("budgets.photoHashCacheMiBHint", "Maximum disk size of the derived local photo similarity database in this profile; original media files are unaffected. Default: {0} MiB. Range: {1}–{2} MiB.", "Maximale Größe der abgeleiteten lokalen Foto-Ähnlichkeitsdatenbank auf dem Datenträger in diesem Profil; Originalmedien bleiben unverändert. Standard: {0} MiB. Bereich: {1}–{2} MiB."),
+        ("budgets.photoHashManifestCacheMiB", "Photo similarity: manifest cache budget (MiB)", "Foto-Ähnlichkeit: Manifest-Cache-Budget (MiB)"),
+        ("budgets.photoHashManifestCacheMiBHint", "Maximum estimated memory kept for parsed local media manifests while indexing and searching similar photos. Default: {0} MiB. Range: {1}–{2} MiB.", "Maximaler geschätzter Arbeitsspeicher für eingelesene lokale Medien-Manifeste beim Indizieren und Suchen ähnlicher Fotos. Standard: {0} MiB. Bereich: {1}–{2} MiB."),
+        ("budgets.photoHashManifestCacheViews", "Photo similarity: manifest cache views", "Foto-Ähnlichkeit: Manifest-Cache-Ansichten"),
+        ("budgets.photoHashManifestCacheViewsHint", "Maximum number of parsed local media manifests kept in memory for photo similarity indexing and searches; older views are dropped first. Default: {0}. Range: {1}–{2}.", "Höchstzahl eingelesener lokaler Medien-Manifeste im Arbeitsspeicher für Foto-Ähnlichkeitsindex und Suche; ältere Ansichten werden zuerst verdrängt. Standard: {0}. Bereich: {1}–{2}."),
+        ("budgets.photoHashMemoEntries", "Photo similarity: verification and skip memo entries", "Foto-Ähnlichkeit: Prüf- und Überspring-Cache-Einträge"),
+        ("budgets.photoHashMemoEntriesHint", "Maximum number of entries kept in memory for each of the verified-file and skipped-photo caches during similarity indexing; oldest entries are evicted first. Default: {0}. Range: {1}–{2}.", "Höchstzahl im Arbeitsspeicher gehaltener Einträge für den Prüf- sowie den Überspring-Cache bei der Foto-Ähnlichkeitsindizierung; älteste Einträge werden zuerst verdrängt. Standard: {0}. Bereich: {1}–{2}."),
+        ("budgets.photoHashPassIntervalSeconds", "Photo similarity: background pass interval (s)", "Foto-Ähnlichkeit: Durchlauf-Intervall im Hintergrund (s)"),
+        ("budgets.photoHashPassIntervalSecondsHint", "Wait time in seconds between completed background photo similarity indexing passes. Default: {0} s. Range: {1}–{2} s.", "Wartezeit in Sekunden zwischen abgeschlossenen Hintergrund-Durchläufen der Foto-Ähnlichkeitsindizierung. Standard: {0} s. Bereich: {1}–{2} s."),
+        ("budgets.photoHashCandidateBatchSize", "Photo similarity: indexing candidate batch size", "Foto-Ähnlichkeit: Kandidaten-Batchgröße beim Indizieren"),
+        ("budgets.photoHashCandidateBatchSizeHint", "Number of media library entries grouped into each candidate page during a background photo similarity pass. Default: {0}. Range: {1}–{2}.", "Anzahl der Medienbibliothek-Einträge pro Kandidaten-Seite in einem Hintergrund-Durchlauf der Foto-Ähnlichkeitsindizierung. Standard: {0}. Bereich: {1}–{2}."),
+        ("budgets.photoHashPreviewParallelism", "Photo similarity: concurrent preview decodes", "Foto-Ähnlichkeit: gleichzeitige Vorschau-Dekodierungen"),
+        ("budgets.photoHashPreviewParallelismHint", "Maximum number of result thumbnails decoded at the same time in the Similar photos window. Default: {0}. Range: {1}–{2}.", "Maximale Anzahl gleichzeitig dekodierter Ergebnis-Vorschaubilder im Fenster „Ähnliche Fotos“. Standard: {0}. Bereich: {1}–{2}."),
     ];
 }

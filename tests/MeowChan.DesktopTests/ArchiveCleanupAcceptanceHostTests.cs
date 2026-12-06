@@ -63,6 +63,103 @@ public sealed class ArchiveCleanupAcceptanceHostTests
     }
 
     [Fact]
+    public async Task PosixFinalHashAllowsProfileAccessAndCancelsWithoutLosingTheJournal()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        const int assetSize = 64 * 1024;
+        await fixture.SeedAsync(assetSize, (id, 1));
+        string media = fixture.Media(id);
+        string original = Path.Combine(media, "asset0.bin");
+        byte[] expected = await File.ReadAllBytesAsync(original);
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+        Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
+
+        using CancellationTokenSource cancellation = new();
+        TaskCompletionSource<(BandwidthLimiter Limit, long OriginalRate, decimal PriorDebt)> boundary =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.AtArchiveCleanupDeletionBoundaryForTests = () =>
+        {
+            BandwidthLimiter limit = Assert.IsType<BandwidthLimiter>(IntegrityReadMeter.ReadLimit);
+            long originalRate = limit.MaxBytesPerSecond;
+            limit.UpdateMaxBytesPerSecond(1);
+            boundary.SetResult((limit, originalRate, limit.OutstandingBytes));
+        };
+        TimeSpan timeout = TimeSpan.FromSeconds(10);
+        Task<ArchiveCleanupExecutionResult> cleanup = Task.Run(() => host.ExecuteArchiveCleanupAsync(plan, cancellation.Token));
+        try
+        {
+            var (limit, _, priorDebt) = await boundary.Task.WaitAsync(timeout);
+            using CancellationTokenSource waitForHash = new(timeout);
+            while (limit.OutstandingBytes < priorDebt + 1)
+                await Task.Delay(10, waitForHash.Token);
+            Assert.False(cleanup.IsCompleted);
+            Assert.False(File.Exists(original));
+            string staged = Assert.Single(Directory.EnumerateFiles(Assert.Single(Directory.EnumerateDirectories(media))));
+
+            await Task.Run(() => new ThreadFavoriteStore(fixture.Profile, host.ProfileLeaseForTests).ReadSnapshot())
+                .WaitAsync(timeout);
+            Assert.False(cleanup.IsCompleted);
+            cancellation.Cancel();
+            ArchiveCleanupExecutionResult result = await cleanup.WaitAsync(timeout);
+            Assert.True(result.Canceled);
+            Assert.Empty(result.Errors);
+            Assert.Empty(result.DeletedThreads);
+            Assert.Equal(0, result.DeletedFileCount);
+            Assert.Equal(expected, await File.ReadAllBytesAsync(staged));
+            Assert.Single(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+        }
+        finally
+        {
+            cancellation.Cancel();
+            if (boundary.Task.IsCompletedSuccessfully)
+            {
+                var (limit, originalRate, _) = await boundary.Task;
+                limit.UpdateMaxBytesPerSecond(originalRate);
+            }
+            await cleanup.WaitAsync(timeout);
+            host.AtArchiveCleanupDeletionBoundaryForTests = null;
+        }
+
+        var retry = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+        Assert.True(retry.CanExecute, string.Join("; ", retry.Reasons));
+        var finished = await host.ExecuteArchiveCleanupAsync(retry);
+        Assert.Empty(finished.Errors);
+        Assert.Equal(new[] { id }, finished.DeletedThreads);
+        Assert.Equal(2, finished.DeletedFileCount);
+        Assert.Empty(Directory.EnumerateDirectories(media));
+        Assert.Empty(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+    }
+
+    [Fact]
+    public async Task PosixCleanupRejectsNewProtectionAfterTheFinalHash()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 1));
+        string media = fixture.Media(id);
+        byte[] expected = await File.ReadAllBytesAsync(Path.Combine(media, "asset0.bin"));
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+        Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
+        host.AfterArchiveCleanupStagingForTests = () =>
+            Assert.True(new MediaRatingStore(fixture.Profile, host.ProfileLeaseForTests)
+                .SetLabel(new(id, "asset0", "original", new string('a', 64)), MediaLabelColors.Red).Changed);
+
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+
+        Assert.NotEmpty(result.Errors);
+        Assert.Empty(result.DeletedThreads);
+        Assert.Equal(0, result.DeletedFileCount);
+        string staged = Assert.Single(Directory.EnumerateFiles(Assert.Single(Directory.EnumerateDirectories(media))));
+        Assert.Equal(expected, await File.ReadAllBytesAsync(staged));
+        Assert.Single(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+    }
+
+    [Fact]
     public async Task OnlyExplicitZeroOneTwoSelectionIsDeletedAndGlobalStateSurvivesReopen()
     {
         using Fixture fixture = new();
@@ -1130,7 +1227,9 @@ public sealed class ArchiveCleanupAcceptanceHostTests
         public string Profile => Path.Combine(_root.Path, "profile");
         public string Output => Path.Combine(_root.Path, "media");
         public string Media(ResourceId id) => StorageLayout.GetThreadDirectory(Output, id.Source, id.Board, id.Thread!);
-        public async Task SeedAsync(params (ResourceId Id, int Count)[] rows)
+        public Task SeedAsync(params (ResourceId Id, int Count)[] rows) => SeedAsync(3, rows);
+
+        public async Task SeedAsync(int assetSize, params (ResourceId Id, int Count)[] rows)
         {
             Directory.CreateDirectory(Profile); Directory.CreateDirectory(Output);
             new Config { DownloadPath = Output, DownloadsPaused = false, SaveUrlsOnExit = true, RememberReadingPosition = true }.SaveConfig(Profile);
@@ -1145,7 +1244,11 @@ public sealed class ArchiveCleanupAcceptanceHostTests
                     Directory.CreateDirectory(directory); Dictionary<string, object> entries = new();
                     for (int i = 0; i < row.Count; i++)
                     {
-                        byte[] bytes = [(byte)i, 17, 29]; string name = $"asset{i}.bin";
+                        byte[] bytes = new byte[assetSize];
+                        bytes[0] = (byte)i;
+                        bytes[1] = 17;
+                        bytes[2] = 29;
+                        string name = $"asset{i}.bin";
                         await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
                         entries[name] = new { MediaIdentifier = $"asset{i}", SourceUrl = "https://offline.invalid/" + name,
                             FileName = name, Length = bytes.Length, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)), Md5 = Convert.ToBase64String(MD5.HashData(bytes)) };

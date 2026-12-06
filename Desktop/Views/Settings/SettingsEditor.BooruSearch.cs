@@ -44,6 +44,15 @@ public partial class SettingsEditor
         + Texts.T("settings.reader.range", BooruLocalTagSuggestionCountMinimum, BooruLocalTagSuggestionCountMaximum);
     internal string BooruLocalTagSuggestionCountHelp => FieldHelp(nameof(BooruLocalTagSuggestionCountInput), BooruLocalTagSuggestionCountHint);
 
+    private decimal? _booruClosedTabsDepth;
+    public decimal? BooruClosedTabsDepth { get => _booruClosedTabsDepth; set => SetField(ref _booruClosedTabsDepth, value, nameof(BooruClosedTabsDepth)); }
+    public int BooruClosedTabsDepthMinimum => Config.BooruClosedTabsDepthMinimum;
+    public int BooruClosedTabsDepthMaximum => Config.BooruClosedTabsDepthMaximum;
+    public string BooruClosedTabsDepthLabel => Texts.T("settings.booru.closedTabsDepth");
+    public string BooruClosedTabsDepthHint => Texts.T("settings.booru.closedTabsDepth.hint",
+        Config.BooruClosedTabsDepthDefault, BooruClosedTabsDepthMinimum, BooruClosedTabsDepthMaximum);
+    public string BooruClosedTabsDepthHelp => FieldHelp(nameof(BooruClosedTabsDepthInput), BooruClosedTabsDepthHint);
+
     private void LoadBooruSearchDraft(Config config)
     {
         LoadBooruTabTitleDraft(config);
@@ -54,6 +63,8 @@ public partial class SettingsEditor
         ResetNumber(BooruSearchPostsPerPageInput, config.BooruSearchPostsPerPage);
         BooruLocalTagSuggestionCount = config.BooruLocalTagSuggestionCount;
         ResetNumber(BooruLocalTagSuggestionCountInput, config.BooruLocalTagSuggestionCount);
+        BooruClosedTabsDepth = config.BooruClosedTabsDepth;
+        ResetNumber(BooruClosedTabsDepthInput, config.BooruClosedTabsDepth);
     }
 
     private void ApplyBooruSearchDraft(Config candidate)
@@ -64,6 +75,7 @@ public partial class SettingsEditor
             BooruLocalTagSuggestionCountMinimum, BooruLocalTagSuggestionCountMaximum);
         candidate.BooruSearchPages = GetInteger(BooruSearchPages, BooruSearchPagesLabel, BooruSearchPagesMinimum, BooruSearchPagesMaximum);
         candidate.BooruSearchPostsPerPage = GetInteger(BooruSearchPostsPerPage, BooruSearchPostsPerPageLabel, BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum);
+        candidate.BooruClosedTabsDepth = GetInteger(BooruClosedTabsDepth, BooruClosedTabsDepthLabel, BooruClosedTabsDepthMinimum, BooruClosedTabsDepthMaximum);
     }
 
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> BooruSearchNumericFields()
@@ -72,16 +84,20 @@ public partial class SettingsEditor
         yield return (BooruLocalTagSuggestionCountInput, BooruLocalTagSuggestionCount, BooruLocalTagSuggestionCountLabel, string.Empty,
             BooruLocalTagSuggestionCountMinimum, BooruLocalTagSuggestionCountMaximum, true);
         yield return (BooruSearchPostsPerPageInput, BooruSearchPostsPerPage, BooruSearchPostsPerPageLabel, string.Empty, BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum, true);
+        yield return (BooruClosedTabsDepthInput, BooruClosedTabsDepth, BooruClosedTabsDepthLabel, string.Empty,
+            BooruClosedTabsDepthMinimum, BooruClosedTabsDepthMaximum, true);
     }
 
-    private void NotifyBooruSearchHelpChanged() => Raise([nameof(BooruSearchPagesHelp), nameof(BooruSearchPostsPerPageHelp), nameof(BooruLocalTagSuggestionCountHelp)]);
+    private void NotifyBooruSearchHelpChanged() => Raise([nameof(BooruSearchPagesHelp), nameof(BooruSearchPostsPerPageHelp),
+        nameof(BooruLocalTagSuggestionCountHelp), nameof(BooruClosedTabsDepthHelp)]);
 
     private void RefreshBooruSearchLabels()
     {
         RefreshBooruTabTitleLabels();
         Raise([nameof(RestoreBooruSearchTabsLabel), nameof(RestoreBooruSearchTabsHint), nameof(BooruSearchPagesLabel),
             nameof(BooruSearchPagesHint), nameof(BooruSearchPostsPerPageLabel), nameof(BooruSearchPostsPerPageHint),
-            nameof(BooruLocalTagSuggestionCountLabel), nameof(BooruLocalTagSuggestionCountHint)]);
+            nameof(BooruLocalTagSuggestionCountLabel), nameof(BooruLocalTagSuggestionCountHint),
+            nameof(BooruClosedTabsDepthLabel), nameof(BooruClosedTabsDepthHint)]);
         NotifyBooruSearchHelpChanged();
     }
 }

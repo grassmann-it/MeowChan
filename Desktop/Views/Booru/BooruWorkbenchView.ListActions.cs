@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -35,10 +36,11 @@ internal sealed partial class BooruWorkbenchView
                 ResultAction.Cancel => BooruResultActionRow.ShortLabel("cancel"),
                 ResultAction.Open => BooruResultActionRow.ShortLabel("open"),
                 ResultAction.Copy => BooruResultActionRow.ShortLabel("copy"),
+                ResultAction.FindSimilar => command.Label,
                 _ => BooruResultActionRow.ShortLabel("media")
             };
             string icon = command.Action == ResultAction.Copy ? "copy" : command.Icon;
-            bool extra = command.Action == ResultAction.ShowInMedia || (command.Action == ResultAction.Cancel && !primary);
+            bool extra = command.Action is ResultAction.ShowInMedia or ResultAction.FindSimilar || (command.Action == ResultAction.Cancel && !primary);
             Button button = new()
             {
                 Name = command.Prefix + postId, Classes = { primary ? "primary" : "ghost" },
@@ -51,7 +53,13 @@ internal sealed partial class BooruWorkbenchView
             if (command.Reason != null) AutomationProperties.SetHelpText(button, command.Reason);
             button.Click += (_, _) => { if (result.IsCurrent()) result.Run(command.Action); };
             if (command.WorkViewId is { } id) RegisterWorkViewAction(button, id, _resultWorkViewButtons);
-            actions.Add(button, label, icon, primary, extra, menu => AddResultItem(menu, result, command, command.Prefix));
+            actions.Add(button, label, icon, primary, extra, menu =>
+            {
+                if (command.Action == ResultAction.FindSimilar)
+                    menu.Command(PhotoSimilarityMenu.CommandId, () => result.Run(command.Action), keyContext: "booru",
+                        availableWhen: () => result.IsCurrent() && result.CanRun(command.Action));
+                else AddResultItem(menu, result, command, command.Prefix);
+            });
             primary = false;
         }
 

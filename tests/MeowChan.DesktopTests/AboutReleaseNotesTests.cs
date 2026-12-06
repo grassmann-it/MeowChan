@@ -153,7 +153,10 @@ public sealed class AboutReleaseNotesTests
             Assert.Same(whatsNew, tabs.SelectedItem);
             Assert.NotNull(notes.Inlines);
             Assert.Contains(notes.Inlines.OfType<Run>(), run => run.FontWeight == FontWeight.SemiBold);
-            Assert.Contains(notes.Inlines.OfType<Run>(), run => run.FontFamily.Name == "monospace");
+            Assert.True(Avalonia.Application.Current!.TryGetResource(ReaderFonts.MonoFamilyResource, Avalonia.Application.Current.ActualThemeVariant, out object? monoResource),
+                "The Workspace.Font.Mono resource is missing.");
+            FontFamily mono = Assert.IsType<FontFamily>(monoResource);
+            Assert.Contains(notes.Inlines.OfType<Run>(), run => run.FontFamily.Name == mono.Name);
             Assert.False(languageNote.IsVisible);
 
             Texts.SetLanguage("de");

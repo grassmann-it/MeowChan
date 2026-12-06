@@ -31,11 +31,26 @@ internal static class GalleryTransportPlacement
 
     /// <summary>
     /// The dock's margin: directly under the picture (the video bar is the dock's first row, nothing separates them); the fallback keeps
-    /// the 8 dip its full-width strip always had above the tools. The bottom is 8 only while no info line follows. With the filmstrip at
-    /// the bottom (GL1) the band is the dock's first row and carries that top margin; the tools surface then sits right under the band.
+    /// the <see cref="WorkspaceMetrics.GalleryChromeGap"/> its full-width strip always had above the tools. The bottom is the shared gap
+    /// only while no info line follows. With the filmstrip at the bottom (GL1) the band is the dock's first row and carries that top margin;
+    /// the tools surface then sits right under the band. While <paramref name="panelDocked"/> is true, the dock shares <c>_body</c> Col 0
+    /// beside the full-height docked side panel, so <c>_body.ColumnSpacing</c> supplies the right gap and the dock drops its own right margin.
     /// </summary>
-    internal static Thickness DockMargin(bool transparencyFallback, bool infoFollows, bool filmstripAbove = false) =>
-        new(8, transparencyFallback && !filmstripAbove ? 8 : 0, 8, infoFollows ? 0 : 8);
+    internal static Thickness DockMargin(bool transparencyFallback, bool infoFollows, bool filmstripAbove = false, bool panelDocked = false)
+    {
+        double gap = WorkspaceMetrics.GalleryChromeGap;
+        return new(gap, transparencyFallback && !filmstripAbove ? gap : 0, panelDocked ? 0 : gap, infoFollows ? 0 : gap);
+    }
+
+    /// <summary>
+    /// The info line's outer margin: uses the shared <see cref="WorkspaceMetrics.GalleryChromeGap"/> on left, bottom, and right,
+    /// dropping the right margin while <paramref name="panelDocked"/> is true so the dock aligns flush with the picture column.
+    /// </summary>
+    internal static Thickness InfoMargin(bool panelDocked = false)
+    {
+        double gap = WorkspaceMetrics.GalleryChromeGap;
+        return new(gap, 0, panelDocked ? 0 : gap, gap);
+    }
 }
 
 // G1 (PLAN-TAGGING-GALERIE-UX-1.1 §3, §6): the viewer applies GalleryChromePlan in one place, ApplyChrome. Every change that can move a
@@ -52,8 +67,8 @@ internal sealed partial class GalleryViewer
     private StackPanel _modeTools = null!;
     private StackPanel _navigationTools = null!, _zoomTools = null!, _mediaTools = null!, _viewTools = null!;
     private Grid _controlsGrid = null!;
-    private readonly ToggleButton _modeView = new() { Name = "GalleryModeView", Classes = { "media-control" }, MinHeight = 32 };
-    private readonly ToggleButton _modeTag = new() { Name = "GalleryModeTag", Classes = { "media-control" }, MinHeight = 32 };
+    private readonly ToggleButton _modeView = new() { Name = "GalleryModeView", Classes = { "gallery-toolbar-action" } };
+    private readonly ToggleButton _modeTag = new() { Name = "GalleryModeTag", Classes = { "gallery-toolbar-action" } };
     // The live region of the mode: in the tree at no size, only its text is for a screen reader (the media page's focus-mode pattern).
     private readonly TextBlock _modeAnnouncement = new()
     {
@@ -115,7 +130,7 @@ internal sealed partial class GalleryViewer
         OnGalleryModeChanged();
     }
 
-    /// <summary>View again after <see cref="StartFreeTagMode"/>: the tag panel closes and the View layout comes back.</summary>
+    /// <summary>View again after <see cref="StartFreeTagMode"/>: the tag panel closes with the mode and the View layout comes back (the switch, Shift+T).</summary>
     internal void EndFreeTagMode()
     {
         if (!_freeTagMode) return;
@@ -126,15 +141,16 @@ internal sealed partial class GalleryViewer
         OnGalleryModeChanged();
     }
 
-    // M1: the tag panel went without the switch (its ×, Ctrl+Shift+T, the side panel's Post segment or ×, the slot closing): a free Tag
-    // mode ends with it, so the switch shows View again and Tag opens the panel anew. A walk keeps its mode (its decision row stays).
-    private void EndFreeTagModeWithPanel()
+    // Q1-L (replaces M1): the tag panel went without the switch (its ×, Primary+Shift+T, the side panel's Post segment or ×, the slot
+    // closing): that collapses the panel only. A Tag mode without a walk stays; the way back to the input is the plan's TagInput block and
+    // the same command that opened the panel. The mode ends with the switch (View, Shift+T), a walk taking over, or the viewer stopping.
+    private void OnFreeTagPanelCollapsed()
     {
         if (!_freeTagMode || _tagging != null) return;
-        _freeTagMode = false;
-        if (_terminalRetirement) return; // the viewer stops: nothing left to present
+        if (_terminalRetirement) { _freeTagMode = false; return; } // the viewer stops: nothing left to present
         RefreshPlaybackControls();
-        OnGalleryModeChanged();
+        ApplyChrome(); // the plan now offers the way back to the input
+        _modeAnnouncement.Text = Texts.T("gallery.mode.announce.tagClosed");
     }
 
     /// <summary>The window tells whether the shown list is a walk of the tagging queue (open or parked); the switch's Tag half follows.</summary>
@@ -203,6 +219,7 @@ internal sealed partial class GalleryViewer
         _modeTools = group;
         _modeTools.Children.Add(_modeView);
         _modeTools.Children.Add(_modeTag);
+        InitializeTagInputButton(_modeTools);
         _modeView.Click += (_, _) => RequestGalleryMode(tag: false);
         _modeTag.Click += (_, _) => RequestGalleryMode(tag: true);
         AutomationProperties.SetLiveSetting(_modeAnnouncement, AutomationLiveSetting.Polite);
@@ -218,12 +235,6 @@ internal sealed partial class GalleryViewer
         bool icons = _compactToolbar;
         _modeView.Content = icons ? CommandBindings.NamedIcon("eye", 16) : view;
         _modeTag.Content = icons ? CommandBindings.NamedIcon("tag", 16) : tagLabel;
-        foreach (ToggleButton button in new[] { _modeView, _modeTag })
-        {
-            button.MinWidth = icons ? WorkspaceMetrics.InputHeight : 0;
-            if (icons) button.Padding = new Thickness(WorkspaceMetrics.Space8, 0);
-            else button.ClearValue(TemplatedControl.PaddingProperty);
-        }
         _modeView.IsChecked = !tag;
         _modeTag.IsChecked = tag;
         foreach ((ToggleButton button, string label) in new[] { (_modeView, view), (_modeTag, tagLabel) })
@@ -235,6 +246,7 @@ internal sealed partial class GalleryViewer
             ToolTip.SetTip(button, tip);
         }
         AutomationProperties.SetName(_modeTools, Texts.T("gallery.mode.name"));
+        PresentTagInputButton();
     }
 
     /// <summary>The switch or its key asks for View (false) or Tag (true); the window starts the walk or the tag panel alone.</summary>
@@ -273,6 +285,7 @@ internal sealed partial class GalleryViewer
             SlideshowRunning = _slideshow?.IsRunning == true,
             PanelDecisions = DecisionRowVisible,
             TagAvailable = _taggingAvailable,
+            TagInputClosed = CanReopenTagInput,
             FocusWalk = _focusWalk,
             Walk = IsTaggingMode
         };
@@ -296,6 +309,7 @@ internal sealed partial class GalleryViewer
             control.IsVisible = visible;
         }
         Show(_modeTools, plan.ModeSwitch);
+        Show(_tagInputButton, plan.TagInput);
         Show(_navigationTools, plan.Nav);
         Show(_zoomTools, plan.Zoom);
         Show(_actual, plan.ActualSize); // S2 stage 4: 1:1 leaves the bar below the tiny width ...
@@ -307,6 +321,8 @@ internal sealed partial class GalleryViewer
         // GL3: the Layout button on the bar, or its rows as a section of "More" (placement in the plan, UX spec S4 GL3+a).
         Show(_layoutButton, plan.LayoutOnBar);
         Show(_layoutSection, plan.More && !plan.LayoutOnBar);
+        // The layout section of "More" carries the filmstrip switch itself; the plain row of the View group would be a second one.
+        Show(_filmstripToggle, !_layoutSection.IsVisible);
         Show(_workViewTools, _workViewTools.Children.Count > 0);
         Show(_toolsToggle, plan.ToolsToggle);
         ApplyCompactTools(plan);
@@ -331,6 +347,7 @@ internal sealed partial class GalleryViewer
         // The video bar is a plan block (Transport); its docked host is visible only while the dock hosts it and the video is shown (the
         // transport left the player, so the player's own visibility no longer hides it).
         _dockTransportHost.IsVisible = GalleryTransportPlacement.DockRowVisible(plan.Transport, TransportHostKind, _video?.IsVisible == true);
+        if (_ratingBadgeSuppressed != RatingBadgeSuppressedByPanel) UpdateFavoriteIndicators(); // the panel's own rating row came or went
         RefreshLayoutMenu(); // GL3: an open layout menu shows what the plan now says (a width, mode or state change under it)
         if (focusLost) RescueChromeFocus();
     }
@@ -339,8 +356,17 @@ internal sealed partial class GalleryViewer
     // bar stays under the picture as a full-width strip, keeps the 8 dip it always had. GL1+GL2: a bottom filmstrip shown in the dock is
     // the dock's first row and takes that margin itself (GalleryFilmstripPlan.BottomBandTop), so the tools surface follows it without a
     // gap. Called from ApplyChrome and, when the band comes or goes in the dock, from UpdateFilmstripPlacement.
-    private void ApplyDockMargin() =>
-        _chrome.Margin = GalleryTransportPlacement.DockMargin(_nativeOverlayFallback, _infoOverlay.IsVisible, _filmstripHeadsDock);
+    private void ApplyDockMargin()
+    {
+        bool panelDocked = DockSharesColumnWithPanel;
+        _chrome.Margin = GalleryTransportPlacement.DockMargin(_nativeOverlayFallback, _infoOverlay.IsVisible, _filmstripHeadsDock, panelDocked);
+        _infoOverlay.Margin = GalleryTransportPlacement.InfoMargin(panelDocked);
+        if (_overlayTransportHost != null)
+        {
+            double gap = WorkspaceMetrics.GalleryChromeGap;
+            _overlayTransportHost.Margin = new Thickness(gap, WorkspaceMetrics.Space4, panelDocked ? 0 : gap, WorkspaceMetrics.Space4);
+        }
+    }
 
     // GL2: the video bar's row above the tools; it shares the dock's surface, so the rows are 4 dip apart and there is no second frame.
     private Control WithDockTransport(Control tools)
@@ -372,10 +398,6 @@ internal sealed partial class GalleryViewer
         Grid.SetRow(_taggingStrip, 1);
         Grid.SetColumn(_taggingStrip, 0);
         Grid.SetColumnSpan(_taggingStrip, 2);
-        _taggingStrip.BorderThickness = new Thickness(0, 1, 0, 0);
-        _taggingStrip.Padding = new Thickness(0, 8, 0, 0);
-        _taggingStrip.Margin = new Thickness(0, 8, 0, 0);
-        _taggingStrip.VerticalAlignment = VerticalAlignment.Stretch;
     }
 
     // A mode change can hide the focused block. Move focus to the mode switch or the picture.

@@ -10,12 +10,14 @@ namespace MeowChan.Desktop;
 /// <summary>Read-only access to an already published video poster. A miss never enters the poster generator.</summary>
 internal sealed record SavedPhotoPoster(string FilePath, RegularProfileFileIdentity Identity)
 {
-    internal static bool HasCacheDirectory(string profile) => Directory.Exists(Path.Combine(profile, "cache", VideoPosterCache.DirectoryName));
+    internal static string CacheDirectory(string profile) => Path.Combine(profile, "cache", VideoPosterCache.DirectoryName);
+
+    internal static bool HasCacheDirectory(string profile) => Directory.Exists(CacheDirectory(profile));
 
     internal static SavedPhotoPoster? Probe(string profile, string videoSha)
     {
         // Callers supply a validated, normalized SHA, never an asset-supplied filename.
-        string path = Path.Combine(profile, "cache", VideoPosterCache.DirectoryName, videoSha + ".png");
+        string path = Path.Combine(CacheDirectory(profile), videoSha + ".png");
         return ReadIdentity(path) is { Size: > 0 and <= VideoPosterCache.MaximumPngBytes } identity
             ? new(path, identity) : null;
     }

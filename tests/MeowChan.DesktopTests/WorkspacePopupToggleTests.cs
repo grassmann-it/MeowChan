@@ -665,6 +665,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             viewer.TagsRequested += _ => viewer.ShowTagPanel(owner);
             Layout(window);
             Assert.False(viewer.IsTagPanelOpen);
+            Assert.False(viewer.ThreadDockExpanded);
             PressCommand(window, "tags.quick.thread-section");
             Layout(window);
             Assert.True(viewer.IsTagPanelOpen);
@@ -672,6 +673,25 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             GalleryThreadDock dock = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadDock>());
             Assert.True(dock.IsExpanded);
             Assert.Equal(Texts.T("gallery.thread"), AutomationProperties.GetName(dock.Header));
+            GalleryThreadTagSection section = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadTagSection>());
+            Assert.Equal(entry.Key.Thread, section.Model?.Thread);
+            Assert.True(section.Input.IsKeyboardFocusWithin);
+            Assert.False(viewer.TagSurface!.Input.IsKeyboardFocusWithin);
+
+            Click(window, dock.Header);
+            viewer.CloseTagPanel();
+            Layout(window);
+            Assert.False(viewer.IsTagPanelOpen);
+            Assert.False(viewer.ThreadDockExpanded);
+            viewer.Focus();
+            PressCommand(window, "media.tags.edit");
+            Layout(window);
+            Assert.True(viewer.IsTagPanelOpen);
+            GalleryThreadDock mediaDock = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadDock>());
+            Assert.False(mediaDock.IsExpanded);
+            Assert.Equal(entry.EntryKey, viewer.TagPanelController?.Entry.EntryKey);
+            Assert.True(viewer.TagSurface!.Input.IsKeyboardFocusWithin);
+            Assert.False(viewer.GetVisualDescendants().OfType<GalleryThreadTagSection>().Any(s => s.Input.IsKeyboardFocusWithin));
         }
         finally { window.Close(); }
     });

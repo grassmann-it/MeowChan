@@ -24,7 +24,8 @@ internal sealed record ThemeRoleView(ThemeUserColor Role, ThemeTokenTheme Theme,
 }
 
 /// <summary>Why Apply is refused: the first variant (Light, then Dark) with a text pair below 4.5 : 1 and, when one role owns it, that role.</summary>
-internal sealed record ThemeApplyBlock(ThemeTokenTheme Theme, string? RoleId, int ErrorCount);
+/// <param name="Issue">The first failing pair of the refused variant (foreground, background surface, measured and required ratio), for the sentence under Apply.</param>
+internal sealed record ThemeApplyBlock(ThemeTokenTheme Theme, string? RoleId, int ErrorCount, ThemeContrastIssue? Issue = null);
 
 /// <summary>How a typed colour was taken.</summary>
 internal enum ThemeHexResult { Changed, Unchanged, Invalid }
@@ -33,16 +34,19 @@ internal enum ThemeHexResult { Changed, Unchanged, Invalid }
 /// Keeps the saved overrides, the draft and a preview for each editable base. Every edit builds a new immutable draft.
 /// A role set to its built-in colour is reset. A draft can be committed once every editable base passes the contrast gate.
 /// </summary>
-internal sealed class ThemeConfiguratorModel
+internal sealed partial class ThemeConfiguratorModel
 {
     private static readonly ThemeTokenTheme[] BothVariants = { ThemeTokenTheme.Light, ThemeTokenTheme.Dark };
     private readonly Func<ThemeTokenTheme, ThemePaletteBase> _baseOf;
     private readonly IReadOnlyList<ThemeTokenTheme> _variants;
     private readonly Dictionary<ThemeTokenTheme, ThemePreview> _previews = new();
     private ThemeColorOverrides _draft;
+    private PersonalAppearance _appearance;
 
-    internal ThemeConfiguratorModel(ThemeColorOverrides saved, Func<ThemeTokenTheme, ThemePaletteBase> baseOf, ThemeTokenTheme? fixedVariant = null)
+    internal ThemeConfiguratorModel(ThemeColorOverrides saved, Func<ThemeTokenTheme, ThemePaletteBase> baseOf, ThemeTokenTheme? fixedVariant = null,
+        PersonalAppearance? appearance = null)
     {
+        SavedAppearance = _appearance = (appearance ?? PersonalAppearance.Default).Normalize();
         Saved = saved ?? throw new ArgumentNullException(nameof(saved));
         _baseOf = baseOf ?? throw new ArgumentNullException(nameof(baseOf));
         _variants = fixedVariant is { } variant ? new[] { variant } : BothVariants;
@@ -58,7 +62,25 @@ internal sealed class ThemeConfiguratorModel
     /// <summary>What the dialog shows and would apply.</summary>
     internal ThemeColorOverrides Draft => _draft;
 
-    internal bool IsDirty => !_draft.Equals(Saved);
+    internal bool IsDirty => !_draft.Equals(Saved) || AppearanceIsDirty;
+
+    /// <summary>TS-11: the personal shape/density/font/reader choices of the profile. They belong to the user, not to a theme.</summary>
+    internal PersonalAppearance SavedAppearance { get; private set; }
+
+    /// <summary>The personal choices the dialog shows; a different selected theme never changes them.</summary>
+    internal PersonalAppearance Appearance => _appearance;
+
+    internal bool AppearanceIsDirty => !_appearance.Equals(SavedAppearance);
+
+    /// <summary>Takes a personal choice into the draft (normalized into its bounds). False when nothing changed.</summary>
+    internal bool SetAppearance(PersonalAppearance appearance) => ReplaceAppearance((appearance ?? throw new ArgumentNullException(nameof(appearance))).Normalize());
+
+    /// <summary>Resets one area to "the theme decides"; the other areas and all colours stay.</summary>
+    internal bool ResetAppearance(PersonalAppearanceArea area) => ReplaceAppearance(_appearance.Reset(area));
+
+    /// <summary>The personal choices of the draft as overrides for the resolver, on top of <paramref name="overrides"/>.</summary>
+    internal PersonalDesignOverrides PersonalOverrides(PersonalDesignOverrides? overrides = null) =>
+        ThemeCustomization.WithAppearance(overrides ?? PersonalDesignOverrides.Empty, _appearance);
 
     /// <summary>The built-in colour of a role's primary seed in a variant (what "reset" returns to).</summary>
     internal Color BuiltIn(ThemeTokenTheme theme, string roleId) => _baseOf(theme).Colors[ThemeUserColors.Require(roleId).Seed];
@@ -131,6 +153,14 @@ internal sealed class ThemeConfiguratorModel
     /// <summary>"Reset all": both variants back to the built-in colours.</summary>
     internal bool ResetAll() => Replace(ThemeColorOverrides.Empty);
 
+    private bool ReplaceAppearance(PersonalAppearance next)
+    {
+        if (next.Equals(_appearance)) return false;
+        _appearance = next;
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
     /// <summary>Sets the accent of the editable variants to a preset.</summary>
     internal bool ApplyPreset(ThemeAccentPreset preset) => Replace(ThemeAccentPresets.Apply(_draft, preset, BuiltInAccent, _variants));
 
@@ -154,7 +184,10 @@ internal sealed class ThemeConfiguratorModel
                 bool IsText(ThemeUserColor role, ThemeContrastIssue issue) => ThemeCustomization.SeedsOf(theme, issue.Foreground).Any(role.Seeds.Contains);
                 string? owner = (ThemeUserColors.All.FirstOrDefault(role => Changed(role) && Errors(role).Any(issue => IsText(role, issue)))
                     ?? ThemeUserColors.All.FirstOrDefault(role => Changed(role) && Errors(role).Length > 0))?.Id;
-                return new ThemeApplyBlock(theme, owner, preview.Contrast.Errors.Count);
+                ThemeContrastIssue? issue = preview.Contrast.Errors.FirstOrDefault(error => error.Ratio != null && owner != null
+                    && ThemeCustomization.SeedsOf(theme, error.Foreground).Any(ThemeUserColors.Require(owner).Seeds.Contains))
+                    ?? preview.Contrast.Errors.FirstOrDefault(error => error.Ratio != null);
+                return new ThemeApplyBlock(theme, owner, preview.Contrast.Errors.Count, issue);
             }
             return null;
         }
@@ -167,6 +200,7 @@ internal sealed class ThemeConfiguratorModel
     internal void MarkSaved(ThemeColorOverrides saved)
     {
         Saved = saved ?? throw new ArgumentNullException(nameof(saved));
+        SavedAppearance = _appearance;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

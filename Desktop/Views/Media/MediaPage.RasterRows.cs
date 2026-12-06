@@ -106,7 +106,8 @@ public sealed partial class MediaPage
     // Taken on the UI thread: the published base, when this presentation only follows a change of the own tags.
     private PresentBase? CaptureTagBase(PresentInputs inputs)
     {
-        if (!inputs.KeepView || _lastPresent is not { } last) return null;
+        if (!inputs.KeepView || inputs.CollectionMembers is not null || _lastPresent is not { } last
+            || last.Inputs.CollectionMembers is not null) return null;
         MediaLibraryUserData before = last.Inputs.UserData, after = inputs.UserData;
         if (ReferenceEquals(before, after) || before.TagSnapshot is null || after.TagSnapshot is null
             || ReferenceEquals(before.TagSnapshot, after.TagSnapshot)) return null;

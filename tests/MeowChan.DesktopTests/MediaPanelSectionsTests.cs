@@ -10,6 +10,40 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaPanelSectionsTests
 {
     [Theory]
+    [InlineData(280)]
+    [InlineData(360)]
+    [InlineData(480)]
+    public void FixedColumnActionPairNeverStacksAndFillsTheRow(double width) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Button undo = new() { Content = "Undo last tag change" };
+        Button stamp = new() { Content = "Apply stamp tags" };
+        PanelActionStack.Present(undo, "rotate-ccw", compactLabel: true, compactSpacing: true, fill: true);
+        PanelActionStack.Present(stamp, "tag", compactLabel: true, compactSpacing: true, fill: true);
+        PanelActionStack actions = new("PinnedActions")
+        {
+            FillRow = true,
+            StackBelowWidth = 0,
+            FixedColumns = 2,
+            Children = { undo, stamp }
+        };
+        MediaPanelSections sections = new() { Width = width - 32, Actions = actions };
+        Window window = new() { Width = 520, Height = 500, Content = sections };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            double rowWidth = sections.Bounds.Width;
+            Assert.Equal(undo.Bounds.Top, stamp.Bounds.Top, 0.5);
+            Assert.Equal(0, undo.Bounds.Left, 0.5);
+            Assert.Equal(rowWidth, stamp.Bounds.Right, 0.5);
+            Assert.Equal(undo.Bounds.Width, stamp.Bounds.Width, 0.5);
+            Assert.Equal(undo.Bounds.Right + 8, stamp.Bounds.Left, 0.5);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData(240)]
     [InlineData(280)]
     [InlineData(360)]

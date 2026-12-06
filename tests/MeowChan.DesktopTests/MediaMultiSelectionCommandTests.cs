@@ -1,4 +1,5 @@
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
@@ -180,4 +181,253 @@ public sealed class MediaMultiSelectionCommandTests
     [InlineData(250_000, 888888)]
     public void TheCounterReservesTheDigitsOfTheShownTileCount(int shown, int sample) =>
         Assert.Equal(sample, MediaPage.CounterReserveSample(shown));
+
+    private static (MediaLibraryEntry[] Saved, MediaLibraryTileRow[] Rows) BuildFiveSavedPlusUnavailableLabelRows(
+        MediaTileEnterTests.Fixture fixture)
+    {
+        MediaLibraryEntryState labelKnown = new(MediaLibraryFlag.No, true, null, false, [], [], null) { LabelKnown = true };
+        MediaLibraryEntryState labelUnknown = new(MediaLibraryFlag.No, true, null, false, [], [], null) { LabelKnown = false };
+        MediaLibraryEntry[] saved = Enumerable.Range(0, 5)
+            .Select(i => fixture.Entries[0] with { AssetId = $"asset-label-{i}", Name = $"label-{i}.jpg" })
+            .ToArray();
+        MediaLibraryEntry missing = fixture.Entries[MediaTileEnterTests.Fixture.MissingIndex];
+        MediaLibraryEntry unlabelable = fixture.Entries[0] with { AssetId = "asset-unlabelable", Name = "unlabelable.jpg" };
+        MediaLibraryEntry[] all = [saved[0], saved[1], missing, saved[2], unlabelable, saved[3], saved[4]];
+        MediaLibraryTileRow[] rows = all.Select((entry, index) => new MediaLibraryTileRow(
+            new MediaLibraryTile(entry, [entry]),
+            index,
+            e => ReferenceEquals(e, unlabelable) ? labelUnknown : labelKnown)).ToArray();
+        return (saved, rows);
+    }
+
+    [Theory]
+    [InlineData("media.label.red")]
+    [InlineData("media.label.yellow")]
+    [InlineData("media.label.green")]
+    [InlineData("media.label.blue")]
+    public void AColorLabelKeyWithSeveralSelectedLabelsAllFiveSavedTilesInPageOrderAndReportsCount(string id) => MediaTileEnterTests.Run(fixture =>
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            var calls = RecordActions(fixture);
+            var (saved, rows) = BuildFiveSavedPlusUnavailableLabelRows(fixture);
+            fixture.Grid.ItemsSource = rows;
+            foreach (int index in new[] { 6, 4, 2, 0, 5, 3, 1 }) fixture.Grid.Selection.Select(index);
+
+            fixture.Page.RunMediaCommandByShortcutAsync(id).GetAwaiter().GetResult();
+
+            Assert.Equal(saved.Select(entry => (Id: id, Entry: entry)).ToArray(), calls);
+            Assert.NotEqual(MediaMenuReasons.SeveralSelected, fixture.SelectionNote);
+            Assert.Equal(MediaPage.FormatBatchLabelStatus(id, 5), fixture.SelectionNote);
+            Assert.Contains("5", fixture.SelectionNote!);
+            Assert.Contains(CommandCatalog.Label(id), fixture.SelectionNote!);
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+        }
+    });
+
+    [Theory]
+    [InlineData(Key.D6, "media.label.red")]
+    [InlineData(Key.D7, "media.label.yellow")]
+    [InlineData(Key.D8, "media.label.green")]
+    [InlineData(Key.D9, "media.label.blue")]
+    public void ColorLabelShortcutKeysWithSeveralSelectedRouteToBatchLabeling(Key key, string id) => MediaTileEnterTests.Run(fixture =>
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            var calls = RecordActions(fixture);
+            var (saved, rows) = BuildFiveSavedPlusUnavailableLabelRows(fixture);
+            fixture.Grid.ItemsSource = rows;
+            for (int index = 0; index < rows.Length; index++) fixture.Grid.Selection.Select(index);
+
+            fixture.Press(fixture.Grid, key);
+
+            Assert.True(fixture.LastHandled);
+            Assert.Equal(saved.Select(entry => (Id: id, Entry: entry)).ToArray(), calls);
+            Assert.Equal(MediaPage.FormatBatchLabelStatus(id, 5), fixture.SelectionNote);
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+        }
+    });
+
+    [Fact]
+    public void LabelingEveryFrozenTargetSurvivesThePassiveRowReplacementCausedByItsFirstWrite() => MediaTileEnterTests.Run(fixture =>
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            var (saved, rows) = BuildFiveSavedPlusUnavailableLabelRows(fixture);
+            fixture.Grid.ItemsSource = rows;
+            foreach (int index in new[] { 6, 5, 3, 1, 0 }) fixture.Grid.Selection.Select(index);
+            List<MediaLibraryEntry> labeled = new();
+            fixture.Page.ExecuteMediaMenuActionAsync = (id, entry, current) =>
+            {
+                Assert.Equal("media.label.red", id);
+                Assert.True(current());
+                labeled.Add(entry);
+                fixture.Grid.ItemsSource = rows.Select(row => row with { }).ToArray();
+                Assert.True(current());
+                return Task.CompletedTask;
+            };
+
+            fixture.Page.RunMediaCommandByShortcutAsync("media.label.red").GetAwaiter().GetResult();
+
+            Assert.Equal(saved, labeled);
+            Assert.Equal(MediaPage.FormatBatchLabelStatus("media.label.red", 5), fixture.SelectionNote);
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+        }
+    });
+
+    [Fact]
+    public void ClearColorLabelWithSeveralSelectedClearsEligibleTilesAndReportsCount() => MediaTileEnterTests.Run(fixture =>
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            var calls = RecordActions(fixture);
+            var (saved, rows) = BuildFiveSavedPlusUnavailableLabelRows(fixture);
+            fixture.Grid.ItemsSource = rows;
+            foreach (int index in new[] { 6, 4, 2, 0, 5, 3, 1 }) fixture.Grid.Selection.Select(index);
+
+            fixture.Page.RunMediaCommandByShortcutAsync("media.label.clear").GetAwaiter().GetResult();
+
+            Assert.Equal(saved.Select(entry => (Id: "media.label.clear", Entry: entry)).ToArray(), calls);
+            Assert.Equal("5 items: label removed", fixture.SelectionNote);
+
+            // When only one selected tile is eligible (the other is missing), the singular form is reported.
+            calls.Clear();
+            fixture.Grid.Selection.Clear();
+            fixture.Grid.Selection.Select(0);
+            fixture.Grid.Selection.Select(2);
+            fixture.Page.RunMediaCommandByShortcutAsync("media.label.clear").GetAwaiter().GetResult();
+            Assert.Equal(new[] { ("media.label.clear", saved[0]) }, calls);
+            Assert.Equal("1 item: label removed", fixture.SelectionNote);
+
+            calls.Clear();
+            fixture.Page.RunMediaCommandByShortcutAsync("media.label.red").GetAwaiter().GetResult();
+            Assert.Equal(new[] { ("media.label.red", saved[0]) }, calls);
+            Assert.Equal("Label: red applied to 1 item.", fixture.SelectionNote);
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+        }
+    });
+
+    [Theory]
+    [InlineData("media.label.red")]
+    [InlineData("media.label.clear")]
+    public void AColorLabelKeyWithSeveralSelectedThatNoneCanTakeSaysUnavailable(string id) => MediaTileEnterTests.Run(fixture =>
+    {
+        var calls = RecordActions(fixture);
+        fixture.Grid.Selection.Select(0);
+        fixture.Grid.Selection.Select(2); // the fixture rows carry no state: LabelKnown is false
+        fixture.Page.RunMediaCommandByShortcutAsync(id).GetAwaiter().GetResult();
+        Assert.Empty(calls);
+        Assert.Equal(MediaMenuReasons.Unavailable, fixture.SelectionNote);
+    });
+
+    [Theory]
+    [InlineData("media.label.red")]
+    [InlineData("media.label.clear")]
+    public void AColorLabelKeyWithSeveralSelectedAndMissingHostHandlerSaysUnavailable(string id) => MediaTileEnterTests.Run(fixture =>
+    {
+        MediaLibraryEntryState labelKnown = new(MediaLibraryFlag.No, true, null, false, [], [], null) { LabelKnown = true };
+        fixture.Grid.ItemsSource = fixture.Rows.Select(row => row with { StateOf = _ => labelKnown }).ToArray();
+        fixture.Grid.Selection.Select(0);
+        fixture.Grid.Selection.Select(2);
+
+        fixture.Page.RunMediaCommandByShortcutAsync(id).GetAwaiter().GetResult();
+
+        Assert.Equal(MediaMenuReasons.Unavailable, fixture.SelectionNote);
+    });
+
+    [Fact]
+    public void BatchLabelStatusTextsFormatCleanlyInEnglishGermanAndAllBundledPacks()
+    {
+        Texts.Initialize();
+        try
+        {
+            Assert.Empty(Texts.Warnings);
+            string[] languages = ["en", "de", .. Texts.BundledPackCodes()];
+            Assert.Equal(12, languages.Length);
+
+            foreach (string code in languages)
+            {
+                Texts.SetLanguage(code);
+                Assert.Equal(code, Texts.Language);
+                Assert.Empty(Texts.Warnings);
+
+                foreach (string key in new[] { "media.label.batch.applied", "media.label.batch.cleared" })
+                {
+                    string? own = Texts.Own(key);
+                    Assert.False(string.IsNullOrWhiteSpace(own), $"{code}: missing {key}");
+                    if (code != "en")
+                        Assert.NotEqual(BuiltInCatalog.English[key], own);
+
+                    string singularKey = key + ".one";
+                    string? ownSingular = Texts.Own(singularKey);
+                    if (PluralRules.Category(code, 1) == PluralRules.Other)
+                        Assert.Null(ownSingular);
+                    else
+                    {
+                        Assert.False(string.IsNullOrWhiteSpace(ownSingular), $"{code}: missing {singularKey}");
+                        if (code != "en")
+                            Assert.NotEqual(BuiltInCatalog.English[singularKey], ownSingular);
+                    }
+                }
+
+                foreach (int count in new[] { 1, 2, 5 })
+                {
+                    string formattedCount = count.ToString("N0", Texts.Culture);
+                    string applied = MediaPage.FormatBatchLabelStatus("media.label.red", count);
+                    Assert.False(string.IsNullOrWhiteSpace(applied));
+                    Assert.DoesNotContain("{", applied);
+                    Assert.DoesNotContain("}", applied);
+                    Assert.Contains(formattedCount, applied);
+                    Assert.Contains(CommandCatalog.Label("media.label.red"), applied);
+
+                    string cleared = MediaPage.FormatBatchLabelStatus("media.label.clear", count);
+                    Assert.False(string.IsNullOrWhiteSpace(cleared));
+                    Assert.DoesNotContain("{", cleared);
+                    Assert.DoesNotContain("}", cleared);
+                    Assert.Contains(formattedCount, cleared);
+                }
+            }
+
+            Texts.SetLanguage("en");
+            Assert.Equal("Label: red applied to 1 item.", MediaPage.FormatBatchLabelStatus("media.label.red", 1));
+            Assert.Equal("Label: red applied to 5 items.", MediaPage.FormatBatchLabelStatus("media.label.red", 5));
+            Assert.Equal("1 item: label removed", MediaPage.FormatBatchLabelStatus("media.label.clear", 1));
+            Assert.Equal("5 items: label removed", MediaPage.FormatBatchLabelStatus("media.label.clear", 5));
+
+            Texts.SetLanguage("de");
+            Assert.Equal("Farblabel: Rot auf 1 Medium angewendet.", MediaPage.FormatBatchLabelStatus("media.label.red", 1));
+            Assert.Equal("Farblabel: Rot auf 5 Medien angewendet.", MediaPage.FormatBatchLabelStatus("media.label.red", 5));
+            Assert.Equal("1 Medium: Farblabel entfernt", MediaPage.FormatBatchLabelStatus("media.label.clear", 1));
+            Assert.Equal("5 Medien: Farblabel entfernt", MediaPage.FormatBatchLabelStatus("media.label.clear", 5));
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+        }
+    }
 }

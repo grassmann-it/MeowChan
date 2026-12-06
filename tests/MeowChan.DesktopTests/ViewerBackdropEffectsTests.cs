@@ -77,8 +77,9 @@ public sealed class ViewerBackdropEffectsTests
     [Theory]
     [InlineData("{}", "Solid", 40, true, 64)]
     [InlineData("{\"ViewerBackdropMode\":null,\"ViewerBackdropIntensityPercent\":null,\"DisableEffectsOnBatteryOrRdp\":null,\"ViewerBackdropCacheEntries\":null}", "Solid", 40, true, 64)]
-    [InlineData("{\"ViewerBackdropMode\":\"Ambient\",\"ViewerBackdropIntensityPercent\":-15,\"DisableEffectsOnBatteryOrRdp\":\"bad\",\"ViewerBackdropCacheEntries\":-3}", "Solid", 0, true, 0)]
+    [InlineData("{\"ViewerBackdropMode\":\"UnknownBackdrop\",\"ViewerBackdropIntensityPercent\":-15,\"DisableEffectsOnBatteryOrRdp\":\"bad\",\"ViewerBackdropCacheEntries\":-3}", "Solid", 0, true, 0)]
     [InlineData("{\"ViewerBackdropMode\":\" blurredmedia \",\"ViewerBackdropIntensityPercent\":250,\"DisableEffectsOnBatteryOrRdp\":false,\"ViewerBackdropCacheEntries\":9999}", "BlurredMedia", 100, false, 512)]
+    [InlineData("{\"ViewerBackdropMode\":\" ambient \",\"ViewerBackdropIntensityPercent\":65,\"DisableEffectsOnBatteryOrRdp\":true,\"ViewerBackdropCacheEntries\":128}", "Ambient", 65, true, 128)]
     [InlineData("{\"ViewerBackdropMode\":42,\"ViewerBackdropIntensityPercent\":\"nope\",\"ViewerBackdropCacheEntries\":\"nope\"}", "Solid", 40, true, 64)]
     public void ConfigJsonRepairsAndClampsMalformedFx05Values(
         string json, string expectedMode, int expectedIntensity, bool expectedBatteryGuard, int expectedCache)
@@ -328,10 +329,10 @@ public sealed class ViewerBackdropEffectsTests
             BooruComponentDispatcher.Wait(viewer.ShowAsync(picture, CancellationToken.None));
             BooruComponentDispatcher.Wait(viewer.PendingBlurredBackdropForTests);
 
-            Grid backdrop = ByName<Grid>(viewer, "GalleryBlurredBackdrop");
-            Image backdropImage = ByName<Image>(viewer, "GalleryBlurredBackdropImage");
-            Assert.False(backdrop.IsVisible);
-            Assert.Null(backdropImage.Source);
+            // Solid allocates no host, image or scrim at all.
+            Assert.Empty(viewer.GetLogicalDescendants().OfType<Grid>().Where(control => control.Name == "GalleryBlurredBackdrop"));
+            Assert.Empty(viewer.GetLogicalDescendants().OfType<Image>().Where(control => control.Name == "GalleryBlurredBackdropImage"));
+            Assert.Empty(viewer.GetLogicalDescendants().OfType<Border>().Where(control => control.Name == "GalleryBlurredBackdropScrim"));
             Assert.Equal(0, workStarts);
             Assert.Equal(0, cache.Count);
             Assert.Equal(0, cache.Hits);
@@ -344,12 +345,62 @@ public sealed class ViewerBackdropEffectsTests
             GalleryEntry video = Entry(directory.Path, "solid-video.webm", []);
             BooruComponentDispatcher.Wait(viewer.ShowAsync(video, CancellationToken.None));
             BooruComponentDispatcher.Wait(viewer.PendingBlurredBackdropForTests);
-            Assert.False(backdrop.IsVisible);
+            Assert.Empty(viewer.GetLogicalDescendants().OfType<Grid>().Where(control => control.Name == "GalleryBlurredBackdrop"));
             Assert.Equal(0, workStarts);
             Assert.Equal(0, posterCalls);
         }
         finally
         {
+            BooruComponentDispatcher.Wait(viewer.DisposeAsync().AsTask());
+            cache.Clear();
+        }
+    });
+
+    [Fact]
+    public void GalleryViewerWarmBackdropCacheDoesNotBypassRevokedMediaRelease() => Run(() =>
+    {
+        EffectsEnvironment.ProbeForTests = () => EffectsEnvironmentSnapshot.Normal;
+        using TempDirectory directory = new();
+        ViewerBlurredBackdropCache<Bitmap> cache = new(capacity: 8);
+        bool released = true;
+        GalleryViewer viewer = new()
+        {
+            BackdropCacheForTests = cache,
+            AllowsMedia = _ => released
+        };
+        try
+        {
+            viewer.ConfigureViewerBackdrop(new ViewerBackdropSettings(
+                Config.ViewerBackdropModeBlurredMedia, 60, DisableOnBatteryOrRdp: true));
+            GalleryEntry picture = ImageEntry(directory.Path, "revoked", SKColors.Crimson, SKColors.Navy);
+            BooruComponentDispatcher.Wait(viewer.ShowAsync(picture, CancellationToken.None));
+            BooruComponentDispatcher.Wait(viewer.PendingBlurredBackdropForTests);
+            Dispatcher.UIThread.RunJobs();
+
+            // Warm the cache for all four orientations while the release is intact.
+            Button rotate = ById<Button>(viewer.OverflowMenuContent, "gallery.rotate");
+            for (int turn = 0; turn < 3; turn++)
+            {
+                rotate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                BooruComponentDispatcher.Wait(viewer.PendingBlurredBackdropForTests);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Grid backdrop = ByName<Grid>(viewer, "GalleryBlurredBackdrop");
+            Image backdropImage = ByName<Image>(viewer, "GalleryBlurredBackdropImage");
+            Assert.True(backdrop.IsVisible);
+            long hitsBefore = cache.Hits;
+
+            released = false;
+            rotate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); // back to the warm 0-degree entry
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(hitsBefore, cache.Hits);
+            Assert.False(backdrop.IsVisible);
+            Assert.Null(backdropImage.Source);
+        }
+        finally
+        {
+            EffectsEnvironment.ProbeForTests = null;
             BooruComponentDispatcher.Wait(viewer.DisposeAsync().AsTask());
             cache.Clear();
         }
@@ -622,7 +673,7 @@ public sealed class ViewerBackdropEffectsTests
         try
         {
             string[] expectedCodes = ["cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"];
-            Assert.Equal(11, ViewerBackdropCatalog.Entries.Length);
+            Assert.Equal(12, ViewerBackdropCatalog.Entries.Length);
 
             foreach ((string key, string english, string german) in ViewerBackdropCatalog.Entries)
             {

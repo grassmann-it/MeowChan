@@ -2,7 +2,32 @@
 
 ## 1.2.0
 
+- Customize the toolbars of the reader, the archive results, Downloads, the media library header and the gallery: right-click a bar (or press the menu
+  key) and choose **Customize toolbar…**. Choose which actions stand on the bar and which always sit under **More (⋯)**, pin actions so they leave the
+  bar last when the window is narrow, reorder them by dragging the handle or with Alt+↑/↓ (⌥ on macOS), and show icons only or icons with text.
+  **Restore defaults** brings back the work view's layout. The choice is saved per profile and included in the settings export.
+- Archive, Media, Plugins and Status share one page header: the title, one primary
+  action and a "More" menu on a single row. Under Interface, set how much room the
+  title keeps before the actions move below it.
+- The status line and the footer buttons now share one slim 40 px bottom band. Under
+  **Settings → Appearance** you can show the footer buttons as icons only (names and
+  shortcuts stay in the tooltips) and set how much width the status text keeps
+  before the buttons shrink (default 144, from 80 to 480).
 - Open What's new from the About window to read the installed version's changes offline.
+- The Light and Dark themes have a new surface ladder: page, panels, fields and
+  popups are told apart by lightness instead of outlines, Dark no longer uses pure
+  black, and fields are lighter than the page in Light. The earlier look stays
+  available as **Classic (dark)** and **Classic (light)** under **Settings →
+  Interface → Theme**.
+- Icon buttons no longer carry an outline, and panels, sections and the title and
+  footer bars are set apart by their surface instead of a frame. Buttons that
+  say something keep their outline.
+- The accent colour is used more sparingly: the empty-state buttons in
+  Downloads, Boards, Archive, Sources and Plugins are normal buttons, so a view
+  has one filled primary action, and "Chan" in the title bar is no longer
+  accent-coloured.
+- Typography now follows one scale: only the regular and semi-bold weights, tabular
+  figures on counters and tables, and the title-bar tagline is no longer italic.
 - Choose which bundled sources to enable during setup. If a bundled plugin needs
   repair, review it from the startup warning and confirm it for the next start.
 - Search and filter sources and plugins in one place, and open their details
@@ -125,8 +150,9 @@
   **Settings → Storage and limits → Advanced: plugin processes** (default 2,
   range 2–10; applies after restart). The Plugins page distinguishes live
   isolation from pending isolation for the next start.
-- Under Marketplace settings (when `MEOWCHAN_ENABLE_MARKETPLACE=1` is enabled),
-  **Maximum repositories** is now configurable (default 8, range 1–32).
+- The plugin marketplace is not part of 1.2.0 and arrives with 1.4.0. Local
+  plugin installation and existing plugins are unchanged; saved marketplace
+  settings are kept.
 - Repeated HTTP 429 responses without `Retry-After` now keep escalating across
   host cooldown expirations until the host has stayed quiet for **Quiet period
   for resetting the HTTP 429 counter** (default 10 min, range 1–60 min),

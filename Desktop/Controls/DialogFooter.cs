@@ -7,14 +7,16 @@ using Avalonia.Layout;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>
-/// The one action footer of every dialog (modals plan MD1): status or progress on the left, secondary actions, then the
-/// primary action right-most. The buttons keep their own classes (<c>primary</c>, <c>danger</c>, <c>subtle</c>), names,
+/// The one action footer of every dialog (modals plan MD1): status or progress on the left, then the actions in the platform's order
+/// (<see cref="PlatformManners"/>: primary right-most on macOS and GNOME, primary left of Cancel on Windows and KDE). Three tiers: the
+/// primary action (accent or danger), the secondary ones (default look), and the quiet leading actions (subtle) at the left edge. The buttons keep their own classes (<c>primary</c>, <c>danger</c>, <c>subtle</c>), names,
 /// commands and enabled state; the footer only orders and spaces them (8 dip, wrapping into further lines when narrow).
 /// </summary>
 /// <remarks>
 /// Rule 2.1 (polish plan 04.12.2026): feedback ("Saved.") stands at the left of the footer, never above the content; managing actions
 /// (Save filters, Rename…, Delete…) go to the left as <c>leading</c> actions, never between Cancel/Close and the primary action; on the
-/// right only Cancel or Close (<c>secondary</c>) and the primary action right-most. Tab goes left to right in that visual order.
+/// right only Cancel or Close (<c>secondary</c>) and the primary action in <see cref="PlatformManners.Current"/>'s order.
+/// Tab goes left to right in that visual order.
 /// The primary slot is the dialog's default way out (Close, Save, Discard), not necessarily an accent button. × in the
 /// title bar always cancels or closes and never confirms, so a dialog whose only action is Close may leave the footer out.
 /// </remarks>
@@ -31,13 +33,13 @@ internal static class DialogFooter
     /// </summary>
     /// <param name="leading">Managing actions at the left edge, before the status (rule 2.1); null or empty keeps the footer as before.</param>
     internal static Border Build(Control? primary, IReadOnlyList<Control>? secondary = null, Control? status = null, bool statusAbove = false,
-        IReadOnlyList<Control>? leading = null)
+        IReadOnlyList<Control>? leading = null, DialogButtonOrder? order = null)
     {
         WrapPanel actions = new()
         {
             Name = ActionsName, VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-actions" }
         };
-        foreach (Control control in Order(primary, secondary)) actions.Children.Add(control);
+        foreach (Control control in Order(primary, secondary, order)) actions.Children.Add(control);
         Border footer = new();
         footer.Classes.Add("workspace-dialog-footer");
         if (leading is { Count: > 0 }) { footer.Child = LeadingRow(actions, leading, status, statusAbove); return footer; }
@@ -67,14 +69,14 @@ internal static class DialogFooter
     /// panels first, so a control keeps its single parent.
     /// </summary>
     internal static void Fill(Border host, Control? primary, IReadOnlyList<Control>? secondary = null, Control? status = null, bool statusAbove = false,
-        IReadOnlyList<Control>? leading = null)
+        IReadOnlyList<Control>? leading = null, DialogButtonOrder? order = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         host.Child = null;
-        foreach (Control control in Order(primary, secondary)) Detach(control);
+        foreach (Control control in Order(primary, secondary, order)) Detach(control);
         if (leading != null) foreach (Control control in leading) Detach(control);
         if (status != null) Detach(status);
-        Border built = Build(primary, secondary, status, statusAbove, leading);
+        Border built = Build(primary, secondary, status, statusAbove, leading, order);
         Control? content = built.Child;
         built.Child = null;
         host.Child = content;
@@ -134,17 +136,24 @@ internal static class DialogFooter
         }
     }
 
-    /// <summary>Left-to-right order of the actions: the secondary ones as given, the primary one last.</summary>
-    internal static IReadOnlyList<Control> Order(Control? primary, IReadOnlyList<Control>? secondary)
+    /// <summary>
+    /// Left-to-right order of the actions for a platform (<see cref="PlatformManners"/>): <see cref="DialogButtonOrder.PrimaryRight"/> puts the
+    /// secondary ones as given and the primary one last (macOS, GNOME); <see cref="DialogButtonOrder.PrimaryLeft"/> puts the primary one first
+    /// (Windows, KDE). Without <paramref name="order"/> the running platform decides. Leading (managing) actions are not part of this: they
+    /// stay at the left edge on every platform, and Tab follows the visual order either way.
+    /// </summary>
+    internal static IReadOnlyList<Control> Order(Control? primary, IReadOnlyList<Control>? secondary, DialogButtonOrder? order = null)
     {
+        DialogButtonOrder resolved = order ?? PlatformManners.CurrentDialogButtonOrder;
         List<Control> ordered = new();
+        if (primary != null && resolved == DialogButtonOrder.PrimaryLeft) ordered.Add(primary);
         if (secondary != null)
             foreach (Control control in secondary)
             {
                 ArgumentNullException.ThrowIfNull(control);
                 if (!ReferenceEquals(control, primary)) ordered.Add(control);
             }
-        if (primary != null) ordered.Add(primary);
+        if (primary != null && resolved == DialogButtonOrder.PrimaryRight) ordered.Add(primary);
         return ordered;
     }
 }

@@ -21,12 +21,14 @@ public partial class MainWindow
         DownloadTargetWaitBannerModel? model = DownloadTargetWaitBannerModel.From(states);
         if (model == null)
         {
+            if (DownloadTargetWaitBanner.IsVisible && DownloadTargetWaitBanner.IsKeyboardFocusWithin)
+                RestoreFeedbackDismissFocus();
             DownloadTargetWaitBanner.IsVisible = false;
             _downloadTargetWaitKey = null;
             return;
         }
 
-        // Progress frames publish the same waiting targets repeatedly; only re-announce when the text actually changes.
+        // Progress frames publish the same waiting targets repeatedly; only re-announce and update labels when text or language changes.
         string key = Texts.Language + "\u0001" + model.Message;
         if (_downloadTargetWaitKey != key)
         {
@@ -34,11 +36,12 @@ public partial class MainWindow
             DownloadTargetWaitText.Text = model.Message;
             AutomationProperties.SetName(DownloadTargetWaitText, model.AccessibleName);
             AutomationProperties.SetLiveSetting(DownloadTargetWaitText, AutomationLiveSetting.Polite);
+            DownloadTargetWaitCheckButton.Content = Texts.T("targets.check");
+            CommandBindings.EnsureIconBeforeText(DownloadTargetWaitCheckButton, "refresh-cw");
+            DownloadTargetWaitDiagnosticsButton.Content = Texts.T("feedback.open");
         }
+        TrackFeedbackReturnFocus();
         DownloadTargetWaitBanner.IsVisible = true;
-        DownloadTargetWaitCheckButton.Content = Texts.T("targets.check");
-        CommandBindings.EnsureIconBeforeText(DownloadTargetWaitCheckButton, "refresh-cw");
-        DownloadTargetWaitDiagnosticsButton.Content = Texts.T("feedback.open");
         DownloadTargetWaitCheckButton.IsEnabled = !_checkingDownloadTargets;
     }
 
@@ -53,14 +56,18 @@ public partial class MainWindow
         }
         catch (Exception error)
         {
-            ShowNotification(Texts.T("notification.error"), UserFacingError.Report(error, "Checking download targets"),
-                NotificationType.Error, operation: "targets.check");
+            if (!_isClosing)
+                ShowNotification(Texts.T("notification.error"), UserFacingError.Report(error, "Checking download targets"),
+                    NotificationType.Error, operation: "targets.check");
         }
         finally
         {
             _checkingDownloadTargets = false;
-            DownloadTargetWaitCheckButton.IsEnabled = true;
-            RefreshDownloadTargetWaitBanner(_session.Projection.TargetWaitStates);
+            if (!_isClosing)
+            {
+                DownloadTargetWaitCheckButton.IsEnabled = true;
+                RefreshDownloadTargetWaitBanner(_session.Projection.TargetWaitStates);
+            }
         }
     }
 

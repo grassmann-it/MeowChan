@@ -91,6 +91,7 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
     [InlineData("derpibooru.org", false, "[Derpibooru]")]
     [InlineData("aibooru.online", false, "[AIBooru]")]
     [InlineData("other.invalid", false, "api_key=***")]
+    [InlineData("redirect.invalid", false, "next=https://watch.invalid/thread/123&api_key=***")]
     public async Task FaultingAdmissionInputReachesTheLastNetLogAndBothOutputFormatters(string host, bool userinfo, string marker)
     {
         Canaries canaries = new();
@@ -153,6 +154,7 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
     [InlineData("derpibooru.org", false, "[Derpibooru]")]
     [InlineData("aibooru.online", false, "[AIBooru]")]
     [InlineData("other.invalid", false, "api_key=***")]
+    [InlineData("redirect.invalid", false, "next=https://watch.invalid/thread/123&api_key=***")]
     public void DiagnosticSnapshotRedactsDisplayAndCopyTextButPreservesFactsAndActionIdentity(string host, bool userinfo, string marker)
     {
         Canaries canaries = new();
@@ -233,8 +235,9 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
     [InlineData("API_%4bEY")]
     public void RedactionMasksOnlyMatchingQueryValuesOnOtherHosts(string name)
     {
-        string input = $"First <https://other.invalid/path?public=0&{name}=SECRET&{name}=ALSO-SECRET&public=1#section>"
-            + " then https://watch.invalid/thread?context=public";
+        const string publicUrl = "https://watch.invalid/thread?context=http://links.invalid/123&public=1#section";
+        string input = $"First <https://other.invalid/path?public=0&next=http://links.invalid/123&{name}=SECRET&{name}=ALSO-SECRET&public=1#section>"
+            + " then " + publicUrl;
         string expected = input.Replace("=SECRET", "=***", StringComparison.Ordinal)
             .Replace("=ALSO-SECRET", "=***", StringComparison.Ordinal);
 
@@ -257,6 +260,17 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
     {
         const string input = "https://other.invalid/?token=https://SECRET.invalid&login=ALSO-SECRET#section";
         Assert.Equal("https://other.invalid/?token=***&login=***#section", DesktopLog.RedactText(input));
+    }
+
+    [Theory]
+    [InlineData("&")]
+    [InlineData("?")]
+    public void RedactionKeepsTheQueryAcrossEmbeddedUrlsAndStopsAtTheFragmentOrTokenBoundary(string separator)
+    {
+        string prefix = "https://other.invalid/?next=https://links.invalid/http://nested.invalid/path" + separator;
+        const string suffix = "#section&token=public https://watch.invalid/path&token=public";
+        Assert.Equal(prefix + "api_key=***&login=***" + suffix,
+            DesktopLog.RedactText(prefix + "api_key=SECRET&login=ALSO-SECRET" + suffix));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -287,6 +301,7 @@ public sealed class CredentialCanaryBaselineTests : IDisposable
         {
             "derpibooru.org" => $"https://{host}/search?q=cat&key={Query}",
             "aibooru.online" => $"https://{host}/posts?tags=cat&api_key={Query}&login={User}",
+            "redirect.invalid" => $"https://{host}/posts?next=https://watch.invalid/thread/123&api_key={Query}",
             _ => $"https://{(userinfo ? User + ":" + Password + "@" : "")}{host}/posts?tags=cat&api_key={Query}"
         };
     }

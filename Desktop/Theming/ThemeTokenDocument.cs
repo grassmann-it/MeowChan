@@ -35,6 +35,12 @@ public enum ThemeTokenDiagnosticCode
     ElevationShadowForbidden,
     InsufficientContrast,
     DeferredSection,
+    FontFormat,
+    FontLicense,
+    FontFamily,
+    FontMissing,
+    FontCoverage,
+    FontLoad,
 }
 
 /// <summary>One structured diagnostic naming the exact token path that caused a warning or rejection.</summary>
@@ -100,7 +106,8 @@ internal static partial class ThemeTokenDocumentFile
     internal static ThemeTokenParseResult Parse(
         ReadOnlyMemory<byte> bytes,
         int maxEntries = DesignTokenBounds.ThemeTokenMaxEntriesDefault,
-        int maxBytes = DesignTokenBounds.ThemeFileLimitKiBDefault * 1024)
+        int maxBytes = DesignTokenBounds.ThemeFileLimitKiBDefault * 1024,
+        bool savedTheme = false)
     {
         int boundedBytes = Math.Clamp(maxBytes, DesignTokenBounds.ThemeFileLimitKiBMinimum * 1024, DesignTokenBounds.ThemeFileLimitKiBMaximum * 1024);
         if (bytes.Length > Math.Max(ThemeFile.MaximumBytes, boundedBytes))
@@ -141,7 +148,7 @@ internal static partial class ThemeTokenDocumentFile
                 return Fail("$", ThemeTokenDiagnosticCode.TooLarge, $"Theme file exceeds the configured limit of {boundedBytes / 1024} KiB.");
             CheckNestedDuplicates(document.RootElement, "$", diagnostics);
             if (HasError(diagnostics)) return new(null, diagnostics.AsReadOnly());
-            return ParseV2(root, boundedEntries, diagnostics);
+            return ParseV2(root, boundedEntries, diagnostics, savedTheme);
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
@@ -316,7 +323,8 @@ internal static partial class ThemeTokenDocumentFile
         }
     }
 
-    private static ThemeTokenParseResult ParseV2(Dictionary<string, JsonElement> root, int maxEntries, List<ThemeTokenDiagnostic> diagnostics)
+    private static ThemeTokenParseResult ParseV2(Dictionary<string, JsonElement> root, int maxEntries,
+        List<ThemeTokenDiagnostic> diagnostics, bool savedTheme)
     {
         // Reject forbidden outer-chrome/code-injection fields immediately at root.
         foreach (string key in root.Keys)
@@ -365,7 +373,7 @@ internal static partial class ThemeTokenDocumentFile
             else
             {
                 defaultBase = baseTheme;
-                ThemeVariantLayer layer = ParseVariantLayer(root, "$", ref entryCount, maxEntries, diagnostics, isRootSingleVariant: true);
+                ThemeVariantLayer layer = ParseVariantLayer(root, "$", ref entryCount, maxEntries, diagnostics, isRootSingleVariant: true, savedTheme);
                 variants[baseTheme] = layer;
             }
         }
@@ -406,7 +414,8 @@ internal static partial class ThemeTokenDocumentFile
                             "The same variant was declared twice."));
                         continue;
                     }
-                    variants.Add(theme, ParseVariantLayer(layerFields, "variants." + variantKey, ref entryCount, maxEntries, diagnostics, isRootSingleVariant: false));
+                    variants.Add(theme, ParseVariantLayer(layerFields, "variants." + variantKey, ref entryCount, maxEntries, diagnostics,
+                        isRootSingleVariant: false, savedTheme));
                 }
                 defaultBase = variants.ContainsKey(ThemeTokenTheme.Dark) ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
             }
@@ -422,12 +431,6 @@ internal static partial class ThemeTokenDocumentFile
         foreach (var (theme, layer) in variants)
         {
             string prefix = hasBase ? "" : "variants." + theme + ".";
-            if (layer.Typography is { } type)
-            {
-                if (type.Ui != null || type.UiFontFamily != null) WarnDeferred(prefix + "type.ui.source", diagnostics);
-                if (type.Reading != null || type.ReadingFontFamily != null) WarnDeferred(prefix + "type.reading", diagnostics);
-                if (type.Mono != null || type.MonoFontFamily != null) WarnDeferred(prefix + "type.mono", diagnostics);
-            }
             if (layer.Components?.CardBorderDip != null) WarnDeferred(prefix + "components.cardBorder", diagnostics);
             if (layer.Components?.TagPillShape != null) WarnDeferred(prefix + "components.tagPillShape", diagnostics);
         }
@@ -505,7 +508,7 @@ internal static partial class ThemeTokenDocumentFile
         ref int entryCount,
         int maxEntries,
         List<ThemeTokenDiagnostic> diagnostics,
-        bool isRootSingleVariant)
+        bool isRootSingleVariant, bool savedTheme)
     {
         string PathOf(string field) => prefix == "$" ? field : prefix + "." + field;
 
@@ -589,7 +592,7 @@ internal static partial class ThemeTokenDocumentFile
             if (typography != null)
                 diagnostics.Add(new(ThemeTokenDiagnosticSeverity.Error, PathOf("type"), ThemeTokenDiagnosticCode.InvalidValue,
                     "Use a single typography section."));
-            typography = ParseType(typeEl, PathOf("type"), diagnostics);
+            typography = ParseType(typeEl, PathOf("type"), diagnostics, savedTheme);
         }
 
         // Layer 2: Motion scale & easing preset.

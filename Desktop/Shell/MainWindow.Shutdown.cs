@@ -59,6 +59,9 @@ public partial class MainWindow
 
     protected override void OnClosed(EventArgs e)
     {
+        MeowChan.Desktop.Theming.ThemeRuntime.StopFollowingSystemAccent();
+        MeowChan.Desktop.Theming.SystemFontService.Shutdown();
+        DetachThemeStudioLive();
         ReleaseWindowMaterial();
         base.OnClosed(e);
         // The window is gone, so the process should follow at once. Whatever still holds it (an exit handler, a foreground thread)
@@ -354,6 +357,8 @@ public partial class MainWindow
     private void ReleaseShellForShutdown()
     {
         _session.ProjectionPublished -= OnSessionChanged;
+        _session.ThreadDownloadsCompleted -= OnThreadDownloadsCompleted;
+        _session.SetDownloadCompletionTracking(false);
         DisposeHiddenShell();
         DisposeSystemNotifications();
         _session.StartupPreviewChanged -= OnStartupPreviewChanged;

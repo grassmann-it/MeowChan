@@ -76,6 +76,16 @@ public partial class ArchivePage
         get => _readingFontSizePreference;
         set { _readingFontSizePreference = value; ArchivePosts.FontSize = value; }
     }
+
+    internal void ApplyReaderTypography(double size, int lineHeightPercent)
+    {
+        if (size == ArchivePosts.FontSize && lineHeightPercent == ArchivePosts.GetValue(ReaderBodyTextBlock.LineHeightPercentProperty)) return;
+        Func<Task>? keepSelected = CaptureReaderCountLayoutCorrection();
+        ReadingFontSizePreference = size;
+        ArchivePosts.SetValue(ReaderBodyTextBlock.LineHeightPercentProperty, lineHeightPercent);
+        ReaderReferenceBody.SetValue(ReaderBodyTextBlock.LineHeightPercentProperty, lineHeightPercent);
+        if (keepSelected != null) _ = keepSelected();
+    }
     // "Fit": a post card is as wide as its content, left-aligned, up to ReaderNavigationLayout.CardMaxWidth (a style on the
     // list sets alignment and maximum on the containers, so a change is one class switch and costs no extra layout pass per
     // scroll). "Column": cards stretch up to the same cap and the column is centred. "Full": cards use the whole list.
@@ -496,6 +506,7 @@ public partial class ArchivePage
             pane.Children.Add(export);
             ReaderHostingStep("detach.08");
             _largeReader = true;
+            SyncArchiveDock();
             ReaderHostingStep("detach.09");
             // A disposable override preserves the original value source (including
             // styles, bindings and an unset local value) when the pane is reattached.
@@ -541,6 +552,7 @@ public partial class ArchivePage
         StopObservingReaderMediaKeys();
         ++_readerFocusRequest;
         _largeReader = false;
+        SyncArchiveDock();
         _readerTabScope?.Dispose();
         _readerTabScope = null;
         pane.ClearValue(ReaderPostLayout.LargeReaderProperty);
@@ -825,6 +837,7 @@ public partial class ArchivePage
         }
         else if (!barWasVisible) ShowReaderNavigation();
         UpdateReaderNavigationLayout();
+        UpdateArchiveSelectHint();
     }
 
     // The counters ("3 / 27" threads, "12 / 405" posts) and their tooltips / accessible names; rebuilt only when a number or the language changed.
@@ -1167,7 +1180,7 @@ public partial class ArchivePage
         if (!previous && !ShortcutService.Current.Matches(e, "pagination.next")) return false;
         bool readReady = CanRead && !_busy && !_ended && !IsFilenameSearchOpen && _referenceCancellation == null;
         if (!ReaderPaging.CanPageReferences(previous, readReady, _thread != null, _backlinkPost != null,
-            _referenceOffset, _referenceTotal, PageSize)) return false;
+            _referenceOffset, _referenceTotal, BacklinksPageSize)) return false;
         e.Handled = true;
         RoutedEventArgs click = new(Button.ClickEvent);
         if (previous) OnPreviousReferences(this, click); else OnNextReferences(this, click);

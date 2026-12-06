@@ -12,6 +12,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Controls.Templates;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
@@ -29,6 +30,11 @@ namespace MeowChan.Desktop;
 internal sealed class BooruMediaDetailsDialog : Window
 {
     internal const string DialogName = "BooruMediaDetailsDialog";
+    private readonly string _postId;
+    private readonly string _providerName;
+    // Every localized string of the built body, so a language change re-applies it without re-reading the catalog.
+    private readonly List<Action> _textUpdates = new();
+    private bool _closed;
     private readonly TextBlock _status = new() { Name = "BooruDetailsStatus", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Func<bool>? _allowsContent;
     private bool _revoked;
@@ -71,31 +77,30 @@ internal sealed class BooruMediaDetailsDialog : Window
         _isSearchAvailable = isSearchAvailable;
         _prepareSearch = prepareSearch;
         Name = DialogName;
-        providerName ??= Texts.T("booru.media.badge");
-        Title = Texts.T("booru.media.detail.title", postId, providerName);
+        _postId = postId;
+        _providerName = providerName ?? Texts.T("booru.media.badge");
+        Title = Texts.T("booru.media.detail.title", _postId, _providerName);
         // Modals plan MD2: a read-only modal details dialog on the form step (fitted to the screen). The title stands in
-        // the title bar only, and a lone Close button is left out: × at the top right and Escape close it.
-        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
+        // the title bar only, and a lone Close button is left out: × at the top right and Escape close it. An 80-tag list
+        // is worth the maximize button this step offers.
+        DialogWindow.Configure(this, DialogSize.M, modal: true);
 
         StackPanel body = new()
         {
             Classes = { "workspace-dialog-content" },
             [!MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody")
         };
-        StackPanel file = new() { Classes = { "workspace-section-header" }, Children = { Badges(details, providerName) } };
+        StackPanel file = new() { Classes = { "workspace-section-header" }, Children = { Badges(details) } };
         foreach (string line in fileLines)
             file.Children.Add(new SelectableTextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
-        if (details == null) file.Children.Add(Note("BooruDetailsUnavailable", Texts.T("booru.media.details.unavailable")));
+        if (details == null) file.Children.Add(Note("BooruDetailsUnavailable", "booru.media.details.unavailable"));
         else file.Children.Add(PostRow(details));
         body.Children.Add(new Border { Classes = { "workspace-section" }, Child = file });
         if (details != null)
         {
-            body.Children.Add(Section("BooruVersions", Texts.T("booru.media.variants.heading"), VariantLines(details),
-                Texts.T("booru.media.variants.note")));
-            body.Children.Add(Section("BooruProvider", Texts.T("booru.media.provider.heading"), ProviderLines(details),
-                Texts.T("booru.media.provider.note")));
-            body.Children.Add(Section("BooruFindings", Texts.T("booru.media.findings.heading"), FindingLines(details),
-                Texts.T("booru.media.findings.note")));
+            body.Children.Add(Section("BooruVersions", "booru.media.variants.heading", () => VariantLines(details), "booru.media.variants.note"));
+            body.Children.Add(Section("BooruProvider", "booru.media.provider.heading", () => ProviderLines(details), "booru.media.provider.note"));
+            body.Children.Add(Section("BooruFindings", "booru.media.findings.heading", () => FindingLines(details), "booru.media.findings.note"));
             body.Children.Add(new Border { Classes = { "workspace-section" }, Child = SourceTags(details, promote) });
             AutomationProperties.SetLiveSetting(_tagStatus, AutomationLiveSetting.Polite);
         }
@@ -104,8 +109,21 @@ internal sealed class BooruMediaDetailsDialog : Window
 
         DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer: null), modal: true);
         DialogEscape.Attach(this);
+        Texts.Changed += OnLanguageChanged;
+        Closed += (_, _) => { _closed = true; Texts.Changed -= OnLanguageChanged; };
         // Like the other dialogs, start on the first action: the post page when the catalog has the post, otherwise the window.
         Opened += (_, _) => (_initialFocus ?? this).Focus();
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(() => { if (!_closed && !_revoked) ApplyTexts(); });
+
+    /// <summary>Re-applies every localized string of the built body; nothing here reads the catalog again.</summary>
+    private void ApplyTexts()
+    {
+        Title = Texts.T("booru.media.detail.title", _postId, _providerName);
+        foreach (Action update in _textUpdates) update();
+        UpdateTagSelection();
     }
 
     private Control? _initialFocus;
@@ -142,18 +160,22 @@ internal sealed class BooruMediaDetailsDialog : Window
         _useAsSearchButton.IsVisible = false;
     }
 
-    private static Control Badges(BooruMediaDetails? details, string providerName)
+    private Control Badges(BooruMediaDetails? details)
     {
         WrapPanel row = new() { Name = "BooruBadges", Classes = { "workspace-tool-group" } };
-        row.Children.Add(Chip("BooruBadgeSource", providerName));
-        if (details != null)
-        {
-            row.Children.Add(Chip("BooruBadgeRating", RatingText(details)));
-            row.Children.Add(Chip("BooruBadgeOriginal", VariantText(details.Original)));
-            if (details.IsDeleted) row.Children.Add(Chip("BooruBadgeDeleted", Texts.T("booru.post.deleted")));
-            if (details.IsBanned) row.Children.Add(Chip("BooruBadgeBanned", Texts.T("booru.post.banned")));
-        }
+        _textUpdates.Add(() => { row.Children.Clear(); AddBadges(row, details); });
+        AddBadges(row, details);
         return row;
+    }
+
+    private void AddBadges(WrapPanel row, BooruMediaDetails? details)
+    {
+        row.Children.Add(Chip("BooruBadgeSource", _providerName));
+        if (details == null) return;
+        row.Children.Add(Chip("BooruBadgeRating", RatingText(details)));
+        row.Children.Add(Chip("BooruBadgeOriginal", VariantText(details.Original)));
+        if (details.IsDeleted) row.Children.Add(Chip("BooruBadgeDeleted", Texts.T("booru.post.deleted")));
+        if (details.IsBanned) row.Children.Add(Chip("BooruBadgeBanned", Texts.T("booru.post.banned")));
     }
 
     // C1: static facts are chip badges (filled accent surface, chip outline), not tags.
@@ -165,6 +187,11 @@ internal sealed class BooruMediaDetailsDialog : Window
         if (details.PostUrl is not { } postUrl) return where;
         Button open = new() { Name = "BooruOpenPost", Content = Texts.T("booru.media.openPost") };
         Button copy = new() { Name = "BooruCopyPost", Content = Texts.T("booru.media.copyPost") };
+        _textUpdates.Add(() =>
+        {
+            open.Content = Texts.T("booru.media.openPost");
+            copy.Content = Texts.T("booru.media.copyPost");
+        });
         CommandBindings.ShowIconBeforeText(open, "external-link", wrapLabel: true);
         CommandBindings.ShowIconBeforeText(copy, "copy", wrapLabel: true);
         ToolTip.SetTip(open, postUrl.AbsoluteUri);
@@ -250,11 +277,12 @@ internal sealed class BooruMediaDetailsDialog : Window
         StackPanel panel = new() { Name = "BooruSourceTags", Classes = { "workspace-section-header" } };
         TextBlock heading = new() { Text = Texts.T("booru.tags.sourceLabel"), TextWrapping = TextWrapping.Wrap };
         heading.Classes.Add("section-title");
+        _textUpdates.Add(() => heading.Text = Texts.T("booru.tags.sourceLabel"));
         panel.Children.Add(heading);
         if (details.Tags.Count == 0)
         {
-            panel.Children.Add(Note("BooruSourceTagsNone", Texts.T("booru.media.tags.none")));
-            panel.Children.Add(Note("BooruSourceTagsNote", Texts.T("booru.media.sourceTags.note")));
+            panel.Children.Add(Note("BooruSourceTagsNone", "booru.media.tags.none"));
+            panel.Children.Add(Note("BooruSourceTagsNote", "booru.media.sourceTags.note"));
             return panel;
         }
 
@@ -263,6 +291,12 @@ internal sealed class BooruMediaDetailsDialog : Window
         CommandBindings.EnsureIconBeforeText(copyAll, "copy", wrapLabel: true);
         copyAll.Click += async (_, _) => await CopyTagsAsync(details.Tags.Select(tag => tag.Name).ToArray());
         _copySelectedTags.Content = Texts.T("booru.media.tags.copySelected");
+        _textUpdates.Add(() =>
+        {
+            copyAll.Content = Texts.T("booru.media.tags.copyAll");
+            _copySelectedTags.Content = Texts.T("booru.media.tags.copySelected");
+            _useAsSearchButton.Content = Texts.T("booru.media.tags.useAsSearch");
+        });
         CommandBindings.EnsureIconBeforeText(_copySelectedTags, "copy", wrapLabel: true);
         ToolTip.SetShowOnDisabled(_copySelectedTags, true);
         _copySelectedTags.Click += async (_, _) => await CopyTagsAsync(SelectedTagNames());
@@ -328,6 +362,16 @@ internal sealed class BooruMediaDetailsDialog : Window
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             AutomationProperties.SetName(list, Texts.T("booru.media.tags.listFor", category));
+            _textUpdates.Add(() =>
+            {
+                string name = BooruMessages.TagCategory(group.Key);
+                title.Text = name;
+                copyCategory.Content = Texts.T("booru.media.tags.copyCategory");
+                string tip = Texts.T("booru.media.tags.copyCategoryFor", name);
+                AutomationProperties.SetName(copyCategory, tip);
+                ToolTip.SetTip(copyCategory, tip);
+                AutomationProperties.SetName(list, Texts.T("booru.media.tags.listFor", name));
+            });
             list.SelectionChanged += (_, _) => UpdateTagSelection();
             list.KeyDown += async (_, e) =>
             {
@@ -339,7 +383,7 @@ internal sealed class BooruMediaDetailsDialog : Window
             _tagCategories.Add(list, group.Key);
             panel.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { header, list } });
         }
-        panel.Children.Add(Note("BooruSourceTagsNote", Texts.T("booru.media.sourceTags.note")));
+        panel.Children.Add(Note("BooruSourceTagsNote", "booru.media.sourceTags.note"));
         UpdateTagSelection();
         return panel;
     }
@@ -353,7 +397,7 @@ internal sealed class BooruMediaDetailsDialog : Window
 
     private bool IsCopyGesture(KeyEventArgs e) =>
         Application.Current?.PlatformSettings?.HotkeyConfiguration.Copy.Any(gesture => gesture.Matches(e))
-        ?? (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control);
+        ?? (e.Key == Key.C && e.KeyModifiers == PlatformManners.Current.PrimaryKeyModifier);
 
     /// <summary>The marked source tags in the order the dialog lists them.</summary>
     internal IReadOnlyList<string> SelectedTagNames() => SelectedSourceTags().Select(tag => tag.Name).ToArray();
@@ -466,32 +510,49 @@ internal sealed class BooruMediaDetailsDialog : Window
         }
     }
 
-    private static Control OwnTags(bool canPromote)
+    private Control OwnTags(bool canPromote)
     {
         StackPanel panel = new() { Name = "BooruOwnTags", Classes = { "workspace-field" } };
         TextBlock heading = new() { Text = Texts.T("booru.media.ownTags.heading"), TextWrapping = TextWrapping.Wrap };
         heading.Classes.Add("section-title");
+        _textUpdates.Add(() => heading.Text = Texts.T("booru.media.ownTags.heading"));
         panel.Children.Add(heading);
-        panel.Children.Add(Note("BooruOwnTagsNote", Texts.T(canPromote ? "tags.promotion.sourceHint" : "booru.media.ownTags.unavailable")));
+        panel.Children.Add(Note("BooruOwnTagsNote", canPromote ? "tags.promotion.sourceHint" : "booru.media.ownTags.unavailable"));
         return panel;
     }
 
-    private static Control Section(string name, string heading, IEnumerable<string> lines, string note)
+    private Control Section(string name, string headingKey, Func<IEnumerable<string>> lines, string noteKey)
     {
         StackPanel panel = new() { Name = name, Classes = { "workspace-field" } };
-        TextBlock title = new() { Text = heading, TextWrapping = TextWrapping.Wrap };
+        TextBlock title = new() { Text = Texts.T(headingKey), TextWrapping = TextWrapping.Wrap };
         title.Classes.Add("section-title");
         panel.Children.Add(title);
-        foreach (string line in lines)
-            panel.Children.Add(new SelectableTextBlock { Name = name + "Line", Text = line, TextWrapping = TextWrapping.Wrap });
-        panel.Children.Add(Note(name + "Note", note));
+        List<SelectableTextBlock> blocks = new();
+        foreach (string line in lines())
+        {
+            SelectableTextBlock text = new() { Name = name + "Line", Text = line, TextWrapping = TextWrapping.Wrap };
+            blocks.Add(text);
+            panel.Children.Add(text);
+        }
+        panel.Children.Add(Note(name + "Note", noteKey));
+        _textUpdates.Add(() =>
+        {
+            title.Text = Texts.T(headingKey);
+            int index = 0;
+            foreach (string line in lines())
+            {
+                if (index < blocks.Count) blocks[index].Text = line;
+                index++;
+            }
+        });
         return new Border { Classes = { "workspace-section" }, Child = panel };
     }
 
-    private static TextBlock Note(string name, string text)
+    private TextBlock Note(string name, string key)
     {
-        TextBlock note = new() { Name = name, Text = text, TextWrapping = TextWrapping.Wrap };
+        TextBlock note = new() { Name = name, Text = Texts.T(key), TextWrapping = TextWrapping.Wrap };
         note.Classes.Add("workspace-meta");
+        _textUpdates.Add(() => note.Text = Texts.T(key));
         return note;
     }
 }

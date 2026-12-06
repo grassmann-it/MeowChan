@@ -11,6 +11,7 @@ using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
@@ -29,7 +30,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly PressOpenedContextGate _sidebarContextPress = new();
     private ContextMenuHost? _sidebarViewMenu;
     private ContextMenuHost? _sidebarPictureMenu;
-    private (BooruResultRevision Revision, BooruResultRowView Row, string Language, bool Saved, int MaximumPixels)? _sidebarContent;
+    private (BooruResultRevision Revision, BooruResultRowView Row, string Language, bool Saved, bool CanFindSimilar, long ShortcutsVersion, int MaximumPixels)? _sidebarContent;
     private (BooruResultTarget Target, string Language)? _sidebarTagContent;
     private (string Source, string Instance, BooruInputMode Mode, string Input)? _sidebarTagDraft;
     private bool _mediaSidebarOpen;
@@ -159,9 +160,17 @@ internal sealed partial class BooruWorkbenchView
 
     private void OnMediaSidebarKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || !_mediaToggle.IsEffectivelyVisible || ShortcutServiceCapturing()
+        if (e.Handled || ShortcutServiceCapturing()
             || CommandRouter.IsNativeInput(e.Source, e.Key) || !CommandRouter.IsRoutingContextActive(this, e.Source)) return;
         EffectiveShortcutBindings bindings = ShortcutService.Current;
+        if (bindings.Matches(e, PhotoSimilarityMenu.CommandId, "booru") && IsSearchItem(_tabs.SelectedItem)
+            && CurrentFindSimilarResult() is { } similarTarget)
+        {
+            e.Handled = true;
+            TryRunFindSimilar(similarTarget);
+            return;
+        }
+        if (!_mediaToggle.IsEffectivelyVisible) return;
         if (bindings.Matches(e, "media.panel.toggle", "booru"))
         {
             e.Handled = true;
@@ -174,6 +183,37 @@ internal sealed partial class BooruWorkbenchView
             SetMediaSidebarOpen(open: true, returnFocus: false);
             if (wasShown || _mediaSidebar.Info.IsChecked != true) _mediaSidebar.ToggleFacts();
         }
+    }
+
+    private ResultActions? CurrentFindSimilarResult()
+    {
+        if (_closed || !IsSearchItem(_tabs.SelectedItem)) return null;
+        if (CurrentSidebarResult() is { } sidebar) return sidebar;
+        BooruSearchView view = _model.Search.View;
+        var rows = view.VisibleRows;
+        if (rows.IsEmpty) return null;
+        string? wanted = _resultView == BooruResultView.Gallery ? _gallery.CurrentPostId : _cursorPostId;
+        BooruResultRowView? row = wanted is null ? rows[0] : rows.FirstOrDefault(candidate => candidate.Post.PostId == wanted) ?? rows[0];
+        if (row == null) return null;
+        ResultActions result = new(this, BooruResultTarget.From(view, row));
+        return result.IsCurrent() ? result : null;
+    }
+
+    internal bool CanFindSimilarCursor() => CurrentFindSimilarResult()?.CanRun(ResultAction.FindSimilar) == true;
+
+    internal bool TryFindSimilarCursor() => CurrentFindSimilarResult() is { } result && TryRunFindSimilar(result);
+
+    private bool TryRunFindSimilar(ResultActions result)
+    {
+        if (result.Run(ResultAction.FindSimilar)) return true;
+        if (result.CurrentRow() is { } row && result.HasFindSimilarHost && _model.Search.IsMediaAllowed(row.Post)
+            && TryBeginLinkAction(out long revision))
+        {
+            string key = row.Load != BooruRowLoad.AlreadyLoaded ? "booru.crossLinks.missingLocal" : "phash.menu.reason.notPhoto";
+            string argument = row.Load != BooruRowLoad.AlreadyLoaded ? result.PostId : string.Empty;
+            SetLinkNote((key, argument, true), revision, CaptureResultLink(result.Target), null);
+        }
+        return false;
     }
 
     private void ToggleMediaSidebar()
@@ -220,7 +260,12 @@ internal sealed partial class BooruWorkbenchView
         // Gone while the handle or the sidebar has the focus (the window got narrower, the shortcut): the focus goes back to the hit.
         string? reclaimFocus = !visible && supported && (_mediaSidebar.IsKeyboardFocusWithin || _mediaHandle?.IsKeyboardFocusWithin == true)
             ? _sidebarContent?.Row.Post.PostId ?? _cursorPostId : null;
+        bool wasVisible = _mediaSidebar.IsVisible;
         _mediaSidebar.IsVisible = visible;
+        if (visible && !wasVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_mediaSidebar, MeowChan.Desktop.Motion.DockEdge.Right);
+        else if (!visible && wasVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.ResetDock(_mediaSidebar);
         ApplyMediaSidebarColumns(visible);
         if (!visible)
         {
@@ -239,7 +284,8 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.PresentPosition(index, view.Rows.Length, _selectedResults.Contains(result.PostId));
         int maximumPixels = ReadGallerySampleSettings().MaximumPixels;
         bool saved = result.IsAvailable(ResultAction.ShowInMedia, row);
-        var content = (view.ResultRevision, row, Texts.Language, saved, maximumPixels);
+        bool canSimilar = result.IsAvailable(ResultAction.FindSimilar, row);
+        var content = (view.ResultRevision, row, Texts.Language, saved, canSimilar, ShortcutService.Current.Version, maximumPixels);
         if (_sidebarContent != content)
         {
             if (_sidebarContent is { } previous
@@ -355,6 +401,7 @@ internal sealed partial class BooruWorkbenchView
             ?? commands.FirstOrDefault(command => command.Action is ResultAction.Load or ResultAction.Cancel or ResultAction.Retry);
         // Tom, 25.11. 14:55: download first, then copy post link, then the small open-in-browser icon at the end.
         if (primary != null) Add(primary, primary: true);
+        if (commands.FirstOrDefault(command => command.Action == ResultAction.FindSimilar) is { } similar) Add(similar, primary: false);
         foreach (ResultAction action in new[] { ResultAction.Copy, ResultAction.Open })
             if (commands.FirstOrDefault(command => command.Action == action) is { } link) Add(link, primary: false);
 
@@ -381,7 +428,7 @@ internal sealed partial class BooruWorkbenchView
                 ResultAction.ShowInMedia => Texts.T("booru.ui.result.short.media"),
                 _ => null
             };
-            _mediaSidebar.AddAction(button, command.Icon, command.Label, shortLabel, compact: command.Action == ResultAction.Open);
+            _mediaSidebar.AddAction(button, command.Icon, command.Label, shortLabel, compact: command.Action is ResultAction.Open or ResultAction.FindSimilar);
         }
     }
 

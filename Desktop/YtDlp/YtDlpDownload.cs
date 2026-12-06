@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -42,26 +43,46 @@ internal static class YtDlpDownload
     private const int MaximumOutputLine = 32 * 1024;
     private static readonly TimeSpan ProcessDrainTimeout = TimeSpan.FromSeconds(5);
 
-    internal static string? FindExecutable()
+    internal static bool IsUsableExecutable(string? path)
     {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        string trimmed = path.Trim();
+        if (trimmed.Length > Config.YtDlpExecutablePathMaximumLength
+            || trimmed.Any(char.IsControl)
+            || !Path.IsPathFullyQualified(trimmed))
+            return false;
+        try
+        {
+            return File.Exists(trimmed) && (OperatingSystem.IsWindows() || (File.GetUnixFileMode(trimmed)
+                & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    internal static string? FindExecutable(string? configuredPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredPath))
+            return IsUsableExecutable(configuredPath) ? Path.GetFullPath(configuredPath.Trim()) : null;
+
         string name = OperatingSystem.IsWindows() ? "yt-dlp.exe" : "yt-dlp";
         foreach (string directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
         {
             string entry = directory.Trim('"');
             if (!Path.IsPathFullyQualified(entry)) continue;
             string file = Path.Combine(entry, name);
-            try
-            {
-                if (File.Exists(file) && (OperatingSystem.IsWindows() || (File.GetUnixFileMode(file)
-                    & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0)) return file;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            if (IsUsableExecutable(file)) return file;
         }
         return null;
     }
 
-    internal static ProcessStartInfo CreateStartInfo(string executable, string directory, Uri url, long maximumBytes)
+    internal static ProcessStartInfo CreateStartInfo(string executable, string directory, Uri url, long maximumBytes,
+        int socketTimeoutSeconds = Config.YtDlpSocketTimeoutSecondsDefault)
     {
+        int timeout = Math.Clamp(socketTimeoutSeconds,
+            Config.YtDlpSocketTimeoutSecondsMinimum, Config.YtDlpSocketTimeoutSecondsMaximum);
         bool windows = OperatingSystem.IsWindows();
         ProcessStartInfo info = new(windows ? executable : LauncherPath())
         {
@@ -91,7 +112,7 @@ internal static class YtDlpDownload
             "--no-cookies", "--no-cookies-from-browser", "--no-exec", "--no-mark-watched",
             "--no-playlist", "--playlist-items", "1:0", "--use-extractors", "youtube,twitter",
             "--match-filters", "!playlist_index & availability=?public & live_status!~=?'^(is_live|is_upcoming|post_live)$'",
-            "--abort-on-error", "--abort-on-unavailable-fragments", "--socket-timeout", "20",
+            "--abort-on-error", "--abort-on-unavailable-fragments", "--socket-timeout", timeout.ToString(CultureInfo.InvariantCulture),
             "--no-overwrites", "--max-filesize", maximumBytes.ToString(CultureInfo.InvariantCulture),
             "--format", "b/bv*+ba", "--output", "video.%(ext)s",
             "--quiet", "--no-simulate", "--encoding", "utf-8", "--color", "never",
@@ -140,10 +161,11 @@ internal static class YtDlpDownload
     }
 
     internal static async Task<YtDlpVideo> FetchAsync(string executable, string directory, Uri url, long maximumBytes,
-        IProgress<YtDlpImportProgress>? progress, CancellationToken token)
+        IProgress<YtDlpImportProgress>? progress, CancellationToken token,
+        int socketTimeoutSeconds = Config.YtDlpSocketTimeoutSecondsDefault)
     {
         token.ThrowIfCancellationRequested();
-        using Process process = Start(CreateStartInfo(executable, directory, url, maximumBytes));
+        using Process process = Start(CreateStartInfo(executable, directory, url, maximumBytes, socketTimeoutSeconds));
         using OwnedProcessTree tree = Own(process);
         process.StandardInput.Close();
         using CancellationTokenSource readLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);

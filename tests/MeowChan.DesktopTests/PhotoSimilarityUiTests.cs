@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -11,20 +12,24 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tests.Shared;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
@@ -144,7 +149,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                     [new(denied, 0, 2), new(allowed, 1, 1)], 42, 100)),
                 ReadContentGeneration: () => 1, SubscribeContentChanged: null, AllowsEntry: null, PreviewTreatment: null,
                 DecodeThumbnailAsync: null, ReleaseThumbnail: null, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
-                CreatePresentationPolicy: () => entry => entry == denied ? null : BooruPreviewTreatment.Show));
+                CreatePresentationPolicy: () => new(entry => entry == denied ? null : BooruPreviewTreatment.Show)));
             try
             {
                 window.Show();
@@ -195,11 +200,14 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Dispatcher.UIThread.RunJobs();
 
                 TextBlock indexStatus = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
+                TextBlock summary = ByName<TextBlock>(window, "SimilarPhotosSummary");
                 ProgressBar progress = ByName<ProgressBar>(window, "SimilarPhotosIndexProgress");
                 TextBlock emptyMessage = ByName<TextBlock>(window, "SimilarPhotosEmptyMessage");
 
                 Assert.Equal(SimilarPhotosViewState.Indexing, window.ViewState);
                 Assert.Equal(0, window.DisplayedRowCount);
+                Assert.False(summary.IsVisible);
+                Assert.Equal(string.Empty, summary.Text);
                 Assert.True(progress.IsVisible);
                 Assert.Equal(12d, progress.Value);
                 Assert.Equal(100d, progress.Maximum);
@@ -212,6 +220,8 @@ public sealed class PhotoSimilarityUiTests : IDisposable
 
                 Assert.Equal(SimilarPhotosViewState.Indexing, window.ViewState);
                 Assert.Equal(2, window.DisplayedRowCount);
+                Assert.True(summary.IsVisible);
+                Assert.Equal(SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, 2), summary.Text);
                 Assert.Equal(40d, progress.Value);
                 TextBlock[] distances = window.GetLogicalDescendants().OfType<TextBlock>()
                     .Where(block => block.Name == "SimilarPhotoDistance").ToArray();
@@ -230,6 +240,8 @@ public sealed class PhotoSimilarityUiTests : IDisposable
 
                 Assert.Equal(SimilarPhotosViewState.Ready, window.ViewState);
                 Assert.Equal(0, window.DisplayedRowCount);
+                Assert.False(summary.IsVisible);
+                Assert.Equal(string.Empty, summary.Text);
                 Assert.False(progress.IsVisible);
                 Assert.Equal(Texts.T("phash.status.ready", 100, 100), indexStatus.Text);
                 Assert.Equal(Texts.T("phash.results.empty"), emptyMessage.Text);
@@ -279,6 +291,186 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Assert.Equal(0, window.DisplayedRowCount);
                 Assert.StartsWith(Texts.T("phash.status.noPoster"), status.Text!, StringComparison.Ordinal);
                 Assert.Contains(Texts.T("phash.status.videoCoverage", 0, 0, 4), status.Text!, StringComparison.Ordinal);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void RejectedPosterMatchWithdrawsRowsAndCoverageBeforeContentChangedArrives() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            MediaLibraryEntry photo = ChanPhoto("a1", "visible.png", "42", "p10");
+            MediaLibraryEntry video = BooruPhoto("b9", "900", "blocked.webm") with { Kind = SavedMediaKind.Video };
+            PhotoHashSearchResult result = new(PhotoHashSearchStatus.Indexing, 1,
+                [new(photo, 0, 1), new(video, 0, 1)], 2, 4, new(1, 2, 3));
+            TaskCompletionSource<PhotoHashSearchResult> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool allowVideo = true;
+            bool refresh = false;
+            int decodeCalls = 0;
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => refresh ? pending.Task : Task.FromResult(result),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null,
+                AllowsEntry: entry => entry.BooruPostId == null || allowVideo,
+                PreviewTreatment: null,
+                DecodeThumbnailAsync: (_, _, _) => { decodeCalls++; return Task.FromResult<Bitmap?>(null); },
+                ReleaseThumbnail: null, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
+                SourceName: "source.png");
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                ProgressBar progress = ByName<ProgressBar>(window, "SimilarPhotosIndexProgress");
+                TextBlock status = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
+                Assert.Equal(2, window.DisplayedRowCount);
+                Assert.True(progress.IsVisible);
+                Assert.Equal(3d, progress.Value);
+                Assert.Contains(Texts.T("phash.status.videoCoverage", 1, 2, 3), status.Text!, StringComparison.Ordinal);
+                Assert.Equal(1, decodeCalls);
+
+                refresh = true;
+                Task search = window.StartSearch();
+                allowVideo = false;
+                pending.SetResult(result);
+                await search.WaitAsync(BooruComponentDispatcher.Cancellation);
+
+                Assert.Equal(SimilarPhotosViewState.Withdrawn, window.ViewState);
+                Assert.Null(window.ActiveContentGeneration);
+                Assert.Equal(0, window.DisplayedRowCount);
+                Assert.Equal(Texts.T("phash.status.withdrawn"), status.Text);
+                Assert.Empty(ByName<TextBlock>(window, "SimilarPhotosSummary").Text!);
+                Assert.False(progress.IsVisible);
+                Assert.Equal(0d, progress.Value);
+                Assert.Equal(1d, progress.Maximum);
+                Assert.Equal(1, decodeCalls);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmptyStateAvoidsDuplicateTextAndCentersVerticallyInBodyAcrossThemesAndLanguages(bool dark) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ThemeVariant theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+            Application.Current!.RequestedThemeVariant = theme;
+
+            PhotoHashSearchStatus status = PhotoHashSearchStatus.Ready;
+            MediaLibraryEntry match = ChanPhoto("m1", "match.jpg", "42", "p10");
+            IReadOnlyList<PhotoHashMatch> matches = [];
+
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(status, 1, matches, IndexedCount: 5, EligibleCount: 5)),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null,
+                AllowsEntry: null,
+                PreviewTreatment: null,
+                DecodeThumbnailAsync: null,
+                ReleaseThumbnail: null,
+                OpenEntryAsync: null,
+                ShowInThreadAsync: null,
+                OpenSettings: () => { },
+                SourceName: "query.png");
+
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.Equal(theme, window.ActualThemeVariant);
+
+                ScrollViewer bodyScroll = ByName<ScrollViewer>(window, DialogFrame.BodyName);
+                ScrollViewer rowsScroll = ByName<ScrollViewer>(window, "SimilarPhotosRowsScroll");
+                StackPanel emptyPanel = ByName<StackPanel>(window, "SimilarPhotosEmptyPanel");
+                TextBlock indexStatus = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
+                TextBlock summary = ByName<TextBlock>(window, "SimilarPhotosSummary");
+                TextBlock emptyMessage = ByName<TextBlock>(window, "SimilarPhotosEmptyMessage");
+
+                void AssertCenteredWithoutDuplicates()
+                {
+                    window.UpdateLayout();
+                    Assert.True(emptyPanel.IsVisible);
+                    Assert.False(rowsScroll.IsVisible);
+                    Assert.False(summary.IsVisible);
+                    Assert.Equal(string.Empty, summary.Text);
+                    if (indexStatus.IsVisible)
+                        Assert.NotEqual(indexStatus.Text, emptyMessage.Text);
+
+                    Assert.True(bodyScroll.Bounds.Height > 200);
+                    Assert.True(emptyPanel.Bounds.Width > 0 && emptyPanel.Bounds.Height > 0);
+                    Point bodyOrigin = bodyScroll.TranslatePoint(default, window)!.Value;
+                    Point emptyOrigin = emptyPanel.TranslatePoint(default, window)!.Value;
+                    double bodyCenterX = bodyOrigin.X + bodyScroll.Bounds.Width / 2;
+                    double emptyCenterX = emptyOrigin.X + emptyPanel.Bounds.Width / 2;
+                    double bodyCenterY = bodyOrigin.Y + bodyScroll.Bounds.Height / 2;
+                    double emptyCenterY = emptyOrigin.Y + emptyPanel.Bounds.Height / 2;
+                    Assert.InRange(Math.Abs(emptyCenterX - bodyCenterX), 0, 2);
+                    Assert.InRange(Math.Abs(emptyCenterY - bodyCenterY), 0, 2);
+                }
+
+                // Ready + empty across every language pack
+                foreach (LanguageInfo language in Texts.Languages)
+                {
+                    Texts.SetLanguage(language.Code);
+                    await BooruTestSupport.WaitAsync(
+                        () => emptyMessage.Text == Texts.T("phash.results.empty"),
+                        $"empty message localization for {language.Code}");
+                    AssertCenteredWithoutDuplicates();
+                }
+
+                Texts.SetLanguage("en");
+                await BooruTestSupport.WaitAsync(
+                    () => emptyMessage.Text == Texts.T("phash.results.empty"),
+                    "English empty message restoration");
+
+                // Indexing + empty, Disabled, SourceUnavailable, IndexUnavailable, Withdrawn
+                foreach (PhotoHashSearchStatus emptyStatus in new[]
+                {
+                    PhotoHashSearchStatus.Indexing,
+                    PhotoHashSearchStatus.Disabled,
+                    PhotoHashSearchStatus.SourceUnavailable,
+                    PhotoHashSearchStatus.IndexUnavailable
+                })
+                {
+                    status = emptyStatus;
+                    await window.StartSearch().WaitAsync(BooruComponentDispatcher.Cancellation);
+                    Dispatcher.UIThread.RunJobs();
+                    AssertCenteredWithoutDuplicates();
+                }
+
+                window.RefreshContentBoundary();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(SimilarPhotosViewState.Withdrawn, window.ViewState);
+                AssertCenteredWithoutDuplicates();
+
+                // Matches restore the list view and summary while hiding the empty state
+                status = PhotoHashSearchStatus.Ready;
+                matches = [new PhotoHashMatch(match, Distance: 2, OccurrenceCount: 1)];
+                await window.StartSearch().WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.False(emptyPanel.IsVisible);
+                Assert.True(rowsScroll.IsVisible);
+                Assert.True(summary.IsVisible);
+                Assert.Equal(SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, 1), summary.Text);
             }
             finally
             {
@@ -392,11 +584,11 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 CreatePresentationPolicy: () =>
                 {
                     Interlocked.Increment(ref policySnapshots);
-                    return _ =>
+                    return new(_ =>
                     {
                         if (Dispatcher.UIThread.CheckAccess()) Interlocked.Increment(ref checkedOnDispatcher);
                         return BooruPreviewTreatment.Show;
-                    };
+                    });
                 }));
             try
             {
@@ -677,6 +869,148 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 MediaTileThumbnails.Release(loaded);
             }
         });
+
+    [Fact]
+    public void ExternalBooruProfileReplacementStopsAThumbnailAfterItsManifestWasRead() =>
+        WithShellBooruPhoto(async (host, shell, photo, replaceProfile) =>
+        {
+            using var diagnostics = PerformanceDiagnostics.BeginRun("phash-profile-revocation", "", "", countEveryEvent: true);
+            TaskCompletionSource manifestRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            shell.AfterSimilarPhotoManifestForTests = async (_, token) =>
+            {
+                manifestRead.TrySetResult();
+                await release.Task.WaitAsync(token);
+            };
+            using SimilarPhotosWindow window = OpenShellSimilarPhotos(host, shell, photo);
+            try
+            {
+                await manifestRead.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Assert.Equal(1, window.DisplayedRowCount);
+                Assert.Equal(0, window.DecodedPreviewCount);
+                Task thumbnail = window.ActiveThumbnailTasks;
+                replaceProfile(false);
+                release.TrySetResult();
+                await thumbnail.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await BooruTestSupport.WaitAsync(() => window.ViewState == SimilarPhotosViewState.Withdrawn, "external profile revocation");
+                AssertWithdrawn(window);
+                Assert.DoesNotContain(diagnostics.Snapshot().Events,
+                    item => item.Phase == "media.original.verify" && item.Asset == photo.Asset.AssetId);
+                Assert.Null(MediaTileThumbnails.Cache.TryAcquire(MediaLibraryGrouping.ByteKey(photo.Entry)!));
+                string diskCache = ImageTileDiskCache.DirectoryFor(photo.Manifest);
+                Assert.True(!Directory.Exists(diskCache) || Directory.GetFiles(diskCache).Length == 0);
+            }
+            finally
+            {
+                release.TrySetResult();
+                window.Close();
+            }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExternalBooruProfileReplacementBeforePublicationNeverShowsDecodedPixels(bool unreadable) =>
+        WithShellBooruPhoto(async (host, shell, photo, replaceProfile) =>
+        {
+            using SimilarPhotosWindow window = OpenShellSimilarPhotos(host, shell, photo);
+            Image? preview = null;
+            bool published = false;
+            int reachedPublication = 0;
+            window.BeforeThumbnailPublicationForTests = entry =>
+            {
+                Assert.Equal(photo.Entry, entry);
+                reachedPublication++;
+                Image image = ShellPhotoPreview(window);
+                preview = image;
+                image.PropertyChanged += (_, change) =>
+                {
+                    if (change.Property == Image.SourceProperty && image.Source != null) published = true;
+                };
+                replaceProfile(unreadable);
+            };
+            try
+            {
+                await BooruTestSupport.WaitAsync(() => reachedPublication != 0, "decoded production thumbnail");
+                await BooruTestSupport.WaitAsync(() => window.ViewState == SimilarPhotosViewState.Withdrawn, "external profile revocation");
+                Assert.Equal(1, reachedPublication);
+                Assert.False(published);
+                Assert.Null(preview!.Source);
+                AssertWithdrawn(window);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void ExternalBooruProfileReplacementWithdrawsAnAlreadyVisibleProductionThumbnail() =>
+        WithShellBooruPhoto(async (host, shell, photo, replaceProfile) =>
+        {
+            using SimilarPhotosWindow window = OpenShellSimilarPhotos(host, shell, photo);
+            try
+            {
+                await BooruTestSupport.WaitAsync(() => window.DecodedPreviewCount == 1, "visible production thumbnail");
+                Image preview = ShellPhotoPreview(window);
+                Assert.NotNull(preview.Source);
+                replaceProfile(false);
+                await BooruTestSupport.WaitAsync(() => window.ViewState == SimilarPhotosViewState.Withdrawn, "external profile revocation");
+                Assert.Null(preview.Source);
+                AssertWithdrawn(window);
+            }
+            finally { window.Close(); }
+        });
+
+    private static Image ShellPhotoPreview(SimilarPhotosWindow window) =>
+        Assert.Single(Assert.Single(window.GetVisualDescendants().OfType<BooruPreviewPresentation>())
+            .GetVisualDescendants().OfType<Image>());
+
+    private static void WithShellBooruPhoto(
+        Func<DesktopSessionHost, MainWindow, DiskPhotoFixture, Action<bool>, Task> test) =>
+        HiddenShellAndPreferenceFlushTests.RunWithShell(async (host, shell) =>
+        {
+            var store = new BooruContentProfileStore(host.ProfileLeaseForTests);
+            BooruContentProfileSnapshot profile;
+            using (var writer = host.ProfileLeaseForTests.Admission.EnterOrdinaryWriter())
+                profile = store.SaveAdmitted(new(BooruPostClaimRating.Explicit, string.Empty, []), store.Load().Revision, writer);
+            host.LocalMediaContent.Publish(profile);
+
+            var photo = await SeedDiskBooruPhotoAsync(host.ProfileDirectory, "downloads/401", "401", "private.png", UniquePngBytes());
+            BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+            catalog.UpsertPost(new("danbooru", "401", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit,
+                RawRating: "e"), DateTimeOffset.UtcNow);
+            catalog.LinkLocalAsset("danbooru", "401", photo.Asset.AssetId, photo.FilePath);
+
+            await test(host, shell, photo, unreadable =>
+            {
+                // Simulate an external editor: replace the actual file without calling Publish or changing its declared revision.
+                string path = Path.Combine(host.ProfileDirectory, BooruContentProfileStore.FileName);
+                string replacement = path + ".replacement";
+                File.WriteAllText(replacement, unreadable ? "{" : JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 1,
+                    revision = profile.Revision,
+                    settings = new { maximumRating = "general", globalBlacklist = "", sourceBlacklists = Array.Empty<object>() }
+                }));
+                File.Move(replacement, path, overwrite: true);
+            });
+        });
+
+    private static SimilarPhotosWindow OpenShellSimilarPhotos(DesktopSessionHost host, MainWindow shell, DiskPhotoFixture photo)
+    {
+        Task<PhotoHashSearchResult> Search(CancellationToken _) => Task.FromResult(new PhotoHashSearchResult(
+            PhotoHashSearchStatus.Ready, host.PhotoHashContentGeneration, [new PhotoHashMatch(photo.Entry, 0, 1)], 1, 1));
+
+        return OpenShellSimilarPhotos(shell, photo.Entry, Search);
+    }
+
+    private static SimilarPhotosWindow OpenShellSimilarPhotos(MainWindow shell, MediaLibraryEntry source,
+        Func<CancellationToken, Task<PhotoHashSearchResult>> search)
+    {
+        MethodInfo open = typeof(MainWindow).GetMethod("OpenSimilarPhotosWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Type sourceType = open.GetParameters()[3].ParameterType;
+        object comparisonSource = Activator.CreateInstance(sourceType, source, null, (Func<bool>)(() => true))!;
+        open.Invoke(shell, [source.Name, false, search, comparisonSource]);
+        return Assert.IsType<SimilarPhotosWindow>(shell.SimilarPhotosWindowForTests);
+    }
 
     [Fact]
     public void DialogTokenCancellationStopsOccurrenceDecodeEvenWhileSecondViewWaitsOnIdenticalBytes() =>
@@ -1152,9 +1486,8 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 throw new InvalidOperationException("The search should only end by cancellation.");
             }
 
-            typeof(MainWindow).GetMethod("OpenSimilarPhotosWindow", instancePrivate)!
-                .Invoke(shell, ["source.jpg", (Func<CancellationToken, Task<PhotoHashSearchResult>>)Search]);
-            using SimilarPhotosWindow window = Assert.IsType<SimilarPhotosWindow>(shell.SimilarPhotosWindowForTests);
+            MediaLibraryEntry source = ChanPhoto("source", "source.jpg", "1", "1");
+            using SimilarPhotosWindow window = OpenShellSimilarPhotos(shell, source, Search);
             bool closed = false;
             window.Closed += (_, _) => closed = true;
             try
@@ -1788,6 +2121,436 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Assert.DoesNotContain("{1}", formatted, StringComparison.Ordinal);
                 Assert.DoesNotContain("{2}", formatted, StringComparison.Ordinal);
             }
+        }
+        Assert.Empty(Texts.Warnings);
+    }
+
+    [Fact]
+    public void MetricsFormattingCombinesSizeAndDimensionsWithoutInventingMissingValues()
+    {
+        Texts.SetLanguage("en");
+        MediaLibraryEntry twoKiB = ChanPhoto("m1", "cat.jpg", "1", "p1");
+        Assert.Equal("2 KiB · 1920 × 1080", SimilarPhotoFormatting.MetricsText(twoKiB, new PixelSize(1920, 1080)));
+        Assert.Equal("2 KiB", SimilarPhotoFormatting.MetricsText(twoKiB));
+        Assert.Equal("2 KiB", SimilarPhotoFormatting.MetricsText(twoKiB, new PixelSize(0, 1080)));
+        Assert.Equal(string.Empty, SimilarPhotoFormatting.MetricsText(twoKiB with { Length = null }));
+        Assert.Equal(string.Empty, SimilarPhotoFormatting.MetricsText(twoKiB with { Length = 0 }));
+        Assert.Equal("1920 × 1080", SimilarPhotoFormatting.MetricsText(twoKiB with { Length = null }, new PixelSize(1920, 1080)));
+
+        MediaLibraryEntry threeHalfMiB = twoKiB with { Length = 3_670_016L };
+        Assert.Equal("3.5 MiB · 1920 × 1080", SimilarPhotoFormatting.MetricsText(threeHalfMiB, new PixelSize(1920, 1080)));
+
+        Texts.SetLanguage("de");
+        Assert.Equal("3,5 MiB · 1920 × 1080", SimilarPhotoFormatting.MetricsText(threeHalfMiB, new PixelSize(1920, 1080)));
+    }
+
+    [Fact]
+    public void RowDisplaysFileSizeAndDimensionsRespectsHideTreatmentAndUpdatesOnLanguageSwitch() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            MediaLibraryEntry chan = ChanPhoto("c10", "large.jpg", "12", "p1") with { Length = 3_670_016L };
+            MediaLibraryEntry booru = BooruPhoto("b10", "510", "sensitive.jpg");
+            BooruPreviewTreatment booruTreatment = BooruPreviewTreatment.Hide;
+            int chanReads = 0;
+            int booruReads = 0;
+
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(
+                    PhotoHashSearchStatus.Ready,
+                    1,
+                    [new PhotoHashMatch(chan, 1, 1), new PhotoHashMatch(booru, 2, 1)],
+                    10,
+                    10)),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null,
+                AllowsEntry: _ => true,
+                PreviewTreatment: entry => entry.BooruPostId != null ? booruTreatment : BooruPreviewTreatment.Show,
+                DecodeThumbnailAsync: null,
+                ReleaseThumbnail: null,
+                OpenEntryAsync: (_, _, _) => Task.CompletedTask,
+                ShowInThreadAsync: null,
+                OpenSettings: null,
+                SourceName: "query.jpg",
+                ReadDimensionsAsync: (entry, _, _) =>
+                {
+                    if (entry.AssetId == chan.AssetId)
+                    {
+                        Interlocked.Increment(ref chanReads);
+                        return Task.FromResult<PixelSize?>(new PixelSize(1920, 1080));
+                    }
+                    Interlocked.Increment(ref booruReads);
+                    return Task.FromResult<PixelSize?>(new PixelSize(1600, 900));
+                },
+                CompareEntryAsync: (_, _, _) => Task.CompletedTask);
+
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await window.ActiveThumbnailTasks.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+
+                Border[] rows = window.GetLogicalDescendants().OfType<Border>()
+                    .Where(border => border.Name == "SimilarPhotoRow").ToArray();
+                TextBlock[] metrics = window.GetLogicalDescendants().OfType<TextBlock>()
+                    .Where(block => block.Name == "SimilarPhotoMetrics").ToArray();
+                Button[] compareButtons = window.GetLogicalDescendants().OfType<Button>()
+                    .Where(button => button.Name == "SimilarPhotoCompare").ToArray();
+                Assert.Equal(2, rows.Length);
+                Assert.Equal(2, metrics.Length);
+                Assert.Equal(2, compareButtons.Length);
+
+                Assert.Equal(1, Volatile.Read(ref chanReads));
+                Assert.Equal(0, Volatile.Read(ref booruReads));
+                Assert.True(metrics[0].IsVisible);
+                Assert.Equal("3.5 MiB · 1920 × 1080", metrics[0].Text);
+                Assert.Contains("3.5 MiB · 1920 × 1080", AutomationProperties.GetName(rows[0]) ?? string.Empty, StringComparison.Ordinal);
+
+                Assert.True(metrics[1].IsVisible);
+                Assert.Equal("4 KiB", metrics[1].Text);
+                Assert.DoesNotContain("1600", metrics[1].Text ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain("1600", AutomationProperties.GetName(rows[1]) ?? string.Empty, StringComparison.Ordinal);
+
+                // Switching from Hide to Blur loads and shows dimensions.
+                booruTreatment = BooruPreviewTreatment.Blur;
+                window.RefreshPreviewPresentation();
+                await BooruTestSupport.WaitAsync(() => metrics[1].Text == "4 KiB · 1600 × 900", "blurred row dimensions to load");
+                Assert.Equal(1, Volatile.Read(ref booruReads));
+                Assert.Contains("1600 × 900", AutomationProperties.GetName(rows[1]) ?? string.Empty, StringComparison.Ordinal);
+
+                // Switching back to Hide immediately clears dimensions from text and accessibility name.
+                booruTreatment = BooruPreviewTreatment.Hide;
+                window.RefreshPreviewPresentation();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("4 KiB", metrics[1].Text);
+                Assert.DoesNotContain("1600", AutomationProperties.GetName(rows[1]) ?? string.Empty, StringComparison.Ordinal);
+
+                // Live language switch updates decimal formatting and Compare label.
+                Texts.SetLanguage("de");
+                await BooruTestSupport.WaitAsync(() => metrics[0].Text == "3,5 MiB · 1920 × 1080", "German metrics formatting refresh");
+                Assert.Equal(Texts.T("phash.action.compare"), compareButtons[0].Content);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void CompareButtonInvokesCallbackWithGenerationHiddenWhenUnwiredAndWithdrawnAfterBoundaryShift() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            MediaLibraryEntry match = ChanPhoto("c20", "candidate.jpg", "20", "p20");
+
+            // 1. Without CompareEntryAsync, the Compare button stays hidden and disabled.
+            SimilarPhotosServices unwiredServices = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(
+                    PhotoHashSearchStatus.Ready,
+                    1,
+                    [new PhotoHashMatch(match, 2, 1)],
+                    5,
+                    5)),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null,
+                AllowsEntry: null,
+                PreviewTreatment: null,
+                DecodeThumbnailAsync: null,
+                ReleaseThumbnail: null,
+                OpenEntryAsync: (_, _, _) => Task.CompletedTask,
+                ShowInThreadAsync: null,
+                OpenSettings: null,
+                SourceName: "source.jpg");
+
+            using (SimilarPhotosWindow unwiredWindow = new(unwiredServices))
+            {
+                try
+                {
+                    unwiredWindow.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    await unwiredWindow.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                    Dispatcher.UIThread.RunJobs();
+
+                    Button compare = Assert.Single(unwiredWindow.GetLogicalDescendants().OfType<Button>(),
+                        button => button.Name == "SimilarPhotoCompare");
+                    Assert.False(compare.IsVisible);
+                    Assert.False(compare.IsEnabled);
+                }
+                finally
+                {
+                    unwiredWindow.Close();
+                    Dispatcher.UIThread.RunJobs();
+                }
+            }
+
+            // 2. With CompareEntryAsync wired, click forwards (entry, generation) and refuses after boundary shift.
+            long generation = 7;
+            int compareCalls = 0;
+            MediaLibraryEntry? comparedEntry = null;
+            long comparedGeneration = -1;
+            bool comparedTokenCanCancel = false;
+            TaskCompletionSource compareInvoked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            SimilarPhotosServices wiredServices = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(
+                    PhotoHashSearchStatus.Ready,
+                    Volatile.Read(ref generation),
+                    [new PhotoHashMatch(match, 2, 1)],
+                    5,
+                    5)),
+                ReadContentGeneration: () => Volatile.Read(ref generation),
+                SubscribeContentChanged: null,
+                AllowsEntry: _ => true,
+                PreviewTreatment: _ => BooruPreviewTreatment.Show,
+                DecodeThumbnailAsync: null,
+                ReleaseThumbnail: null,
+                OpenEntryAsync: (_, _, _) => Task.CompletedTask,
+                ShowInThreadAsync: null,
+                OpenSettings: null,
+                SourceName: "source.jpg",
+                CompareEntryAsync: (entry, expectedGen, token) =>
+                {
+                    Interlocked.Increment(ref compareCalls);
+                    comparedEntry = entry;
+                    comparedGeneration = expectedGen;
+                    comparedTokenCanCancel = token.CanBeCanceled;
+                    compareInvoked.TrySetResult();
+                    return Task.CompletedTask;
+                });
+
+            using SimilarPhotosWindow window = new(wiredServices);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+
+                Button compare = Assert.Single(window.GetLogicalDescendants().OfType<Button>(),
+                    button => button.Name == "SimilarPhotoCompare");
+                Assert.True(compare.IsVisible);
+                Assert.True(compare.IsEnabled);
+                Assert.Equal(Texts.T("phash.action.compare"), compare.Content);
+                Assert.Equal("SimilarPhotoCompare", AutomationProperties.GetAutomationId(compare));
+
+                compare.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await compareInvoked.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Assert.Equal(1, Volatile.Read(ref compareCalls));
+                Assert.Same(match, comparedEntry);
+                Assert.Equal(7, comparedGeneration);
+                Assert.True(comparedTokenCanCancel);
+
+                // Advancing content generation before clicking Compare withdraws rows without invoking CompareEntryAsync.
+                Interlocked.Increment(ref generation);
+                compare.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(1, Volatile.Read(ref compareCalls));
+                Assert.Equal(SimilarPhotosViewState.Withdrawn, window.ViewState);
+                Assert.Equal(0, window.DisplayedRowCount);
+                Assert.Equal(Texts.T("phash.action.entryUnavailable"), ByName<TextBlock>(window, "SimilarPhotosActionStatus").Text);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void ComparisonPairAndResolutionAlwaysPlaceSearchImageLeftAndRespectBoundary() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+            lease.Admission.CompleteStartup();
+            BooruContentProfileStore profileStore = new(lease);
+            using (ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter())
+                profileStore.SaveAdmitted(new BooruContentSettings(BooruPostClaimRating.General, string.Empty, []), profileStore.Load().Revision, writer);
+
+            DiskPhotoFixture source = await SeedDiskBooruPhotoAsync(temp.Path, "downloads/401", "401", "source_401.png", UniquePngBytes());
+            DiskPhotoFixture match = await SeedDiskBooruPhotoAsync(temp.Path, "downloads/402", "402", "match_402.png", UniquePngBytes());
+            BooruCatalogStore catalogStore = new(temp.Path, lease);
+            catalogStore.UpsertPost(
+                new BooruPostClaim(BooruMediaIdentity.Source, "401", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g"),
+                DateTimeOffset.UnixEpoch);
+            catalogStore.LinkLocalAsset(BooruMediaIdentity.Source, "401", source.Asset.AssetId, source.FilePath);
+            catalogStore.UpsertPost(
+                new BooruPostClaim(BooruMediaIdentity.Source, "402", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g"),
+                DateTimeOffset.UnixEpoch);
+            catalogStore.LinkLocalAsset(BooruMediaIdentity.Source, "402", match.Asset.AssetId, match.FilePath);
+
+            MediaLibraryEntry[] pair = MainWindow.BuildSimilarComparisonPair(source.Entry, match.Entry);
+            Assert.Equal(2, pair.Length);
+            Assert.Same(source.Entry, pair[0]);
+            Assert.Same(match.Entry, pair[1]);
+
+            // 1. From MediaLibraryEntry source (fixedSourceEntry == null): search image left [0], match right [1].
+            IReadOnlyList<GalleryEntry> resolvedFromLibrary = await MainWindow.ResolveSimilarComparisonPairAsync(
+                source.Entry,
+                fixedSourceEntry: null,
+                match.Entry,
+                () => true,
+                _ => throw new InvalidOperationException("Archive reader must not be opened for Booru entries."),
+                (directory, ct) => MediaAssetReader.OpenAsync(directory, temp.Path, ct),
+                () => catalogStore.Read(),
+                () => null,
+                CancellationToken.None);
+            Assert.Equal(2, resolvedFromLibrary.Count);
+            Assert.Equal(source.Asset.AssetId, resolvedFromLibrary[0].Asset.AssetId);
+            Assert.Equal(match.Asset.AssetId, resolvedFromLibrary[1].Asset.AssetId);
+
+            // 2. From GalleryEntry source (fixedSourceEntry != null): fixed search image left [0], match right [1].
+            GalleryEntry gallerySource = resolvedFromLibrary[0];
+            MediaLibraryEntry displayFromGallery = MainWindow.DisplayEntryForSimilarSource(gallerySource);
+            Assert.Equal("source_401.png", displayFromGallery.Name);
+            Assert.Equal(source.Asset.AssetId, displayFromGallery.AssetId);
+            Assert.Equal("401", displayFromGallery.BooruPostId);
+
+            IReadOnlyList<GalleryEntry> resolvedFromGallery = await MainWindow.ResolveSimilarComparisonPairAsync(
+                displayFromGallery,
+                fixedSourceEntry: gallerySource,
+                match.Entry,
+                () => true,
+                _ => throw new InvalidOperationException("Archive reader must not be opened for Booru entries."),
+                (directory, ct) => MediaAssetReader.OpenAsync(directory, temp.Path, ct),
+                () => catalogStore.Read(),
+                () => null,
+                CancellationToken.None);
+            Assert.Equal(2, resolvedFromGallery.Count);
+            Assert.Same(gallerySource, resolvedFromGallery[0]);
+            Assert.Equal(match.Asset.AssetId, resolvedFromGallery[1].Asset.AssetId);
+
+            Assert.Empty(MainWindow.BuildSimilarComparisonGalleryPair(gallerySource, null));
+            Assert.Empty(MainWindow.BuildSimilarComparisonGalleryPair(null, resolvedFromGallery[1]));
+
+            // 3. Disallowed boundary opens zero manifests and returns empty.
+            int manifestOpens = 0;
+            IReadOnlyList<GalleryEntry> denied = await MainWindow.ResolveSimilarComparisonPairAsync(
+                source.Entry,
+                fixedSourceEntry: null,
+                match.Entry,
+                () => false,
+                _ => throw new InvalidOperationException("Archive reader must not be opened."),
+                (directory, ct) =>
+                {
+                    Interlocked.Increment(ref manifestOpens);
+                    return MediaAssetReader.OpenAsync(directory, temp.Path, ct);
+                },
+                () => catalogStore.Read(),
+                () => null,
+                CancellationToken.None);
+            Assert.Empty(denied);
+            Assert.Equal(0, Volatile.Read(ref manifestOpens));
+        });
+
+    [Fact]
+    public async Task HeaderDimensionReaderAppliesExifOrientationCachesResultAndRefusesWhenRevoked()
+    {
+        using TempDirectory temp = new();
+        // ExifOrientationTests.Jpeg(6) is a 64x32 JPEG with EXIF 90-degree clockwise rotation -> 32x64 displayed.
+        byte[] rotatedJpeg = ExifOrientationTests.Jpeg(6);
+        DiskPhotoFixture rotated = await SeedDiskChanPhotoAsync(temp.Path, "chan-rot", "rotated.jpg", rotatedJpeg);
+        ConcurrentDictionary<(string Sha256, long Length), PixelSize> cache = new();
+
+        PixelSize? first = await MainWindow.ReadSimilarPhotoDimensionsCoreAsync(
+            rotated.Entry,
+            (directory, ct) => MediaAssetReader.OpenAsync(directory, temp.Path, ct),
+            () => true,
+            cache,
+            CancellationToken.None);
+        Assert.Equal(new PixelSize(32, 64), first);
+
+        // Removing the file proves a warm cache hit neither reopens the manifest nor touches the file.
+        File.Delete(rotated.FilePath);
+        PixelSize? cached = await MainWindow.ReadSimilarPhotoDimensionsCoreAsync(
+            rotated.Entry,
+            (_, _) => throw new InvalidOperationException("Warm dimension cache must not reopen the manifest."),
+            () => true,
+            cache,
+            CancellationToken.None);
+        Assert.Equal(new PixelSize(32, 64), cached);
+
+        // Even with a warm cache, a revoked or hidden entry must return null.
+        PixelSize? deniedCached = await MainWindow.ReadSimilarPhotoDimensionsCoreAsync(
+            rotated.Entry,
+            (_, _) => throw new InvalidOperationException("Revoked lookup must not open the manifest."),
+            () => false,
+            cache,
+            CancellationToken.None);
+        Assert.Null(deniedCached);
+
+        // Revocation right after manifest load returns null without caching even when the original file exists on disk.
+        DiskPhotoFixture booru = await SeedDiskBooruPhotoAsync(temp.Path, "booru-dim", "610", "hidden.png", UniquePngBytes());
+        ConcurrentDictionary<(string Sha256, long Length), PixelSize> booruCache = new();
+        bool allowed = true;
+        PixelSize? revokedAfterManifest = await MainWindow.ReadSimilarPhotoDimensionsCoreAsync(
+            booru.Entry,
+            async (directory, ct) =>
+            {
+                MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory, temp.Path, ct);
+                Volatile.Write(ref allowed, false);
+                return snapshot;
+            },
+            () => Volatile.Read(ref allowed),
+            booruCache,
+            CancellationToken.None);
+        Assert.Null(revokedAfterManifest);
+        Assert.Empty(booruCache);
+
+        // Positive control: when still permitted, the same Booru original reads its 8x8 header and populates the cache.
+        Volatile.Write(ref allowed, true);
+        PixelSize? allowedBooru = await MainWindow.ReadSimilarPhotoDimensionsCoreAsync(
+            booru.Entry,
+            (directory, ct) => MediaAssetReader.OpenAsync(directory, temp.Path, ct),
+            () => Volatile.Read(ref allowed),
+            booruCache,
+            CancellationToken.None);
+        Assert.Equal(new PixelSize(8, 8), allowedBooru);
+        Assert.Single(booruCache);
+
+        // Static wiring checks: header-only SKCodec + ImageOrientation.DisplaySize, zero pixel decodes, no CancellationToken.None.
+        SyntaxNode shell = CSharpSource.Parse(File.ReadAllText(Path.Combine(RepositoryRoot(), "Desktop", "Shell", "MainWindow.PerceptualHash.cs")));
+        MethodDeclarationSyntax readDimensions = shell.Method(nameof(MainWindow.ReadSimilarPhotoDimensionsCoreAsync));
+        Assert.Single(readDimensions.Calls(nameof(SKCodec.Create), nameof(SKCodec)));
+        Assert.Single(readDimensions.Calls(nameof(ImageOrientation.DisplaySize), nameof(ImageOrientation)));
+        Assert.Empty(readDimensions.Calls(nameof(SKBitmap.Decode)));
+        Assert.Empty(readDimensions.Calls(nameof(ImageOrientation.DecodeOriginal)));
+        Assert.Empty(readDimensions.Calls(nameof(ImageOrientation.DecodeScaled)));
+        Assert.Empty(readDimensions.Calls(nameof(ImageOrientation.DecodeToWidth)));
+        Assert.DoesNotContain(readDimensions.DescendantNodes().OfType<MemberAccessExpressionSyntax>(),
+            access => access.Expression is IdentifierNameSyntax { Identifier.ValueText: nameof(CancellationToken) }
+                && access.Name.Identifier.ValueText == nameof(CancellationToken.None));
+
+        foreach (string methodName in new[] { "ReadSimilarPhotoDimensionsAsync", "CompareSimilarMatchAsync", nameof(MainWindow.ResolveSimilarComparisonPairAsync) })
+        {
+            MethodDeclarationSyntax method = shell.Method(methodName);
+            Assert.DoesNotContain(method.DescendantNodes().OfType<MemberAccessExpressionSyntax>(),
+                access => access.Expression is IdentifierNameSyntax { Identifier.ValueText: nameof(CancellationToken) }
+                    && access.Name.Identifier.ValueText == nameof(CancellationToken.None));
+        }
+    }
+
+    [Fact]
+    public void CompareActionLocalizationExistsAndDiffersFromEnglishInAllBundledPacks()
+    {
+        Texts.SetLanguage("en");
+        Assert.Equal("Compare", Texts.T("phash.action.compare"));
+        Texts.SetLanguage("de");
+        Assert.Equal("Vergleichen", Texts.T("phash.action.compare"));
+
+        foreach (string code in Texts.BundledPackCodes())
+        {
+            Texts.SetLanguage(code);
+            string translated = Texts.T("phash.action.compare");
+            Assert.False(string.IsNullOrWhiteSpace(translated), $"{code} missing phash.action.compare");
+            Assert.NotEqual("phash.action.compare", translated);
+            Assert.NotEqual("Compare", translated);
         }
         Assert.Empty(Texts.Warnings);
     }

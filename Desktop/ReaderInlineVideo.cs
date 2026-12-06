@@ -56,6 +56,8 @@ internal readonly record struct ReaderInlineVideoOptions(bool Enabled, bool Auto
     internal bool SidebarStartMuted { get; init; }
     /// <summary>The gallery's seek step (seconds of one "," or "." key), also used by the reader's video keys.</summary>
     internal int SeekStepSeconds { get; init; } = Config.GalleryVideoSeekStepSecondsDefault;
+    /// <summary>The gallery's volume wheel step (percent of one notch over the speaker).</summary>
+    internal int VolumeWheelStep { get; init; } = Config.GalleryVideoVolumeWheelStepDefault;
 
     internal long MaxFileBytes => (long)Math.Clamp(MaxFileMiB, MaxFileMiBMinimum, MaxFileMiBMaximum) * 1024 * 1024;
 
@@ -70,7 +72,8 @@ internal readonly record struct ReaderInlineVideoOptions(bool Enabled, bool Auto
         SidebarAutoplay = config.ReaderSidebarVideoAutoplay,
         SidebarLoop = config.ReaderSidebarVideoLoop,
         SidebarStartMuted = config.ReaderSidebarVideoStartMuted,
-        SeekStepSeconds = config.GalleryVideoSeekStepSeconds
+        SeekStepSeconds = config.GalleryVideoSeekStepSeconds,
+        VolumeWheelStep = config.GalleryVideoVolumeWheelStep
     };
 
     internal ReaderInlineVideoOptions Clamped() => this with
@@ -78,7 +81,8 @@ internal readonly record struct ReaderInlineVideoOptions(bool Enabled, bool Auto
         MaxPlayers = Math.Clamp(MaxPlayers, MaxPlayersMinimum, MaxPlayersMaximum),
         MaxFileMiB = Math.Clamp(MaxFileMiB, MaxFileMiBMinimum, MaxFileMiBMaximum),
         Volume = Math.Clamp(Volume, 0, 100),
-        SeekStepSeconds = VideoKeyboardSteps.ClampSeconds(SeekStepSeconds)
+        SeekStepSeconds = VideoKeyboardSteps.ClampSeconds(SeekStepSeconds),
+        VolumeWheelStep = Math.Clamp(VolumeWheelStep, Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum)
     };
 }
 

@@ -573,9 +573,12 @@ public sealed class BackgroundPolicySettingsTests
     }
 
     [Theory]
+    // The failed-start series must not raise the rolling restart budget: that budget also
+    // counts crash restarts after successful starts and keeps its default for every value.
     [InlineData(1, 3, 1)]
     [InlineData(3, 3, 3)]
-    [InlineData(6, 6, 6)]
+    [InlineData(6, 3, 6)]
+    [InlineData(10, 3, 10)]
     public async Task PluginSessionAppliesConsecutiveFailedStartLimitToWorkerOptions(int configured, int expectedAutomaticRestarts, int expectedConsecutiveLimit)
     {
         using TempDirectory profile = new();

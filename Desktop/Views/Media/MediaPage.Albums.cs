@@ -32,6 +32,7 @@ public sealed partial class MediaPage
     private void SetAlbumScope(SavedMediaAlbum? album)
     {
         _scopedAlbum = album;
+        _collectionMembers = null;
         _unavailableAlbumMembers = 0;
         UpdateAlbumScope();
     }

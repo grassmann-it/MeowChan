@@ -203,12 +203,12 @@ internal sealed class MediaSelectionTagSession
         if (entry.Invalid.Count > 0) throw new PrivateTagStoreException(PrivateTagStoreError.InvalidName);
         if (entry.Items.Count == 0) return false;
         var snapshot = Snapshot!;
-        if (_services is not { BatchWriter: { } host } services) throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+        if (_services is not { AddEntry: { } write } services) throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
         var subjects = ChosenSubjects().Select(subject => MediaTagSubjects.Freeze(subject, snapshot)).Distinct().ToArray();
         TagRuleCommit result;
         try
         {
-            result = await host.AddMediaTagEntryAsync(entry.Items.Select(item => item.Name.Display).ToArray(), subjects,
+            result = await write(entry.Items.Select(item => item.Name.Display).ToArray(), subjects,
                 snapshot.Revision, () => services.AllowsWrite?.Invoke(subjects) != false, token);
         }
         catch (Exception error) when (error is not (PrivateTagStoreException or TagRuleException or OperationCanceledException))
@@ -297,12 +297,11 @@ internal sealed class MediaSelectionTagSession
         ArgumentNullException.ThrowIfNull(change);
         return RunAsync(async () =>
         {
-            // An entry that gave several tags is one step: its tags go back newest first, each in one write bound to the revision
-            // the previous write left.
+            // Undo the atomic entry in one write. Other compound changes go back newest first.
             bool changed = false;
-            if (_entryUndo is { } batch && ReferenceEquals(batch.Change, change) && _services is { BatchWriter: { } host } services)
+            if (_entryUndo is { } batch && ReferenceEquals(batch.Change, change) && _services is { UndoEntry: { } undo } services)
             {
-                PrivateTagCommit commit = await host.UndoMediaTagEntryAsync(batch.Commit,
+                PrivateTagCommit commit = await undo(batch.Commit,
                     () => services.AllowsWrite?.Invoke(change.Subjects) != false, token);
                 Adopt(commit.Snapshot);
                 _entryUndo = null;

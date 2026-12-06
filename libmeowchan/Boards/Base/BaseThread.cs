@@ -53,8 +53,10 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     private string _title = string.Empty;
     private string _openingTitle = string.Empty;
     private string? _providerTitleSnapshot;
-    private string DisplayTitleLocked => !string.IsNullOrWhiteSpace(_title) ? _title
-        : _openingTitle.Length > 0 ? _openingTitle : $"{Board.ImageBoard.Name} /{Board.BoardCode}/ {ThreadId}";
+    // Computed once per input change (called under _stateLock); _title/_openingTitle writers reset it.
+    private string? _displayTitleCache;
+    private string DisplayTitleLocked => _displayTitleCache ??=
+        ThreadTitleText.Display(new ResourceId(Board.ImageBoard.Name, Board.BoardCode, ThreadId), _title, _openingTitle);
     // Preserve the public virtual Title extension point without mistaking the base
     // getter's display fallback for provider metadata. Title is synchronous: this
     // thread-local, instance-specific scope cannot change another thread's UI read.
@@ -168,9 +170,6 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     {
                         MediaWorkFailureReason.ResponseEnded => new(FailureKind.Network, string.Empty) { DiagnosticCode = FailureDiagnostics.ResponseEndedCode },
                         MediaWorkFailureReason.BrowserChallenge => new(FailureKind.Http, string.Empty) { DiagnosticCode = BrowserChallengeException.Code },
-                        MediaWorkFailureReason.ProxyTunnel => new(FailureKind.Network, item.Failure ?? string.Empty,
-                            item.HttpStatus is int proxyStatus ? (System.Net.HttpStatusCode)proxyStatus : null)
-                            { DiagnosticCode = FailureDiagnostics.ProxyTunnelCode },
                         _ => new(item.HttpStatus != null ? FailureKind.Http : FailureKind.Unknown,
                             item.Failure ?? string.Empty, item.HttpStatus is int status ? (System.Net.HttpStatusCode)status : null)
                     };
@@ -367,6 +366,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             {
                 if (_title == value) return;
                 _title = value;
+                _displayTitleCache = null;
                 _providerTitleSnapshot = null;
             }
             OnPropertyChanged();
@@ -381,6 +381,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         {
             if (restoreOnly && _openingTitle.Length > 0 || _openingTitle == display) return;
             _openingTitle = display;
+            _displayTitleCache = null;
         }
         OnPropertyChanged();
     }

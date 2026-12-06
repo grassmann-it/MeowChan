@@ -5,11 +5,13 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 
@@ -33,6 +35,8 @@ internal static class UrlTextExportWorkflowChecks
             throw new InvalidOperationException("No archive reader allowed in synthetic URLtext smoke.");
         }, (_, _) => throw new InvalidOperationException("No capture mutation allowed."),
             _ => throw new InvalidOperationException("No folder launch allowed.")) { IsAvailable = true };
+        List<SystemNotificationRequest> notifications = [];
+        page.BackgroundNotification = notifications.Add;
         var nativeWindow = new Window
         {
             Title = "URLtext synthetic offline workflow", Width = 1000, Height = 750, Content = page
@@ -69,7 +73,7 @@ internal static class UrlTextExportWorkflowChecks
                 };
                 foreach (bool confirm in new[] { false, true })
                 {
-                    int beforeChoose = choosers, beforeWrite = writes, beforeShow = shows;
+                    int beforeChoose = choosers, beforeWrite = writes, beforeShow = shows, beforeNotify = notifications.Count;
                     Exception? driverFailure = null;
                     page.UrlTextShowForTests = async (dialog, actualOwner) =>
                     {
@@ -100,7 +104,7 @@ internal static class UrlTextExportWorkflowChecks
                                     await WaitAsync(() => dialog.Title == Texts.T("urltext.export.title")
                                         && Equals(save.Content, Texts.T("urltext.export.save")), "live " + code);
                                     await SettleAsync(dialog);
-                                    string[] consent = Named<StackPanel>(dialog, "UrlTextExportConsent").Children
+                                    string[] consent = Named<StackPanel>(dialog, "UrlTextExportConsent").GetLogicalDescendants()
                                         .OfType<TextBlock>().Select(text => text.Text ?? "").ToArray();
                                     string[] expectedConsent =
                                     [
@@ -176,6 +180,10 @@ internal static class UrlTextExportWorkflowChecks
                     Require(shows == beforeShow + 1, "Workflow did not show an actual dialog.");
                     Require(choosers == beforeChoose + (confirm ? 1 : 0)
                         && writes == beforeWrite + (confirm ? 1 : 0), "Chooser/write confirmation boundary violated.");
+                    Require(notifications.Count == beforeNotify + (confirm ? 1 : 0), "Expected one notification only after a saved export.");
+                    if (confirm)
+                        Require(notifications[^1] is { Kind: SystemNotificationKind.Export, Tag: "export:links",
+                            Message: "Экспорт списка ссылок завершён" }, "Link export notification should report success without a count.");
                     Require(confirm || !File.Exists(target), "Pre-confirm cancellation created output.");
                     Console.WriteLine("SMOKE URLTEXT_NATIVE_GP53 " + fixture.Id.Source + " "
                         + (confirm ? "SAVE_REAL_WRITER_BYTES_OK" : "CANCEL_CHOOSER0_WRITE0") + " LIVE_ES_FR_RU_OK GEOMETRY_CHECKED");
@@ -267,10 +275,10 @@ internal static class UrlTextExportWorkflowChecks
             scene + ": actual native client differs from requested scene; no layout PASS");
         WindowChromeBar chrome = Named<WindowChromeBar>(dialog, "UrlTextExportChrome");
         Require(dialog.WindowDecorations == WindowDecorations.BorderOnly && dialog.ExtendClientAreaToDecorationsHint
-            && Math.Abs(dialog.ExtendClientAreaTitleBarHeightHint - 48) <= 0.01,
-            scene + ": own 48-DIP chrome policy changed");
+            && Math.Abs(dialog.ExtendClientAreaTitleBarHeightHint - 40) <= 0.01,
+            scene + ": own 40-DIP chrome policy changed");
         Require(chrome.IsEffectivelyVisible && TopLevel.GetTopLevel(chrome) == dialog
-            && Math.Abs(chrome.Bounds.Height - 48) <= 1 && Fits(chrome, dialog, default),
+            && Math.Abs(chrome.Bounds.Height - 40) <= 1 && Fits(chrome, dialog, default),
             scene + ": own chrome is detached, hidden or clipped");
         Point chromeOrigin = chrome.TranslatePoint(default, dialog)
             ?? throw new InvalidOperationException(scene + ": detached chrome");

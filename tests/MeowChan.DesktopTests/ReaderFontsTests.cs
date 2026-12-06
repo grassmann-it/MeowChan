@@ -16,13 +16,32 @@ public sealed class ReaderFontsTests
     public void CjkFallbacksCoverIdeographsKanaAndHangulButNotTheBundledScripts()
     {
         FontFallback[] fallbacks = ReaderFonts.ManagerOptions("zh-Hans").FontFallbacks!.ToArray();
-        Assert.Equal(ReaderFonts.CjkFallbackFamilies("zh-Hans"), fallbacks.Select(fallback => fallback.FontFamily.Name));
-        Assert.True(fallbacks.Length >= 4);
+        IReadOnlyList<string> cjkFamilies = ReaderFonts.CjkFallbackFamilies("zh-Hans");
+        IReadOnlyList<string> emojiFamilies = ReaderFonts.EmojiFamilies(ReaderFonts.CurrentPlatform);
+        Assert.Equal(cjkFamilies.Count + emojiFamilies.Count, fallbacks.Length);
+        Assert.Equal(cjkFamilies, fallbacks.Take(cjkFamilies.Count).Select(fallback => fallback.FontFamily.Name));
+        Assert.Equal(emojiFamilies, fallbacks.Skip(cjkFamilies.Count).Select(fallback => fallback.FontFamily.Name));
+        Assert.True(cjkFamilies.Count >= 4);
         UnicodeRange range = fallbacks[0].UnicodeRange;
-        foreach (int codepoint in new[] { 0x4E00, 0x9FFF, 0x3042, 0x30AB, 0xAC00, 0x3001, 0xFF01, 0xFF1A, 0x201C })
+        foreach (int codepoint in new[] { 0x4E00, 0x9FFF, 0x3042, 0x30AB, 0x20000, 0x2A6DF, 0xAC00, 0x3001, 0xFF01, 0xFF1A, 0x201C })
             Assert.True(range.IsInRange(codepoint) || codepoint == 0x201C, codepoint.ToString("X4"));
         foreach (int codepoint in new[] { 0x41, 0xE9, 0x416, 0x3C9, 0x2014, 0x20AC })
             Assert.False(range.IsInRange(codepoint), codepoint.ToString("X4"));
+    }
+
+    [Fact]
+    public void TheEmojiFallbackCoversOnlySupplementaryEmojiAndNotBmpSymbolsOrSpaces()
+    {
+        FontFallback[] fallbacks = ReaderFonts.ManagerOptions("zh-Hans").FontFallbacks!.ToArray();
+        int cjkCount = ReaderFonts.CjkFallbackFamilies("zh-Hans").Count;
+        FontFallback emoji = fallbacks[cjkCount];
+        Assert.Equal(ReaderFonts.EmojiFamilies(ReaderFonts.CurrentPlatform)[0], emoji.FontFamily.Name);
+        UnicodeRange emojiRange = emoji.UnicodeRange;
+        Assert.True(emojiRange.IsInRange(0x1F600)); // 😀
+        Assert.True(emojiRange.IsInRange(0x1F431)); // 🐱
+        Assert.False(emojiRange.IsInRange(0x2600)); // ☀ BMP symbol stays monochrome
+        Assert.False(emojiRange.IsInRange(0x2764)); // ❤ BMP symbol stays monochrome
+        Assert.False(emojiRange.IsInRange(0x20));   // the space after an emoji keeps the text width
     }
 
     [Theory]
@@ -161,6 +180,29 @@ public sealed class ReaderFontsTests
     }
 
     [Fact]
+    public void ApplyPublishesThePlatformMonoFamily()
+    {
+        Avalonia.Controls.ResourceDictionary resources = new();
+        ReaderFonts.Apply(resources, "en");
+        FontFamily mono = (FontFamily)resources[ReaderFonts.MonoFamilyResource]!;
+        Assert.Equal(ReaderFonts.MonoFamilies(ReaderFonts.CurrentPlatform)[0], mono.FamilyNames.PrimaryFamilyName);
+    }
+
+    [Fact]
+    public void TheMonoFontIsADynamicResourceAndNoCodeStillHardcodesMonospace()
+    {
+        XElement styles = Source("Desktop/WorkspaceStyles.axaml");
+        XElement mono = Assert.Single(styles.Descendants(A + "FontFamily")
+            .Where(element => (string?)element.Attribute(X + "Key") == ReaderFonts.MonoFamilyResource));
+        Assert.DoesNotContain("monospace", mono.Value);
+        XElement style = Assert.Single(styles.Elements(A + "Style")
+            .Where(element => (string?)element.Attribute("Selector") == "TextBlock.mono"));
+        Assert.Equal("{DynamicResource " + ReaderFonts.MonoFamilyResource + "}", (string?)style.Element(A + "Setter")!.Attribute("Value"));
+        Assert.DoesNotContain("new(\"monospace\")", File.ReadAllText(Path("Desktop/ReaderBodyTextBlock.cs")));
+        Assert.DoesNotContain("new(\"monospace\")", File.ReadAllText(Path("Desktop/Views/About/AboutWindow.axaml.cs")));
+    }
+
+    [Fact]
     public void TheGlobalFallbackListIsOneLiveInstanceReorderedByTheUiLanguage()
     {
         // Avalonia keeps the FontFallbacks instance it was given and consults it before a family's own fallbacks.
@@ -172,7 +214,8 @@ public sealed class ReaderFontsTests
             Assert.Equal(ReaderFonts.FamilyName(CjkScript.Japanese), options.FontFallbacks![0].FontFamily.Name);
             ReaderFonts.Apply(new Avalonia.Controls.ResourceDictionary(), "zh-Hans");
             Assert.Equal(ReaderFonts.FamilyName(CjkScript.SimplifiedChinese), options.FontFallbacks![0].FontFamily.Name);
-            Assert.Equal(ReaderFonts.CjkFallbackFamilies("zh-Hans"), options.FontFallbacks!.Select(fallback => fallback.FontFamily.Name));
+            IReadOnlyList<string> cjk = ReaderFonts.CjkFallbackFamilies("zh-Hans");
+            Assert.Equal(cjk, options.FontFallbacks!.Take(cjk.Count).Select(fallback => fallback.FontFamily.Name));
             ReaderFonts.Apply(new Avalonia.Controls.ResourceDictionary(), "ko");
             Assert.Equal(ReaderFonts.FamilyName(CjkScript.Korean), options.FontFallbacks!.First().FontFamily.Name);
         }

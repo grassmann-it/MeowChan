@@ -1,0 +1,32 @@
+{
+  "posts": [
+    {
+      "id": 4003,
+      "rating": "s",
+      "tags": {
+        "artist": ["artist_one"],
+        "copyright": ["series_x"],
+        "character": ["hero_a"],
+        "species": ["canine"],
+        "general": ["forest"],
+        "meta": ["hi_res"],
+        "lore": ["lore_item"],
+        "contributor": ["colorist_a", "artist_one"],
+        "invalid": ["retired_tag"]
+      }
+    },
+    {
+      "id": 4002,
+      "rating": "s",
+      "tags": ["artist_flat", "general_flat", "artist_flat"]
+    },
+    {
+      "id": 4001,
+      "rating": "s",
+      "tags": {
+        "artist": null,
+        "general": null
+      }
+    }
+  ]
+}

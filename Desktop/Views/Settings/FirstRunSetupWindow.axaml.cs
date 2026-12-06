@@ -56,8 +56,10 @@ internal partial class FirstRunSetupWindow : Window
         Func<Window, Task>? openContentSettings = null)
     {
         InitializeComponent();
+        SetupEmptyState.IsCompact = true;
         DialogFooter.Fill(DialogFrameFooter, SetupAcceptButton, [SetupLaterButton], SetupStatus);
         CommandBindings.ShowIconBeforeText(SetupBrowseButton, "folder");
+        CommandBindings.ShowIconBeforeText(SetupEmptyAction, "folder");
         CommandBindings.ShowIconBeforeText(SetupCheckButton, "search");
         CommandBindings.ShowIconBeforeText(SetupCancelCheckButton, "x-circle", wrapLabel: true);
         CommandBindings.ShowIconBeforeText(SetupLaterButton, "skip-forward", wrapLabel: true);
@@ -90,9 +92,10 @@ internal partial class FirstRunSetupWindow : Window
         MeowChan.Desktop.Controls.DialogEscape.Attach(this,
             tryCancelLocal: () =>
             {
-                if (_checkWait is { IsCancellationRequested: false } wait)
+                // A cancelled check stays registered until CheckAsync unwinds; Escape must not close the dialog in that window.
+                if (_checkWait is { } wait)
                 {
-                    wait.Cancel();
+                    if (!wait.IsCancellationRequested) wait.Cancel();
                     return true;
                 }
                 return false;
@@ -156,6 +159,12 @@ internal partial class FirstRunSetupWindow : Window
         if (!_initializing && !_closed) SynchronizeDraft();
     }
 
+    private void OnEmptyStateFolderFocus(object? sender, RoutedEventArgs e)
+    {
+        SetupFolderInput.Focus();
+        SetupFolderInput.SelectAll();
+    }
+
     private void RefreshPreview()
     {
         DownloadDestinationResult syntax = DownloadDestinationValidator.Normalize(_draft.Current.Folder, _baseline.DownloadPathBaseDirectory);
@@ -188,6 +197,10 @@ internal partial class FirstRunSetupWindow : Window
     {
         Title = Texts.T("setup.title");
         SetupIntroduction.Text = Texts.T("setup.intro");
+        SetupEmptyState.Title = Texts.T("emptyState.welcome.title");
+        SetupEmptyDescription.Text = Texts.T("emptyState.welcome.description");
+        SetupEmptyState.RefreshAutomation();
+        SetActionLabel(SetupEmptyAction, "emptyState.welcome.action");
         SetupFolderLabel.Text = Texts.T("settings.downloadPath");
         SetupBandwidthLabel.Text = Texts.T("setup.bandwidth");
         SetupBandwidthHint.Text = Texts.T("settings.bandwidthHint");

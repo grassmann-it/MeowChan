@@ -22,6 +22,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
     [Fact]
     public void PostBookmarksOverviewShowsEmptyStatePlacesReloadLeadingAndExplainsDisabledActions() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
         Texts.Initialize();
@@ -47,7 +48,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
                 dialog.UpdateLayout();
 
                 WorkspaceEmptyState empty = dialog.FindControl<WorkspaceEmptyState>("BookmarksEmpty")!;
-                StackPanel populated = dialog.FindControl<StackPanel>("BookmarksPopulated")!;
+                Grid populated = dialog.FindControl<Grid>("BookmarksPopulated")!;
                 ScrollViewer statusHost = dialog.FindControl<ScrollViewer>("StatusHost")!;
                 TextBlock status = dialog.FindControl<TextBlock>("Status")!;
                 Button reload = dialog.FindControl<Button>("Reload")!;
@@ -102,6 +103,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
     [Fact]
     public void PostBookmarksEditorOpensForNewAndExistingBookmarkWithoutNullStatusCrash() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
         Texts.Initialize();
@@ -129,7 +131,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
                 editor.UpdateLayout();
 
                 WorkspaceEmptyState empty = editor.FindControl<WorkspaceEmptyState>("BookmarksEmpty")!;
-                StackPanel populated = editor.FindControl<StackPanel>("BookmarksPopulated")!;
+                Grid populated = editor.FindControl<Grid>("BookmarksPopulated")!;
                 ListBox list = editor.FindControl<ListBox>("Bookmarks")!;
                 TextBlock intro = editor.FindControl<TextBlock>("Intro")!;
                 TextBlock target = editor.FindControl<TextBlock>("Target")!;
@@ -174,7 +176,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
                 existingEditor.UpdateLayout();
 
                 Assert.False(existingEditor.FindControl<WorkspaceEmptyState>("BookmarksEmpty")!.IsVisible);
-                Assert.True(existingEditor.FindControl<StackPanel>("BookmarksPopulated")!.IsVisible);
+                Assert.True(existingEditor.FindControl<Grid>("BookmarksPopulated")!.IsVisible);
                 Assert.False(existingEditor.FindControl<ListBox>("Bookmarks")!.IsVisible);
                 Assert.False(existingEditor.FindControl<Button>("OpenTarget")!.IsVisible);
                 Assert.Equal("editor note", existingEditor.FindControl<TextBox>("Note")!.Text);
@@ -274,6 +276,7 @@ public sealed class CollectionsAndRatingsDialogUxTests
     [Fact]
     public void MediaRatingsManagerShowsEmptyStatesHidesFooterClutterDuringConfirmAndKeepsListFocusAfterRemove() => BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previousLanguage = Texts.Language;
         Texts.Initialize();

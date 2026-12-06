@@ -10,7 +10,7 @@ using MeowChan.Http;
 
 namespace MeowChan.Desktop.Theming;
 
-internal enum ThemeFileError { Invalid, UnsupportedVersion, TooLarge }
+internal enum ThemeFileError { Invalid, UnsupportedVersion, TooLarge, SchemeChoiceRequired, GtkResources }
 
 internal sealed class ThemeFileException(ThemeFileError reason, ThemeTokenDiagnostic? diagnostic = null) : Exception(reason.ToString())
 {
@@ -22,9 +22,11 @@ internal sealed class ThemeFileException(ThemeFileError reason, ThemeTokenDiagno
 internal sealed record ThemeFileData(string Name, ThemeTokenTheme BaseTheme, ThemeColorOverrides Overrides)
 {
     internal ThemeTokenDocument? Document { get; init; }
+    internal ThemePack? Pack { get; init; }
     internal IReadOnlyList<ThemeTokenDiagnostic> Diagnostics { get; init; } = [];
     internal ThemeImportOrigin? Origin { get; init; }
     internal bool AdjustedForContrast { get; init; }
+    internal ThemeImportReport? ImportReport { get; init; }
 }
 
 internal static class ThemeFile
@@ -37,25 +39,29 @@ internal static class ThemeFile
         ReadAsync(source, fileName: null, cancellationToken);
 
     internal static async Task<ThemeFileData> ReadAsync(Stream source, string? fileName, CancellationToken cancellationToken = default,
-        int manifestLimitKiB = DesignTokenBounds.ThemeFileLimitKiBDefault, int tokenLimit = DesignTokenBounds.ThemeTokenMaxEntriesDefault)
+        int foreignLimitKiB = Config.ForeignThemeFileKiBDefault, ThemeSchemeSelector? selectScheme = null,
+        int gtkCssLimitKiB = GtkCssColorExtractor.DefaultKiB, int manifestLimitKiB = DesignTokenBounds.ThemeFileLimitKiBDefault,
+        int tokenLimit = DesignTokenBounds.ThemeTokenMaxEntriesDefault)
     {
-        // Read one byte past the limit so the same bound applies to portal and other non-seekable streams.
         string? extension = Path.GetExtension(fileName)?.ToLowerInvariant();
-        bool external = extension is ".colors" or ".yaml" or ".yml";
+        if (extension == ".css")
+            return await GtkCssColorExtractor.ReadManualAsync(source, fileName, gtkCssLimitKiB, cancellationToken).ConfigureAwait(false);
+
+        bool fixedFormat = extension is ".colors" or ".yaml" or ".yml";
         int manifestBytes = Math.Clamp(manifestLimitKiB, DesignTokenBounds.ThemeFileLimitKiBMinimum, DesignTokenBounds.ThemeFileLimitKiBMaximum) * 1024;
-        int firstLimit = external ? MaximumBytes : Math.Min(MaximumBytes, manifestBytes);
+        int foreignBytes = Math.Clamp(foreignLimitKiB, Config.ForeignThemeFileKiBMinimum, Config.ForeignThemeFileKiBMaximum) * 1024;
+        int firstLimit = fixedFormat ? MaximumBytes : Math.Min(MaximumBytes, Math.Min(manifestBytes, foreignBytes));
         var buffer = new byte[firstLimit + 1];
-        int length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken)
-            .ConfigureAwait(false);
+        int length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
         Meter(source, length);
-        if (!external && length == buffer.Length && MaximumBytes != manifestBytes)
+        if (!fixedFormat && length == buffer.Length)
         {
-            int limit = ReadVersionPrefix(buffer) switch
+            int limit = StartsAsNativeTheme(buffer) ? ReadVersionPrefix(buffer) switch
             {
                 Version => MaximumBytes,
                 DesignTokenContract.FormatVersionV2 => manifestBytes,
-                _ => Math.Max(MaximumBytes, manifestBytes),
-            };
+                _ => Math.Max(MaximumBytes, manifestBytes)
+            } : Math.Max(foreignBytes, Math.Max(MaximumBytes, manifestBytes));
             if (limit > firstLimit)
             {
                 Array.Resize(ref buffer, limit + 1);
@@ -67,12 +73,42 @@ internal static class ThemeFile
         }
         if (length == buffer.Length) throw new ThemeFileException(ThemeFileError.TooLarge);
         cancellationToken.ThrowIfCancellationRequested();
-        return extension switch
+        switch (extension)
         {
-            ".colors" => ExternalThemeFile.ReadKde(buffer.AsSpan(0, length), fileName!),
-            ".yaml" or ".yml" => ExternalThemeFile.ReadBase16(buffer.AsSpan(0, length)),
-            _ => Parse(buffer.AsMemory(0, length), manifestBytes, tokenLimit)
-        };
+            case ".colors":
+                return ExternalThemeFile.ReadKde(buffer.AsSpan(0, length), fileName!);
+            case ".yaml" or ".yml":
+                return ExternalThemeFile.ReadBase16(buffer.AsSpan(0, length));
+        }
+
+        ReadOnlyMemory<byte> bytes = buffer.AsMemory(0, length);
+        if (!StartsAsNativeTheme(bytes.Span))
+        {
+            if (length > foreignBytes) throw new ThemeFileException(ThemeFileError.TooLarge);
+            if (await ExternalJsonThemes.ReadAsync(bytes, fileName, selectScheme, cancellationToken).ConfigureAwait(false) is { } foreign)
+                return foreign;
+        }
+        int nativeLimit = ReadVersionPrefix(bytes.Span) == DesignTokenContract.FormatVersionV2 ? manifestBytes : MaximumBytes;
+        if (length > nativeLimit) throw new ThemeFileException(ThemeFileError.TooLarge);
+        return Parse(bytes, manifestBytes, tokenLimit);
+    }
+
+    // True when the top-level object of the (possibly cut off) document has a "format" member, as MeowChan's own files do.
+    private static bool StartsAsNativeTheme(ReadOnlySpan<byte> prefix)
+    {
+        if (prefix.StartsWith("\uFEFF"u8)) prefix = prefix[3..];
+        var reader = new Utf8JsonReader(prefix, isFinalBlock: false, new JsonReaderState(new JsonReaderOptions
+        {
+            CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true, MaxDepth = ExternalJsonThemes.MaximumDepth
+        }));
+        try
+        {
+            while (reader.Read())
+                if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 1 && reader.ValueTextEquals("format"u8))
+                    return true;
+        }
+        catch (JsonException) { }
+        return false;
     }
 
     private static void Meter(Stream source, int bytes)

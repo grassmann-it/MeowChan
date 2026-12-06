@@ -1,5 +1,7 @@
 using System;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using MeowChan.Booru;
 using Serilog;
@@ -21,6 +23,84 @@ internal static class DesktopLog
     internal const int RetainedFileCount = 10;
     internal static readonly TimeSpan RetainedFileAge = TimeSpan.FromDays(14);
 
+    // Support switches. The log is profile-independent, so these are environment variables and are read once at start:
+    // a changed value takes effect after a restart.
+    internal const string LogLevelEnvironmentVariable = "MEOWCHAN_LOG_LEVEL";
+    internal const string FileSizeMiBEnvironmentVariable = "MEOWCHAN_LOG_FILE_SIZE_MIB";
+    internal const string RetainedFilesEnvironmentVariable = "MEOWCHAN_LOG_RETAINED_FILES";
+    internal const string RetainedDaysEnvironmentVariable = "MEOWCHAN_LOG_RETAINED_DAYS";
+    internal const int FileSizeLimitMiBDefault = 8, FileSizeLimitMiBMinimum = 1, FileSizeLimitMiBMaximum = 128;
+    internal const int RetainedFileCountDefault = 10, RetainedFileCountMinimum = 1, RetainedFileCountMaximum = 100;
+    internal const int RetainedFileDaysDefault = 14, RetainedFileDaysMinimum = 1, RetainedFileDaysMaximum = 365;
+
+    internal readonly record struct LogRetentionOptions(long FileSizeLimitBytes, int RetainedFileCount, TimeSpan RetainedFileAge);
+
+    /// <summary>The retention the running logger was configured with (the defaults until <see cref="Configure"/> ran).</summary>
+    internal static LogRetentionOptions ActiveRetention { get; private set; } = new(FileSizeLimitBytes, RetainedFileCount, RetainedFileAge);
+
+    /// <summary>The minimum level the running logger was configured with.</summary>
+    internal static LogEventLevel ActiveMinimumLevel { get; private set; } = LogEventLevel.Information;
+
+    /// <summary>
+    /// Reads <c>MEOWCHAN_LOG_LEVEL</c>. Missing, empty or unknown values give Information. Debug output goes through the
+    /// same redacting formatters as every other line.
+    /// </summary>
+    internal static LogEventLevel ResolveMinimumLevel(Func<string, string?>? readEnv = null)
+    {
+        string? raw = ReadEnvironment(readEnv, LogLevelEnvironmentVariable)?.Trim();
+        LogEventLevel level = raw?.ToLowerInvariant() switch
+        {
+            "verbose" => LogEventLevel.Verbose,
+            "debug" => LogEventLevel.Debug,
+            "warning" or "warn" => LogEventLevel.Warning,
+            "error" => LogEventLevel.Error,
+            "fatal" => LogEventLevel.Fatal,
+            _ => LogEventLevel.Information // includes "information", "info", missing and invalid
+        };
+        if (readEnv == null) ActiveMinimumLevel = level; // only the real environment describes the running logger
+        return level;
+    }
+
+    /// <summary>Reads the retention variables; valid numbers are clamped to their bounds, anything else falls back to the default.</summary>
+    internal static LogRetentionOptions ResolveRetention(Func<string, string?>? readEnv = null)
+    {
+        long mib = ReadClamped(readEnv, FileSizeMiBEnvironmentVariable, FileSizeLimitMiBDefault, FileSizeLimitMiBMinimum, FileSizeLimitMiBMaximum);
+        long files = ReadClamped(readEnv, RetainedFilesEnvironmentVariable, RetainedFileCountDefault, RetainedFileCountMinimum, RetainedFileCountMaximum);
+        long days = ReadClamped(readEnv, RetainedDaysEnvironmentVariable, RetainedFileDaysDefault, RetainedFileDaysMinimum, RetainedFileDaysMaximum);
+        return new LogRetentionOptions(mib * 1024 * 1024, (int)files, TimeSpan.FromDays(days));
+    }
+
+    private static string? ReadEnvironment(Func<string, string?>? readEnv, string name)
+    {
+        try { return (readEnv ?? Environment.GetEnvironmentVariable)(name); }
+        catch (Exception error) when (error is System.Security.SecurityException or ArgumentException) { return null; }
+    }
+
+    private static long ReadClamped(Func<string, string?>? readEnv, string name, long fallback, long minimum, long maximum)
+    {
+        string? raw = ReadEnvironment(readEnv, name)?.Trim();
+        if (string.IsNullOrEmpty(raw)) return fallback;
+        if (!long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long value))
+        {
+            // A digits-only value too large for long is still "too big", not "invalid".
+            return raw.All(char.IsAsciiDigit) ? maximum : fallback;
+        }
+        return Math.Clamp(value, minimum, maximum);
+    }
+
+    private static readonly object FlushGate = new();
+    private static BufferedLogSink? _fileSink;
+
+    /// <summary>Writes the buffered lines of the active file sink now (idempotent; safe at process exit and after disposal).</summary>
+    internal static void Flush()
+    {
+        BufferedLogSink? sink;
+        lock (FlushGate) sink = _fileSink;
+        try { sink?.Flush(); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        { Serilog.Debugging.SelfLog.WriteLine("Log flush failed: {0}", error); }
+    }
+
     // Render first: exceptions, nested properties and literal message text can all echo an input URL.
     // This is output redaction only; never use it to change a request, watch identity or provider query.
     // A linear scan is deliberate: log text is untrusted and a backtracking regex here would make
@@ -33,16 +113,18 @@ internal static class DesktopLog
         StringBuilder? redacted = null;
         int copyFrom = 0;
         int searchFrom = 0;
+        bool inQuery = false;
         while (true)
         {
             int start = FindHttpStart(text, searchFrom);
             if (start < 0) break;
+            if (start != searchFrom) inQuery = false;
             int tokenEnd = FindHttpTokenEnd(text, start);
 
             string? replacement = AddressRedaction(text, start, tokenEnd);
             if (replacement is null)
             {
-                searchFrom = RedactQueryValues(text, start, tokenEnd, ref redacted, ref copyFrom);
+                searchFrom = RedactQueryValues(text, start, tokenEnd, ref inQuery, ref redacted, ref copyFrom);
                 continue;
             }
 
@@ -52,6 +134,7 @@ internal static class DesktopLog
             redacted.Append(replacement);
             copyFrom = lineEnd;
             searchFrom = lineEnd;
+            inQuery = false;
         }
 
         return redacted == null ? text : redacted.Append(text, copyFrom, text.Length - copyFrom).ToString();
@@ -134,11 +217,15 @@ internal static class DesktopLog
 
     private static bool IsAuthorityPunctuation(char value) => value is '.' or ',' or ';' or '!' or ')' or ']' or '}';
 
-    private static int RedactQueryValues(string text, int start, int tokenEnd, ref StringBuilder? redacted, ref int copyFrom)
+    private static int RedactQueryValues(string text, int start, int tokenEnd, ref bool inQuery,
+        ref StringBuilder? redacted, ref int copyFrom)
     {
         int cursor = start;
-        while (cursor < tokenEnd && text[cursor] is not ('?' or '#')) cursor++;
-        if (cursor == tokenEnd || text[cursor] == '#') return tokenEnd;
+        // An embedded URL can continue an outer query value even when it has no query of its own.
+        while (cursor < tokenEnd && text[cursor] is not ('?' or '#') && !(inQuery && text[cursor] == '&')) cursor++;
+        if (cursor == tokenEnd) return tokenEnd;
+        inQuery = text[cursor] != '#';
+        if (!inQuery) return tokenEnd;
 
         while (++cursor < tokenEnd)
         {
@@ -167,6 +254,7 @@ internal static class DesktopLog
 
             if (cursor == tokenEnd || text[cursor] == '#') break;
         }
+        if (cursor < tokenEnd && text[cursor] == '#') inQuery = false;
         return tokenEnd;
     }
 
@@ -230,14 +318,25 @@ internal static class DesktopLog
     internal static string? Directory { get; private set; }
 
     internal static LoggerConfiguration Configure(LoggerConfiguration configuration, string? directory,
-        long fileSizeLimitBytes = FileSizeLimitBytes, Func<string, Stream>? openFile = null, TimeSpan? flushDelay = null)
+        long? fileSizeLimitBytes = null, Func<string, Stream>? openFile = null, TimeSpan? flushDelay = null,
+        int? retainedFileCount = null, TimeSpan? retainedFileAge = null)
     {
         Directory = directory;
-        if (directory == null) return configuration;
+        if (directory == null)
+        {
+            lock (FlushGate) _fileSink = null;
+            return configuration;
+        }
+        LogRetentionOptions environment = ResolveRetention();
+        LogRetentionOptions retention = new(fileSizeLimitBytes ?? environment.FileSizeLimitBytes,
+            retainedFileCount ?? environment.RetainedFileCount, retainedFileAge ?? environment.RetainedFileAge);
+        if (fileSizeLimitBytes == null && retainedFileCount == null && retainedFileAge == null)
+            ActiveRetention = retention;
         BufferedLogSink? sink = null;
         try
         {
-            sink = CreateFileSink(directory, fileSizeLimitBytes, openFile, flushDelay);
+            sink = CreateFileSink(directory, retention, openFile, flushDelay);
+            lock (FlushGate) _fileSink = sink;
             LoggerConfiguration configured = configuration.WriteTo.Sink(sink);
             sink = null; // Serilog disposes the registered sink with the logger.
             return configured;
@@ -245,14 +344,15 @@ internal static class DesktopLog
         finally { sink?.Dispose(); }
     }
 
-    private static BufferedLogSink CreateFileSink(string directory, long fileSizeLimitBytes,
+    private static BufferedLogSink CreateFileSink(string directory, LogRetentionOptions retention,
         Func<string, Stream>? openFile, TimeSpan? flushDelay)
     {
         RollingBatchLogFile? file = null;
         try
         {
 #pragma warning disable CA2000 // If construction of the buffer throws, finally disposes the file sink; otherwise the buffer owns it.
-            file = new RollingBatchLogFile(directory, FileFormatter, fileSizeLimitBytes, openFile);
+            file = new RollingBatchLogFile(directory, FileFormatter, retention.FileSizeLimitBytes, openFile,
+                retention.RetainedFileCount, retention.RetainedFileAge);
 #pragma warning restore CA2000
             BufferedLogSink sink = new(file, flushDelay);
             file = null; // The buffer now owns the file sink.

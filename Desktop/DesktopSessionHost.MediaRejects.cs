@@ -36,6 +36,9 @@ internal sealed partial class DesktopSessionHost
         MediaRejectStore.KeyOf(entry) is { } key && Volatile.Read(ref _mediaRejects)?.Contains(key) == true
             && boundary.Allows(key.Thread);
 
+    // Astra review UIX-13: for a media page query this is the one place an occurrence's identity is projected (once per ask). The page's
+    // badge query (MediaPage.IsEntryRejected) hands the entry over without a key of its own, and asks only at a bind or when a mark,
+    // its revision or the content boundary changed.
     internal bool IsMediaRejected(MediaLibraryEntry entry, MediaContentBoundary boundary) =>
         MediaRejectStore.KeyOf(entry) is { } key && Volatile.Read(ref _mediaRejects)?.Contains(key) == true
             && boundary.Allows(entry);

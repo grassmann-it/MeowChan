@@ -105,6 +105,30 @@ public sealed class GallerySidePanelTests : IDisposable
     }
 
     [Fact]
+    public void TheSidebarSegmentsShareTheSegmentOperationOfTheWorkspace()
+    {
+        // UIX-14 review: Post and Tags are two ToggleButtons, but they follow the shared segment rules: the group role and one tab stop
+        // on the selected segment (like WorkspaceSegments), so Tab enters the pair once and the arrows move inside it.
+        GallerySidePanel panel = Panel(out _);
+        Control row = (Control)panel.PostButton.Parent!;
+        Assert.Equal(Avalonia.Automation.Peers.AutomationControlType.Group, Avalonia.Automation.AutomationProperties.GetControlTypeOverride(row));
+        Assert.True(KeyboardNavigation.GetIsTabStop(panel.PostButton));
+        Assert.False(KeyboardNavigation.GetIsTabStop(panel.TagsButton));
+        panel.Segment = GallerySidePanelSegment.Tags;
+        Assert.False(KeyboardNavigation.GetIsTabStop(panel.PostButton));
+        Assert.True(KeyboardNavigation.GetIsTabStop(panel.TagsButton));
+    }
+
+    [Fact]
+    public void TheThemeGalleryBackdropUsesTheElevationE0Token()
+    {
+        // UIX-14 review: the Theme background mode used the page background (E1); E0 is defined for both variants.
+        string source = ReadSource("Desktop/GalleryViewer.Background.cs");
+        Assert.Contains("new DynamicResourceExtension(\"Workspace.Elevation.E0\")", source);
+        Assert.DoesNotContain("new DynamicResourceExtension(\"Workspace.Background\")", source);
+    }
+
+    [Fact]
     public void TheArrowKeysPickTheSegmentsAndOnlyFromTheSegment()
     {
         Assert.Equal(GallerySidePanelSegment.Post, GallerySidePanel.ArrowTarget(Key.Left, KeyModifiers.None));
@@ -212,6 +236,25 @@ public sealed class GallerySidePanelTests : IDisposable
         Assert.Contains("ToolTip.SetTip(_panelSplitter, resize);", side);
     }
 
+    [Fact]
+    public void TheOverlayPanelKeepsAFocusableHandleWithTheSameStepLimitsAndCommit()
+    {
+        string side = ReadSource("Desktop/GalleryViewer.SidePanel.cs");
+        Assert.Contains("_overlayGrip = new Thumb", side);
+        Assert.Contains("Focusable = true", side);
+        Assert.Contains("ResizeOverlayPanel(e.Key == Key.Left ? PanelSplitterStep : -PanelSplitterStep);", side);
+        Assert.Contains("GallerySidePanel.ClampWidth(current + delta)", side);
+        Assert.Contains("_overlayGrip.DragCompleted += (_, _) => CommitPanelWidth();", side);
+        Assert.Contains("_overlayGrip.KeyUp += (_, _) => CommitPanelWidth();", side);
+        Assert.Contains("AutomationProperties.SetName(_overlayGrip, resize);", side);
+        string overlay = ReadSource("Desktop/GalleryViewer.Overlay.cs");
+        Assert.Contains("_overlayGrip.IsVisible = _contextPanel.IsVisible;", overlay);
+        Assert.Contains("_overlayGrip.IsVisible = false;", overlay);
+        Assert.Contains("(_panelSplitter.IsFocused || _overlayGrip.IsFocused)", ReadSource("Desktop/GalleryViewer.cs"));
+        Assert.Equal(280, GallerySidePanel.ClampWidth(10));
+        Assert.Equal(480, GallerySidePanel.ClampWidth(9999));
+    }
+
     [Theory]
     // docked from 900 dip: the wish, while the picture keeps 300 dip
     [InlineData(480, 1440, false, false, 480)]
@@ -289,7 +332,8 @@ public sealed class GallerySidePanelTests : IDisposable
         // Placement keeps the existing rule; only the widths come from the host.
         string overlay = ReadSource("Desktop/GalleryViewer.Overlay.cs");
         Assert.Contains("_contextPanel.Width = double.NaN;", overlay);
-        Assert.Contains("ApplyPanelColumns(docked: true", overlay);
+        Assert.Contains("ApplyPanelColumns(docked: _contextPanel.IsVisible", overlay);
+        Assert.Contains("MoveOverlayControl(_overlayGrip, OverlayHost);", overlay);
         Assert.DoesNotContain("_contextPanel.Width = 320;", overlay);
         Assert.Contains("GallerySidePanel.EffectiveWidth(_panelWidth", ReadSource("Desktop/GalleryViewer.Overflow.cs"));
         // Not touched by this package.
