@@ -477,10 +477,11 @@ internal sealed partial class GalleryViewer
                 ? _overlayFooter.Bounds.Height + 16 : transportInset + 12);
             Grid.SetColumn(_contextPanel, 0); Grid.SetColumnSpan(_contextPanel, 1);
             Grid.SetRow(_contextPanel, _nativeOverlayFallback && !overlayOption ? 1 : 0); Grid.SetRowSpan(_contextPanel, 1);
+            ApplyPanelColumns(docked: false, top: 0, bottom: 0);
         }
         else
         {
-            _contextPanel.Width = DockedContextWidth;
+            _contextPanel.Width = double.NaN;
             _contextPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
             _contextPanel.VerticalAlignment = VerticalAlignment.Stretch;
             // Native chrome covers only the video viewport in a separate window.
@@ -489,8 +490,9 @@ internal sealed partial class GalleryViewer
             // layout dependency (main layout positions the native overlay).
             _contextPanel.Margin = new Thickness(0, PostPanelTopInset(DockedContextWidth, 0, 0), 0, !_nativeOverlayActive && OverlayControlsEffective
                 && _overlayFooter.IsVisible ? _overlayFooter.Bounds.Height + 8 : 0);
-            Grid.SetColumn(_contextPanel, 1); Grid.SetColumnSpan(_contextPanel, 1);
+            Grid.SetColumn(_contextPanel, 2); Grid.SetColumnSpan(_contextPanel, 1);
             Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 1);
+            ApplyPanelColumns(docked: _contextPanel.IsVisible, _contextPanel.Margin.Top, _contextPanel.Margin.Bottom);
         }
         _viewport.IsVisible = true; // The picture is never replaced by the panel.
         UpdateEdgeIndicators();

@@ -88,7 +88,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly TextBlock _quality = new() { TextWrapping = TextWrapping.Wrap };
     private readonly MediaPanelSections _context = new();
     private readonly Border _contextPanel = new() { Name = "GalleryContext", Classes = { "workspace-section" }, IsVisible = false };
-    private readonly Grid _body = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+    private readonly Grid _body = new() { ColumnDefinitions = new ColumnDefinitions("*,0,0") };
     private readonly Grid _visualRoot = new() { Background = Brushes.Transparent, ClipToBounds = true, RowDefinitions = new RowDefinitions("*,Auto,Auto") };
     private readonly Grid _nativeVideoOverlay = new NativeVideoOverlayRoot() { Background = Brushes.Transparent, ClipToBounds = true };
     private readonly Button _previous;
@@ -561,7 +561,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         };
         _context.ReserveScrollGutter(postScroll, new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0));
         CreateSidePanel(postScroll);
-        _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 1);
+        _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 2);
         root.Children.Add(_close); // First child: first in the tab order, as the toolbar button was.
         GalleryControlTransfer.Track(_close, () => !_terminalRetirement);
         root.Children.Add(_body);
@@ -1882,6 +1882,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 e.Handled = true;
             return;
         }
+        // The panel handle owns its arrow keys: the gallery must not page while the splitter resizes the panel.
+        if (_panelSplitter.IsFocused && e.KeyModifiers == KeyModifiers.None && (e.Key == Key.Left || e.Key == Key.Right)) return;
         if (QuickTagFieldOwnsKey(e)) return;
         if (RevealForKeyboard(e)) return;
         if (CommandBindings.Matches(e, "window.fullscreen")) { FullscreenRequested?.Invoke(); e.Handled = true; return; }
