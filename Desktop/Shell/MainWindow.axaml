@@ -191,6 +191,15 @@
                 <TextBlock x:Name="ClipboardSuggestionNotice" Grid.Row="2" Grid.ColumnSpan="3" Classes="muted" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
             </Grid>
         </Border>
+        <controls:WorkspaceBanner x:Name="DownloadTargetWaitBanner" AutomationProperties.AutomationId="DownloadTargetWaitBanner" Type="Warning" ShowSeverityIcon="True" IsVisible="False" Margin="12,8,12,0">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                <TextBlock x:Name="DownloadTargetWaitText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
+                    <Button x:Name="DownloadTargetWaitCheckButton" Classes="primary" Click="OnDownloadTargetWaitCheckClick" />
+                    <Button x:Name="DownloadTargetWaitDiagnosticsButton" Classes="subtle" Click="OnDownloadTargetWaitDiagnosticsClick" />
+                </StackPanel>
+            </Grid>
+        </controls:WorkspaceBanner>
         </StackPanel>
         <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,Auto,*" Margin="{StaticResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
             <Grid x:Name="WorkspaceHeading" wv:WorkViewElement.Id="downloads.header.heading">
