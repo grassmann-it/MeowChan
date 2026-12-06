@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -28,18 +27,19 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     private readonly TextBlock _status = Paragraph();
     private readonly TextBlock _result = Paragraph();
     private readonly TextBlock _feedback = Paragraph();
-    private readonly StackPanel _fields = new() { Spacing = 8 };
+    private readonly StackPanel _fields = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly Button _help = new();
     private readonly Button _save = new();
     private readonly Button _test = new();
     private readonly Button _foreground = new();
     private readonly Button _watcher = new();
     private readonly Button _revoke = new();
-    private readonly WrapPanel _actions = new();
+    private readonly WrapPanel _actions = new() { Classes = { "workspace-toolbar" } };
     private readonly Dictionary<string, (BooruAccountTestResult Result, DateTimeOffset When)> _tests = new(StringComparer.Ordinal);
     private readonly Dictionary<BooruAccountField, (TextBlock Label, TextBox Input)> _inputs = new();
     private BooruAccountManagement? _selected;
     private BooruAccountStatus? _current;
+    private string? _feedbackKey;
     private int _statusRequest;
     private int _testGeneration;
     private bool _busy;
@@ -49,13 +49,19 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     internal BooruAccountsPanel(BooruAccountBinding? accounts = null)
     {
         _localAccounts = accounts;
-        Spacing = 12;
+        Spacing = WorkspaceMetrics.Space12;
+        _save.Classes.Add("primary");
+        _revoke.Classes.Add("subtle");
         AddAction(_save, "Save", "save");
         AddAction(_test, "Test", "check-square");
         AddAction(_foreground, "Grant", "check");
         AddAction(_watcher, "GrantWatcher", "check");
         AddAction(_revoke, "Revoke", "x");
         AddAction(_help, "Help", "help");
+        ToolTip.SetShowOnDisabled(_test, true);
+        ToolTip.SetShowOnDisabled(_foreground, true);
+        ToolTip.SetShowOnDisabled(_watcher, true);
+        _feedback.IsVisible = false;
         Children.AddRange([_sources, _origin, _status, _fields, _actions, _result, _feedback]);
         AddCleanupControls();
         AutomationProperties.SetAutomationId(_sources, "BooruAccountSource");
@@ -77,7 +83,6 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
 
     private void AddAction(Button button, string id, string icon)
     {
-        button.Margin = new Thickness(0, 0, 8, 8);
         button.MaxWidth = 320;
         CommandBindings.EnsureIconBeforeText(button, icon, wrapLabel: true);
         AutomationProperties.SetAutomationId(button, "BooruAccount" + id);
@@ -137,7 +142,9 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
             controls.Label.Text = label;
             AutomationProperties.SetName(controls.Input, label);
         }
+        if (_feedbackKey is not null) _feedback.Text = T(_feedbackKey);
         UpdateReadout();
+        UpdateActionToolTips();
         UpdateCleanup();
     }
 
@@ -149,13 +156,25 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         _fields.Children.Clear();
         _current = null;
         _selected = entry;
-        _feedback.Text = null;
+        SetFeedback(null);
         if (entry is not null)
         {
             foreach (BooruAccountField field in entry.Descriptor.Fields)
             {
                 var label = Paragraph();
-                var input = new TextBox { PasswordChar = '●', IsUndoEnabled = false, MaxLength = 512 };
+                bool secret = field.Kind == BooruAccountFieldKind.ApiKey;
+                var input = new TextBox
+                {
+                    PasswordChar = secret ? '●' : default,
+                    IsUndoEnabled = !secret,
+                    MaxLength = 512
+                };
+                input.KeyDown += (_, e) =>
+                {
+                    if (!ItemActivation.IsPrimaryKey(e) || !_save.IsEnabled) return;
+                    e.Handled = true;
+                    OpenActions.Start(SaveAsync, "booru.accounts.save");
+                };
                 AutomationProperties.SetAutomationId(input, "BooruAccountField-" + field.Id);
                 AutomationProperties.SetLabeledBy(input, label);
                 AutomationProperties.SetIsRequiredForForm(input, field.Required);
@@ -200,7 +219,7 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         {
             ClearInputs();
             _tests.Remove(entry.Scope.Slot);
-            _feedback.Text = change.Cleanup is null ? null : T("deletionPending");
+            SetFeedback(change.Cleanup is null ? null : "deletionPending", isError: change.Cleanup is not null);
         }
         else ShowChange(change);
     });
@@ -222,16 +241,16 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         {
             UpdateActions();
             if (!await ConfirmAsync(entry, "confirmTest", "test")) return;
-            _feedback.Text = T("testing");
+            SetFeedback("testing");
             BooruAccountTestResult outcome = await entry.TestAsync(_lifetime.Token);
             if (_closed || generation != _testGeneration) return;
             _tests[entry.Scope.Slot] = (outcome, DateTimeOffset.Now);
-            _feedback.Text = null;
+            SetFeedback(null);
             UpdateReadout();
         }
         catch (Exception)
         {
-            if (!_closed && generation == _testGeneration) _feedback.Text = T("testFailed");
+            if (!_closed && generation == _testGeneration) SetFeedback("testFailed", isError: true);
         }
         finally
         {
@@ -256,12 +275,12 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         _busy = true;
         try
         {
-            _feedback.Text = null;
+            SetFeedback(null);
             UpdateActions();
             await action(entry);
         }
-        catch (ArgumentException) { if (!_closed) _feedback.Text = T("invalidFields"); }
-        catch (Exception) { if (!_closed) _feedback.Text = T("unavailable"); }
+        catch (ArgumentException) { if (!_closed) SetFeedback("invalidFields", isError: true); }
+        catch (Exception) { if (!_closed) SetFeedback("unavailable", isError: true); }
         finally
         {
             _busy = false;
@@ -289,17 +308,28 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         if (_selected?.Descriptor.HelpUri is not { } help || TopLevel.GetTopLevel(this) is not { } top) return;
         try
         {
-            if (!await top.Launcher.LaunchUriAsync(help) && !_closed) _feedback.Text = T("helpFailed");
+            if (!await top.Launcher.LaunchUriAsync(help) && !_closed) SetFeedback("helpFailed", isError: true);
         }
-        catch (Exception) when (!_closed) { _feedback.Text = T("helpFailed"); }
+        catch (Exception) when (!_closed) { SetFeedback("helpFailed", isError: true); }
     }
 
     private void ShowChange(BooruAccountChange change)
     {
         if (_closed) return;
-        _feedback.Text = change.Cleanup is SecretStoreStatus.Locked or SecretStoreStatus.Unavailable or SecretStoreStatus.Disabled
-            ? T("deletionPending")
-            : change.State is BooruAccountState.Ready or BooruAccountState.Anonymous ? null : StateText(change.State);
+        if (change.Cleanup is SecretStoreStatus.Locked or SecretStoreStatus.Unavailable or SecretStoreStatus.Disabled)
+            SetFeedback("deletionPending", isError: true);
+        else if (change.State is BooruAccountState.Ready or BooruAccountState.Anonymous)
+            SetFeedback(null);
+        else
+            SetFeedback(StateKey(change.State), isError: change.State != BooruAccountState.Saved);
+    }
+
+    private void SetFeedback(string? key, bool isError = false)
+    {
+        _feedbackKey = key;
+        _feedback.Text = key is null ? null : T(key);
+        _feedback.IsVisible = key is not null;
+        _feedback.Classes.Set("workspace-error", isError && key is not null);
     }
 
     private void UpdateActions()
@@ -322,19 +352,51 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         _watcher.IsEnabled = saved && idle && !grants.HasFlag(BooruAccountGrant.Watcher);
         _revoke.IsEnabled = !_busy && _current is { } status
             && (status.DeletionPending || status.State is not BooruAccountState.Anonymous);
+        UpdateActionToolTips();
         UpdateCleanup();
     }
+
+    private void UpdateActionToolTips()
+    {
+        ToolTip.SetTip(_help, _selected?.Descriptor.HelpUri?.AbsoluteUri);
+        if (_selected is null)
+        {
+            ToolTip.SetTip(_test, null);
+            ToolTip.SetTip(_foreground, null);
+            ToolTip.SetTip(_watcher, null);
+            return;
+        }
+
+        bool saved = _current?.State is BooruAccountState.Saved or BooruAccountState.Ready;
+        BooruAccountGrant grants = _current?.Grants ?? BooruAccountGrant.None;
+        string? unavailableReason = !saved ? UnavailableAccountReason()
+            : _testing ? T("testing") : null;
+        string? awaitingApproval = _current?.State == BooruAccountState.Saved && !_busy && !_testing
+            ? T("saved") : null;
+
+        ToolTip.SetTip(_test, unavailableReason);
+        ToolTip.SetTip(_foreground, saved && grants.HasFlag(BooruAccountGrant.Foreground)
+            ? T("foregroundOn") : unavailableReason ?? awaitingApproval);
+        ToolTip.SetTip(_watcher, saved && grants.HasFlag(BooruAccountGrant.Watcher)
+            ? T("watcherOn") : unavailableReason ?? awaitingApproval);
+    }
+
+    private string UnavailableAccountReason() => _current is not { } status ? T("checking")
+        : status.State == BooruAccountState.Anonymous ? T("requiredMissing")
+        : StateText(status.State);
 
     private void UpdateReadout()
     {
         _origin.Text = _selected is { } entry
             ? T(entry.Descriptor.Access == BooruAccountAccess.Required ? "required" : "optional", entry.Scope.Origin) : null;
+        _origin.IsVisible = _origin.Text is not null;
         _status.Text = _selected is null ? T("empty")
             : _current is { State: BooruAccountState.Anonymous, DeletionPending: false }
                 && _selected.Descriptor.Access == BooruAccountAccess.Required ? T("requiredMissing")
             : _current is { } status ? StatusText(status) : T("checking");
         _result.Text = _selected is { } current && _tests.TryGetValue(current.Scope.Slot, out var test)
             ? T("testAt", test.When.LocalDateTime, TestText(test.Result)) : null;
+        _result.IsVisible = _result.Text is not null;
     }
 
     private static string StatusText(BooruAccountStatus status)
@@ -349,7 +411,7 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         return status.DeletionPending ? text + Environment.NewLine + T("deletionPending") : text;
     }
 
-    private static string StateText(BooruAccountState state) => T(state switch
+    private static string StateKey(BooruAccountState state) => state switch
     {
         BooruAccountState.Anonymous => "anonymous",
         BooruAccountState.Saved => "saved",
@@ -357,7 +419,9 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         BooruAccountState.StoreLocked => "locked",
         BooruAccountState.StoreUnavailable or BooruAccountState.StoreDisabled => "storeUnavailable",
         _ => "unavailable"
-    });
+    };
+
+    private static string StateText(BooruAccountState state) => T(StateKey(state));
 
     private static string TestText(BooruAccountTestResult test) => test.State switch
     {
