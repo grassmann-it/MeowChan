@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using System.ComponentModel;
 using MeowChan.Persistence;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopSmoke;
@@ -195,24 +196,30 @@ internal static class DownloadSearchChecks
                         }
                         window.UpdateLayout();
                         Button columns = window.FindControl<Button>("DownloadsColumnsButton")!;
-                        MenuItem copy = window.CopyListUrlsMenuItem;
+                        Button copy = window.FindControl<Button>("CopyListUrlsButton")!;
                         ActionToolBar toolbar = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
                         Button intake = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
                         MenuFlyout menu = (MenuFlyout)intake.Flyout!;
+                        bool overflow = toolbar.OverflowHost!.Children.Contains(copy);
                         Require(toolbar.DirectHost!.Children.Contains(columns) && toolbar.DirectHost.Children.Contains(details)
-                            && columns.Bounds.Right <= details.Bounds.Left && !toolbar.More!.IsVisible,
-                            "The Downloads list must keep Columns before Details and have no results More.");
-                        Require(menu.ItemsSource!.OfType<MenuItem>().Count(item => item == copy) == 1
-                            && !toolbar.DirectHost.Children.Contains(copy) && !toolbar.OverflowHost!.Children.Contains(copy),
-                            "Copy list URLs must have exactly one placement beside Add.");
+                            && columns.Bounds.Right <= details.Bounds.Left,
+                            "The Downloads list must keep Columns and Details in order on the bar.");
+                        Require(!menu.Items.OfType<MenuItem>().Any(item => CommandBindings.ActionId(item) == "watch.copy-all-links")
+                            && toolbar.DirectHost.Children.Contains(copy) != overflow && toolbar.More!.IsVisible == overflow,
+                            "Copy list URLs must have exactly one placement in the list toolbar.");
+                        Require(width != 1380 || !overflow, "The wide Downloads toolbar overflowed Copy list URLs.");
+                        if (!overflow) Require(copy.Bounds.Right <= columns.Bounds.Left, "Copy list URLs must precede Columns.");
                         Require(window.FindControl<Button>("DownloadSearchButton")!.IsEffectivelyVisible && details.IsEffectivelyVisible,
                             "Header resizing hid a primary action.");
                         CheckHeaderAlignment(tabs, toolbar, window);
-                        menu.ShowAt(intake);
+                        if (overflow) toolbar.More!.IsChecked = true;
                         await Program.WaitUntilAsync(() => copy.IsEffectivelyVisible && copy.IsEffectivelyEnabled);
-                        Require(copy.Focus(NavigationMethod.Tab), "The intake menu copy action cannot receive keyboard focus.");
-                        copy.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-                        await Program.WaitUntilAsync(() => !menu.IsOpen);
+                        Require(copy.Focus(NavigationMethod.Tab), "The list copy action cannot receive keyboard focus.");
+                        if (overflow)
+                        {
+                            copy.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                            await Program.WaitUntilAsync(() => toolbar.More!.IsChecked != true);
+                        }
                         Program.CaptureWindow(window, "smoke-download-header-" + mode.ToLowerInvariant() + "-" + language
                             + "-" + theme.Key.ToString()!.ToLowerInvariant() + "-" + (width == 1380 ? "wide" : "minimum") + ".png");
                     }

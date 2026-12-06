@@ -23,10 +23,8 @@ public partial class MainWindow
     private void InitializeDownloadsHeader()
     {
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
-        CopyListUrlsMenuItem.Command = new DelegateCommand(
+        CopyListUrlsButton.Command = new DelegateCommand(
             () => OpenActions.Start(CopyListUrlsAsync, "watch.copy-all-links"), () => CanCopyListUrls);
-        // With nothing to copy the action stays in place, disabled, and its tooltip names the reason.
-        AutomationProperties.SetAutomationId(CopyListUrlsMenuItem, nameof(CopyListUrlsMenuItem));
         AutomationProperties.SetName(WorkspaceListActions, Texts.T("toolbar.name.WorkspaceListActions"));
         BindShellPopup(DownloadFilterButton, DownloadFilterButton.Flyout);
         RestoreDownloadsMenuFocus(DownloadFilterButton);
@@ -110,18 +108,25 @@ public partial class MainWindow
         ? ListUrlCandidates().Where(url => !string.IsNullOrWhiteSpace(url)).Distinct(StringComparer.Ordinal).ToArray()
         : [];
 
-    private void RefreshCopyListUrlsMenuItem()
+    private void RefreshCopyListUrlsButton()
     {
         bool filtered = DownloadSearchFiltersList;
         int count = GetListUrls().Length;
-        CopyListUrlsMenuItem.IsEnabled = !_isClosing && count > 0;
+        CopyListUrlsButton.IsEnabled = !_isClosing && count > 0;
         // A disabled action says why: the startup preview has no live rows yet, otherwise the list (or the search) shows no URL.
         string? reason = count > 0 ? null : CanCopyDownloadResults
             ? Texts.T("downloads.copyListUrlsNone") : DownloadResultsPendingText;
         string scope = DownloadsResultScope();
-        CommandBindings.Apply(CopyListUrlsMenuItem, "watch.copy-all-links",
-            unavailableReason: () => scope + (reason is null ? string.Empty : "\n" + reason),
-            label: () => Texts.T(filtered ? "downloads.copyResultUrls" : "downloads.copyListUrls", count));
+        string label = Texts.T(filtered ? "downloads.copyResultUrls" : "downloads.copyListUrls", count);
+        bool changedLabel = AutomationProperties.GetName(CopyListUrlsButton) != label;
+        CommandBindings.ApplyLabeled(CopyListUrlsButton, "watch.copy-all-links", label,
+            tip => tip + "\n" + scope + (reason is null ? string.Empty : "\n" + reason));
+        if (changedLabel && WorkspaceListActions.OverflowHost?.Children.Contains(CopyListUrlsButton) == true)
+        {
+            ActionToolBarPanel.ForgetBarWidth(CopyListUrlsButton);
+            WorkspaceListActions.DirectHost?.InvalidateMeasure();
+            WorkspaceListActions.InvalidateMeasure();
+        }
     }
 
     private async Task CopyListUrlsAsync()
@@ -208,7 +213,6 @@ public partial class MainWindow
         if (!geometryChanged && _downloadsHeaderLayoutKey == key) return;
         _downloadsHeaderLayoutKey = key;
         DownloadsHeaderLayoutInvalidations++;
-        // The results toolbar holds the search, columns, and inspector controls.
         ActionToolBar toolbar = WorkspaceListActions;
         WorkViewPresenter.ApplyToolBar(toolbar, ConfiguredWorkView);
         if (!ActionToolBar.GetOmitted(DownloadsColumnsButton))

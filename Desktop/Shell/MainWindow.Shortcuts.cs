@@ -285,9 +285,9 @@ public partial class MainWindow
         if (!CanExecuteShellPowerCommand(e.Source, e.Key)) return false;
         if (_selectedPage == WorkspacePage.Downloads && CommandBindings.Matches(e, "watch.copy-all-links"))
         {
-            if (!CanCopyListUrls || CopyListUrlsMenuItem.Command?.CanExecute(CopyListUrlsMenuItem.CommandParameter) != true) return false;
+            if (!CanCopyListUrls || CopyListUrlsButton.Command?.CanExecute(CopyListUrlsButton.CommandParameter) != true) return false;
             e.Handled = true;
-            CommandBindings.InvokeAction(CopyListUrlsMenuItem);
+            CommandBindings.InvokeAction(CopyListUrlsButton);
             return true;
         }
         if (_largeReaderOpen && _archivePage?.FindControl<Control>("ArchiveReaderPane") is Control pane)

@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
@@ -67,14 +68,14 @@ public sealed class DownloadSelectionCopyMenuTests
     [InlineData("pl", "Barebones")]
     [InlineData("pl", "Simple")]
     [InlineData("pl", "Advanced")]
-    public void CopySessionUrlsRemainsReachableAt760DipAcrossLongLanguages(string language, string mode) => Run(fixture =>
+    public void CopyListUrlsRemainsReachableAt760DipAcrossLongLanguages(string language, string mode) => Run(fixture =>
     {
         Texts.SetLanguage(language);
         try
         {
             MainWindow window = fixture.Window;
             ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
-            MenuItem copy = fixture.Window.CopyListUrlsMenuItem;
+            Button copy = fixture.Find<Button>("CopyListUrlsButton");
             fixture.ShowRows([Thread(1, "https://downloads.invalid/a/thread/1"), Thread(2, "https://downloads.invalid/a/thread/2")], []);
             fixture.CallWindow("LocalizeWorkspace");
             BooruReviewTestPlatform.Resize(window, 760);
@@ -83,14 +84,17 @@ public sealed class DownloadSelectionCopyMenuTests
 
             Button intake = fixture.Find<Button>("DownloadsIntakeMenuButton");
             MenuFlyout menu = Assert.IsType<MenuFlyout>(intake.Flyout);
-            Assert.Same(copy, Assert.Single(menu.ItemsSource!.OfType<MenuItem>(), item => item == copy));
-            Assert.False(toolbar.More!.IsVisible);
+            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => CommandBindings.ActionId(item) == "watch.copy-all-links");
+            bool overflow = toolbar.OverflowHost!.Children.Contains(copy);
+            Assert.Equal(!overflow, toolbar.DirectHost!.Children.Contains(copy));
+            Assert.Equal(overflow, toolbar.More!.IsVisible);
             Assert.Equal(Texts.T("downloads.copyListUrls", 2), AutomationProperties.GetName(copy));
             Assert.True(copy.IsEnabled && copy.Focusable);
-            Assert.True(intake.IsEffectivelyVisible && intake.IsEnabled && intake.Focusable);
-            Point? rightEdge = intake.TranslatePoint(new Point(intake.Bounds.Width, 0), window);
+            Button reachable = overflow ? toolbar.More! : copy;
+            Assert.True(reachable.IsEffectivelyVisible && reachable.IsEnabled && reachable.Focusable);
+            Point? rightEdge = reachable.TranslatePoint(new Point(reachable.Bounds.Width, 0), window);
             Assert.NotNull(rightEdge);
-            Assert.InRange(rightEdge.Value.X, intake.Bounds.Width, window.Bounds.Width + 1);
+            Assert.InRange(rightEdge.Value.X, reachable.Bounds.Width, window.Bounds.Width + 1);
             return Task.CompletedTask;
         }
         finally

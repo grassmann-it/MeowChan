@@ -25,8 +25,8 @@ public partial class MainWindow
     private readonly MenuItem _archiveThreadOnceItem = new();
     private readonly MenuItem _collectDownloadLinksItem = new();
     private readonly MenuItem _importVideoLinkItem = new();
-    internal MenuItem CopyListUrlsMenuItem { get; } = new();
-    private readonly MenuItem _lastAdmissionItem = new();
+    private readonly Separator _lastAdmissionSeparator = new() { IsVisible = false };
+    private readonly MenuItem _lastAdmissionItem = new() { IsVisible = false };
     private readonly MenuItem _downloadStorageItem = new();
     private readonly MenuItem _downloadRecheckSettingsItem = new();
     private bool _downloadRecheckSettingsVisit;
@@ -61,7 +61,7 @@ public partial class MainWindow
             {
                 _submitOnPasteItem, _monitorClipboardItem, new Separator(),
                 _importClipboardItem, _collectDownloadLinksItem, _archiveThreadOnceItem, _importVideoLinkItem,
-                new Separator(), _lastAdmissionItem, CopyListUrlsMenuItem
+                _lastAdmissionSeparator, _lastAdmissionItem
             }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
@@ -179,15 +179,15 @@ public partial class MainWindow
     private void RefreshIntakeMenu()
     {
         RefreshSubmitOnPaste();
-        RefreshCopyListUrlsMenuItem();
         _monitorClipboardItem.IsChecked = _config.MonitorClipboardUrls;
         UpdateIntakeSettingsAvailability();
         _importClipboardItem.IsEnabled = AddUrlButton.IsEnabled && !WorkspaceCommandBusy;
         _archiveThreadOnceItem.IsEnabled = _collectDownloadLinksItem.IsEnabled = CanUseDownloadsIntakeAction;
         _importVideoLinkItem.IsEnabled = CanOpenManualImport;
-        _lastAdmissionItem.IsEnabled = !_admissionPending && _admissionResults.Count > 0;
-        string? lastResultsHint = _admissionPending ? Texts.T("admission.status.busy")
-            : _lastAdmissionItem.IsEnabled ? null : Texts.T("downloads.noSessionResults");
+        bool hasResults = _admissionResults.Count > 0;
+        _lastAdmissionSeparator.IsVisible = _lastAdmissionItem.IsVisible = hasResults;
+        _lastAdmissionItem.IsEnabled = hasResults && !_admissionPending;
+        string? lastResultsHint = _admissionPending ? Texts.T("admission.status.busy") : null;
         ToolTip.SetTip(_lastAdmissionItem, lastResultsHint);
         AutomationProperties.SetHelpText(_lastAdmissionItem, lastResultsHint);
     }

@@ -771,10 +771,11 @@ https://boards.4chan.org/g/thread/123,https://boards.4chan.org/g/thread/456
    [board preview](#board-admission-and-exclusions) opens by default. Review which
    threads are checked, then choose **Apply all boards and watch** when ready.
 
-MeowChan’s **Copy list URLs (n)** copies the watched threads and boards of both
-lists, each URL once and one per line. While a search is active it is called
-**Copy result URLs (n)** and copies only the matching entries. To copy only threads, focus the
-**Threads** list, check or clear its filter, and use **Ctrl+A** then **Ctrl+C**
+In **Downloads**, **Copy list URLs (n)** sits to the left of **Choose columns…**
+and moves into the list toolbar’s **…** menu in a narrow layout. It copies URLs
+from the active **Threads** or **Boards** tab, each URL once and one per line.
+With a filter active, **Copy result URLs (n)** copies only the matching entries.
+You can also focus the **Threads** list, check or clear its filter, and use **Ctrl+A** then **Ctrl+C**
 (**⌘A** then **⌘C** on macOS). The selection is scoped to the active tab and
 filter. Adding a watch by URL starts from the source as it is now. GChan’s
 download progress, already downloaded IDs and saved posts stay in GChan.
