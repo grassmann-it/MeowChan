@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -51,13 +50,11 @@ internal sealed class MediaColorLabelEditor : Button
         HorizontalAlignment = HorizontalAlignment.Left;
         Focusable = IsTabStop = true;
         Padding = new Thickness(WorkspaceMetrics.Space8, 0);
-        Control chevron = WorkspaceIcons.CreateChevron();
-        chevron.VerticalAlignment = VerticalAlignment.Center;
         Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = WorkspaceMetrics.Space8,
-            Children = { _swatch, _caption, chevron }
+            Spacing = WorkspaceMetrics.IconTextGap,
+            Children = { _swatch, _caption, WorkspaceIcons.CreateChevron() }
         };
         Flyout = _menu;
         ToolTip.SetShowOnDisabled(this, true);

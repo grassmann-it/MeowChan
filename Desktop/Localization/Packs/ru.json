@@ -528,6 +528,8 @@
     "media.sidebar.settings": "Настройки боковой панели",
     "media.sidebar.pin": "Оставить подробности открытыми",
     "media.sidebar.unpin": "Свернуть подробности",
+    "media.sidebar.expand": "Развернуть",
+    "media.sidebar.collapse": "Свернуть",
     "budgets.boardArchiveCacheLimit": "Архивы досок в кэше",
     "budgets.boardArchiveCacheLimitHint": "Максимальное число архивов досок, хранимых в памяти для каждого источника. По умолчанию: {0}. Диапазон: {1}–{2}.",
     "budgets.pluginSourcesPerWorker": "Встроенных плагинов источников на рабочий процесс",

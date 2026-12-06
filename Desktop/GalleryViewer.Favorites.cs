@@ -41,7 +41,7 @@ internal sealed partial class GalleryViewer
         // A drawn heart (outline: not saved, filled gold: saved) and, while a write is pending, a trailing "…" (P6: no font glyphs).
         Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, IsHitTestVisible = false,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Children = { WorkspaceIcons.Create(WorkspaceIcons.Heart, inheritForeground: false), new TextBlock { Name = "GalleryFavoritePending", Text = "…",
+            Children = { WorkspaceIcons.CreatePath(WorkspaceIcons.Heart, inheritForeground: false), new TextBlock { Name = "GalleryFavoritePending", Text = "…",
                 Foreground = Brushes.White, IsVisible = false, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false }.SubtitleText() } }
     }.ControlSized();
 

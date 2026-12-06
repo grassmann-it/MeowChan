@@ -32,7 +32,7 @@ internal static class FavoriteStar
     {
         // One drawing: the icon of WorkspaceIcons (outline / filled path on the 16 dip grid), scaled to <size>; this wrapper only carries
         // the state tag and the favourite tint. The path builds its geometry when it joins a visual tree (no platform at construction).
-        Avalonia.Controls.Shapes.Path star = WorkspaceIcons.Create(key, inheritForeground: !(mixed || marked && tinted));
+        Avalonia.Controls.Shapes.Path star = WorkspaceIcons.CreatePath(key, inheritForeground: !(mixed || marked && tinted));
         // The theme key carries a tone of its own for Light and Dark (FavoriteTintContrastTests): gold only reads on the dark surfaces.
         if (mixed || marked && tinted)
         {

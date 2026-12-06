@@ -59,8 +59,7 @@ internal sealed class PanelActionStack : MinLineWrapPanel
             };
             text.Classes.Set("compact-action-label", compactLabel);
             Grid.SetColumn(text, 1);
-            Border mark = (Border)CommandBindings.IconFromKey(icon, 16);
-            mark.Bind(Border.BackgroundProperty, text.GetObservable(TextBlock.ForegroundProperty));
+            Control mark = CommandBindings.ButtonIcon(icon, 16, text, byKey: true);
             if (allowIconOnly) return new FittingAction(mark, text, gap, labelPadding);
             return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = gap, Children = { mark, text } };
         });

@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop;
 
@@ -109,9 +110,9 @@ internal static class GalleryEdgeHandleVisual
 
     /// <summary>
     /// The template content of a handle: a transparent square (the native hit surface) that holds the focus face, a circle that is empty at rest and
-    /// draws the disc and ring while the button has <c>:focus-visible</c>, with the chevron on it. Exactly one <see cref="Avalonia.Controls.Shapes.Path"/>.
+    /// draws the disc and ring while the button has <c>:focus-visible</c>, with the chevron on it. The chevron is drawn in the shared icon slot.
     /// </summary>
-    internal static Border Compose(Button button, Avalonia.Controls.Shapes.Path chevron)
+    internal static Border Compose(Button button, IconGlyph chevron)
     {
         ArgumentNullException.ThrowIfNull(button);
         ArgumentNullException.ThrowIfNull(chevron);
@@ -134,7 +135,7 @@ internal static class GalleryEdgeHandleVisual
             face.Background = focused ? Token(FocusDisc) : null;
             face.BorderBrush = focused ? Token(FocusRing) : null;
             face.BorderThickness = focused ? new Thickness(RingThickness) : new Thickness(0);
-            chevron.Stroke = Token(focused ? FocusRing : RestGlyph);
+            chevron.Foreground = Token(focused ? FocusRing : RestGlyph);
         }
         void Refresh() { applied = null; Apply(); }
         void OnClasses(object? sender, NotifyCollectionChangedEventArgs e) => Apply();

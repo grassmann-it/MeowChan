@@ -71,7 +71,9 @@ public partial class SourcesPage
         string summary = active.Length + inactive.Length == 0 ? allGood
             : string.Join(" · ", new[] { active.Length > 0 ? activeText : null,
                 inactive.Length > 0 ? inactiveText : null }.Where(part => part != null));
-        this.FindControl<TextBlock>("SourceOverviewSummary")!.Text = (_narrow && disclosure.IsChecked == true ? "▾  " : "▸  ") + summary;
+        this.FindControl<TextBlock>("SourceOverviewSummary")!.Text = summary;
+        this.FindControl<IconGlyph>("SourceOverviewChevron")!.Role = disclosure.IsChecked == true
+            ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
         AutomationProperties.SetName(disclosure, summary);
 
         var inactiveGroup = this.FindControl<Expander>("SourceOverviewInactive")!;

@@ -782,12 +782,12 @@
                                                                 <Button Grid.Column="1" Classes="link reader-reply-toggle" IsVisible="{Binding HasReplyToggle}"
                                                                         ToolTip.Tip="{Binding ReplyToggleLabel}" AutomationProperties.Name="{Binding ReplyToggleLabel}"
                                                                         Click="OnReplyToggleClick" VerticalAlignment="Center">
-                                                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Layout.Space.IconText.Compact}">
                                                                         <TextBlock Text="{Binding BacklinkCountLabel}" Classes="reader-meta tnum" VerticalAlignment="Center" />
-                                                                        <Path Classes="reader-reply-chevron" controls:IconRole.Glyph="replies-expand" Stroke="{DynamicResource Reader.Muted}" StrokeThickness="1.5"
-                                                                              IsVisible="{Binding !RepliesExpanded}" VerticalAlignment="Center" />
-                                                                        <Path Classes="reader-reply-chevron" controls:IconRole.Glyph="replies-collapse" Stroke="{DynamicResource Reader.Muted}" StrokeThickness="1.5"
-                                                                              IsVisible="{Binding RepliesExpanded}" VerticalAlignment="Center" />
+                                                                        <controls:IconGlyph Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}"
+                                                                                            IsVisible="{Binding !RepliesExpanded}" />
+                                                                        <controls:IconGlyph Role="chevron-up" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}"
+                                                                                            IsVisible="{Binding RepliesExpanded}" />
                                                                     </StackPanel>
                                                                 </Button>
                                                             </Grid>

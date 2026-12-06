@@ -120,7 +120,7 @@ public sealed class HelpPopoverTests : IDisposable
         HelpButton button = new() { HelpKey = "help.stats" };
         // The content is the drawn plain "?" (a path), not a catalog mask with a ring.
         Assert.Equal(WorkspaceIcons.Help, WorkspaceIcons.KeyOf(button.Content));
-        Assert.IsType<Avalonia.Controls.Shapes.Path>(button.Content);
+        Assert.IsType<IconGlyph>(button.Content);
         string data = WorkspaceIcons.DataOf(WorkspaceIcons.Help);
         // No ring: no second full circle (a closed path, or two arcs that return to their start) in the icon.
         Assert.DoesNotContain("Z", data, StringComparison.OrdinalIgnoreCase);

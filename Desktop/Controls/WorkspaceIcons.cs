@@ -28,6 +28,7 @@ internal static class WorkspaceIcons
     internal const string StarClear = "star-clear";
     internal const string Check = "check";
     internal const string ChevronLeft = "chevron-left";
+    internal const string ChevronRight = "chevron-right";
     internal const string ChevronUp = "chevron-up";
     internal const string ChevronDown = "chevron-down";
     internal const string ArrowDown = "arrow-down";
@@ -66,19 +67,23 @@ internal static class WorkspaceIcons
         return geometry;
     }
 
-    internal static Path CreateChevron()
+    internal static bool IsChevron(string? key) => key is ChevronDown or ChevronUp or ChevronLeft or ChevronRight;
+
+    internal static IconGlyph CreateChevron(string key = ChevronDown, bool compact = false) =>
+        new() { Role = key, SlotSize = compact ? WorkspaceMetrics.ChevronCompact : WorkspaceMetrics.ChevronNormal };
+
+    internal static IconGlyph Create(string key) => IsChevron(key) ? CreateChevron(key) : new()
     {
-        Path icon = Create(ChevronDown);
-        icon.Classes.Add("disclosure-chevron");
-        return icon;
-    }
+        Role = key,
+        SlotSize = key == CloseSmall ? WorkspaceMetrics.IconSmall : WorkspaceMetrics.IconNormal
+    };
 
     /// <summary>
     /// A new icon. Its stroke follows the foreground of the control that holds it (also while that control is disabled), unless
     /// <paramref name="inheritForeground"/> is false and the caller sets Stroke itself. <see cref="Path.Tag"/> carries the key,
     /// so a test or a refresh can tell which icon a button shows without comparing geometry.
     /// </summary>
-    internal static Path Create(string key, bool inheritForeground = true)
+    internal static Path CreatePath(string key, bool inheritForeground = true)
     {
         Path path = new();
         Attach(path, key, inheritForeground);
@@ -104,7 +109,12 @@ internal static class WorkspaceIcons
     }
 
     /// <summary>The key of the icon a button or content shows, or null when it shows something else.</summary>
-    internal static string? KeyOf(object? content) => (content as Path)?.Tag as string;
+    internal static string? KeyOf(object? content) => content switch
+    {
+        IconGlyph icon => icon.Tag as string,
+        Path path => path.Tag as string,
+        _ => null
+    };
 
     internal static string? FeatherKeyOf(object? content) => KeyOf(content) switch
     {

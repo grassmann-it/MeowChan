@@ -523,6 +523,8 @@
     "media.sidebar.settings": "Réglages du panneau latéral",
     "media.sidebar.pin": "Garder les détails dépliés",
     "media.sidebar.unpin": "Replier les détails",
+    "media.sidebar.expand": "Déplier",
+    "media.sidebar.collapse": "Replier",
     "budgets.boardArchiveCacheLimit": "Archives de forums en cache",
     "budgets.boardArchiveCacheLimitHint": "Nombre maximal d’archives de forums conservées en mémoire par source. Valeur par défaut : {0}. Plage : {1}–{2}.",
     "budgets.pluginSourcesPerWorker": "Extensions de source fournies par processus worker",

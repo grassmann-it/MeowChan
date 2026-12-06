@@ -7,7 +7,7 @@ using Avalonia.Controls;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>
-/// The menu part of a split button (G2: the ▾ beside the slideshow toggle). It is a Button that opens its <see cref="Button.Flyout"/>, and it
+/// The menu part of a split button (beside the slideshow toggle). It is a Button that opens its <see cref="Button.Flyout"/>, and it
 /// tells a screen reader whether that flyout is open (expanded or collapsed), which a plain Button with a flyout does not do for sure.
 /// </summary>
 internal sealed class SplitMenuButton : Button

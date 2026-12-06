@@ -5,6 +5,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using SkiaSharp;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -372,25 +373,21 @@ public sealed class ReaderDayCalendarTests
     });
 
     [Fact]
-    public void TheNextMonthChevronIsTheLeftOneMirroredSoItPointsRight()
+    public void MonthNavigationUsesTheSharedLeftAndRightChevrons()
     {
         MeowChan.Desktop.Controls.ReaderDayCalendarView view = new(Model(DayOfWeek.Monday, null, Day(D(2026, 12, 1), 1, "a")));
 
-        // RW1: the mirror must sit on the icon MakeSquare installed, or "next month" points the way "previous month" does.
         Avalonia.Controls.Button next = Buttons(view).Single(button =>
             Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "ReaderDayCalendarNextMonth");
-        Avalonia.Controls.Shapes.Path chevron = Assert.IsType<Avalonia.Controls.Shapes.Path>(next.Content);
-        Assert.Equal(MeowChan.Desktop.Controls.WorkspaceIcons.ChevronLeft, MeowChan.Desktop.Controls.WorkspaceIcons.KeyOf(chevron));
-        Avalonia.Media.ScaleTransform mirror = Assert.IsType<Avalonia.Media.ScaleTransform>(chevron.RenderTransform);
-        Assert.Equal(-1, mirror.ScaleX);
-        Assert.Equal(1, mirror.ScaleY);
-        Assert.Equal(Avalonia.RelativePoint.Center, chevron.RenderTransformOrigin);
-
-        // The month before keeps the drawn chevron untouched: that one really points left.
         Avalonia.Controls.Button previous = Buttons(view).Single(button =>
             Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "ReaderDayCalendarPreviousMonth");
-        Avalonia.Controls.Shapes.Path left = Assert.IsType<Avalonia.Controls.Shapes.Path>(previous.Content);
+        IconGlyph right = Assert.IsType<IconGlyph>(next.Content);
+        IconGlyph left = Assert.IsType<IconGlyph>(previous.Content);
+        Assert.Equal(WorkspaceIcons.ChevronRight, right.Role);
+        Assert.Equal(WorkspaceIcons.ChevronLeft, left.Role);
+        Assert.Null(right.RenderTransform);
         Assert.Null(left.RenderTransform);
+
     }
 
     /// <summary>The buttons of a freshly built, never shown view: every panel owns its children before any layout.</summary>

@@ -12,6 +12,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using Texts = MeowChan.Desktop.Localization.Texts;
 
 namespace MeowChan.DesktopSmoke;
@@ -345,7 +346,7 @@ internal static class GalleryCaptionChecks
                 || viewer.ActualThemeVariant != workspaceTheme)
                 throw new InvalidOperationException("Post selector does not follow the workspace theme.");
             TextBlock label = selector.GetVisualDescendants().OfType<TextBlock>().First(text => text.IsEffectivelyVisible && text.Text?.StartsWith("#") == true);
-            PathIcon arrow = selector.GetVisualDescendants().OfType<PathIcon>().Single(icon => icon.Name == "DropDownGlyph");
+            IconGlyph arrow = selector.GetVisualDescendants().OfType<IconGlyph>().Single(icon => icon.Name == "DropDownGlyph");
             // Compare actual rendered template brushes to the current themed post surface.
             Color contextBackground = ((ISolidColorBrush)Find<Border>(viewer, "GalleryContext").Background!).Color;
             Border selectorBackground = selector.GetTemplateDescendants().OfType<Border>().Single(border => border.Name == "Background");

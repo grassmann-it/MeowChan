@@ -680,7 +680,7 @@ public partial class SettingsEditor
                 if (string.IsNullOrWhiteSpace(text)) continue;
                 bool pageHeading = firstHeading;
                 firstHeading = false;
-                if (!pageHeading) group = pageTitle + " › " + text;
+                if (!pageHeading) group = pageTitle + Texts.BreadcrumbSeparator + text;
                 last = new SearchEntryBuilder { Element = heading, CategoryId = categoryId, Expanders = expanders, Label = text,
                     Group = pageHeading ? SettingsTitle : pageTitle, Key = heading.Name == "LimitsFolderSourcesHeading" ? "FolderSourceLimits" : null };
                 output.Add(last);
@@ -698,7 +698,7 @@ public partial class SettingsEditor
                         Expanders = expanders };
                     output.Add(expanderEntry);
                 }
-                string innerGroup = namedExpander ? pageTitle + " › " + header : group;
+                string innerGroup = namedExpander ? pageTitle + Texts.BreadcrumbSeparator + header : group;
                 ScanFlow(inner, categoryId, pageTitle, innerGroup, expanders.Append(expander).ToArray(), output, pageRoot: false, expanderEntry);
                 last = null;
                 continue;

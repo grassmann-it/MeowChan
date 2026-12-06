@@ -4,7 +4,6 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -36,7 +35,7 @@ public sealed record SearchCarryAction(string Name, string Label, bool IsEnabled
 }
 
 /// <summary>
-/// The scope chip in front of a <see cref="SearchBox"/>: shows the current scope ("Text ▾") and opens a menu with
+/// The scope chip in front of a <see cref="SearchBox"/>: shows the current scope ("Text") and opens a menu with
 /// the scopes as radio entries (none when there is only one) and the carry-over entries. It sits inside the field
 /// (SearchBox.ScopeChip); a click, or Alt+Down / F4 in the field, opens the menu; the accessible name says
 /// "Search scope: Text". The owner swaps the field behind it and decides what Enter does.
@@ -49,11 +48,8 @@ public sealed class SearchScopeChip : Button
     private SearchScope[] _scopes = AllScopes;
 
     private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
-    private readonly Path _chevron = new() { Width = 10, Height = 6, Stretch = Stretch.None, StrokeThickness = 1.5,
-        StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center,
-        IsHitTestVisible = false, RenderTransformOrigin = RelativePoint.Center };
+    private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(compact: true);
     private SearchScope _scope = SearchScope.Text;
-    private bool _geometryApplied;
 
     public SearchScopeChip()
     {
@@ -68,7 +64,11 @@ public sealed class SearchScopeChip : Button
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong")
         };
         AutomationProperties.SetAccessibilityView(divider, AccessibilityView.Raw);
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, Children = { _label, _chevron, divider } };
+        Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Children = { _label, _chevron, divider },
+            [!StackPanel.SpacingProperty] = new DynamicResourceExtension(WorkspaceTokens.IconTextGapCompact)
+        };
         HorizontalContentAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
         // Inside the SearchBox (InnerLeftContent): no own frame or Tab stop; the field opens the menu with Alt+Down / F4.
@@ -165,8 +165,8 @@ public sealed class SearchScopeChip : Button
         bool open = enabled && OpenMenu?.IsOpen == true;
         string brush = open ? "Workspace.Accent" : enabled && (IsPointerOver || IsPressed) ? "Workspace.Text" : "Workspace.Muted";
         _label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(brush);
-        _chevron[!Shape.StrokeProperty] = new DynamicResourceExtension(brush);
-        _chevron.RenderTransform = open ? new ScaleTransform(1, -1) : null;
+        _chevron[!IconGlyph.ForegroundProperty] = new DynamicResourceExtension(brush);
+        _chevron.Role = open ? WorkspaceIcons.ChevronUp : WorkspaceIcons.ChevronDown;
         Opacity = enabled ? 1 : 0.75;
     }
 
@@ -244,12 +244,6 @@ public sealed class SearchScopeChip : Button
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (!_geometryApplied)
-        {
-            // Geometry needs the rendering platform: build it when the chip is shown, not when it is constructed.
-            _chevron.Data = Geometry.Parse("M 1,1 L 5,5 L 9,1");
-            _geometryApplied = true;
-        }
         Texts.Changed += OnTextsChanged;
         if (Name is { } name) AutomationProperties.SetAutomationId(this, name);
         Refresh();

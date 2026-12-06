@@ -26,8 +26,8 @@ internal sealed class MediaInfoBar : Grid
     private readonly TextBlock _zero = new() { Text = "0", Classes = { "tnum" } };
     internal ToggleButton Expand { get; } = new() { Name = "ReaderMediaSidebarExpand", Width = WorkspaceMetrics.InputHeight,
         Height = WorkspaceMetrics.InputHeight, MinWidth = 0,
-        Padding = new Thickness(0), Focusable = false, IsTabStop = false, Classes = { WorkspaceIcons.SquareClass } };
-    private readonly Control _expansionArrow = Chevron();
+        Padding = new Thickness(0), Focusable = false, IsTabStop = false, Classes = { "media-info-action" } };
+    private readonly IconGlyph _expansionArrow = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronUp);
     private readonly TagLine _chips;
     private readonly Grid _actions;
     private readonly StackPanel _editContent;
@@ -50,10 +50,12 @@ internal sealed class MediaInfoBar : Grid
         _rating.FavoriteVisible = false;
         _rating.ClearButton.IsVisible = false;
         _rating.ClearGap = 0;
+        _rating.VerticalAlignment = VerticalAlignment.Center;
         _edit.Focusable = _edit.IsTabStop = keyboardActions;
         _edit.Height = WorkspaceMetrics.InputHeight;
         _edit.MinWidth = 0;
         _edit.Classes.Add("panel-action");
+        _edit.Classes.Add("media-info-action");
         _editContent = Horizontal(CommandBindings.IconFromKey(CommandCatalog.Get("media.tags.edit").Icon, 16), _editLabel);
         _edit.Content = _editContent;
         _edit.Click += (_, _) => edit(_edit);
@@ -74,7 +76,7 @@ internal sealed class MediaInfoBar : Grid
         }
         _chips = new TagLine(showAllTags, (chip, tag) => TagChipCreated?.Invoke(chip, tag)) { Name = "ReaderMediaSidebarTags" };
         Expand.Focusable = Expand.IsTabStop = keyboardActions;
-        foreach (Control control in new Control[] { _edit, _toggle, _empty, _chips })
+        foreach (Control control in new Control[] { _edit, Expand, _toggle, _empty, _chips })
             AutomationProperties.SetAutomationId(control, control.Name);
         _toggle.Click += (_, _) =>
         {
@@ -134,11 +136,16 @@ internal sealed class MediaInfoBar : Grid
         UpdateTagState();
     }
 
-    internal void ShowExpansion(bool open, bool pinned)
+    internal void ShowExpansion(bool expanded)
     {
-        Expand.IsChecked = pinned;
-        _expansionArrow.RenderTransform = new RotateTransform(open ? 0 : 180);
-        string label = Texts.T(pinned ? "media.sidebar.unpin" : "media.sidebar.pin");
+        Expand.IsChecked = expanded;
+        _expansionArrow.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronUp;
+        UpdateExpansionLabel();
+    }
+
+    private void UpdateExpansionLabel()
+    {
+        string label = Texts.T(Expand.IsChecked == true ? "media.sidebar.collapse" : "media.sidebar.expand");
         ToolTip.SetTip(Expand, label);
         AutomationProperties.SetName(Expand, label);
     }
@@ -149,6 +156,7 @@ internal sealed class MediaInfoBar : Grid
         AutomationProperties.SetName(_edit, _editLabel.Text);
         ToolTip.SetShowOnDisabled(_edit, true);
         _chips.RefreshLanguage();
+        UpdateExpansionLabel();
         UpdateTagState();
         InvalidateMeasure();
     }
@@ -233,13 +241,6 @@ internal sealed class MediaInfoBar : Grid
         StackPanel panel = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Center };
         foreach (Control item in items) panel.Children.Add(item);
         return panel;
-    }
-
-    private static Avalonia.Controls.Shapes.Path Chevron()
-    {
-        var icon = WorkspaceIcons.Create(WorkspaceIcons.ChevronDown);
-        icon.Width = icon.Height = 12;
-        return icon;
     }
 
     private sealed class TagLine : StackPanel

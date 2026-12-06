@@ -80,10 +80,10 @@ public sealed partial class MediaPage
     // Called once by the constructor, before the toolbar is built.
     private void InitializeLayoutButton()
     {
-        // The shared disclosure chevron (the same drawn icon as every other "▾"): no hand-drawn path of its own.
         _layoutButton.Content = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 8,
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            [!StackPanel.SpacingProperty] = new DynamicResourceExtension(WorkspaceTokens.IconTextGap),
             Children = { CommandBindings.ButtonIcon(GalleryLayoutMenu.OpenCommandId, 16, _layoutLabel), _layoutLabel, WorkspaceIcons.CreateChevron() }
         };
         _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow);

@@ -42,7 +42,8 @@ internal static class IconCatalog
         [HeartFilled] = new("M13.89,3.07 A3.67,3.67 0 0 0 8.7,3.07 L8,3.78 L7.29,3.07 A3.67,3.67 0 0 0 2.1,8.26 L2.81,8.97 L8,14.16 L13.19,8.97 L13.9,8.26 A3.67,3.67 0 0 0 13.89,3.07 Z"),
         [StarClear] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z M2.5,2.5 L13.5,13.5"),
         [Check] = new("M3,8.5 L6.5,12 L13,4.5"),
-        [ChevronLeft] = new("M10,3.5 L5.5,8 L10,12.5"),
+        [ChevronLeft] = new("M10.25,3.5 L5.75,8 L10.25,12.5"),
+        [ChevronRight] = new("M5.75,3.5 L10.25,8 L5.75,12.5"),
         [ChevronUp] = new("M3.5,10.25 L8,5.75 L12.5,10.25"),
         [ChevronDown] = new("M3.5,5.75 L8,10.25 L12.5,5.75"),
         [ArrowDown] = new("M8,3 L8,13 M3,8 L8,13 L13,8"),
@@ -66,14 +67,11 @@ internal static class IconCatalog
     // Existing contextual vectors use the same package role while keeping their own built-in proportions.
     private static readonly Dictionary<string, (string Role, string Data)> Inline = new(StringComparer.Ordinal)
     {
-        ["history-chevron"] = (ChevronDown, "M 4,6 L 8,10 L 12,6"),
         ["pause"] = ("pause", "M 5,3 L 5,13 M 11,3 L 11,13"),
         ["move-up"] = (ArrowUp, "M8,13 L8,3 M4,7 L8,3 L12,7"),
         ["downloads"] = ("download", "M 9,1 L 9,12 M 5,8 L 9,12 L 13,8 M 2,13 L 2,17 L 16,17 L 16,13"),
         ["status"] = ("activity", "M 1,10 L 4,10 L 7,3 L 10,16 L 13,10 L 17,10"),
         ["settings"] = ("sliders", "M 2,4 L 16,4 M 2,9 L 16,9 M 2,14 L 16,14 M 5,2 L 5,6 M 11,7 L 11,11 M 7,12 L 7,16"),
-        ["replies-expand"] = (ChevronDown, "M 0,0 L 3.5,3.5 L 7,0"),
-        ["replies-collapse"] = (ChevronUp, "M 0,3.5 L 3.5,0 L 7,3.5"),
         ["menu-check"] = (Check, "M 2,8 L 6,12 L 14,4"),
         ["video-play"] = ("play", "M 0,0 L 0,18 L 14,9 Z"),
         ["search-field"] = ("search", "M 11,6.5 A 4.5,4.5 0 1 1 2,6.5 A 4.5,4.5 0 1 1 11,6.5 Z M 10,10 L 14.5,14.5"),

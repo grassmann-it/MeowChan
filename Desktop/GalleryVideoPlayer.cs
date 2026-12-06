@@ -790,12 +790,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         ToolTip.SetTip(_volume, volumeTip);
         RefreshTransportExtras();
     }
-    private static Control TransportIcon(string command, int size, string? state = null)
-    {
-        Border icon = (Border)CommandBindings.Icon(command, size, state);
-        icon.Bind(Border.BackgroundProperty, icon.GetObservable(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
-        return icon;
-    }
+    private static Control TransportIcon(string command, int size, string? state = null) =>
+        CommandBindings.Icon(command, size, state);
     internal async Task ShowAsync(GalleryEntry entry, CancellationToken cancellationToken)
     {
         VideoPlaybackLifetime.ShowRequest? request = _lifetime.AcceptShow(cancellationToken);

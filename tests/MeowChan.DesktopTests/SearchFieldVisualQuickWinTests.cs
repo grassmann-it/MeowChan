@@ -34,7 +34,7 @@ public sealed class SearchFieldVisualQuickWinTests
             Show(window);
             var content = Assert.IsType<StackPanel>(chip.Content);
             var label = Assert.IsType<TextBlock>(content.Children[0]);
-            var chevron = Assert.IsType<AvaloniaPath>(content.Children[1]);
+            var chevron = Assert.IsType<IconGlyph>(content.Children[1]);
             var divider = Assert.IsType<Border>(content.Children[2]);
             Assert.Equal(FontWeight.SemiBold, label.FontWeight);
             Assert.Equal(1, divider.Width);
@@ -42,10 +42,11 @@ public sealed class SearchFieldVisualQuickWinTests
             Assert.False(divider.IsHitTestVisible);
             Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(divider));
             AssertBrush(divider, "Workspace.Line.Strong", divider.Background);
-            Assert.Equal(RelativePoint.Center, chevron.RenderTransformOrigin);
+            Assert.Equal(12, chevron.Bounds.Width);
+            Assert.Equal(12, chevron.Bounds.Height);
 
             AssertTint("Workspace.Muted");
-            Assert.Null(chevron.RenderTransform);
+            Assert.Equal(WorkspaceIcons.ChevronDown, chevron.Role);
             window.MouseMove(Center(chip, window));
             Assert.True(chip.IsPointerOver);
             AssertTint("Workspace.Text");
@@ -61,14 +62,12 @@ public sealed class SearchFieldVisualQuickWinTests
             var menu = Assert.IsType<ContextMenu>(chip.OpenMenu);
             Assert.True(menu.IsOpen);
             AssertTint("Workspace.Accent");
-            var flip = Assert.IsType<ScaleTransform>(chevron.RenderTransform);
-            Assert.Equal(1, flip.ScaleX);
-            Assert.Equal(-1, flip.ScaleY);
+            Assert.Equal(WorkspaceIcons.ChevronUp, chevron.Role);
 
             menu.Close();
             Assert.Null(chip.OpenMenu);
             AssertTint("Workspace.Muted");
-            Assert.Null(chevron.RenderTransform);
+            Assert.Equal(WorkspaceIcons.ChevronDown, chevron.Role);
 
             chip.Scopes = [SearchScope.Media];
             window.UpdateLayout();
@@ -78,7 +77,7 @@ public sealed class SearchFieldVisualQuickWinTests
             void AssertTint(string resource)
             {
                 AssertBrush(label, resource, label.Foreground);
-                AssertBrush(chevron, resource, chevron.Stroke);
+                AssertBrush(chevron, resource, chevron.Foreground);
             }
         }
         finally { window.Close(); }

@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -89,11 +90,12 @@ internal sealed partial class GalleryViewer
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
         _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId), string.Empty)
         {
-            LabelGap = WorkspaceMetrics.Space8
+            LabelGap = WorkspaceMetrics.IconTextGap
         };
         _layoutButton.Content = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            [!StackPanel.SpacingProperty] = new DynamicResourceExtension(WorkspaceTokens.IconTextGap),
             Children =
             {
                 _layoutButtonLabel,

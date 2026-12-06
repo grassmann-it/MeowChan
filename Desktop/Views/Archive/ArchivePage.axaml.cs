@@ -1384,11 +1384,12 @@ public partial class ArchivePage : UserControl
         if (labelled == null) return;
         button.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
         {
-            Avalonia.Controls.Shapes.Path chevron = MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron();
-            chevron.Width = chevron.Height = 10;
-            chevron.Margin = new Thickness(4, 0, 0, 0);
-            chevron.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
-            StackPanel panel = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            var chevron = MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron();
+            StackPanel panel = new()
+            {
+                Orientation = Avalonia.Layout.Orientation.Horizontal, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                [!StackPanel.SpacingProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(WorkspaceTokens.IconTextGap)
+            };
             if (labelled.Build(content) is { } label) panel.Children.Add(label);
             panel.Children.Add(chevron);
             return panel;

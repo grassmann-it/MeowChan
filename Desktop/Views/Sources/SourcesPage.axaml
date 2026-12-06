@@ -26,7 +26,11 @@
                 <Grid RowDefinitions="Auto,*">
                     <ToggleButton x:Name="SourceOverviewDisclosure" IsVisible="False" IsCheckedChanged="OnOverviewDisclosureChanged"
                                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Classes="bar-flat">
-                        <TextBlock x:Name="SourceOverviewSummary" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Workspace.Layout.Space.IconText}">
+                            <controls:IconGlyph x:Name="SourceOverviewChevron" Role="chevron-right" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" />
+                            <TextBlock x:Name="SourceOverviewSummary" Grid.Column="1" VerticalAlignment="Center"
+                                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        </Grid>
                     </ToggleButton>
                     <ScrollViewer Grid.Row="1" x:Name="SourceOverviewScroll" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">

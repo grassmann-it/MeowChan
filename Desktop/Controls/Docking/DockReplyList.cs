@@ -112,17 +112,13 @@ internal sealed class DockReplyList : Grid
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
-        Control chevron = CommandBindings.NamedIcon("chevron-right", 14);
-        chevron[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
-        chevron.VerticalAlignment = VerticalAlignment.Center;
-        chevron.IsHitTestVisible = false;
-        AutomationProperties.SetAccessibilityView(chevron, AccessibilityView.Raw);
+        var chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
         SetColumn(chevron, 1);
 
         Grid row = new()
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = WorkspaceMetrics.Space8,
+            ColumnSpacing = WorkspaceMetrics.IconTextGap,
             Background = Brushes.Transparent,
             Cursor = PointerCursors.Hand,
             Children = { label, chevron }

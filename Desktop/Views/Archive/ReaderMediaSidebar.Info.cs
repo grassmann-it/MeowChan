@@ -449,7 +449,7 @@ internal sealed partial class ReaderMediaSidebar
         }
         if (hover) _hoverPopup.IsOpen = true;
         _infoBar.Expand.IsVisible = content;
-        _infoBar.ShowExpansion(open, docked);
+        _infoBar.ShowExpansion(docked);
     }
 
     private bool HasBarPopup() => _cancelTagEditor != null || TopLevel.GetTopLevel(this)?.OpenedPopups.Any(p =>

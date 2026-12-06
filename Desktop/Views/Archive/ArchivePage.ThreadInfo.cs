@@ -461,11 +461,9 @@ public partial class ArchivePage
             content[!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.2");
             if (daysButton)
             {
-                Control chevron = CommandBindings.NamedIcon("chevron-right", 14);
-                chevron[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
-                chevron.IsHitTestVisible = false;
-                chevron.VerticalAlignment = VerticalAlignment.Center;
-                Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+                var chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
+                number.VerticalAlignment = VerticalAlignment.Center;
+                Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.IconTextGap };
                 header.Children.Add(number);
                 Grid.SetColumn(chevron, 1);
                 header.Children.Add(chevron);

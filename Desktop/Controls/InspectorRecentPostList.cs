@@ -578,8 +578,8 @@ internal sealed class InspectorRecentPostList : ListBox
         {
             Width = ThumbnailSize, Height = ThumbnailSize, Stretch = Stretch.UniformToFill, IsHitTestVisible = false
         };
-        private readonly Control _expand = CommandBindings.NamedIcon("chevron-right", 14);
-        private readonly Control _collapse = CommandBindings.NamedIcon("chevron-down", 14);
+        private readonly Control _expand = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
+        private readonly Control _collapse = WorkspaceIcons.CreateChevron();
         private readonly Panel _disclosure = new()
         {
             Name = "RecentPostDisclosure", VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
@@ -625,7 +625,7 @@ internal sealed class InspectorRecentPostList : ListBox
             var header = new Grid
             {
                 Name = "RecentPostSummary", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.Transparent,
-                ColumnSpacing = WorkspaceMetrics.Space4, Cursor = PointerCursors.Hand,
+                ColumnSpacing = WorkspaceMetrics.IconTextGap, Cursor = PointerCursors.Hand,
                 Children = { _thumbnailFrame, summaryText, _disclosure }
             };
             SetColumn(summaryText, 1);

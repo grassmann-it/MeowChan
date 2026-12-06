@@ -528,6 +528,8 @@
     "media.sidebar.settings": "Nastavení postranního panelu",
     "media.sidebar.pin": "Ponechat podrobnosti rozbalené",
     "media.sidebar.unpin": "Sbalit podrobnosti",
+    "media.sidebar.expand": "Rozbalit",
+    "media.sidebar.collapse": "Sbalit",
     "budgets.boardArchiveCacheLimit": "Archivy nástěnek v mezipaměti",
     "budgets.boardArchiveCacheLimitHint": "Nejvyšší počet archivů nástěnek uchovávaných v paměti pro každý zdroj. Výchozí hodnota: {0}. Rozsah: {1}–{2}.",
     "budgets.pluginSourcesPerWorker": "Dodané zdrojové pluginy na proces workeru",

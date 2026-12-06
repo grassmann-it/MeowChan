@@ -271,7 +271,7 @@ public static class CommandBindings
                 VerticalAlignment = VerticalAlignment.Center,
                 Children = { content, text }
             };
-            panel.SetValue(StackPanel.SpacingProperty, 4, Avalonia.Data.BindingPriority.Style);
+            panel.SetValue(StackPanel.SpacingProperty, IconLabelGap(content), Avalonia.Data.BindingPriority.Style);
             content = panel;
         }
         button.Content = content;
@@ -288,11 +288,14 @@ public static class CommandBindings
         return new Grid
         {
             ColumnDefinitions = new("Auto,*"),
-            ColumnSpacing = 4,
+            ColumnSpacing = IconLabelGap(icon),
             VerticalAlignment = VerticalAlignment.Center,
             Children = { icon, label }
         };
     }
+
+    private static double IconLabelGap(Control icon) => icon is IconGlyph { SlotSize: WorkspaceMetrics.ChevronNormal }
+        ? WorkspaceMetrics.IconTextGap : WorkspaceMetrics.IconTextGapCompact;
 
     private static string CompactLabel(string id)
     {
@@ -373,6 +376,13 @@ public static class CommandBindings
     /// </summary>
     internal static Control IconFromKey(string icon, int size = 16, bool deferMask = false)
     {
+        if (WorkspaceIcons.IsChevron(icon))
+        {
+            var chevron = WorkspaceIcons.CreateChevron(icon, compact: size <= WorkspaceMetrics.ChevronCompact);
+            MenuIcons.Record(chevron, icon);
+            return chevron;
+        }
+
         var mask = new ImageBrush { Stretch = Stretch.Uniform };
         var visual = new Border
         {
@@ -416,14 +426,14 @@ public static class CommandBindings
             StackPanel panel = new()
             {
                 Orientation = Orientation.Horizontal,
-                Spacing = 4,
+                Spacing = IconLabelGap(visual),
                 VerticalAlignment = VerticalAlignment.Center,
                 Children = { visual, text }
             };
             // F17: a toggle tool shows a small x inside its own button while it is on (the bar it opened closes with it).
             if (closeWhenChecked)
             {
-                Avalonia.Controls.Shapes.Path close = MeowChan.Desktop.Controls.WorkspaceIcons.Create(MeowChan.Desktop.Controls.WorkspaceIcons.CloseSmall);
+                IconGlyph close = WorkspaceIcons.Create(WorkspaceIcons.CloseSmall);
                 close.Margin = new Thickness(4, 0, 0, 0);
                 close.VerticalAlignment = VerticalAlignment.Center;
                 close.Name = "ToolActiveClose";
@@ -431,11 +441,11 @@ public static class CommandBindings
                 // content is still detached); the subscription ends with the content (a new label builds a new content).
                 Avalonia.Controls.Primitives.ToggleButton owner = (Avalonia.Controls.Primitives.ToggleButton)control;
                 close.IsVisible = owner.IsChecked == true;
-                WeakReference<Avalonia.Controls.Shapes.Path> weak = new(close);
+                WeakReference<IconGlyph> weak = new(close);
                 void Follow(object? sender, AvaloniaPropertyChangedEventArgs e)
                 {
                     if (e.Property != Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty) return;
-                    if (weak.TryGetTarget(out Avalonia.Controls.Shapes.Path? target)) target.IsVisible = owner.IsChecked == true;
+                    if (weak.TryGetTarget(out IconGlyph? target)) target.IsVisible = owner.IsChecked == true;
                     else owner.PropertyChanged -= Follow; // a rebuilt content replaced this one
                 }
                 owner.PropertyChanged += Follow;
@@ -456,10 +466,10 @@ public static class CommandBindings
 
     internal static Control ButtonIcon(string id, int size, TextBlock? label = null, bool byKey = false)
     {
-        Border icon = (Border)(byKey ? IconFromKey(id, size) : Icon(id, size));
+        Control icon = byKey ? IconFromKey(id, size) : Icon(id, size);
         // Follow the rendered label, including Semi's TextBlock-specific disabled
         // opacity. Icon-only content inherits the presenter's state foreground.
-        if (label != null) FollowLabel(icon, label);
+        if (label != null && icon is not IconGlyph) FollowLabel(icon, label);
         return icon;
     }
 
@@ -470,14 +480,16 @@ public static class CommandBindings
     internal static Control TintedIcon(string icon, int size, string token)
     {
         Control visual = IconFromKey(icon, size);
-        visual[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(token);
+        var property = visual is IconGlyph ? IconGlyph.ForegroundProperty : Border.BackgroundProperty;
+        visual[!property] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(token);
         return visual;
     }
 
     /// <summary>Draws <paramref name="icon"/> in the colour of the text it stands beside, when that text has a colour of its own (muted, a state style).</summary>
     internal static Control FollowLabel(Control icon, TextBlock label)
     {
-        icon.Bind(Border.BackgroundProperty, label.GetObservable(TextBlock.ForegroundProperty));
+        var property = icon is IconGlyph ? IconGlyph.ForegroundProperty : Border.BackgroundProperty;
+        icon.Bind(property, label.GetObservable(TextBlock.ForegroundProperty));
         return icon;
     }
 

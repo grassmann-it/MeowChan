@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using Ursa.Controls;
 
@@ -110,7 +111,7 @@ internal sealed class ArchivePagerPanel : Panel
         {
             Name = name, Padding = new Thickness(WorkspaceMetrics.Space2), MinWidth = 0, IsVisible = false, Classes = { "tnum" }
         };
-        if (icon is not null) button.Content = CommandBindings.NamedIcon(icon, 14);
+        if (icon is not null) button.Content = WorkspaceIcons.CreateChevron(icon, compact: true);
         button.Click += OnPageClick;
         return button;
     }

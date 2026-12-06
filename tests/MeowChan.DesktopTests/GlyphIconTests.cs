@@ -96,16 +96,18 @@ public sealed class GlyphIconTests
     }
 
     [Fact]
-    public void AnIconIsAPathThatBuildsItsGeometryOnlyWhenShown()
+    public void AnIconScalesItsRasterAndBuildsGeometryOnlyWhenShown()
     {
-        Avalonia.Controls.Shapes.Path close = WorkspaceIcons.Create(WorkspaceIcons.Close);
+        IconGlyph glyph = WorkspaceIcons.Create(WorkspaceIcons.Close);
+        var close = Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child);
+        Assert.Equal(WorkspaceIcons.Close, WorkspaceIcons.KeyOf(glyph));
         Assert.Equal(WorkspaceIcons.Close, WorkspaceIcons.KeyOf(close));
         Assert.Contains(WorkspaceIcons.StyleClass, close.Classes);
         Assert.Null(close.Data); // not built yet: it needs the render platform
         Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(close));
-        Avalonia.Controls.Shapes.Path small = WorkspaceIcons.Create(WorkspaceIcons.CloseSmall);
+        var small = Assert.IsType<Avalonia.Controls.Shapes.Path>(WorkspaceIcons.Create(WorkspaceIcons.CloseSmall).Child);
         Assert.Contains(WorkspaceIcons.SmallClass, small.Classes);
-        Assert.Contains(WorkspaceIcons.HeavyClass, WorkspaceIcons.Create(WorkspaceIcons.More).Classes);
+        Assert.Contains(WorkspaceIcons.HeavyClass, Assert.IsType<Avalonia.Controls.Shapes.Path>(WorkspaceIcons.Create(WorkspaceIcons.More).Child).Classes);
         Assert.Null(WorkspaceIcons.KeyOf("×"));
         Assert.Null(WorkspaceIcons.KeyOf(null));
     }
@@ -135,7 +137,7 @@ public sealed class GlyphIconTests
         // On the 16 dip grid, and the "?" stays inside its middle: a ring-sized shape would reach the edge.
         double[] numbers = Regex.Matches(data, "-?[0-9]+(?:\\.[0-9]+)?").Select(number => double.Parse(number.Value, CultureInfo.InvariantCulture)).ToArray();
         Assert.All(numbers, number => Assert.InRange(number, 0, 16));
-        Assert.Contains(WorkspaceIcons.StyleClass, WorkspaceIcons.Create(WorkspaceIcons.Help).Classes);
+        Assert.Contains(WorkspaceIcons.StyleClass, Assert.IsType<Avalonia.Controls.Shapes.Path>(WorkspaceIcons.Create(WorkspaceIcons.Help).Child).Classes);
         Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(WorkspaceIcons.Create(WorkspaceIcons.Help)));
     }
 

@@ -104,7 +104,6 @@ internal static class IconRuntime
         // Snapshot enumeration permits a native exporter or template to create more presenters during notification.
         try
         {
-            ApplyExpanderResource();
             foreach (var presenter in Presentations.ToArray())
                 presenter.Value();
         }
@@ -216,40 +215,5 @@ internal static class IconRuntime
         using SKData encoded = image.Encode(SKEncodedImageFormat.Png, 100);
         using Stream stream = encoded.AsStream();
         return new Bitmap(stream);
-    }
-
-    private static void ApplyExpanderResource()
-    {
-        if (Application.Current is not { } app) return;
-        const string key = "ExpanderIcon";
-        if (s_pack?.Masks.TryGetValue(WorkspaceIcons.ChevronDown, out byte[]? pixels) != true)
-        {
-            app.Resources.Remove(key);
-            return;
-        }
-
-        // Semi's expander consumes a filled Geometry resource. Convert the normalized mask into horizontal runs once per switch.
-        var geometry = new StreamGeometry();
-        using (StreamGeometryContext context = geometry.Open())
-        {
-            const int size = IconPack.MaskSize;
-            const double scale = 16d / size;
-            for (int y = 0; y < size; y++)
-            {
-                int x = 0;
-                while (x < size)
-                {
-                    if (pixels[y * size + x] < 128) { x++; continue; }
-                    int start = x++;
-                    while (x < size && pixels[y * size + x] >= 128) x++;
-                    context.BeginFigure(new Point(start * scale, y * scale), true);
-                    context.LineTo(new Point(x * scale, y * scale));
-                    context.LineTo(new Point(x * scale, (y + 1) * scale));
-                    context.LineTo(new Point(start * scale, (y + 1) * scale));
-                    context.EndFigure(true);
-                }
-            }
-        }
-        app.Resources[key] = geometry;
     }
 }

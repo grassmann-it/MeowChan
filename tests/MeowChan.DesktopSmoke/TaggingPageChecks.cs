@@ -636,7 +636,7 @@ internal static class TaggingPageChecks
             $"{stage}: the Inspector toggle at {panelToggle} ({tagging.PanelToggle.Bounds.Width} DIP wide) leaves a gap at the right edge of the {header.Bounds.Width}-DIP header.");
         foreach (ComboBox box in new[] { tagging.GroupBox, tagging.FilterBox })
         {
-            PathIcon chevron = box.GetVisualDescendants().OfType<PathIcon>().Single(icon => icon.Name == "DropDownGlyph");
+            IconGlyph chevron = box.GetVisualDescendants().OfType<IconGlyph>().Single(icon => icon.Name == "DropDownGlyph");
             Point origin = chevron.TranslatePoint(default, box) ?? throw new InvalidOperationException("Dropdown chevron is detached.");
             Require(chevron.IsEffectivelyVisible && new Rect(box.Bounds.Size).Inflate(1).Contains(new Rect(origin, chevron.Bounds.Size)),
                 $"{stage}: {box.Name} clipped its dropdown chevron.");

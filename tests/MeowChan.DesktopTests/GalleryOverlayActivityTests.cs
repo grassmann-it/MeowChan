@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -333,10 +334,10 @@ public sealed class GalleryOverlayActivityTests
         Assert.Empty(indicator.Styles);
         Assert.Single(indicator.GetVisualChildren().OfType<Border>());
         // The chevron is a drawn icon (P6), not the font glyphs "‹" / "⌃".
-        var glyph = Assert.Single(indicator.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
-        Assert.Empty(glyph.GetVisualChildren());
+        var glyph = Assert.Single(indicator.GetVisualDescendants().OfType<IconGlyph>());
+        Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child);
         Assert.Empty(indicator.GetVisualDescendants().OfType<TextBlock>());
-        byte alpha = Assert.IsAssignableFrom<ISolidColorBrush>(glyph.Stroke).Color.A;
+        byte alpha = Assert.IsAssignableFrom<ISolidColorBrush>(glyph.Foreground).Color.A;
         Assert.InRange(alpha, (byte)1, (byte)127);
         Assert.Equal(0, glyph.Opacity); // no initial/static hint
         Assert.True(indicator.IsHitTestVisible); // invisible artwork is not a lost touch target
@@ -365,7 +366,7 @@ public sealed class GalleryOverlayActivityTests
         Assert.Null(GetField(viewer, "_lastIndicatorMotion"));
         foreach (Button indicator in new[] { controls, post })
         {
-            Assert.Equal(0, Assert.Single(indicator.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()).Opacity);
+            Assert.Equal(0, Assert.Single(indicator.GetVisualDescendants().OfType<IconGlyph>()).Opacity);
             Assert.False(indicator.IsHitTestVisible); // an undrawn hint takes no clicks (they reach the media); the keyboard stop stays
             Assert.True(indicator.Focusable);
             Assert.Equal(44, indicator.Width);
@@ -423,7 +424,7 @@ public sealed class GalleryOverlayActivityTests
         {
             Assert.False(indicator.IsHitTestVisible);
             Assert.False(ToolTip.GetIsOpen(indicator));
-            Assert.Equal(0, Assert.Single(indicator.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()).Opacity);
+            Assert.Equal(0, Assert.Single(indicator.GetVisualDescendants().OfType<IconGlyph>()).Opacity);
         }
     }
 

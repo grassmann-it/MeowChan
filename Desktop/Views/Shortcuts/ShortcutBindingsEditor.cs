@@ -619,18 +619,16 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
 
     private ListBoxItem GroupHeader(ShortcutTableGroup group, bool collapsed)
     {
-        var chevron = new Border { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center,
-            RenderTransform = collapsed ? null : new RotateTransform(90) };
+        var chevron = WorkspaceIcons.CreateChevron(collapsed ? WorkspaceIcons.ChevronRight : WorkspaceIcons.ChevronDown);
         // The group title ends in an ellipsis (full text as tooltip) instead of running past the list edge in a narrow window.
         var title = new TrimTipTextBlock { VerticalAlignment = VerticalAlignment.Center };
         title.Classes.Add("section-title");
-        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8, MinHeight = TableRowHeight };
+        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.IconTextGap, MinHeight = TableRowHeight };
         content.Children.Add(chevron);
         Grid.SetColumn(title, 1);
         content.Children.Add(title);
         var item = new ListBoxItem { Tag = new GroupTag(group.Key), Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         item.Classes.Add("shortcuts-group");
-        item.AttachedToVisualTree += (_, _) => { if (chevron.Child == null) chevron.Child = CommandBindings.NamedIcon("chevron-right", 16); };
         void Refresh()
         {
             string label = ShortcutGroups.Label(group.Key);

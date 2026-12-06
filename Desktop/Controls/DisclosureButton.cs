@@ -9,34 +9,29 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
-using Avalonia.Media;
 
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>A toggle that expands a region outside the button.</summary>
 internal sealed class DisclosureButton : ToggleButton
 {
-    private readonly Control _chevron = WorkspaceIcons.CreateChevron();
+    private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron();
     private readonly bool _opensUp;
-    private const int ChevronInset = 8, ChevronSize = 10;
-    internal const int IconGap = 8;
+    private const double ChevronInset = WorkspaceMetrics.Space8;
+    internal const double IconGap = WorkspaceMetrics.IconTextGap;
 
     public DisclosureButton() : this(opensUp: false) { }
 
     internal DisclosureButton(bool opensUp)
     {
         _opensUp = opensUp;
-        _chevron.RenderTransformOrigin = RelativePoint.Center;
         if (!opensUp) return;
         _chevron.Name = "PART_Chevron";
-        _chevron.HorizontalAlignment = HorizontalAlignment.Right;
-        _chevron.VerticalAlignment = VerticalAlignment.Center;
-        _chevron.Margin = new Thickness(0, 0, ChevronInset, 0);
-        _chevron.Width = _chevron.Height = ChevronSize;
-        _chevron.RenderTransform = new ScaleTransform(1, -1);
+        _chevron.Role = WorkspaceIcons.ChevronUp;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        Padding = new Thickness(8, 4, ChevronInset + ChevronSize + IconGap, 4);
+        Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4,
+            ChevronInset + WorkspaceMetrics.ChevronNormal + IconGap, WorkspaceMetrics.Space4);
         Template = new FuncControlTemplate<DisclosureButton>((_, scope) =>
         {
             ContentPresenter presenter = new()
@@ -57,8 +52,16 @@ internal sealed class DisclosureButton : ToggleButton
             };
             scope.Register(presenter.Name, presenter);
             scope.Register(_chevron.Name!, _chevron);
-            (_chevron.Parent as Panel)?.Children.Remove(_chevron);
-            return new Panel { Children = { presenter, _chevron } };
+            if (_chevron.Parent is Border previous) previous.Child = null;
+            var trailing = new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, ChevronInset, 0),
+                IsHitTestVisible = false,
+                Child = _chevron
+            };
+            return new Panel { Children = { presenter, trailing } };
         });
     }
 
@@ -70,7 +73,7 @@ internal sealed class DisclosureButton : ToggleButton
         base.OnPropertyChanged(change);
         if (change.Property != IsCheckedProperty || (change.OldValue is true) == (IsChecked == true)) return;
         bool expanded = IsChecked == true;
-        _chevron.RenderTransform = expanded != _opensUp ? new ScaleTransform(1, -1) : null;
+        if (_opensUp) _chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronUp;
         (ControlAutomationPeer.FromElement(this) as Peer)?.NotifyStateChanged(expanded);
     }
 

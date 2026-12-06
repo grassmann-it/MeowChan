@@ -88,8 +88,11 @@ public sealed partial class TaggingPage
         WorkViewElement.SetId(_stampButton, "tagging.stamp");
         AutomationProperties.SetAutomationId(_stampInput, "tagging.stamp-input");
         AutomationProperties.SetAutomationId(_stampPin, "tagging.stamp-pin");
-        StackPanel trigger = new() { Classes = { "workspace-tool-group" },
-            Children = { CommandBindings.NamedIcon("tag"), _stampSummary, _stampPreview, CommandBindings.NamedIcon("chevron-down", 12) } };
+        StackPanel trigger = new()
+        {
+            Classes = { "workspace-tool-group" }, Spacing = WorkspaceMetrics.IconTextGapCompact,
+            Children = { CommandBindings.NamedIcon("tag"), _stampSummary, _stampPreview, WorkspaceIcons.CreateChevron(compact: true) }
+        };
         AutomationProperties.SetAccessibilityView(trigger, AccessibilityView.Raw);
         _stampButton.Content = trigger;
         PopupToggle.BindFlyout(_stampButton, _stampFlyout, StampCommandId);

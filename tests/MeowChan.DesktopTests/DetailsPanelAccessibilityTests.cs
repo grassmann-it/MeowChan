@@ -132,12 +132,18 @@ public sealed class DetailsPanelAccessibilityTests : IDisposable
     public void DetailsPanelDeclarativeAccessibilityAttributesAreWired()
     {
         XDocument window = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"));
-        foreach (string iconName in new[] { "InspectorUrlIcon", "InspectorDirectoryIcon", "AdmissionStatusIcon", "AdmissionStatusChevron", "DownloadsDisabledSourceIcon" })
+        foreach (string iconName in new[] { "InspectorUrlIcon", "InspectorDirectoryIcon", "AdmissionStatusIcon", "DownloadsDisabledSourceIcon" })
         {
             XElement icon = Assert.Single(window.Descendants(A + "ContentControl"), el => (string?)el.Attribute(X + "Name") == iconName);
             Assert.Equal("False", (string?)icon.Attribute("IsHitTestVisible"));
             Assert.Equal("Raw", (string?)icon.Attribute("AutomationProperties.AccessibilityView"));
         }
+
+        XElement chevron = Assert.Single(window.Descendants(), el => (string?)el.Attribute(X + "Name") == "AdmissionStatusChevron");
+        Assert.Equal("IconGlyph", chevron.Name.LocalName);
+        var glyph = WorkspaceIcons.CreateChevron(compact: true);
+        Assert.False(glyph.IsHitTestVisible);
+        Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(glyph));
 
         XElement postScroll = Assert.Single(window.Descendants(A + "ScrollViewer"), el => (string?)el.Attribute(X + "Name") == "InspectorPostScroll");
         Assert.Contains("inspector-post-text", ((string?)postScroll.Attribute("Classes")) ?? string.Empty);

@@ -41,10 +41,9 @@ public sealed class ComboBoxThemeQuickWinTests
             Assert.Equal(text, ColorOf(combo.Foreground));
             Assert.True(IsHandCursor(combo.Cursor), "Enabled ComboBox must use a Hand cursor.");
 
-            PathIcon glyph = Part<PathIcon>(combo, "DropDownGlyph");
+            IconGlyph glyph = Part<IconGlyph>(combo, "DropDownGlyph");
             Assert.Equal(muted, ColorOf(glyph.Foreground));
-            Assert.Equal(RelativePoint.Center, glyph.RenderTransformOrigin);
-            Assert.Null(glyph.RenderTransform);
+            Assert.Equal(WorkspaceIcons.ChevronDown, glyph.Role);
 
             SetPseudoClass(combo, ":pointerover", true);
             Settle(window);
@@ -64,12 +63,12 @@ public sealed class ComboBoxThemeQuickWinTests
             combo.IsDropDownOpen = true;
             Settle(window);
             Assert.Equal(accent, ColorOf(glyph.Foreground));
-            AssertRotated180(glyph);
+            Assert.Equal(WorkspaceIcons.ChevronUp, glyph.Role);
 
             combo.IsDropDownOpen = false;
             Settle(window);
             Assert.Equal(muted, ColorOf(glyph.Foreground));
-            Assert.Null(glyph.RenderTransform);
+            Assert.Equal(WorkspaceIcons.ChevronDown, glyph.Role);
         });
 
     [Theory, InlineData(false), InlineData(true)]
@@ -105,7 +104,7 @@ public sealed class ComboBoxThemeQuickWinTests
                 Border background = Part<Border>(box, "Background");
                 ContentPresenter content = Part<ContentPresenter>(box, "ContentPresenter");
                 TextBlock placeholder = Part<TextBlock>(box, "PlaceholderTextBlock");
-                PathIcon glyph = Part<PathIcon>(box, "DropDownGlyph");
+                IconGlyph glyph = Part<IconGlyph>(box, "DropDownGlyph");
 
                 Assert.Equal(raised, ColorOf(background.Background));
                 Assert.Equal(disabledBorder, ColorOf(background.BorderBrush));
@@ -113,7 +112,7 @@ public sealed class ComboBoxThemeQuickWinTests
                 Assert.Equal(muted, ColorOf(placeholder.Foreground));
                 Assert.Equal(muted, ColorOf(glyph.Foreground));
                 Assert.NotEqual(accent, ColorOf(glyph.Foreground));
-                Assert.Null(glyph.RenderTransform);
+                Assert.Equal(WorkspaceIcons.ChevronDown, glyph.Role);
 
                 foreach (string state in new[] { ":pointerover", ":focus", ":pressed", ":dropdownopen" })
                     SetPseudoClass(box, state, true);
@@ -124,12 +123,12 @@ public sealed class ComboBoxThemeQuickWinTests
                 Assert.Equal(muted, ColorOf(content.Foreground));
                 Assert.Equal(muted, ColorOf(placeholder.Foreground));
                 Assert.Equal(muted, ColorOf(glyph.Foreground));
-                Assert.Null(glyph.RenderTransform);
+                Assert.Equal(WorkspaceIcons.ChevronDown, glyph.Role);
             }
 
             Assert.True(IsArrowCursor(editableDisabled.Cursor));
             Assert.Equal(0.75, editableDisabled.Opacity);
-            Assert.Equal(muted, ColorOf(Part<PathIcon>(editableDisabled, "DropDownGlyph").Foreground));
+            Assert.Equal(muted, ColorOf(Part<IconGlyph>(editableDisabled, "DropDownGlyph").Foreground));
         });
 
     private static void RunWithTheme(bool dark, Action<Window, ThemeVariant> test) =>
@@ -166,14 +165,6 @@ public sealed class ComboBoxThemeQuickWinTests
                 window.Close();
             }
         });
-
-    private static void AssertRotated180(PathIcon glyph)
-    {
-        Assert.NotNull(glyph.RenderTransform);
-        Point rotated = glyph.RenderTransform!.Value.Transform(new Point(1, 0));
-        Assert.True(Math.Abs(rotated.X - (-1)) < 1e-6 && Math.Abs(rotated.Y) < 1e-6,
-            $"Expected 180-degree rotation of (1, 0) to (-1, 0), got {rotated}.");
-    }
 
     private static bool IsArrowCursor(Cursor? cursor) =>
         ReferenceEquals(cursor, Cursor.Default)

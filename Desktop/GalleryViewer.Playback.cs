@@ -420,7 +420,7 @@ internal sealed partial class GalleryViewer
         string label = AutomationProperties.GetName(_slideshowToggle) ?? string.Empty;
         string signature = key + "|" + _compactToolbar + "|" + label;
         if (_slideshowToggle.Content is Control { Tag: string shown } && shown == signature) return;
-        Border icon = (Border)CommandBindings.Icon("gallery.slideshow-toggle", _compactToolbar ? 16 : 14, _slideshow.IsRunning ? "running" : "stopped");
+        Border icon = (Border)CommandBindings.Icon("gallery.slideshow-toggle", (int)WorkspaceMetrics.IconNormal, _slideshow.IsRunning ? "running" : "stopped");
         icon.Bind(Border.BackgroundProperty, icon.GetObservable(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
         _slideshowToggle.Classes.Set("command-icon", true);
         if (_compactToolbar) { icon.Tag = signature; _slideshowToggle.Content = icon; return; }

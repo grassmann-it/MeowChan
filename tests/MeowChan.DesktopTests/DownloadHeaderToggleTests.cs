@@ -15,6 +15,7 @@ using MeowChan.Archive;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -232,12 +233,10 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.Equal(Texts.T("downloads.pasteSubmits.hint"), ToolTip.GetTip(pasteMode));
         intakeMenu.Hide();
         Assert.InRange(status.Bounds.Width, 1, url.Bounds.Width * 0.45 + 1);
-        var chevron = Assert.Single(status.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>(),
-            path => Equals(path.Tag, "chevron-down"));
-        // The vector fills only half the height of its square layout slot.
-        var geometry = Assert.IsAssignableFrom<Avalonia.Media.Geometry>(chevron.RenderedGeometry);
-        double chevronY = chevron.TranslatePoint(geometry.Bounds.Center, status)!.Value.Y;
-        Assert.InRange(Math.Abs(chevronY - CenterY(fixture.Find<TextBlock>("AdmissionStatusText"), status)), 0, 1);
+        var chevron = Assert.Single(status.GetVisualDescendants().OfType<IconGlyph>(),
+            icon => icon.Role == WorkspaceIcons.ChevronDown);
+        ChevronCenteringTests.AssertCentered(window, chevron, WorkspaceMetrics.ChevronCompact);
+        Assert.InRange(Math.Abs(CenterY(chevron, status) - CenterY(fixture.Find<TextBlock>("AdmissionStatusText"), status)), 0, 0.5);
 
         Rect table = fixture.Threads.Bounds;
         Assert.True(url.Focus());

@@ -9,7 +9,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using MeowChan.Desktop.Localization;
 
@@ -87,10 +86,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
         previous.Click += (_, _) => Step(CalendarMove.PreviousMonth);
 
         Button next = new();
-        WorkspaceIcons.MakeSquare(next, WorkspaceIcons.ChevronLeft, Texts.T("readerThreadInfo.cal.nextMonth"));
-        // The right chevron is the left one mirrored, bent onto the icon MakeSquare installed (as in the filmstrip): mirrored before
-        // MakeSquare, the transform hung on a Path that the call may replace with its own.
-        if (next.Content is Path arrow) { arrow.RenderTransformOrigin = RelativePoint.Center; arrow.RenderTransform = new ScaleTransform(-1, 1); }
+        WorkspaceIcons.MakeSquare(next, WorkspaceIcons.ChevronRight, Texts.T("readerThreadInfo.cal.nextMonth"));
         AutomationProperties.SetAutomationId(next, "ReaderDayCalendarNextMonth");
         next.Click += (_, _) => Step(CalendarMove.NextMonth);
 
@@ -150,13 +146,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
         void ConfigureStep(Button button, string id, string textKey, bool forward, Action run)
         {
             string label = Texts.T(textKey);
-            Path chevron = WorkspaceIcons.Create(WorkspaceIcons.ChevronLeft);
-            chevron.VerticalAlignment = VerticalAlignment.Center;
-            if (forward)
-            {
-                chevron.RenderTransformOrigin = RelativePoint.Center;
-                chevron.RenderTransform = new ScaleTransform(-1, 1);
-            }
+            var chevron = WorkspaceIcons.CreateChevron(forward ? WorkspaceIcons.ChevronRight : WorkspaceIcons.ChevronLeft);
 
             TextBlock text = new()
             {
@@ -170,7 +160,7 @@ internal sealed class ReaderDayCalendarView : StackPanel
             Grid content = new()
             {
                 ColumnDefinitions = new ColumnDefinitions(forward ? "*,Auto" : "Auto,*"),
-                ColumnSpacing = WorkspaceTokens.Space(2),
+                ColumnSpacing = WorkspaceMetrics.IconTextGap,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };

@@ -123,7 +123,7 @@ internal sealed class BottomDockTabStrip : Border
             IsVisible = false
         };
 
-        _expandButton = CreateActionButton("BottomDockExpand", WorkspaceIcons.Create(WorkspaceIcons.ChevronUp),
+        _expandButton = CreateActionButton("BottomDockExpand", WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronUp),
             () => ExpandRequested?.Invoke());
         _railButton = CreateActionButton("BottomDockRail", CreateDrawnIcon("bottom-dock-rail", RailIconData),
             () => RailRequested?.Invoke());

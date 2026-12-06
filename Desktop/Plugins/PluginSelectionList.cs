@@ -280,6 +280,7 @@ public sealed class PluginSelectionList : ListBox
         private readonly CheckBox _mark = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 0, IsTabStop = false };
         private readonly ToggleSwitch _toggle = new() { OnContent = null, OffContent = null, [!WidthProperty] = new DynamicResourceExtension("Workspace.Size.SwitchTrack"), VerticalAlignment = VerticalAlignment.Center, IsTabStop = false };
         private readonly TrimTipTextBlock _groupName = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        private readonly IconGlyph _groupChevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight, compact: true);
         private readonly TextBlock _groupCount = new() { Classes = { "muted", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
 
         internal RowView(PluginSelectionList list)
@@ -304,8 +305,10 @@ public sealed class PluginSelectionList : ListBox
                 Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4),
                 Classes = { "plugin-list-row" }
             };
-            var groupGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { _groupName, _groupCount } };
-            Grid.SetColumn(_groupCount, 1);
+            var groupGrid = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.IconTextGapCompact,
+                Children = { _groupChevron, _groupName, _groupCount } };
+            Grid.SetColumn(_groupName, 1);
+            Grid.SetColumn(_groupCount, 2);
             var groupBody = new Border { Child = groupGrid, MinHeight = WorkspaceMetrics.CompactRowHeight, Padding = new Thickness(WorkspaceMetrics.Space12, 0) };
             Children.AddRange([rowBody, groupBody]);
             AutomationProperties.SetAutomationId(_toggle, "PluginRowSwitch");
@@ -332,7 +335,8 @@ public sealed class PluginSelectionList : ListBox
                 rowBody.IsVisible = !row.IsGroup;
                 if (row.IsGroup)
                 {
-                    _groupName.Text = (row.Expanded ? "▾  " : "▸  ") + row.Name;
+                    _groupChevron.Role = row.Expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
+                    _groupName.Text = row.Name;
                     _groupCount.Text = row.GroupCount.ToString(Texts.Culture);
                     return;
                 }
@@ -369,7 +373,7 @@ public sealed class PluginSelectionList : ListBox
         {
             TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
         };
-        private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.Create(WorkspaceIcons.SeverityError, inheritForeground: false);
+        private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.CreatePath(WorkspaceIcons.SeverityError, inheritForeground: false);
 
         internal StatusLabel()
         {

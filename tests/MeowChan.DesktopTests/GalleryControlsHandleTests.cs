@@ -21,6 +21,7 @@ using MeowChan.Storage;
 using MeowChan.Tags;
 using MeowChan.Testing;
 using SkiaSharp;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -318,8 +319,8 @@ public sealed class GalleryControlsHandleTests
         Assert.Equal(0, Chevron(handle).Opacity);
     }
 
-    private static Avalonia.Controls.Shapes.Path Chevron(Button handle) =>
-        Assert.Single(handle.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
+    private static IconGlyph Chevron(Button handle) =>
+        Assert.Single(handle.GetVisualDescendants().OfType<IconGlyph>());
 
     private static void WithGallery(Action<GalleryViewer, Window, GalleryEntry> test, double scaling = 1, bool multipleEntries = false) => BooruComponentDispatcher.Run(() =>
     {

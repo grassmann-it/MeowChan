@@ -15,7 +15,7 @@ internal sealed class MediaPositionPill : Border
         Classes = { "tnum" }, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1
     };
-    private readonly Path _check = WorkspaceIcons.Create(WorkspaceIcons.Check, inheritForeground: false);
+    private readonly Path _check = WorkspaceIcons.CreatePath(WorkspaceIcons.Check, inheritForeground: false);
     private string? _short, _bare;
     internal string? Bare => _bare;
     internal bool HasPosition => _short != null;

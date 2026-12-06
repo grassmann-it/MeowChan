@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:iri="https://irihi.tech/shared">
+                    xmlns:iri="https://irihi.tech/shared"
+                    xmlns:controls="clr-namespace:MeowChan.Desktop.Controls">
     <!-- Adapted from Semi.Avalonia 12.1.0.2 (MIT, Copyright (c) 2022 IRIHI Technology).
          https://github.com/irihitech/Semi.Avalonia/blob/b9b91a69778afb2ea152a8a9da45a83c4f63fc66/src/Semi.Avalonia/Controls/ComboBox.axaml
          See THIRD-PARTY-NOTICES.md for the MIT notice. -->
@@ -26,7 +27,7 @@
         <Setter Property="Template">
             <ControlTemplate TargetType="ComboBox">
                 <DataValidationErrors>
-                    <Grid ColumnDefinitions="*, Auto">
+                    <Grid Name="SelectorGrid" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource Workspace.Layout.Space.IconText}">
                         <Border
                             Name="Background"
                             Grid.Column="0"
@@ -74,26 +75,19 @@
                             PlaceholderText="{TemplateBinding PlaceholderText}"
                             IsVisible="{TemplateBinding IsEditable}" />
 
-                        <Button
-                            Name="ClearButton"
-                            Grid.Column="1"
-                            Theme="{DynamicResource GlyphButton}"
-                            Width="{DynamicResource ComboBoxIconWidth}"
-                            Command="{ReflectionBinding $parent[ComboBox].Clear}"
-                            Content="{DynamicResource IconButtonClearData}"
-                            Focusable="False"
-                            IsVisible="False" />
-
-                        <PathIcon
-                            Name="DropDownGlyph"
-                            Grid.Column="1"
-                            Theme="{DynamicResource InnerPathIcon}"
-                            Width="{DynamicResource ComboBoxIconWidth}"
-                            Data="{DynamicResource ComboBoxIcon}"
-                            Foreground="{DynamicResource Workspace.Muted}"
-                            RenderTransformOrigin="0.5,0.5"
-                            IsHitTestVisible="False"
-                            UseLayoutRounding="False" />
+                        <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto">
+                            <Border Name="GlyphSlotWidth" Width="{DynamicResource Workspace.Icon.Slot.Chevron}" />
+                            <Border Grid.Column="1" Width="{DynamicResource Workspace.Space.12}" />
+                            <controls:IconGlyph Name="DropDownGlyph" Role="chevron-down"
+                                                SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}"
+                                                Foreground="{DynamicResource Workspace.Muted}" />
+                            <Button Name="ClearButton" Grid.ColumnSpan="2"
+                                    Theme="{DynamicResource GlyphButton}" MinWidth="0" Padding="0"
+                                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                    Command="{ReflectionBinding $parent[ComboBox].Clear}"
+                                    Content="{DynamicResource IconButtonClearData}"
+                                    Focusable="False" IsVisible="False" />
+                        </Grid>
 
                         <Popup
                             Name="PART_Popup"
@@ -135,7 +129,7 @@
                 <Style Selector="^ /template/ Button#ClearButton">
                     <Setter Property="IsVisible" Value="{Binding $parent[ComboBox].SelectionBoxItem, Converter={x:Static ObjectConverters.IsNotNull}}" />
                 </Style>
-                <Style Selector="^ /template/ PathIcon#DropDownGlyph">
+                <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
                     <Setter Property="IsVisible" Value="{Binding $parent[ComboBox].SelectionBoxItem, Converter={x:Static ObjectConverters.IsNull}}" />
                 </Style>
             </Style>
@@ -149,6 +143,15 @@
         </Style>
         <Style Selector="^.Small">
             <Setter Property="MinHeight" Value="{DynamicResource ComboBoxSmallHeight}" />
+            <Style Selector="^ /template/ Grid#SelectorGrid">
+                <Setter Property="ColumnSpacing" Value="{DynamicResource Workspace.Layout.Space.IconText.Compact}" />
+            </Style>
+            <Style Selector="^ /template/ Border#GlyphSlotWidth">
+                <Setter Property="Width" Value="{DynamicResource Workspace.Icon.Slot.ChevronCompact}" />
+            </Style>
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
+                <Setter Property="SlotSize" Value="{DynamicResource Workspace.Icon.Slot.ChevronCompact}" />
+            </Style>
             <Style Selector="^ /template/ TextBox#PART_EditableTextBox">
                 <Setter Property="iri:ClassHelper.Classes" Value="Small" />
             </Style>
@@ -158,7 +161,7 @@
         <Style Selector="^:pointerover">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPointeroverBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPointeroverBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
             </Style>
         </Style>
@@ -167,7 +170,7 @@
         <Style Selector="^:focus">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorFocusBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorFocusBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
             </Style>
         </Style>
@@ -176,16 +179,16 @@
         <Style Selector="^:pressed">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPressedBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
             </Style>
         </Style>
 
         <Style Selector="^:dropdownopen">
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
-                <Setter Property="RenderTransform" Value="rotate(180deg)" />
+                <Setter Property="Role" Value="chevron-up" />
             </Style>
         </Style>
 
@@ -201,9 +204,9 @@
             <Style Selector="^ /template/ TextBlock#PlaceholderTextBlock">
                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
             </Style>
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-                <Setter Property="RenderTransform" Value="{x:Null}" />
+                <Setter Property="Role" Value="chevron-down" />
             </Style>
         </Style>
         <!--  Error State  -->
@@ -260,9 +263,9 @@
                 <Style Selector="^ /template/ TextBlock#PlaceholderTextBlock">
                     <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
                 </Style>
-                <Style Selector="^ /template/ PathIcon#DropDownGlyph">
+                <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
                     <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-                    <Setter Property="RenderTransform" Value="{x:Null}" />
+                    <Setter Property="Role" Value="chevron-down" />
                 </Style>
             </Style>
             <Style Selector="^:error">
