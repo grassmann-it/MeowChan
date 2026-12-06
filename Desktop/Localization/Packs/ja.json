@@ -7374,6 +7374,12 @@
     "gallery.quality.dimensions": "{0} × {1}",
     "gallery.quality.segment": "{0} · {1}",
     "gallery.mode.announce.tagClosed": "タグモード：タグパネルは閉じています。タグ入力を開くとタグ付けを続けられます。",
-    "gallery.tagInput.open": "タグ入力"
+    "gallery.tagInput.open": "タグ入力",
+    "downloads.statusFilter.all": "すべて",
+    "downloads.statusFilter.active": "実行中",
+    "downloads.statusFilter.waiting": "待機中",
+    "downloads.statusFilter.problems": "問題",
+    "downloads.statusFilter.chip": "{0}（{1}）",
+    "downloads.statusFilter.reset": "すべての項目を表示"
   }
 }

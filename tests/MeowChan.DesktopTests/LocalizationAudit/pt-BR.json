@@ -23,6 +23,7 @@
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "downloads.boards": {"text": "Boards", "reason": "Imageboard term retained in this locale."},
   "downloads.boardsCount": {"text": "Boards ({0})", "reason": "Imageboard term retained alongside a board count."},
+  "downloads.statusFilter.chip": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "downloads.title": {"text": "Downloads", "reason": "Established download term in Brazilian Portuguese."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "feedback.severity.announce": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},

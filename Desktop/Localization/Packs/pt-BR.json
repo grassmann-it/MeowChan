@@ -7515,6 +7515,12 @@
     "gallery.quality.dimensions": "{0} × {1}",
     "gallery.quality.segment": "{0} · {1}",
     "gallery.mode.announce.tagClosed": "Modo de tags: o painel de tags está fechado. Abra a entrada de tags para continuar.",
-    "gallery.tagInput.open": "Entrada de tags"
+    "gallery.tagInput.open": "Entrada de tags",
+    "downloads.statusFilter.all": "Todos",
+    "downloads.statusFilter.active": "Ativos",
+    "downloads.statusFilter.waiting": "Em espera",
+    "downloads.statusFilter.problems": "Problemas",
+    "downloads.statusFilter.chip": "{0} ({1})",
+    "downloads.statusFilter.reset": "Mostrar todas as entradas"
   }
 }

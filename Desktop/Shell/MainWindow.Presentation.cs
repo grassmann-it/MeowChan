@@ -455,7 +455,7 @@ public partial class MainWindow
         CommandBindings.ApplyLabeled(DetailsToggleButton, "thread.details", Texts.T("detail.title"),
             tip => visible ? Texts.T("action.hideDetails") + " · " + EscapeKeyDisplay() : tip);
         DetailsToggleButton.Classes.Set("compact-details", _intakeCompact && !IsDownloadsWatcherTab);
-        if (_workspaceInitialized) RefreshDownloadsToolbarEmptiness(!string.IsNullOrWhiteSpace(DownloadSearchText));
+        if (_workspaceInitialized) RefreshDownloadsToolbarEmptiness(HasActiveDownloadFilter);
     }
 
     private bool _statusColumnVisible;

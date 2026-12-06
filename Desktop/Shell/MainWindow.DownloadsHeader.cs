@@ -32,7 +32,7 @@ public partial class MainWindow
         modes.DropDownClosed += (_, _) => RefreshWorkspaceModeDescriptions();
     }
 
-    private bool DownloadSearchFiltersList => !string.IsNullOrWhiteSpace(DownloadSearchText);
+    private bool DownloadSearchFiltersList => HasActiveDownloadFilter;
 
     // "Copy list URLs" copies what the Threads and Boards lists show: every row without a search, and with a search exactly
     // the rows the search leaves in either tab (the collections the grids display). Both tabs, because the action sits

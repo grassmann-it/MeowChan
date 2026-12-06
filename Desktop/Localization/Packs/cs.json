@@ -7581,6 +7581,12 @@
     "gallery.quality.dimensions": "{0} × {1}",
     "gallery.quality.segment": "{0} · {1}",
     "gallery.mode.announce.tagClosed": "Režim štítkování: panel štítků je zavřený. Otevřete zadávání štítků a pokračujte.",
-    "gallery.tagInput.open": "Zadávání štítků"
+    "gallery.tagInput.open": "Zadávání štítků",
+    "downloads.statusFilter.all": "Vše",
+    "downloads.statusFilter.active": "Aktivní",
+    "downloads.statusFilter.waiting": "Čekající",
+    "downloads.statusFilter.problems": "Problémy",
+    "downloads.statusFilter.chip": "{0} ({1})",
+    "downloads.statusFilter.reset": "Zobrazit všechny položky"
   }
 }

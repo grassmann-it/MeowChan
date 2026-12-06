@@ -7509,6 +7509,12 @@
     "gallery.quality.dimensions": "{0} × {1}",
     "gallery.quality.segment": "{0} · {1}",
     "gallery.mode.announce.tagClosed": "Mode étiquetage : le panneau d’étiquettes est fermé. Ouvrez la saisie d’étiquettes pour continuer.",
-    "gallery.tagInput.open": "Saisie d’étiquettes"
+    "gallery.tagInput.open": "Saisie d’étiquettes",
+    "downloads.statusFilter.all": "Tous",
+    "downloads.statusFilter.active": "Actifs",
+    "downloads.statusFilter.waiting": "En attente",
+    "downloads.statusFilter.problems": "Problèmes",
+    "downloads.statusFilter.chip": "{0} ({1})",
+    "downloads.statusFilter.reset": "Afficher toutes les entrées"
   }
 }

@@ -21,6 +21,7 @@
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "command.navigation.media": {"text": "Media", "reason": "Existing media term in the locale."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
+  "downloads.statusFilter.chip": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "export.format": {"text": "Format", "reason": "Same-spelling Polish term “Format” in this context."},
   "feedback.severity.announce": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
