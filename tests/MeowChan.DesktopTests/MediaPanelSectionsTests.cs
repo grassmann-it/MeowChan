@@ -48,4 +48,83 @@ public sealed class MediaPanelSectionsTests
         }
         finally { window.Close(); }
     });
+
+    [Theory]
+    [InlineData(240, false)]
+    [InlineData(280, false)]
+    [InlineData(320, true)]
+    [InlineData(480, true)]
+    public void FilledActionPairSharesTheRowWidthAndStacksBelowThePanelThreshold(double width, bool sideBySide) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Button show = new() { Content = "Show" };
+        Button edit = new() { Content = "Edit tags" };
+        PanelActionStack.Present(show, "file-text", compactLabel: true, compactSpacing: true, fill: true);
+        PanelActionStack.Present(edit, "edit-2", compactLabel: true, compactSpacing: true, fill: true);
+        PanelActionStack actions = new("Actions")
+        {
+            FillRow = true,
+            StackBelowWidth = WorkspaceMetrics.MediaFactStackWidth,
+            Children = { show, edit }
+        };
+        MediaPanelSections sections = new() { Width = width - 32, Actions = actions };
+        Window window = new() { Width = 520, Height = 500, Content = sections };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            double rowWidth = sections.Bounds.Width;
+            Assert.Equal(rowWidth, actions.Bounds.Width, 0.5);
+            if (sideBySide)
+            {
+                double expected = (rowWidth - 8) / 2;
+                Assert.Equal(show.Bounds.Top, edit.Bounds.Top, 0.5);
+                Assert.Equal(0, show.Bounds.Left, 0.5);
+                Assert.Equal(show.Bounds.Right + 8, edit.Bounds.Left, 0.5);
+                Assert.Equal(rowWidth, edit.Bounds.Right, 0.5);
+                Assert.Equal(expected, show.Bounds.Width, 0.5);
+                Assert.Equal(expected, edit.Bounds.Width, 0.5);
+            }
+            else
+            {
+                Assert.Equal(0, show.Bounds.Left, 0.5);
+                Assert.Equal(0, edit.Bounds.Left, 0.5);
+                Assert.Equal(rowWidth, show.Bounds.Width, 0.5);
+                Assert.Equal(rowWidth, edit.Bounds.Width, 0.5);
+                Assert.Equal(show.Bounds.Bottom + 8, edit.Bounds.Top, 0.5);
+            }
+            edit.IsVisible = false;
+            window.UpdateLayout();
+            Assert.Equal(0, show.Bounds.Left, 0.5);
+            Assert.Equal(rowWidth, show.Bounds.Width, 0.5);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void FilledActionPairStacksWhenAColumnCannotFitItsLabel() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Button show = new() { Content = "Show in thread" };
+        Button edit = new() { Content = "Edit all assigned media tags" };
+        PanelActionStack.Present(show, "file-text", compactLabel: true, compactSpacing: true, fill: true);
+        PanelActionStack.Present(edit, "edit-2", compactLabel: true, compactSpacing: true, fill: true);
+        PanelActionStack actions = new("Actions")
+        {
+            FillRow = true,
+            StackBelowWidth = WorkspaceMetrics.MediaFactStackWidth,
+            Children = { show, edit }
+        };
+        MediaPanelSections sections = new() { Width = 288, Actions = actions };
+        Window window = new() { Width = 520, Height = 500, Content = sections };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.Equal(288, show.Bounds.Width, 0.5);
+            Assert.Equal(288, edit.Bounds.Width, 0.5);
+            Assert.Equal(show.Bounds.Bottom + 8, edit.Bounds.Top, 0.5);
+        }
+        finally { window.Close(); }
+    });
 }
