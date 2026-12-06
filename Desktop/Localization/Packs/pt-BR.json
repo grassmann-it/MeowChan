@@ -1016,6 +1016,8 @@
     "failure.short.dns": "Falha na resolução de nomes",
     "failure.short.connection": "Falha na conexão",
     "failure.short.tls": "Falha na conexão segura",
+    "failure.short.proxyTunnel": "Falha no túnel do proxy",
+    "diagnostics.observed.proxyTunnel": "Não foi possível estabelecer o túnel do proxy. Isso não indica que há um problema no servidor de destino.",
     "failure.short.timeout": "Tempo esgotado",
     "failure.short.cancelled": "Cancelado",
     "failure.short.storage": "Erro de armazenamento",

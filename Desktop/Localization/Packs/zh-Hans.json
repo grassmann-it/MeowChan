@@ -937,6 +937,8 @@
     "failure.short.dns": "域名解析失败",
     "failure.short.connection": "连接失败",
     "failure.short.tls": "安全连接失败",
+    "failure.short.proxyTunnel": "代理隧道建立失败",
+    "diagnostics.observed.proxyTunnel": "无法建立代理隧道。这并不能说明目标服务器出现了问题。",
     "failure.short.timeout": "已超时",
     "failure.short.cancelled": "已取消",
     "failure.short.storage": "存储错误",

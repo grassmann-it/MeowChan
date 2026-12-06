@@ -1016,6 +1016,8 @@
     "failure.short.dns": "Risoluzione del nome non riuscita",
     "failure.short.connection": "Connessione non riuscita",
     "failure.short.tls": "Connessione sicura non riuscita",
+    "failure.short.proxyTunnel": "Tunnel proxy non riuscito",
+    "diagnostics.observed.proxyTunnel": "Non è stato possibile stabilire il tunnel proxy. Questo non dimostra un problema sul server di destinazione.",
     "failure.short.timeout": "Tempo scaduto",
     "failure.short.cancelled": "Annullato",
     "failure.short.storage": "Errore di archiviazione",

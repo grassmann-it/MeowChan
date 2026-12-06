@@ -115,7 +115,8 @@ internal static class DiagnosticFailurePresentation
                 : failure.Kind == FailureKind.Storage ? Next("diagnostics.observed.checkStorage", retry)
                 : IsWaiting(progress) ? Next("diagnostics.observed.wait")
                 : failure.Kind == FailureKind.InvalidData
-                    || failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
+                    || failure.DiagnosticCode != FailureDiagnostics.ProxyTunnelCode
+                    && failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
                     ? Next("diagnostics.observed.checkSourceRetry", retry)
                 : Next("diagnostics.observed.retry", retry));
         return Redact(string.Join(Environment.NewLine, lines));
@@ -143,7 +144,7 @@ internal static class DiagnosticFailurePresentation
         lines.Add(Texts.T("diagnostics.observed.evidence") + ":");
         lines.Add(existingDetails);
         // Match the existing work-detail window, without adding endpoints or interpreting durable Failure text.
-        // These records retain status/attempt/due facts, but no diagnostic code or network-stage evidence.
+        // These records retain status/attempt/due facts and selected typed failure reasons.
         HashSet<string>? previewCovered = null;
         foreach (MediaWork item in work.Media)
             if (MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(item.Variant) && item.Status != MediaWorkStatus.Excluded)
@@ -183,7 +184,9 @@ internal static class DiagnosticFailurePresentation
                 lines.Add(Texts.T("work.browserChallenge"));
                 continue;
             }
-            if (media.HttpStatus is int http)
+            if (media.FailureReason == MediaWorkFailureReason.ProxyTunnel)
+                lines.Add(Texts.T("diagnostics.observed.proxyTunnel"));
+            else if (media.HttpStatus is int http)
                 lines.Add(HttpEvidence(http, DiagnosticOperation.Media).Long);
             else if (media.FailureReason == null && (media.Failure != null || media.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired))
                 lines.Add(Texts.T("diagnostics.observed.unknown"));
@@ -221,6 +224,8 @@ internal static class DiagnosticFailurePresentation
     {
         if (failure.DiagnosticCode == BrowserChallengeException.Code)
             return [Of("work.browserChallenge", "work.browserChallenge")];
+        if (failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode)
+            return [Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel")];
         List<Fact> facts = new();
         if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
             facts.Add(Of("work.responseEnded", "work.responseEnded"));

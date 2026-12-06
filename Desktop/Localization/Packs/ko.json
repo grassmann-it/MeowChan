@@ -937,6 +937,8 @@
     "failure.short.dns": "이름 확인 실패",
     "failure.short.connection": "연결 실패",
     "failure.short.tls": "보안 연결 실패",
+    "failure.short.proxyTunnel": "프록시 터널 연결 실패",
+    "diagnostics.observed.proxyTunnel": "프록시 터널을 설정할 수 없습니다. 이 정보만으로는 대상 서버의 문제인지 알 수 없습니다.",
     "failure.short.timeout": "시간 초과",
     "failure.short.cancelled": "취소됨",
     "failure.short.storage": "저장소 오류",

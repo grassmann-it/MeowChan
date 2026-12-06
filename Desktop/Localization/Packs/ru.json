@@ -963,6 +963,8 @@
     "failure.short.dns": "Не удалось разрешить имя",
     "failure.short.connection": "Не удалось соединиться",
     "failure.short.tls": "Сбой защищённого соединения",
+    "failure.short.proxyTunnel": "Не удалось установить прокси-туннель",
+    "diagnostics.observed.proxyTunnel": "Не удалось установить прокси-туннель. Само по себе это не указывает на проблему на целевом сервере.",
     "failure.short.timeout": "Время ожидания истекло",
     "failure.short.cancelled": "Отменено",
     "failure.short.storage": "Ошибка хранилища",
