@@ -338,6 +338,66 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible && Details(row).IsVisible);
     });
 
+    [Fact]
+    public void TheReadingLayoutFollowsThePostAndOpensItsCurrentMedia() => RunAsync(async (window, downloads, recent) =>
+    {
+        BooruReviewTestPlatform.Resize(window, 1920);
+        Border panel = downloads.Find<Border>("WorkspaceInspector");
+        if (!panel.IsVisible) downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.Layout();
+        ColumnDefinition width = downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
+        width.Width = new GridLength(880);
+        InspectorPostMediaView media = downloads.Find<InspectorPostMediaView>("InspectorSplitMedia");
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        List<string?> followed = new();
+        recent.CurrentPostChanged += (post, _) => followed.Add(post?.Id);
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "six posts in the reading layout");
+        Assert.Equal("43", recent.OpenPostId);
+        Assert.Same(recent.PreviewGate, media.PreviewGate);
+        Assert.True(downloads.Find<TextBlock>("InspectorSplitEmpty").IsVisible);
+        Assert.True(recent.FocusPosts());
+        downloads.Layout();
+
+        Press(window, Key.Down);
+        Assert.Equal("105", recent.OpenPostId);
+        Press(window, Key.Down);
+        Assert.Equal("104", recent.OpenPostId);
+        Assert.Contains("105", followed);
+        Assert.Contains("104", followed);
+        await UntilAsync(downloads, () => media.ImageCount == 3 && media.Current?.Post?.PostId == "104", "the media of the selected post");
+        ListBoxItem row = Row(recent, "104");
+        Assert.True(row.IsFocused && Details(row).IsEffectivelyVisible);
+        Assert.False(Media(row).IsVisible);
+        Assert.Same(recent.PreviewGate, Media(row).PreviewGate);
+
+        GalleryEntryKey first = media.Current!.EntryKey;
+        Press(window, Key.Right);
+        Assert.Equal(2, media.CurrentPosition);
+        Assert.NotEqual(first, media.Current!.EntryKey);
+        Press(window, Key.Left);
+        Assert.Equal(first, media.Current!.EntryKey);
+        Press(window, Key.Right);
+        GalleryEntryKey second = media.Current!.EntryKey;
+        Press(window, Key.Space);
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } entry }
+            && entry.EntryKey == second, "the gallery at the second image");
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible && media.Current?.EntryKey == second && row.IsFocused,
+            "the same image after closing the gallery");
+
+        width.Width = new GridLength(320);
+        downloads.Layout();
+        Assert.False(recent.SplitMode);
+        await UntilAsync(downloads, () => Media(row).IsEffectivelyVisible && Media(row).ImageCount == 3, "inline media at 320 pixels");
+        width.Width = new GridLength(880);
+        await UntilAsync(downloads, () => recent.SplitMode && media.ImageCount == 3, "separate media at reading width");
+        Assert.True(recent.FocusPosts());
+        downloads.Layout();
+        Press(window, Key.Escape);
+        Assert.False(panel.IsVisible);
+        Assert.Equal("104", recent.OpenPostId);
+    });
+
     private static bool DetailsTabFocused(DownloadWindowFixture downloads) =>
         downloads.Find<TabControl>("InspectorPreviewTabs").IsKeyboardFocusWithin;
 

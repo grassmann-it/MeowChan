@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -120,7 +121,8 @@ internal static class DownloadsInspectorScaleChecks
     {
         if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
         string originalTheme = window.SessionHost.Config.Theme;
-        var column = window.FindControl<Grid>("WorkspaceContentGrid")!.ColumnDefinitions[2];
+        Grid workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
+        ColumnDefinition column = workspace.ColumnDefinitions[2];
         GridLength originalWidth = column.Width;
         try
         {
@@ -144,13 +146,38 @@ internal static class DownloadsInspectorScaleChecks
                     Program.CaptureWindow(window, $"downloads-inspector-1280x720-{width}-{theme.ToLowerInvariant()}.png");
                 }
             }
+
+            var pane = window.FindControl<InspectorPostMediaView>("InspectorSplitMedia")!;
+            var grip = window.FindControl<PanelResizeGrip>("InspectorSplitGrip")!;
+            foreach ((int width, int height) in new[] { (1920, 1080), (1280, 720) })
+            {
+                await WorkViewCaptures.ResizeAsync(window, width, height);
+                column.Width = new GridLength(Config.DownloadsInspectorDockWidthReading);
+                await Program.WaitUntilAsync(() => pane.IsEffectivelyVisible && pane.ImageCount == 3 && grip.IsEffectivelyVisible);
+                await NextFrameAsync(window);
+                Require(Math.Abs(inspector.Bounds.Width - Math.Min(Config.DownloadsInspectorDockWidthReading,
+                    ThreadPreviewRules.MaximumDockWidth(workspace.Bounds.Width))) <= 1, "Reading width did not fit the window.");
+                Require(workspace.ColumnDefinitions[0].ActualWidth >= ThreadPreviewRules.ListMinimumWidth,
+                    $"The Downloads table is narrower than 480 DIP at {width} × {height}.");
+                Rect listBounds = BoundsIn(posts, workspace);
+                Rect gripBounds = BoundsIn(grip, workspace);
+                Rect mediaBounds = BoundsIn(pane, workspace);
+                Require(listBounds.Right <= gripBounds.Left + 1 && gripBounds.Right <= mediaBounds.Left + 1
+                    && mediaBounds.Right <= workspace.Bounds.Width + 1 && mediaBounds.Bottom <= workspace.Bounds.Height + 1,
+                    $"The post list and media overlap or overflow at {width} × {height}.");
+                Program.CaptureWindow(window, $"downloads-inspector-{width}x{height}-reading.png");
+            }
         }
         finally
         {
+            await WorkViewCaptures.ResizeAsync(window, 1280, 720);
             column.Width = originalWidth;
             await WorkViewCaptures.SetThemeAsync(window, originalTheme);
         }
     }
+
+    private static Rect BoundsIn(Control control, Visual root) =>
+        new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);
 
     private static async Task CheckArchiveRecyclingAsync(MainWindow window)
     {

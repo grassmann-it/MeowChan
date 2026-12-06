@@ -1,5 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -80,6 +85,93 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
     });
 
     [Fact]
+    public void TheReadingLayoutResizesAndThePreviewCollapseIsRememberedPerProfile() => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        Config config = window.SessionHost.Config;
+        window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
+        DesktopThreadEntry entry = Thread(1);
+        ResourceId thread = entry.Snapshot.Id;
+        CapturedPost openingPost = new(thread.Thread!, 0, PostFieldPresence.All, Html: "Opening post");
+        ArchiveThreadSummary summary = new(thread, entry.Snapshot.Url, "", "", ThreadSourceState.Archived, true,
+            DateTimeOffset.UnixEpoch, null, 1, 1);
+        ArchivedThreadExcerpt excerpt = new(summary, [], true, true, null, 1, thread.Thread, [0], [openingPost]);
+        using InspectorThreadReads reads = new((_, _) => Task.FromResult<ArchivedThreadView?>(excerpt.ToView()),
+            (_, _, _) => Task.FromResult<ArchivedThreadExcerpt?>(excerpt));
+        typeof(MainWindow).GetField("_inspectorThreadReads", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(window, reads);
+        fixture.ShowThreads([entry]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        Grid workspace = fixture.Find<Grid>("WorkspaceContentGrid");
+        ColumnDefinition width = workspace.ColumnDefinitions[2];
+        width.Width = new GridLength(880);
+        fixture.Layout();
+        var list = fixture.Find<InspectorRecentPostList>("InspectorRecentList");
+        Grid recent = fixture.Find<Grid>("InspectorRecentPosts");
+        PanelResizeGrip grip = fixture.Find<PanelResizeGrip>("InspectorSplitGrip");
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            fixture.Layout();
+            return list.ItemCount == 1 && grip.IsEffectivelyVisible;
+        }, "the opening post in the reading layout");
+        Assert.True(list.SplitMode);
+        Assert.Equal("1", list.OpenPostId);
+        Assert.Equal(880, width.ActualWidth, 0);
+        Assert.True(workspace.ColumnDefinitions[0].ActualWidth >= 480);
+        Assert.Equal(42, recent.ColumnDefinitions[0].Width.Value);
+        Assert.Equal(58, recent.ColumnDefinitions[2].Width.Value);
+        double available = recent.Bounds.Width - 6;
+        Assert.InRange(recent.ColumnDefinitions[0].ActualWidth, available * .42 - 1, available * .42 + 1);
+
+        Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
+        Point end = start + new Vector(available * .06, 0);
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        fixture.Layout();
+        Assert.Equal(48, config.InspectorSplitPostsPercent);
+        window.MouseUp(end, MouseButton.Left);
+        await window.SessionHost.FlushPreferencesAsync();
+        Assert.Equal(48, Config.LoadConfig(config.ProfileDirectory!).InspectorSplitPostsPercent);
+        Assert.True(grip.Focus());
+        foreach ((Key key, int expected) in new[] { (Key.Left, 46), (Key.Right, 48), (Key.Home, 30), (Key.End, 70), (Key.Enter, 42) })
+        {
+            window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
+            window.KeyRelease(key, RawInputModifiers.None, PhysicalKey.None, null);
+            fixture.Layout();
+            Assert.Equal(expected, config.InspectorSplitPostsPercent);
+        }
+
+        Button collapse = fixture.Find<Button>("InspectorPreviewCollapse");
+        collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        fixture.Layout();
+        Grid layout = fixture.Find<Grid>("InspectorLayout");
+        Assert.Equal(GridLength.Star, layout.RowDefinitions[1].Height);
+        Assert.Equal(0, layout.RowDefinitions[3].Height.Value);
+        Assert.True(collapse.IsEffectivelyVisible);
+        Assert.False(grip.IsEffectivelyVisible);
+        Assert.False(fixture.Find<PanelResizeGrip>("InspectorPreviewGrip").IsVisible);
+        await window.SessionHost.FlushPreferencesAsync();
+        Config saved = Config.LoadConfig(config.ProfileDirectory!);
+        Assert.True(saved.GetLayoutProfile("Advanced").InspectorPreviewCollapsed);
+        Assert.False(saved.GetLayoutProfile("Simple").InspectorPreviewCollapsed);
+
+        collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        width.Width = new GridLength(320);
+        fixture.Layout();
+        Assert.True(layout.RowDefinitions[3].Height.IsStar);
+        Assert.False(list.SplitMode);
+        Assert.False(fixture.Find<ToggleButton>("InspectorSplitToggle").IsVisible);
+
+        BooruReviewTestPlatform.Resize(window, 800);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+        Assert.Equal(320, fixture.Find<Border>("WorkspaceInspector").Bounds.Width);
+        Assert.False(fixture.Find<GridSplitter>("WorkspaceInspectorSplitter").IsVisible);
+        Assert.False(list.SplitMode);
+    });
+
+    [Fact]
     public void ChangingSelectionWithDetailsClosedClearsTheOldOpeningPostWithoutReading() => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
@@ -125,7 +217,10 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         foreach (string code in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
         {
             Texts.SetLanguage(code);
-            foreach (string key in new[] { "detail.postsTab", "detail.mediaTab", "detail.repliesLabel", "detail.previewTabs", "bottomDock.noReplies" })
+            foreach (string key in new[] { "detail.postsTab", "detail.mediaTab", "detail.repliesLabel", "detail.previewTabs", "bottomDock.noReplies",
+                "detail.split", "detail.splitMode", "detail.splitAuto", "detail.splitOn", "detail.splitOff", "detail.splitShare", "detail.excerptLines",
+                "detail.previewResize", "detail.previewResizeHint", "detail.splitResize", "detail.splitResizeHint", "detail.mediaPane", "detail.mediaPaneEmpty",
+                "detail.previewCollapse", "detail.previewExpand" })
                 Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{code}: {key}");
         }
     }

@@ -1117,8 +1117,8 @@ public sealed class ConfigTests
         config.GetLayoutProfile("Advanced").InspectorPreviewCollapsed = true;
         config.GetLayoutProfile("Simple").InspectorSplitModeOverride = InspectorSplitMode.Off;
 
-        Config imported = JsonSerializer.Deserialize(SettingsTransfer.Export(config.Clone(), "1.2.0").ToJsonString(),
-            ConfigJsonContext.Default.Config)!;
+        SettingsImportResult transfer = SettingsTransfer.TryImport(SettingsTransfer.Export(config.Clone(), "1.2.0").ToJsonString());
+        Config imported = Assert.IsType<Config>(transfer.Settings);
         config = new Config();
         config.CopyFrom(imported);
         Assert.Equal((InspectorSplitMode.On, 70, 8), (imported.InspectorSplitMode, imported.InspectorSplitPostsPercent, imported.InspectorExcerptLines));
