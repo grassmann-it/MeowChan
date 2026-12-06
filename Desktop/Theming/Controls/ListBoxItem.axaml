@@ -4,7 +4,9 @@
          https://github.com/irihitech/Semi.Avalonia/blob/b9b91a69778afb2ea152a8a9da45a83c4f63fc66/src/Semi.Avalonia/Controls/ListBox.axaml
          See THIRD-PARTY-NOTICES.md for the MIT notice. -->
     <ControlTheme x:Key="{x:Type ListBoxItem}" TargetType="ListBoxItem">
-        <Setter Property="Background" Value="{DynamicResource ListBoxItemDefaultBackground}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
         <Setter Property="Padding" Value="{DynamicResource ListBoxItemDefaultPadding}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" />
@@ -21,17 +23,10 @@
                     Content="{TemplateBinding Content}"
                     ContentTemplate="{TemplateBinding ContentTemplate}"
                     CornerRadius="{TemplateBinding CornerRadius}"
+                    TextElement.FontSize="{TemplateBinding FontSize}"
                     Foreground="{TemplateBinding Foreground}" />
             </ControlTemplate>
         </Setter>
-
-        <Style Selector="^:disabled">
-            <Setter Property="Foreground" Value="{DynamicResource ListBoxItemDisabledForeground}" />
-            <Setter Property="Background" Value="{DynamicResource ListBoxItemDisabledBackground}" />
-            <Style Selector="^:selected">
-                <Setter Property="Background" Value="{DynamicResource ListBoxItemSelectedDisabledBackground}" />
-            </Style>
-        </Style>
 
         <!--  Pointerover State  -->
         <Style Selector="^:pointerover">
@@ -52,6 +47,18 @@
             <Style Selector="^:pointerover">
                 <Setter Property="Background" Value="{DynamicResource ListBoxItemSelectedPointeroverBackground}" />
             </Style>
+        </Style>
+
+        <!--  Disabled State  -->
+        <Style Selector="^:disabled, ^:disabled:pointerover, ^:disabled:pressed">
+            <Setter Property="Opacity" Value="0.75" />
+            <Setter Property="Foreground" Value="{DynamicResource ListBoxItemDisabledForeground}" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="^:selected:disabled, ^:selected:disabled:pointerover">
+            <Setter Property="Opacity" Value="0.75" />
+            <Setter Property="Foreground" Value="{DynamicResource ListBoxItemDisabledForeground}" />
+            <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         </Style>
     </ControlTheme>
 </ResourceDictionary>
