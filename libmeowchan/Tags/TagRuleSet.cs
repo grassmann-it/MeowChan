@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using MeowChan.Storage;
 using MeowChan.Transfer;
+using MeowChan.Archive;
 
 namespace MeowChan.Tags;
 
@@ -20,6 +21,8 @@ internal abstract record TagRuleOrigin
     private TagRuleOrigin() { }
 
     internal sealed record Provider(string? PluginId = null) : TagRuleOrigin;
+    internal sealed record Booru(BooruPostClaimTagCategory Category, bool GeneralIsExplicit = false) : TagRuleOrigin;
+    internal sealed record Entered : TagRuleOrigin;
     internal sealed record Private : TagRuleOrigin;
     internal sealed record Model(StoredTagSuggestion Suggestion, long Revision) : TagRuleOrigin;
 }
@@ -70,6 +73,12 @@ internal sealed record TagReviewTarget(string Sha256, TagReviewBoundTarget? Boun
                     local.AssetId, local.Length, Sha256, out _),
             _ => false
         };
+
+    internal bool MatchesOccurrence(MediaTagSubject subject)
+    {
+        TagReviewTarget target = From(MediaTagSubjects.WithoutRegistration(subject));
+        return target == (Local is null ? this : this with { Local = Local with { Occurrence = null, Revision = null } });
+    }
 }
 
 internal sealed record TagReviewBoundTarget(AttachmentRevisionReference Reference, string MediaId, string Variant, TransferMediaRole Role);
@@ -119,7 +128,7 @@ internal sealed class TagRuleSet
             {
                 TagRuleOrigin.Provider provider => provider.PluginId,
                 TagRuleOrigin.Model model => model.Suggestion.Provenance.PluginId,
-                TagRuleOrigin.Private => null,
+                TagRuleOrigin.Private or TagRuleOrigin.Booru or TagRuleOrigin.Entered => null,
                 _ => throw new TagRuleException(TagRuleError.InvalidRule)
             };
             ResourceId resource = input.Resource;
@@ -275,7 +284,7 @@ internal sealed class TagRuleSet
         {
             if (!PrivateTagName.TryCreate(input.OriginalName, out PrivateTagName? raw, out TagNameError error) || raw is null)
             {
-                if (input.Origin is TagRuleOrigin.Provider) return new(input, null, [], error);
+                if (input.Origin is TagRuleOrigin.Provider or TagRuleOrigin.Booru) return new(input, null, [], error);
                 throw new TagRuleException(TagRuleError.InvalidName);
             }
             if (_ignored.Contains(raw)) return new(input, null, []);

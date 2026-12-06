@@ -318,9 +318,14 @@ public sealed class TagSuggestionStoreTests : IDisposable
         Assert.Equal("{broken", File.ReadAllText(store.FilePath));
 
         File.WriteAllText(store.FilePath, """{"format":"meowchan-tag-suggestions","version":3,"revision":7}""");
-        Assert.Equal(TagSuggestionStoreState.Unsupported, store.Load().State);
+        Assert.Equal(TagSuggestionStoreState.Failed, store.Load().State); // Recognized format, incomplete document.
         Assert.Throws<TagSuggestionStoreException>(() => store.CommitRuns([Run(MediaA, R1, ("cat", 0.9))]));
         Assert.Contains("\"version\":3", File.ReadAllText(store.FilePath));
+
+        File.WriteAllText(store.FilePath, """{"format":"meowchan-tag-suggestions","version":4,"revision":7}""");
+        Assert.Equal(TagSuggestionStoreState.Unsupported, store.Load().State);
+        Assert.Throws<TagSuggestionStoreException>(() => store.CommitRuns([Run(MediaA, R1, ("cat", 0.9))]));
+        Assert.Contains("\"version\":4", File.ReadAllText(store.FilePath));
     }
 
     [Fact]

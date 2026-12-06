@@ -48,7 +48,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             ["saved_urls.json"] = (1, 1, 1),
             [PrivateTagStore.FileName] = (1, PrivateTagStore.MaximumReadableVersion, 3),
             ["tag-queue.json"] = (1, TagQueueStore.MaximumReadableVersion, 3),
-            ["tag-suggestions.json"] = (1, 2, 2),
+            [TagSuggestionStore.FileName] = (1, TagSuggestionStore.BatchJournalVersion, 2),
             ["post-bookmarks.json"] = (1, 4, 2),
             ["post-filters.json"] = (1, 1, 1),
             ["reader-groups.json"] = (1, 1, 1),
