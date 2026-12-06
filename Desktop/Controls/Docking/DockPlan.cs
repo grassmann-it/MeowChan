@@ -4,7 +4,7 @@ using Avalonia;
 namespace MeowChan.Desktop.Controls.Docking;
 
 internal enum DockEdge { Top, Left, Right, Bottom }
-internal enum DockMode { Pinned, AutoHide, Rail, Hidden }
+internal enum DockMode { Pinned, AutoHide, Rail, Hidden, Full }
 
 internal readonly record struct DockWish(DockMode Mode, double Extent)
 {
@@ -21,7 +21,7 @@ internal readonly record struct DockPlacement(DockMode Mode, double Extent, doub
 {
     internal double Reserved => Mode switch
     {
-        DockMode.Pinned => Extent,
+        DockMode.Pinned or DockMode.Full => Extent,
         DockMode.Rail => DockPlan.RailSize,
         _ => 0
     };

@@ -7551,6 +7551,24 @@
     "gallery.deleteMark.error.reason.io": "do složky profilu nelze zapisovat",
     "gallery.deleteMark.error.reason.other": "profil je zaneprázdněný nebo nedostupný",
     "limit.deletionMarkEntries": "Byl dosažen limit {0} značek ke smazání. Zvyšte „{1}“ v {2}; stávající značky zůstanou a jejich zrušení stále funguje.",
-    "limit.deletionMarkFile": "Soubor značek ke smazání dosáhl limitu velikosti {0}. Zvyšte „{1}“ v {2}; zrušení značek stále funguje."
+    "limit.deletionMarkFile": "Soubor značek ke smazání dosáhl limitu velikosti {0}. Zvyšte „{1}“ v {2}; zrušení značek stále funguje.",
+    "bottomDock.close": "Zavřít spodní dok",
+    "bottomDock.expand": "Otevřít spodní dok",
+    "bottomDock.full": "Plná výška",
+    "bottomDock.half": "Poloviční výška",
+    "bottomDock.name": "Spodní dok",
+    "bottomDock.rail": "Sbalit do lišty",
+    "bottomDock.resize": "Změnit výšku spodního doku",
+    "bottomDock.resizeHint": "Přetáhněte nebo použijte šipky nahoru/dolů, Home/End, Enter či dvojklik pro výchozí výšku",
+    "bottomDock.tabs": "Karty spodního doku",
+    "command.dock.bottom.toggle": "Přepnout spodní dock",
+    "command.dock.bottom.toggle-full": "Přepnout dolní dok mezi poloviční a plnou výškou",
+    "settings.bottomDock.defaultBelowMinimum": "Výchozí výška ({0}) musí být nejméně minimální výška ({1}).",
+    "settings.bottomDock.defaultHeight": "Výchozí výška spodního doku (px)",
+    "settings.bottomDock.defaultHeightHint": "Výška doku v poloviční velikosti po Enteru, dvojkliku na úchop nebo v novém profilu. Výchozí {0}, od {1} do {2}; nejméně minimální výška.",
+    "settings.bottomDock.maxHeightPercent": "Maximální výška spodního doku (%)",
+    "settings.bottomDock.maxHeightPercentHint": "Největší podíl výšky obsahu, který může dok zabrat; hlavní oblast si vždy ponechá nejméně 240 px. Výchozí {0}, od {1} do {2}.",
+    "settings.bottomDock.minHeight": "Minimální výška spodního doku (px)",
+    "settings.bottomDock.minHeightHint": "Nejmenší výška doku v poloviční velikosti. Tažení pod polovinu sbalí dok do lišty. Výchozí {0}, od {1} do {2}."
   }
 }

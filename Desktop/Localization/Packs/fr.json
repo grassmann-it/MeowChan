@@ -7479,6 +7479,24 @@
     "gallery.deleteMark.error.reason.io": "impossible d’écrire dans le dossier du profil",
     "gallery.deleteMark.error.reason.other": "le profil est occupé ou indisponible",
     "limit.deletionMarkEntries": "La limite de {0} marques de suppression est atteinte. Augmentez « {1} » dans {2} ; les marques existantes restent et leur retrait fonctionne toujours.",
-    "limit.deletionMarkFile": "Le fichier des marques de suppression a atteint sa limite de taille de {0}. Augmentez « {1} » dans {2} ; le retrait des marques fonctionne toujours."
+    "limit.deletionMarkFile": "Le fichier des marques de suppression a atteint sa limite de taille de {0}. Augmentez « {1} » dans {2} ; le retrait des marques fonctionne toujours.",
+    "bottomDock.close": "Fermer le panneau inférieur",
+    "bottomDock.expand": "Ouvrir le panneau inférieur",
+    "bottomDock.full": "Pleine hauteur",
+    "bottomDock.half": "Demi-hauteur",
+    "bottomDock.name": "Panneau inférieur",
+    "bottomDock.rail": "Réduire en barre",
+    "bottomDock.resize": "Redimensionner le panneau inférieur",
+    "bottomDock.resizeHint": "Faites glisser ou utilisez flèche haut/bas, Début/Fin, Entrée ou double-clic pour la hauteur par défaut",
+    "bottomDock.tabs": "Onglets du panneau inférieur",
+    "command.dock.bottom.toggle": "Basculer le dock inférieur",
+    "command.dock.bottom.toggle-full": "Basculer le panneau inférieur entre mi-hauteur et pleine hauteur",
+    "settings.bottomDock.defaultBelowMinimum": "La hauteur par défaut ({0}) doit être au moins égale à la hauteur minimale ({1}).",
+    "settings.bottomDock.defaultHeight": "Hauteur par défaut du panneau inférieur (px)",
+    "settings.bottomDock.defaultHeightHint": "Hauteur du panneau à demi-taille après Entrée, un double-clic sur la poignée ou dans un nouveau profil. Par défaut {0}, de {1} à {2} ; au moins la hauteur minimale.",
+    "settings.bottomDock.maxHeightPercent": "Hauteur maximale du panneau inférieur (%)",
+    "settings.bottomDock.maxHeightPercentHint": "La plus grande part de la hauteur du contenu que le panneau peut occuper ; la zone principale garde toujours au moins 240 px. Par défaut {0}, de {1} à {2}.",
+    "settings.bottomDock.minHeight": "Hauteur minimale du panneau inférieur (px)",
+    "settings.bottomDock.minHeightHint": "La plus petite hauteur du panneau à demi-taille. Glisser en dessous de la moitié replie le panneau sur sa barre. Par défaut {0}, de {1} à {2}."
   }
 }

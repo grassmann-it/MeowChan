@@ -123,6 +123,10 @@ internal static class SettingsSearchAliases
         ["ShowBooruActions"] = "booru danbooru actions tools page show hide footer master aktionen anzeigen ausblenden fußleiste",
         ["HeaderTagline"] = "tagline slogan quip fortune motto header title bar spruch kopfleiste titelleiste kopfzeile",
         ["HeaderTaglineIntervalMinutes"] = "tagline slogan quip interval rotate rotation minutes change spruch intervall wechsel wechseln minuten",
+        // BD-02: the three limits of the bottom dock (words for the dock and what it shows, in English and German).
+        ["BottomDockDefaultHeight"] = "bottom dock panel posts media answers half height size default size unteres dock leiste bereich posts medien antworten halb höhe größe standard",
+        ["BottomDockMinHeight"] = "bottom dock panel posts media minimum height smallest snap rail unteres dock leiste bereich posts medien mindesthöhe kleinst einrasten schiene",
+        ["BottomDockMaxHeightPercent"] = "bottom dock panel posts media maximum height share percent content area unteres dock leiste bereich posts medien maximalhöhe anteil prozent inhalthöhe",
         ["HeaderTaglineFixedId"] = "tagline slogan quip fortune motto fixed spruch fest",
         ["StatsHeaderGraph"] = "statistics graph network disk traffic statistik diagramm netz platte",
         ["StatsPersist"] = "statistics history save verlauf speichern statistik",

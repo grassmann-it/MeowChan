@@ -7479,6 +7479,24 @@
     "gallery.deleteMark.error.reason.io": "no se pudo escribir en la carpeta del perfil",
     "gallery.deleteMark.error.reason.other": "el perfil está ocupado o no está disponible",
     "limit.deletionMarkEntries": "Se alcanzó el límite de {0} marcas de eliminación. Aumenta «{1}» en {2}; las marcas existentes se conservan y quitarlas sigue funcionando.",
-    "limit.deletionMarkFile": "El archivo de marcas de eliminación alcanzó su límite de tamaño de {0}. Aumenta «{1}» en {2}; quitar marcas sigue funcionando."
+    "limit.deletionMarkFile": "El archivo de marcas de eliminación alcanzó su límite de tamaño de {0}. Aumenta «{1}» en {2}; quitar marcas sigue funcionando.",
+    "bottomDock.close": "Cerrar panel inferior",
+    "bottomDock.expand": "Abrir panel inferior",
+    "bottomDock.full": "Altura completa",
+    "bottomDock.half": "Media altura",
+    "bottomDock.name": "Panel inferior",
+    "bottomDock.rail": "Contraer a barra",
+    "bottomDock.resize": "Cambiar altura del panel inferior",
+    "bottomDock.resizeHint": "Arrastre o use flecha arriba/abajo, Inicio/Fin, Intro o doble clic para la altura predeterminada",
+    "bottomDock.tabs": "Pestañas del panel inferior",
+    "command.dock.bottom.toggle": "Alternar dock inferior",
+    "command.dock.bottom.toggle-full": "Cambiar el panel inferior entre media altura y altura completa",
+    "settings.bottomDock.defaultBelowMinimum": "La altura predeterminada ({0}) debe ser al menos la altura mínima ({1}).",
+    "settings.bottomDock.defaultHeight": "Altura predeterminada del panel inferior (px)",
+    "settings.bottomDock.defaultHeightHint": "Altura del panel a media escala tras pulsar Intro, hacer doble clic en el tirador o en un perfil nuevo. Valor predeterminado {0}, de {1} a {2}; al menos la altura mínima.",
+    "settings.bottomDock.maxHeightPercent": "Altura máxima del panel inferior (%)",
+    "settings.bottomDock.maxHeightPercentHint": "La mayor parte de la altura del contenido que puede ocupar el panel; el área principal siempre conserva al menos 240 px. Valor predeterminado {0}, de {1} a {2}.",
+    "settings.bottomDock.minHeight": "Altura mínima del panel inferior (px)",
+    "settings.bottomDock.minHeightHint": "La altura más pequeña del panel a media escala. Arrastrar por debajo de la mitad lo contrae a su barra. Valor predeterminado {0}, de {1} a {2}."
   }
 }

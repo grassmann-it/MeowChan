@@ -7551,6 +7551,24 @@
     "gallery.deleteMark.error.reason.io": "nie można zapisać w folderze profilu",
     "gallery.deleteMark.error.reason.other": "profil jest zajęty lub niedostępny",
     "limit.deletionMarkEntries": "Osiągnięto limit {0} oznaczeń do usunięcia. Zwiększ „{1}” w {2}; istniejące oznaczenia pozostają, a ich cofnięcie nadal działa.",
-    "limit.deletionMarkFile": "Plik oznaczeń do usunięcia osiągnął limit rozmiaru {0}. Zwiększ „{1}” w {2}; cofanie oznaczeń nadal działa."
+    "limit.deletionMarkFile": "Plik oznaczeń do usunięcia osiągnął limit rozmiaru {0}. Zwiększ „{1}” w {2}; cofanie oznaczeń nadal działa.",
+    "bottomDock.close": "Zamknij dolny dok",
+    "bottomDock.expand": "Otwórz dolny dok",
+    "bottomDock.full": "Pełna wysokość",
+    "bottomDock.half": "Połowa wysokości",
+    "bottomDock.name": "Dolny dok",
+    "bottomDock.rail": "Zwiń do paska",
+    "bottomDock.resize": "Zmień wysokość dolnego doku",
+    "bottomDock.resizeHint": "Przeciągnij lub użyj strzałek góra/dół, Home/End, Enter albo podwójnego kliknięcia dla domyślnej wysokości",
+    "bottomDock.tabs": "Karty dolnego doku",
+    "command.dock.bottom.toggle": "Przełącz dolny doku",
+    "command.dock.bottom.toggle-full": "Przełącz dolny panel między połową a pełną wysokością",
+    "settings.bottomDock.defaultBelowMinimum": "Wysokość domyślna ({0}) musi wynosić co najmniej wysokość minimalną ({1}).",
+    "settings.bottomDock.defaultHeight": "Domyślna wysokość dolnego doku (px)",
+    "settings.bottomDock.defaultHeightHint": "Wysokość doku w połowie rozmiaru po Enter, dwukliku uchwytu lub w nowym profilu. Domyślnie {0}, od {1} do {2}; co najmniej wysokość minimalna.",
+    "settings.bottomDock.maxHeightPercent": "Maksymalna wysokość dolnego doku (%)",
+    "settings.bottomDock.maxHeightPercentHint": "Największy udział wysokości zawartości, jaki może zająć dok; obszar główny zawsze zachowuje co najmniej 240 px. Domyślnie {0}, od {1} do {2}.",
+    "settings.bottomDock.minHeight": "Minimalna wysokość dolnego doku (px)",
+    "settings.bottomDock.minHeightHint": "Najmniejsza wysokość doku w połowie rozmiaru. Przeciągnięcie poniżej połowy zwija dok do paska. Domyślnie {0}, od {1} do {2}."
   }
 }

@@ -7344,6 +7344,24 @@
     "gallery.deleteMark.error.reason.io": "无法写入配置文件夹",
     "gallery.deleteMark.error.reason.other": "配置文件正忙或不可用",
     "limit.deletionMarkEntries": "已达到 {0} 个删除标记的上限。请在{2}中提高“{1}”；现有标记会保留，取消标记仍然可用。",
-    "limit.deletionMarkFile": "删除标记文件已达到 {0} 的大小上限。请在{2}中提高“{1}”；取消标记仍然可用。"
+    "limit.deletionMarkFile": "删除标记文件已达到 {0} 的大小上限。请在{2}中提高“{1}”；取消标记仍然可用。",
+    "bottomDock.close": "关闭底部停靠栏",
+    "bottomDock.expand": "打开底部停靠栏",
+    "bottomDock.full": "全高",
+    "bottomDock.half": "半高",
+    "bottomDock.name": "底部停靠栏",
+    "bottomDock.rail": "收起为窄栏",
+    "bottomDock.resize": "调整底部停靠栏高度",
+    "bottomDock.resizeHint": "拖动或使用上/下方向键、Home/End、回车键或双击恢复默认高度",
+    "bottomDock.tabs": "底部停靠栏标签页",
+    "command.dock.bottom.toggle": "切换底部停靠栏",
+    "command.dock.bottom.toggle-full": "在半高和全高之间切换底部停靠栏",
+    "settings.bottomDock.defaultBelowMinimum": "默认高度（{0}）必须不小于最小高度（{1}）。",
+    "settings.bottomDock.defaultHeight": "底部停靠栏默认高度（像素）",
+    "settings.bottomDock.defaultHeightHint": "按回车、双击拖动条或在新配置文件中打开时，半高停靠栏的高度。默认 {0}，范围 {1}～{2}；不得低于最小高度。",
+    "settings.bottomDock.maxHeightPercent": "底部停靠栏最大高度（%）",
+    "settings.bottomDock.maxHeightPercentHint": "停靠栏可占内容高度的最大比例；主区域始终至少保留 240 像素。默认 {0}，范围 {1}～{2}。",
+    "settings.bottomDock.minHeight": "底部停靠栏最小高度（像素）",
+    "settings.bottomDock.minHeightHint": "半高停靠栏的最小高度。拖动到低于其一半时，停靠栏会收起为窄栏。默认 {0}，范围 {1}～{2}。"
   }
 }

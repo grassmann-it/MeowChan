@@ -3,8 +3,10 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
@@ -24,6 +26,20 @@ public partial class MainWindow
             Priority: 100, AllowInTextInput: true));
         ShortcutService.Changed += OnShortcutsChanged;
     }
+
+    internal void RegisterBottomDockCommands(BottomDockHost host)
+    {
+        if (_shortcutRouter is not { } router) return;
+        WorkspacePage page = host.GetVisualAncestors().FirstOrDefault(owner => owner is ArchivePage or MediaPage) switch
+        {
+            ArchivePage => WorkspacePage.Archive,
+            MediaPage => WorkspacePage.Media,
+            _ => WorkspacePage.Downloads
+        };
+        host.RegisterCommands(router, () => !_isClosing && _gallery == null && !_largeReaderOpen && _selectedPage == page,
+            ShellKeyContext(null, page, false, false, StatusSegment.Statistics));
+    }
+
     private void RegisterSettingsCommands()
     {
         if (_shortcutRouter == null || _settingsEditor is not { } settings) return;

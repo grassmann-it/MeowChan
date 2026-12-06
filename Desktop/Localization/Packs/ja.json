@@ -7344,6 +7344,24 @@
     "gallery.deleteMark.error.reason.io": "プロフィールフォルダーに書き込めませんでした",
     "gallery.deleteMark.error.reason.other": "プロフィールが使用中か、利用できません",
     "limit.deletionMarkEntries": "削除予定マークが上限の{0}件に達しました。{2} の「{1}」を引き上げてください。既存のマークは残り、解除は引き続き可能です。",
-    "limit.deletionMarkFile": "削除予定マークのファイルがサイズ上限の{0}に達しました。{2} の「{1}」を引き上げてください。マークの解除は引き続き可能です。"
+    "limit.deletionMarkFile": "削除予定マークのファイルがサイズ上限の{0}に達しました。{2} の「{1}」を引き上げてください。マークの解除は引き続き可能です。",
+    "bottomDock.close": "下部ドックを閉じる",
+    "bottomDock.expand": "下部ドックを開く",
+    "bottomDock.full": "最大の高さ",
+    "bottomDock.half": "半分の高さ",
+    "bottomDock.name": "下部ドック",
+    "bottomDock.rail": "レールに折りたたむ",
+    "bottomDock.resize": "下部ドックの高さを変更",
+    "bottomDock.resizeHint": "ドラッグまたは上/下矢印、Home/End、Enter、ダブルクリックで既定の高さに戻します",
+    "bottomDock.tabs": "下部ドックのタブ",
+    "command.dock.bottom.toggle": "下部ドックを切り替える",
+    "command.dock.bottom.toggle-full": "下部ドックを半分の高さと全高で切り替える",
+    "settings.bottomDock.defaultBelowMinimum": "既定の高さ（{0}）は最小の高さ（{1}）以上にしてください。",
+    "settings.bottomDock.defaultHeight": "下部ドックの既定の高さ（px）",
+    "settings.bottomDock.defaultHeightHint": "Enter、ハンドルのダブルクリック、または新しいプロファイルで開いたときの、半分のサイズのドックの高さ。既定 {0}、{1}～{2}。最小の高さ以上にしてください。",
+    "settings.bottomDock.maxHeightPercent": "下部ドックの最大の高さ（%）",
+    "settings.bottomDock.maxHeightPercentHint": "ドックが占有できるコンテンツ領域の高さの最大割合です。メイン領域は常に最低 240 px を確保します。既定 {0}、{1}～{2}。",
+    "settings.bottomDock.minHeight": "下部ドックの最小の高さ（px）",
+    "settings.bottomDock.minHeightHint": "半分のサイズのドックの最も小さい高さです。半分未満までドラッグすると、ドックはレールに折りたたまれます。既定 {0}、{1}～{2}。"
   }
 }
