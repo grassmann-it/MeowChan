@@ -113,6 +113,71 @@ public sealed class OfflineLegalCatalogTests
         finally { Directory.Delete(fixture, recursive: true); }
     }
 
+    [Theory]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":\"3.0.20-1\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"source\":\"vlc\",\"source_version\":\"3.0.20-1\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source_version\":\"3.0.20-1\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":null,\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":\"3.0.20-1\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":null}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":\"   \"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":3020}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":\"3.0.20-1\"},{\"package\":\"libvlccore9:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\"}]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":[\"libvlc5:amd64\"]}")]
+    [InlineData("{\"vlc_version\":\"3.0.20\",\"packages\":{}}")]
+    [InlineData("{\"vlc_version\":3020,\"packages\":[]}")]
+    [InlineData("[]")]
+    public void IncompleteBundledLinuxInventoryReturnsErrorInsteadOfThrowing(string inventoryJson)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string root = FindRepository();
+        string fixture = Path.Combine(Path.GetTempPath(), "meowchan-legal-linux-incomplete-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(fixture);
+        try
+        {
+            File.Copy(Path.Combine(root, "THIRD-PARTY-NOTICES.md"), Path.Combine(fixture, "THIRD-PARTY-NOTICES.md"));
+            File.Copy(Path.Combine(root, "LICENSE"), Path.Combine(fixture, "LICENSE"));
+            File.WriteAllText(Path.Combine(fixture, "linux-video-runtime.json"), "{\"Mode\":\"bundled\"}");
+            File.WriteAllText(Path.Combine(fixture, "linux-video-runtime-inventory.json"), inventoryJson);
+            Directory.CreateDirectory(Path.Combine(fixture, "linux-video-licenses"));
+
+            OfflineLegalCatalog catalog = OfflineLegalCatalog.Load(fixture);
+            Assert.NotNull(catalog.Error);
+            Assert.Equal("about.licenseIncompleteLinuxInventory", catalog.Error.Key);
+            Assert.Null(catalog.Error.Detail);
+            Assert.Empty(catalog.Entries);
+        }
+        finally { Directory.Delete(fixture, recursive: true); }
+    }
+
+    [Fact]
+    public void OversizedBundledLinuxLicenseFileReturnsErrorInsteadOfThrowing()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string root = FindRepository();
+        string fixture = Path.Combine(Path.GetTempPath(), "meowchan-legal-linux-oversized-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(fixture);
+        try
+        {
+            File.Copy(Path.Combine(root, "THIRD-PARTY-NOTICES.md"), Path.Combine(fixture, "THIRD-PARTY-NOTICES.md"));
+            File.Copy(Path.Combine(root, "LICENSE"), Path.Combine(fixture, "LICENSE"));
+            File.WriteAllText(Path.Combine(fixture, "linux-video-runtime.json"), "{\"Mode\":\"bundled\"}");
+            File.WriteAllText(Path.Combine(fixture, "linux-video-runtime-inventory.json"),
+                "{\"vlc_version\":\"3.0.20\",\"packages\":[{\"package\":\"libvlc5:amd64\",\"version\":\"3.0.20-1\",\"source\":\"vlc\",\"source_version\":\"3.0.20-1\"}]}");
+            string licenses = Path.Combine(fixture, "linux-video-licenses");
+            Directory.CreateDirectory(licenses);
+            using (FileStream oversized = File.Create(Path.Combine(licenses, "oversized.txt")))
+                oversized.SetLength(2L * 1024 * 1024 + 1);
+
+            OfflineLegalCatalog catalog = OfflineLegalCatalog.Load(fixture);
+            Assert.NotNull(catalog.Error);
+            Assert.Null(catalog.Error.Key);
+            Assert.False(string.IsNullOrWhiteSpace(catalog.Error.Detail));
+            Assert.Empty(catalog.Entries);
+        }
+        finally { Directory.Delete(fixture, recursive: true); }
+    }
+
     private static string FindRepository([System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "")
     {
         // Artifact-path test outputs can be outside the checkout. Locate this

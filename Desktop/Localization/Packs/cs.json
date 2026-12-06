@@ -2577,6 +2577,7 @@
     "about.licenseHint": "Úplné místní texty a odkazy na zdrojový kód a náhradu z přibalených upozornění. Vyberte komponentu a přečtěte si ji offline.",
     "about.licenseReadFailed": "Přibalený soupis licencí se nepodařilo přečíst: {0}",
     "about.licenseIncompleteRuntimeRow": "Řádek o běhovém prostředí .NET v souboru THIRD-PARTY-NOTICES.md je neúplný.",
+    "about.licenseIncompleteLinuxInventory": "Soupis linuxových balíčků v souboru linux-video-runtime-inventory.json je neúplný.",
     "about.sources": "Zdrojový kód a náhrada",
     "about.licenseList": "Licencované komponenty",
     "about.licenseText": "Text licence",
