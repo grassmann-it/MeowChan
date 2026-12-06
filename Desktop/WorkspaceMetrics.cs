@@ -45,6 +45,14 @@ public static class WorkspaceMetrics
     /// resource; a test keeps both equal.</summary>
     public const double TitleBarHeight = 48;
 
+    /// <summary>
+    /// Top offset of a window-level notice: the title bar plus the page-header block the notice has to stay under
+    /// (page header, section navigation and search row — the settings layout at its narrowest, where the section
+    /// navigation still spans the window, and with the optional return row above the title). The notice therefore
+    /// only ever lands on scrollable content and never on fixed page chrome such as the "Abschnitte" expander chevron.
+    /// </summary>
+    public const double NoticeTopOffset = TitleBarHeight + TwoLineRowHeight * 4;
+
     /// <summary>The title bar as a grid row, for <c>RowDefinition Height="{x:Static desktop:WorkspaceMetrics.TitleBarRow}"</c>.</summary>
     public static readonly GridLength TitleBarRow = new(TitleBarHeight);
 
