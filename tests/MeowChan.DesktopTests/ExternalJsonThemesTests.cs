@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
@@ -9,7 +10,8 @@ namespace MeowChan.DesktopTests;
 
 // TS-02: VS Code (JSON with comments) and Windows Terminal color themes, the content dispatcher, RGBA compositing,
 // the choice among several schemes and the foreign-file size setting. The fixtures use the published palettes' colors
-// under their own display names; they are not copies of the extension files.
+// under their own display names; they are not copies of the extension files. The VS Code Light+ reference file is
+// checked in verbatim under Fixtures/ReferenceThemes with its actual inheritance and provenance.
 [Collection("Theme runtime")]
 public sealed class ExternalJsonThemesTests
 {
@@ -395,6 +397,49 @@ public sealed class ExternalJsonThemesTests
         Assert.Equal("#101014", chosen.Overrides.Dark["Workspace.Background"]);
     }
 
+    [Fact]
+    public async Task ReferenceLightPlusWithItsActualInheritanceImportsTheActualColors()
+    {
+        // The checked-in reference file with its actual inheritance: Light+ carries no colors of its own,
+        // every color is inherited from light_vs.json over its "include".
+        ThemeFileData imported = await ReadAsync(ResolveInheritance("light_plus.json"), "light_plus.json");
+        Assert.Equal("Light+", imported.Name);
+        Assert.Equal(ThemeImportOrigin.VsCodeInferred, imported.Origin);
+        Assert.Equal(ThemeTokenTheme.Light, imported.BaseTheme);
+        Assert.Empty(imported.Overrides.Dark);
+        IReadOnlyDictionary<string, string> light = imported.Overrides.Light;
+        Assert.Equal("#FFFFFF", light["Workspace.Background"]);
+        Assert.Equal("#000000", light["Workspace.Text"]);
+        Assert.Equal("#E8E8E8", light["Workspace.Hover"]);
+        Assert.Equal("#007ACC", light["Workspace.Accent"]);
+        Assert.False(light.ContainsKey("Workspace.OnAccent"));
+
+        ThemeImportReport report = Assert.IsType<ThemeImportReport>(imported.ImportReport);
+        // The inheritance and the code colors are reported as not used and never read.
+        foreach (string section in new[] { "include", "tokenColors", "semanticTokenColors" })
+            Assert.Contains(report.ByOutcome(ThemeImportOutcome.Omitted), entry => entry.SourceKey == section);
+        Assert.Equal("editor.background", report.ForSeed("Workspace.Background")!.SourceKey);
+        Assert.Equal(ThemeImportOutcome.Derived, report.ForSeed("Workspace.Panel")!.Outcome);
+
+        // The reference theme keeps its actual background and text after fitting and has no text contrast error.
+        ThemeFileData fitted = ExternalThemeContrast.Fit(imported, ThemePaletteTests.Base(imported.BaseTheme));
+        ThemePreview preview = new ThemeConfiguratorModel(fitted.Overrides, ThemePaletteTests.Base, fitted.BaseTheme).Preview(fitted.BaseTheme);
+        Assert.Empty(preview.Contrast.Errors);
+        Assert.Equal(imported.Overrides.For(imported.BaseTheme)["Workspace.Background"], fitted.Overrides.For(fitted.BaseTheme)["Workspace.Background"]);
+        Assert.Equal(imported.Overrides.For(imported.BaseTheme)["Workspace.Text"], fitted.Overrides.For(fitted.BaseTheme)["Workspace.Text"]);
+    }
+
+    [Fact]
+    public async Task ReferenceLightPlusWithItsActualInheritanceNeverReadsTheIncludedBase()
+    {
+        // The raw reference file declares "include": "./light_vs.json" and the checked-in base file carries the
+        // actual colors. MeowChan never opens the include, so the raw file is refused instead of silently
+        // resolving its inheritance.
+        ThemeFileException failure = await Assert.ThrowsAsync<ThemeFileException>(() =>
+            ReadAsync(ReferenceFile("light_plus.json"), "light_plus.json"));
+        Assert.Equal(ThemeFileError.Invalid, failure.Reason);
+    }
+
     [Theory]
     [InlineData("dracula", DraculaVsCode)]
     [InlineData("light", LightPlus)]
@@ -523,6 +568,46 @@ public sealed class ExternalJsonThemesTests
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(text), writable: false);
         return await ThemeFile.ReadAsync(stream, name, default, Config.ForeignThemeFileKiBDefault, selectScheme);
+    }
+
+    private const string ReferenceThemePrefix = "MeowChan.DesktopTests.Fixtures.ReferenceThemes.";
+
+    private static string ReferenceFile(string fileName)
+    {
+        using Stream? stream = typeof(ExternalJsonThemesTests).Assembly.GetManifestResourceStream(ReferenceThemePrefix + fileName);
+        Assert.True(stream is not null, "Missing reference theme file " + fileName);
+        using var reader = new StreamReader(stream!, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    // VS Code resolves a theme's include under the file's own members (colors merge per key, token colors
+    // concatenate). MeowChan never opens the include, so the tests resolve the reference file's actual
+    // inheritance from the checked-in files and import the resolved material.
+    private static string ResolveInheritance(string fileName)
+    {
+        JsonObject own = JsonNode.Parse(ReferenceFile(fileName))!.AsObject();
+        if (!own.TryGetPropertyValue("include", out JsonNode? include)
+            || include is not JsonValue value || !value.TryGetValue<string>(out string? target) || target is null)
+            return own.ToJsonString();
+
+        JsonObject merged = JsonNode.Parse(ResolveInheritance(Path.GetFileName(target)!))!.AsObject();
+        foreach (KeyValuePair<string, JsonNode?> member in own)
+        {
+            if (member.Key is "colors" or "semanticTokenColors" && member.Value is JsonObject ownMap
+                && merged[member.Key] is JsonObject baseMap)
+            {
+                foreach (KeyValuePair<string, JsonNode?> entry in ownMap) baseMap[entry.Key] = entry.Value?.DeepClone();
+            }
+            else if (member.Key == "tokenColors" && member.Value is JsonArray ownTokens && merged["tokenColors"] is JsonArray baseTokens)
+            {
+                foreach (JsonNode? token in ownTokens) baseTokens.Add(token?.DeepClone());
+            }
+            else
+            {
+                merged[member.Key] = member.Value?.DeepClone();
+            }
+        }
+        return merged.ToJsonString();
     }
 
     private sealed class ChunkedStream(byte[] bytes) : MemoryStream(bytes, writable: false)
