@@ -34,11 +34,14 @@ internal sealed class FilmstripThumbnailWindow<T> : IDisposable where T : class
 
     /// <summary>Raised on the loading continuation (the UI thread in the app) after the preview of a tile arrived.</summary>
     internal event Action<int>? Loaded;
+    /// <summary>Raised on the loading continuation when an in-flight load ended without a preview (unavailable or failed).</summary>
+    internal event Action<int>? Finished;
 
     internal int HeldCount { get { lock (_gate) return _held.Count; } }
     internal int PendingCount { get { lock (_gate) return _pending.Count; } }
 
     internal bool IsHeld(int index) { lock (_gate) return _held.ContainsKey(index); }
+    internal bool IsPending(int index) { lock (_gate) return _pending.ContainsKey(index); }
 
     /// <summary>The preview of a tile, or null while it is not loaded (the caller does not release it; the window owns the lease).</summary>
     internal T? TryGet(int index) { lock (_gate) return _held.GetValueOrDefault(index); }
@@ -101,7 +104,11 @@ internal sealed class FilmstripThumbnailWindow<T> : IDisposable where T : class
         // A source that was cancelled was already disposed by whoever cancelled it; only a finished load disposes its own.
         if (registered) source.Dispose();
         if (keep) Loaded?.Invoke(index);
-        else if (result != null) _release(result);
+        else
+        {
+            if (result != null) _release(result);
+            if (registered) Finished?.Invoke(index);
+        }
     }
 
     /// <summary>Drops every preview and every load (the list the tiles belong to changed).</summary>

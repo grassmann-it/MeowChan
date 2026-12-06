@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -63,6 +64,7 @@ internal sealed class TaggingThumbnails
 internal sealed class TaggingThumbnail : Border
 {
     private static readonly SemaphoreSlim Gate = new(4, 4);
+    private readonly TileLoadingSkeleton _loadingSkeleton = new();
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
     private readonly TextBlock _placeholder = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, IsVisible = false }.CaptionText();
@@ -81,7 +83,7 @@ internal sealed class TaggingThumbnail : Border
         ClipToBounds = true;
         CornerRadius = new CornerRadius(5);
         _presentation = new(_image, () => CurrentTreatment == BooruPreviewTreatment.Blur);
-        Child = new Grid { Children = { _presentation, _placeholder } };
+        Child = new Grid { Children = { _loadingSkeleton, _presentation, _placeholder } };
         AttachedToVisualTree += (_, _) =>
         {
             if (_source is { } source) source.PreviewPresentationChanged += OnPreviewPresentationChanged;
@@ -129,6 +131,7 @@ internal sealed class TaggingThumbnail : Border
 
     /// <summary>True while a verified preview or poster is shown.</summary>
     internal bool HasPicture => _image.Source != null;
+    internal TileLoadingSkeleton LoadingSkeleton => _loadingSkeleton;
 
     /// <summary>Raised when the shown picture or the thumbnail's size changed: the badges over it follow <see cref="PictureSize"/>.</summary>
     internal event Action? PictureChanged;
@@ -190,6 +193,7 @@ internal sealed class TaggingThumbnail : Border
         }
         using CancellationTokenSource loading = new();
         _loading = loading;
+        _loadingSkeleton.IsLoading = true;
         if (_showText) { _placeholder.Text = Texts.T("archive.loadingThumbnail"); _placeholder.IsVisible = true; }
         try
         {
@@ -214,7 +218,14 @@ internal sealed class TaggingThumbnail : Border
         }
         catch (OperationCanceledException) { }
         catch (Exception) { if (request == _request && _showText) { _placeholder.Text = Texts.T("archive.previewUnavailable"); _placeholder.IsVisible = true; } }
-        finally { if (ReferenceEquals(_loading, loading)) _loading = null; }
+        finally
+        {
+            if (ReferenceEquals(_loading, loading))
+            {
+                _loading = null;
+                _loadingSkeleton.IsLoading = false;
+            }
+        }
     }
 
     private void Reset()
@@ -222,6 +233,7 @@ internal sealed class TaggingThumbnail : Border
         ++_request;
         _loading?.Cancel();
         _loading = null;
+        _loadingSkeleton.IsLoading = false;
         _image.Source = null;
         if (_bitmap != null) MediaTileThumbnails.Release(_bitmap);
         _bitmap = null;

@@ -221,6 +221,7 @@ internal sealed class InspectorMediaGrid : ListBox
     private sealed class Tile : Border, IDisposable
     {
         private readonly InspectorMediaGrid _owner;
+        private readonly TileLoadingSkeleton _loadingSkeleton = new();
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly Control _placeholder = CommandBindings.NamedIcon("image", 20);
         private readonly Border _video = new()
@@ -239,7 +240,7 @@ internal sealed class InspectorMediaGrid : ListBox
             _owner = owner;
             Classes.Add("inspector-preview-tile");
             ClipToBounds = true;
-            Child = new Grid { Children = { _placeholder, _image, _video } };
+            Child = new Grid { Children = { _loadingSkeleton, _placeholder, _image, _video } };
             _placeholder.HorizontalAlignment = HorizontalAlignment.Center;
             _placeholder.VerticalAlignment = VerticalAlignment.Center;
             AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
@@ -304,6 +305,7 @@ internal sealed class InspectorMediaGrid : ListBox
             if (_owner._paused || _owner._gate is not { } gate) return;
             _pending = new CancellationTokenSource();
             CancellationToken token = _pending.Token;
+            _loadingSkeleton.IsLoading = true;
             OpenActions.Start(() => LoadAsync(entry, gate, token), "inspector.thumbnail");
         }
 
@@ -319,12 +321,17 @@ internal sealed class InspectorMediaGrid : ListBox
                 _lease = bitmap;
                 _image.Source = bitmap;
                 _placeholder.IsVisible = false;
+                _loadingSkeleton.IsLoading = false;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error)
             {
                 if (!token.IsCancellationRequested)
                     Serilog.Log.Debug("Could not load a Downloads inspector thumbnail ({FailureType}).", error.GetType().Name);
+            }
+            finally
+            {
+                if (_pending?.Token == token) _loadingSkeleton.IsLoading = false;
             }
         }
 
@@ -336,6 +343,7 @@ internal sealed class InspectorMediaGrid : ListBox
             _pending?.Cancel();
             _pending?.Dispose();
             _pending = null;
+            _loadingSkeleton.IsLoading = false;
             _image.Source = null;
             _placeholder.IsVisible = true;
             if (_lease != null) MediaTileThumbnails.Release(_lease);
