@@ -212,6 +212,7 @@ namespace MeowChan
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
                     RaiseAccentColorEditability();
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                 }
             }
         }
@@ -801,6 +802,7 @@ namespace MeowChan
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
                     RaiseAccentColorEditability();
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                     BusyChanged?.Invoke(this, EventArgs.Empty);
                 }
             }
@@ -1372,7 +1374,7 @@ namespace MeowChan
             SetStatusMessage(null);
             try
             {
-                if (!ValidateDestinationSyntax(out string? normalizedPath) || !ValidateNumericDraft() || !ValidateExportFilenameTemplateDraft() || !ValidateGalleryPlaybackDraft())
+                if (!ValidateDestinationSyntax(out string? normalizedPath) || !ValidateNumericDraft() || !ValidateExportFilenameTemplateDraft() || !ValidateGalleryPlaybackDraft() || !ValidateGalleryFrameDirectoryDraft())
                     return;
 
                 // Reveal before shortcut validation captures focus for its guarded
@@ -1654,7 +1656,8 @@ namespace MeowChan
             var video = CaptureGalleryVideoDraft();
             return new(mode, seconds, GalleryMediaFocus, GalleryOverlayControls, GalleryAutoHideControls, GalleryOverlayPostContext,
                 video.Repeat, video.Rule, video.Seconds, video.Repeats,
-                _initialGalleryPlayback.PauseOnFocusLoss, _initialGalleryPlayback.PictureOnly, _initialGalleryPlayback.Order);
+                _initialGalleryPlayback.PauseOnFocusLoss, _initialGalleryPlayback.PictureOnly, _initialGalleryPlayback.Order,
+                video.KeepSpeed);
         }
 
         private static int GetInteger(decimal? value, string label, int minimum, int maximum)

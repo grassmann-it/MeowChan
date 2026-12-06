@@ -322,7 +322,9 @@ public partial class SettingsEditor
         yield return Number(GallerySlideshowVideoSecondsInput, () => GallerySlideshowVideoSeconds, value => GallerySlideshowVideoSeconds = value, config => GalleryPlaybackPreferences.FromConfig(config).VideoSeconds);
         yield return Number(GallerySlideshowVideoRepeatsInput, () => GallerySlideshowVideoRepeats, value => GallerySlideshowVideoRepeats = value, config => GalleryPlaybackPreferences.FromConfig(config).VideoRepeats);
         yield return Flag(GalleryVideoRepeatInput, () => GalleryVideoRepeat, value => GalleryVideoRepeat = value, config => GalleryPlaybackPreferences.FromConfig(config).VideoRepeat);
+        yield return Flag(GalleryKeepVideoSpeedInput, () => GalleryKeepVideoSpeed, value => GalleryKeepVideoSpeed = value, config => GalleryPlaybackPreferences.FromConfig(config).KeepVideoSpeed);
         yield return Number(GalleryVideoSeekStepSecondsInput, () => GalleryVideoSeekStepSeconds, value => GalleryVideoSeekStepSeconds = value, config => config.GalleryVideoSeekStepSeconds);
+        yield return Text(GalleryFrameDirectoryInput, () => GalleryFrameDirectory, value => GalleryFrameDirectory = value, config => config.GalleryFrameDirectory);
         yield return Flag(GalleryMediaFocusInput, () => GalleryMediaFocus, value => GalleryMediaFocus = value, config => GalleryPlaybackPreferences.FromConfig(config).MediaFocus);
         yield return Flag(GalleryOverlayControlsInput, () => GalleryOverlayControls, value => GalleryOverlayControls = value, config => GalleryPlaybackPreferences.FromConfig(config).OverlayControls);
         yield return Flag(GalleryOverlayPostContextInput, () => GalleryOverlayPostContext, value => GalleryOverlayPostContext = value, config => GalleryPlaybackPreferences.FromConfig(config).OverlayPostContext);

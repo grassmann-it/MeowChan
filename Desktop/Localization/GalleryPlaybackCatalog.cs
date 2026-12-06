@@ -56,6 +56,8 @@ internal static class GalleryPlaybackCatalog
         ("viewer.playback.enableOverlay", "Enable a supported controls overlay first", "Zuerst unterstützte Overlay-Bedienelemente aktivieren"),
         ("viewer.playback.repeatHelp", "Repeats the shown video outside a slideshow. In a running slideshow the video rule decides.", "Wiederholt das gezeigte Video außerhalb der Diashow. In einer laufenden Diashow entscheidet die Videoregel."),
         ("viewer.playback.repeatInSlideshow", "The running slideshow decides about repeating (⋯ → Videos in the slideshow)", "Die laufende Diashow entscheidet über Wiederholungen (⋯ → Videos in der Diashow)"),
+        ("viewer.playback.keepSpeed", "Keep playback speed for next video", "Geschwindigkeit fürs nächste Video behalten"),
+        ("viewer.playback.keepSpeedHelp", "Off by default. Keeps the chosen playback speed when moving to another video in the gallery instead of resetting to 1×.", "Standardmäßig aus. Behält die gewählte Abspielgeschwindigkeit beim Wechsel zum nächsten Video in der Galerie bei, statt auf 1× zurückzusetzen."),
         ("viewer.playback.videoRule", "Videos in the slideshow", "Videos in der Diashow"),
         ("viewer.playback.videoRule.once", "Play once", "Einmal abspielen"),
         ("viewer.playback.videoRule.atLeast", "Loop for a minimum time", "Für eine Mindestdauer wiederholen"),

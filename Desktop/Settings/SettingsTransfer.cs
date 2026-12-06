@@ -411,6 +411,7 @@ public static class SettingsTransfer
             GalleryPlaybackMode = source.GalleryPlaybackMode,
             GallerySlideshowSeconds = source.GallerySlideshowSeconds,
             GalleryVideoRepeat = source.GalleryVideoRepeat,
+            GalleryKeepVideoSpeed = source.GalleryKeepVideoSpeed,
             GallerySlideshowVideoRule = source.GallerySlideshowVideoRule,
             GallerySlideshowVideoSeconds = source.GallerySlideshowVideoSeconds,
             GallerySlideshowVideoRepeats = source.GallerySlideshowVideoRepeats,

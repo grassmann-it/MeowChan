@@ -940,6 +940,15 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="GalleryKeepVideoSpeedFieldLabel" Text="{Binding GalleryKeepVideoSpeedLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding GalleryKeepVideoSpeedHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="GalleryKeepVideoSpeedInput" IsChecked="{Binding GalleryKeepVideoSpeed, Mode=TwoWay}" AutomationProperties.Name="{Binding GalleryKeepVideoSpeedLabel}" AutomationProperties.HelpText="{Binding GalleryKeepVideoSpeedHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=GalleryKeepVideoSpeedFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="GalleryVideoSeekStepSecondsFieldLabel" Text="{Binding GalleryVideoSeekStepSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding GalleryVideoSeekStepSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
@@ -947,6 +956,22 @@
                             <desktop:SettingsNumberInput x:Name="GalleryVideoSeekStepSecondsInput" Value="{Binding GalleryVideoSeekStepSeconds, Mode=TwoWay}" Minimum="1" Maximum="60" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=GalleryVideoSeekStepSecondsFieldLabel}" AutomationProperties.Name="{Binding GalleryVideoSeekStepSecondsLabel}" AutomationProperties.HelpText="{Binding GalleryVideoSeekStepSecondsHelp}" />
                             <TextBlock x:Name="GalleryVideoSeekStepSecondsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                         </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="GalleryFrameDirectoryFieldLabel" Text="{Binding GalleryFrameDirectoryLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding GalleryFrameDirectoryHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBox x:Name="GalleryFrameDirectoryInput" Text="{Binding GalleryFrameDirectory, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" AutomationProperties.LabeledBy="{Binding ElementName=GalleryFrameDirectoryFieldLabel}" AutomationProperties.Name="{Binding GalleryFrameDirectoryLabel}" AutomationProperties.HelpText="{Binding GalleryFrameDirectoryHelp}" />
+                                <Grid Classes="settings-actions" ColumnDefinitions="*,*">
+                                    <Button x:Name="GalleryFrameDirectoryBrowseButton" Classes="settings-action-text" Content="{Binding BrowseLabel}" AutomationProperties.Name="{Binding BrowseLabel}" Click="OnBrowseGalleryFrameDirectoryClick" IsEnabled="{Binding IsEditable}" />
+                                    <Button x:Name="GalleryFrameDirectoryResetButton" Grid.Column="1" Classes="settings-action-text" Content="{Binding GalleryFrameDirectoryResetLabel}" AutomationProperties.Name="{Binding GalleryFrameDirectoryResetLabel}" Click="OnResetGalleryFrameDirectoryClick" IsEnabled="{Binding CanResetGalleryFrameDirectory}" />
+                                </Grid>
+                                <TextBlock x:Name="GalleryFrameDirectoryInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">

@@ -4488,7 +4488,9 @@ The file is named after the video and the playback position. The command is
 available only while a video is shown and ready, and it sits under **More** in
 every work view. A notice **Frame saved** (German: **Einzelbild gespeichert**)
 names the file; if nothing could be saved, a warning says so.
-There is no separate Settings control for changing the frames folder yet.
+The frames folder can be changed or cleared any time under **Settings → Reading
+and media** (German: **Einstellungen → Lesen und Medien**) with **Browse…** and
+**Reset**.
 
 Deutsch: Das Standbild eines Videos speichert die Galerie als PNG in einem beim
 ersten Mal gewählten Ordner. Der eigene Standbildordner wird gemerkt; der
@@ -4499,8 +4501,9 @@ speichert nichts; vorhandene Dateien werden nie überschrieben. Der Dateiname
 nennt das Video und die Abspielposition. Der Befehl ist nur verfügbar, solange
 ein Video angezeigt wird und bereit ist, und steht in jeder Arbeitsansicht unter
 **Mehr**. Eine Meldung nennt die gespeicherte Datei; scheitert das Speichern,
-warnt eine Meldung. Eine eigene Einstellung zum Wechseln des Standbildordners
-gibt es noch nicht.
+warnt eine Meldung. Der Standbildordner lässt sich jederzeit unter
+**Einstellungen → Lesen und Medien** mit **Durchsuchen…** wählen oder mit
+**Zurücksetzen** leeren.
 
 ### Local video
 
