@@ -1,4 +1,5 @@
 using MeowChan.Archive;
+using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Http;
 using MeowChan.Persistence;
@@ -127,5 +128,68 @@ public sealed class GalleryDiskReadMeteringTests
         MediaAlbumSnapshot loadedAlbums = await albums.ReadAsync();
         Assert.Single(loadedAlbums.Albums);
         Assert.True(Volatile.Read(ref local.DiskRead) - beforeAlbums >= albumBytes);
+    }
+
+    [Fact]
+    public async Task MediaAudioProbeAndScannerCountDiskReadsAndThrottleUnderReadBudget()
+    {
+        using TempDirectory temp = new();
+        byte[] mp4 = await File.ReadAllBytesAsync(Fixture("release102", "playback-h264-audio.mp4"));
+        string fileA = Path.Combine(temp.Path, "a.mp4");
+        string fileB = Path.Combine(temp.Path, "b.mp4");
+        await File.WriteAllBytesAsync(fileA, mp4);
+        await File.WriteAllBytesAsync(fileB, mp4);
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long beforeProbe = Volatile.Read(ref local.DiskRead);
+        int probedBytes;
+        await using (FileStream direct = File.OpenRead(fileA))
+            Assert.Equal(MediaAudio.HasSound, MediaAudioProbe.Probe(direct, out probedBytes));
+        Assert.True(probedBytes > 0);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeProbe >= probedBytes);
+
+        DateTimeOffset day = new(2026, 12, 6, 0, 0, 0, TimeSpan.Zero);
+        MediaLibraryEntry Entry(string thread, char digit) => new(
+            new ResourceId("s", "b", thread), "T" + thread, 1, day, day, "1", 1, null, 0, "att-v1:" + new string(digit, 64),
+            temp.Path, "asset-" + thread, new string(digit, 64), mp4.Length, "m" + thread, "original", thread + ".mp4",
+            SavedMediaKind.Video, MediaLibraryPresence.Present, false, false);
+
+        MediaLibrarySnapshot snapshot = new([Entry("1", 'a'), Entry("2", 'b')], [], [], complete: true);
+        BudgetTime clock = new();
+        BandwidthLimiter limiter = new(1, clock);
+        using CancellationTokenSource cancel = new(TimeSpan.FromSeconds(10));
+        int opened = 0;
+        long beforeScan = Volatile.Read(ref local.DiskRead);
+        using IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure(limiter);
+        Task<MediaAudioMap> scanning = MediaLibraryAudioScanner.ScanAsync(snapshot, MediaAudioMap.Empty,
+            (entry, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref opened);
+                return Task.FromResult<Stream?>(File.OpenRead(entry.Thread.Thread == "1" ? fileA : fileB));
+            }, cancellationToken: cancel.Token);
+
+        await TestWait.UntilAsync(() => clock.TimerCount >= 1, "Audio scanner did not wait for the first read-budget timer.");
+        Assert.Equal(1, Volatile.Read(ref opened));
+        Assert.Equal(probedBytes, scope.Bytes);
+
+        clock.Advance(TimeSpan.FromSeconds(probedBytes));
+        await TestWait.UntilAsync(() => clock.TimerCount >= 2, "Audio scanner did not wait for the second read-budget timer.");
+        Assert.Equal(2, Volatile.Read(ref opened));
+        Assert.Equal(2L * probedBytes, scope.Bytes);
+
+        clock.Advance(TimeSpan.FromSeconds(probedBytes));
+        MediaAudioMap map = await scanning.WaitAsync(cancel.Token);
+        Assert.Equal(MediaAudio.HasSound, map.Get(MediaAudioMap.KeyOf(new string('a', 64), mp4.Length)));
+        Assert.Equal(MediaAudio.HasSound, map.Get(MediaAudioMap.KeyOf(new string('b', 64), mp4.Length)));
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeScan >= 2L * probedBytes);
+    }
+
+    private static string Fixture(params string[] parts)
+    {
+        DirectoryInfo? root = new(AppContext.BaseDirectory);
+        while (root != null && !Directory.Exists(Path.Combine(root.FullName, "tests", "Fixtures"))) root = root.Parent;
+        Assert.NotNull(root);
+        return Path.Combine([root!.FullName, "tests", "Fixtures", .. parts]);
     }
 }

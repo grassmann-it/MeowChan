@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using SkiaSharp;
 
 namespace MeowChan.Desktop;
@@ -285,16 +286,23 @@ internal static class ImageOrientation
     /// <see cref="ImageHeaderShape.Animation"/> for an animated one (APNG, GIF, several frames), <see cref="ImageHeaderShape.Unreadable"/>
     /// when no codec recognizes it. Reads at most <see cref="ReaderPreviewReservation.HeaderReadCeilingBytes"/>, decodes no pixels.
     /// </summary>
-    internal static ImageHeaderShape ReadShape(Stream bytes, CancellationToken token)
+    internal static ImageHeaderShape ReadShape(Stream bytes, CancellationToken token) => ReadShape(bytes, token, out _);
+
+    internal static ImageHeaderShape ReadShape(Stream bytes, CancellationToken token, out long bytesRead)
     {
+        bytesRead = 0;
         using ReaderPreviewHeaderProbe.HeaderWindowStream header = new(bytes, ReaderPreviewReservation.HeaderReadCeilingBytes);
-        if (ApngAnimation.HasAnimationControl(header, token)) return ImageHeaderShape.Animation;
-        token.ThrowIfCancellationRequested();
-        using SKManagedStream managed = new(header, disposeManagedStream: false);
-        using SKCodec? codec = SKCodec.Create(managed);
-        if (codec == null) return ImageHeaderShape.Unreadable;
-        if (codec.EncodedFormat == SKEncodedImageFormat.Gif || codec.FrameCount > 1) return ImageHeaderShape.Animation;
-        return new ImageHeaderShape(codec.Info.Width, codec.Info.Height, codec.EncodedOrigin, Animated: false, Readable: true);
+        try
+        {
+            if (ApngAnimation.HasAnimationControl(header, token)) return ImageHeaderShape.Animation;
+            token.ThrowIfCancellationRequested();
+            using SKManagedStream managed = new(header, disposeManagedStream: false);
+            using SKCodec? codec = SKCodec.Create(managed);
+            if (codec == null) return ImageHeaderShape.Unreadable;
+            if (codec.EncodedFormat == SKEncodedImageFormat.Gif || codec.FrameCount > 1) return ImageHeaderShape.Animation;
+            return new ImageHeaderShape(codec.Info.Width, codec.Info.Height, codec.EncodedOrigin, Animated: false, Readable: true);
+        }
+        finally { bytesRead = header.BytesRead; }
     }
 
     internal static SKCodec OpenCodec(SKStream stream) => SKCodec.Create(stream) ?? throw Unsupported();
@@ -375,13 +383,23 @@ internal sealed class ImageShapeMemo
         RegularProfileFileIdentity? before = _identity(path);
         if (TryGet(path, before, length, sha256, out ImageHeaderShape known)) return known;
         Interlocked.Increment(ref _headerReads);
+        long bytesRead = 0;
         ImageHeaderShape shape;
-        using (Stream bytes = await open(token).ConfigureAwait(false))
-            shape = ImageOrientation.ReadShape(bytes, token);
+        try
+        {
+            using Stream bytes = await open(token).ConfigureAwait(false);
+            shape = ImageOrientation.ReadShape(bytes, token, out bytesRead);
+        }
+        finally
+        {
+            if (bytesRead > 0) IntegrityReadMeter.Add(bytesRead);
+        }
         // A cancelled read may have seen a cut-off header; it is neither remembered nor reported.
         token.ThrowIfCancellationRequested();
         if (shape.Readable && before is { } stable && stable.Size == length && _identity(path) == stable)
             Remember(path, new Stamp(stable, length, sha256, shape));
+        if (bytesRead > 0 && IntegrityReadMeter.ReadLimit is { } readLimit)
+            await readLimit.ThrottleAsync((int)Math.Min(bytesRead, int.MaxValue), token).ConfigureAwait(false);
         return shape;
     }
 
