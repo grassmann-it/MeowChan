@@ -3138,6 +3138,7 @@
     "r08d.settings.readingFontSize": "읽기 글꼴 크기",
     "r08d.settings.fontSmall": "작게",
     "r08d.settings.fontNormal": "보통",
+    "r08d.settings.fontCustom": "사용자 지정 ({0} DIP)",
     "r08d.settings.fontLarge": "크게",
     "r08d.settings.videoAutoplay": "동영상 자동 재생",
     "r08d.settings.videoStartMuted": "동영상을 음소거 상태로 시작",

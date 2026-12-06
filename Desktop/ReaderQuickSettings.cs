@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 using static MeowChan.Desktop.QuickSetting;
 
@@ -35,7 +36,12 @@ internal static class ReaderQuickSettings
         Choice(SettingsFieldId.ReaderMediaClick, "settings.reader.mediaClick", "settings.reader.mediaClick.hint", Options((ReaderMediaClickRules.SidebarKey, "settings.reader.mediaClick.sidebar"), (ReaderMediaClickRules.PostKey, "settings.reader.mediaClick.post"), (ReaderMediaClickRules.GalleryKey, "settings.reader.mediaClick.gallery")), c => ReaderMediaClickRules.ToKey(c.EffectiveReaderMediaClick), (c, v) => c.ChooseReaderMediaClick(ReaderMediaClickRules.FromKey(v))),
         Choice(SettingsFieldId.ReaderPostWidth, "reader.postWidth", "reader.postWidth.hint", Options((Config.ReaderPostWidthFit, "reader.postWidth.fit"), (Config.ReaderPostWidthFull, "reader.postWidth.full"), (Config.ReaderPostWidthColumn, "reader.postWidth.column")), c => c.ReaderPostWidth, (c, v) => c.ReaderPostWidth = v),
         Integer(SettingsFieldId.ReaderThumbnailWidth, "settings.reader.thumbnailWidth", "settings.reader.thumbnailWidth.hint", Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum, 10, c => c.ReaderThumbnailWidth, (c, v) => c.ReaderThumbnailWidth = v),
-        Choice(SettingsFieldId.ReadingFontSize, "r08d.settings.readingFontSize", null, Options(("Small", "r08d.settings.fontSmall"), ("Normal", "r08d.settings.fontNormal"), ("Large", "r08d.settings.fontLarge")), c => c.ReadingFontSize, (c, v) => c.ChooseReaderFontPreset(v)),
+        new QuickChoiceField(SettingsFieldId.ReadingFontSize, "r08d.settings.readingFontSize", null,
+            Options(("Small", "r08d.settings.fontSmall"), ("Normal", "r08d.settings.fontNormal"), ("Large", "r08d.settings.fontLarge")),
+            c => c.PersonalAppearance.ReaderFontDip.HasValue ? string.Empty : c.ReadingFontSize, (c, v) => c.ChooseReaderFontPreset(v))
+        {
+            UnlistedValueLabel = c => Texts.T("r08d.settings.fontCustom", c.EffectiveReaderFontDip.ToString(Texts.Culture))
+        },
         Choice(SettingsFieldId.ReaderDateStyle, "settings.reader.dateStyle", "settings.reader.dateStyle.hint", Options(("System", "settings.reader.dateStyle.system"), ("Long", "settings.reader.dateStyle.long"), ("SinceOp", "settings.reader.dateStyle.sinceOp"), ("RelativeToNow", "settings.reader.dateStyle.relative")), c => c.ReaderDateStyle, (c, v) => c.ReaderDateStyle = v),
         Choice(SettingsFieldId.ReaderSpoilers, "settings.reader.spoilers", "settings.reader.spoilers.hint", Options(("Hide", "settings.reader.spoilers.hide"), ("Hover", "settings.reader.spoilers.hover"), ("Always", "settings.reader.spoilers.always")), c => c.ReaderSpoilers, (c, v) => c.ReaderSpoilers = v),
         Toggle(SettingsFieldId.ReaderExpandReplies, "settings.reader.expandReplies", "settings.reader.expandReplies.hint", c => c.ReaderExpandReplies, (c, v) => c.ReaderExpandReplies = v),

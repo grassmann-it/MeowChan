@@ -3138,6 +3138,7 @@
     "r08d.settings.readingFontSize": "阅读字号",
     "r08d.settings.fontSmall": "小",
     "r08d.settings.fontNormal": "正常",
+    "r08d.settings.fontCustom": "自定义（{0} DIP）",
     "r08d.settings.fontLarge": "大",
     "r08d.settings.videoAutoplay": "自动播放视频",
     "r08d.settings.videoStartMuted": "视频以静音状态开始",

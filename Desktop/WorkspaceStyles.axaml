@@ -2745,11 +2745,11 @@
     <!-- A badge that states a plain fact (plugin type, file version, plugin id): the chip outline on a raised surface, no accent. -->
     <Style Selector="Border.chip-badge.chip-neutral"><Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /></Style>
     <!-- Quick tag surface (PLAN-SCHNELL-TAGGEN 3.3): the number or letter key on a suggestion pill, a quiet key hint (UX review 15.11.): a
-         16 dip rounded square on the window background with no edge, the key in Muted (Caption SemiBold, 4.5:1 or more on Background in both
+         rounded keycap of at least 16 DIP on the window background with no edge, the key in Muted (Caption SemiBold, 4.5:1 or more on Background in both
          themes), so it reads as a keycap inside the pill and not as a second circle against the pill's edge. -->
     <Style Selector="Border.chip-badge.chip-key">
         <Setter Property="Background" Value="{DynamicResource Workspace.Background}" /><Setter Property="BorderThickness" Value="0" />
-        <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.TagKey}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.TagKey}" />
+        <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.TagKey}" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.TagKey}" />
         <Setter Property="Padding" Value="0" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Badge}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>

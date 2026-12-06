@@ -3362,6 +3362,7 @@
     "r08d.settings.readingFontSize": "Размер шрифта чтения",
     "r08d.settings.fontSmall": "Малый",
     "r08d.settings.fontNormal": "Обычный",
+    "r08d.settings.fontCustom": "Свой размер ({0} DIP)",
     "r08d.settings.fontLarge": "Крупный",
     "r08d.settings.videoAutoplay": "Воспроизводить видео автоматически",
     "r08d.settings.videoStartMuted": "Начинать видео без звука",

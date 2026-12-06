@@ -2832,6 +2832,7 @@
     "r08d.settings.readingFontSize": "Rozmiar czcionki do czytania",
     "r08d.settings.fontSmall": "Mała",
     "r08d.settings.fontNormal": "Normalna",
+    "r08d.settings.fontCustom": "Własny rozmiar ({0} DIP)",
     "r08d.settings.fontLarge": "Duża",
     "r08d.settings.videoAutoplay": "Odtwarzaj wideo automatycznie",
     "r08d.settings.videoStartMuted": "Uruchamiaj wideo wyciszone",

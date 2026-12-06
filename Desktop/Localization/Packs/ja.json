@@ -3138,6 +3138,7 @@
     "r08d.settings.readingFontSize": "読書用フォントサイズ",
     "r08d.settings.fontSmall": "小",
     "r08d.settings.fontNormal": "標準",
+    "r08d.settings.fontCustom": "カスタム（{0} DIP）",
     "r08d.settings.fontLarge": "大",
     "r08d.settings.videoAutoplay": "動画を自動的に再生",
     "r08d.settings.videoStartMuted": "動画をミュートで開始",

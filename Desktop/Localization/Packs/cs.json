@@ -2833,6 +2833,7 @@
     "r08d.settings.readingFontSize": "Velikost písma pro čtení",
     "r08d.settings.fontSmall": "Malé",
     "r08d.settings.fontNormal": "Normální",
+    "r08d.settings.fontCustom": "Vlastní ({0} DIP)",
     "r08d.settings.fontLarge": "Velké",
     "r08d.settings.videoAutoplay": "Přehrávat videa automaticky",
     "r08d.settings.videoStartMuted": "Spouštět videa bez zvuku",

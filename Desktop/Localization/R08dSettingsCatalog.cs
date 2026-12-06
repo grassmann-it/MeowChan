@@ -189,6 +189,7 @@ internal static class R08dSettingsCatalog
         ("r08d.settings.readingFontSize", "Reading font size", "Leseschriftgröße"),
         ("r08d.settings.fontSmall", "Small", "Klein"),
         ("r08d.settings.fontNormal", "Normal", "Normal"),
+        ("r08d.settings.fontCustom", "Custom ({0} DIP)", "Eigene Größe ({0} DIP)"),
         ("r08d.settings.fontLarge", "Large", "Groß"),
         ("r08d.settings.videoAutoplay", "Play videos automatically", "Videos automatisch abspielen"),
         ("r08d.settings.videoStartMuted", "Start videos muted", "Videos stumm starten"),

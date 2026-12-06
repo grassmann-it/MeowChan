@@ -212,7 +212,7 @@ public sealed class ChipStyleTests
         // The compact tile form keeps its 18 dip size and takes the colours only.
         Assert.Equal("{StaticResource Workspace.Size.ChipCompact}", Setting("Button.chip.tag-pill.chip-compact", "MinHeight"));
         // The key hint: a 16 dip rounded square without an edge, Muted digit; the content row puts 6 dip between its parts.
-        Assert.Equal("{StaticResource Workspace.Size.TagKey}", Setting("Border.chip-badge.chip-key", "Height"));
+        Assert.Equal("{StaticResource Workspace.Size.TagKey}", Setting("Border.chip-badge.chip-key", "MinHeight"));
         Assert.Equal("{StaticResource Workspace.Size.TagKey}", Setting("Border.chip-badge.chip-key", "MinWidth"));
         Assert.Equal("{DynamicResource Workspace.Radius.Badge}", Setting("Border.chip-badge.chip-key", "CornerRadius"));
         Assert.Equal("0", Setting("Border.chip-badge.chip-key", "BorderThickness"));

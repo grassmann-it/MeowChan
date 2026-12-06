@@ -2808,6 +2808,7 @@
     "r08d.settings.readingFontSize": "Dimensione del carattere di lettura",
     "r08d.settings.fontSmall": "Piccola",
     "r08d.settings.fontNormal": "Normale",
+    "r08d.settings.fontCustom": "Personalizzata ({0} DIP)",
     "r08d.settings.fontLarge": "Grande",
     "r08d.settings.videoAutoplay": "Riproduci automaticamente i video",
     "r08d.settings.videoStartMuted": "Avvia i video senza audio",
