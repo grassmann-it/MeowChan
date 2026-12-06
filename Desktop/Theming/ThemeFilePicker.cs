@@ -14,7 +14,8 @@ internal sealed class ThemeExportUnsafeTargetException : IOException { }
 internal static class ThemeFilePicker
 {
     internal static async Task<ThemeFileData?> ImportAsync(IStorageProvider provider, string title, string filterName,
-        CancellationToken cancellationToken = default, ThemePackageLimits? themeLimits = null)
+        CancellationToken cancellationToken = default, int foreignLimitKiB = Config.ForeignThemeFileKiBDefault,
+        ThemeSchemeSelector? selectScheme = null, int gtkCssLimitKiB = GtkCssColorExtractor.DefaultKiB, ThemePackageLimits? themeLimits = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!provider.CanOpen) throw new NotSupportedException();
@@ -22,7 +23,7 @@ internal static class ThemeFilePicker
         {
             Title = title,
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType(filterName) { Patterns = ["*.json", "*.colors", "*.yaml", "*.yml", "*.meowpack"] }]
+            FileTypeFilter = [new FilePickerFileType(filterName) { Patterns = ["*.json", "*.jsonc", "*.colors", "*.yaml", "*.yml", "*.css", "*.meowpack"] }]
         });
         if (files.Count == 0) return null;
 
@@ -37,7 +38,7 @@ internal static class ThemeFilePicker
                 await using Stream stream = await file.OpenReadAsync().ConfigureAwait(false);
                 ThemePackageLimits limits = themeLimits ?? ThemePackageLimits.Default;
                 if (!ThemePackArchive.IsPack(file.Name))
-                    return await ThemeFile.ReadAsync(stream, file.Name, cancellationToken, limits.ManifestKiB, limits.TokenEntries).ConfigureAwait(false);
+                    return await ThemeFile.ReadAsync(stream, file.Name, cancellationToken, foreignLimitKiB, selectScheme, gtkCssLimitKiB, limits.ManifestKiB, limits.TokenEntries).ConfigureAwait(false);
                 ThemePack pack = await ThemePackArchive.ReadAsync(stream, file.Name, limits, cancellationToken).ConfigureAwait(false);
                 return pack.Theme with { Pack = pack };
             }
@@ -68,6 +69,8 @@ internal static class ThemeFilePicker
             document = document with { Meta = document.Meta with { License = license } };
             IReadOnlyDictionary<string, byte[]>? files = theme.PackageId is { } id
                 ? ThemePackStore.Read(profile, id, limits, token) : null;
+            // Older settings exports can still contain references to files from the original profile.
+            if (files == null) document = document.WithoutPackageAssets();
             return ThemePackArchive.Serialize(document, files, limits, token);
         }, token);
         return await ExportBytesAsync(provider, bytes, title, new FilePickerFileType(title) { Patterns = ["*.meowpack"] },

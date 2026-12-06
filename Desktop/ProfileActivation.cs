@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -55,9 +56,32 @@ internal sealed class ProfileActivation : IDisposable
         catch (Exception error) when (IsUnavailable(error)) { return false; }
     }
 
-    internal static async Task<bool> TryActivateAsync(string workingProfile)
+    /// <summary>
+    /// The whole launcher handoff (profile lookup, lease probe, settings read and the pipe exchange) shares one
+    /// budget that starts at the call. Synchronous profile access that hangs cannot be cancelled, so it runs off
+    /// the caller's thread and the caller stops waiting when the budget is gone.
+    /// </summary>
+    internal static (bool Contended, bool Activated) TryHandOff()
     {
-        using CancellationTokenSource deadline = new(Config.ReadProfileActivationTimeout(workingProfile));
+        long started = Stopwatch.GetTimestamp();
+        Task<(bool, bool)> work = Task.Run(async () =>
+        {
+            if (ResolveStartupWorkingProfile() is not { } working || !HasContendingLease(working)) return (false, false);
+            return (true, await TryActivateAsync(working, started).ConfigureAwait(false));
+        });
+        try { return work.WaitAsync(TimeSpan.FromMilliseconds(Config.ProfileActivationTimeoutMillisecondsMaximum)).GetAwaiter().GetResult(); }
+        catch (TimeoutException) { return (true, false); }
+        catch (Exception error) when (IsUnavailable(error)) { return (false, false); }
+    }
+
+    internal static Task<bool> TryActivateAsync(string workingProfile) => TryActivateAsync(workingProfile, Stopwatch.GetTimestamp());
+
+    /// <param name="startedTimestamp">A <see cref="Stopwatch.GetTimestamp"/> value from when the overall attempt began.</param>
+    internal static async Task<bool> TryActivateAsync(string workingProfile, long startedTimestamp)
+    {
+        TimeSpan remaining = Config.ReadProfileActivationTimeout(workingProfile) - Stopwatch.GetElapsedTime(startedTimestamp);
+        if (remaining <= TimeSpan.Zero) return false;
+        using CancellationTokenSource deadline = new(remaining);
         CancellationToken token = deadline.Token;
         try
         {
@@ -96,7 +120,19 @@ internal sealed class ProfileActivation : IDisposable
                         await _pipe.WriteAsync(reply, token).ConfigureAwait(false);
                 }
                 catch (Exception error) when (error is IOException or OperationCanceledException) { }
-                finally { if (!_disposed) _pipe.Disconnect(); }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    // A failing window callback fails only this request; the listener must keep serving later ones.
+                    Log.Debug(error, "A profile activation request failed.");
+                }
+                finally
+                {
+                    if (!_disposed)
+                    {
+                        try { _pipe.Disconnect(); }
+                        catch (Exception error) when (error is IOException or InvalidOperationException or ObjectDisposedException) { }
+                    }
+                }
             }
         }
         catch (Exception error)

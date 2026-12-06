@@ -11,14 +11,14 @@
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
     <StackPanel>
-      <controls:PageHeader x:Name="PluginsPageHeader" StackBelowWidth="876">
+      <controls:PageHeader x:Name="PluginsPageHeader" Classes="page-header-toolbar" InlineOverflow="True" StackBelowWidth="876">
         <StackPanel x:Name="PluginsTitleStack" Classes="workspace-page-header">
           <TextBlock x:Name="PluginsTitle" Classes="page-title" />
           <TextBlock x:Name="PluginsSubtitle" TextWrapping="Wrap" Classes="muted" />
         </StackPanel>
         <pluginsPage:PluginHeaderActions x:Name="PluginsHeaderActions" controls:PageHeader.Role="Actions" VerticalAlignment="Top" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
           <Button x:Name="PluginsReviewRepairs" wv:WorkViewElement.Id="plugins.header.review-repairs" Click="OnReviewBundledRepairsClick" />
-          <Button x:Name="PluginsAdd" wv:WorkViewElement.Id="plugins.header.add" Click="OnAddClick" />
+          <Button x:Name="PluginsAdd" Classes="primary" wv:WorkViewElement.Id="plugins.header.add" Click="OnAddClick" />
           <Button x:Name="PluginsMarketplace" Click="OnMarketplaceClick" IsVisible="False" />
           <Button x:Name="PluginsLocalTagger" Click="OnLocalTaggerClick" IsVisible="False" />
           <Border x:Name="PluginsRefreshSlot"><Button x:Name="PluginsRefresh" wv:WorkViewElement.Id="plugins.header.refresh" Click="OnRefreshClick" /></Border>
@@ -36,7 +36,7 @@
             <TextBlock x:Name="SourcesShowLabel" Classes="workspace-field-label" VerticalAlignment="Center" />
             <ComboBox x:Name="PluginCategory" MinWidth="160" SelectionChanged="OnCategoryChanged" />
           </StackPanel>
-        <TextBox x:Name="PluginListSearch" MinWidth="180" TextChanged="OnListSearchChanged" />
+        <controls:SearchBox x:Name="PluginListSearch" MinWidth="180" TextChanged="OnListSearchChanged" />
         <ComboBox x:Name="PluginListFilter" SelectionChanged="OnListFilterChanged" wv:WorkViewElement.Id="plugins.list.filter" />
         <Button x:Name="PluginListReset" Click="OnListReset" />
         <Button x:Name="PluginListSelect" Click="OnListSelectMode" wv:WorkViewElement.Id="plugins.list.selection" />
@@ -87,14 +87,14 @@
       <!-- One detail card with a scrolling body and a pinned draft footer; in a short card the reasons give up height first. -->
       <Border x:Name="PluginDetailCard" Grid.Column="1" Classes="workspace-section" IsVisible="False">
         <Grid x:Name="PluginDetailLayout" RowDefinitions="*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
-          <ScrollViewer x:Name="PluginDetailsPane" HorizontalScrollBarVisibility="Disabled" AutomationProperties.AutomationId="PluginDetailsPane">
+          <ScrollViewer x:Name="PluginDetailsPane" HorizontalScrollBarVisibility="Disabled" AutomationProperties.AutomationId="PluginDetailsPane" Padding="0,0,8,0">
             <StackPanel x:Name="PluginDetailContent" Spacing="{StaticResource Workspace.Space.12}">
               <Border x:Name="PluginPurposeCard">
                 <StackPanel Classes="workspace-section-header">
                   <!-- The way back at the far left, then the heading (HeaderBar back slot, Tom's rule 14.11.). -->
                   <controls:HeaderBar>
-                    <Button x:Name="PluginBack" controls:HeaderBar.IsBack="True" VerticalAlignment="Top" IsVisible="False" Click="OnBackClick" />
-                    <StackPanel Classes="workspace-field">
+                    <Button x:Name="PluginBack" controls:HeaderBar.IsBack="True" IsVisible="False" Click="OnBackClick" />
+                    <StackPanel Classes="workspace-field" VerticalAlignment="Center">
                       <TextBlock x:Name="PluginHeading" Classes="section-title" TextWrapping="Wrap" />
                       <TextBlock x:Name="PluginAuthor" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
                     </StackPanel>

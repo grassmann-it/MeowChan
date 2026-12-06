@@ -19,12 +19,15 @@ internal sealed class StartupFolderWindow : Window
 {
     private readonly StartupFolderSession _session;
     private readonly Func<string, bool, Task> _open;
+    private readonly Func<string[], string?> _checkSource;
+    private readonly Func<(string[] Protected, string[] Profiles)> _readProfiles;
     private readonly ComboBox _profiles = new() { Name = "StartupFolderProfiles", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _adopt = new() { Name = "StartupFolderAdopt", IsEnabled = false };
     private readonly Button _browse = new() { Name = "StartupFolderBrowse" };
+    private readonly Button _recheck = new() { Name = "StartupFolderRecheck", IsVisible = false, IsEnabled = false };
     private readonly Button _temporary = new() { Name = "StartupFolderTemporary" };
     private readonly Button _cancel = new() { Name = "StartupFolderCancel" };
-    private readonly TextBlock _error = new();
+    private readonly TextBlock _error = new() { Name = "StartupFolderError" };
     private string[] _protectedFolders = Array.Empty<string>();
     private bool _busy;
     private bool _applying;
@@ -32,9 +35,18 @@ internal sealed class StartupFolderWindow : Window
     private string? _sourceProblem;
 
     internal StartupFolderWindow(StartupFolderSession session, Func<string, bool, Task> open)
+        : this(session, open, checkSource: null, readProfiles: null) { }
+
+    internal StartupFolderWindow(
+        StartupFolderSession session,
+        Func<string, bool, Task> open,
+        Func<string[], string?>? checkSource = null,
+        Func<(string[] Protected, string[] Profiles)>? readProfiles = null)
     {
         _session = session;
         _open = open;
+        _checkSource = checkSource ?? (protectedFolders => _session.SourceProblem(protectedFolders));
+        _readProfiles = readProfiles ?? ReadProfilesAtStartup;
         Name = "StartupFolderWindow";
         Title = Texts.T("profile.folderSession.title");
         DialogWindow.Configure(this, DialogSize.M, modal: false, heightToContent: true);
@@ -44,8 +56,11 @@ internal sealed class StartupFolderWindow : Window
         _adopt.Content = Texts.T("profile.folderSession.adopt");
         _adopt.Classes.Add("primary");
         _temporary.Content = Texts.T("profile.folderSession.temporary");
+        string recheckText = Texts.T("profile.folderSession.recheck");
+        _recheck.Content = recheckText;
+        AutomationProperties.SetName(_recheck, recheckText);
         _browse.Content = Texts.T("profile.new.choose");
-        _cancel.Content = Texts.T("profile.new.cancel");
+        _cancel.Content = Texts.T("action.cancel");
         _profiles.PlaceholderText = Texts.T("profile.switch.list");
         AutomationProperties.SetName(_browse, Texts.T("profile.new.chooseFolder"));
         TextBlock label = new() { Text = Texts.T("profile.new.folder") };
@@ -64,8 +79,11 @@ internal sealed class StartupFolderWindow : Window
                 Help("profile.folderSession.temporaryHint")
             }
         };
-        DialogWindow.Frame(this, DialogFrame.Build(new TextBlock { Text = session.Source, TextWrapping = TextWrapping.Wrap },
-            body, DialogFooter.Build(_adopt, new Control[] { _cancel, _temporary }), DialogFrame.ErrorStrip(_error)), modal: false);
+        TextBlock source = new() { Text = session.Source, TextWrapping = TextWrapping.Wrap };
+        source.Classes.Add("workspace-meta");
+        // The temporary profile is a managing action of its own: it never sits between Cancel and the primary action.
+        DialogWindow.Frame(this, DialogFrame.Build(source,
+            body, DialogFooter.Build(_adopt, new Control[] { _cancel }, leading: [_recheck, _temporary]), DialogFrame.ErrorStrip(_error)), modal: false);
         DialogEscape.Attach(this, isBusy: () => _applying);
         Closing += (_, e) => e.Cancel = _applying && !_handingOff;
         Opened += async (_, _) =>
@@ -76,6 +94,7 @@ internal sealed class StartupFolderWindow : Window
         _cancel.Click += (_, _) => Close();
         _profiles.SelectionChanged += (_, _) => RefreshButtons();
         _browse.Click += async (_, _) => await RunAsync(BrowseAsync);
+        _recheck.Click += async (_, _) => await RunAsync(RecheckSourceAsync);
         _adopt.Click += async (_, _) => await RunAsync(() => StartAsync((string?)_profiles.SelectedItem), openingProfile: true);
         _temporary.Click += async (_, _) => await RunAsync(() => StartAsync(profile: null));
     }
@@ -89,15 +108,24 @@ internal sealed class StartupFolderWindow : Window
 
     private async Task LoadProfilesAsync()
     {
-        (_protectedFolders, string[] profiles) = await Task.Run(() =>
-        {
-            TemporaryProfileDiscard.RetryPending(StartupFolderSession.TempParent());
-            return ReadProfiles();
-        });
+        (_protectedFolders, string[] profiles) = await Task.Run(_readProfiles);
         if (!IsVisible) return;
         _profiles.ItemsSource = profiles;
-        _sourceProblem = await Task.Run(() => _session.SourceProblem(_protectedFolders));
-        if (IsVisible) ShowError(_sourceProblem);
+        await RecheckSourceAsync();
+    }
+
+    private async Task RecheckSourceAsync()
+    {
+        string? problem = await Task.Run(() => _checkSource(_protectedFolders));
+        if (!IsVisible) return;
+        _sourceProblem = problem;
+        ShowError(_sourceProblem);
+    }
+
+    private static (string[] Protected, string[] Profiles) ReadProfilesAtStartup()
+    {
+        TemporaryProfileDiscard.RetryPending(StartupFolderSession.TempParent());
+        return ReadProfiles();
     }
 
     private static (string[] Protected, string[] Profiles) ReadProfiles()
@@ -136,13 +164,25 @@ internal sealed class StartupFolderWindow : Window
     private async Task StartAsync(string? profile)
     {
         string language = Texts.Language;
-        string? problem = await Task.Run(() => profile == null
-            ? _session.SourceProblem(_protectedFolders) : _session.ProfileProblem(profile, _protectedFolders));
+        string? sourceProblem = await Task.Run(() => _checkSource(_protectedFolders));
         if (!IsVisible) return;
-        if (problem != null)
+        _sourceProblem = sourceProblem;
+        if (sourceProblem != null)
         {
-            ShowError(problem);
+            ShowError(sourceProblem);
             return;
+        }
+        ShowError(null);
+        if (profile != null)
+        {
+            string? problem = await Task.Run(() => _session.ProfileProblem(profile, _protectedFolders));
+            if (!IsVisible) return;
+            if (problem != null)
+            {
+                if (problem == "profile.error.mediaUnavailable") _sourceProblem = problem;
+                ShowError(problem);
+                return;
+            }
         }
         _applying = true;
         RefreshButtons();
@@ -188,6 +228,8 @@ internal sealed class StartupFolderWindow : Window
         _adopt.IsEnabled = !_busy && _profiles.SelectedItem is string;
         _cancel.IsEnabled = !_applying;
         _browse.IsEnabled = _profiles.IsEnabled = !_busy;
+        _recheck.IsVisible = _sourceProblem != null;
+        _recheck.IsEnabled = !_busy && _sourceProblem != null;
         _temporary.IsEnabled = !_busy && _sourceProblem == null;
     }
 

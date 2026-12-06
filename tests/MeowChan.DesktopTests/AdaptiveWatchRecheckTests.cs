@@ -62,6 +62,36 @@ public sealed class AdaptiveWatchRecheckTests
     }
 
     [Fact]
+    public async Task SavedHttpDeadlinesSwitchARunningClientWithoutRestart()
+    {
+        using var profile = new TempDirectory();
+        string media = Path.Combine(profile.Path, "media");
+        new Config { AutomaticUpdateChecks = false, DownloadsPaused = false, DownloadPath = media }.SaveConfig(profile.Path);
+        Directory.CreateDirectory(media);
+        MeowChan.Http.HttpDeadlineSettings previous = MeowChan.Http.HttpDeadlineSettings.Current;
+        try
+        {
+            using var transport = new ThreadTransport(_ => Posts(hasReply: false));
+            using var client = new HttpClient(transport, disposeHandler: false);
+            await using var host = new DesktopSessionHost(profile.Path, [new ClockedBoard(client, new CheckClock())]);
+            await host.StartAsync().WaitAsync(Deadline);
+            // Created before the setting is saved, like every long-lived session policy.
+            var running = new MeowChan.Http.RequestPolicyState();
+            Assert.Equal((10, 60), ((int)running.HeaderDeadline.TotalSeconds, (int)running.OverallDeadline.TotalSeconds));
+
+            Config draft = host.Config.Clone();
+            draft.HttpHeaderDeadlineSeconds = 30;
+            draft.HttpOverallDeadlineSeconds = 90;
+            draft.HttpBodyIdleDeadlineSeconds = 45;
+            Assert.True(await host.ApplySettingsAsync(draft).WaitAsync(Deadline));
+
+            Assert.Equal((30, 90), ((int)running.HeaderDeadline.TotalSeconds, (int)running.OverallDeadline.TotalSeconds));
+            Assert.Equal(TimeSpan.FromSeconds(45), MeowChan.Http.HttpDeadlineSettings.Current.BodyIdle);
+        }
+        finally { MeowChan.Http.HttpDeadlineSettings.Current = previous; }
+    }
+
+    [Fact]
     public async Task ThreadErrorsBackOffAfterAReplyAndRecoveryResetsTheFailureDelay()
     {
         using var directory = new TempDirectory();

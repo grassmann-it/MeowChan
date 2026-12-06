@@ -30,7 +30,7 @@ public partial class MainWindow
         (bool opened, int? limit) = OpenMediaBooruSearchDraft(page, query, source);
         if (opened) await page.View.SubmitSearchAsync();
         else if (limit is { } count)
-            await DialogPrompt.BuildNotice(Texts.T("booru.ui.title"), Texts.T("booru.tabs.limit", count),
+            await DialogPrompt.BuildNotice(Texts.T("workview.page.booru"), Texts.T("booru.tabs.limit", count),
                 Texts.T("action.close"), "BooruMd5TabLimit").ShowDialog(this);
     }
 

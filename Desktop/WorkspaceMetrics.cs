@@ -25,7 +25,13 @@ public static class WorkspaceMetrics
     internal const double InputHeight = 32;
     internal const double FilterChipHeight = 28;
     // Code mirrors of the Workspace.Space tokens for geometry computed before controls enter the visual tree.
-    internal const double Space4 = 4, Space8 = 8, Space12 = 12, Space16 = 16;
+    internal const double Space4 = 4, Space8 = 8, Space12 = 12, Space16 = 16, Space24 = 24;
+    /// <summary>Shared outer margin and gap between gallery picture, docked/overlaid side panel, and bottom dock/footer.</summary>
+    internal const double GalleryChromeGap = Space8;
+    /// <summary>Floating corner margin for picture-overlay controls (way back, badges, help panel, confirm card, top filmstrip).</summary>
+    internal const double GalleryFloatingInset = Space12;
+    /// <summary>Outer inset for the translucent bottom and right edge reveal handles.</summary>
+    internal const double GalleryEdgeHandleInset = Space4;
     internal const double MediaFirstInset = 8;
     internal const double MediaPanelSectionGap = 12;
     internal const double MediaFactLabelWidth = 120;
@@ -44,8 +50,34 @@ public static class WorkspaceMetrics
     /// resource; a test keeps both equal.</summary>
     public const double TitleBarHeight = 40;
 
+    /// <summary>Minimum width of popup menus in dip (28 steps of 8). Code mirror of the MenuFlyoutMinWidth
+    /// resource in WorkspaceStyles.axaml; a test keeps both equal.</summary>
+    public const double MenuFlyoutMinWidth = 224;
+
+    /// <summary>Maximum width of popup menus in dip (60 steps of 8). Code mirror of the MenuFlyoutMaxWidth
+    /// resource in WorkspaceStyles.axaml; a test keeps both equal.</summary>
+    public const double MenuFlyoutMaxWidth = 480;
+
+    /// <summary>Maximum share of the host window's height a popup menu may occupy (UI-Ne1).</summary>
+    public const double MenuFlyoutMaxWindowHeightRatio = 0.70;
+
+    /// <summary>Maximum popup menu height in dip for a host window of <paramref name="windowHeight"/> dip (at most 70 %).</summary>
+    public static double MenuFlyoutMaxHeight(double windowHeight) =>
+        windowHeight > 0 && !double.IsNaN(windowHeight) && !double.IsInfinity(windowHeight)
+            ? Math.Floor(windowHeight * MenuFlyoutMaxWindowHeightRatio)
+            : double.PositiveInfinity;
+
     /// <summary>The title bar as a grid row, for <c>RowDefinition Height="{x:Static desktop:WorkspaceMetrics.TitleBarRow}"</c>.</summary>
     public static readonly GridLength TitleBarRow = new(TitleBarHeight);
+
+    /// <summary>
+    /// Height of the unified Resolve-style bottom band (status + navigation + view switcher).
+    /// Code mirror of the Workspace.Size.FooterBand resource; a test keeps both equal.
+    /// </summary>
+    public const double FooterBandHeight = 40;
+
+    /// <summary>The unified bottom band as a grid row, for <c>RowDefinition Height="{x:Static desktop:WorkspaceMetrics.FooterBandRow}"</c>.</summary>
+    public static readonly GridLength FooterBandRow = new(FooterBandHeight);
 
     /// <summary>Row definitions for a window grid: the title bar row, then the given rows (for example "*" or "*,Auto").</summary>
     public static RowDefinitions TitleBarRows(string followingRows) =>

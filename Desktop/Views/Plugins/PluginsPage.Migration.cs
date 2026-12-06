@@ -129,7 +129,8 @@ public partial class PluginsPage
             AutomationProperties.SetLiveSetting((TextBlock)success.Child!, AutomationLiveSetting.Polite);
             AutomationProperties.SetAutomationId(help, "BundledApprovalHelp");
             TextBlock steps = RepairText(Texts.T("plugins.repair.steps"));
-            StackPanel header = new() { Spacing = 8, Children = { countSummary, steps, success, help } };
+            // Only the summary, the steps and the outcome stay fixed; the six-paragraph policy used to steal 250+ dip of header.
+            StackPanel header = new() { Spacing = 8, Children = { countSummary, steps, success } };
             // Neutral progress/outcome text sits politely above the footer actions; only real problems use the
             // assertive error strip. Exactly one of the two carries a message at a time, so nothing is announced twice.
             TextBlock status = RepairText("");
@@ -519,12 +520,13 @@ public partial class PluginsPage
                 if (saving) { args.Cancel = true; SetStatus("plugins.approval.stopping"); }
             };
             // One right-aligned row like the other dialogs (submit right-most); it wraps (and long labels wrap) at narrow
-            // widths, and the status keeps the full width above it.
+            // widths, and the status keeps the full width above it. Reload manages the review, so it is a leading action.
             Emphasise(false);
-            Border footer = DialogFooter.Build(submit, new Control[] { cancel, reload }, statusHost, statusAbove: true);
-            if (footer.Child is StackPanel { Children: [_, WrapPanel buttons] })
-                AutomationProperties.SetAutomationId(buttons, "BundledApprovalActions");
-            Border body = new() { Child = rows };
+            Border footer = DialogFooter.Build(submit, new Control[] { cancel }, statusHost, statusAbove: true, leading: new Control[] { reload });
+            if (footer.Child is StackPanel stack)
+                foreach (WrapPanel panel in stack.Children.OfType<DockPanel>().SelectMany(row => row.Children.OfType<WrapPanel>()))
+                    AutomationProperties.SetAutomationId(panel, "BundledApprovalActions");
+            Border body = new() { Child = new StackPanel { Spacing = 16, Children = { help, rows } } };
             body.Classes.Add("workspace-dialog-body");
             DialogWindow.Frame(window, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(issue)), modal: true);
             // Escape closes like ×; a save in flight turns it into a stop request (the Closing guard), never a hard close.

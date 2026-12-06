@@ -37,7 +37,7 @@
                     </ScrollViewer>
                 </Border>
             </Border>
-            <ScrollViewer x:Name="DialogFrameBody" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer x:Name="DialogFrameBody" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MinHeight="80">
                 <StackPanel x:Name="SetupFields" Classes="workspace-dialog-content" Margin="{DynamicResource Workspace.Inset.DialogBody}">
                     <StackPanel Classes="workspace-field">
                         <TextBlock x:Name="SetupFolderLabel" Classes="workspace-field-label" />
@@ -92,13 +92,12 @@
                                     <Button x:Name="SetupSourcesSkipButton" AutomationProperties.AutomationId="SetupSourcesSkipButton" Click="OnSetupSourcesSkipClick" />
                                 </WrapPanel>
                             </controls:PageHeader>
-                            <Border Classes="workspace-status workspace-warning-surface">
-                                <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                    <TextBlock x:Name="SetupSourcesContentWarning" AutomationProperties.AutomationId="SetupSourcesContentWarning" Classes="workspace-help workspace-status-warning" />
-                                    <Button x:Name="SetupSourcesSettingsLink" AutomationProperties.AutomationId="SetupSourcesSettingsLink"
-                                            HorizontalAlignment="Left" Click="OnSetupSourcesSettingsClick" />
-                                </StackPanel>
-                            </Border>
+                            <!-- No surface inside the section's own card: the warning keeps its tone on the text. -->
+                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="SetupSourcesContentWarning" AutomationProperties.AutomationId="SetupSourcesContentWarning" Classes="workspace-help workspace-status-warning" />
+                                <Button x:Name="SetupSourcesSettingsLink" AutomationProperties.AutomationId="SetupSourcesSettingsLink"
+                                        HorizontalAlignment="Left" Click="OnSetupSourcesSettingsClick" />
+                            </StackPanel>
                             <UniformGrid x:Name="SetupSourcesGroups" Rows="1" Columns="1" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                 <StackPanel x:Name="SetupChanSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                     <TextBlock x:Name="SetupChanSourcesLabel" Classes="workspace-field-label" />
@@ -122,9 +121,13 @@
                                        IsVisible="{Binding #SetupSourcesSection.IsVisible}" />
                         </StackPanel>
                     </Expander>
+                    <controls:WorkspaceEmptyState x:Name="SetupEmptyState">
+                        <TextBlock x:Name="SetupEmptyDescription" Classes="workspace-empty-text" />
+                        <Button x:Name="SetupEmptyAction" HorizontalAlignment="Left" Click="OnEmptyStateFolderFocus" />
+                    </controls:WorkspaceEmptyState>
                 </StackPanel>
             </ScrollViewer>
-            <Border x:Name="DialogFrameFooter" Grid.Row="3" Classes="workspace-dialog-footer">
+            <Border x:Name="DialogFrameFooter" Grid.Row="3" Classes="workspace-dialog-footer" BorderThickness="0,2,0,0">
                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                     <TextBlock x:Name="SetupStatus" AutomationProperties.LiveSetting="Polite"
                                IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />

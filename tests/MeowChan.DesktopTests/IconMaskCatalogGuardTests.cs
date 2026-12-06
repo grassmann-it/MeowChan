@@ -54,6 +54,7 @@ public sealed class IconMaskCatalogGuardTests
     [InlineData("maximize-2")]
     [InlineData("hard-drive")]
     [InlineData("star-half")]
+    [InlineData("calendar")]
     [InlineData("droplet")]
     public void StandaloneMenuIconsResolveToPackagedAlphaMasks(string icon) =>
         BooruComponentDispatcher.Run(() => AssertMask(icon, "menu"));

@@ -32,7 +32,7 @@ internal enum MediaBadgeKind { Image, Video, Gif }
 internal enum MediaTaggingState { None, Done, Skipped }
 
 /// <summary>The badges, in the order that breaks a tie of priority.</summary>
-internal enum MediaBadgeId { Missing, Favorite, PlayMark, Video, Gif, Queued, Tagging, TagCount, Untagged, Rating, Booru, Label, Preview }
+internal enum MediaBadgeId { Missing, Favorite, PlayMark, Video, Gif, Queued, Tagging, TagCount, Untagged, Rating, Booru, Label, Preview, Rejected }
 
 internal enum MediaBadgeCorner { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
@@ -68,10 +68,11 @@ internal enum MediaBadgeMode { Hidden, Dots, Full }
 /// <param name="Booru">The medium comes from a booru.</param>
 /// <param name="Label">The colour label (red, yellow, green, blue) or null; drawn as a coloured mark and always named in the sentence.</param>
 /// <param name="PreviewOnly">True when the saved file is only a preview thumbnail (original missing in archive).</param>
+/// <param name="Rejected">True when the saved original is persistently marked for deletion for later review (Q3).</param>
 internal readonly record struct MediaBadgeState(
     bool Favorite = false, int? Rating = null, MediaBadgeKind Kind = MediaBadgeKind.Image, TimeSpan? Duration = null,
     int? TagCount = null, bool Queued = false, MediaTaggingState Tagging = MediaTaggingState.None, bool Missing = false, bool Booru = false, string? Label = null,
-    bool PreviewOnly = false);
+    bool PreviewOnly = false, bool Rejected = false);
 
 /// <summary>What a surface shows of the badge set: two badges are opt-in per surface, the play mark and the density depend on the surface's picture.</summary>
 /// <param name="ShowUntagged">The "no tags yet" mark (media page and tagging grid only, F7).</param>
@@ -115,13 +116,13 @@ internal readonly record struct MediaBadge(MediaBadgeId Id, MediaBadgeCorner Cor
 internal static class MediaBadgeIcons
 {
     internal const string Missing = "x-circle", Favorite = "heart-filled", Play = "play", Queued = "clipboard", Done = "check",
-        Skipped = "skip-forward", Tag = "tag", Rating = "star-half", Booru = "globe";
+        Skipped = "skip-forward", Tag = "tag", Rating = "star-half", Booru = "globe", Rejected = "x";
     /// <summary>Not a mask: the existing drawn mark of the untagged state (<see cref="WorkspaceChips.MarkUntagged"/>).</summary>
     internal const string Untagged = "untagged";
     /// <summary>Not a mask: the colour label's mark, "label:" and the colour; drawn as a filled dot in the label's colour.</summary>
     internal const string LabelPrefix = "label:";
     /// <summary>The masks the badges can use (the lint of the assets in the tests).</summary>
-    internal static readonly string[] Masks = [Missing, Favorite, Play, Queued, Done, Skipped, Tag, Rating, Booru];
+    internal static readonly string[] Masks = [Missing, Favorite, Play, Queued, Done, Skipped, Tag, Rating, Booru, Rejected];
 }
 
 /// <summary>
@@ -194,6 +195,7 @@ internal static class MediaBadgeModel
         void Add(MediaBadge badge) => (list ??= new List<MediaBadge>(6)).Add(badge);
 
         if (state.Missing) Add(new(MediaBadgeId.Missing, MediaBadgeCorner.TopRight, 1, MediaBadgeIcons.Missing, null));
+        if (state.Rejected) Add(new(MediaBadgeId.Rejected, MediaBadgeCorner.TopRight, 2, MediaBadgeIcons.Rejected, null));
         if (state.Favorite) Add(new(MediaBadgeId.Favorite, MediaBadgeCorner.TopLeft, 2, MediaBadgeIcons.Favorite, null));
         if (state.PreviewOnly) Add(new(MediaBadgeId.Preview, MediaBadgeCorner.BottomLeft, 2, null, Texts.T("media.badge.preview")));
         if (state.Kind == MediaBadgeKind.Video)
@@ -485,6 +487,7 @@ internal static class MediaBadgeText
         void Add(string text) => (parts ??= new List<string>(6)).Add(text);
 
         if (state.Missing) Add(Texts.T("media.badge.missing"));
+        if (state.Rejected) Add(Texts.T("gallery.deleteMark.badge"));
         if (state.PreviewOnly) Add(Texts.T("media.badge.previewOnly"));
         if (state.Favorite) Add(Texts.T("media.badge.favorite"));
         if (state.Kind == MediaBadgeKind.Video)

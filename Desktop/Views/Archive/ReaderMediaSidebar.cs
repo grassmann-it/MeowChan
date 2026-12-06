@@ -275,6 +275,10 @@ internal sealed partial class ReaderMediaSidebar : Border
         TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16)
     }.MetaText();
+    private readonly WorkspaceEmptyState _emptyState = new() { Name = "ReaderMediaSidebarEmptyState", IsVisible = false };
+    private readonly Button _emptyAction = new() { Name = "ReaderMediaSidebarEmptyAction", HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false };
+    private string _emptyText = string.Empty;
+    private bool _emptyUsesDefaultKey;
     // Centred on the frame, which is centred on the picture; its size follows the picture that is shown (VideoPlayMark).
     private readonly VideoPlayMarkView _play = new() { Name = "ReaderMediaSidebarPlay", IsVisible = false };
     // The shared media badges over exactly the shown picture. The sidebar keeps its own play button (MediaPlayMarkMode.External) and draws no
@@ -339,6 +343,12 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal bool ShowEmptyTitle { get; init; }
     /// <summary>The key of the text shown while nothing is selected.</summary>
     internal string EmptyKey { get; set; } = "reader.sidebar.empty";
+    /// <summary>The optional UIX-15 action key of the themed empty state; null keeps the state without an action.</summary>
+    internal string? EmptyActionKey { get; set; }
+    /// <summary>Whether the host can currently perform the empty state's action.</summary>
+    internal bool EmptyActionEnabled { get; set; } = true;
+    /// <summary>Raised by the themed empty state's single action.</summary>
+    internal event EventHandler? EmptyActionRequested;
     /// <summary>The key of the cross's name and tip.</summary>
     internal string CloseKey { get; set; } = "reader.sidebar.close";
     /// <summary>The command whose shortcut the cross's tip names; null for a host whose cross has no command.</summary>
@@ -435,7 +445,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// </summary>
     internal ReaderMediaSidebarLoadState Load { get; } = new();
     internal string LiveText => _live.Text ?? string.Empty;
-    internal string StatusText => _status.IsVisible ? _status.Text ?? string.Empty : string.Empty;
+    internal string StatusText => _emptyState.IsVisible ? _emptyText : _status.IsVisible ? _status.Text ?? string.Empty : string.Empty;
     internal bool IsDimmed => _image.Opacity < 1;
 
     /// <summary>Raised by a single click on the picture (the host toggles video playback or honours an explicit gallery setting).</summary>
@@ -501,11 +511,15 @@ internal sealed partial class ReaderMediaSidebar : Border
         _frame.Children.Add(_play);
         _frame.Children.Add(_badges);
         _frame.Children.Add(_status);
+        _emptyState.Children.Add(new TextBlock { Name = "ReaderMediaSidebarEmptyText", Classes = { WorkspaceEmptyState.TextClass } });
+        _emptyState.Children.Add(_emptyAction);
+        _emptyAction.Click += (_, _) => EmptyActionRequested?.Invoke(this, EventArgs.Empty);
+        _frame.Children.Add(_emptyState);
         _frame.AddHandler(PointerPressedEvent, OnFramePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _frame.PointerReleased += (_, e) =>
         {
             if (e.InitialPressMouseButton != MouseButton.Left || IsOverlaySource(e.Source)
-                || !IsCurrentFramePress(e.Pointer) || (_bitmap != null ? PictureIsStale : !_status.IsVisible)) return;
+                || _emptyState.IsVisible || !IsCurrentFramePress(e.Pointer) || (_bitmap != null ? PictureIsStale : !_status.IsVisible)) return;
             e.Handled = true;
             PictureActivated?.Invoke(this, EventArgs.Empty);
         };
@@ -651,7 +665,24 @@ internal sealed partial class ReaderMediaSidebar : Border
         ToolTip.SetTip(_strip, stripName);
         string close = Texts.T(CloseKey);
         Close.Localize(close, ToggleCommandId == null ? close : CommandBindings.Tooltip(ToggleCommandId, null, close));
+        LocalizeEmptyState();
     }
+
+    private void LocalizeEmptyState()
+    {
+        if (!ShowEmptyTitle || !_emptyState.IsVisible) return;
+        if (_emptyUsesDefaultKey) _emptyText = Texts.T(EmptyKey);
+        _emptyState.Title = Texts.T("emptyState.media.title");
+        if (_emptyState.Sentence is { } sentence) sentence.Text = _emptyText;
+        _emptyState.RefreshAutomation();
+        string? action = EmptyActionKey == null ? null : Texts.T(EmptyActionKey);
+        _emptyAction.Content = action;
+        _emptyAction.IsVisible = !string.IsNullOrEmpty(action);
+        _emptyAction.IsEnabled = EmptyActionEnabled;
+        AutomationProperties.SetName(_emptyAction, action ?? string.Empty);
+    }
+
+    internal void RefreshEmptyState() => LocalizeEmptyState();
 
     // Reader hosts retain their single-click/video affordance. The Media preview may opt into a hand for its double-click gallery
     // target; neither cursor option changes activation, and empty/text-only states never get a hand.
@@ -1131,6 +1162,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         _play.IsVisible = playable;
         _placeholder.IsVisible = false;
         _status.IsVisible = false;
+        _emptyState.IsVisible = false;
+        _emptyState.Title = null;
         _badgesOn = true;
         _pictureKind = gif != null ? MediaBadgeKind.Gif : playable ? MediaBadgeKind.Video : MediaBadgeKind.Image;
         UpdateBadges();
@@ -1174,6 +1207,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         _edge.IsVisible = false;
         _play.IsVisible = false;
         _placeholder.IsVisible = true;
+        _emptyState.IsVisible = false;
+        _emptyState.Title = null;
         _status.Text = text;
         _status.IsVisible = text.Length > 0;
         _badgesOn = false;
@@ -1194,6 +1229,8 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// </summary>
     internal void Dim(string text)
     {
+        _emptyState.IsVisible = false;
+        _emptyState.Title = null;
         _play.IsVisible = false;
         _edge.IsVisible = false;
         _badgesOn = false;
@@ -1213,15 +1250,30 @@ internal sealed partial class ReaderMediaSidebar : Border
     }
 
     /// <summary>No post is selected (or the reader closed): nothing kept.</summary>
-    internal void ShowEmpty() => ShowEmpty(Texts.T(EmptyKey));
+    internal void ShowEmpty()
+    {
+        _emptyUsesDefaultKey = true;
+        ShowEmptyCore(Texts.T(EmptyKey));
+    }
 
     /// <summary>The empty frame with a final text of the host's choosing (a thread without posts to show, RD-03): nothing kept.</summary>
     internal void ShowEmpty(string text)
     {
+        _emptyUsesDefaultKey = false;
+        ShowEmptyCore(text);
+    }
+
+    private void ShowEmptyCore(string text)
+    {
+        _emptyText = text;
         ShowPlaceholder(text);
         ClearStrip();
         Describe(string.Empty, string.Empty, string.Empty, false);
         ConfigureFavorite(null);
+        if (!ShowEmptyTitle) return;
+        _status.IsVisible = false;
+        _emptyState.IsVisible = true;
+        LocalizeEmptyState();
     }
 
     /// <summary>

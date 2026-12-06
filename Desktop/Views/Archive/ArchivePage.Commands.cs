@@ -58,17 +58,33 @@ public partial class ArchivePage
         return ShowArchiveMetadataAsync(Texts.T("archive.command.detailsTitle"), content);
     }
 
+    /// <summary>
+    /// The read-only details of a dialog as one quiet section card: every non-empty line is a wrapped, selectable value with tabular figures
+    /// (copyable), 8 dip apart, instead of a raw text box. Shared by the archive and gallery details dialogs.
+    /// </summary>
+    internal static Control DetailsCard(string content)
+    {
+        StackPanel lines = new() { Spacing = WorkspaceMetrics.Space8 };
+        foreach (string line in content.Split('\n'))
+        {
+            string text = line.TrimEnd('\r');
+            if (text.Length == 0) continue;
+            SelectableTextBlock value = new() { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Focusable = true };
+            value.Classes.Add("tnum");
+            lines.Children.Add(value);
+        }
+        return MeowChan.Desktop.Controls.DialogSections.Section(null, lines);
+    }
+
     private async Task ShowArchiveMetadataAsync(string title, string content)
     {
         if (IsFilenameSearchOpen) return;
         if (TopLevel.GetTopLevel(this) is not Window owner) { Message(content); return; }
         // Modals plan MD2: a read-only modal details dialog on the prompt step. The title stands in the title bar only,
         // and a lone Close button is left out: × at the top right and Escape close it.
-        Window dialog = MeowChan.Desktop.Controls.DialogWindow.Create(title, DialogSize.S, modal: true);
-        TextBox details = new() { Text = content, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
-        Border body = new() { Child = details }; body.Classes.Add("workspace-dialog-body");
+        Window dialog = MeowChan.Desktop.Controls.DialogWindow.Create(title, DialogSize.S, modal: true, heightToContent: true);
         // Read-only metadata has no failure path of its own, so the frame carries no error strip.
-        Grid layout = MeowChan.Desktop.Controls.DialogFrame.Build(header: null, body, footer: null);
+        Grid layout = MeowChan.Desktop.Controls.DialogFrame.Build(header: null, MeowChan.Desktop.Controls.DialogFrame.Body(DetailsCard(content)), footer: null);
         MeowChan.Desktop.Controls.DialogWindow.Frame(dialog, layout, modal: true);
         MeowChan.Desktop.Controls.DialogEscape.Attach(dialog);
         await dialog.ShowDialog(owner);
@@ -149,7 +165,7 @@ public partial class ArchivePage
         Add("thread.details", async () => await ShowArchiveDetailsAsync(lead));
         // QW-A #7: from a thread to its media (the thread: chip of the Media page); several selected threads open as one thread set.
         if (ids.Length == 1)
-            Add("thread.show-in-media", () => ShowThreadInMediaRequested?.Invoke(lead.Summary.Id, lead.Summary.Title),
+            Add("thread.show-in-media", () => ShowThreadInMediaRequested?.Invoke(lead.Summary.Id, lead.TitleOrId),
                 () => ShowThreadInMediaRequested != null, null);
         else
             Add("thread.show-in-media", () => ShowArchiveSelectionInMedia(ids, lead),

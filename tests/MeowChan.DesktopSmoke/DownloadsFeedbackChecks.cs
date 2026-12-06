@@ -406,7 +406,7 @@ internal static class DownloadsFeedbackChecks
             {
                 Require(!window.FindControl<Button>("CopyAllUrlsButton")!.IsVisible && !window.FindControl<Button>("DownloadsColumnsButton")!.IsVisible,
                     "An empty Downloads page still shows its list tools.");
-                Require(window.FindControl<TextBlock>("ThreadsEmptyState")!.Text == Texts.T("downloads.empty"), "The empty guide changed text.");
+                Require(window.FindControl<TextBlock>("ThreadsEmptyState")!.Text == Texts.T("emptyState.downloads.description"), "The empty guide changed text.");
             }
             noteStart.Invoke(window, null);
             DesktopThreadEntry entry = SnapshotFixtures.Thread(98961, "98961", "Hint fixture");

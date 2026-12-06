@@ -29,10 +29,30 @@ internal static class ToastDuration
         };
     }
 
+    /// <summary>Same decision with the profile's feedback limits (f-H3); null keeps the notification manager default.</summary>
+    internal static TimeSpan? For(NotificationType type, int textLength, bool hasAction, Config.FeedbackLimitOptions options)
+    {
+        Config.FeedbackLimitOptions clamped = options.Clamped();
+        if (hasAction) return TimeSpan.FromSeconds(clamped.ToastActionSeconds);
+        return type switch
+        {
+            NotificationType.Error => null,
+            NotificationType.Warning => TimeSpan.FromSeconds(clamped.ToastWarningSeconds),
+            // The maximum follows the minimum so the reading time below never clamps with min > max.
+            _ => Reading(textLength, clamped.ToastMinimumSeconds, Math.Max(clamped.ToastMinimumSeconds, clamped.ToastMaximumSeconds))
+        };
+    }
+
     private static TimeSpan Reading(int textLength)
     {
         double extra = Math.Max(0, textLength - ShortTextLength) / (double)CharactersPerExtraSecond;
         TimeSpan value = Minimum + TimeSpan.FromSeconds(extra);
         return value > Maximum ? Maximum : value;
+    }
+
+    private static TimeSpan Reading(int textLength, int minimumSeconds, int maximumSeconds)
+    {
+        double extra = Math.Max(0, textLength - ShortTextLength) / (double)CharactersPerExtraSecond;
+        return TimeSpan.FromSeconds(Math.Clamp(minimumSeconds + extra, minimumSeconds, maximumSeconds));
     }
 }

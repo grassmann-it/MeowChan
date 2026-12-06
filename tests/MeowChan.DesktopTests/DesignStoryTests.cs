@@ -3,6 +3,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Media;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 
@@ -17,6 +18,7 @@ public sealed class DesignStoryTests
     public void DialogActionsKeepTheirOrderSpacingAndReadableStatus(int width, bool stacked) =>
         BooruComponentDispatcher.Run(() =>
         {
+            using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             Button reload = new() { Content = "Reload", Width = 104 };
             Button edit = new() { Content = "Edit", Width = 104 };

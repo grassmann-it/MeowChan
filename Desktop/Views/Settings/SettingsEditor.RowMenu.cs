@@ -12,6 +12,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -66,6 +67,7 @@ public partial class SettingsEditor
             reset: () =>
             {
                 if (setting == null || _isClosed || !IsEditable) return;
+                using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
                 setting.Apply(defaults);
                 ShowDraftResetStatus();
             },
@@ -134,6 +136,7 @@ public partial class SettingsEditor
             Text(BooruTabSourcePrefixInput, () => BooruTabSourcePrefix, value => BooruTabSourcePrefix = value, _ => string.Empty),
             Number(BooruSearchPagesInput, () => BooruSearchPages, value => BooruSearchPages = value, config => config.BooruSearchPages),
             Number(BooruLocalTagSuggestionCountInput, () => BooruLocalTagSuggestionCount, value => BooruLocalTagSuggestionCount = value, config => config.BooruLocalTagSuggestionCount),
+            Number(BooruClosedTabsDepthInput, () => BooruClosedTabsDepth, value => BooruClosedTabsDepth = value, config => config.BooruClosedTabsDepth),
             Number(BooruSearchPostsPerPageInput, () => BooruSearchPostsPerPage, value => BooruSearchPostsPerPage = value, config => config.BooruSearchPostsPerPage),
             Number(BooruSavedTabsInput, () => BooruSavedTabs, value => BooruSavedTabs = value, config => config.BooruSavedTabs),
             Number(BooruSavedResultsPerTabInput, () => BooruSavedResultsPerTab, value => BooruSavedResultsPerTab = value, config => config.BooruSavedResultsPerTab),
@@ -147,6 +150,8 @@ public partial class SettingsEditor
             Number(PrivateTagLimitInput, () => PrivateTagLimit, value => PrivateTagLimit = value, config => config.PrivateTagLimit),
             Number(PrivateTagFileMiBInput, () => PrivateTagFileMiB, value => PrivateTagFileMiB = value, config => config.PrivateTagFileLimitMiB),
             Number(PrivateTagCustomKindLimitInput, () => PrivateTagCustomKindLimit, value => PrivateTagCustomKindLimit = value, config => config.PrivateTagCustomKindLimit),
+            Number(PrivateTagParentLimitInput, () => PrivateTagParentLimit, value => PrivateTagParentLimit = value, config => config.PrivateTagParentLimit),
+            Number(SavedMediaFilterLimitInput, () => SavedMediaFilterLimit, value => SavedMediaFilterLimit = value, config => config.SavedMediaFilterLimit),
             Number(MediaIndexCacheMiBInput, () => MediaIndexCacheMiB, value => MediaIndexCacheMiB = value, config => config.MediaIndexCacheLimitMiB),
             Number(WriterManifestCacheMiBInput, () => WriterManifestCacheMiB, value => WriterManifestCacheMiB = value, config => config.WriterManifestCacheMiB),
             Number(JournalStartupCacheMiBInput, () => JournalStartupCacheMiB, value => JournalStartupCacheMiB = value, config => config.JournalStartupCacheMiB),
@@ -169,6 +174,9 @@ public partial class SettingsEditor
             Choice(HeaderTaglineInput, () => SelectedHeaderTagline?.Value,
                 value => SelectedHeaderTagline = Choice(HeaderTaglineChoices, value), config => config.HeaderTagline),
             Number(HeaderTaglineIntervalMinutesInput, () => HeaderTaglineIntervalMinutes, value => HeaderTaglineIntervalMinutes = value, config => config.HeaderTaglineIntervalMinutes),
+            Number(BottomDockDefaultHeightInput, () => BottomDockDefaultHeight, value => BottomDockDefaultHeight = value, config => config.BottomDockDefaultHeight),
+            Number(BottomDockMinHeightInput, () => BottomDockMinHeight, value => BottomDockMinHeight = value, config => config.BottomDockMinHeight),
+            Number(BottomDockMaxHeightPercentInput, () => BottomDockMaxHeightPercent, value => BottomDockMaxHeightPercent = value, config => config.BottomDockMaxHeightPercent),
             Number(GalleryPreloadAheadInput, () => GalleryPreloadAhead, value => GalleryPreloadAhead = value, config => config.GalleryPreloadAhead),
             Number(GalleryPreloadBehindInput, () => GalleryPreloadBehind, value => GalleryPreloadBehind = value, config => config.GalleryPreloadBehind),
             Number(ImageTileDiskCacheMiBInput, () => ImageTileDiskCacheMiB, value => ImageTileDiskCacheMiB = value, config => config.ImageTileDiskCacheMiB),
@@ -180,6 +188,8 @@ public partial class SettingsEditor
             Number(ImportMaxTotalFilesInput, () => ImportMaxTotalFiles, value => ImportMaxTotalFiles = value, config => config.ImportMaxTotalFiles),
             Number(ImportMaxTagsPerBatchInput, () => ImportMaxTagsPerBatch, value => ImportMaxTagsPerBatch = value, config => config.ImportMaxTagsPerBatch),
             Number(ImportMaxBatchesInput, () => ImportMaxBatches, value => ImportMaxBatches = value, config => config.ImportMaxBatches),
+            Text(YtDlpExecutablePathInput, () => YtDlpExecutablePath, value => { YtDlpExecutablePath = value; ClearYtDlpPathError(); }, config => config.YtDlpExecutablePath ?? string.Empty),
+            Number(YtDlpSocketTimeoutSecondsInput, () => YtDlpSocketTimeoutSeconds, value => YtDlpSocketTimeoutSeconds = value, config => config.YtDlpSocketTimeoutSeconds),
             Number(MediaIndexMaxEntriesInput, () => MediaIndexMaxEntries, value => MediaIndexMaxEntries = value, config => config.MediaIndexMaxEntries),
             Number(MediaIndexMaxThreadsInput, () => MediaIndexMaxThreads, value => MediaIndexMaxThreads = value, config => config.MediaIndexMaxThreads),
             Number(ImportCatalogLimitMiBInput, () => ImportCatalogLimitMiB, value => ImportCatalogLimitMiB = value, config => config.ImportCatalogLimitMiB),
@@ -191,10 +201,14 @@ public partial class SettingsEditor
             Flag(BoardAdmissionWizardInput, () => ShowBoardAdmissionWizard, value => ShowBoardAdmissionWizard = value, config => config.ShowBoardAdmissionWizard),
             Flag(MinimizeToTrayInput, () => MinimizeToTray, value => MinimizeToTray = value, config => config.MinimizeToTray),
             Flag(CloseToTrayInput, () => CloseToTray, value => CloseToTray = value, config => config.CloseToTray),
-            Flag(CompactDensityInput, () => CompactDensity, value => CompactDensity = value, config => config.CompactDensity),
+            Flag(StartInTrayInput, () => StartInTray, value => StartInTray = value, config => config.StartInTray),
+            new(CompactDensityInput.Name!, config => CompactDensity == config.CompactDensity && PersonalAppearanceDraft.DensityPercent == null,
+                _ => ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density)),
             Flag(ShowFooterNetworkInput, () => ShowFooterNetwork, value => ShowFooterNetwork = value, config => config.ShowFooterNetwork),
             Flag(ShowFooterDiskInput, () => ShowFooterDisk, value => ShowFooterDisk = value, config => config.ShowFooterDisk),
             Flag(ShowFooterStatusInput, () => ShowFooterStatus, value => ShowFooterStatus = value, config => config.ShowFooterStatus),
+            Flag(FooterIconsOnlyInput, () => FooterIconsOnly, value => FooterIconsOnly = value, config => config.FooterIconsOnly),
+            Number(FooterStatusMinWidthInput, () => FooterStatusMinWidth, value => FooterStatusMinWidth = value, config => config.FooterStatusMinWidth),
             Flag(RememberReadingPositionInput, () => RememberReadingPosition, value => RememberReadingPosition = value, config => config.RememberReadingPosition),
             Flag(SubmitUrlsOnPasteInput, () => SubmitUrlsOnPaste, value => SubmitUrlsOnPaste = value, config => config.SubmitUrlsOnPaste),
             Flag(MonitorClipboardUrlsInput, () => MonitorClipboardUrls, value => MonitorClipboardUrls = value, config => config.MonitorClipboardUrls),
@@ -205,6 +219,10 @@ public partial class SettingsEditor
             Flag(InformationNotificationsInput, () => ShowInformationNotifications, value => ShowInformationNotifications = value, config => config.ShowInformationNotifications),
             Flag(WarningNotificationsInput, () => ShowWarningNotifications, value => ShowWarningNotifications = value, config => config.ShowWarningNotifications),
             Flag(ErrorNotificationsInput, () => ShowErrorNotifications, value => ShowErrorNotifications = value, config => config.ShowErrorNotifications),
+            Number(ReaderFindHistoryLimitInput, () => ReaderFindHistoryLimit, value => ReaderFindHistoryLimit = value,
+                config => config.ReaderFindHistoryLimit),
+            Number(ReaderTagQuickSuggestionLimitInput, () => ReaderTagQuickSuggestionLimit, value => ReaderTagQuickSuggestionLimit = value,
+                config => config.ReaderTagQuickSuggestionLimit),
             Number(WorkViewSwitchNoticeSecondsInput, () => WorkViewSwitchNoticeSeconds, value => WorkViewSwitchNoticeSeconds = value,
                 config => config.WorkViewSwitchNoticeSeconds),
             Flag(SystemNotifyDownloadsInput, () => SystemNotifyDownloads, value => SystemNotifyDownloads = value, config => config.SystemNotifyDownloads),
@@ -236,6 +254,16 @@ public partial class SettingsEditor
             Choice(WindowBorderColorInput, () => SelectedWindowBorderColor?.Value, value => SelectedWindowBorderColor = Choice(WindowBorderColorChoices, value), config => config.WindowBorderColor),
             Flag(DisableEffectsOnBatteryOrRemoteDesktopInput, () => DisableEffectsOnBatteryOrRemoteDesktop, value => DisableEffectsOnBatteryOrRemoteDesktop = value, config => config.DisableEffectsOnBatteryOrRemoteDesktop),
             Choice(WindowMaterialInput, () => SelectedWindowMaterial?.Value, value => SelectWindowMaterial(WindowMaterialChoices.First(item => item.Value == value)), config => config.WindowMaterial),
+            Flag(WindowMaterialTitleBarInput, () => WindowMaterialTitleBar, value => WindowMaterialTitleBar = value,
+                config => (config.WindowMaterialZoneMask & WindowMaterialZones.TitleBar) != 0),
+            Flag(WindowMaterialNavigationInput, () => WindowMaterialNavigation, value => WindowMaterialNavigation = value,
+                config => (config.WindowMaterialZoneMask & WindowMaterialZones.Navigation) != 0),
+            Flag(WindowMaterialDocksInput, () => WindowMaterialDocks, value => WindowMaterialDocks = value,
+                config => (config.WindowMaterialZoneMask & WindowMaterialZones.Docks) != 0),
+            Flag(WindowMaterialPopupsInput, () => WindowMaterialPopups, value => WindowMaterialPopups = value,
+                config => (config.WindowMaterialZoneMask & WindowMaterialZones.Popups) != 0),
+            Flag(WindowMaterialSettingsAndAboutInput, () => WindowMaterialSettingsAndAbout, value => WindowMaterialSettingsAndAbout = value,
+                config => (config.WindowMaterialZoneMask & WindowMaterialZones.SettingsAndAbout) != 0),
             new(WindowMaterialOpacityInput.Name!, config => WindowMaterialOpacity == config.WindowMaterialOpacity, config => WindowMaterialOpacity = config.WindowMaterialOpacity),
             Flag(WindowMaterialGrainInput, () => WindowMaterialGrain, value => WindowMaterialGrain = value, config => config.WindowMaterialGrain),
             Choice(AnimationsInput, () => SelectedAnimations?.Value, value => SelectedAnimations = AnimationsChoices.FirstOrDefault(item => item.Value == value) ?? SelectedAnimations, config => config.Animations),
@@ -252,7 +280,8 @@ public partial class SettingsEditor
             Flag(MotionContentInput, () => MotionContent, value => MotionContent = value, config => config.MotionCategories.Content),
             Choice(OverlayDepthInput, () => SelectedOverlayDepth?.Value, value => SelectedOverlayDepth = Choice(OverlayDepthChoices, value), config => config.OverlayDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             Choice(WorkspaceModeInput, () => SelectedWorkspaceMode?.Value, value => SelectedWorkspaceMode = WorkspaceChoices.FirstOrDefault(item => item.Value == value) ?? SelectedWorkspaceMode, config => config.WorkspaceMode),
-            Choice(ReadingFontSizeInput, () => SelectedReadingFontSize?.Value, value => SelectedReadingFontSize = ReadingFontSizeChoices.FirstOrDefault(item => item.Value == value) ?? SelectedReadingFontSize, config => config.ReadingFontSize),
+            new(ReadingFontSizeInput.Name!, config => string.Equals(SelectedReadingFontSize?.Value, config.ReadingFontSize, StringComparison.Ordinal)
+                && PersonalAppearanceDraft.ReaderFontDip == null, ResetReadingFontSizeRowDraft),
             Number(ReaderFontDipInput, () => ReaderFontDip, value => ReaderFontDip = value, config => (decimal)config.EffectiveReaderFontDip),
             Number(ReaderLineHeightPercentInput, () => ReaderLineHeightPercent, value => ReaderLineHeightPercent = value, config => config.EffectiveReaderLineHeightPercent),
             Choice(ReaderColorSchemeInput, () => SelectedReaderColorScheme?.Value, value => SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, value), config => config.ReaderColorScheme),
@@ -262,6 +291,7 @@ public partial class SettingsEditor
             Number(PerfHistorySamplesInput, () => PerfHistorySamples, value => PerfHistorySamples = value, config => config.PerfHistorySamples),
             Number(PerfExportMinutesInput, () => PerfExportMinutes, value => PerfExportMinutes = value, config => config.PerfExportMinutes),
             Number(PerfUnattributedReadThresholdMiBInput, () => PerfUnattributedReadThresholdMiB, value => PerfUnattributedReadThresholdMiB = value, config => config.PerfUnattributedReadThresholdMiB),
+            Number(PerfUnattributedReadMinutesInput, () => PerfUnattributedReadMinutes, value => PerfUnattributedReadMinutes = value, config => config.PerfUnattributedReadMinutes),
             Text(DownloadPathInput, () => DownloadPath, value => DownloadPath = value, config => config.DownloadPath),
             Text(ExportFilenameTemplateInput, () => ExportFilenameTemplate, value => ExportFilenameTemplate = value, config => config.ExportFilenameTemplate),
     }
@@ -285,7 +315,10 @@ public partial class SettingsEditor
             config => string.Equals(SelectedLanguage?.Code, config.Language, StringComparison.OrdinalIgnoreCase),
             config => SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, config.Language, StringComparison.OrdinalIgnoreCase)) ?? SelectedLanguage);
         yield return Flag(ShowBooruActionsInput, () => ShowBooruActions, value => ShowBooruActions = value, config => config.ShowBooruTools);
+        yield return Flag(UseSystemAccentInput, () => UseSystemAccent, value => UseSystemAccent = value, config => config.UseSystemAccent);
+        yield return Flag(UseSystemFontInput, () => UseSystemFont, value => UseSystemFont = value, config => config.UseSystemFont);
         yield return Flag(ShrinkWindowForBarebonesInput, () => ShrinkWindowForBarebones, value => ShrinkWindowForBarebones = value, config => config.ShrinkWindowForBarebones);
+        yield return Flag(ElevationAndFocusGlowInput, () => ElevationAndFocusGlow, value => ElevationAndFocusGlow = value, config => config.ElevationAndFocusGlow);
         yield return new(HeaderTaglineFixedIdInput.Name!,
             config => string.Equals(SelectedHeaderTaglineFixed?.Value, ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId)?.Value, StringComparison.Ordinal),
             config => SelectedHeaderTaglineFixed = ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId) ?? SelectedHeaderTaglineFixed);
@@ -303,6 +336,14 @@ public partial class SettingsEditor
             });
         yield return Flag(DisableEffectsOnBatteryOrRdpInput, () => DisableEffectsOnBatteryOrRdp,
             value => DisableEffectsOnBatteryOrRdp = value, config => config.DisableEffectsOnBatteryOrRdp);
+        yield return Choice(AccentColorModeInput, () => SelectedAccentColorMode?.Value,
+            value => SelectedAccentColorMode = Choice(AccentColorModeChoices, value) ?? SelectedAccentColorMode, config => config.AccentColorMode);
+        yield return Number(MediaAccentTransitionMsInput, () => MediaAccentTransitionMs, value => MediaAccentTransitionMs = value, config => config.MediaAccentTransitionMs);
+        yield return Number(MediaAccentCacheEntriesInput, () => MediaAccentCacheEntries, value => MediaAccentCacheEntries = value, config => config.MediaAccentCacheEntries);
+        yield return Choice(MascotModeInput, () => SelectedMascotMode?.Value,
+            value => SelectedMascotMode = Choice(MascotModeChoices, value) ?? SelectedMascotMode,
+            config => config.MascotMode);
+        yield return Text(MascotLicenseInput, () => MascotLicense, value => MascotLicense = value, config => config.MascotLicense);
     }
 
     private IEnumerable<DefaultSetting> ReaderDefaults()
@@ -368,6 +409,9 @@ public partial class SettingsEditor
         yield return Flag(GalleryKeepVideoSpeedInput, () => GalleryKeepVideoSpeed, value => GalleryKeepVideoSpeed = value, config => GalleryPlaybackPreferences.FromConfig(config).KeepVideoSpeed);
         yield return Number(GalleryVideoSeekStepSecondsInput, () => GalleryVideoSeekStepSeconds, value => GalleryVideoSeekStepSeconds = value, config => config.GalleryVideoSeekStepSeconds);
         yield return Text(GalleryFrameDirectoryInput, () => GalleryFrameDirectory, value => GalleryFrameDirectory = value, config => config.GalleryFrameDirectory);
+        yield return Number(GalleryVideoSeekShortSecondsInput, () => GalleryVideoSeekShortSeconds, value => GalleryVideoSeekShortSeconds = value, config => config.GalleryVideoSeekShortSeconds);
+        yield return Number(GalleryVideoSeekFarSecondsInput, () => GalleryVideoSeekFarSeconds, value => GalleryVideoSeekFarSeconds = value, config => config.GalleryVideoSeekFarSeconds);
+        yield return Number(GalleryVideoVolumeWheelStepInput, () => GalleryVideoVolumeWheelStep, value => GalleryVideoVolumeWheelStep = value, config => config.GalleryVideoVolumeWheelStep);
         yield return Flag(GalleryMediaFocusInput, () => GalleryMediaFocus, value => GalleryMediaFocus = value, config => GalleryPlaybackPreferences.FromConfig(config).MediaFocus);
         yield return Flag(GalleryOverlayControlsInput, () => GalleryOverlayControls, value => GalleryOverlayControls = value, config => GalleryPlaybackPreferences.FromConfig(config).OverlayControls);
         yield return Flag(GalleryOverlayPostContextInput, () => GalleryOverlayPostContext, value => GalleryOverlayPostContext = value, config => GalleryPlaybackPreferences.FromConfig(config).OverlayPostContext);
@@ -423,6 +467,7 @@ public partial class SettingsEditor
         yield return Number(BooruResultTagsShownInput, () => BooruResultTagsShown, value => BooruResultTagsShown = value, config => config.BooruResultTagsShown);
         yield return Number(MediaTagListWidthInput, () => MediaTagListWidth, value => MediaTagListWidth = value, config => MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode).TagListWidth);
         yield return Number(MediaPanelWidthInput, () => MediaPanelWidth, value => MediaPanelWidth = value, config => MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode).PanelWidth);
+        yield return Number(MediaTileGapInput, () => MediaTileGap, value => MediaTileGap = value, config => MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode).TileGap);
         yield return Number(MediaPanelMinimumPageWidthInput, () => MediaPanelMinimumPageWidth, value => MediaPanelMinimumPageWidth = value, config => config.MediaPanelMinimumPageWidth);
     }
 

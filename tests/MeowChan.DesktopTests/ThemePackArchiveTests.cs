@@ -153,6 +153,39 @@ public sealed class ThemePackArchiveTests
         Assert.Equal(new[] { "manifest.json", "theme.json" }, exported.Files.Keys.Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("docs/")]
+    public async Task StoreReadsTheOpenedDirectoryAfterItIsRenamed(string renamedPrefix)
+    {
+        using TempDirectory profile = new();
+        const string notes = "docs/notes.txt";
+        byte[] installed = [8, 9];
+        ThemePack pack = await Read(Zip(Document, zip => Add(zip, notes, installed)));
+        Guid id = Guid.NewGuid();
+        ThemeFileData source = pack.Theme;
+        Assert.Equal(UserThemeError.None, UserThemeLibrary.Empty.TryAdd(source.Name, source.BaseTheme, source.Overrides,
+            out _, out UserTheme? theme, source.Document, id));
+        ThemePackStore.Install(profile.Path, new PendingThemePack(id, pack), theme!, Default);
+        string packageDirectory = Path.Combine(profile.Path, "distribution", "themes", id.ToString("N"));
+        string original = Path.Combine(packageDirectory, renamedPrefix.TrimEnd('/'));
+        byte[] replacement = [3, 5];
+        bool renamed = false;
+
+        IReadOnlyDictionary<string, byte[]> exported = ThemePackStore.Read(profile.Path, id, Default, CancellationToken.None, prefix =>
+        {
+            if (prefix != renamedPrefix) return;
+            Directory.Move(original, Path.Combine(profile.Path, "renamed"));
+            string newNotes = Path.Combine(packageDirectory, notes);
+            Directory.CreateDirectory(Path.GetDirectoryName(newNotes)!);
+            File.WriteAllBytes(newNotes, replacement);
+            renamed = true;
+        });
+
+        Assert.True(renamed);
+        Assert.Equal(installed, exported[notes]);
+    }
+
     [Fact]
     public async Task SaveUsesTheArchiveLayoutAndKeepsAssetsUntilTheBackupNoLongerReferencesThem()
     {

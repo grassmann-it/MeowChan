@@ -236,6 +236,25 @@ public sealed class GallerySidePanelTests : IDisposable
         Assert.Contains("ToolTip.SetTip(_panelSplitter, resize);", side);
     }
 
+    [Fact]
+    public void TheOverlayPanelKeepsAFocusableHandleWithTheSameStepLimitsAndCommit()
+    {
+        string side = ReadSource("Desktop/GalleryViewer.SidePanel.cs");
+        Assert.Contains("_overlayGrip = new Thumb", side);
+        Assert.Contains("Focusable = true", side);
+        Assert.Contains("ResizeOverlayPanel(e.Key == Key.Left ? PanelSplitterStep : -PanelSplitterStep);", side);
+        Assert.Contains("GallerySidePanel.ClampWidth(current + delta)", side);
+        Assert.Contains("_overlayGrip.DragCompleted += (_, _) => CommitPanelWidth();", side);
+        Assert.Contains("_overlayGrip.KeyUp += (_, _) => CommitPanelWidth();", side);
+        Assert.Contains("AutomationProperties.SetName(_overlayGrip, resize);", side);
+        string overlay = ReadSource("Desktop/GalleryViewer.Overlay.cs");
+        Assert.Contains("_overlayGrip.IsVisible = _contextPanel.IsVisible;", overlay);
+        Assert.Contains("_overlayGrip.IsVisible = false;", overlay);
+        Assert.Contains("(_panelSplitter.IsFocused || _overlayGrip.IsFocused)", ReadSource("Desktop/GalleryViewer.cs"));
+        Assert.Equal(280, GallerySidePanel.ClampWidth(10));
+        Assert.Equal(480, GallerySidePanel.ClampWidth(9999));
+    }
+
     [Theory]
     // docked from 900 dip: the wish, while the picture keeps 300 dip
     [InlineData(480, 1440, false, false, 480)]
@@ -313,7 +332,8 @@ public sealed class GallerySidePanelTests : IDisposable
         // Placement keeps the existing rule; only the widths come from the host.
         string overlay = ReadSource("Desktop/GalleryViewer.Overlay.cs");
         Assert.Contains("_contextPanel.Width = double.NaN;", overlay);
-        Assert.Contains("ApplyPanelColumns(docked: true", overlay);
+        Assert.Contains("ApplyPanelColumns(docked: _contextPanel.IsVisible", overlay);
+        Assert.Contains("MoveOverlayControl(_overlayGrip, OverlayHost);", overlay);
         Assert.DoesNotContain("_contextPanel.Width = 320;", overlay);
         Assert.Contains("GallerySidePanel.EffectiveWidth(_panelWidth", ReadSource("Desktop/GalleryViewer.Overflow.cs"));
         // Not touched by this package.

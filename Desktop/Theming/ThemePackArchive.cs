@@ -17,7 +17,7 @@ namespace MeowChan.Desktop.Theming;
 internal sealed record ThemePack(ThemeFileData Theme, IReadOnlyDictionary<string, byte[]> Files)
 {
     internal bool HasReferencedAssets => Theme.Document is { } document &&
-        (ThemePackArchive.AssetPaths(document).Any() || ThemeFontValidator.Slots(document).Any());
+        document.PackageAssetPaths().Any();
 }
 
 internal static class ThemePackArchive
@@ -191,20 +191,12 @@ internal static class ThemePackArchive
         if (string.IsNullOrWhiteSpace(document.Meta.License)
             || !UserThemeLibrary.IsPackLicense(document.Meta.License)) throw Invalid();
         var paths = names.ToHashSet(StringComparer.Ordinal);
-        foreach (var (path, directoryAllowed) in AssetPaths(document))
+        foreach (var (path, directoryAllowed) in document.PackageAssetPaths())
         {
             if (path is Manifest or Theme || !paths.Contains(path) &&
                 (!directoryAllowed || !paths.Any(name => name.StartsWith(path + "/", StringComparison.Ordinal)))) throw Invalid();
         }
         return parsed;
-    }
-
-    internal static IEnumerable<(string Path, bool DirectoryAllowed)> AssetPaths(ThemeTokenDocument document)
-    {
-        if (document.Assets?.Icons is { } icons && icons.StartsWith("pack:", StringComparison.Ordinal))
-            yield return (icons[5..], true);
-        if (document.Assets?.Mascot is { } mascot && mascot.StartsWith("pack:", StringComparison.Ordinal))
-            yield return (mascot[5..], true);
     }
 
     internal static int PackBytes(ThemePackageLimits limits) =>

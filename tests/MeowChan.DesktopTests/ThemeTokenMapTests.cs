@@ -17,7 +17,8 @@ public sealed class ThemeTokenMapTests
         ThemeTokenMap map = ThemeTokens.ForTheme(theme);
         Dictionary<string, XElement> resources = Resources(theme);
         string[] classified = ThemeTokens.Seeds.Concat(map.Mirrors.Keys).Concat(map.Variations.Keys)
-            .Append(ThemeTokens.ShadowSeed).Concat(ThemeTokens.ShadowMirrors.Keys).ToArray();
+            .Append(ThemeTokens.ShadowSeed).Concat(ThemeTokens.ShadowMirrors.Keys)
+            .Concat(ThemeTokens.ElevationShadowKeys).Concat(ThemeTokens.AccentGlowShadowKeys).ToArray();
 
         // Exact inventory in BOTH directions: unknown/new keys, deleted keys, stale mappings,
         // overlapping classes and Light-only keys accidentally applied to Dark all fail.
@@ -192,6 +193,21 @@ public sealed class ThemeTokenMapTests
             Assert.Equal(ThemeTokens.ShadowSeed, seed);
             Assert.Equal(Value(resources, seed), Value(resources, mirror));
         }
+    }
+
+    [Theory, InlineData("Dark"), InlineData("Light")]
+    public void ElevationAndFocusGlowShadowTokensAreClassifiedAndDefined(string themeName)
+    {
+        ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(themeName);
+        ThemeTokenMap map = ThemeTokens.ForTheme(theme);
+        Dictionary<string, XElement> resources = Resources(theme);
+        foreach (string key in ThemeTokens.ElevationShadowKeys.Concat(ThemeTokens.AccentGlowShadowKeys))
+        {
+            Assert.Equal(ThemeTokenClassification.Shadow, map.Classify(key));
+            Assert.False(ThemeTokens.Seeds.Contains(key));
+            Assert.True(resources.ContainsKey(key), $"{theme}: missing shadow token {key}");
+        }
+        Assert.Equal(Value(resources, ThemeTokens.ShadowSeed), Value(resources, "Workspace.Shadow.Popup"));
     }
 
     [Theory, InlineData("Dark"), InlineData("Light")]

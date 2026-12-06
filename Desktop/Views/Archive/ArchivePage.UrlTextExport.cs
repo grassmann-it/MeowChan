@@ -61,7 +61,7 @@ public partial class ArchivePage
             BackgroundNotification?.Invoke(new SystemNotificationRequest(
                 SystemNotificationKind.Export,
                 Texts.T("systemNotify.export.title"),
-                Texts.T("systemNotify.export.linksBody", 1),
+                Texts.T("systemNotify.export.linksBody"),
                 Tag: "export:links"));
         }
         void OwnerClosing(object? sender, WindowClosingEventArgs e) => cancellation.Cancel();

@@ -37,33 +37,33 @@ internal sealed class ManualImportDialog : Window, IDisposable
 {
     private readonly ManualImportSession _session;
     private readonly Func<PrivateTagStoreSnapshot?> _tagSnapshot;
-    private readonly TextBlock _intro = new() { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
-    private readonly TextBlock _target = new() { Name = "ManualImportTarget", TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
-    private readonly TextBlock _rootsLabel = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly StackPanel _roots = new() { Name = "ManualImportRoots", Spacing = 4 };
+    private readonly TextBlock _intro = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _target = new() { Name = "ManualImportTarget", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
+    private readonly TextBlock _rootsLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
+    private readonly StackPanel _roots = new() { Name = "ManualImportRoots", Spacing = WorkspaceMetrics.Space4 };
     private readonly Button _addFiles = new() { Name = "ManualImportAddFiles" };
     private readonly Button _addFolder = new() { Name = "ManualImportAddFolder" };
     private readonly CheckBox _subfolders = new() { Name = "ManualImportSubfolders" };
     private readonly CheckBox _otherFiles = new() { Name = "ManualImportOtherFiles" };
-    private readonly ProgressBar _progress = new() { Name = "ManualImportProgress", Minimum = 0, Maximum = 1, IsVisible = false, Height = 6 };
+    private readonly ProgressBar _progress = new() { Name = "ManualImportProgress", Minimum = 0, Maximum = 1, IsVisible = false, Height = 4 };
     private readonly TextBlock _progressText = new() { Name = "ManualImportProgressText", TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _counts = new() { Name = "ManualImportCounts", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
-    private readonly TextBlock _duplicateHint = new() { Name = "ManualImportDuplicateHint", TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
-    private readonly ListBox _list = new() { Name = "ManualImportList", MaxHeight = 240, MinHeight = 80 };
+    private readonly TextBlock _counts = new() { Name = "ManualImportCounts", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold, Classes = { "tnum" } };
+    private readonly TextBlock _duplicateHint = new() { Name = "ManualImportDuplicateHint", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
+    private readonly ListBox _list = new() { Name = "ManualImportList", MaxHeight = 320, MinHeight = 120 };
     private readonly TextBlock _nameLabel = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _name = new() { Name = "ManualImportBatchName", MaxLength = ManualImportCatalogStore.MaximumBatchNameLength };
     private readonly TextBlock _tagsLabel = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly WrapPanel _tagChips = new() { Name = "ManualImportTagChips", ItemSpacing = 8, LineSpacing = 8 };
+    private readonly WrapPanel _tagChips = new() { Name = "ManualImportTagChips", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
     private readonly IdentitySuggestionBox _tagInput = new() { Name = "ManualImportTagInput", ReleaseEscape = true };
     private readonly Button _tagAdd = new() { Name = "ManualImportTagAdd" };
     private readonly TextBlock _error = new() { Name = "ManualImportError" };
     private readonly TextBlock _status = new() { Name = "ManualImportStatus", TextWrapping = TextWrapping.Wrap };
     private readonly Button _import = new() { Name = "ManualImportStart", Classes = { "primary" } };
     private readonly Button _cancel = new() { Name = "ManualImportCancel" };
-    private readonly Button _showBatch = new() { Name = "ManualImportShowBatch", Classes = { "primary" }, IsVisible = false };
+    private readonly Button _showBatch = new() { Name = "ManualImportShowBatch", IsVisible = false };
     private readonly Button _close = new() { Name = "ManualImportClose" };
     private readonly SourceTagSuggestions _sources = new();
-    private readonly Grid _tagRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+    private readonly Grid _tagRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
     private readonly TaskCompletionSource _lifetimeEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _closed;
     private bool _syncing;
@@ -122,17 +122,28 @@ internal sealed class ManualImportDialog : Window, IDisposable
         WrapPanel switches = new() { ItemSpacing = WorkspaceMetrics.Space12, LineSpacing = WorkspaceMetrics.Space4, Children = { _subfolders, _otherFiles } };
         Grid tagRow = _tagRow;
         tagRow.Children.Add(_tagInput); tagRow.Children.Add(_tagAdd); Grid.SetColumn(_tagAdd, 1);
-        StackPanel body = new()
-        {
-            Spacing = WorkspaceMetrics.Space8,
-            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset)
-        };
-        foreach (Control control in new Control[] { _intro, _target, _rootsLabel, _roots, pick, switches, _progress, _progressText,
-            _counts, _duplicateHint, _list, _nameLabel, _name, _tagsLabel, _tagChips, tagRow })
-            body.Children.Add(control);
-        // The body scrolls between the title bar and the fixed footer; Import is the primary action (right-most, like Show batch).
-        Border footer = DialogFooter.Build(_import, [_cancel, _close, _showBatch], _status);
-        DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer, DialogFrame.ErrorStrip(_error)), modal: false, captionName: "ManualImportChrome");
+        // Three quiet cards instead of sixteen loose controls: files and options; the preview of what will happen; batch name and tags.
+        // The intro is the dialog header. The body scrolls as a whole; the preview list keeps a bounded height of its own (120 to 320).
+        StackPanel filesBody = new() { Spacing = WorkspaceMetrics.Space8 };
+        foreach (Control control in new Control[] { _target, _rootsLabel, _roots, pick, switches }) filesBody.Children.Add(control);
+        StackPanel previewBody = new() { Spacing = WorkspaceMetrics.Space8 };
+        foreach (Control control in new Control[] { _progress, _progressText, _counts, _duplicateHint, _list }) previewBody.Children.Add(control);
+        Control previewCard = DialogSections.Section(null, previewBody);
+        // The card stands only while one of its parts shows (nothing is chosen yet: no empty frame).
+        void RefreshPreviewCard() => previewCard.IsVisible = previewBody.Children.Any(child => child.IsVisible);
+        foreach (Control part in previewBody.Children)
+            part.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) RefreshPreviewCard(); };
+        RefreshPreviewCard();
+        StackPanel batchBody = new() { Spacing = WorkspaceMetrics.Space8 };
+        foreach (Control control in new Control[] { _nameLabel, _name, _tagsLabel, _tagChips, tagRow }) batchBody.Children.Add(control);
+        Control batchCard = DialogSections.Section(null, batchBody);
+        // After the import the batch and its tags are final: the card goes with the name field.
+        _name.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) batchCard.IsVisible = _name.IsVisible; };
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12 };
+        body.Children.Add(DialogSections.Section(null, filesBody)); body.Children.Add(previewCard); body.Children.Add(batchCard);
+        // One loud action: Import (primary) while nothing is imported; afterwards Close takes the primary look and Show batch moves to the left edge.
+        Border footer = DialogFooter.Build(_import, [_cancel, _close], _status, statusAbove: true, leading: [_showBatch]);
+        DialogWindow.Frame(this, DialogFrame.Build(DialogSections.Subtitle(_intro), DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: false, captionName: "ManualImportChrome");
 
         _subfolders.IsCheckedChanged += (_, _) =>
         {
@@ -452,6 +463,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
         _import.Content = _session.NewCount > 0 ? Texts.Count("import.start", _session.NewCount) : Texts.T("import.start.linkOnly");
         AutomationProperties.SetName(_import, _import.Content as string ?? string.Empty);
         _cancel.IsVisible = _session.Busy;
+        _close.Classes.Set("primary", done);
         _showBatch.IsVisible = done && _session.Outcome is { Batch: var batch } && batch.Count(ManualImportItemState.Committed) > 0 && ShowBatch != null;
 
         RefreshStatus();

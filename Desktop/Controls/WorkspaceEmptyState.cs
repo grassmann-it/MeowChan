@@ -1,37 +1,131 @@
 using System;
 using System.Linq;
+using Avalonia.Automation;
 using Avalonia.Controls;
 
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>
-/// DS-P3: the one empty-state pattern of a list or grid surface: centred in the area, one muted sentence and at most one primary
-/// next step below it (Downloads threads and boards, Archive, Media). Alignment, width, margin and spacing come from the
-/// <c>Workspace.Size.EmptyStateWidth</c>, <c>Workspace.Inset.EmptyState</c> and <c>Workspace.Space.12</c> tokens through the style in
-/// WorkspaceStyles.axaml; the sentence takes the <see cref="TextClass"/> class. A page keeps its own names, texts and actions and
-/// decides when the state is visible; code-built pages create the control and add the sentence and the action. A short inline sentence at the top of a list (Sources, Diagnostics) stays what it was.
+/// DS-P3/UIX-15: the one empty-state pattern of a list or grid surface. A state is centred in its area, keeps one muted sentence and at
+/// most one next step. UIX-15 adds an optional display title and the theme's Mila/Simba mascot; the compact form puts the mascot beside
+/// the copy for the first-run dialog. Alignment, width, margin, spacing, typography and mascot size come from Workspace tokens through
+/// WorkspaceStyles.axaml. A page keeps its own names, texts and actions and decides when the state is visible.
 /// </summary>
 /// <remarks>
 /// Rule 2.6 (polish plan 04.12.2026): the state stands in the area that otherwise shows the content, never as a line at the top left of
 /// a large area or in a footer. "Filtered empty" and "really empty" are two sentences; the filtered one offers "Reset filters" as its
-/// action. A dependent area (details, preview) without a selection uses the same control without an action. Code-built surfaces use
-/// <see cref="Create"/> and <see cref="Show"/>, which keep the one sentence and the at most one action.
+/// action. A dependent area (details, preview) without a selection uses the same control. Existing callers that do not set
+/// <see cref="Title"/> keep the former sentence-only shape.
 /// </remarks>
 internal sealed class WorkspaceEmptyState : StackPanel
 {
     /// <summary>The style class of the sentence: muted body text, centred and wrapped.</summary>
     internal const string TextClass = "workspace-empty-text";
 
+    /// <summary>The style class of the optional UIX-15 display title.</summary>
+    internal const string TitleClass = "workspace-empty-title";
+
+    /// <summary>The style class of the theme-following Mila/Simba image.</summary>
+    internal const string MascotClass = "workspace-empty-mascot";
+
+    /// <summary>The style class of the compact first-run form.</summary>
+    internal const string CompactClass = "workspace-empty-compact";
+
+    /// <summary>The style class of the copy column in the compact form.</summary>
+    internal const string CompactContentClass = "workspace-empty-compact-content";
+
     /// <summary>The name of the sentence <see cref="Create"/> makes, unless the caller names it.</summary>
     internal const string SentenceName = "WorkspaceEmptyStateText";
 
-    /// <summary>The sentence of the state (the first text with <see cref="TextClass"/>), or null before one is added.</summary>
-    internal TextBlock? Sentence => Children.OfType<TextBlock>().FirstOrDefault(text => text.Classes.Contains(TextClass));
+    /// <summary>The name of the optional title.</summary>
+    internal const string TitleName = "WorkspaceEmptyStateTitle";
 
+    /// <summary>The name of the theme-following mascot.</summary>
+    internal const string MascotName = "WorkspaceEmptyStateMascot";
+
+    /// <summary>The name of the compact copy column.</summary>
+    internal const string CompactContentName = "WorkspaceEmptyStateCompactContent";
+
+    private Image? _mascot;
+    private bool _mascotFollowing;
+    private TextBlock? _titleText;
+    private StackPanel? _compactContent;
+    private string? _title;
+    private bool _compact;
+    private bool _automationOwned;
     private Control? _action;
 
+    private Panel ContentOwner => _compactContent ?? this;
+
+    /// <summary>The sentence of the state (the first text with <see cref="TextClass"/>), or null before one is added.</summary>
+    internal TextBlock? Sentence => ContentOwner.Children.OfType<TextBlock>().FirstOrDefault(text => text.Classes.Contains(TextClass));
+
     /// <summary>The one next step below the sentence, or null.</summary>
-    internal Control? Action => _action ??= Children.OfType<Button>().FirstOrDefault();
+    internal Control? Action => _action ??= ContentOwner.Children.OfType<Button>().FirstOrDefault();
+
+    /// <summary>The optional display title.</summary>
+    internal string? Title
+    {
+        get => _title;
+        set
+        {
+            string? normalized = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (string.Equals(_title, normalized, StringComparison.Ordinal)) return;
+            _title = normalized;
+            if (normalized == null)
+            {
+                RemoveHeader();
+                UpdateAutomation();
+                return;
+            }
+
+            EnsureTitleText().Text = normalized;
+            EnsureMascot();
+            PlaceHeader();
+            UpdateAutomation();
+        }
+    }
+
+    /// <summary>The compact form keeps the mascot beside the title, sentence and action.</summary>
+    internal bool IsCompact
+    {
+        get => _compact;
+        set
+        {
+            if (_compact == value) return;
+            _compact = value;
+            if (value)
+            {
+                StackPanel compact = new() { Name = CompactContentName, Classes = { CompactContentClass } };
+                _compactContent = compact;
+                Control[] content = Children.Where(child => !ReferenceEquals(child, _mascot)).ToArray();
+                foreach (Control child in content) Children.Remove(child);
+                // The title is already one of the children (PlaceHeader put it there): each child moves exactly once.
+                foreach (Control child in content) compact.Children.Add(child);
+                Children.Add(compact);
+                Classes.Add(CompactClass);
+            }
+            else
+            {
+                Classes.Remove(CompactClass);
+                if (_compactContent != null)
+                {
+                    Control[] content = _compactContent.Children.ToArray();
+                    _compactContent.Children.Clear();
+                    foreach (Control child in content) Children.Add(child);
+                    Children.Remove(_compactContent);
+                    _compactContent = null;
+                }
+            }
+            PlaceHeader();
+        }
+    }
+
+    /// <summary>The theme-following mascot, created only for a titled state.</summary>
+    internal Image? Mascot => _mascot;
+
+    /// <summary>The stable title text block, created only for a titled state.</summary>
+    internal TextBlock? TitleText => _titleText;
 
     /// <summary>
     /// A new empty state with <paramref name="sentence"/> and at most one <paramref name="action"/> (a button the caller names and wires).
@@ -47,26 +141,111 @@ internal sealed class WorkspaceEmptyState : StackPanel
 
     /// <summary>
     /// Shows <paramref name="sentence"/> and replaces the action with <paramref name="action"/> (null removes it): the switch between
-    /// "really empty" and "filtered empty" (with "Reset filters"). The sentence keeps its control, so a screen reader's place survives.
+    /// "really empty" and "filtered empty" (with "Reset filters"). The sentence and optional title keep their controls, so a screen
+    /// reader's place survives. A non-null <paramref name="title"/> opts into the UIX-15 mascot/title form.
     /// </summary>
-    internal void Show(string sentence, Control? action = null)
+    internal void Show(string sentence, Control? action = null, string? title = null)
     {
         ArgumentNullException.ThrowIfNull(sentence);
+        if (title != null) Title = title;
         TextBlock text = Sentence ?? AddSentence();
         text.Text = sentence;
+        UpdateAutomation();
         Control? current = Action;
         if (ReferenceEquals(current, action)) return;
-        if (current != null) Children.Remove(current);
+        if (current != null && current.Parent is Panel owner) owner.Children.Remove(current);
         _action = action;
         if (action == null) return;
-        if (action.Parent is Panel owner) owner.Children.Remove(action);
-        Children.Add(action);
+        if (action.Parent is Panel previous) previous.Children.Remove(action);
+        ContentOwner.Children.Add(action);
     }
 
     private TextBlock AddSentence()
     {
         TextBlock text = new() { Name = SentenceName, Classes = { TextClass } };
-        Children.Insert(0, text);
+        int index = _titleText == null ? 0 : ReferenceEquals(ContentOwner, _compactContent) ? 1 : 2;
+        ContentOwner.Children.Insert(index, text);
         return text;
+    }
+
+    private TextBlock EnsureTitleText()
+    {
+        if (_titleText != null) return _titleText;
+        _titleText = new TextBlock { Name = TitleName, Classes = { TitleClass } };
+        return _titleText;
+    }
+
+    private Image EnsureMascot()
+    {
+        if (_mascot != null) return _mascot;
+        Image mascot = new() { Name = MascotName, Classes = { MascotClass }, IsHitTestVisible = false };
+        AutomationProperties.SetAccessibilityView(mascot, AccessibilityView.Raw);
+        mascot.AttachedToVisualTree += (_, _) => FollowMascot();
+        _mascot = mascot;
+        _mascotFollowing = false;
+        return mascot;
+    }
+
+    private void FollowMascot()
+    {
+        if (_mascotFollowing || _mascot == null) return;
+        _mascotFollowing = true;
+        Image mascot = _mascot;
+        ThemeLogo.Follow(mascot, variant => mascot.Source = ThemeLogo.BitmapFor(variant));
+    }
+
+    private void PlaceHeader()
+    {
+        if (_compact)
+        {
+            if (_mascot != null)
+            {
+                Children.Remove(_mascot);
+                Children.Insert(0, _mascot);
+            }
+            if (_titleText != null && _compactContent != null)
+            {
+                _compactContent.Children.Remove(_titleText);
+                _compactContent.Children.Insert(0, _titleText);
+            }
+            return;
+        }
+
+        if (_mascot != null)
+        {
+            Children.Remove(_mascot);
+            Children.Insert(0, _mascot);
+        }
+        if (_titleText != null)
+        {
+            Children.Remove(_titleText);
+            Children.Insert(_mascot != null ? 1 : 0, _titleText);
+        }
+    }
+
+    private void RemoveHeader()
+    {
+        if (_titleText?.Parent is Panel titleOwner) titleOwner.Children.Remove(_titleText);
+        _titleText = null;
+        if (_mascot?.Parent is Panel mascotOwner) mascotOwner.Children.Remove(_mascot);
+        _mascot = null;
+    }
+
+    internal void RefreshAutomation() => UpdateAutomation();
+
+    private void UpdateAutomation()
+    {
+        if (_title != null)
+        {
+            AutomationProperties.SetName(this, _title);
+            AutomationProperties.SetHelpText(this, Sentence?.Text ?? string.Empty);
+            _automationOwned = true;
+        }
+        else if (_automationOwned)
+        {
+            AutomationProperties.SetName(this, string.Empty);
+            AutomationProperties.SetHelpText(this, string.Empty);
+            _automationOwned = false;
+        }
     }
 }

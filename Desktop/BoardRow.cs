@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Collections.Generic;
 using MeowChan.Desktop.Localization;
+using MeowChan.Http;
 
 namespace MeowChan.Desktop;
 
@@ -22,6 +23,10 @@ public sealed class BoardRow : INotifyPropertyChanged, IDisposable
     public string Status { get; private set; } = string.Empty;
     public string ErrorDetails { get; private set; } = string.Empty;
     public string DownloadDirectory { get; private set; } = string.Empty;
+    /// <summary>Precomputed problem flag for status filtering.</summary>
+    public bool HasProblem { get; private set; }
+    /// <summary>Precomputed waiting flag for status filtering.</summary>
+    public bool IsWaitingStatus { get; private set; }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -61,6 +66,9 @@ public sealed class BoardRow : INotifyPropertyChanged, IDisposable
                 + " · " + DiagnosticFailurePresentation.Headline(failure, DiagnosticOperation.Board);
         ErrorDetails = snapshot.LastCheckFailure is FailureInfo detail
             ? DiagnosticFailurePresentation.Inspector(detail, DiagnosticOperation.Board) : string.Empty;
+        HasProblem = snapshot.LastCheckFailure != null;
+        IsWaitingStatus = !HasProblem
+            && snapshot.RequestProgress?.Phase is RequestPolicyPhase.WaitingForAdmission or RequestPolicyPhase.Cooldown;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
     }
 

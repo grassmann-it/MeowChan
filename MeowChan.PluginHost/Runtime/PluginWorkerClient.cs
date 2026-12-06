@@ -4,6 +4,8 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan.PluginHost.Runtime;
 
+internal sealed record PluginWorkerRecoveryOutcome(long RegistrationId, long RecoveryCount = 0, bool RequiresIntervention = false);
+
 internal sealed class PluginWorkerClient : IPluginWorkerClient
 {
     private static long _nextRegistration;
@@ -29,7 +31,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private volatile bool _crashIsolated;
     private long _automaticAttempts;
     private int _consecutiveFailedStarts;
-    private long _recoveryCount;
+    private volatile PluginWorkerRecoveryOutcome _recoveryOutcome = new(Interlocked.Increment(ref _nextRegistration));
     private volatile bool _disposed;
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
@@ -44,8 +46,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     public DateTimeOffset LastUsed => new(Interlocked.Read(ref _lastUsedUtcTicks), TimeSpan.Zero);
     public PluginDescription Description { get; private set; } = null!;
     public PluginWorkerIdentity Identity => _identity;
-    internal long RegistrationId { get; } = Interlocked.Increment(ref _nextRegistration);
-    internal bool HasRecoveryOutcome => _state == "intervention-required" || Interlocked.Read(ref _recoveryCount) > 0;
+    internal PluginWorkerRecoveryOutcome RecoveryOutcome => _recoveryOutcome;
     internal (long RssBytes, long CpuMs) SampleResources() => _slot?.Connection.SampleResources() ?? default;
 
     public PluginWorkerSnapshot Snapshot
@@ -53,7 +54,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         get
         {
             // Pair with publication after slot/state assignment: don't attach a newer count to an older slot read.
-            long recoveryCount = Interlocked.Read(ref _recoveryCount);
+            long recoveryCount = RecoveryOutcome.RecoveryCount;
             return (_slot is WorkerSlotLease slot
                 ? slot.Snapshot with { State = slot.IsAlive ? _state : "unavailable" }
                 : new PluginWorkerSnapshot(_identity, _state, null, _lastSnapshot?.FailureCode, _lastSnapshot?.FailureMessage, _lastSnapshot?.Logs ?? []))
@@ -100,10 +101,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             {
                 token = recovery!.Token;
                 token.ThrowIfCancellationRequested();
-                DateTimeOffset now = DateTimeOffset.UtcNow;
-                TimeSpan window = TimeSpan.FromMinutes(_options.RestartWindowMinutes);
-                while (_restarts.TryPeek(out DateTimeOffset first) && now - first > window) _restarts.Dequeue();
-                if (_state == "intervention-required" || _restarts.Count >= _options.MaximumAutomaticRestarts)
+                if (_state == "intervention-required" || IsRestartWindowExhausted())
                 {
                     RequireIntervention();
                     throw new PluginWorkerException("restart-limit", "Automatic worker restart limit reached. Explicit retry is required.");
@@ -124,11 +122,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             _consecutiveFailedStarts = 0;
             MarkUsed();
             _state = "ready"; _hadFailure = false;
-            if (recovered)
-            {
-                Interlocked.Increment(ref _recoveryCount);
-                _manager.NotifyRecoveryChanged(this);
-            }
+            if (recovered) PublishRecoveryOutcome(RecoveryOutcome with { RecoveryCount = RecoveryOutcome.RecoveryCount + 1 });
             _ = RecoverOnExitAsync(slot);
             return slot;
         }
@@ -136,10 +130,11 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         {
             if (_state == "waiting-for-worker" && _hadFailure && _lastSnapshot != null && exception is PluginWorkerException failure)
                 _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
-            // Independent of the sliding rate limit: a broken startup must stop even
-            // when the backoff ages earlier attempts out of that window.
+            // The failed-start series and the rolling restart budget are independent limits:
+            // the series also stops a broken startup once slow attempts age out of the window,
+            // and an exhausted window stops the series without either limit raising the other.
             if (_automaticAttempts != attemptsBefore && !token.IsCancellationRequested && exception is not OperationCanceledException
-                && ++_consecutiveFailedStarts >= Math.Min(_options.MaximumConsecutiveFailedStarts, _options.MaximumAutomaticRestarts))
+                && (++_consecutiveFailedStarts >= _options.MaximumConsecutiveFailedStarts || IsRestartWindowExhausted()))
                 RequireIntervention();
             if (!_disposed && _state != "intervention-required") _state = "unavailable";
             throw;
@@ -148,8 +143,24 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
 
     private void RequireIntervention()
     {
-        if (_state == "intervention-required") return;
         _state = "intervention-required";
+        if (!RecoveryOutcome.RequiresIntervention)
+            PublishRecoveryOutcome(RecoveryOutcome with { RequiresIntervention = true });
+    }
+
+    // Callers hold _connectionGate, which serializes every access to _restarts.
+    private bool IsRestartWindowExhausted()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        TimeSpan window = TimeSpan.FromMinutes(_options.RestartWindowMinutes);
+        while (_restarts.TryPeek(out DateTimeOffset first) && now - first > window) _restarts.Dequeue();
+        return _restarts.Count >= _options.MaximumAutomaticRestarts;
+    }
+
+    private void PublishRecoveryOutcome(PluginWorkerRecoveryOutcome outcome)
+    {
+        // A later process exit or idle eviction must not erase a successful transition.
+        _recoveryOutcome = outcome;
         _manager.NotifyRecoveryChanged(this);
     }
 
@@ -251,7 +262,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             try
             {
                 await EnsureConnectionAsync(linked.Token, manualRetry: true).ConfigureAwait(false);
-                if (wasBlocked) _manager.NotifyRecoveryChanged(this);
+                if (wasBlocked) PublishRecoveryOutcome(RecoveryOutcome with { RequiresIntervention = false });
             }
             catch (Exception exception) when (wasBlocked && !_disposed)
             {

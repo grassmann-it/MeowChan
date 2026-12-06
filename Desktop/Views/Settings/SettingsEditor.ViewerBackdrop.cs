@@ -7,14 +7,13 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-/// <summary>FX-05 viewer blurred backdrop, battery/RDP effects guard, and backdrop cache bound in SettingsEditor.</summary>
+/// <summary>FX-05/FX-07 viewer blurred/ambient backdrop, battery/RDP effects guard, and backdrop cache bound in SettingsEditor.</summary>
 public partial class SettingsEditor
 {
     private SettingsChoice? _selectedViewerBackdropMode;
     private double _viewerBackdropIntensityPercent = Config.ViewerBackdropIntensityPercentDefault;
     private decimal? _viewerBackdropCacheEntries = Config.ViewerBackdropCacheEntriesDefault;
 
-    public string EffectsHeadingLabel => Texts.T("settings.effects");
     public string ViewerBackdropModeLabel => Texts.T("settings.viewerBackdrop");
     public string ViewerBackdropModeHint => Texts.T("settings.viewerBackdrop.hint");
     public string ViewerBackdropIntensityPercentLabel => Texts.T("settings.viewerBackdropIntensity");
@@ -76,6 +75,7 @@ public partial class SettingsEditor
         [
             new SettingsChoice(Config.ViewerBackdropModeSolid, Texts.T("settings.viewerBackdrop.solid")),
             new SettingsChoice(Config.ViewerBackdropModeBlurredMedia, Texts.T("settings.viewerBackdrop.blurredMedia")),
+            new SettingsChoice(Config.ViewerBackdropModeAmbient, Texts.T("settings.viewerBackdrop.ambient")),
         ];
         Raise(new[] { nameof(ViewerBackdropModeChoices) });
         SettingsChoice selected = ViewerBackdropModeChoices.FirstOrDefault(item => item.Value == normalized) ?? ViewerBackdropModeChoices[0];
@@ -141,7 +141,6 @@ public partial class SettingsEditor
 
     private void RaiseViewerBackdropTextsChanged() => Raise(
     [
-        nameof(EffectsHeadingLabel),
         nameof(ViewerBackdropModeLabel),
         nameof(ViewerBackdropModeHint),
         nameof(ViewerBackdropIntensityPercentLabel),

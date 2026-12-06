@@ -471,7 +471,7 @@ public sealed class GalleryTagPanelTests : IDisposable
         IReadOnlySet<string> awaiting = QuickTagCommands.AwaitingHandler;
         IEnumerable<string> wired = QuickTagCommands.All.Where(id => !awaiting.Contains(id));
         Assert.Equal(GalleryTagPanelCommands.Handled.OrderBy(x => x, StringComparer.Ordinal), wired.OrderBy(x => x, StringComparer.Ordinal));
-        Assert.Equal(17, GalleryTagPanelCommands.Handled.Count); // PT3 wired the stamp (stamp-apply) in the panel
+        Assert.Equal(18, GalleryTagPanelCommands.Handled.Count); // PT3 wired the stamp (stamp-apply), K1 copy-previous in the panel
         Assert.DoesNotContain(QuickTagCommands.MarkNext, awaiting);
         Assert.DoesNotContain(QuickTagCommands.MarkPrevious, awaiting);
         foreach (string id in GalleryTagPanelCommands.Handled) Assert.NotNull(GalleryTagPanelCommands.RouteOf(id));
@@ -494,16 +494,19 @@ public sealed class GalleryTagPanelTests : IDisposable
         Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.Next), Route(Key.PageDown, KeyModifiers.None));
         Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.Previous), Route(Key.PageUp, KeyModifiers.None));
         Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.CommitNext), Route(Key.Enter, primary));
+        Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.CopyPrevious), Route(Key.V, primary | KeyModifiers.Shift));
         Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.ThreadSection), Route(Key.T, primary));
         Assert.Equal(GalleryTagPanelCommands.RouteOf(QuickTagCommands.Undo), Route(Key.Z, primary));
-        // Option+digit belongs to text input on macOS while the tag field has focus.
+        // K1: Ctrl+digit on macOS (Alt+digit on Windows/Linux) toggles suggestions in both the strip and the field;
+        // Option+digit stays text input in the tag field on macOS.
         for (int number = 1; number <= 9; number++)
         {
             Key key = Key.D0 + number;
             QuickTagKeyRoute? suggestion = GalleryTagPanelCommands.RouteOf(QuickTagCommands.Suggestion(number));
             Assert.Equal(suggestion, Route(key, choose, QuickTagFocus.Suggestions));
-            Assert.Equal(platform == ShortcutPlatform.MacOS ? QuickTagKeyRoute.None : suggestion,
-                Route(key, choose, QuickTagFocus.Field));
+            Assert.Equal(suggestion, Route(key, choose, QuickTagFocus.Field));
+            if (platform == ShortcutPlatform.MacOS)
+                Assert.Equal(QuickTagKeyRoute.None, Route(key, KeyModifiers.Alt, QuickTagFocus.Field));
         }
         // Tag names stay typeable: a bare digit in the field is text, and Page Down in an open list belongs to the list.
         Assert.Equal(QuickTagKeyRoute.None, Route(Key.D3, KeyModifiers.None));
@@ -648,6 +651,18 @@ public sealed class GalleryTagPanelTests : IDisposable
                     Assert.Contains(placeholder.Value, value);
             }
         }
+    }
+
+    // r15-ui-h3 (Befund 10): the dock header and its empty hint must name the thread with the same term the rest of the panel uses.
+    [Fact]
+    public void TheRussianThreadDockNamesTheThreadWithTheThreadTerm()
+    {
+        Texts.SetLanguage("ru");
+        string name = Texts.T("tags.quick.dock.name"), hint = Texts.T("tags.quick.dock.threadEmpty");
+        Assert.Contains("тред", name, StringComparison.Ordinal);
+        Assert.Contains("тред", hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("тем", name, StringComparison.Ordinal);
+        Assert.DoesNotContain("тем", hint, StringComparison.Ordinal);
     }
 
     private sealed record GalleryTagPanelCatalogEntry(string Key, string English);

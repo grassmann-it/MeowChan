@@ -20,6 +20,8 @@ internal sealed record PersonalDesignOverrides(
     string? UiFontFamily = null,
     string? ReadingFontFamily = null,
     string? MonoFontFamily = null,
+    double? ReaderFontDip = null,
+    double? ReaderLineHeightScale = null,
     int SystemFontConfigKiB = SystemFontCatalog.ConfigKiBDefault)
 {
     internal static PersonalDesignOverrides Empty { get; } = new();
@@ -135,10 +137,12 @@ internal static class ThemeTokenResolver
             ? ElevationProfile.Flat
             : personal.ElevationProfile ?? themeSection?.Profile ?? builtIn.Profile;
 
-        double tintHint = system.ReducedTransparency || system.HighContrast
-            ? DesignTokenBounds.SurfaceTintHintDefault
-            : Math.Clamp(surfaceSection?.TintHint ?? builtIn.SurfaceTintHint,
-                DesignTokenBounds.SurfaceTintHintMin, DesignTokenBounds.SurfaceTintHintMax);
+        // A theme states no tint preference when it omits surface.tintHint; an explicit 1.0 asks for a fully opaque surface.
+        double? tintHint = system.ReducedTransparency || system.HighContrast
+            ? DesignTokenBounds.SurfaceTintHintMax
+            : surfaceSection?.TintHint;
+        if (tintHint is { } requested)
+            tintHint = Math.Clamp(requested, DesignTokenBounds.SurfaceTintHintMin, DesignTokenBounds.SurfaceTintHintMax);
 
         return new ElevationTokens(
             Theme: builtIn.Theme,
@@ -175,6 +179,19 @@ internal static class ThemeTokenResolver
             LineHeightDip = TypographyTokens.ScaleDip(role.LineHeightDip, effective),
         };
 
+        string? uiFont = PersonalAppearance.NormalizeFontFamily(personal.UiFontFamily)
+            ?? ThemeFontName(themeSection?.Ui, themeSection?.UiFontFamily) ?? builtIn.UiFontFamily;
+        string? readingFont = PersonalAppearance.NormalizeFontFamily(personal.ReadingFontFamily)
+            ?? ThemeFontName(themeSection?.Reading, themeSection?.ReadingFontFamily) ?? builtIn.ReadingFontFamily;
+        string? monoFont = PersonalAppearance.NormalizeFontFamily(personal.MonoFontFamily)
+            ?? ThemeFontName(themeSection?.Mono, themeSection?.MonoFontFamily) ?? builtIn.MonoFontFamily;
+        double readerFontDip = personal.ReaderFontDip is { } dip && double.IsFinite(dip)
+            ? Math.Clamp(dip, PersonalAppearance.ReaderFontDipMinimum, PersonalAppearance.ReaderFontDipMaximum)
+            : builtIn.ReaderFontDip;
+        double readerLineHeightScale = personal.ReaderLineHeightScale is { } lh && double.IsFinite(lh)
+            ? Math.Clamp(lh, PersonalAppearance.ReaderLineHeightPercentMinimum / 100d, PersonalAppearance.ReaderLineHeightPercentMaximum / 100d)
+            : builtIn.ReaderLineHeightScale;
+
         return builtIn with
         {
             ThemeScale = themeScale,
@@ -187,6 +204,11 @@ internal static class ThemeTokenResolver
             Subtitle = ScaleRole(builtIn.Subtitle),
             Title = ScaleRole(builtIn.Title),
             Display = ScaleRole(builtIn.Display),
+            UiFontFamily = uiFont,
+            ReadingFontFamily = readingFont,
+            MonoFontFamily = monoFont,
+            ReaderFontDip = readerFontDip,
+            ReaderLineHeightScale = readerLineHeightScale,
             UiFamilyHead = ReaderFonts.ResolveFamilyHead(personal.UiFontFamily, themeSection?.Ui, themeSection?.UiFontFamily,
                 FontSlot.Ui, fonts?.Head(theme, FontSlot.Ui), personal.SystemFontConfigKiB),
             ReadingFamilyHead = ReaderFonts.ResolveFamilyHead(personal.ReadingFontFamily, themeSection?.Reading, themeSection?.ReadingFontFamily,
@@ -195,6 +217,11 @@ internal static class ThemeTokenResolver
                 FontSlot.Mono, fonts?.Head(theme, FontSlot.Mono), personal.SystemFontConfigKiB),
         };
     }
+
+    private static string? ThemeFontName(ThemeFontReference? reference, string? legacy) =>
+        PersonalAppearance.NormalizeFontFamily(reference != null
+            ? (reference.Source is "family" or "bundled" ? reference.Family : null)
+            : legacy);
 
     private static MotionTokens ResolveMotion(
         MotionTokens builtIn,

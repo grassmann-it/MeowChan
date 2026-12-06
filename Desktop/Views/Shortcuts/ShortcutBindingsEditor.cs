@@ -74,7 +74,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private readonly Border _detailFrame = new() { IsVisible = false };
     private readonly TextBlock _noSelection = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errors = new() { Name = ErrorsName, TextWrapping = TextWrapping.Wrap };
-    private readonly KeyGestureInput _capture = new() { MinHeight = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ShortcutKeyGestureInput _capture = new() { MinHeight = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CheckBox _explicit = new();
     private readonly TextBlock _pendingLabel = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _recording = new() { Name = "ShortcutsRecording", TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -98,6 +98,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private Action? _cancelValidationViewportReveal;
     private bool _saving;
     private bool _syncingFilters;
+    private bool _focusMovingToCancel;
     private Action<bool>? _closeDecision;
 
     public ShortcutBindingsEditor() : this(new ShortcutDraftSession(new ShortcutBindingsSection())) { }
@@ -145,9 +146,14 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Bubble);
         _capture.AcceptableKeys = Enum.GetValues<Key>().Where(k => k is not Key.Tab and not Key.Escape).ToList();
         _capture.AddHandler(KeyDownEvent, CaptureKey, RoutingStrategies.Tunnel);
-        _capture.PropertyChanged += (_, e) => { if (e.Property == KeyGestureInput.GestureProperty) ReadCapture(); };
-        _capture.LostFocus += (_, _) => StopCapture();
-        _explicit.IsCheckedChanged += (_, _) => ReadCapture();
+        _capture.PropertyChanged += (_, e) => { if (e.Property == KeyGestureInput.GestureProperty) OnCaptureGestureChanged(); };
+        _capture.LostFocus += (_, e) =>
+        {
+            _focusMovingToCancel = _cancelRecording != null && ReferenceEquals(e.NewFocusedElement, _cancelRecording);
+            try { StopCapture(); }
+            finally { _focusMovingToCancel = false; }
+        };
+        _explicit.IsCheckedChanged += (_, _) => { if (_capture.Gesture is { Key: not Key.None }) ReadCapture(); };
         _session.Changed += OnSessionChanged;
         _errors.LostFocus += (_, _) => CancelValidationViewportReveal();
         DetachedFromVisualTree += (_, _) => { _validationFocusRequest++; CancelValidationViewportReveal(); StopCapture(); };
@@ -271,6 +277,10 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _pendingLabel.Text = _pendingText?.Invoke() ?? "";
         _status.Text = _statusText?.Invoke() ?? StatusSummary();
         _recording.Text = Texts.T("shortcuts.window.recording");
+        _capture.PlaceholderText = Texts.T("settings.shortcutsEditor.capturePlaceholder");
+        _capture.FocusedPlaceholderText = Texts.T("settings.shortcutsEditor.captureFocusedPlaceholder");
+        _capture.ClearButtonLabel = Texts.T("settings.shortcutsEditor.clearRecording");
+        _capture.RefreshKeys();
         AutomationProperties.SetHelpText(_capture, Texts.T("settings.shortcutsEditor.recordHelp"));
         // Keep the freshly localized issue help; generic recorder help must not overwrite it.
         ShowIssues(_session.Issues);
@@ -490,11 +500,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         Localized(promptText, () => Texts.T("shortcuts.window.closePrompt.text"));
         var keep = Button(() => Texts.T("shortcuts.window.keepEditing"), () => ResolveClose(null), _frameTexts);
         var discardClose = Button(() => Texts.T("shortcuts.window.discard"), () => ResolveClose(false), _frameTexts);
+        discardClose.Classes.Add("danger");
         var saveClose = _closeSave = Button(() => Texts.T("shortcuts.window.save"), () => ResolveClose(true), _frameTexts);
         saveClose.Classes.Add("primary");
         var promptRow = new DockPanel { LastChildFill = true };
         var promptButtons = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-        promptButtons.Children.Add(keep); promptButtons.Children.Add(discardClose); promptButtons.Children.Add(saveClose);
+        foreach (Control action in DialogFooter.Order(saveClose, [keep, discardClose])) promptButtons.Children.Add(action);
         DockPanel.SetDock(promptButtons, Dock.Right);
         promptRow.Children.Add(promptButtons);
         promptRow.Children.Add(promptText);
@@ -512,7 +523,9 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _save.Classes.Add("primary");
         ToolTip.SetShowOnDisabled(_save, true);
         _frameTexts.Add(RefreshSaveTooltip);
-        Border footer = DialogFooter.Build(_save, new Control[] { _undo, _reset, _discard }, _status);
+        // Rule 2.1: Undo, Reset all and Discard manage the draft and stand at the left edge; only Save is on the right,
+        // which leaves the change count the room it needs.
+        Border footer = DialogFooter.Build(_save, null, _status, leading: new Control[] { _undo, _reset, _discard });
         Grid.SetRow(footer, 6);
         _root.Children.Add(footer);
     }
@@ -770,6 +783,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         ToolTip.SetShowOnDisabled(_applyRecording, true);
         ToolTip.SetShowOnDisabled(_takeOver, true);
         ToolTip.SetShowOnDisabled(_cancelRecording, true);
+        _cancelRecording.LostFocus += (_, _) => RefreshDetailButtonStates();
         _detail.Children.Add(commit);
         _detailTexts.Add(RefreshDetailButtonStates);
         RefreshDetailButtonStates();
@@ -897,9 +911,23 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             _search.Focus(NavigationMethod.Directional);
     }
 
+    private void OnCaptureGestureChanged()
+    {
+        // Ursa 2.3.1 previews held modifiers with Key.None (clearing on release) and provides a Clear button.
+        // Keep live modifier keycaps visible without publishing an invalid pending gesture, and clear pending state when emptied.
+        if (_capture.Gesture is not { Key: not Key.None })
+        {
+            _pending = null;
+            SetPendingText(null);
+            RefreshDetailButtonStates();
+            return;
+        }
+        ReadCapture();
+    }
+
     private void ReadCapture()
     {
-        if (_capture.Gesture is not { } g) return;
+        if (_capture.Gesture is not { Key: not Key.None } g) return;
         var modifiers = new List<string>();
         var primary = EffectiveShortcutBindings.CurrentPlatform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
         foreach (var m in new[] { KeyModifiers.Control, KeyModifiers.Meta, KeyModifiers.Alt, KeyModifiers.Shift })
@@ -923,6 +951,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _pending = null;
         if (_session.TryAdd(_selected, pending, takeOver, _replaceRecording) == ShortcutAddResult.Limit)
         { _pending = pending; SetPendingText(() => Texts.T("settings.shortcutsEditor.gestureLimit")); }
+        else
+        {
+            // An unchanged assignment raises no Changed event, so nothing else would clear the recorded gesture.
+            _capture.Gesture = null;
+            SetPendingText(null);
+        }
         RefreshDetailButtonStates();
     }
 
@@ -967,7 +1001,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         if (_cancelRecording != null)
         {
-            _cancelRecording.IsEnabled = IsRecording || _pending != null || _pendingText != null;
+            // A pointer press focuses Cancel before Click and ends capture via LostFocus (before GotFocus sets IsFocused).
+            // Staying enabled while focus is moving to or resting on the button lets Click run CancelCapture() and restore focus.
+            bool cancelFocused = _focusMovingToCancel
+                || _cancelRecording.IsFocused
+                || ReferenceEquals(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement(), _cancelRecording);
+            _cancelRecording.IsEnabled = IsRecording || _pending != null || _pendingText != null || cancelFocused;
             ToolTip.SetTip(_cancelRecording, null);
         }
     }

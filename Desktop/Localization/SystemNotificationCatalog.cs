@@ -55,6 +55,9 @@ internal static class SystemNotificationCatalog
         ("settings.systemNotifications.invalidTime",
             "{0}: enter a valid 24-hour time in HH:MM format (00:00–23:59).",
             "{0}: bitte eine gültige 24-Stunden-Zeit im Format HH:MM eingeben (00:00–23:59)."),
+        ("systemNotify.channel.downloads", "Downloads", "Heruntergeladene Dateien"),
+        ("systemNotify.channel.imports", "Imports", "Importe"),
+        ("systemNotify.channel.exports", "Exports", "Exporte"),
         ("systemNotify.download.title",
             "Download complete",
             "Download abgeschlossen"),
@@ -92,7 +95,7 @@ internal static class SystemNotificationCatalog
             "Originals export finished · Copied: {0}",
             "Originalexport fertig · Kopiert: {0}"),
         ("systemNotify.export.linksBody",
-            "Link list export finished · Links: {0}",
-            "Linklisten-Export fertig · Links: {0}")
+            "Link list export finished",
+            "Linklisten-Export fertig")
     };
 }

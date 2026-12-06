@@ -21,7 +21,7 @@ public sealed class ArchiveCleanupExecutionFilesTests
         long bytes = 0;
         await ArchiveCleanupExecutionFiles.DeleteAsync(files, fixture.Profile, () => { checks++; return Task.CompletedTask; },
             length => { count++; bytes += length; }, default);
-        Assert.Equal(2, checks);
+        Assert.Equal(OperatingSystem.IsWindows() ? 2 : 4, checks);
         Assert.Equal(2, count);
         Assert.Equal(files.Single().Files.Sum(file => file.Length), bytes);
         Assert.False(File.Exists(fixture.Asset));

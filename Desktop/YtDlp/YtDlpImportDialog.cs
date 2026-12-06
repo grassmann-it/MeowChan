@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,6 +10,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -22,15 +24,20 @@ internal sealed class YtDlpImportDialog : Window
     internal const string UrlPlaceholder = "https://www.youtube.com/watch?v=…";
     internal const string StatusName = "VideoImportStatus";
     internal const string ProgressName = "VideoImportProgress";
+    internal const string MissingToolName = "VideoImportMissingTool";
+    internal const string ChooseToolName = "VideoImportChooseTool";
 
     private enum StatusKind { None, Progress, Cancelling, Imported, Cancelled }
 
     private readonly string _targetFolder;
     private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
+    private readonly TextBlock _missingToolText = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly Button _chooseTool = new() { Name = ChooseToolName, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly Border _missingToolHost = new() { Name = MissingToolName, Classes = { "workspace-status", "workspace-status-warning" }, IsVisible = false };
     private readonly TextBlock _label = new() { Classes = { "workspace-field-label" } };
     private readonly TextBox _url = new() { Name = "VideoImportUrl", MaxLength = YtDlpVideoUrl.MaximumInputLength, PlaceholderText = UrlPlaceholder };
     private readonly Button _paste = new() { Name = "VideoImportPaste", VerticalAlignment = VerticalAlignment.Center };
-    private readonly SelectableTextBlock _target = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly SelectableTextBlock _target = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
     // Reserves one status line and the progress bar height so heightToContent never jumps when import starts or ends.
     private readonly TextBlock _statusReserve = new()
     {
@@ -55,9 +62,17 @@ internal sealed class YtDlpImportDialog : Window
     private readonly Button _secondary = new() { Name = "VideoImportCancel", Classes = { "subtle" } };
     private readonly Func<string?, IProgress<YtDlpImportProgress>, CancellationToken, Task<ManualImportBatch>> _import;
     private readonly Func<Task<string?>>? _readClipboard;
+    private readonly Func<string?>? _resolveExecutable;
+    private readonly Func<string, Task>? _saveExecutablePath;
+    private readonly Func<Task<string?>>? _pickExecutable;
     private Action? _cancelRun;
     private bool _cancelling;
     private bool _pasting;
+    private bool _toolMissing;
+    private bool _pickingTool;
+    private int _toolCheckGeneration;
+    private int _pasteVersion;
+    private int _urlRevision;
     private bool _closed;
     private ManualImportBatch? _batch;
     private StatusKind _statusKind;
@@ -66,11 +81,17 @@ internal sealed class YtDlpImportDialog : Window
 
     internal YtDlpImportDialog(string targetFolder,
         Func<string?, IProgress<YtDlpImportProgress>, CancellationToken, Task<ManualImportBatch>> import,
-        Func<Task<string?>>? readClipboard = null)
+        Func<Task<string?>>? readClipboard = null,
+        Func<string?>? resolveExecutable = null,
+        Func<string, Task>? saveExecutablePath = null,
+        Func<Task<string?>>? pickExecutable = null)
     {
         _targetFolder = targetFolder;
         _import = import;
         _readClipboard = readClipboard;
+        _resolveExecutable = resolveExecutable;
+        _saveExecutablePath = saveExecutablePath;
+        _pickExecutable = pickExecutable;
         Name = "YtDlpImportDialog";
         DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);
         AutomationProperties.SetLabeledBy(_url, _label);
@@ -83,7 +104,13 @@ internal sealed class YtDlpImportDialog : Window
         AutomationProperties.SetAccessibilityView(_statusReserve, AccessibilityView.Raw);
         AutomationProperties.SetAutomationId(_progressBar, _progressBar.Name);
         AutomationProperties.SetAccessibilityView(_progressBar, AccessibilityView.Raw);
+        AutomationProperties.SetAutomationId(_missingToolHost, MissingToolName);
+        AutomationProperties.SetAutomationId(_chooseTool, ChooseToolName);
+        AutomationProperties.SetLiveSetting(_missingToolText, AutomationLiveSetting.Polite);
+        IconButtons.WithText(_chooseTool, "folder");
         ToolTip.SetShowOnDisabled(_primary, true);
+
+        _missingToolHost.Child = new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { _missingToolText, _chooseTool } };
 
         Grid urlRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         urlRow.Children.Add(_url);
@@ -94,20 +121,20 @@ internal sealed class YtDlpImportDialog : Window
         StackPanel body = new()
         {
             Spacing = WorkspaceMetrics.Space12,
-            [!Layoutable.MarginProperty] = new DynamicResourceExtension("Workspace.Inset.DialogBody"),
-            Children = { urlField, _target }
+            Children = { _missingToolHost, urlField, _target }
         };
 
         _statusRow.Children.Add(_statusReserve);
         _statusRow.Children.Add(_status);
         _statusPanel.Children.Add(_statusRow);
         _statusPanel.Children.Add(_progressBar);
-        DialogWindow.Frame(this, DialogFrame.Build(_hint, body,
+        DialogWindow.Frame(this, DialogFrame.Build(_hint, DialogFrame.Body(body),
             DialogFooter.Build(_primary, [_secondary], _statusPanel, statusAbove: true),
             DialogFrame.ErrorStrip(_error)), modal: true, captionName: "YtDlpImportChrome");
 
-        _url.TextChanged += (_, _) => RefreshButtons();
+        _url.TextChanged += (_, _) => { _urlRevision++; RefreshButtons(); };
         _paste.Click += async (_, _) => await PasteUrlAsync();
+        _chooseTool.Click += async (_, _) => await ChooseToolAsync();
         _primary.Click += async (_, _) =>
         {
             if (_batch != null) Close(_batch);
@@ -131,6 +158,7 @@ internal sealed class YtDlpImportDialog : Window
                 Texts.Changed -= OnLanguageChanged;
                 Texts.Changed += OnLanguageChanged;
                 ApplyTexts();
+                OpenActions.Start(CheckToolAvailabilityAsync, "ytdlp.check-tool");
             }
             _url.Focus();
         };
@@ -166,6 +194,9 @@ internal sealed class YtDlpImportDialog : Window
         if (Volatile.Read(ref _closed)) return;
         Title = Texts.T("ytdlp.title");
         _hint.Text = Texts.T("ytdlp.scope");
+        _missingToolText.Text = Texts.T("ytdlp.missingBanner");
+        _chooseTool.Content = Texts.T("ytdlp.chooseTool");
+        AutomationProperties.SetName(_chooseTool, Texts.T("ytdlp.chooseTool"));
         _label.Text = Texts.T("ytdlp.url");
         _target.Text = Texts.T("ytdlp.target", _targetFolder);
         _statusReserve.Text = Texts.T("ytdlp.resolving");
@@ -173,6 +204,118 @@ internal sealed class YtDlpImportDialog : Window
         RefreshStatusText();
         _error.Text = _errorSource == null ? string.Empty : _errorSource();
         RefreshButtons();
+    }
+
+    private async Task CheckToolAvailabilityAsync()
+    {
+        if (_resolveExecutable is not { } resolve || Volatile.Read(ref _closed)) return;
+        int generation = ++_toolCheckGeneration;
+        string? found;
+        try
+        {
+            found = await Task.Run(resolve);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Log.Debug("yt-dlp availability check failed: {ErrorType}.", error.GetType().Name);
+            found = null;
+        }
+        if (Volatile.Read(ref _closed) || generation != _toolCheckGeneration) return;
+        _toolMissing = string.IsNullOrWhiteSpace(found);
+        _missingToolHost.IsVisible = _toolMissing;
+        RefreshButtons();
+    }
+
+    private async Task<(bool Cancelled, string? Path)> PickExecutablePathAsync()
+    {
+        if (_pickExecutable != null)
+        {
+            string? picked = await _pickExecutable();
+            return (picked is null, picked);
+        }
+        if (!StorageProvider.CanOpen) return (true, null);
+        IReadOnlyList<IStorageFile> files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = Texts.T("ytdlp.chooseTool.title"),
+            AllowMultiple = false
+        });
+        try
+        {
+            if (files.Count == 0) return (true, null);
+            return (false, files[0].TryGetLocalPath());
+        }
+        finally
+        {
+            foreach (IStorageFile file in files) file.Dispose();
+        }
+    }
+
+    private async Task ChooseToolAsync()
+    {
+        if (_pickingTool || _cancelRun != null || _batch != null || Volatile.Read(ref _closed)) return;
+        _pickingTool = true;
+        RefreshButtons();
+        try
+        {
+            bool cancelled;
+            string? chosen;
+            try
+            {
+                (cancelled, chosen) = await PickExecutablePathAsync();
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                Log.Debug("yt-dlp executable picker failed: {ErrorType}.", error.GetType().Name);
+                if (!Volatile.Read(ref _closed))
+                {
+                    SetError(() => Texts.T("ytdlp.error.storage"));
+                    _chooseTool.Focus();
+                }
+                return;
+            }
+            if (Volatile.Read(ref _closed) || _cancelRun != null || _batch != null) return;
+            if (cancelled)
+            {
+                _chooseTool.Focus();
+                return;
+            }
+            if (!YtDlpDownload.IsUsableExecutable(chosen))
+            {
+                SetError(() => Texts.T("ytdlp.error.invalidPath"));
+                _chooseTool.Focus();
+                return;
+            }
+            string fullPath = Path.GetFullPath(chosen!.Trim());
+            if (_saveExecutablePath != null)
+            {
+                try
+                {
+                    await _saveExecutablePath(fullPath);
+                }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    Log.Debug("yt-dlp executable path save failed: {ErrorType}.", error.GetType().Name);
+                    if (!Volatile.Read(ref _closed))
+                    {
+                        SetError(() => Texts.T("ytdlp.error.storage"));
+                        _chooseTool.Focus();
+                    }
+                    return;
+                }
+            }
+            if (Volatile.Read(ref _closed) || _cancelRun != null || _batch != null) return;
+            _toolCheckGeneration++;
+            _toolMissing = false;
+            _missingToolHost.IsVisible = false;
+            ClearError();
+            RefreshButtons();
+            _url.Focus();
+        }
+        finally
+        {
+            _pickingTool = false;
+            if (!Volatile.Read(ref _closed)) RefreshButtons();
+        }
     }
 
     private async Task<string?> ReadClipboardTextAsync()
@@ -186,6 +329,8 @@ internal sealed class YtDlpImportDialog : Window
     {
         if (_pasting || _cancelRun != null || _batch != null || Volatile.Read(ref _closed)) return;
         _pasting = true;
+        int pasteVersion = ++_pasteVersion;
+        int urlRevision = _urlRevision;
         RefreshButtons();
         try
         {
@@ -197,14 +342,16 @@ internal sealed class YtDlpImportDialog : Window
             catch (Exception error) when (error is not OutOfMemoryException)
             {
                 Log.Debug("Video link clipboard read failed: {ErrorType}.", error.GetType().Name);
-                if (!Volatile.Read(ref _closed))
+                if (!Volatile.Read(ref _closed) && pasteVersion == _pasteVersion && urlRevision == _urlRevision
+                    && _cancelRun == null && _batch == null)
                 {
                     SetError(() => Texts.T("clipboard.readFailed"));
                     _url.Focus();
                 }
                 return;
             }
-            if (Volatile.Read(ref _closed) || _cancelRun != null || _batch != null) return;
+            if (Volatile.Read(ref _closed) || pasteVersion != _pasteVersion || urlRevision != _urlRevision
+                || _cancelRun != null || _batch != null) return;
             string trimmed = (raw ?? string.Empty).Trim();
             if (trimmed.Length == 0)
             {
@@ -273,6 +420,12 @@ internal sealed class YtDlpImportDialog : Window
                 _lastProgress = null;
                 SetProgressActive(false);
                 RefreshStatusText();
+                if (error is YtDlpImportException { Error: YtDlpImportError.MissingTool } && _saveExecutablePath != null)
+                {
+                    _toolCheckGeneration++;
+                    _toolMissing = true;
+                    _missingToolHost.IsVisible = true;
+                }
                 SetError(() => ErrorText(error));
             }
         }
@@ -286,6 +439,7 @@ internal sealed class YtDlpImportDialog : Window
                 RefreshStatusText();
                 RefreshButtons();
                 if (_batch != null) _primary.Focus();
+                else if (_toolMissing && _chooseTool.IsVisible) _chooseTool.Focus();
                 else _url.Focus();
             }
         }
@@ -355,9 +509,16 @@ internal sealed class YtDlpImportDialog : Window
         bool locked = running || _batch != null;
         _url.IsReadOnly = locked;
         _paste.IsEnabled = !locked && !_pasting;
+        _chooseTool.IsVisible = _saveExecutablePath != null;
+        _chooseTool.IsEnabled = !locked && !_pickingTool && _saveExecutablePath != null;
         _primary.Content = Texts.T(_batch != null ? "import.showBatch" : "ytdlp.start");
-        _primary.IsEnabled = !running && !string.IsNullOrWhiteSpace(_url.Text);
-        ToolTip.SetTip(_primary, !running && string.IsNullOrWhiteSpace(_url.Text) ? Texts.T("ytdlp.error.url") : null);
+        bool canRun = _batch != null || (!_toolMissing && !string.IsNullOrWhiteSpace(_url.Text));
+        _primary.IsEnabled = !running && canRun;
+        ToolTip.SetTip(_primary,
+            running || _batch != null ? null
+            : _toolMissing ? Texts.T("ytdlp.missingBanner")
+            : string.IsNullOrWhiteSpace(_url.Text) ? Texts.T("ytdlp.error.url")
+            : null);
         _secondary.Content = Texts.T(running ? "action.cancel" : "action.close");
         _secondary.IsEnabled = !_cancelling;
     }

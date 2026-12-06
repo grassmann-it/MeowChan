@@ -38,6 +38,34 @@ internal static class ReaderFontSizeSteps
         return Order[Math.Clamp(index + Math.Sign(steps), 0, Order.Count - 1)];
     }
 
+    /// <summary>
+    /// The next Small/Normal/Large step from the configuration's effective reader size (personal DIP override or legacy choice).
+    /// Returns null when the effective size is already at or beyond the requested end of the three-step ladder.
+    /// </summary>
+    internal static string? Step(Config config, int steps)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (steps == 0) return null;
+        if (config.PersonalAppearance.ReaderFontDip is not { } dip)
+        {
+            string current = config.ReadingFontSize;
+            string next = Step(current, steps);
+            return string.Equals(next, current, StringComparison.Ordinal) ? null : next;
+        }
+        double effective = ThemeCustomization.EffectiveReaderFontDip(config.ReadingFontSize, dip);
+        if (steps > 0)
+        {
+            if (effective < ThemeCustomization.SmallReaderFontDip) return "Small";
+            if (effective < ThemeCustomization.DefaultReaderFontDip) return "Normal";
+            if (effective < ThemeCustomization.LargeReaderFontDip) return "Large";
+            return null;
+        }
+        if (effective > ThemeCustomization.LargeReaderFontDip) return "Large";
+        if (effective > ThemeCustomization.DefaultReaderFontDip) return "Normal";
+        if (effective > ThemeCustomization.SmallReaderFontDip) return "Small";
+        return null;
+    }
+
     private static int IndexOf(string? value)
     {
         for (int index = 0; index < Order.Count; index++)

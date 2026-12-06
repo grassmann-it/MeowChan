@@ -73,7 +73,7 @@ public sealed class BooruSearchOverflowTests
             if (!overflow.IsEffectivelyVisible) return;
             Button lastInline = inlineCount == 0 ? submit : actions[inlineCount - 1];
             Assert.Equal(8, InWindow(overflow).Left - InWindow(lastInline).Right, 0);
-            Assert.Equal(Texts.T("workview.more"), ToolTip.GetTip(overflow));
+            Assert.Equal(Texts.T("booru.search.options"), ToolTip.GetTip(overflow)); // not a second "More": that is the page's BooruMore
             MenuFlyout menu = Open(window, overflow);
             Assert.Contains("popup-open", overflow.Classes);
             Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(overflow));

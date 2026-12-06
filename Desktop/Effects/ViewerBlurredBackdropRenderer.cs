@@ -65,9 +65,10 @@ internal static class ViewerBlurredBackdropRenderer
 
     /// <summary>
     /// Decodes an encoded image (such as a verified cached video poster PNG) directly to &lt;= 64 px
-    /// (respecting EXIF orientation), blurs it with clamped edges, and returns an Avalonia Bitmap.
+    /// in upright display orientation (respecting EXIF origin). Caller owns and disposes the result.
+    /// Shared by FX-05 blurred media and FX-07 ambient glow renderers.
     /// </summary>
-    internal static Bitmap? BlurEncodedImage(byte[] encodedBytes, int rotationDegrees = 0, bool flipped = false)
+    internal static SKBitmap? DecodeDownscaledEncoded(byte[] encodedBytes)
     {
         if (encodedBytes == null || encodedBytes.Length == 0) return null;
         using MemoryStream stream = new(encodedBytes, writable: false);
@@ -84,19 +85,43 @@ internal static class ViewerBlurredBackdropRenderer
             (float)storedTarget.Width / codec.Info.Width,
             (float)storedTarget.Height / codec.Info.Height));
         if (supported.Width <= 0 || supported.Height <= 0) return null;
-        using SKBitmap decoded = SKBitmap.Decode(codec,
+        SKBitmap? decoded = SKBitmap.Decode(codec,
             new SKImageInfo(supported.Width, supported.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         if (decoded == null) return null;
-        bool needsResize = decoded.Width != storedTarget.Width || decoded.Height != storedTarget.Height;
-        using SKBitmap? resized = needsResize
-            ? decoded.Resize(
-                new SKImageInfo(storedTarget.Width, storedTarget.Height, SKColorType.Bgra8888, SKAlphaType.Premul),
-                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear))
-            : null;
-        if (needsResize && resized == null) return null;
-        SKBitmap candidate = resized ?? decoded;
-        using SKBitmap? upright = ImageOrientation.NeedsTransform(origin) ? ImageOrientation.Apply(candidate, origin) : null;
-        return BlurBitmap(upright ?? candidate, rotationDegrees, flipped);
+        SKBitmap? resized = null;
+        try
+        {
+            bool needsResize = decoded.Width != storedTarget.Width || decoded.Height != storedTarget.Height;
+            if (needsResize)
+            {
+                resized = decoded.Resize(
+                    new SKImageInfo(storedTarget.Width, storedTarget.Height, SKColorType.Bgra8888, SKAlphaType.Premul),
+                    new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+                if (resized == null) return null;
+            }
+            SKBitmap candidate = resized ?? decoded;
+            if (ImageOrientation.NeedsTransform(origin))
+                return ImageOrientation.Apply(candidate, origin);
+            SKBitmap result = candidate;
+            if (ReferenceEquals(result, resized)) resized = null;
+            else decoded = null;
+            return result;
+        }
+        finally
+        {
+            resized?.Dispose();
+            decoded?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Decodes an encoded image (such as a verified cached video poster PNG) directly to &lt;= 64 px
+    /// (respecting EXIF orientation), blurs it with clamped edges, and returns an Avalonia Bitmap.
+    /// </summary>
+    internal static Bitmap? BlurEncodedImage(byte[] encodedBytes, int rotationDegrees = 0, bool flipped = false)
+    {
+        using SKBitmap? upright = DecodeDownscaledEncoded(encodedBytes);
+        return upright == null ? null : BlurBitmap(upright, rotationDegrees, flipped);
     }
 
     internal static Bitmap? BlurBitmap(SKBitmap source, int rotationDegrees = 0, bool flipped = false)

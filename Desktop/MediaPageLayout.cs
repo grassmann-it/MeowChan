@@ -28,7 +28,11 @@ internal enum MediaTileCaption
     QueueMark = 4,
     /// <summary>Where the medium comes from: the thread or post line under the name and the provider badge on the picture.</summary>
     Source = 8,
-    All = Name | TagCount | QueueMark | Source
+    /// <summary>The optional extra rows under the name and source: size/duplicates and the own-tag chips.</summary>
+    Details = 16,
+    /// <summary>The dense default: name, source and the three corner-badge choices, without the extra rows.</summary>
+    Default = Name | TagCount | QueueMark | Source,
+    All = Default | Details
 }
 
 /// <summary>The ready-made layouts of the media page's "Layout" menu.</summary>
@@ -36,7 +40,7 @@ internal enum MediaLayoutPreset { Standard, BooruView, GridWithSidebar }
 
 /// <summary>
 /// MP5: how the user composed the media page, as plain data (no control): the tag list (on or off, side, width), the rows above the grid
-/// (filter chips, status line, page subtitle), the parts of a tile's caption and the tile size. The toolbar is not a block: it is the way to
+/// (filter chips, status line, page subtitle), the parts of a tile's caption, the tile size and the gap between tiles. The toolbar is not a block: it is the way to
 /// change the layout and never goes away. The layout is kept per profile: the tag list switch in its old key
 /// (<see cref="MeowChan.Config.MediaBooruMode"/>, so earlier profiles keep their choice), everything else as one short text
 /// (<see cref="Format"/> / <see cref="Parse"/>, <see cref="MeowChan.Config.MediaLayout"/>) that reads whatever it can from a damaged value
@@ -58,8 +62,10 @@ internal sealed record MediaPageLayout
     internal bool StatusLine { get; init; } = true;
     /// <summary>The sentence under the page title.</summary>
     internal bool Subtitle { get; init; } = true;
-    internal MediaTileCaption Caption { get; init; } = MediaTileCaption.All;
+    internal MediaTileCaption Caption { get; init; } = MediaTileCaption.Default;
     internal MediaTileSize TileSize { get; init; } = MediaTileSize.Medium;
+    /// <summary>The visual gap between two media tiles in dip (<see cref="MeowChan.Config.MediaTileGapDefault"/> by default).</summary>
+    internal int TileGap { get; init; } = MeowChan.Config.MediaTileGapDefault;
 
     /// <summary>
     /// The media panel: the selected medium large beside the grid. On by default; it still hides by itself while the page is narrower than
@@ -77,6 +83,7 @@ internal sealed record MediaPageLayout
         Caption = Caption & MediaTileCaption.All,
         TagListSide = Enum.IsDefined(TagListSide) ? TagListSide : MediaTagListSide.Left,
         TileSize = Enum.IsDefined(TileSize) ? TileSize : MediaTileSize.Medium,
+        TileGap = Math.Clamp(TileGap, MeowChan.Config.MediaTileGapMinimum, MeowChan.Config.MediaTileGapMaximum),
         PanelWidth = Math.Clamp(PanelWidth, MeowChan.Config.MediaPanelWidthMinimum, MeowChan.Config.MediaPanelWidthMaximum),
         PanelSide = Enum.IsDefined(PanelSide) ? PanelSide : MediaPanelSide.Right
     };
@@ -95,18 +102,19 @@ internal sealed record MediaPageLayout
             MediaLayoutPreset.BooruView => new MediaPageLayout
             {
                 TagList = true, TagListSide = MediaTagListSide.Left, TagListWidth = own.TagListWidth, FilterChips = true, StatusLine = true,
-                Subtitle = false, Caption = MediaTileCaption.TagCount | MediaTileCaption.QueueMark, TileSize = MediaTileSize.Small,
+                Subtitle = false, Caption = MediaTileCaption.TagCount | MediaTileCaption.QueueMark, TileSize = MediaTileSize.Small, TileGap = own.TileGap,
                 Panel = own.Panel, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             },
             MediaLayoutPreset.GridWithSidebar => new MediaPageLayout
             {
                 TagList = false, TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, FilterChips = false,
-                StatusLine = false, Subtitle = false, Caption = MediaTileCaption.None, TileSize = MediaTileSize.Medium,
+                StatusLine = false, Subtitle = false, Caption = MediaTileCaption.None, TileSize = MediaTileSize.Medium, TileGap = own.TileGap,
                 Panel = true, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             },
             _ => Standard with
             {
-                TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, Panel = own.Panel, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
+                TagListSide = own.TagListSide, TagListWidth = own.TagListWidth, TileGap = own.TileGap,
+                Panel = own.Panel, PanelSide = own.PanelSide, PanelWidth = own.PanelWidth
             }
         };
     }
@@ -134,17 +142,18 @@ internal sealed record MediaPageLayout
     // ---- The saved text ----
 
     private const string SideKey = "side", WidthKey = "width", ChipsKey = "chips", StatusKey = "status", SubtitleKey = "subtitle", CaptionKey = "caption", SizeKey = "size",
-        PanelKey = "panel", PanelSideKey = "pside", PanelWidthKey = "pwidth";
+        PanelKey = "panel", PanelSideKey = "pside", PanelWidthKey = "pwidth", GapKey = "gap";
     private static readonly (MediaTileCaption Part, string Name)[] CaptionNames =
     [
-        (MediaTileCaption.Name, "name"), (MediaTileCaption.TagCount, "tags"), (MediaTileCaption.QueueMark, "queue"), (MediaTileCaption.Source, "source")
+        (MediaTileCaption.Name, "name"), (MediaTileCaption.TagCount, "tags"), (MediaTileCaption.QueueMark, "queue"),
+        (MediaTileCaption.Source, "source"), (MediaTileCaption.Details, "details")
     ];
 
     /// <summary>
     /// The saved text of everything but the tag list switch (that one lives in <see cref="MeowChan.Config.MediaBooruMode"/>):
     /// <c>side=left;width=256;chips=1;status=1;subtitle=1;caption=name,tags,queue,source;size=m</c>. A caption without parts is <c>caption=none</c>.
     /// The media panel's three parts follow only where they differ from their defaults (<c>panel=0;pside=left;pwidth=420</c>), so a profile that never
-    /// touched the panel keeps exactly the text it had.
+    /// touched the panel keeps exactly the text it had. The tile gap follows the same rule (<c>gap=12</c>); the dense default omits it.
     /// </summary>
     internal string Format()
     {
@@ -163,6 +172,7 @@ internal sealed record MediaPageLayout
         if (!self.Panel) parts.Add(PanelKey + "=0");
         if (self.PanelSide != MediaPanelSide.Right) parts.Add(PanelSideKey + "=left");
         if (self.PanelWidth != MeowChan.Config.MediaPanelWidthDefault) parts.Add(PanelWidthKey + "=" + self.PanelWidth.ToString(CultureInfo.InvariantCulture));
+        if (self.TileGap != MeowChan.Config.MediaTileGapDefault) parts.Add(GapKey + "=" + self.TileGap.ToString(CultureInfo.InvariantCulture));
         return string.Join(';', parts);
     }
 
@@ -202,6 +212,9 @@ internal sealed record MediaPageLayout
                 case PanelWidthKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int panelWidth):
                     layout = layout with { PanelWidth = Math.Clamp(panelWidth, MeowChan.Config.MediaPanelWidthMinimum, MeowChan.Config.MediaPanelWidthMaximum) };
                     break;
+                case GapKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int gap):
+                    layout = layout with { TileGap = Math.Clamp(gap, MeowChan.Config.MediaTileGapMinimum, MeowChan.Config.MediaTileGapMaximum) };
+                    break;
             }
         }
         return layout;
@@ -237,10 +250,11 @@ internal sealed record MediaPageLayout
 /// What a tile looks like at a size and with a caption: the measures in dip of its cell and its preview and which caption parts it shows.
 /// Media and Tagging share the picture dimensions. Each surface budgets space for its own caption rows.
 /// </summary>
-internal readonly record struct MediaTileAppearance(double CellWidth, double CellHeight, double PreviewHeight, MediaTileCaption Caption)
+internal readonly record struct MediaTileAppearance(double CellWidth, double CellHeight, double PreviewHeight, MediaTileCaption Caption,
+    double Gap = MeowChan.Config.MediaTileGapDefault)
 {
-    /// <summary>The longest side of the picture: the cell minus the tile's own 8 dip margins.</summary>
-    internal double PictureWidth => CellWidth - 2 * WorkspaceMetrics.Space8;
+    /// <summary>The longest side of the picture: the cell minus half of the configured gap on each side.</summary>
+    internal double PictureWidth => CellWidth - Gap;
     internal bool Shows(MediaTileCaption part) => (Caption & part) == part;
 }
 
@@ -249,22 +263,31 @@ internal static class MediaTileMetrics
 {
     internal const double SmallCellWidth = 150, MediumCellWidth = 190, LargeCellWidth = 250;
     internal const double SmallPreviewHeight = 90, MediumPreviewHeight = 120, LargePreviewHeight = 170;
-    /// <summary>What the rows under the picture take besides the name and source lines: margins, the size line, the tag row and the row gaps.</summary>
-    internal const double BaseBelowPreview = 94 + 2 * WorkspaceMetrics.Space8;
+    /// <summary>What the rows under the picture take besides the name, source and optional detail lines: margins, the size line, the tag row and the row gaps.</summary>
+    internal const double BaseBelowPreview = 94 + MeowChan.Config.MediaTileGapDefault;
+    /// <summary>Code mirror of the workspace-selection-bar's reserved 3 dip start edge (WorkspaceStyles.axaml). The tile's inset on the start side
+    /// gives it back, so the tile content keeps the designed 8 dip on every side of the selection card.</summary>
+    internal const double SelectionBar = 3;
     /// <summary>The height of the name line and of the source line with the 2 dip row gap in front of it (what a tile without them gives back).</summary>
     internal const double NameLine = 20, SourceLine = 18;
+    /// <summary>The size/duplicates row and the own-tag row, including their row gaps.</summary>
+    internal const double DetailsLine = 40;
 
-    /// <summary>The medium media tile with every caption part.</summary>
-    internal static MediaTileAppearance Standard { get; } = For(MediaTileSize.Medium, MediaTileCaption.All);
+    /// <summary>The medium media tile with the dense default caption; the extra rows are opt-in.</summary>
+    internal static MediaTileAppearance Standard { get; } = For(MediaTileSize.Medium, MediaTileCaption.Default);
     internal static MediaTileAppearance StandardTagging { get; } = ForTagging(MediaTileSize.Medium);
     internal static double DefaultTaggingCaptionLineHeight => DesignTokenCatalog.BuiltIn(ThemeTokenTheme.Dark).Typography.Small.LineHeightDip;
 
-    internal static MediaTileAppearance For(MediaTileSize size, MediaTileCaption caption)
+    internal static MediaTileAppearance For(MediaTileSize size, MediaTileCaption caption, int? gap = null)
     {
         (double width, double preview) = DimensionsFor(size);
-        double height = preview + BaseBelowPreview
-            - (caption.HasFlag(MediaTileCaption.Name) ? 0 : NameLine) - (caption.HasFlag(MediaTileCaption.Source) ? 0 : SourceLine);
-        return new MediaTileAppearance(width, height, preview, caption & MediaTileCaption.All);
+        double tileGap = Math.Clamp(gap ?? MeowChan.Config.MediaTileGapDefault, MeowChan.Config.MediaTileGapMinimum, MeowChan.Config.MediaTileGapMaximum);
+        MediaTileCaption shown = caption & MediaTileCaption.All;
+        double height = preview + 94 + tileGap
+            - (shown.HasFlag(MediaTileCaption.Name) ? 0 : NameLine)
+            - (shown.HasFlag(MediaTileCaption.Source) ? 0 : SourceLine)
+            - (shown.HasFlag(MediaTileCaption.Details) ? 0 : DetailsLine);
+        return new MediaTileAppearance(width, height, preview, shown, tileGap);
     }
 
     internal static MediaTileAppearance ForTagging(MediaTileSize size, double? captionLineHeight = null)
@@ -313,7 +336,7 @@ internal sealed record MediaPageLayoutPlan(bool Title, bool Subtitle, bool Toolb
             Panel: self.Panel,
             PanelSide: self.PanelSide,
             PanelWidth: self.PanelWidth,
-            Tiles: MediaTileMetrics.For(self.TileSize, self.Caption));
+            Tiles: MediaTileMetrics.For(self.TileSize, self.Caption, self.TileGap));
     }
 
     /// <summary>The grid keeps at least this much room beside the tag list (about one tile), however wide the list is saved: a layout measure.</summary>

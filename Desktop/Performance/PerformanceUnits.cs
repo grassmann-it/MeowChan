@@ -13,14 +13,17 @@ internal static class PerformanceUnits
     private const double BytesPerMiB = 1048576.0;
     private static readonly string[] Units = { "B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB" };
 
+    /// <summary>Non-breaking space: keeps a number and its unit on one line.</summary>
+    internal const char Nbsp = '\u00A0';
+
     internal static string Size(long bytes, CultureInfo? culture = null) =>
-        ByteUnits.Size(Math.Max(0L, bytes), culture);
+        ByteUnits.Size(Math.Max(0L, bytes), culture, Nbsp);
 
     internal static string SizeFromMiB(double mib, CultureInfo? culture = null)
     {
         double clamped = double.IsFinite(mib) && mib > 0 ? mib : 0;
         double bytes = Math.Min(clamped * BytesPerMiB, long.MaxValue);
-        return ByteUnits.Size((long)Math.Round(bytes, MidpointRounding.AwayFromZero), culture);
+        return ByteUnits.Size((long)Math.Round(bytes, MidpointRounding.AwayFromZero), culture, Nbsp);
     }
 
     /// <summary>Binary per-minute rate (e.g. "0 B/min", "512 KiB/min", "64 MiB/min", "1.5 GiB/min").</summary>
@@ -28,6 +31,7 @@ internal static class PerformanceUnits
     {
         double value = double.IsFinite(bytesPerMinute) && bytesPerMinute > 0 ? bytesPerMinute : 0;
         CultureInfo format = culture ?? Texts.Culture;
+        string perMinute = Texts.T("perf.unit.perMinute");
         for (int unit = 0; unit < Units.Length; unit++)
         {
             if (value < 1000)
@@ -35,11 +39,11 @@ internal static class PerformanceUnits
                 int decimals = unit == 0 || value >= 100 ? 0 : value >= 10 ? 1 : 2;
                 decimal rounded = Math.Round((decimal)value, decimals, MidpointRounding.AwayFromZero);
                 if (rounded < 1000)
-                    return rounded.ToString("0.##", format) + " " + Units[unit] + "/min";
+                    return rounded.ToString("0.##", format) + Nbsp + Units[unit] + perMinute;
             }
             value /= 1024.0;
         }
-        return ">999 " + Units[^1] + "/min";
+        return ">999" + Nbsp + Units[^1] + perMinute;
     }
 
     internal static string RatePerMinuteFromMiB(double mibPerMinute, CultureInfo? culture = null) =>
@@ -50,8 +54,8 @@ internal static class PerformanceUnits
         double clean = double.IsFinite(value) && value > 0 ? value : 0;
         CultureInfo format = culture ?? Texts.Culture;
         return clean >= 100
-            ? Math.Round(clean, 0, MidpointRounding.AwayFromZero).ToString("0", format) + " %"
-            : clean.ToString("0.0", format) + " %";
+            ? Math.Round(clean, 0, MidpointRounding.AwayFromZero).ToString("0", format) + Nbsp + "%"
+            : clean.ToString("0.0", format) + Nbsp + "%";
     }
 
     internal static string Count(double value, CultureInfo? culture = null)
@@ -66,8 +70,8 @@ internal static class PerformanceUnits
         int totalSeconds = (int)Math.Round(Math.Max(samples, 0) * (double)Math.Max(sampleIntervalMs, 0) / 1000.0, MidpointRounding.AwayFromZero);
         CultureInfo format = culture ?? Texts.Culture;
         if (totalSeconds >= 120 && totalSeconds % 60 == 0)
-            return string.Format(format, "\u2212{0} min", totalSeconds / 60);
-        return string.Format(format, "\u2212{0} s", totalSeconds);
+            return Texts.T("perf.span.minutes", (totalSeconds / 60).ToString(format));
+        return Texts.T("perf.span.seconds", totalSeconds.ToString(format));
     }
 
     internal static string Duration(long totalSeconds, CultureInfo? culture = null)
@@ -78,9 +82,9 @@ internal static class PerformanceUnits
         long minutes = (seconds % 3600) / 60;
         long remSeconds = seconds % 60;
         if (hours > 0)
-            return string.Format(format, "{0} h {1:00} min", hours, minutes);
+            return Texts.T("perf.duration.hoursMinutes", hours.ToString(format), minutes.ToString("00", format));
         if (minutes > 0)
-            return string.Format(format, "{0} min {1:00} s", minutes, remSeconds);
-        return string.Format(format, "{0} s", remSeconds);
+            return Texts.T("perf.duration.minutesSeconds", minutes.ToString(format), remSeconds.ToString("00", format));
+        return Texts.T("perf.duration.seconds", remSeconds.ToString(format));
     }
 }

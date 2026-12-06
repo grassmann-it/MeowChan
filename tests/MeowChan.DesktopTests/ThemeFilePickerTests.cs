@@ -1,5 +1,7 @@
 using System.Text;
+using System.Text.Json;
 using Avalonia.Platform.Storage;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
@@ -36,7 +38,7 @@ public sealed class ThemeFilePickerTests
         Assert.True(source.Disposed);
         Assert.False(input.CanRead);
         Assert.False(picker.OpenOptions?.AllowMultiple);
-        Assert.Equal(["*.json", "*.colors", "*.yaml", "*.yml", "*.meowpack"], Assert.Single(picker.OpenOptions!.FileTypeFilter!).Patterns);
+        Assert.Equal(["*.json", "*.jsonc", "*.colors", "*.yaml", "*.yml", "*.css", "*.meowpack"], Assert.Single(picker.OpenOptions!.FileTypeFilter!).Patterns);
     }
 
     [Fact]
@@ -63,6 +65,86 @@ public sealed class ThemeFilePickerTests
         Assert.Equal(theme.Overrides, imported.Overrides);
         Assert.Equal("CC0-1.0", imported.Document!.Meta.License);
         Assert.True(source.Disposed);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task ThemeFromPortableSettingsCanBeExportedInAFreshProfile(bool olderSettings, bool bundledIcons)
+    {
+        using TempDirectory originalProfile = new();
+        using TempDirectory freshProfile = new();
+        string icons = bundledIcons ? "pack:icons/paper" : "builtin:feather";
+        string mascot = bundledIcons ? "builtin:mila" : "pack:mascots/paper";
+        ThemeFileData source = ThemeFile.Parse(Encoding.UTF8.GetBytes($$$$"""
+            {"format":"meowchan-theme","version":2,"tokens":1,
+             "meta":{"id":"example.paper","name":"Paper","version":"2.0.0","license":"CC0-1.0"},
+             "variants":{
+               "Dark":{"type":{"ui":{"source":"bundled","family":"Paper Sans",
+                   "asset":"pack:fonts/ui.ttf","fallback":["Inter"],"scale":1.1}}},
+               "Light":{"shape":{"scale":0},"type":{"mono":{"source":"bundled","family":"Paper Mono","asset":"pack:fonts/mono.otf"}}}
+             },
+             "assets":{"icons":"{{{{icons}}}}","mascot":"{{{{mascot}}}}"}}
+            """));
+        var assets = new Dictionary<string, byte[]>
+        {
+            [bundledIcons ? "icons/paper/file.png" : "mascots/paper/light.png"] = [1],
+            ["fonts/ui.ttf"] = [2],
+            ["fonts/mono.otf"] = [3],
+        };
+        Config config = new() { DownloadPath = Path.Combine(originalProfile.Path, "media"), ThemePackMiB = 2 };
+        using var package = new MemoryStream(ThemePackArchive.Serialize(source.Document!, assets, config.ThemeLimits, CancellationToken.None));
+        ThemePack original = await ThemePackArchive.ReadAsync(package, "paper.meowpack", config.ThemeLimits);
+        Guid packageId = Guid.NewGuid();
+        Assert.Equal(UserThemeError.None, config.UserThemes.TryAdd("Local paper", source.BaseTheme, source.Overrides,
+            out UserThemeLibrary library, out UserTheme? theme, source.Document, packageId));
+        config.UserThemes = library;
+        config.Theme = theme!.Preference;
+        config.PendingThemePack = new PendingThemePack(packageId, original);
+        config.SaveConfig(originalProfile.Path);
+        Config saved = Config.LoadConfig(originalProfile.Path);
+
+        var settings = olderSettings ? JsonSerializer.SerializeToNode(saved, ConfigJsonContext.Default.Config)!.AsObject()
+            : SettingsTransfer.Export(saved, "1.2.0");
+        if (olderSettings)
+            Assert.True(settings[nameof(Config.UserThemes)]!.AsArray()[0]!.AsObject().Remove("PackageId"));
+        else
+            Assert.DoesNotContain("pack:", settings.ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal(packageId, saved.ActiveUserTheme!.PackageId);
+        Assert.Equal(3, saved.ActiveUserTheme.Document!.PackageAssetPaths().Count());
+
+        await File.WriteAllTextAsync(Path.Combine(freshProfile.Path, "settings.json"), settings.ToJsonString());
+        Config transferred = Config.LoadConfig(freshProfile.Path);
+        UserTheme active = Assert.IsType<UserTheme>(transferred.ActiveUserTheme);
+        Assert.Equal(theme.Id, active.Id);
+        Assert.Null(active.PackageId);
+        Assert.Equal(saved.ThemeLimits, transferred.ThemeLimits);
+
+        using var output = new MemoryStream();
+        using var destination = new PickedFile(openRead: () => new MemoryStream(), openWrite: () => output)
+            { Name = "paper.meowpack" };
+        Assert.True(await ThemeFilePicker.ExportPackAsync(new Picker { Destination = destination }, active,
+            freshProfile.Path, "Export pack", active.Document!.Meta.License!, transferred.ThemeLimits, CancellationToken.None));
+        using var exported = new MemoryStream(output.ToArray());
+        ThemePack reopened = await ThemePackArchive.ReadAsync(exported, destination.Name, transferred.ThemeLimits);
+
+        ThemeTokenDocument document = reopened.Theme.Document!;
+        Assert.Equal("Local paper", reopened.Theme.Name);
+        Assert.Equal(source.Document!.Meta with { Name = "Local paper" }, document.Meta);
+        Assert.False(reopened.HasReferencedAssets);
+        Assert.Equal(new[] { "manifest.json", "theme.json" }, reopened.Files.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(bundledIcons ? null : "builtin:feather", document.Assets!.Icons);
+        Assert.Equal(bundledIcons ? "builtin:mila" : null, document.Assets.Mascot);
+        ThemeTypographySection dark = document.Variants[ThemeTokenTheme.Dark].Typography!;
+        Assert.Equal(1.1d, dark.UiScale);
+        Assert.Equal("family", dark.Ui!.Source);
+        Assert.Equal("Paper Sans", dark.Ui.Family);
+        Assert.Equal(new[] { "Inter" }, dark.Ui.Fallback);
+        ThemeVariantLayer light = document.Variants[ThemeTokenTheme.Light];
+        Assert.Equal(0d, light.Shape!.Scale);
+        Assert.Equal("family", light.Typography!.Mono!.Source);
+        Assert.Equal("Paper Mono", light.Typography.Mono.Family);
     }
 
     [Fact]
@@ -197,6 +279,23 @@ public sealed class ThemeFilePickerTests
         Assert.NotNull(imported);
         Assert.Equal("Example", imported.Name);
         Assert.Equal(ThemeImportOrigin.Kde, imported.Origin);
+        Assert.True(source.Disposed);
+        Assert.False(input.CanRead);
+    }
+
+    [Fact]
+    public async Task PathlessCssUsesTheScanLimitAndLeavesImportsUnopened()
+    {
+        const string css = "@import \"colors.css\"; @define-color theme_bg_color black;";
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(css.PadRight(40 * 1024)), writable: false);
+        using var source = new PickedFile(openRead: () => input) { Name = "GTK.css" };
+        var picker = new Picker { Sources = [source] };
+
+        ThemeFileData? imported = await ThemeFilePicker.ImportAsync(picker, "Open theme", "Theme files", gtkCssLimitKiB: 64);
+        Assert.NotNull(imported);
+        Assert.Equal(ThemeImportOrigin.Gtk, imported.Origin);
+        Assert.Equal("#000000", imported.Overrides.Dark["Workspace.Background"]);
+        Assert.NotNull(imported.ImportReport?.ForSource("@import"));
         Assert.True(source.Disposed);
         Assert.False(input.CanRead);
     }

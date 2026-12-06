@@ -42,7 +42,7 @@ internal sealed class DanbooruUserAgentPanel : Border, IDisposable
         AutomationProperties.SetLiveSetting(_feedback, AutomationLiveSetting.Polite);
         _input.KeyDown += (_, e) =>
         {
-            if (!ItemActivation.IsPrimaryKey(e) || !_enable.IsVisible || !_enable.IsEnabled) return;
+            if (!ItemActivation.IsPrimaryKey(e) || !_enable.IsVisible || !_enable.IsEnabled || ItemActivation.IsComposing(_input)) return;
             e.Handled = true;
             OpenActions.Start(EnableAsync, "booru.accounts.danbooru-ua-enable");
         };

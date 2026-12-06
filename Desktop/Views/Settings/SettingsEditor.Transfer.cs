@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -24,7 +26,9 @@ public partial class SettingsEditor
     internal const string MoreActionsCommandId = "settings.more";
     private ContextMenu? _settingsMore;
     private CancellationTokenSource? _settingsExportCancellation;
+    private CancellationTokenSource? _settingsImportCancellation;
     internal Task SettingsExportTask { get; private set; } = Task.CompletedTask;
+    internal Task SettingsImportTask { get; private set; } = Task.CompletedTask;
     public string SettingsMoreLabel => Texts.T("settings.transfer.more");
 
     private void OnSettingsMoreClick(object? sender, RoutedEventArgs e) => ToggleSettingsMore();
@@ -38,10 +42,24 @@ public partial class SettingsEditor
         var export = new MenuItem { Header = Texts.T("settings.transfer.export"), Icon = CommandBindings.NamedIcon("upload") };
         AutomationProperties.SetAutomationId(export, "settings.transfer.export");
         AutomationProperties.SetName(export, Texts.T("settings.transfer.export"));
+        if (_config.UserThemes.Themes.Any(theme => theme.PackageId.HasValue))
+        {
+            string hint = Texts.T("settings.transfer.exportThemePacksHint");
+            ToolTip.SetTip(export, hint);
+            AutomationProperties.SetHelpText(export, hint);
+        }
         export.Click += (_, _) =>
         {
             _settingsMore?.Close();
             SettingsExportTask = ExportSavedSettingsAsync();
+        };
+        var import = new MenuItem { Header = Texts.T("settings.transfer.import"), Icon = CommandBindings.NamedIcon("download-cloud") };
+        AutomationProperties.SetAutomationId(import, "settings.transfer.import");
+        AutomationProperties.SetName(import, Texts.T("settings.transfer.import"));
+        import.Click += (_, _) =>
+        {
+            _settingsMore?.Close();
+            SettingsImportTask = ImportSettingsIntoDraftAsync();
         };
         var resetAll = new MenuItem { Header = ResetAllLabel, Icon = CommandBindings.NamedIcon("rotate-ccw") };
         AutomationProperties.SetAutomationId(resetAll, "settings.reset.all");
@@ -51,7 +69,7 @@ public partial class SettingsEditor
             _settingsMore?.Close();
             OpenResetConfirmation(origin, SettingsResetScope.All);
         };
-        ContextMenu menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, Items = { export, new Separator(), resetAll } };
+        ContextMenu menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, Items = { export, import, new Separator(), resetAll } };
         _settingsMore = menu;
         menu.AddHandler(KeyDownEvent, (_, e) =>
         {
@@ -99,6 +117,74 @@ public partial class SettingsEditor
         }
     }
 
+    internal async Task ImportSettingsIntoDraftAsync(IStorageProvider? storageProvider = null)
+    {
+        if (_isClosed || !IsEditable) return;
+        _settingsImportCancellation = new CancellationTokenSource();
+        CancellationToken cancellation = _settingsImportCancellation.Token;
+        try
+        {
+            IsBusy = true;
+            IStorageProvider? provider = storageProvider ?? TopLevel.GetTopLevel(this)?.StorageProvider;
+            if (provider == null) throw new NotSupportedException();
+            byte[]? bytes = await SettingsImportUi.ReadFileAsync(provider, cancellation);
+            if (bytes == null || _isClosed || cancellation.IsCancellationRequested) return;
+
+            SettingsImportResult result = SettingsTransfer.TryImport(bytes);
+            if (result.IsSuccess)
+            {
+                LoadPortableSettingsIntoDraft(result.Settings!);
+                return;
+            }
+
+            ErrorDetails = null;
+            SetErrorMessage(result.Error switch
+            {
+                SettingsImportError.UnsupportedSchema => "settings.transfer.importUnsupported",
+                SettingsImportError.OutOfRange => "settings.transfer.importOutOfRange",
+                _ => "settings.transfer.importFailed"
+            });
+        }
+        catch (OperationCanceledException) { /* Closing or cancelling a picker is not an import error. */ }
+        catch (Exception)
+        {
+            // A provider exception may contain a file path. Neither display nor log it.
+            if (!_isClosed && !cancellation.IsCancellationRequested)
+            {
+                ErrorDetails = null;
+                SetErrorMessage("settings.transfer.importFailed");
+            }
+        }
+        finally
+        {
+            _settingsImportCancellation?.Dispose();
+            _settingsImportCancellation = null;
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>Loads validated portable settings strictly into the unsaved draft without mutating <see cref="_config"/>.</summary>
+    internal void LoadPortableSettingsIntoDraft(Config imported)
+    {
+        ArgumentNullException.ThrowIfNull(imported);
+        if (_isClosed) return;
+        ResetInterfaceDraft(imported);
+        ResetReadingMediaDraft(imported);
+        ResetDownloadsDraft(imported);
+        ResetWorkerBudgetsDraft(imported);
+        ResetUpdatesDraft(imported);
+        ResetNotificationsDraft(imported);
+        ResetBehaviorDraft(imported);
+        ShortcutsEditor.ImportDraft(imported.ShortcutBindings);
+        ClearFieldErrors();
+        ClearGalleryPlaybackError();
+        HideDraftResetStatus();
+        ErrorDetails = null;
+        SetErrorMessage(null);
+        SetStatusMessage("settings.transfer.imported");
+        SweepGroups();
+    }
+
     private void RaiseTransferTextsChanged()
     {
         Raise(new[] { nameof(SettingsMoreLabel) });
@@ -114,6 +200,9 @@ public partial class SettingsEditor
         _settingsExportCancellation?.Cancel();
         _settingsExportCancellation?.Dispose();
         _settingsExportCancellation = null;
+        _settingsImportCancellation?.Cancel();
+        _settingsImportCancellation?.Dispose();
+        _settingsImportCancellation = null;
         // A started provider write drains; it never gets abandoned for a close/cancel.
     }
 }
@@ -160,6 +249,58 @@ internal static class SettingsExportUi
                 await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
             }
         // Ensure the delegate takes ownership of (and disposes) the file even if cancellation arrives before it starts.
+        }, CancellationToken.None).ConfigureAwait(false);
+    }
+}
+
+/// <summary>Testable open-dialog boundary. Reads bounded bytes off the UI thread without path conversion or draft mutation.</summary>
+internal static class SettingsImportUi
+{
+    internal static FilePickerOpenOptions OpenOptions() => new()
+    {
+        Title = Texts.T("settings.transfer.importTitle"),
+        AllowMultiple = false,
+        FileTypeFilter = new[]
+        {
+            new FilePickerFileType(Texts.T("settings.transfer.exportFileType")) { Patterns = new[] { "*.json" } }
+        }
+    };
+
+    // Only the IStorageFile returned by this Open picker authorizes a read. Never query its Path or Name,
+    // reopen a filesystem path, or read past SettingsTransfer.MaxImportBytes + 1 bytes.
+    internal static async Task<byte[]?> ReadFileAsync(IStorageProvider provider, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (!provider.CanOpen) throw new NotSupportedException();
+        IReadOnlyList<IStorageFile> files = await provider.OpenFilePickerAsync(OpenOptions());
+        if (files.Count == 0) return null;
+        return await Task.Run(async () =>
+        {
+            try
+            {
+                cancellation.ThrowIfCancellationRequested();
+                await using Stream stream = await files[0].OpenReadAsync().ConfigureAwait(false);
+                cancellation.ThrowIfCancellationRequested();
+                int limit = SettingsTransfer.MaxImportBytes + 1;
+                using MemoryStream buffer = new();
+                byte[] chunk = new byte[Math.Min(65536, limit)];
+                while (buffer.Length < limit)
+                {
+                    int toRead = Math.Min(chunk.Length, limit - (int)buffer.Length);
+                    int read = await stream.ReadAsync(chunk.AsMemory(0, toRead), cancellation).ConfigureAwait(false);
+                    if (read == 0) break;
+                    buffer.Write(chunk, 0, read);
+                }
+                return buffer.ToArray();
+            }
+            finally
+            {
+                Exception? failure = null;
+                foreach (IStorageFile file in files)
+                    try { file.Dispose(); } catch (Exception error) { failure ??= error; }
+                if (failure != null) throw failure;
+            }
+        // Ensure the delegate takes ownership of (and disposes) returned files even if cancellation arrives before it starts.
         }, CancellationToken.None).ConfigureAwait(false);
     }
 }

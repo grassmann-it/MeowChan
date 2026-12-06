@@ -221,7 +221,7 @@ public partial class ArchivePage
     private ArchiveThreadRow[] ApplyCachedMediaCounts(MediaCountRequest request, bool countHits, bool apply = true)
     {
         List<ArchiveThreadRow> stale = new();
-        foreach (ArchiveThreadRow row in request.Rows.Take(PageSize))
+        foreach (ArchiveThreadRow row in request.Rows.Take(_archivePageSize))
         {
             if (_archiveMediaCountCache.TryGet(row.Summary, request.Stamps.GetValueOrDefault(row.Summary.Url), out ArchiveThreadMediaCount? count))
             {

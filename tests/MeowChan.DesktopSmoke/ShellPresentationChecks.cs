@@ -33,8 +33,8 @@ internal static class ShellPresentationChecks
         Border status = window.FindControl<Border>("WorkspaceStatusBar")!;
         Border navigation = window.FindControl<Border>("WorkspaceNavigation")!;
         Require(status.IsEffectivelyVisible == visible && navigation.IsEffectivelyVisible == visible
-            && (root.RowDefinitions[2].Height.Value > 0) == visible
-            && root.RowDefinitions.Count == 3,
+            && root.RowDefinitions.Count == 3
+            && (root.RowDefinitions[2].Height.Value > 0) == visible,
             $"Expected shell footer visibility {visible} on {window.SelectedPage} in {window.WindowState}.");
     }
 

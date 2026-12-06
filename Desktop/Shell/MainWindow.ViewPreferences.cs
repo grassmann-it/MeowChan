@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using Serilog;
 
@@ -58,6 +59,11 @@ public partial class MainWindow
             MinWidth = fit.Minimum.Width; MinHeight = fit.Minimum.Height;
             Width = fit.Client.Width; Height = fit.Client.Height; Position = fit.Position;
         }
+        if (WindowState == WindowState.Minimized || !IsVisible)
+        {
+            _lastNormalClient = new Size(Width, Height);
+            _lastNormalPosition = Position;
+        }
         RememberNormalGeometry();
         // Wait for native frame measurement before restoring maximization.
         Dispatcher.UIThread.Post(() =>
@@ -65,7 +71,13 @@ public partial class MainWindow
             if (_isClosing) return;
             FitStartupWindowToWorkingArea();
             RememberNormalGeometry();
-            if ((_startupWindowClient != null || _startupFrameClient != null) && _config.WindowMaximized) WindowState = WindowState.Maximized;
+            if ((_startupWindowClient != null || _startupFrameClient != null) && _config.WindowMaximized)
+            {
+                if (_startedInTrayPending || !IsVisible || WindowState == WindowState.Minimized)
+                    _minimizeRestore.PrimeRestoreTarget(WindowState.Maximized);
+                else
+                    WindowState = WindowState.Maximized;
+            }
             _windowPreferencesReady = true;
             CompleteStartupWindowFit();
         }, DispatcherPriority.Loaded);
@@ -122,7 +134,7 @@ public partial class MainWindow
     private void QueueWindowPreferences()
     {
         if (!_windowPreferencesReady || _isClosing || _fullscreenOrigin != null || _restoringFullscreen
-            || WindowState == WindowState.FullScreen) return;
+            || WindowState == WindowState.FullScreen || WindowState == WindowState.Minimized || !IsVisible) return;
         _windowPreferenceTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background,
             (_, _) => { _ = FlushWindowPreferencesAsync(); });
         _windowPreferenceTimer.Stop(); _windowPreferenceTimer.Start();
@@ -136,13 +148,21 @@ public partial class MainWindow
         if (!_windowPreferencesReady) return _windowPreferenceSave;
         Size client = _fullscreenOrigin?.Client ?? _lastNormalClient;
         PixelPoint position = _fullscreenOrigin?.Position ?? _lastNormalPosition;
-        bool maximized = (_fullscreenOrigin?.State ?? WindowState) == WindowState.Maximized;
+        WindowState effectiveState = _fullscreenOrigin?.State
+            ?? (WindowState == WindowState.Minimized ? _minimizeRestore.RestoreTarget : WindowState);
+        bool maximized = effectiveState == WindowState.Maximized;
         var columns = _pendingColumnWidths.ToDictionary(pair => pair.Key,
             pair => new Dictionary<string, double>(pair.Value, StringComparer.Ordinal), StringComparer.Ordinal);
         var order = _pendingColumnOrder.ToDictionary(pair => pair.Key,
             pair => new Dictionary<string, int>(pair.Value, StringComparer.Ordinal), StringComparer.Ordinal);
         double? inspectorDockWidth = _pendingInspectorDockWidth;
         _pendingInspectorDockWidth = null;
+        BottomDockViewState? downloadsDock = _pendingDownloadsDockState;
+        _pendingDownloadsDockState = null;
+        BottomDockViewState? archiveDock = _pendingArchiveDockState;
+        _pendingArchiveDockState = null;
+        BottomDockViewState? mediaDock = _pendingMediaDockState;
+        _pendingMediaDockState = null;
         _pendingColumnWidths.Clear();
         _pendingColumnOrder.Clear();
         Task write;
@@ -156,6 +176,9 @@ public partial class MainWindow
                 current.WindowPositionX = position.X; current.WindowPositionY = position.Y;
                 current.WindowMaximized = maximized;
                 if (inspectorDockWidth is double dockWidth) current.DownloadsInspectorDockWidth = dockWidth;
+                if (downloadsDock is { } dock) current.SetBottomDockState(BottomDockViewKind.Downloads, dock);
+                if (archiveDock is { } archive) current.SetBottomDockState(BottomDockViewKind.Archive, archive);
+                if (mediaDock is { } media) current.SetBottomDockState(BottomDockViewKind.Media, media);
                 if (booruViewerBounds is { } bounds) current.WriteBooruViewerBounds(bounds);
                 foreach (var mode in columns)
                     foreach (var pair in mode.Value) current.GetLayoutProfile(mode.Key).ColumnWidths[pair.Key] = pair.Value;
@@ -168,6 +191,9 @@ public partial class MainWindow
             // A synchronous rejection never entered the host's retained draft. Keep these deltas
             // locally as well, so a later corrected preference can retry every independent field.
             _pendingInspectorDockWidth ??= inspectorDockWidth;
+            _pendingDownloadsDockState ??= downloadsDock;
+            _pendingArchiveDockState ??= archiveDock;
+            _pendingMediaDockState ??= mediaDock;
             foreach (var mode in columns)
             {
                 if (!_pendingColumnWidths.TryGetValue(mode.Key, out var pending))

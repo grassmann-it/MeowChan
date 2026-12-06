@@ -108,6 +108,50 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         finally { populated.Close(); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MediaConflictsDialogRejectsCloseWhileBusyAndKeepsOperationTokenAlive(bool useWindowClose)
+        => BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            TaskCompletionSource<MediaConflictPage> loadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken operationToken = default;
+            MediaConflictsDialog dialog = new((_, _, token) =>
+            {
+                operationToken = token;
+                return loadGate.Task;
+            }, (_, _, _) => Task.FromResult(MediaConflictActionOutcome.Applied));
+            dialog.Show();
+            try
+            {
+                WaitUntil(dialog, () => operationToken.CanBeCanceled, "initial load started");
+                Button close = Find<Button>(dialog, "MediaConflictsClose");
+                Assert.False(close.IsEnabled);
+                bool closed = false;
+                dialog.Closed += (_, _) => closed = true;
+
+                if (useWindowClose) dialog.Close(); // Includes the native title-bar close route.
+                else close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(closed);
+                Assert.True(dialog.IsVisible);
+                Assert.False(operationToken.IsCancellationRequested);
+
+                loadGate.SetResult(new MediaConflictPage(0, []));
+                WaitUntil(dialog, () => close.IsEnabled, "load settled and closing re-enabled");
+                Assert.False(operationToken.IsCancellationRequested);
+                dialog.Close();
+                WaitUntil(dialog, () => closed, "idle dialog closes");
+                Assert.True(operationToken.IsCancellationRequested);
+            }
+            finally
+            {
+                loadGate.TrySetResult(new MediaConflictPage(0, []));
+                if (dialog.IsVisible) dialog.Close();
+            }
+        });
+
     [Fact]
     public void MediaConflictsDialogEscapeStaysOpenWhileActionIsBusyAndClosesWhenIdle() => BooruComponentDispatcher.Run(() =>
     {
@@ -159,6 +203,10 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.True(dialog.IsVisible);
             Assert.True(decideToken.CanBeCanceled);
             Assert.False(decideToken.IsCancellationRequested);
+            dialog.Close(); // Native/programmatic close cannot dispose the running decision's token either.
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(closed);
+            Assert.False(decideToken.IsCancellationRequested);
             Assert.Equal(1, reloads);
             Assert.Contains("danger", Find<Button>(dialog, "MediaConflictDiscard").Classes);
             Assert.False(Find<Button>(dialog, "MediaConflictDiscard").IsEnabled);
@@ -182,6 +230,10 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.True(dialog.IsVisible);
             Assert.True(reclaimToken.CanBeCanceled);
             Assert.False(reclaimToken.IsCancellationRequested);
+            dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(closed);
+            Assert.False(reclaimToken.IsCancellationRequested);
             Assert.Contains("danger", reclaim.Classes);
             Assert.False(reclaim.IsEnabled);
 
@@ -196,9 +248,9 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         }
         finally
         {
-            if (dialog.IsVisible) dialog.Close();
             decideGate.TrySetResult(MediaConflictActionOutcome.Applied);
             reclaimGate.TrySetResult(new MediaReclaimSummary(0, 0));
+            if (dialog.IsVisible) dialog.Close();
         }
     });
 
@@ -426,7 +478,9 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.True(previous.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
             Assert.True(next.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
             Assert.Contains("primary", select.Classes);
-            Assert.Equal(new Control[] { select, close }, actions.Children.ToArray());
+            Control[] expected = PlatformManners.CurrentDesktop is PlatformDesktop.Windows or PlatformDesktop.LinuxKde
+                ? [select, close] : [close, select];
+            Assert.Equal(expected, actions.Children.ToArray());
         }
         finally
         {

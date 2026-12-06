@@ -93,6 +93,24 @@ public sealed class ThemePaletteTests
         }
         else Assert.Equal(before.Colors["CheckBoxPressedBorderBrush"], after.Colors["CheckBoxPressedBorderBrush"]); // follows AccentHover
         Assert.Equal(new[] { "Workspace.Accent" }, after.Overrides.Keys);
+        // FX-11: FocusGlow and HoverGlow re-tint to the overridden accent while keeping offset, blur, spread and alpha;
+        // elevation shadows (Dock, Popup, Dialog, Overlay) remain neutral and unchanged.
+        foreach (string glowKey in ThemeTokens.AccentGlowShadowKeys)
+        {
+            BoxShadows beforeGlow = before.Shadows[glowKey];
+            BoxShadows afterGlow = after.Shadows[glowKey];
+            Assert.Equal(beforeGlow.Count, afterGlow.Count);
+            Assert.Equal(beforeGlow[0].OffsetX, afterGlow[0].OffsetX);
+            Assert.Equal(beforeGlow[0].OffsetY, afterGlow[0].OffsetY);
+            Assert.Equal(beforeGlow[0].Blur, afterGlow[0].Blur);
+            Assert.Equal(beforeGlow[0].Spread, afterGlow[0].Spread);
+            Assert.Equal(beforeGlow[0].Color.A, afterGlow[0].Color.A);
+            Assert.Equal(Green.R, afterGlow[0].Color.R);
+            Assert.Equal(Green.G, afterGlow[0].Color.G);
+            Assert.Equal(Green.B, afterGlow[0].Color.B);
+        }
+        foreach (string elevationKey in ThemeTokens.ElevationShadowKeys)
+            Assert.Equal(before.Shadows[elevationKey], after.Shadows[elevationKey]);
     }
 
     [Fact]

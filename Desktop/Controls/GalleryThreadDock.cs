@@ -114,11 +114,16 @@ internal sealed class GalleryThreadDock : Border
     internal void SetExpanded(bool expanded)
     {
         _restoringExpanded = false;
+        bool wasVisible = _body.IsVisible;
         _body.IsVisible = expanded;
         _headerRule.IsVisible = expanded;
         Classes.Set("expanded", expanded);
         Header.IsChecked = expanded;
         Header.Classes.Set("popup-open", expanded);
+        if (expanded && !wasVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.RevealDock(_body, MeowChan.Desktop.Motion.DockEdge.Bottom);
+        else if (!expanded && wasVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.ResetDock(_body);
     }
 
     internal void RestoreExpanded(bool expanded) => _restoringExpanded = expanded;

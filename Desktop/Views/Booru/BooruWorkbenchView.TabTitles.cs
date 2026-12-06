@@ -41,9 +41,9 @@ internal sealed partial class BooruWorkbenchView
             AutomationProperties.SetHelpText(input, hint);
             AutomationProperties.SetAutomationId(input, "BooruSearchTabTitleInput");
             TextBlock help = new() { Text = hint, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
-            StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16), Spacing = 8, Children = { input, help } };
+            StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16), Spacing = 8, Children = { DialogSections.Field(Texts.T("booru.tabs.rename.name"), input), help } };
             Button accept = new() { Content = Texts.T("settings.save"), IsDefault = true, Classes = { "primary" } };
-            Button cancel = new() { Content = Texts.T("settings.cancel") };
+            Button cancel = new() { Content = Texts.T("action.cancel") };
             accept.Click += (_, _) => dialog.Close(input.Text ?? string.Empty);
             cancel.Click += (_, _) => dialog.Close();
             DialogEscape.Attach(dialog);

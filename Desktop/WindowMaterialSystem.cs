@@ -6,17 +6,21 @@ using Avalonia.Platform;
 
 namespace MeowChan.Desktop;
 
-// Queried by the settings picker and by opted-in windows only. The X11 probe
+// Queried for manual effect choices. The X11 probe
 // reads the compositor selection and KWin's Blur effect announcement from the
 // root (not an environment hint that can remain set after a WM change).
 internal static class WindowMaterialSystem
 {
+    internal static bool SupportsMicaAlt => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
+
+    internal static WindowMaterialWindowsMonitor WindowsMonitor { get; } = new(WindowsReduceTransparency);
+
     internal static WindowMaterialCapabilities Capabilities()
     {
         var platform = WindowMaterialPolicy.Platform;
         if (OperatingSystem.IsWindows())
             return new(platform, Windows11: OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000),
-                WindowsAcrylic: OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17134));
+                WindowsAcrylic: OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17134), WindowsMicaAlt: SupportsMicaAlt);
         if (!OperatingSystem.IsLinux() || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))) return new(platform);
         try
         {
@@ -42,15 +46,37 @@ internal static class WindowMaterialSystem
         finally { if (data != 0) XFree(data); }
     }
 
+    // The OS "reduce transparency" preference: Windows "Transparency effects" off, macOS "Reduce transparency".
+    // GNOME/KDE expose no equivalent switch, so Linux reports false. Best effort, never throws.
+    internal static bool ReadReducedTransparency()
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+                return key?.GetValue("EnableTransparency") is int enabled && enabled == 0;
+            }
+            if (OperatingSystem.IsMacOS())
+                return SendBool(SendObject(objc_getClass("NSWorkspace"), sel_registerName("sharedWorkspace")),
+                    sel_registerName("accessibilityDisplayShouldReduceTransparency")) != 0;
+        }
+        catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException
+            or DllNotFoundException or EntryPointNotFoundException) { }
+        return false;
+    }
+
     internal static WindowMaterialEnvironment ReadEnvironment(bool checkBatteryAndRemote)
     {
+        bool reducedTransparency = !OperatingSystem.IsWindows() && ReadReducedTransparency();
         bool highContrast = Application.Current?.PlatformSettings?.GetColorValues().ContrastPreference == ColorContrastPreference.High;
         if (OperatingSystem.IsWindows())
         {
             bool hasPower = GetSystemPowerStatus(out var power);
             return new(highContrast, hasPower && power.SystemStatusFlag == 1,
                 checkBatteryAndRemote && hasPower && power.AcLineStatus == 0,
-                checkBatteryAndRemote && GetSystemMetrics(0x1000) != 0); // SM_REMOTESESSION
+                checkBatteryAndRemote && GetSystemMetrics(0x1000) != 0, // SM_REMOTESESSION
+                ReducedTransparency: WindowsMonitor.ReduceTransparency);
         }
         if (OperatingSystem.IsMacOS())
         {
@@ -58,12 +84,12 @@ internal static class WindowMaterialSystem
             nint process = SendObject(objc_getClass("NSProcessInfo"), sel_registerName("processInfo"));
             return new(highContrast || SendBool(workspace, sel_registerName("accessibilityDisplayShouldIncreaseContrast")) != 0,
                 OperatingSystem.IsMacOSVersionAtLeast(12) && SendBool(process, sel_registerName("isLowPowerModeEnabled")) != 0,
-                checkBatteryAndRemote && MacOnBattery(), false);
+                checkBatteryAndRemote && MacOnBattery(), false, reducedTransparency);
         }
         if (OperatingSystem.IsLinux())
             return new(highContrast || LinuxHighContrast(), false, checkBatteryAndRemote && LinuxOnBattery(),
-                checkBatteryAndRemote && Environment.GetEnvironmentVariable("XRDP_SESSION") == "1");
-        return new(highContrast, false, false, false);
+                checkBatteryAndRemote && Environment.GetEnvironmentVariable("XRDP_SESSION") == "1", reducedTransparency);
+        return new(highContrast, false, false, false, reducedTransparency);
     }
 
     private static bool MacOnBattery()
@@ -123,6 +149,22 @@ internal static class WindowMaterialSystem
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return false; }
     }
 
+    private static bool WindowsReduceTransparency()
+    {
+        try
+        {
+            uint size = sizeof(uint);
+            int status = RegGetValueW(HkeyCurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "EnableTransparency", RrfRtRegDword, out _, out uint enabled, ref size);
+            return status == 0 && enabled == 0;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return false; }
+    }
+
+    private const uint RrfRtRegDword = 0x00000010;
+    // Win32 HKEY_CURRENT_USER = ((HKEY)(ULONG_PTR)((LONG)0x80000001)), sign-extended on 64-bit Windows.
+    private static readonly nint HkeyCurrentUser = unchecked((nint)(int)0x80000001);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct SystemPowerStatus
     {
@@ -130,6 +172,8 @@ internal static class WindowMaterialSystem
         public uint BatteryLifeTime, BatteryFullLifeTime;
     }
 
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int RegGetValueW(nint hkey, string subKey, string value, uint flags, out uint type, out uint data, ref uint size);
     [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);

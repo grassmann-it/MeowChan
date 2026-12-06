@@ -144,7 +144,7 @@ internal static class DiagnosticFailurePresentation
         lines.Add(Texts.T("diagnostics.observed.evidence") + ":");
         lines.Add(existingDetails);
         // Match the existing work-detail window, without adding endpoints or interpreting durable Failure text.
-        // These records retain status/attempt/due facts and selected typed failure reasons.
+        // These records retain status/attempt/due facts, but no diagnostic code or network-stage evidence.
         HashSet<string>? previewCovered = null;
         foreach (MediaWork item in work.Media)
             if (MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(item.Variant) && item.Status != MediaWorkStatus.Excluded)
@@ -184,9 +184,7 @@ internal static class DiagnosticFailurePresentation
                 lines.Add(Texts.T("work.browserChallenge"));
                 continue;
             }
-            if (media.FailureReason == MediaWorkFailureReason.ProxyTunnel)
-                lines.Add(Texts.T("diagnostics.observed.proxyTunnel"));
-            else if (media.HttpStatus is int http)
+            if (media.HttpStatus is int http)
                 lines.Add(HttpEvidence(http, DiagnosticOperation.Media).Long);
             else if (media.FailureReason == null && (media.Failure != null || media.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired))
                 lines.Add(Texts.T("diagnostics.observed.unknown"));
@@ -232,8 +230,6 @@ internal static class DiagnosticFailurePresentation
         if (IsProxyTunnel(failure))
             return [Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel")];
         List<Fact> facts = new();
-        if (failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode)
-            facts.Add(Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel"));
         if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
             facts.Add(Of("work.responseEnded", "work.responseEnded"));
         // Selection uses Storage as a legacy catch-all, including an unavailable filter host.

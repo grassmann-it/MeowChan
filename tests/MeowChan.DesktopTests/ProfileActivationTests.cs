@@ -79,6 +79,40 @@ public sealed class ProfileActivationTests
         Assert.Equal(1, Volatile.Read(ref requests));
     }
 
+    [Fact]
+    public async Task AFailingWindowCallbackDoesNotStopTheListenerFromServingTheNextLaunch()
+    {
+        using TempDirectory temp = new();
+        string profile = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+        int requests = 0;
+        using ProfileActivation? listener = ProfileActivation.TryListen(profile, _ =>
+            Interlocked.Increment(ref requests) == 1 ? throw new NullReferenceException("window callback") : Task.FromResult(true));
+        Assert.NotNull(listener);
+
+        Assert.False(await ProfileActivation.TryActivateAsync(profile));
+        Assert.True(await ProfileActivation.TryActivateAsync(profile));
+        Assert.Equal(2, Volatile.Read(ref requests));
+    }
+
+    [Fact]
+    public async Task TimeSpentBeforeTheHandoffCountsAgainstTheActivationBudget()
+    {
+        using TempDirectory temp = new();
+        string profile = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+        int requests = 0;
+        using ProfileActivation? listener = ProfileActivation.TryListen(profile, _ =>
+        {
+            Interlocked.Increment(ref requests);
+            return Task.FromResult(true);
+        });
+        Assert.NotNull(listener);
+
+        long startedLongAgo = Stopwatch.GetTimestamp() - 10 * Stopwatch.Frequency;
+        Assert.False(await ProfileActivation.TryActivateAsync(profile, startedLongAgo));
+        Assert.Equal(0, Volatile.Read(ref requests));
+        Assert.True(await ProfileActivation.TryActivateAsync(profile));
+    }
+
     [Theory]
     [InlineData(null, 1500)]
     [InlineData(-5, 100)]

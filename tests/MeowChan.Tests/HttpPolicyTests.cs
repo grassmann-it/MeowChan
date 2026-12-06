@@ -36,7 +36,7 @@ public sealed class HttpPolicyTests
         }
         else
         {
-            await Assert.ThrowsAsync<TimeoutException>(() => response.WaitAsync(TestWait.Timeout));
+            await Assert.ThrowsAsync<TimeoutException>(() => response).WaitAsync(TestWait.Timeout);
         }
         Assert.Equal(1, handler.Count);
     }
@@ -60,7 +60,7 @@ public sealed class HttpPolicyTests
         Task<HttpResponseMessage> response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(20));
         clock.Advance(TimeSpan.FromSeconds(15));
-        await Assert.ThrowsAsync<TimeoutException>(() => response.WaitAsync(TestWait.Timeout));
+        await Assert.ThrowsAsync<TimeoutException>(() => response).WaitAsync(TestWait.Timeout);
         Assert.Equal(1, handler.Count);
     }
 
@@ -330,7 +330,7 @@ public sealed class HttpPolicyTests
         Assert.False(pending.IsCompleted);
         Assert.Equal(1, handler.Count);
         clock.Advance(TimeSpan.FromMilliseconds(1));
-        await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TestWait.Timeout));
+        await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TestWait.Timeout);
         Assert.Equal(1, handler.Count);
         Assert.Contains(progress, state => state.Phase == RequestPolicyPhase.Cooldown && state.Delay == TimeSpan.FromSeconds(120) && state.Attempt == 1);
         Assert.DoesNotContain(progress, state => state.Phase == RequestPolicyPhase.Sending);
@@ -356,10 +356,10 @@ public sealed class HttpPolicyTests
         await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(62));
 
         clock.Advance(TimeSpan.FromSeconds(58));
-        await Assert.ThrowsAsync<TimeoutException>(async () => await first.WaitAsync(TestWait.Timeout));
+        await Assert.ThrowsAsync<TimeoutException>(async () => await first).WaitAsync(TestWait.Timeout);
         Assert.False(second.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(2));
-        await Assert.ThrowsAsync<TimeoutException>(async () => await second.WaitAsync(TestWait.Timeout));
+        await Assert.ThrowsAsync<TimeoutException>(async () => await second).WaitAsync(TestWait.Timeout);
         Assert.Equal(1, handler.Count);
     }
 
@@ -479,7 +479,7 @@ public sealed class HttpPolicyTests
         using HttpClient client = Client(transport, "4chan", state);
         Task<HttpResponseMessage> expired = client.GetAsync("https://i.4cdn.org/g/first.jpg");
         clock.Advance(TimeSpan.FromSeconds(60));
-        await Assert.ThrowsAsync<TimeoutException>(async () => await expired.WaitAsync(TestWait.Timeout));
+        await Assert.ThrowsAsync<TimeoutException>(async () => await expired).WaitAsync(TestWait.Timeout);
         Assert.Equal(1, handler.Count);
 
         clock.Advance(TimeSpan.FromSeconds(40));
@@ -594,7 +594,7 @@ public sealed class HttpPolicyTests
         clock.Advance(TimeSpan.FromSeconds(2));
         await TestWait.UntilAsync(() => handler.Count == 3);
         clock.Advance(TimeSpan.FromSeconds(10));
-        await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TestWait.Timeout));
+        await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TestWait.Timeout);
         Assert.Equal(3, handler.Count);
         Assert.Equal(3, cancelled);
         Assert.Equal(0, active);
@@ -615,7 +615,7 @@ public sealed class HttpPolicyTests
         using TrackingContent content = new TrackingContent();
         using HttpResponseMessage late = new(HttpStatusCode.OK) { Content = content };
         delayed.SetResult(late);
-        await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TestWait.Timeout));
+        await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TestWait.Timeout);
         Assert.True(content.Disposed);
         Assert.Equal(1, handler.Count);
     }

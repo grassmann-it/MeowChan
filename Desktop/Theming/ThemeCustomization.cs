@@ -171,6 +171,21 @@ internal static class ThemeCustomization
 
     /// <summary>The legacy reader size choice that a profile without a personal size uses.</summary>
     internal const string DefaultReadingFontSize = "Normal";
+    internal const double SmallReaderFontDip = 13;
+    internal const double DefaultReaderFontDip = 15;
+    internal const double LargeReaderFontDip = 18;
+
+    internal static string NormalizeReadingFontSize(string? value) =>
+        string.Equals(value?.Trim(), "Small", StringComparison.OrdinalIgnoreCase) ? "Small"
+        : string.Equals(value?.Trim(), "Large", StringComparison.OrdinalIgnoreCase) ? "Large"
+        : DefaultReadingFontSize;
+
+    internal static double LegacyReaderFontDip(string? legacy) => NormalizeReadingFontSize(legacy) switch
+    {
+        "Small" => SmallReaderFontDip,
+        "Large" => LargeReaderFontDip,
+        _ => DefaultReaderFontDip,
+    };
 
     /// <summary>
     /// TS-11 migration of <c>ReadingFontSize</c>: Small/Normal/Large map to 13/15/18 DIP exactly as before; a personal size
@@ -178,23 +193,46 @@ internal static class ThemeCustomization
     /// </summary>
     internal static double EffectiveReaderFontDip(string? legacy, int? personalDip) => personalDip is { } dip
         ? Math.Clamp(dip, PersonalAppearance.ReaderFontDipMinimum, PersonalAppearance.ReaderFontDipMaximum)
-        : legacy switch { "Small" => 13, "Large" => 18, _ => PersonalAppearance.ReaderFontDipDefault };
+        : LegacyReaderFontDip(legacy);
 
     /// <summary>
-    /// The personal part of the resolution order for shape, density and font families. A personal value replaces the one in <paramref name="overrides"/>;
-    /// nothing personal leaves it untouched. Never reads the theme, so the result is the same for every theme.
+    /// Maps the effective reader size back to the matching Small/Normal/Large choice when it equals one of the three steps
+    /// (or when no personal DIP override is set); returns null for a custom DIP outside 13/15/18.
+    /// </summary>
+    internal static string? EffectiveReadingFontSizeChoice(string? legacy, int? personalDip) => personalDip is { } dip
+        ? Math.Clamp(dip, PersonalAppearance.ReaderFontDipMinimum, PersonalAppearance.ReaderFontDipMaximum) switch
+        {
+            13 => "Small",
+            15 => "Normal",
+            18 => "Large",
+            _ => null,
+        }
+        : NormalizeReadingFontSize(legacy);
+
+    /// <summary>Effective reader body line-height factor (1.15–1.85; default 1.45 when no personal percentage is set).</summary>
+    internal static double EffectiveReaderLineHeightFactor(int? personalPercent) => personalPercent is { } percent
+        ? Math.Clamp(percent, PersonalAppearance.ReaderLineHeightPercentMinimum, PersonalAppearance.ReaderLineHeightPercentMaximum) / 100d
+        : PersonalAppearance.DefaultReaderLineHeightFactor;
+
+    /// <summary>
+    /// The personal part of the resolution order for shape, density, font families and reader typography: a personal value replaces
+    /// the one in <paramref name="overrides"/>; nothing personal leaves it untouched. Never reads the theme, so the result is the
+    /// same for every theme.
     /// </summary>
     internal static PersonalDesignOverrides WithAppearance(PersonalDesignOverrides overrides, PersonalAppearance appearance)
     {
         ArgumentNullException.ThrowIfNull(overrides);
         ArgumentNullException.ThrowIfNull(appearance);
+        PersonalAppearance normalized = appearance.Normalize();
         return overrides with
         {
-            ShapeScale = appearance.ShapePercent / 100d ?? overrides.ShapeScale,
-            DensityScale = appearance.DensityPercent / 100d ?? overrides.DensityScale,
-            UiFontFamily = appearance.UiFontFamily ?? overrides.UiFontFamily,
-            ReadingFontFamily = appearance.ReadingFontFamily ?? overrides.ReadingFontFamily,
-            MonoFontFamily = appearance.MonoFontFamily ?? overrides.MonoFontFamily,
+            ShapeScale = normalized.ShapePercent / 100d ?? overrides.ShapeScale,
+            DensityScale = normalized.DensityPercent / 100d ?? overrides.DensityScale,
+            UiFontFamily = normalized.UiFontFamily ?? overrides.UiFontFamily,
+            ReadingFontFamily = normalized.ReadingFontFamily ?? overrides.ReadingFontFamily,
+            MonoFontFamily = normalized.MonoFontFamily ?? overrides.MonoFontFamily,
+            ReaderFontDip = normalized.ReaderFontDip ?? overrides.ReaderFontDip,
+            ReaderLineHeightScale = normalized.ReaderLineHeightPercent / 100d ?? overrides.ReaderLineHeightScale,
         };
     }
 

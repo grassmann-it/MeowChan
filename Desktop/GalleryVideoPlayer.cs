@@ -84,6 +84,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private readonly VideoTimelineInteraction _timeline = new();
     private readonly VideoLatestSeekQueue _seeks;
     private Window? _ownerWindow;
+    private readonly List<Visual> _materialVisibilityAncestors = [];
+    private bool _visibleForWindowMaterial;
     private IPointer? _seekPointer;
     private int _loopRestarts;
     internal static readonly float[] Rates = VideoRates.Cycle;
@@ -201,14 +203,15 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     }
 
     private void SynchronizeNativeOverlaySurfaceVisibility() => SynchronizeNativeOverlaySurfaceVisibility(
-        _video, UsesSoftwareVideo, IsDisposed, _video.Content != null, IsVisible);
+        _video, UsesSoftwareVideo, IsDisposed, _video.Content != null,
+        _ownerWindow is MainWindow ? IsEffectivelyVisible : IsVisible);
 
     internal static void SynchronizeNativeOverlaySurfaceVisibility(Control surface, bool softwareVideo,
         bool disposing, bool hasOverlay, bool playerVisible)
     {
         // VideoView 3.10.2 observes its OWN IsVisible to hide/show its floating
         // window, not an ancestor's effective visibility. Keep that notification
-        // in sync when our player is hidden for an image. Content=null is the
+        // in sync when our player or its inline host is hidden. Content=null is the
         // native-transparency fallback: do not hide its usable video surface.
         if (!softwareVideo && !disposing && hasOverlay) surface.IsVisible = playerVisible;
     }
@@ -495,7 +498,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         _seeks = new VideoLatestSeekQueue(SeekAsync);
         PropertyChanged += (_, change) =>
         {
-            if (change.Property == IsVisibleProperty) SynchronizeNativeOverlaySurfaceVisibility();
+            if (change.Property == IsVisibleProperty) RefreshVideoVisibility();
         };
         _intent.LoopChanged += enabled => { RefreshTransportPresentation(); LoopChanged?.Invoke(enabled); };
         _intent.UserPlaybackRequested += playing => UserPlaybackRequested?.Invoke(playing);
@@ -640,6 +643,15 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         AttachedToVisualTree += (_, _) =>
         {
             _ownerWindow = TopLevel.GetTopLevel(this) as Window;
+            if (_ownerWindow is MainWindow)
+            {
+                foreach (Visual ancestor in this.GetVisualAncestors())
+                {
+                    _materialVisibilityAncestors.Add(ancestor);
+                    ancestor.PropertyChanged += OnMaterialAncestorVisibilityChanged;
+                }
+                RefreshVideoVisibility();
+            }
             if (_transportWindow != null && ReferenceEquals(_transportWindow, _ownerWindow))
             {
                 _transportWindow.Deactivated -= OnWindowDeactivated;
@@ -651,6 +663,10 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         };
         DetachedFromVisualTree += async (_, _) =>
         {
+            foreach (Visual ancestor in _materialVisibilityAncestors)
+                ancestor.PropertyChanged -= OnMaterialAncestorVisibilityChanged;
+            _materialVisibilityAncestors.Clear();
+            SetVisibleForWindowMaterial(false);
             if (_ownerWindow != null) _ownerWindow.Deactivated -= OnWindowDeactivated;
             DetachOwnerWindowExtras();
             _ownerWindow = null;
@@ -658,6 +674,26 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             else SetExternalTransportHost(null);
             Texts.Changed -= OnLanguageChanged; ShortcutService.Changed -= RefreshTransportPresentation; await StopAfterDetachAsync(StopAsync);
         };
+    }
+
+    private void OnMaterialAncestorVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
+    {
+        if (change.Property == IsVisibleProperty) RefreshVideoVisibility();
+    }
+
+    private void RefreshVideoVisibility()
+    {
+        // Request an opaque window before showing the floating native overlay.
+        if (IsEffectivelyVisible) SetVisibleForWindowMaterial(true);
+        SynchronizeNativeOverlaySurfaceVisibility();
+        if (!IsEffectivelyVisible) SetVisibleForWindowMaterial(false);
+    }
+
+    private void SetVisibleForWindowMaterial(bool visible)
+    {
+        if (_ownerWindow is not MainWindow owner || _visibleForWindowMaterial == visible) return;
+        _visibleForWindowMaterial = visible;
+        owner.ChangeWindowMaterialVideoCount(visible);
     }
 
     // Nothing awaits a detach handler, so a failed stop would escape as an unhandled UI-thread exception. A failed

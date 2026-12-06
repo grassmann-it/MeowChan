@@ -56,6 +56,26 @@ public partial class ReaderAndRasterDeltaTests
     }
 
     [Fact]
+    public async Task InspectorReplyGraphIsSharedOnlyWithinItsCaptureGeneration()
+    {
+        var archive = new InspectorFakeArchive();
+        using InspectorThreadReads reads = archive.Reads();
+        long first = reads.Select(InspectorStamp(InspectorThreadA, 7));
+        ArchivedThreadView thread = (await reads.ReadThreadAsync(first, CancellationToken.None))!;
+        Task<ReaderQuoteGraph> one = reads.ReadQuoteGraphAsync(first, thread, CancellationToken.None);
+        Task<ReaderQuoteGraph> two = reads.ReadQuoteGraphAsync(first, thread, CancellationToken.None);
+        Assert.Same(await one, await two);
+
+        long second = reads.Select(InspectorStamp(InspectorThreadB, 8));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            reads.ReadQuoteGraphAsync(first, thread, CancellationToken.None));
+        ArchivedThreadView next = (await reads.ReadThreadAsync(second, CancellationToken.None))!;
+        ReaderQuoteGraph graph = await reads.ReadQuoteGraphAsync(second, next, CancellationToken.None);
+        Assert.NotSame(await one, graph);
+        Assert.True(graph.Matches(next));
+    }
+
+    [Fact]
     public async Task InspectorLateAnswerOfAFasterSelectionIsDiscarded()
     {
         InspectorFakeArchive archive = new() { HoldFull = true };
@@ -156,13 +176,19 @@ public partial class ReaderAndRasterDeltaTests
         InspectorPostProjection expected = InspectorPostProjection.Build(full, null, limit, ReaderDateStyle.System,
             ReaderSpoilerMode.Hide, CancellationToken.None);
         InspectorPostProjection actual = InspectorPostProjection.Build(excerpt.ToView(), null, limit, ReaderDateStyle.System,
-            ReaderSpoilerMode.Hide, CancellationToken.None);
+            ReaderSpoilerMode.Hide, CancellationToken.None, complete: false);
         Assert.Equal(expected.Opening!.Post with { Attachments = null }, actual.Opening!.Post with { Attachments = null });
         Assert.Equal(expected.Opening.Post.Attachments!, actual.Opening.Post.Attachments!);
         Assert.Equal(expected.Opening.Body.Text, actual.Opening.Body.Text);
         Assert.Equal(expected.Opening.Metadata, actual.Opening.Metadata);
         Assert.Equal(expected.Opening.PostedFull, actual.Opening.PostedFull);
-        Assert.Equal(expected.Recent, actual.Recent);
+        Assert.Equal(expected.Recent.Select(post => post with { Body = null }), actual.Recent.Select(post => post with { Body = null }));
+        foreach ((InspectorRecentPost expectedPost, InspectorRecentPost actualPost) in expected.Recent.Zip(actual.Recent))
+        {
+            ReaderBodyDocument expectedBody = expectedPost.Body!.Value, actualBody = actualPost.Body!.Value;
+            Assert.Equal(expectedBody.Text, actualBody.Text);
+            Assert.Equal(expectedBody.Segments.ToArray(), actualBody.Segments.ToArray());
+        }
         Assert.Equal(full.MediaDirectories, excerpt.ToView().MediaDirectories);
         return actual;
     }

@@ -431,8 +431,13 @@ public partial class ArchivePage
             // The archive view keeps the archive split's gap on both sides of the splitter.
             if (!large) host.ColumnSpacing = shown ? ReaderMediaSidebarRules.ArchiveViewGap : 0;
         }
+        bool wasSidebarVisible = sidebar.IsVisible;
         splitter.IsVisible = shown;
         sidebar.IsVisible = shown;
+        if (shown && !wasSidebarVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.RevealDock(sidebar, _mediaSidebarRight ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
+        else if (!shown && wasSidebarVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.ResetDock(sidebar);
         // In the large reader the sidebar's border faces the posts; in the archive view it is a card of its own.
         if (large) sidebar.BorderThickness = new Thickness(_mediaSidebarRight ? 1 : 0, 0, _mediaSidebarRight ? 0 : 1, 0);
         UpdateLargeReaderTabScope(shown);
@@ -983,6 +988,7 @@ public partial class ArchivePage
             Padding = new Thickness(8),
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             [!TemplatedControl.FontSizeProperty] = ArchivePosts[!TemplatedControl.FontSizeProperty],
+            [!ReaderBodyTextBlock.LineHeightFactorProperty] = ArchivePosts[!ReaderBodyTextBlock.LineHeightFactorProperty],
             [!ReaderBodyTextBlock.LineHeightPercentProperty] = ArchivePosts[!ReaderBodyTextBlock.LineHeightPercentProperty],
             [!ReaderBodyTextBlock.SpoilerModeProperty] = ArchivePosts[!ReaderBodyTextBlock.SpoilerModeProperty]
         };

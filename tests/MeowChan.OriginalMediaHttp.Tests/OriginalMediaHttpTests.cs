@@ -313,7 +313,7 @@ public sealed class OriginalMediaHttpTests
         else
         {
             clock.Advance(TimeSpan.FromSeconds(60));
-            await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TimeSpan.FromSeconds(5));
         }
         Assert.Equal(1, sent);
     }
@@ -348,7 +348,7 @@ public sealed class OriginalMediaHttpTests
                 clock.Advance(TimeSpan.FromSeconds(2));
             }
         }
-        TimeoutException failure = await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        TimeoutException failure = await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Contains("attempt deadline", failure.Message);
     }
 
@@ -373,7 +373,7 @@ public sealed class OriginalMediaHttpTests
         Task<HttpResponseMessage> pending = client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(1, sent); Assert.False(pending.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(50));
-        await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAsync<TimeoutException>(async () => await pending).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(3, sent); Assert.All(contents, content => Assert.True(content.Disposed));
     }
 
@@ -391,8 +391,8 @@ public sealed class OriginalMediaHttpTests
         });
         RequestPolicyState policy = new(clock) { OverallDeadline = TimeSpan.FromSeconds(12) };
         using HttpClient client = PluginOriginalMediaHttp.CreateClient(transport, Source, policy);
-        await Assert.ThrowsAsync<TimeoutException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead)
-            .WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAsync<TimeoutException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead))
+            .WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(2, sent);
     }
 

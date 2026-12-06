@@ -7,6 +7,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Styling;
+using MeowChan.Desktop.Motion;
 
 namespace MeowChan.Desktop.Theming;
 

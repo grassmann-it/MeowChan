@@ -99,6 +99,41 @@ internal sealed record ThemeTokenDocument(
     internal bool HasVariant(ThemeTokenTheme theme) => Variants.ContainsKey(theme);
     internal ThemeVariantLayer? VariantOrNull(ThemeTokenTheme theme) => Variants.GetValueOrDefault(theme);
 
+    internal IEnumerable<(string Path, bool DirectoryAllowed)> PackageAssetPaths()
+    {
+        if (Assets?.Icons is { } icons && IsPackReference(icons)) yield return (icons[5..], true);
+        if (Assets?.Mascot is { } mascot && IsPackReference(mascot)) yield return (mascot[5..], true);
+        foreach (ThemeVariantLayer layer in Variants.Values)
+        {
+            if (layer.Typography?.Ui?.Asset is { } ui) yield return (ui[5..], false);
+            if (layer.Typography?.Reading?.Asset is { } reading) yield return (reading[5..], false);
+            if (layer.Typography?.Mono?.Asset is { } mono) yield return (mono[5..], false);
+        }
+    }
+
+    internal ThemeTokenDocument WithoutPackageAssets()
+    {
+        if (!PackageAssetPaths().Any()) return this;
+
+        string? icons = IsPackReference(Assets?.Icons) ? null : Assets?.Icons;
+        string? mascot = IsPackReference(Assets?.Mascot) ? null : Assets?.Mascot;
+        return this with
+        {
+            Assets = icons == null && mascot == null ? null : new ThemeAssetsSection(icons, mascot),
+            Variants = Variants.ToFrozenDictionary(pair => pair.Key, pair => WithoutBundledFonts(pair.Value)),
+        };
+
+        static ThemeVariantLayer WithoutBundledFonts(ThemeVariantLayer layer) => layer.Typography is { } type
+            ? layer with { Typography = type with { Ui = LocalFont(type.Ui), Reading = LocalFont(type.Reading), Mono = LocalFont(type.Mono) } }
+            : layer;
+
+        static ThemeFontReference? LocalFont(ThemeFontReference? font) => font is { Source: "bundled" }
+            ? font with { Source = "family", Asset = null }
+            : font;
+    }
+
+    private static bool IsPackReference(string? value) => value?.StartsWith("pack:", StringComparison.Ordinal) == true;
+
     internal ThemeTokenDocument WithColors(ThemeTokenTheme theme, ThemeColorOverrides colors)
     {
         ThemeVariantLayer layer = Variants[theme];

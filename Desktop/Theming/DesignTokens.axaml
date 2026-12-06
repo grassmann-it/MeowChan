@@ -55,7 +55,7 @@
     <x:Double x:Key="Workspace.Elevation.LineStrongOpacity">0.14</x:Double>
     <x:Double x:Key="Workspace.Elevation.HairlinePhysicalPx">1</x:Double>
 
-    <!-- Typography scale (Inter; regular 400 / strong 600, caption 500 with fallback; tabular figures; no italic in chrome). -->
+    <!-- Typography scale (Inter; regular 400 / strong 600; tabular figures; no italic in chrome). -->
     <x:Double x:Key="Workspace.Type.Scale">1</x:Double>
     <x:Double x:Key="Workspace.Type.Caption.Size">11</x:Double>
     <x:Double x:Key="Workspace.Type.Caption.LineHeight">14</x:Double>

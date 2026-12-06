@@ -28,26 +28,26 @@ public static class CommandCatalog
         new("media.tags.edit", "media.tags.edit", "Edit tags…", "Tags bearbeiten…", "edit-2", "Primary+Shift+T", CommandScope.Media | CommandScope.Reader | CommandScope.Gallery, new[] { "media-context-menu", "reader-attachment-menu" }, new[] { "media", "reader", "gallery" }),
         new("media.copy-booru-tags", "command.media.copy-booru-tags", "Copy tags as Booru text", "Tags als Booru-Text kopieren", "copy", null, CommandScope.None, new[] { "media-context-menu", "reader-attachment-menu", "gallery-menu", "booru-hit", "tagging-list-menu" }, Array.Empty<string>()),
         new("media.queue.add", "command.media.queue.add", "Add to tagging queue", "Zur Tagging-Warteschlange hinzufügen", "plus", "Q", CommandScope.Media | CommandScope.Reader | CommandScope.Gallery | CommandScope.Archive, new[] { "media-context-menu", "reader-attachment-menu", "gallery-menu" }, new[] { "media", "reader", "gallery" }),
-        // QW4: selects the next shown medium without own media tags (the rule of the "untagged" filter). Deliberately no default key: it is bound in Settings, Shortcuts.
-        new("media.next-untagged", "command.media.next-untagged", "Next untagged medium", "Nächstes Medium ohne Tags", "arrow-right", null, CommandScope.Media, new[] { "media-page" }),
+        // QW4 / K1: selects the next shown medium without own media tags (the rule of the "untagged" filter); Primary+N default since revision 38.
+        new("media.next-untagged", "command.media.next-untagged", "Next untagged medium", "Nächstes Medium ohne Tags", "arrow-right", "Primary+N", CommandScope.Media, new[] { "media-page" }),
         new("media.queue.open", "command.media.queue.open", "Walk through tagging queue", "Tagging-Warteschlange durchgehen", "list", null, CommandScope.Application, new[] { "media-page" }),
         // PT2: the tagging page and the commands of its queue list (execution context "tagging"). The page has a footer button behind
         // Media, a More entry and a ⋯ entry like every main page. The main pages carry no fixed digit here: Ctrl/Cmd+1, 2, 3 ... follow the
         // footer buttons the person chose (MainPageOrder.Numbering, EffectiveShortcutBindings.Defaults).
         new("navigation.tagging", "command.navigation.tagging", "Tagging", "Taggen", "tag", null, CommandScope.Application, new[] { "footer", "tools-menu" }),
-        new("tagging.start", "command.tagging.start", "Start tagging", "Taggen starten", "play", null, CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
+        new("tagging.start", "command.tagging.start", "Start tagging", "Taggen starten", "play", "Primary+P", CommandScope.Media, new[] { "tagging-page" }, new[] { "tagging" }),
         new("tagging.continue-here", "command.tagging.continue-here", "Continue here", "Hier fortsetzen", "play", "Enter", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
-        // Revision 19 (decision #125): D marks the selected entries done, S skipped, Alt+M shows them in Media (the thread's "Show in Media" key);
+        // Revision 19 (decision #125) / revision 38 (K1): D marks the selected entries done, O open, S skipped, Alt+M shows them in Media;
         // single letters only act in the queue list, never in a text field (TaggingPage.OnListKeyDown, MainWindow.IsListCommandSource).
         new("tagging.mark-done", "command.tagging.mark-done", "Mark as finished", "Als erledigt markieren", "check", "D", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
-        new("tagging.mark-open", "command.tagging.mark-open", "Mark as open", "Als offen markieren", "circle", null, CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
+        new("tagging.mark-open", "command.tagging.mark-open", "Mark as open", "Als offen markieren", "circle", "O", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.mark-skipped", "command.tagging.mark-skipped", "Mark as skipped", "Als übersprungen markieren", "chevron-right", "S", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-up", "command.tagging.move-up", "Move up", "Nach oben", "arrow-up", "Alt+Up", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-down", "command.tagging.move-down", "Move down", "Nach unten", "arrow-down", "Alt+Down", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.remove", "command.tagging.remove", "Remove from queue", "Aus der Warteschlange entfernen", "x", "Delete", CommandScope.Media, new[] { "tagging-list-menu", "media-grid-keys" }, new[] { "tagging", "media" }),
         // TG1: the rest of the entry menu (list and grid). Tag…, the stamp, the gallery, the thread, the folder and the file path are the
         // existing commands of the media page and the gallery (one id, one key, one binding); these have no counterpart there.
-        new("tagging.tag-together", "command.tagging.tag-together", "Tag together…", "Gemeinsam taggen…", "tag", null, CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
+        new("tagging.tag-together", "command.tagging.tag-together", "Tag together…", "Gemeinsam taggen…", "tag", "Primary+Shift+T", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.show-in-media", "command.tagging.show-in-media", "Show in Media", "In Medien zeigen", "grid", "Alt+M", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-first", "command.tagging.move-first", "Move to the start", "An den Anfang", "chevrons-up", "Alt+Home", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
         new("tagging.move-last", "command.tagging.move-last", "Move to the end", "Ans Ende", "chevrons-down", "Alt+End", CommandScope.Media, new[] { "tagging-list-menu" }, new[] { "tagging" }),
@@ -129,6 +129,10 @@ public static class CommandCatalog
         new("booru.search.watch", "booru.tabs.command.watch", "Watch a Booru query", "Booru-Suche beobachten", "plus", "Primary+Shift+F7", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.search.download-all", "booru.tabs.command.downloadAll", "Start or stop Booru bulk download", "Booru-Sammeldownload starten oder stoppen", "download", "Primary+Shift+F8", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.tabs.reopen", "booru.tabs.reopen", "Reopen last closed Booru tab", "Letzten geschlossenen Booru-Tab wieder öffnen", "rotate-ccw", "Primary+Shift+T", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.new", "booru.tabs.new", "New search tab", "Neuer Such-Tab", "plus", "Primary+T", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.close", "booru.tabs.close", "Close tab", "Tab schließen", "x", "Primary+W", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.previous", "booru.tabs.previous", "Previous Booru tab", "Voriger Booru-Tab", "chevron-left", "Primary+PageUp", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.next", "booru.tabs.next", "Next Booru tab", "Nächster Booru-Tab", "chevron-right", "Primary+PageDown", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
         new("booru.preview-privacy", "booru.previewPrivacy.toggle", "Preview privacy", "Privatmodus für Vorschauen", "eye", "Primary+Shift+F9", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru" }),
         new("booru.open", "booru.ui.command.open", "Booru search and watchers…", "Booru-Suche und Suchbeobachtungen…", "search", null, CommandScope.Application, new[] { "app-menu", "tools-menu" }),
         new("workspace.command-palette", "command.workspace.command-palette", "Command palette", "Befehlspalette", "search", "Primary+K", CommandScope.Application, new[] { "app-menu" }),
@@ -162,6 +166,9 @@ public static class CommandCatalog
         new("media.folders", "command.media.folders", "Media folders…", "Medienordner…", "folder", null, CommandScope.Media, new[] { "media-page" }),
         new("media.focus-mode", "command.media.focus-mode", "Focus mode", "Fokusmodus", "maximize", "Shift+F", CommandScope.Media, new[] { "media-toolbar", "media-tiles" }, new[] { "media" }),
         new("media.select-all", "command.media.select-all", "Select all media", "Alle Medien auswählen", "check-square", "Primary+A", CommandScope.Media | CommandScope.Gallery, new[] { "media-tiles", "gallery-tag-panel" }, new[] { "media", "gallery" }),
+        // Primary+Shift+A belongs to navigation.archive (PageKeyScheme) and Primary+Shift+I to import.open (both shell-wide);
+        // Primary+Shift+V (Ctrl+Shift+V / ⇧⌘V) is conflict-free across every context and platform.
+        new("media.select-invert", "command.media.select-invert", "Invert selection", "Auswahl umkehren", "refresh-cw", "Primary+Shift+V", CommandScope.Media, new[] { "media-tiles", "media-selection-bar" }, new[] { "media" }),
         // Interaction audit 1.1.0: the Layout menu tile-size steps also have direct Ctrl/Cmd bindings. The tagging page's grid shares the media page's
         // tile size (it is one setting), so these commands also run there (the "tagging" context); the reset key (Ctrl/Cmd+0) is new in revision 20.
         // The Booru page's tile view (context "booru", E1) answers the same three commands: the same keys, no new default, a tile size of its own (Config.BooruTileSize).
@@ -340,6 +347,10 @@ public static class CommandCatalog
         new("reader.post-filters", "command.reader.post-filters", "Post filters…", "Postfilter…", "filter", null, CommandScope.Reader, new[] { "reader-settings" }),
         // The reader's settings popover (R7, the toolbar's gear since RL1); a user shortcut opens it too.
         new("reader.thread-menu", "reader.thread.menu", "Thread", "Thread", "file-text", "Primary+Shift+J", CommandScope.Reader, new[] { "reader-toolbar" }),
+        // R15: the thread overview popover (counts, period, media and links of the open thread). No default gesture: a user can give it one.
+        new("reader.thread-info", "command.reader.thread-info", "Thread overview", "Thread-Übersicht", "info", null, CommandScope.Reader, new[] { "reader-toolbar" }),
+        // R15: the day calendar of the thread-info popover ("Jump to day"). No default gesture, so no platform conflict; a user can give it one.
+        new("reader.jump-to-day", "command.reader.jump-to-day", "Jump to day…", "Zu Tag springen…", "calendar", null, CommandScope.Reader, new[] { "reader-toolbar", "reader-thread-menu" }),
         new("reader.quick-settings", "command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…", "settings", null, CommandScope.Reader, new[] { "reader-settings" }),
         // R8: the media sidebar of the large reader (a settings-popover switch) and its steps through the focused post's media.
         new("media.sidebar.autohide", "command.media.sidebar.autohide", "Auto-hide sidebar controls", "Leisten automatisch ausblenden", "eye-off", "Shift+A", CommandScope.Reader | CommandScope.Media | CommandScope.Gallery, new[] { "reader", "media", "gallery-keyboard", "tagging" }, new[] { "reader", "media", "gallery", "tagging" }),
@@ -364,6 +375,7 @@ public static class CommandCatalog
         new("tags.quick.next", "command.tags.quick.next", "Next media (tag panel)", "Nächstes Medium (Tag-Panel)", "chevron-right", "PageDown", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.previous", "command.tags.quick.previous", "Previous media (tag panel)", "Voriges Medium (Tag-Panel)", "chevron-left", "PageUp", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.commit-next", "command.tags.quick.commit-next", "Apply tags and go to next media", "Tags übernehmen und zum nächsten Medium", "check", "Primary+Enter", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
+        new("tags.quick.copy-previous", "command.tags.quick.copy-previous", "Copy tags from previous media", "Tags vom vorigen Medium übernehmen", "copy", "Primary+Shift+V", CommandScope.Gallery, new[] { "gallery-tag-panel", "gallery-tagging" }, new[] { "gallery" }),
         new("tags.quick.mark-next", "command.tags.quick.mark-next", "Mark media for batch and go on", "Medium für Stapel markieren und weiter", "check-square", "Shift+PageDown", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.mark-previous", "command.tags.quick.mark-previous", "Go back and unmark media", "Zurück und Markierung aufheben", "rotate-ccw", "Shift+PageUp", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
         new("tags.quick.thread-section", "command.tags.quick.thread-section", "Thread tags section", "Abschnitt Thread-Tags", "edit-2", "Primary+T", CommandScope.Gallery, new[] { "gallery-tag-panel" }, new[] { "gallery" }),
@@ -405,6 +417,9 @@ public static class CommandCatalog
         new("media.export-original", "command.media.export-original", "Export", "Exportieren", "upload", "Primary+E", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
         new("media.show-in-folder", "command.media.show-in-folder", "Show in folder", "Im Ordner anzeigen", "folder", "Primary+O", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
         new("media.details", "command.media.details", "Show media details", "Mediendetails anzeigen", "info", "I", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
+        new("media.similar.find", "command.media.similar.find", "Find similar…", "Ähnliche finden…", "search", "Alt+S", CommandScope.Media | CommandScope.Gallery | CommandScope.Reader | CommandScope.Archive,
+            new[] { "media-tile", "media-panel", "gallery-menu", "gallery-keyboard", "reader-inline-media", "reader-media-sidebar", "archive-media", "tagging-list-menu", "booru-results" },
+            new[] { "media", "gallery", "reader", "archive", "tagging", "booru" }),
         new("media.copy-path", "command.media.copy-path", "Copy file path", "Dateipfad kopieren", "copy", "Primary+Shift+C", CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu" }),
         new("media.copy-file", "command.media.copy-file", "Copy file", "Datei kopieren", "copy", null, CommandScope.Gallery, new[] { "gallery-media-menu", "gallery-keyboard" }, new[] { "gallery" }),
         new("media.copy-file-name", "command.media.copy-file-name", "Copy file names", "Dateinamen kopieren", "copy", null, CommandScope.Archive | CommandScope.Reader | CommandScope.Gallery | CommandScope.Media, new[] { "media-context-menu", "gallery-menu", "tagging" }),
@@ -471,6 +486,11 @@ public static class CommandCatalog
         new("settings.copy-id", "command.settings.copy-id", "Copy setting id", "Einstellungs-ID kopieren", "copy", null, CommandScope.Settings, new[] { "settings-row" }),
         // "sources": the merged Sources page's watch rows and source cards open their menu with it too (SourcesPage.ItemEnter, SourcesPage.Plugins).
         new("menu.context-open", "command.menu.context-open", "Open context menu", "Kontextmenü öffnen", "more-horizontal", "Shift+F10", CommandScope.Archive | CommandScope.Downloads | CommandScope.Settings, new[] { "downloads-thread-list", "downloads-board-list", "archive-card-list", "archive-table", "plugins-list", "header-io-monitor", "rules-overview-row", "statistics-table", "settings-row", "archive-active-filter-chip", "tag-filter-picker", "notification", "media-filter-chip", "media-filter-row", "diagnostics-table", "booru-hit", "post-bookmarks-list", "reader-groups-list", "saved-searches-list" }, new[] { "downloads", "archive", "sources", "plugins", "header-io-monitor", "rules", "statistics", "settings", "notification", "diagnostics", "booru", "dialog:post-bookmarks", "dialog:reader-groups", "dialog:saved-searches" }),
+        // BD-03: opens the bottom dock and focuses it; when focus is already inside an open dock, collapses it to the rail and returns focus (BottomDockHost.ToggleFocusOrCollapse). Bound by default to ⌘⇧B / Strg+Umschalt+B.
+        new("dock.bottom.toggle", "command.dock.bottom.toggle", "Toggle bottom dock", "Unteres Dock umschalten", "panel-bottom", "Primary+Shift+B", CommandScope.Downloads | CommandScope.Archive | CommandScope.Media, new[] { "shell" }, new[] { "downloads", "archive", "media" }),
+        new("dock.bottom.toggle-full", "command.dock.bottom.toggle-full", "Switch bottom dock between half and full height", "Unteres Dock zwischen halber und voller Höhe umschalten", "panel-bottom", null, CommandScope.Downloads | CommandScope.Archive | CommandScope.Media, new[] { "shell" }, new[] { "downloads", "archive", "media" }),
+        new("dock.bottom.toggle-full", "command.dock.bottom.toggle-full", "Switch bottom dock between half and full height", "Unteres Dock zwischen halber und voller Höhe umschalten", "panel-bottom",
+            null, CommandScope.Application, new[] { "shell" }),
     };
     private static readonly IReadOnlyDictionary<string, CommandDefinition> ById =
         new ReadOnlyDictionary<string, CommandDefinition>(Entries.ToDictionary(x => x.Id, StringComparer.Ordinal));
@@ -567,7 +587,7 @@ public static class CommandCatalog
         return id switch
         {
             "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all" => Texts.T("booru.ui.input.label"),
-            "booru.tabs.reopen" => Texts.T("command.navigation.booru"),
+            "booru.tabs.reopen" or "booru.tabs.new" or "booru.tabs.close" or "booru.tabs.previous" or "booru.tabs.next" => Texts.T("command.navigation.booru"),
             "archive.select-page" => Texts.T("command.scope.archive.select-page"),
             "archive.previous-page" or "archive.next-page" => Texts.T("command.scope.archive.page-navigation"),
             "selection.select-all" => Texts.T("command.scope.selection.select-all"),

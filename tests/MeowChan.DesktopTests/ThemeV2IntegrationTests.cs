@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Json.Schema;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
 
@@ -11,6 +12,11 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class ThemeV2IntegrationTests
 {
+    private const string Single = """
+        {"format":"meowchan-theme","version":2,"tokens":1,
+         "meta":{"id":"example.compact","name":"Compact","version":"1"},"base":"Dark"}
+        """;
+
     private const string Dual = """
         {
           "format":"meowchan-theme","version":2,"tokens":1,
@@ -35,8 +41,8 @@ public sealed class ThemeV2IntegrationTests
     [InlineData("Light", "#803B06")]
     public void V1MappingReproducesEveryColor(string variant, string color)
     {
-        byte[] file = Encoding.UTF8.GetBytes($$"""
-            {"format":"meowchan-theme","version":1,"name":"Historic","base":"{{variant}}","seeds":{"Workspace.Accent":"{{color}}"}}
+        byte[] file = Encoding.UTF8.GetBytes($$$"""
+            {"format":"meowchan-theme","version":1,"name":"Historic","base":"{{{variant}}}","seeds":{"Workspace.Accent":"{{{color}}}"}}
             """);
         ThemeFileData legacy = ThemeFile.ParseV1(file);
         ThemeFileData imported = ThemeFile.Parse(file);
@@ -86,7 +92,7 @@ public sealed class ThemeV2IntegrationTests
         Assert.Equal(1.32, host.CurrentTokens(ThemeTokenTheme.Dark)!.Typography.EffectiveScale, 8);
         Assert.Equal(0.85, host.CurrentTokens(ThemeTokenTheme.Dark)!.Layout.DensityScale);
         Assert.Equal(0d, host.CurrentTokens(ThemeTokenTheme.Dark)!.Shape.OuterDip);
-        Assert.Equal(0.72, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.SurfaceTintHint);
+        Assert.Equal(0.72, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.SurfaceTintHint!.Value);
         Assert.Equal(ElevationProfile.Subtle, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.Profile);
         Assert.Equal(40d, Assert.IsType<double>(light[DesignTokenKeys.LayoutBandTitleBar]));
         Assert.Equal(WindowChromeMode.NativeCaptionButtons, WindowChrome.Resolve(null, macOS: true));
@@ -96,8 +102,60 @@ public sealed class ThemeV2IntegrationTests
             new SystemDesignSignals(ReducedMotion: true, ReducedTransparency: true, HighContrast: true), out _));
         Assert.Equal(0, host.CurrentTokens(ThemeTokenTheme.Dark)!.Motion.NormalMs);
         Assert.Equal(ElevationProfile.Flat, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.Profile);
-        Assert.Equal(1d, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.SurfaceTintHint);
+        Assert.Equal(1d, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.SurfaceTintHint!.Value);
         Assert.NotSame(both, Assert.Single(resources.MergedDictionaries));
+    }
+
+    [Fact]
+    public void PersonalCompactDensityIsIdenticalWithAnOmittedOrEmptyDensitySection()
+    {
+        ThemeFileData omitted = ThemeFile.Parse(Encoding.UTF8.GetBytes(Single));
+        ThemeFileData empty = ThemeFile.Parse(Encoding.UTF8.GetBytes(Single.Replace(
+            "\"base\":\"Dark\"", """ "base":"Dark","density":{} """, StringComparison.Ordinal)));
+        Config profile = new() { CompactDensity = true };
+
+        ThemeTokenResolutionResult withoutSection = ThemeTokenResolver.Resolve(omitted.Document, ThemeTokenTheme.Dark, profile.PersonalDesignTokens);
+        ThemeTokenResolutionResult withSection = ThemeTokenResolver.Resolve(empty.Document, ThemeTokenTheme.Dark, profile.PersonalDesignTokens);
+
+        Assert.True(withoutSection.Accepted);
+        Assert.True(withSection.Accepted);
+        LayoutTokens layout = withoutSection.Tokens!.Layout;
+        Assert.Equal(withSection.Tokens!.Layout, layout);
+        Assert.Equal(DensityPreset.Compact, layout.Preset);
+        Assert.Equal(0.85, layout.DensityScale);
+    }
+
+    [Fact]
+    public void AnAbsentTintHintStatesNoPreferenceWhileAnExplicitMaximumAsksForAnOpaqueSurface()
+    {
+        // The Dark variant of the sample theme has no surface section at all.
+        ThemeTokenDocument withoutHint = ThemeTokenDocumentFile.Parse(Encoding.UTF8.GetBytes(Dual)).Document!;
+        Assert.Null(withoutHint.VariantOrNull(ThemeTokenTheme.Dark)!.Surface);
+        ResolvedDesignTokens? none = ThemeTokenResolver.Resolve(withoutHint, ThemeTokenTheme.Dark).Tokens;
+        Assert.NotNull(none);
+        Assert.Null(none!.Elevation.SurfaceTintHint);
+
+        // The built-in catalog states no preference either.
+        ResolvedDesignTokens builtIn = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark).Tokens!;
+        Assert.Null(builtIn.Elevation.SurfaceTintHint);
+
+        // An explicit 1.0 asks for a fully opaque surface, 0.72 for a floor above the user's slider.
+        foreach ((string hint, double? expected) in new[] { ("1.0", 1d), ("0.72", 0.72d) })
+        {
+            ThemeTokenDocument document = ThemeTokenDocumentFile.Parse(Encoding.UTF8.GetBytes(
+                $$$"""
+                {
+                  "format":"meowchan-theme","version":2,"tokens":1,
+                  "meta":{"id":"example.tint","name":"Tint","version":"1.0.0"},
+                  "variants":{
+                    "Dark":{"surface":{"tintHint":{{{hint}}} } },
+                    "Light":{"surface":{"tintHint":{{{hint}}} } }
+                  }
+                }
+                """)).Document!;
+            ResolvedDesignTokens resolved = ThemeTokenResolver.Resolve(document, ThemeTokenTheme.Dark).Tokens!;
+            Assert.Equal(expected, resolved.Elevation.SurfaceTintHint);
+        }
     }
 
     [Fact]
@@ -174,7 +232,8 @@ public sealed class ThemeV2IntegrationTests
     [Fact]
     public void PublishedSchemaPinsTheCanonicalEnvelopeVariantsAndUserFacingBounds()
     {
-        using JsonDocument schema = JsonDocument.Parse(File.ReadAllBytes(ThemePaletteTests.Root("docs/theming/theme-v2.schema.json")));
+        using JsonDocument schema = JsonDocument.Parse(File.ReadAllBytes(ThemePaletteTests.Root("docs/theming/theme-v2.schema.json")),
+            new JsonDocumentOptions { AllowDuplicateProperties = false });
         JsonElement props = schema.RootElement.GetProperty("properties");
         JsonElement defs = schema.RootElement.GetProperty("$defs");
         Assert.Equal(DesignTokenContract.FormatVersionV2, props.GetProperty("version").GetProperty("const").GetInt32());
@@ -183,17 +242,6 @@ public sealed class ThemeV2IntegrationTests
         AssertBounds("uiFont", "scale", DesignTokenBounds.TypeThemeScaleMin, DesignTokenBounds.TypeThemeScaleMax);
         AssertBounds("density", "scale", DesignTokenBounds.DensityScaleMin, DesignTokenBounds.DensityScaleMax);
         AssertBounds("surface", "tintHint", DesignTokenBounds.SurfaceTintHintMin, DesignTokenBounds.SurfaceTintHintMax);
-        foreach (byte[] bytes in new[] { Encoding.UTF8.GetBytes(Dual), File.ReadAllBytes(ThemePaletteTests.Root("docs/theming/theme-v2.example.json")) })
-        {
-            ThemeFileData imported = ThemeFile.Parse(bytes);
-            Assert.NotNull(imported.Document);
-            using JsonDocument canonical = JsonDocument.Parse(ThemeTokenDocumentFile.SerializeV2(imported.Document));
-            foreach (JsonProperty property in canonical.RootElement.EnumerateObject())
-                Assert.True(props.TryGetProperty(property.Name, out _), property.Name);
-            foreach (JsonProperty variant in canonical.RootElement.GetProperty("variants").EnumerateObject())
-                foreach (JsonProperty section in variant.Value.EnumerateObject())
-                    Assert.True(defs.GetProperty("variant").GetProperty("properties").TryGetProperty(section.Name, out _), section.Name);
-        }
 
         void AssertBounds(string section, string field, double min, double max)
         {
@@ -202,4 +250,52 @@ public sealed class ThemeV2IntegrationTests
             Assert.Equal(max, value.GetProperty("maximum").GetDouble());
         }
     }
+
+    [Fact]
+    public void PublishedSchemaAndParserAcceptTheSameFixturesAndCanonicalExports()
+    {
+        JsonSchema schema = LoadSchema();
+        string legacyTypography = Single.Replace("\"base\":\"Dark\"",
+            """ "base":"Dark","typography":{"uiFamily":"Inter","scale":1.3},"shape":{"keepPill":true} """,
+            StringComparison.Ordinal);
+        foreach (string manifest in new[] { Single, legacyTypography, Dual, File.ReadAllText(ThemePaletteTests.Root("docs/theming/theme-v2.example.json")) })
+        {
+            using JsonDocument input = JsonDocument.Parse(manifest);
+            Assert.True(schema.Evaluate(input.RootElement).IsValid, manifest);
+            ThemeTokenDocument imported = Assert.IsType<ThemeTokenDocument>(ThemeFile.Parse(Encoding.UTF8.GetBytes(manifest)).Document);
+            byte[] canonical = ThemeTokenDocumentFile.SerializeV2(imported);
+            using JsonDocument output = JsonDocument.Parse(canonical);
+            Assert.True(schema.Evaluate(output.RootElement).IsValid, Encoding.UTF8.GetString(canonical));
+            Assert.NotNull(ThemeFile.Parse(canonical).Document);
+        }
+    }
+
+    [Theory]
+    [InlineData("\"name\":\"Compact\"", "\"name\":\"   \"", ThemeTokenDiagnosticCode.InvalidValue, "meta.name")]
+    [InlineData("\"name\":\"Compact\"", "\"name\":\"\\u00A0\\u3000\"", ThemeTokenDiagnosticCode.InvalidValue, "meta.name")]
+    [InlineData("\"name\":\"Compact\"", "\"name\":\"Line\\nBreak\"", ThemeTokenDiagnosticCode.InvalidValue, "meta.name")]
+    [InlineData("\"version\":\"1\"", "\"version\":\" \"", ThemeTokenDiagnosticCode.InvalidValue, "meta.version")]
+    [InlineData("\"id\":\"example.compact\"", "\"id\":\"example..compact\"", ThemeTokenDiagnosticCode.InvalidValue, "meta.id")]
+    [InlineData("\"tokens\":1", "\"tokens\":2", ThemeTokenDiagnosticCode.UnsupportedTokenCatalogVersion, "tokens")]
+    [InlineData("\"base\":\"Dark\"", "\"base\":\"Dark\",\"variants\":{\"Dark\":{},\"Light\":{}}", ThemeTokenDiagnosticCode.InvalidValue, "$")]
+    [InlineData("\"base\":\"Dark\"", "\"variants\":{\"Dark\":{}}", ThemeTokenDiagnosticCode.InvalidValue, "variants")]
+    [InlineData("\"base\":\"Dark\"", "\"base\":\"Dark\",\"type\":{},\"typography\":{}", ThemeTokenDiagnosticCode.InvalidValue, "type")]
+    [InlineData("\"base\":\"Dark\"", "\"base\":\"Dark\",\"type\":{\"ui\":{\"source\":\"family\",\"family\":\"   \"}}", ThemeTokenDiagnosticCode.InvalidValue, "type.ui.family")]
+    [InlineData("\"base\":\"Dark\"", "\"base\":\"Dark\",\"type\":{\"ui\":{\"source\":\"family\"}}", ThemeTokenDiagnosticCode.InvalidValue, "type.ui.family")]
+    [InlineData("\"base\":\"Dark\"", "\"base\":\"Dark\",\"typography\":{\"uiFamily\":\"path/Inter\"}", ThemeTokenDiagnosticCode.InvalidValue, "typography.uiFamily")]
+    [InlineData("\"base\":\"Dark\"", "\"base\":\"Dark\",\"density\":{\"scale\":1.26}", ThemeTokenDiagnosticCode.OutOfRange, "density.scale")]
+    [InlineData("\"base\":\"Dark\"", "\"base\":\"Dark\",\"motion\":{\"scale\":\"80ms\"}", ThemeTokenDiagnosticCode.InvalidType, "motion.scale")]
+    public void PublishedSchemaAndParserRejectInvalidContractValues(string original, string replacement,
+        ThemeTokenDiagnosticCode error, string path)
+    {
+        string manifest = Single.Replace(original, replacement, StringComparison.Ordinal);
+        using JsonDocument document = JsonDocument.Parse(manifest);
+        Assert.False(LoadSchema().Evaluate(document.RootElement).IsValid, manifest);
+        ThemeFileException rejected = Assert.Throws<ThemeFileException>(() => ThemeFile.Parse(Encoding.UTF8.GetBytes(manifest)));
+        Assert.Equal(error, rejected.Diagnostic!.Code);
+        Assert.Equal(path, rejected.Diagnostic.TokenPath);
+    }
+
+    private static JsonSchema LoadSchema() =>
+        JsonSchema.FromFile(ThemePaletteTests.Root("docs/theming/theme-v2.schema.json"));
 }

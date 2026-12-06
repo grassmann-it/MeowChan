@@ -167,7 +167,7 @@ public sealed class BooruTabCatalogRedactionTests
             // Seed independently of the current writer so the copy must do the redaction itself.
             File.WriteAllBytes(tabFile,
                 JsonSerializer.SerializeToUtf8Bytes(new { version = BooruTabDocument.Version, state }, BooruTabDocument.Json));
-            string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backup")).FullName;
+            string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backups", "fixture")).FullName;
             ProfileSnapshot snapshot = BooruTestSupport.CaptureProfileBackup(lease, backup, root.Path, path == "upgrade");
             string restored = Path.Combine(root.Path, "restored");
             snapshot.Restore(backup, restored, default);

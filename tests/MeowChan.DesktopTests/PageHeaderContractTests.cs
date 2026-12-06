@@ -282,27 +282,30 @@ public sealed class PageHeaderContractTests
             Grid toolbar = page.ToolbarRow;
             StackPanel header = Assert.Single(toolbar.GetVisualAncestors().OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
             Assert.Equal(Orientation.Vertical, header.Orientation);
+            PageHeader titleBar = Assert.Single(header.GetVisualDescendants().OfType<PageHeader>(), item => item.Name == "MediaTitleBar");
+            StackPanel titleStack = Assert.Single(titleBar.Children.OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
             Visual[] contents = header.GetVisualDescendants().ToArray();
             TextBlock title = Assert.Single(contents.OfType<TextBlock>(), text => text.Classes.Contains("page-title"));
             TextBlock subtitle = Assert.Single(contents.OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
             Button open = Assert.Single(contents.OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == "MediaManagedImages");
-            Assert.Equal(new Visual[] { title, open, subtitle, toolbar },
+            Assert.Equal(new Visual[] { title, subtitle, open, toolbar },
                 contents.Where(item => item == title || item == open || item == subtitle || item == toolbar));
             Assert.Equal(Texts.T("media.title"), title.Text);
             Assert.Equal("Verwaltete Bilder…", AutomationProperties.GetName(open));
             TextBlock label = Assert.Single(open.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Verwaltete Bilder…");
 
             BoundsWithin(header, page);
+            Assert.False(titleBar.IsStacked);
             Rect titleBounds = BoundsWithin(title, header), openBounds = BoundsWithin(open, header);
             Assert.InRange(titleBounds.Left, 0, 1);
             AssertTextFits(title, titleBounds);
             AssertTextFits(label, BoundsWithin(label, open));
-            Assert.True(titleBounds.Right <= openBounds.Left + 0.5);
+            Assert.True(BoundsWithin(titleStack, header).Right <= openBounds.Left + 0.5);
             Assert.InRange(openBounds.Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
             Rect subtitleBounds = BoundsWithin(subtitle, header);
             AssertTextFits(subtitle, subtitleBounds);
-            Assert.True(subtitleBounds.Top >= Math.Max(titleBounds.Bottom, openBounds.Bottom) - 0.5);
-            Assert.True(BoundsWithin(toolbar, header).Top >= subtitleBounds.Bottom - 0.5);
+            Assert.True(subtitleBounds.Top >= titleBounds.Bottom - 0.5);
+            Assert.True(BoundsWithin(toolbar, header).Top >= titleBar.Bounds.Bottom - 0.5);
             Assert.Equal(MediaToolbarLayout.Level.Compact, page.ToolbarLevel);
             Control[] tools = new[] { "MediaNameFilter", "MediaFilters", "MediaSort", "MediaSortDirection", "MediaMore" }
                 .Select(name => Assert.Single(toolbar.GetVisualDescendants().OfType<Control>(), child => child.Name == name)).ToArray();

@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
+using Avalonia.Input;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.DesktopTests;
@@ -434,35 +436,116 @@ public sealed class GalleryChromePlanTests
     }
 
     [Fact]
-    public void AFreeTagModeEndsWithItsPanelAndAWalkKeepsItsMode()
+    public void AFreeTagModeSurvivesItsPanelAndOnlyTheSwitchAWalkOrTheViewerEndIt()
     {
-        // M1: every way the tag panel goes (its ×, Ctrl+Shift+T, the side panel's Post segment or ×, the slot closing, the viewer stopping)
-        // runs through ReleaseTagPanel; that is where a Tag mode without a walk ends, so the switch shows View and Tag opens the panel again.
+        // Q1-L (replaces M1): every way the tag panel goes (its ×, Primary+Shift+T, the side panel's Post segment or ×, the slot closing,
+        // the viewer stopping) runs through ReleaseTagPanel. That collapses the panel and keeps a Tag mode without a walk.
         string panel = Source("Desktop/GalleryViewer.TagPanel.cs");
         int release = panel.IndexOf("private bool ReleaseTagPanel()", StringComparison.Ordinal);
         Assert.True(release >= 0, "Closing the tag panel must have a release path.");
         string releaseBody = panel[release..panel.IndexOf("return true;", release, StringComparison.Ordinal)];
-        Assert.Contains("EndFreeTagModeWithPanel();", releaseBody);
+        Assert.Contains("OnFreeTagPanelCollapsed();", releaseBody);
+        Assert.DoesNotContain("EndFreeTagModeWithPanel", panel);
         Assert.Contains("surface.CloseRequested += CloseTagPanel;", panel);
         Assert.Contains("if (CommandBindings.Matches(e, \"media.tags.edit\")) { CloseTagPanel();", panel);
         Assert.Contains("ReleaseTagPanel();", Source("Desktop/GalleryViewer.SidePanel.cs"));
         Assert.Contains("bool tagOnly = !open && ReleaseTagPanel();", Source("Desktop/GalleryViewer.cs"));
 
         string chrome = Source("Desktop/GalleryViewer.Chrome.cs");
-        int end = chrome.IndexOf("private void EndFreeTagModeWithPanel()", StringComparison.Ordinal);
+        Assert.DoesNotContain("EndFreeTagModeWithPanel", chrome);
+        int end = chrome.IndexOf("private void OnFreeTagPanelCollapsed()", StringComparison.Ordinal);
         Assert.True(end > 0);
         string body = chrome[end..chrome.IndexOf("internal void SetTaggingAvailable", end, StringComparison.Ordinal)];
-        // Only the free mode: a walk of the tagging queue keeps its Tag mode and decision row when the panel closes.
+        // Only the free mode reacts; the flag is NOT cleared by a collapse (only when the viewer stops), and the chrome offers the way back.
         Assert.Contains("if (!_freeTagMode || _tagging != null) return;", body);
-        Assert.Contains("_freeTagMode = false;", body);
-        Assert.Contains("OnGalleryModeChanged();", body); // the switch, the chrome plan and the announcement follow
-        Assert.True(body.IndexOf("if (_terminalRetirement) return;", StringComparison.Ordinal) > body.IndexOf("_freeTagMode = false;", StringComparison.Ordinal));
-        // The Tag half compares with IsTagMode; after the panel went it is false again, so "Tag" starts the mode anew.
+        Assert.Contains("if (_terminalRetirement) { _freeTagMode = false; return; }", body);
+        Assert.DoesNotContain("OnGalleryModeChanged();", body); // the mode did not change: no View/Tag flip, no mode announcement
+        Assert.Contains("ApplyChrome();", body);
+        Assert.Contains("gallery.mode.announce.tagClosed", body);
+        Assert.Equal(1, body.Split("_freeTagMode = false;").Length - 1);
         Assert.Contains("internal bool IsTagMode => _tagging != null || _freeTagMode;", chrome);
-        // EndFreeTagMode clears the flag before it closes the panel, so the release does not end the mode a second time.
+        // Leaving the mode explicitly clears the flag before it closes the panel, so the release does not react a second time.
         int explicitEnd = chrome.IndexOf("internal void EndFreeTagMode()", StringComparison.Ordinal);
-        string explicitBody = chrome[explicitEnd..chrome.IndexOf("private void EndFreeTagModeWithPanel()", StringComparison.Ordinal)];
+        string explicitBody = chrome[explicitEnd..chrome.IndexOf("private void OnFreeTagPanelCollapsed()", StringComparison.Ordinal)];
         Assert.True(explicitBody.IndexOf("_freeTagMode = false;", StringComparison.Ordinal) < explicitBody.IndexOf("CloseTagPanel();", StringComparison.Ordinal));
+        // A walk taking over still clears the free mode, and the switch's View half still ends it.
+        Assert.Contains("_freeTagMode = false;", Source("Desktop/GalleryViewer.TaggingMode.cs"));
+        Assert.Contains("_gallery.EndFreeTagMode();", Source("Desktop/Shell/MainWindow.TagQueue.cs"));
+    }
+
+    [Fact]
+    public void TheCollapsedTagInputHasOneCommandAKeyAButtonAndAMenuRowAndWritesNothingToTheQueue()
+    {
+        string loupe = Source("Desktop/GalleryViewer.QuickTagLoupe.cs");
+        // The way back is the existing command (no new binding to collide with K1's macOS decisions) ...
+        Assert.Contains("CommandBindings.Tooltip(\"media.tags.edit\"", loupe);
+        Assert.Contains("ReopenTagInput()", Source("Desktop/GalleryViewer.Tags.cs"));
+        Assert.Contains("!CanOpenTagInputNow", Source("Desktop/GalleryViewer.EntryPoints.cs"));
+        Assert.Contains("CanReopenTagInput && _tagNames != null && CanRequestFavorite", loupe);
+        Assert.Contains("_tagsButton.Click += (_, _) => RequestTags();", Source("Desktop/GalleryViewer.Tags.cs")); // the "More" row is the same command
+        Assert.Contains("Show(_tagInputButton, plan.TagInput);", Source("Desktop/GalleryViewer.Chrome.cs"));
+        Assert.Contains("TagInputClosed = CanReopenTagInput", Source("Desktop/GalleryViewer.Chrome.cs"));
+        // ... and it opens the panel anew for the medium shown now: no checkpoint, no skip/done write, no queue access.
+        string body = loupe[loupe.IndexOf("internal bool ReopenTagInput()", StringComparison.Ordinal)..loupe.IndexOf("private void PresentTagInputButton()", StringComparison.Ordinal)];
+        Assert.Contains("ShowTagPanel(owner);", body);
+        Assert.DoesNotContain("Queue", loupe);
+        Assert.DoesNotContain("Skip", loupe);
+        Assert.DoesNotContain("Walk", loupe);
+        // No literal spacing in the new block: it reuses the toolbar's own button class and group.
+        Assert.DoesNotContain("Margin", loupe);
+        Assert.DoesNotContain("Spacing", loupe);
+        Assert.Contains("\"gallery-toolbar-action\"", loupe);
+    }
+
+    [Theory]
+    [InlineData(ShortcutPlatform.Windows)]
+    [InlineData(ShortcutPlatform.MacOS)]
+    [InlineData(ShortcutPlatform.Linux)]
+    public void TheTagInputKeyIsPrimaryShiftTAndNeverTheModeSwitchOnEveryPlatform(ShortcutPlatform platform)
+    {
+        // Q1-L adds no binding: the way back to the input is "media.tags.edit" (Primary = Cmd on macOS), the leave key stays Shift+T.
+        EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(null, platform);
+        var edit = ShortcutGesture.Parse("Primary+Shift+T").Resolve(platform);
+        var leave = ShortcutGesture.Parse("Shift+T").Resolve(platform);
+        Assert.Equal(platform == ShortcutPlatform.MacOS ? KeyModifiers.Meta | KeyModifiers.Shift : KeyModifiers.Control | KeyModifiers.Shift, edit.KeyModifiers);
+        Assert.True(bindings.Matches(new KeyEventArgs { Key = edit.Key, KeyModifiers = edit.KeyModifiers }, "media.tags.edit", "gallery"));
+        Assert.False(bindings.Matches(new KeyEventArgs { Key = edit.Key, KeyModifiers = edit.KeyModifiers }, "gallery.mode-toggle", "gallery"));
+        Assert.True(bindings.Matches(new KeyEventArgs { Key = leave.Key, KeyModifiers = leave.KeyModifiers }, "gallery.mode-toggle", "gallery"));
+        Assert.False(bindings.Matches(new KeyEventArgs { Key = leave.Key, KeyModifiers = leave.KeyModifiers }, "media.tags.edit", "gallery"));
+        Assert.Empty(bindings.Issues);
+    }
+
+    [Theory]
+    [InlineData(1920, true)]
+    [InlineData(1100, true)]
+    [InlineData(900, true)]
+    [InlineData(759, false)] // the mode switch is a row of "More" then, and so is the Tags row; the key works at every width
+    [InlineData(340, false)]
+    public void AFreeTagModeWithACollapsedPanelOffersTheWayBackToTheInputOnTheBarWhereTheSwitchIs(double width, bool onBar)
+    {
+        foreach (WorkView view in Views)
+        {
+            GalleryChromeInput input = Input(GalleryChromeMode.Tag, view, width: width) with { TagInputClosed = true, TagAvailable = true };
+            GalleryChromePlan plan = Plan(input);
+            Assert.Equal(onBar, plan.TagInput);
+            Assert.Equal(onBar, plan.ModeSwitch); // the button sits in the mode switch's group
+            Assert.False(plan.DecisionRow); // no walk: no decision strip and nothing to "skip" or "finish"
+            Assert.False(plan.StripTwoRows);
+            Assert.True(plan.Nav); // the gallery goes on in the mode
+        }
+    }
+
+    [Fact]
+    public void TheWayBackToTheInputIsOfferedOnlyWhereItIsTrue()
+    {
+        GalleryChromeInput free = Input(GalleryChromeMode.Tag, width: 1440) with { TagInputClosed = true };
+        Assert.True(Plan(free).TagInput);
+        Assert.False(Plan(free with { TagInputClosed = false }).TagInput); // the panel is open: the input is there
+        Assert.False(Plan(free with { Mode = GalleryChromeMode.View }).TagInput); // View mode: the mode switch is the way in
+        Assert.False(Plan(free with { Walk = true }).TagInput); // a walk has its strip and its panel
+        Assert.False(Plan(free with { ControlsHidden = true, Overlay = true }).TagInput); // auto-hidden controls take it with the bar
+        Assert.True(Plan(free with { MediaFocus = true }).TagInput); // hidden tools keep the way back, like the mode switch
+        Assert.True(Plan(free).SamePlacement(Plan(free with { TagInputClosed = false }))); // no movable tool changes place for it
     }
 
     private static string Source(string relative) => File.ReadAllText(Root(relative));

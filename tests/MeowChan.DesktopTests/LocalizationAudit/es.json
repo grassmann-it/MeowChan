@@ -17,7 +17,36 @@
   "command.gallery.export-original.compact": {"text": "Original", "reason": "Same-spelling Spanish term “Original” in this context."},
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
+  "downloads.statusFilter.chip": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "effects.linux.compositor.gnome": {
+    "text": "GNOME (Mutter)",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.hyprland": {
+    "text": "Hyprland",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.kwin": {
+    "text": "KDE / KWin",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.niri": {
+    "text": "niri",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.picom": {
+    "text": "picom (X11)",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.sway": {
+    "text": "Sway / SwayFX",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.wayfire": {
+    "text": "Wayfire",
+    "reason": "Name of the Linux desktop compositor."
+  },
   "feedback.severity.announce": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "gallery.actual": {"text": "1:1", "reason": "Aspect-ratio notation."},
   "gallery.slideshow.seconds": {"text": "{0} s", "reason": "Compact time-unit symbol following a number."},
@@ -104,6 +133,7 @@
   "theme.colors.picker.degrees": {"text": "{0}°", "reason": "Angle with degree symbol."},
   "theme.colors.picker.percent": {"text": "{0} %", "reason": "Number formatted with a percent sign."},
   "theme.sepia": {"text": "Sepia", "reason": "Same-spelling Spanish color name."},
+  "theme.studio.density.normal": {"text": "Normal", "reason": "Spanish adjective for the normal density preset."},
   "viewer.closeLayer": {"text": "{0} · Esc", "reason": "Shared status template with a keyboard key label."},
   "viewer.export.scope.one": {"text": "{0} · {1} original", "reason": "Same-spelling original label in a summary template."},
   "viewer.playback.manual": {"text": "Manual", "reason": "Same-spelling Spanish term “Manual” in this context."},
@@ -111,5 +141,18 @@
   "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "privateTagKind.general": {"text": "General", "reason": "Same-spelling Spanish term “General” for the general tag category."},
   "privateTagKind.meta": {"text": "Meta", "reason": "Same-spelling term for the meta tag category."},
-  "settings.windowMaterial.micaAlt": {"text": "Mica Alt", "reason": "Windows material name."}
+  "settings.windowMaterial.micaAlt": {"text": "Mica Alt (experimental)", "reason": "Windows material name and same-spelling experimental label."},
+  "media.fact.sha256": {"text": "SHA-256", "reason": "Standard cryptographic hash algorithm name."},
+  "media.fact.locationValue": {"text": "{0} /{1}/ · {2}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "media.fact.locationPostValue": {"text": "{0} /{1}/ · {2} · #{3}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.association": {"text": "#{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.associationPost": {"text": "#{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.dimensions": {"text": "{0} × {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "perf.unit.perMinute": {"text": "/min", "reason": "Per-minute unit suffix; the abbreviation “min” is identical in this language."},
+  "perf.span.minutes": {"text": "−{0} min", "reason": "Minus sign, count and the minute abbreviation “min”, identical in this language."},
+  "perf.span.seconds": {"text": "−{0} s", "reason": "Minus sign, count and the SI second symbol “s”."},
+  "perf.duration.hoursMinutes": {"text": "{0} h {1} min", "reason": "Hour symbol “h” and minute abbreviation “min” are identical in this language."},
+  "perf.duration.minutesSeconds": {"text": "{0} min {1} s", "reason": "Minute abbreviation “min” and SI second symbol “s” are identical in this language."},
+  "perf.duration.seconds": {"text": "{0} s", "reason": "Count and the SI second symbol “s”."}
 }

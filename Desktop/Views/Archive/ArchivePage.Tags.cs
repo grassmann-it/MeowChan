@@ -35,7 +35,23 @@ public partial class ArchivePage
     // so several threads can be tagged in a row; it never takes focus when it returns.
     private bool _tagBarWanted;
     private (ResourceId Thread, long Revision, int SlashCount, IReadOnlyList<PrivateTagName> Names)? _tagSuggestions;
-    private (ResourceId Thread, long Revision, bool CanEdit, string? Message, string Language, int SlashCount)? _tagBarRendered;
+    private (ResourceId Thread, long Revision, bool CanEdit, string? Message, string Language, int SlashCount, int QuickCount, string? Undo, int Kind)? _tagBarRendered;
+    // The inline undo of the last removed tag; it follows the shown thread and is gone when the bar closes.
+    private readonly ReaderTagUndoState _tagUndo = new();
+    private int _readerTagQuickLimit = ReaderTagQuickSuggestions.DefaultLimit;
+    /// <summary>The setting <c>ReaderTagQuickSuggestionLimit</c>: how many frequently used own tags the bar offers (0 turns them off).</summary>
+    internal int ReaderTagQuickSuggestionLimitPreference
+    {
+        get => _readerTagQuickLimit;
+        set
+        {
+            int limit = ReaderTagQuickSuggestions.Clamp(value);
+            if (_readerTagQuickLimit == limit) return;
+            _readerTagQuickLimit = limit;
+            _tagBarRendered = null;
+            UpdatePrivateTagActions();
+        }
+    }
     private int _slashTagSuggestionCount = SlashTagSuggestions.DefaultSuggestionCount;
     internal int SlashTagSuggestionCountPreference
     {
@@ -65,10 +81,12 @@ public partial class ArchivePage
         AttachMediaSelectionTags(host);
         _renamePrivateTag = host.RenamePrivateTagAsync;
         _deletePrivateTag = host.DeletePrivateTagAsync;
+        _deletePrivateTags = host.DeletePrivateTagsAsync;
         _inspectLocalTagOrphans = host.InspectLocalMediaTagOrphansAsync;
         _removeLocalTagOrphans = host.RemoveLocalMediaTagAssignmentsAsync;
         _tagMergeCommands = new TagMergeCommands(host.MergePrivateTagsAsync, host.UndoPrivateTagMergeAsync,
             host.AddPrivateTagAliasAsync, host.RemovePrivateTagAliasAsync);
+        _tagParentCommands = new TagParentCommands(host.AddPrivateTagParentAsync, host.RemovePrivateTagParentAsync);
         ReloadPrivateTags();
     }
 
@@ -77,6 +95,10 @@ public partial class ArchivePage
         // One local tunnel registration, before native Button.Enter click handling.
         ReaderTagBar.AddHandler(KeyDownEvent, OnTagBarKeyDown, RoutingStrategies.Tunnel);
         // Own tags as suggestions while typing; the tags of the open thread are not offered again.
+        ReaderTagInput.TextChanged += (_, _) => UpdateTagAddEmphasis();
+        ReaderTagKindBox.SelectionChanged += (_, _) => { _tagBarRendered = null; };
+        ReaderTagClose.Click += (_, _) => CloseTagBar(restoreFocus: true);
+        ReaderTagUndo.Click += OnUndoThreadTagRemoval;
         TagSuggestionInput.Attach(ReaderTagInput, () => CanEditThreadTags ? _privateTags : null,
             () => _thread == null || _privateTags == null ? new HashSet<TagId>()
                 : _privateTags.TagsOf(_thread.Summary.Id).Select(tag => tag.Id).ToHashSet(),
@@ -149,6 +171,7 @@ public partial class ArchivePage
         Button open = ReaderTagsOpen;
         StackPanel bar = ReaderTagBar;
         ResourceId? id = _thread?.Summary.Id;
+        _tagUndo.Follow(id);
         int count = id == null ? 0 : _threadTagNames.GetValueOrDefault(id)?.Length ?? 0;
         string label = count > 0 ? Texts.T("tags.openCount", count) : Texts.T("tags.open");
         if (!Equals(open.Content, label)) open.Content = label;
@@ -228,6 +251,7 @@ public partial class ArchivePage
         _tagBarWanted = false;
         ReaderTagBar.IsVisible = false;
         _privateTagMessage = null;
+        _tagUndo.Clear();
         _tagBarRendered = null;
         if (restoreFocus) FocusSelectedPostOrList();
     }
@@ -265,26 +289,53 @@ public partial class ArchivePage
     {
         string name = ReaderTagInput.Text ?? string.Empty;
         if (string.IsNullOrWhiteSpace(name)) return;
-        PrivateTagTask = AddThreadTagAsync(name, clearInput: true);
+        PrivateTagTask = AddThreadTagAsync(name, clearInput: true, SelectedTagKind);
+    }
+
+    /// <summary>The kind chosen beside the input; General adds nothing, the others put their prefix before a new name.</summary>
+    private ReaderTagKind SelectedTagKind => ReaderTagKindBox.SelectedIndex is >= 0 and < 5 ? (ReaderTagKind)ReaderTagKindBox.SelectedIndex : ReaderTagKind.General;
+
+    // The Add button is the one loud action while there is something to add.
+    private void UpdateTagAddEmphasis()
+    {
+        bool has = !string.IsNullOrWhiteSpace(ReaderTagInput.Text);
+        if (ReaderTagAdd.Classes.Contains("primary") == has) return;
+        if (has) ReaderTagAdd.Classes.Add("primary"); else ReaderTagAdd.Classes.Remove("primary");
     }
 
     // Create-or-get, then assign. Both steps are idempotent, so a repeated click cannot duplicate. One entry may name several
     // tags (TagEntryParser: spaces, quotes, commas); each goes through the alias table and is added in turn.
-    private Task AddThreadTagAsync(string name, bool clearInput) => RunThreadTagOperationAsync(async (thread, token) =>
+    private Task AddThreadTagAsync(string name, bool clearInput, ReaderTagKind kind = ReaderTagKind.General) => RunThreadTagOperationAsync(async (thread, token) =>
     {
         TagEntry entry = TagEntryParser.Parse(name, _privateTags);
         IEnumerable<string> names = TagEntryParser.IsPlain(entry, name) || entry.Invalid.Count > 0
             ? new[] { entry.Invalid.Count > 0 ? entry.Invalid[0] : name } : entry.Items.Select(item => item.Name.Display);
-        foreach (string each in names)
+        foreach (string typed in names)
         {
+            // A kind chosen beside the field prefixes a new name only; a name that already is an own tag (or an alias) stays itself.
+            string each = _privateTags?.Resolve(typed, out _) != null ? typed : ReaderTagKinds.WithPrefix(typed, kind);
             PrivateTagCommit defined = await _definePrivateTag!(each, token);
             AdoptPrivateTagCommit(defined);
             AdoptPrivateTagCommit(await _setThreadTag!(defined.Tag, thread, true, token));
         }
     }, clearInput);
 
-    private Task RemoveThreadTagAsync(TagId tag) => RunThreadTagOperationAsync(async (thread, token) =>
-        AdoptPrivateTagCommit(await _setThreadTag!(tag, thread, false, token)), clearInput: false);
+    private Task RemoveThreadTagAsync(TagId tag, string display) => RunThreadTagOperationAsync(async (thread, token) =>
+    {
+        AdoptPrivateTagCommit(await _setThreadTag!(tag, thread, false, token));
+        // Only a removal that went through offers the undo; it belongs to the thread the tag was taken from.
+        _tagUndo.Set(thread, tag, display);
+    }, clearInput: false);
+
+    // One click puts the removed tag back on the thread it was taken from; a thread change has already dropped the entry.
+    private void OnUndoThreadTagRemoval(object? sender, RoutedEventArgs e)
+    {
+        if (!_tagUndo.IsActive || _thread?.Summary.Id != _tagUndo.Thread) return;
+        TagId tag = _tagUndo.Tag!.Value;
+        _tagUndo.Clear();
+        PrivateTagTask = RunThreadTagOperationAsync(async (thread, token) =>
+            AdoptPrivateTagCommit(await _setThreadTag!(tag, thread, true, token)), clearInput: false);
+    }
 
     private async Task RunThreadTagOperationAsync(Func<ResourceId, CancellationToken, Task> operation, bool clearInput)
     {
@@ -342,10 +393,10 @@ public partial class ArchivePage
                 canFilter ? null : Texts.T("menu.unavailable.target"), icon: "filter")
             .Section()
             .Item("reader.tag.copy-name", CommandCatalog.Label("tags.copy-name"), () => _ = CopyChipTextAsync(this, display), icon: "copy")
-            .Item("reader.tag.manage", Texts.T("tags.manage.open"), () => TagManagerTask = OpenTagManagerAsync(ReaderTagChips), canManage,
+            .Item("reader.tag.manage", Texts.T("tags.manage.open"), () => TagManagerTask = OpenTagManagerAsync(ReaderTagChips, CurrentTagScope), canManage,
                 canManage ? null : Texts.T("menu.unavailable.target"), icon: "tag")
             .Section()
-            .Item("reader.tag.remove", Texts.T("tags.remove", display), () => PrivateTagTask = RemoveThreadTagAsync(tag), canEdit, editReason,
+            .Item("reader.tag.remove", Texts.T("tags.remove", display), () => PrivateTagTask = RemoveThreadTagAsync(tag, display), canEdit, editReason,
                 icon: "x", dangerous: true);
     }
 
@@ -409,10 +460,13 @@ public partial class ArchivePage
             // A different thread: never carry a draft name or an old message across.
             _tagBarThread = id;
             _privateTagMessage = null;
+            _tagUndo.Clear();
             ReaderTagInput.Text = string.Empty;
         }
         bool canEdit = CanEditThreadTags;
-        var key = (id, _privateTags?.Revision ?? -1, canEdit, _privateTagMessage, Texts.Language, SlashTagSuggestionCountPreference);
+        _tagUndo.Follow(id);
+        var key = (id, _privateTags?.Revision ?? -1, canEdit, _privateTagMessage, Texts.Language, SlashTagSuggestionCountPreference,
+            ReaderTagQuickSuggestionLimitPreference, _tagUndo.IsActive ? _tagUndo.Name : null, ReaderTagKindBox.SelectedIndex);
         if (_tagBarRendered == key) return;
         _tagBarRendered = key;
 
@@ -420,39 +474,73 @@ public partial class ArchivePage
         AutomationProperties.SetName(chips, Texts.T("tags.assigned"));
         DisposeThreadTagMenus();
         chips.Children.Clear();
-        PrivateTagDefinition[] assigned = _privateTags?.TagsOf(id).ToArray() ?? Array.Empty<PrivateTagDefinition>();
+        PrivateTagDefinition[] assigned = ReaderTagKinds.ArtistsFirst(_privateTags?.TagsOf(id) ?? Array.Empty<PrivateTagDefinition>(),
+            tag => KindOfTag(tag.Name.Display)).ToArray();
         foreach (PrivateTagDefinition tag in assigned)
         {
             TagId tagId = tag.Id;
-            // A TextBlock keeps underscores in names literal instead of access-key markers.
-            Button chip = MeowChan.Desktop.Controls.WorkspaceChips.MarkOwn(new Button { Content = MeowChan.Desktop.Controls.WorkspaceChips.RemovableContent(tag.Name.Display), IsEnabled = canEdit });
+            string display = tag.Name.Display;
+            ReaderTagKind? kind = KindOfTag(display);
+            // One pill, two hit halves (as the quick-tag chips): the text shows the threads with this tag and never deletes; only the cross removes.
+            StackPanel content = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, Classes = { MeowChan.Desktop.Controls.WorkspaceChips.TagPillContent } };
+            if (kind is { } known) content.Children.Add(KindDot(known));
+            content.Children.Add(new TextBlock { Text = display, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+            Button chip = MeowChan.Desktop.Controls.WorkspaceChips.MarkOwn(new Button { Content = content });
             MeowChan.Desktop.Controls.WorkspaceChips.MarkTagPill(chip, MeowChan.Desktop.Controls.WorkspaceChips.TagPillAssigned);
-            string hint = Texts.T("tags.remove", tag.Name.Display);
+            chip.Classes.Add("tag-pill-joined");
+            string hint = Texts.T("tags.chipFilterHint", display);
+            if (kind is { } named) hint = Texts.T(ReaderTagKinds.StyleOf(named).NamedKey, display) + "\n" + hint;
             AutomationProperties.SetName(chip, hint);
             ToolTip.SetTip(chip, hint);
-            chip.Click += (_, _) => PrivateTagTask = RemoveThreadTagAsync(tagId);
-            // Right-click, Menu key, Shift+F10: remove (the click), show the threads that have the tag, copy its name, manage the tags.
+            chip.Click += (_, _) => PrivateTagTask = FilterArchiveByTagAsync(tagId);
+            Button remove = new() { IsEnabled = canEdit };
+            string removeHint = Texts.T("tags.remove", display);
+            MeowChan.Desktop.Controls.WorkspaceIcons.MakeSquare(remove, MeowChan.Desktop.Controls.WorkspaceIcons.CloseSmall, removeHint, subtle: false);
+            remove.Classes.Add("tag-pill-remove");
+            remove.Classes.Add(MeowChan.Desktop.Controls.WorkspaceChips.TagPillAssigned);
+            remove.Click += (_, _) => PrivateTagTask = RemoveThreadTagAsync(tagId, display);
+            // Right-click, Menu key, Shift+F10: show the threads that have the tag, copy its name, manage the tags, remove (with undo).
             _threadTagMenus.Add(MeowChan.Desktop.Controls.WorkspaceChips.AttachMenu(chip,
-                () => ComposeThreadTagChipMenu(tag.Name.Display, tagId),
+                () => ComposeThreadTagChipMenu(display, tagId),
                 fallbackFocus: () => { if (CanEditThreadTags) ReaderTagInput.Focus(); }));
-            chips.Children.Add(chip);
+            chips.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 0, Children = { chip, remove } });
         }
         if (assigned.Length == 0)
-            chips.Children.Add(new TextBlock { Text = Texts.T("tags.none"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+            chips.Children.Add(new TextBlock { Text = Texts.T("tags.none"), Classes = { "workspace-meta" }, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+
+        bool undoShown = _tagUndo.IsActive && _tagUndo.Thread == id;
+        ReaderTagUndoBar.IsVisible = undoShown;
+        if (undoShown) ReaderTagUndoText.Text = Texts.T("tags.removed", _tagUndo.Name!);
+        ReaderTagUndo.Content = Texts.T("tags.undo");
+        AutomationProperties.SetName(ReaderTagUndo, Texts.T("tags.undoHint", _tagUndo.Name ?? string.Empty));
+        ReaderTagUndo.IsEnabled = canEdit;
 
         WrapPanel suggestions = ReaderTagSuggestions;
         suggestions.Children.Clear();
-        PrivateTagName[] open = ThreadTagSuggestions(thread).Where(name => assigned.All(tag => tag.Name != name)).ToArray();
-        suggestions.IsVisible = open.Length > 0 && _privateTags != null;
+        HashSet<TagId> assignedIds = assigned.Select(tag => tag.Id).ToHashSet();
+        IReadOnlyList<ReaderTagQuickSuggestion> open = ReaderTagQuickSuggestions.Combine(
+            ThreadTagSuggestions(thread).Where(name => assigned.All(tag => tag.Name != name)), _privateTags, assignedIds, ReaderTagQuickSuggestionLimitPreference);
+        suggestions.IsVisible = open.Count > 0 && _privateTags != null;
         if (suggestions.IsVisible)
         {
-            suggestions.Children.Add(new TextBlock { Text = Texts.T("tags.suggestions"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
-            foreach (PrivateTagName name in open)
+            bool? group = null;
+            foreach (ReaderTagQuickSuggestion item in open)
             {
-                string display = name.Display;
-                Button suggestion = MeowChan.Desktop.Controls.WorkspaceChips.MarkOffered(new Button { Content = new TextBlock { Text = "+ " + display }, IsEnabled = canEdit });
+                if (group != item.FromSlash)
+                {
+                    group = item.FromSlash;
+                    suggestions.Children.Add(new TextBlock { Text = Texts.T(item.FromSlash ? "tags.suggestions" : "tags.quickSuggestions"),
+                        Classes = { "workspace-meta" }, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+                }
+                string display = item.Name.Display;
+                StackPanel pill = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, Classes = { MeowChan.Desktop.Controls.WorkspaceChips.TagPillContent } };
+                ReaderTagKind? kind = KindOfTag(display);
+                if (kind is { } known) pill.Children.Add(KindDot(known));
+                pill.Children.Add(new TextBlock { Text = "+ " + display, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+                Button suggestion = MeowChan.Desktop.Controls.WorkspaceChips.MarkOffered(new Button { Content = pill, IsEnabled = canEdit });
                 MeowChan.Desktop.Controls.WorkspaceChips.MarkTagPill(suggestion);
                 string hint = Texts.T("tags.addSuggestion", display);
+                if (kind is { } named) hint = Texts.T(ReaderTagKinds.StyleOf(named).NamedKey, display) + "\n" + hint;
                 AutomationProperties.SetName(suggestion, hint);
                 ToolTip.SetTip(suggestion, hint);
                 suggestion.Click += (_, _) => PrivateTagTask = AddThreadTagAsync(display, clearInput: false);
@@ -467,6 +555,32 @@ public partial class ArchivePage
         status.Text = _privateTags == null ? Texts.T("tags.unavailable")
             : _privateTagMessage ?? (!_available ? Texts.T("tags.notReady") : string.Empty);
         status.IsVisible = status.Text.Length > 0;
+        // An error is told apart from a plain hint by its style.
+        bool error = _privateTagMessage != null;
+        status.Classes.Remove(error ? "workspace-meta" : "workspace-error");
+        if (!status.Classes.Contains(error ? "workspace-error" : "workspace-meta")) status.Classes.Add(error ? "workspace-error" : "workspace-meta");
+    }
+
+    // The kind of an own tag: a typed prefix, else what the loaded provider catalog knows of the name (memory only). TA-04's own kind goes in front as `primary`.
+    private ReaderTagKind? KindOfTag(string name) => ReaderTagKinds.Detect(name, null, SourceKindOf);
+
+    private ReaderTagKind? SourceKindOf(string name) => _sourceTagSuggestions.Current?.CategoryOf(name) switch
+    {
+        MeowChan.Archive.BooruPostClaimTagCategory.Artist => ReaderTagKind.Artist,
+        MeowChan.Archive.BooruPostClaimTagCategory.Character => ReaderTagKind.Character,
+        MeowChan.Archive.BooruPostClaimTagCategory.Copyright => ReaderTagKind.Copyright,
+        MeowChan.Archive.BooruPostClaimTagCategory.Meta => ReaderTagKind.Meta,
+        _ => null
+    };
+
+    // A 6 dip mark in the colour token of the kind; the kind is also named in the tooltip and the accessible name, never by colour alone.
+    private static Border KindDot(ReaderTagKind kind)
+    {
+        Border dot = new() { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            IsHitTestVisible = false };
+        dot.Bind(Border.BackgroundProperty, dot.GetResourceObservable(ReaderTagKinds.StyleOf(kind).BrushKey));
+        AutomationProperties.SetAccessibilityView(dot, AccessibilityView.Raw);
+        return dot;
     }
 
     private void LocalizePrivateTags()
@@ -475,6 +589,13 @@ public partial class ArchivePage
         SetReaderActionTip(ReaderTagsOpen, ReaderTagsTip());
         TagSuggestionInput.Localize(ReaderTagInput);
         ReaderTagAdd.Content = Texts.T("tags.add");
+        MeowChan.Desktop.Controls.WorkspaceIcons.MakeSquare(ReaderTagClose, MeowChan.Desktop.Controls.WorkspaceIcons.Close, Texts.T("tags.closeBar"), Texts.T("tags.closeBar") + " (Esc)");
+        AutomationProperties.SetName(ReaderTagKindBox, Texts.T("tags.kind.label"));
+        ToolTip.SetTip(ReaderTagKindBox, Texts.T("tags.kind.label"));
+        int kindIndex = ReaderTagKindBox.SelectedIndex < 0 ? 0 : ReaderTagKindBox.SelectedIndex;
+        ReaderTagKindBox.Items.Clear();
+        foreach (ReaderTagKindStyle style in ReaderTagKinds.Styles) ReaderTagKindBox.Items.Add(Texts.T(style.TextKey));
+        ReaderTagKindBox.SelectedIndex = kindIndex;
         UpdateThreadToolsRow();
         _tagBarRendered = null;
         UpdatePrivateTagActions();

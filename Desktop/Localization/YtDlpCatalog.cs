@@ -30,6 +30,16 @@ internal static class YtDlpCatalog
         ("ytdlp.error.destination", "The import folder changed. Reopen this dialog to confirm the new destination.", "Der Importordner hat sich geändert. Öffne diesen Dialog erneut, um das neue Ziel zu bestätigen."),
         ("ytdlp.error.size", "The video exceeds the configured import size limit.", "Das Video überschreitet das eingestellte Größenlimit für Importe."),
         ("ytdlp.error.storage", "MeowChan could not access the working or import folder.", "MeowChan konnte auf den Arbeits- oder Importordner nicht zugreifen."),
-        ("ytdlp.error.import", "MeowChan could not confirm that the video was saved to Media.", "MeowChan konnte nicht bestätigen, dass das Video in Medien gespeichert wurde.")
+        ("ytdlp.error.import", "MeowChan could not confirm that the video was saved to Media.", "MeowChan konnte nicht bestätigen, dass das Video in Medien gespeichert wurde."),
+        ("ytdlp.chooseTool", "Choose yt-dlp…", "yt-dlp wählen…"),
+        ("ytdlp.chooseTool.title", "Select yt-dlp executable", "Programm yt-dlp auswählen"),
+        ("ytdlp.missingBanner", "yt-dlp was not found. Select the yt-dlp program or make it available on PATH.", "yt-dlp wurde nicht gefunden. Wähle das Programm yt-dlp aus oder stelle es im PATH bereit."),
+        ("ytdlp.error.invalidPath", "Select a local executable yt-dlp file.", "Wähle eine lokale, ausführbare yt-dlp-Datei aus."),
+        ("ytdlp.settings.path", "yt-dlp executable path", "Pfad zu yt-dlp"),
+        ("ytdlp.settings.path.hint", "Optional full path to yt-dlp. Leave blank to search PATH.", "Optionaler vollständiger Pfad zu yt-dlp. Leer lassen, um im PATH zu suchen."),
+        ("ytdlp.settings.path.placeholder", "Search PATH (default)", "Im PATH suchen (Standard)"),
+        ("ytdlp.settings.path.invalid", "Enter a full path without control characters, or leave the field blank.", "Gib einen vollständigen Pfad ohne Steuerzeichen ein oder lass das Feld leer."),
+        ("ytdlp.settings.socketTimeout", "yt-dlp socket timeout", "yt-dlp-Netzwerkfrist"),
+        ("ytdlp.settings.socketTimeout.hint", "Maximum wait per socket operation in seconds. Default: {0} (range: {1}–{2}).", "Maximale Wartezeit je Netzwerkoperation in Sekunden. Standard: {0} (Bereich: {1}–{2}).")
     ];
 }

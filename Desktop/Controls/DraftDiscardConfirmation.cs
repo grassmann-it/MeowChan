@@ -75,7 +75,7 @@ internal sealed class DraftDiscardConfirmation
         ++_generation; _confirm = confirm; _context = context; _completedFocus = completedFocus;
         _surface.PopupHeader = title ?? Texts.T("draft.discardTitle", target);
         TextBlock explanation = new() { Text = body ?? Texts.T("draft.discardBody"), TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 380 };
-        explanation.Classes.Add("workspace-warning");
+        explanation.Classes.Add("workspace-help");
         _surface.PopupContent = explanation;
         _actionLabel = actionLabel ?? Texts.T("rules.discard");
         _cancelLabel = cancelLabel ?? Texts.T("draft.keepEditing");

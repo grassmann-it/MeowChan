@@ -19,6 +19,12 @@ internal sealed partial class DesktopSessionHost
     internal string? YtDlpExecutableForTests { get; set; }
     internal Func<string, string?>? YtDlpReadVolumeForTests { get; set; }
 
+    internal string? ResolveYtDlpExecutable() =>
+        YtDlpExecutableForTests ?? YtDlpDownload.FindExecutable(Config.YtDlpExecutablePath);
+
+    internal Task SaveYtDlpExecutablePathAsync(string? path) =>
+        SaveViewPreferencesAsync(config => config.YtDlpExecutablePath = Config.NormalizeYtDlpExecutablePath(path));
+
     internal YtDlpImportTarget CaptureVideoImportTarget()
     {
         if (ConfirmedDownloadRoot is not { } selectedRoot) return new(Config.CanonicalDownloadPath, null);
@@ -52,15 +58,16 @@ internal sealed partial class DesktopSessionHost
             EnsureReady();
             RequireVideoImportTarget(target);
             if (ManualImportBlocked() is { } blocked) throw new ManualImportException(blocked);
-            string executable = YtDlpExecutableForTests ?? YtDlpDownload.FindExecutable()
+            string executable = ResolveYtDlpExecutable()
                 ?? throw new YtDlpImportException(YtDlpImportError.MissingTool);
             ManualImportLimits limits = Config.ImportLimits;
             long maximumBytes = Math.Min(limits.MaximumFileBytes, limits.MaximumBatchBytes);
+            int socketTimeoutSeconds = Config.YtDlpSocketTimeoutSeconds;
             DirectoryInfo work = Directory.CreateTempSubdirectory("meowchan-ytdlp-");
             try
             {
                 progress?.Report(new(YtDlpImportStage.Resolving));
-                YtDlpVideo video = await YtDlpDownload.FetchAsync(executable, work.FullName, url, maximumBytes, progress, run)
+                YtDlpVideo video = await YtDlpDownload.FetchAsync(executable, work.FullName, url, maximumBytes, progress, run, socketTimeoutSeconds)
                     .ConfigureAwait(false);
                 progress?.Report(new(YtDlpImportStage.Checking));
                 // This one file came from the private workspace's validated final-output marker. Each explicit import

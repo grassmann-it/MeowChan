@@ -139,7 +139,7 @@ namespace MeowChan
                 AutomationProperties.SetHelpText(open, description);
                 open.Click += async (_, _) => await OpenProfileBackupAsync(entry.Path);
                 Grid row = new() { ColumnDefinitions = new("*,*"), ColumnSpacing = 8 };
-                row.ColumnDefinitions[1].MaxWidth = 280;
+                row.ColumnDefinitions[1].MaxWidth = 340;
                 Grid actions;
                 if (entry.BeforeUpgrade && TopLevel.GetTopLevel(this) is MainWindow main)
                 {

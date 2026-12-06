@@ -3,13 +3,3 @@ MeowChan.PluginSdk.BooruPost.TagsIncomplete.get -> bool
 MeowChan.PluginSdk.BooruPost.TagsIncomplete.init -> void
 MeowChan.PluginSdk.SourceAttachment.ThumbnailUrl.get -> System.Uri?
 MeowChan.PluginSdk.SourceAttachment.ThumbnailUrl.init -> void
-MeowChan.PluginSdk.TaggerDescription.RequestedHashes.get -> MeowChan.PluginSdk.TaggerHashFields
-MeowChan.PluginSdk.TaggerDescription.RequestedHashes.init -> void
-MeowChan.PluginSdk.TaggerHashFields
-MeowChan.PluginSdk.TaggerHashFields.Md5 = 1 -> MeowChan.PluginSdk.TaggerHashFields
-MeowChan.PluginSdk.TaggerHashFields.None = 0 -> MeowChan.PluginSdk.TaggerHashFields
-MeowChan.PluginSdk.TaggerHashFields.OsHash = 2 -> MeowChan.PluginSdk.TaggerHashFields
-MeowChan.PluginSdk.TaggerMediaInput.ContentMd5.get -> string?
-MeowChan.PluginSdk.TaggerMediaInput.ContentMd5.init -> void
-MeowChan.PluginSdk.TaggerMediaInput.OsHash.get -> string?
-MeowChan.PluginSdk.TaggerMediaInput.OsHash.init -> void

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -15,7 +16,6 @@ public partial class MainWindow
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
         Justification = "DisposeSystemNotifications unsubscribes and disposes the coordinator on shutdown and replacement.")]
     private SystemNotificationCoordinator? _systemNotifications;
-    private readonly DownloadCompletionTracker _downloadCompletionTracker = new();
 
     /// <summary>Test seam allowing headless/unit tests to simulate background/foreground window states.</summary>
     internal Func<bool>? ForegroundOverrideForTests { get; set; }
@@ -25,7 +25,7 @@ public partial class MainWindow
     private void InitializeSystemNotifications()
     {
         DisposeSystemNotifications();
-        _systemNotifications = SystemNotificationCoordinator.CreateDefault(
+        _systemNotifications = new SystemNotificationCoordinator(
             readSettings: () => SystemNotificationSettings.From(_config),
             isInForeground: IsApplicationInForeground,
             showFallback: ShowSystemNotificationFallback);
@@ -122,20 +122,24 @@ public partial class MainWindow
         RestoreWindow();
     }
 
-    private void ObserveDownloadCompletions(DesktopSessionView view)
+    private void OnThreadDownloadsCompleted(DownloadCompletionTracker tracker, IReadOnlyList<CompletedThreadDownload> completions)
     {
-        if (!_restoreCompleted || !_downloadCompletionTracker.IsSeeded)
+        Dispatcher.UIThread.Post(() => DeliverThreadDownloadsCompleted(tracker, completions), DispatcherPriority.Background);
+    }
+
+    private void DeliverThreadDownloadsCompleted(DownloadCompletionTracker tracker, IReadOnlyList<CompletedThreadDownload> completions)
+    {
+        if (!_restoreCompleted || _isClosing || !_session.IsCurrentDownloadCompletionTracking(tracker)) return;
+        foreach (CompletedThreadDownload completed in completions)
         {
-            _downloadCompletionTracker.Seed(view.Threads);
-            return;
-        }
-        foreach (CompletedThreadDownload completed in _downloadCompletionTracker.Observe(view.Threads))
-        {
-            NotifyBackgroundOperation(new SystemNotificationRequest(
+            SystemNotificationDelivery delivery = NotifyBackgroundOperation(new SystemNotificationRequest(
                 SystemNotificationKind.Download,
                 Texts.T("systemNotify.download.title"),
                 Texts.T("systemNotify.download.threadBody", completed.Label, completed.CompletedMedia),
                 Tag: "download:thread:" + completed.WatchId));
+            if (delivery is SystemNotificationDelivery.SuppressedForeground or SystemNotificationDelivery.SuppressedDisabled
+                or SystemNotificationDelivery.SuppressedQuietHours or SystemNotificationDelivery.SuppressedRateLimit)
+                break;
         }
     }
 

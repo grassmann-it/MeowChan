@@ -16,10 +16,12 @@ namespace MeowChan.Desktop;
 internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, ThreadWorkSnapshot? Work = null)
 {
     public string PreviewText { get; init; } = string.Empty;
+    /// <summary>Opening-post text for the title only; empty when the stored thread has no OP (the preview may be a reply).</summary>
+    public string OpeningText { get; init; } = string.Empty;
     public ArchiveAttachmentRow? PreviewAttachment { get; init; }
     public bool HasPreviewAttachment => PreviewAttachment != null;
     public string Title => Summary.Title;
-    public string TitleOrId => string.IsNullOrWhiteSpace(Title) ? "#" + Summary.Id.Thread : Title;
+    public string TitleOrId => ThreadTitleText.Display(Summary.Id, Title, OpeningText);
     public string Identity => Summary.Id.Source + " /" + Summary.Id.Board + "/ · " + Summary.Id.Thread;
     public string Status => Summary.LastCapturedAt == null ? Texts.T("archive.mediaOnly")
         : Texts.Count("archive.postsCount", Summary.PostCount);
@@ -57,6 +59,26 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
         _ => "archive.columns.workWatching"
     });
     public string LastCapture => TimestampText.Detail(Summary.LastCapturedAt) ?? Texts.T("gallery.unknown");
+
+    /// <summary>
+    /// Chronological table order for the Last capture column (the displayed text is localized and not sortable as text).
+    /// Compares the UTC instant of <see cref="ArchiveThreadSummary.LastCapturedAt"/>; threads without one rank after every
+    /// dated thread and compare equal to each other, so the list order stays stable. Used as <c>CustomSortComparer</c>; Avalonia
+    /// negates it for descending, which mirrors the whole order (unknown first), like <c>TagColumnComparer</c>.
+    /// </summary>
+    internal sealed class LastCaptureComparer : System.Collections.IComparer
+    {
+        public static readonly LastCaptureComparer Instance = new();
+
+        public int Compare(object? x, object? y)
+        {
+            DateTimeOffset? left = (x as ArchiveThreadRow)?.Summary.LastCapturedAt;
+            DateTimeOffset? right = (y as ArchiveThreadRow)?.Summary.LastCapturedAt;
+            if (left is null) return right is null ? 0 : 1;
+            if (right is null) return -1;
+            return left.Value.CompareTo(right.Value);
+        }
+    }
     public string GalleryLabel => Texts.T("gallery.open");
     public string ReadLabel => Texts.T("gallery.read");
     public string ExportLabel => Texts.T("gallery.export");
@@ -359,7 +381,8 @@ internal static class ArchivePresentation
     /// lines of the text (the first attachment name when the post has no text). Only the limits differ between the two.
     /// </summary>
     internal static (string Header, string Body) PostExcerpt(CapturedPost post, int maxLines, int maxCharacters,
-        ReaderDateStyle dateStyle = ReaderDateStyle.System, DateTimeOffset? openingPostAt = null, DateTimeOffset? now = null)
+        ReaderDateStyle dateStyle = ReaderDateStyle.System, DateTimeOffset? openingPostAt = null, DateTimeOffset? now = null,
+        ReaderSpoilerMode spoilers = ReaderSpoilerMode.Always)
     {
         ArgumentNullException.ThrowIfNull(post);
         string header = string.Join(" \u00B7 ", new[]
@@ -367,7 +390,7 @@ internal static class ArchivePresentation
             Texts.T("reader.postNumber", post.PostId), post.Author ?? string.Empty,
             ReaderDateText.Posted(post.PostedAt, dateStyle, openingPostAt, now)
         }.Where(part => part.Length > 0));
-        string body = ArchivePage.ShortenText(PlainText(post.Html), maxLines, maxCharacters);
+        string body = ArchivePage.ShortenText(InspectorPostProjection.VisibleText(post.Html, spoilers), maxLines, maxCharacters);
         if (body.Length == 0 && post.Attachments?.FirstOrDefault(attachment => !string.IsNullOrEmpty(attachment.OriginalFileName)) is { } file)
             body = file.OriginalFileName!;
         return (header, body);

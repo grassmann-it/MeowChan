@@ -153,11 +153,16 @@ public sealed class DialogWindowTests
     [Fact]
     public void FooterPutsThePrimaryActionRightMostAndKeepsTheOtherOrder()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         Button primary = new() { Name = "Primary" }, first = new() { Name = "First" }, second = new() { Name = "Second" };
         primary.Classes.Add("danger");
-        Assert.Equal(new Control[] { first, second, primary }, DialogFooter.Order(primary, new Control[] { first, primary, second }));
-        Assert.Equal(new Control[] { first }, DialogFooter.Order(null, new Control[] { first }));
-        Assert.Equal(new Control[] { primary }, DialogFooter.Order(primary, null));
+        // Explicit order, so the contract holds on every platform; the defaults and the PrimaryLeft case are in PlatformMannersAndModalShellTests.
+        Assert.Equal(new Control[] { first, second, primary }, DialogFooter.Order(primary, new Control[] { first, primary, second }, DialogButtonOrder.PrimaryRight));
+        Assert.Equal(new Control[] { primary, first, second }, DialogFooter.Order(primary, new Control[] { first, primary, second }, DialogButtonOrder.PrimaryLeft));
+        Assert.Equal(new Control[] { first }, DialogFooter.Order(null, new Control[] { first }, DialogButtonOrder.PrimaryRight));
+        Assert.Equal(new Control[] { first }, DialogFooter.Order(null, new Control[] { first }, DialogButtonOrder.PrimaryLeft));
+        Assert.Equal(new Control[] { primary }, DialogFooter.Order(primary, null, DialogButtonOrder.PrimaryRight));
+        Assert.Equal(new Control[] { primary }, DialogFooter.Order(primary, null, DialogButtonOrder.PrimaryLeft));
 
         Border footer = DialogFooter.Build(primary, new Control[] { first, second });
         Assert.Contains("workspace-dialog-footer", footer.Classes);
@@ -256,8 +261,6 @@ public sealed class DialogWindowTests
     // The remaining reference dialogs of MD1: no title repeated in the body, Escape through the policy, the footer through the factory.
     [Theory]
     [InlineData("Desktop/Views/Media/MediaOccurrencesWindow.cs", null, false)]
-    [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs", "internal static class ReaderGroupsPrompt", true)]
-    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs", "private async Task<bool> ConfirmAsync(", true)]
     public void ReferenceDialogsUseTheFactoryAndShowTheTitleOnlyInTheTitleBar(string path, string? anchor, bool footer)
     {
         string source = File.ReadAllText(Source(path));
@@ -268,6 +271,21 @@ public sealed class DialogWindowTests
         Assert.DoesNotContain("Text = Title", part);
         Assert.Equal(footer, part.Contains("DialogFooter.Build(", StringComparison.Ordinal));
         Assert.Matches(@"DialogWindow\.(Configure|Create)\(", part);
+    }
+
+    // R15 modal pass: PostBookmarksDialog and ReaderGroupsDialog delegate confirmations to DialogPrompt
+    // instead of building their own S-step confirmation windows.
+    [Theory]
+    [InlineData("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs", "private async Task<bool> ConfirmAsync(", "DialogPrompt.ConfirmAsync(")]
+    [InlineData("Desktop/Views/Collections/ReaderGroupsDialog.axaml.cs", "internal static class ReaderGroupsPrompt", "DialogPrompt.Build(")]
+    public void CollectionConfirmPromptsDelegateToDialogPrompt(string path, string anchor, string promptCall)
+    {
+        string source = File.ReadAllText(Source(path));
+        string part = source[source.IndexOf(anchor, StringComparison.Ordinal)..];
+        Assert.Contains(promptCall, part);
+        Assert.DoesNotContain("DialogWindow.Create(", part);
+        Assert.DoesNotContain("DialogFooter.Build(", part);
+        Assert.DoesNotContain("Key.Escape", part);
     }
 
     // MD2: the class-based dialogs of the archive, transfer, search, tag and media groups. Each takes its size step and its
@@ -294,7 +312,7 @@ public sealed class DialogWindowTests
     {
         string source = File.ReadAllText(Source(path));
         string kind = modal ? "true" : "false";
-        Assert.Matches(@"DialogWindow\.Configure\(this, DialogSize\.[SMLX], modal: " + kind + @"\)", source);
+        Assert.Matches(@"DialogWindow\.Configure\(this, DialogSize\.[SMLX], modal: " + kind + @"(, (heightToContent|maximize): (true|false))*\)", source);
         Assert.Matches(@"DialogWindow\.Frame\(this, [^;]*modal: " + kind + @"[,)]", source);
         Assert.Contains("DialogEscape.Attach(this", source);
         // The tag dialogs and the import dialog keep one Escape rule of their own: the first press closes an open suggestion list.
@@ -344,6 +362,7 @@ public sealed class DialogWindowTests
     [Fact]
     public void AStatusAboveTheActionsKeepsTheFullWidthAndTheActionOrder()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         TextBlock status = new() { Name = "Outcome" };
         Button first = new(), primary = new();
         Border footer = DialogFooter.Build(primary, new Control[] { first }, status, statusAbove: true);

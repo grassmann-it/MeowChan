@@ -265,6 +265,17 @@ public sealed class PaletteContrastTests
         }
     }
 
+    [Theory, InlineData("Dark"), InlineData("Light")]
+    public void DisabledButtonsAndTextBlocksUseOpaqueMutedInBothThemes(string theme)
+    {
+        foreach (string key in new[] { "TextBlockDisabledForeground", "ButtonDefaultDisabledForeground", "ButtonSolidDisabledForeground" })
+        {
+            Assert.Equal(Color(theme, "Workspace.Muted"), Color(theme, key));
+            foreach (string surface in new[] { "Workspace.Panel", "Workspace.Background", "Workspace.Card", "Workspace.Raised", "ButtonSolidDisabledBackground" })
+                AssertContrast(theme, key, surface, 4.5);
+        }
+    }
+
     [Fact]
     public void LightRadioButtonsUseTheInteractiveOutlineAndTheAccentTonesNotSemiBlue()
     {

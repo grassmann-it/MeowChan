@@ -66,7 +66,8 @@ public sealed class CommandLabelLocalizationTests : IDisposable
         }
 
         foreach (string key in new[] { "command.reader.close.compact", "command.reader.expand.compact",
-            "command.gallery.open.compact", "command.window.fullscreen.compact" })
+            "command.gallery.open.compact", "command.window.fullscreen.compact",
+            "command.reader.history-back.compact", "command.reader.history-forward.compact" })
         {
             Assert.True(strings.TryGetValue(key, out string? label), $"{language}: missing {key}");
             Assert.False(string.IsNullOrWhiteSpace(label), $"{language}: empty {key}");
@@ -191,6 +192,21 @@ public sealed class CommandLabelLocalizationTests : IDisposable
             Assert.Equal(expected, Texts.T("command." + id + ".compact"));
             Assert.Equal(expected, CompactLabel(id));
             Assert.Equal(Texts.T(CommandCatalog.Get(id).LabelKey), CommandCatalog.Label(id));
+        }
+    }
+
+    [Theory]
+    [InlineData("en", "Back", "Forward", "Back in quote history", "Forward in quote history")]
+    [InlineData("de", "Zurück", "Vor", "Im Zitatverlauf zurück", "Im Zitatverlauf vor")]
+    public void TheQuoteHistoryButtonsShowShortWordsAndKeepTheFullTitles(string language, string back, string forward, string backTitle, string forwardTitle)
+    {
+        Texts.SetLanguage(language);
+        foreach (var (id, compact, title) in new[] { ("reader.history-back", back, backTitle), ("reader.history-forward", forward, forwardTitle) })
+        {
+            Assert.Equal(compact, Texts.T("command." + id + ".compact"));
+            Assert.Equal(compact, CompactLabel(id));
+            Assert.Equal(title, CommandCatalog.Label(id));
+            Assert.StartsWith(title, CommandBindings.Tooltip(id), StringComparison.Ordinal);
         }
     }
 

@@ -51,6 +51,7 @@ namespace MeowChan
         private bool _showBoardAdmissionWizard;
         private bool _minimizeToTray;
         private bool _closeToTray;
+        private bool _startInTray;
         private bool _isBusy;
         private bool _isClosed;
         private bool _errorRevealPending;
@@ -150,6 +151,8 @@ namespace MeowChan
         private decimal? _privateTagLimit;
         private decimal? _privateTagFileMiB;
         private decimal? _privateTagCustomKindLimit;
+        private decimal? _privateTagParentLimit;
+        private decimal? _savedMediaFilterLimit;
         private decimal? _mediaIndexCacheMiB;
         private decimal? _writerManifestCacheMiB;
         private decimal? _journalStartupCacheMiB;
@@ -208,12 +211,17 @@ namespace MeowChan
             set
             {
                 SetField(ref _isAvailable, value, nameof(IsAvailable));
-                if (!value) _settingsExportCancellation?.Cancel();
+                if (!value)
+                {
+                    _settingsExportCancellation?.Cancel();
+                    _settingsImportCancellation?.Cancel();
+                }
                 if (!_isClosed)
                 {
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
                     RaiseAccentColorEditability();
+                    RaisePersonalAppearanceResetAvailability();
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                 }
             }
@@ -297,8 +305,10 @@ namespace MeowChan
             ShowBoardAdmissionWizard = config.ShowBoardAdmissionWizard;
             MinimizeToTray = config.MinimizeToTray;
             CloseToTray = config.CloseToTray;
+            StartInTray = config.StartInTray;
             BandwidthLimiterMB = config.BandwidthLimiter / (1024m * 1024m);
-            CompactDensity = config.CompactDensity;
+            SetCompactDensityWithoutDraftEdit(config.CompactDensity);
+            DisableEffectsOnBatteryOrRdp = config.DisableEffectsOnBatteryOrRdp;
             VideoAutoplay = config.VideoAutoplay;
             VideoStartMuted = config.VideoStartMuted;
             VideoVolume = config.VideoVolume;
@@ -320,6 +330,7 @@ namespace MeowChan
             LoadReaderDraft(config);
             LoadReaderTypographyDraft(config);
             LoadBooruSearchDraft(config);
+            LoadYtDlpDraft(config);
             LoadTagQueueDraft(config);
             LoadBooruGalleryDraft(config);
             LoadBooruListDraft(config);
@@ -327,9 +338,12 @@ namespace MeowChan
             LoadViewerDraft(config);
             LoadExportFilenameTemplateDraft(config);
             LoadQuickTagDraft(config);
+            LoadDesignEffectsDraft(config);
             LoadLimitsDraft(config);
             LoadWorkViewSwitchNoticeDraft(config);
             LoadSystemNotificationsDraft(config);
+            LoadReaderFindHistoryDraft(config);
+            LoadReaderTagQuickSuggestionDraft(config);
             LoadShutdownLimitDraft(config);
             LoadBulkRetryDraft(config);
             LoadAdaptiveRecheckDraft(config);
@@ -338,7 +352,11 @@ namespace MeowChan
             LoadFooterDraft(config);
             LoadEffectsDraft(config);
             LoadWindowMaterialDraft(config);
+            LoadPlatformMannersDraft(config);
             LoadViewerBackdropInterfaceDraft(config);
+            LoadBottomDockDraft(config);
+            LoadAccentEffectsDraft(config);
+            LoadMascotDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             InitializeAccentColorPicker();
             DataContext = this;
@@ -354,6 +372,7 @@ namespace MeowChan
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
             ResetNumber(VideoVolumeInput, VideoVolume);
             InitializeWorkViews();
+            InitializeModifiedRows();
 
             Texts.Changed += OnLanguageChanged;
             DownloadDestinationValidator.Shared.CleanupFailed += OnDestinationCleanupFailed;
@@ -404,8 +423,14 @@ namespace MeowChan
         public string PrivateTagFileMiBHint => Texts.T("budgets.privateTagFileHint");
         public decimal? PrivateTagFileMiB { get => _privateTagFileMiB; set => SetField(ref _privateTagFileMiB, value, nameof(PrivateTagFileMiB)); }
         public string PrivateTagCustomKindLimitLabel => Texts.T("budgets.privateTagCustomKinds");
+        public string PrivateTagParentLimitLabel => Texts.T("budgets.privateTagParentLimit");
+        public string SavedMediaFilterLimitLabel => Texts.T("budgets.savedMediaFilterLimit");
         public string PrivateTagCustomKindLimitHint => Texts.T("budgets.privateTagCustomKindsHint");
+        public string PrivateTagParentLimitHint => Texts.T("budgets.privateTagParentLimitHint");
+        public string SavedMediaFilterLimitHint => Texts.T("budgets.savedMediaFilterLimitHint");
         public decimal? PrivateTagCustomKindLimit { get => _privateTagCustomKindLimit; set => SetField(ref _privateTagCustomKindLimit, value, nameof(PrivateTagCustomKindLimit)); }
+        public decimal? PrivateTagParentLimit { get => _privateTagParentLimit; set => SetField(ref _privateTagParentLimit, value, nameof(PrivateTagParentLimit)); }
+        public decimal? SavedMediaFilterLimit { get => _savedMediaFilterLimit; set => SetField(ref _savedMediaFilterLimit, value, nameof(SavedMediaFilterLimit)); }
         public string MediaIndexCacheMiBLabel => Texts.T("budgets.mediaIndexCache");
         public string WriterManifestCacheMiBLabel => Texts.T("budgets.writerManifestCache");
         public string MediaIndexCacheMiBHint => Texts.T("budgets.mediaIndexCacheHint");
@@ -592,9 +617,12 @@ namespace MeowChan
         public string MonitorClipboardHint => Texts.T("settings.monitorClipboardHint");
         public string CloseToTrayLabel => Texts.T("settings.closeToTray");
         public string MinimizeToTrayLabel => Texts.T("settings.minimizeToTray");
+        public string StartInTrayLabel => Texts.T("settings.startInTray");
+        public string StartInTrayHint => Texts.T("settings.startInTrayHint");
         public string ThemeLabel => Texts.T("settings.theme");
-        public string AnimationsLabel => Texts.T("settings.animations");
-        public string AnimationsHint => Texts.T("settings.animations.hint");
+        public string EffectsTitleLabel => Texts.T("settings.effects.title");
+        public string AnimationsLabel => Texts.T("settings.effects.motion");
+        public string AnimationsHint => Texts.T("settings.effects.motion.hint");
         public string LanguageLabel => Texts.T("settings.language");
         public string LanguagePacksLabel => Texts.T("settings.languagePacksTitle");
         public string LanguagePacksHint => Texts.T("settings.languagePacks");
@@ -638,10 +666,10 @@ namespace MeowChan
             get => _selectedReadingFontSize;
             set
             {
-                string? previous = _selectedReadingFontSize?.Value;
+                if (_selectedReadingFontSize == value) return;
                 SetField(ref _selectedReadingFontSize, value, nameof(SelectedReadingFontSize));
-                if (!_refreshingLanguageLabels && value != null && previous != value.Value)
-                    SetReaderFontDip((int)ThemeCustomization.EffectiveReaderFontDip(value.Value, null));
+                if (!_syncingPersonalAppearanceDraft && !_refreshingLanguageLabels && value != null)
+                    OnReadingFontSizeDraftEdited();
             }
         }
         public SettingsChoice? SelectedReaderPostWidth
@@ -723,7 +751,13 @@ namespace MeowChan
         public bool CompactDensity
         {
             get => _compactDensity;
-            set => SetField(ref _compactDensity, value, nameof(CompactDensity));
+            set
+            {
+                if (_compactDensity == value) return;
+                SetField(ref _compactDensity, value, nameof(CompactDensity));
+                if (!_syncingPersonalAppearanceDraft && !_refreshingLanguageLabels)
+                    OnCompactDensityDraftEdited();
+            }
         }
 
         public string DownloadPath
@@ -805,6 +839,12 @@ namespace MeowChan
             set => SetField(ref _minimizeToTray, value, nameof(MinimizeToTray));
         }
 
+        public bool StartInTray
+        {
+            get => _startInTray;
+            set => SetField(ref _startInTray, value, nameof(StartInTray));
+        }
+
         public bool IsBusy
         {
             get => _isBusy;
@@ -818,6 +858,7 @@ namespace MeowChan
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanForgetReadingPosition)));
                     RaiseAccentColorEditability();
+                    RaisePersonalAppearanceResetAvailability();
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanResetGalleryFrameDirectory)));
                     BusyChanged?.Invoke(this, EventArgs.Empty);
                 }
@@ -899,6 +940,7 @@ namespace MeowChan
             EndSearchVisit();
             _conditionalReveal.Release(keepEdited: false);
             _rowMenu?.Dispose();
+            EndModifiedRowsLifetime();
             DownloadDestinationValidator.Shared.CleanupFailed -= OnDestinationCleanupFailed;
             _sectionNavigation?.Dispose();
             EndResetLifetime();
@@ -913,6 +955,7 @@ namespace MeowChan
             if (_isClosed) return;
             if (theme) RefreshThemeChoices(_config.Theme);
             if (workspaceMode) SelectedWorkspaceMode = WorkspaceChoices.First(item => item.Value == _config.WorkspaceMode);
+            RefreshModifiedRows();
         }
 
         // The shell creates this editor before the first-run modal is offered.
@@ -928,6 +971,7 @@ namespace MeowChan
             // Settings validates raw numeric text, not just the bound Value.
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB.Value);
+            RefreshModifiedRows();
         }
 
         internal void RevealCurrentError() => RevealErrorAfterLayout();
@@ -935,6 +979,7 @@ namespace MeowChan
         internal void CancelChanges()
         {
             if (IsBusy || !IsAvailable || _isClosed) return;
+            using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
             _initialReaderColorScheme = _config.ReaderColorScheme;
             ShortcutsEditor.Load(_config.ShortcutBindings);
             _downloadRootReselected = false;
@@ -947,8 +992,10 @@ namespace MeowChan
             ShowBoardAdmissionWizard = _config.ShowBoardAdmissionWizard;
             MinimizeToTray = _config.MinimizeToTray;
             CloseToTray = _config.CloseToTray;
+            StartInTray = _config.StartInTray;
             BandwidthLimiterMB = _config.BandwidthLimiter / (1024m * 1024m);
-            CompactDensity = _config.CompactDensity;
+            SetCompactDensityWithoutDraftEdit(_config.CompactDensity);
+            DisableEffectsOnBatteryOrRdp = _config.DisableEffectsOnBatteryOrRdp;
             VideoAutoplay = _config.VideoAutoplay;
             VideoStartMuted = _config.VideoStartMuted;
             _initialVideoVolume = _config.VideoVolume;
@@ -963,6 +1010,8 @@ namespace MeowChan
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadSystemNotificationsDraft(_config);
+            LoadReaderFindHistoryDraft(_config);
+            LoadReaderTagQuickSuggestionDraft(_config);
             LoadShutdownLimitDraft(_config);
             ShowWarningNotifications = _config.ShowWarningNotifications;
             ShowErrorNotifications = _config.ShowErrorNotifications;
@@ -974,6 +1023,7 @@ namespace MeowChan
             LoadReaderDraft(_config);
             LoadReaderTypographyDraft(_config);
             LoadBooruSearchDraft(_config);
+            LoadYtDlpDraft(_config);
             LoadTagQueueDraft(_config);
             LoadBooruGalleryDraft(_config);
             LoadBooruListDraft(_config);
@@ -981,9 +1031,12 @@ namespace MeowChan
             LoadViewerDraft(_config);
             LoadExportFilenameTemplateDraft(_config);
             LoadQuickTagDraft(_config);
+            LoadDesignEffectsDraft(_config);
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadSystemNotificationsDraft(_config);
+            LoadReaderFindHistoryDraft(_config);
+            LoadReaderTagQuickSuggestionDraft(_config);
             LoadShutdownLimitDraft(_config);
             LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
@@ -992,7 +1045,10 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
+            LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
+            LoadBottomDockDraft(_config);
+            LoadAccentEffectsDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             if (SelectedIconPack?.Value != _config.IconPreference) RefreshIconPackChoices(_config.IconPreference);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
@@ -1057,7 +1113,7 @@ namespace MeowChan
                 // A switch stays at the end of its row, also in a narrow page; every other control goes under the label.
                 bool inline = editor is ToggleSwitch;
                 bool below = narrow && !inline;
-                double editorWidth = row.Classes.Contains("theme-actions-row") ? 340 : 280;
+                double editorWidth = 340;
                 row.ColumnDefinitions[1].Width = below ? new GridLength(0) : inline && narrow ? GridLength.Auto : new GridLength(editorWidth);
                 row.RowSpacing = below ? 6 : 0;
                 row.ColumnSpacing = below ? 0 : narrow ? 12 : 24;
@@ -1065,13 +1121,13 @@ namespace MeowChan
                 Grid.SetRow(editor, below ? 1 : 0);
                 row.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
             }
-            DownloadPathRow.ColumnDefinitions[1].Width = new GridLength(Math.Min(width, 280));
+            DownloadPathRow.ColumnDefinitions[1].Width = new GridLength(Math.Min(width, 340));
             DownloadPathRow.RowSpacing = narrow ? 8 : 0;
             Grid.SetColumnSpan(DownloadPathInput, narrow ? 2 : 1);
             Grid.SetRow(DownloadPathActions, narrow ? 1 : 0);
-            // At least the value column (280), so Discard and Save line up with the editors above; a longer label (German "Entwurf verwerfen")
+            // At least the value column (340), so Discard and Save line up with the editors above; a longer label (German "Entwurf verwerfen")
             // widens both equal columns instead of wrapping inside a fixed 136-dip half (polish 05.12.).
-            SettingsFooterActions.MinWidth = Math.Min(width, 280);
+            SettingsFooterActions.MinWidth = Math.Min(width, 340);
             Grid.SetColumn(SettingsFooterActions, narrow ? 0 : 1);
             Grid.SetRow(SettingsFooterActions, narrow ? 1 : 0);
             Grid.SetColumnSpan(SettingsFooterActions, narrow ? 2 : 1);
@@ -1117,6 +1173,8 @@ namespace MeowChan
                     nameof(BooruRetryAfterCooldownHoursLabel), nameof(BooruRetryAfterCooldownHoursHint), nameof(BooruRetryAfterCooldownHoursHelp),
                     nameof(PrivateTagLimitLabel), nameof(PrivateTagLimitHint), nameof(PrivateTagLimitHelp),
                     nameof(PrivateTagCustomKindLimitLabel), nameof(PrivateTagCustomKindLimitHint), nameof(PrivateTagCustomKindLimitHelp),
+                    nameof(PrivateTagParentLimitLabel), nameof(PrivateTagParentLimitHint), nameof(PrivateTagParentLimitHelp),
+                    nameof(SavedMediaFilterLimitLabel), nameof(SavedMediaFilterLimitHint), nameof(SavedMediaFilterLimitHelp),
                     nameof(ProfileRegistryLimitLabel), nameof(ProfileRegistryLimitHint), nameof(ProfileRegistryLimitHelp), nameof(ProfileFolderLabel), nameof(ProfileFolderHint), nameof(ProfileFolderOpenLabel),
                     nameof(PrivateTagFileMiBLabel), nameof(PrivateTagFileMiBHint), nameof(PrivateTagFileMiBHelp), nameof(MediaIndexCacheMiBLabel), nameof(MediaIndexCacheMiBHint), nameof(MediaIndexCacheMiBHelp), nameof(WriterManifestCacheMiBLabel), nameof(WriterManifestCacheMiBHint), nameof(WriterManifestCacheMiBHelp), nameof(JournalStartupCacheMiBLabel), nameof(JournalStartupCacheMiBHint), nameof(JournalStartupCacheMiBHelp), nameof(FavoriteEntryLimitLabel), nameof(FavoriteEntryLimitHint), nameof(FavoriteEntryLimitHelp), nameof(FavoriteFileLimitMiBLabel), nameof(FavoriteFileLimitMiBHint), nameof(FavoriteFileLimitMiBHelp), nameof(PostBookmarkLimitLabel), nameof(PostBookmarkLimitHint), nameof(PostBookmarkLimitHelp), nameof(SavedSearchLimitLabel), nameof(SavedSearchLimitHint), nameof(SavedSearchLimitHelp), nameof(ReaderGroupLimitLabel), nameof(ReaderGroupLimitHint), nameof(ReaderGroupLimitHelp), nameof(SourcesWatchPreviewRowsLabel), nameof(SourcesWatchPreviewRowsHint), nameof(SourcesWatchPreviewRowsHelp), nameof(ExportConfirmFilesLabel), nameof(ExportConfirmFilesHint), nameof(ExportConfirmFilesHelp), nameof(ExportConfirmGiBLabel), nameof(ExportConfirmGiBHint), nameof(ExportConfirmGiBHelp), nameof(PosterCacheLimitMiBLabel), nameof(PosterCacheLimitMiBHint), nameof(PosterCacheLimitMiBHelp), nameof(PosterCacheFileLimitLabel), nameof(PosterCacheFileLimitHint), nameof(PosterCacheFileLimitHelp), nameof(AudioProbeCacheLimitMiBLabel), nameof(AudioProbeCacheLimitMiBHint), nameof(AudioProbeCacheLimitMiBHelp), nameof(AudioProbeCacheEntriesLabel), nameof(AudioProbeCacheEntriesHint), nameof(AudioProbeCacheEntriesHelp), nameof(ThumbnailCacheTilesLabel), nameof(ThumbnailCacheTilesHint), nameof(ThumbnailCacheTilesHelp), nameof(GalleryImageCacheMiBLabel), nameof(GalleryImageCacheMiBHint), nameof(GalleryImageCacheMiBHelp), nameof(GalleryPreloadAheadLabel), nameof(GalleryPreloadAheadHint), nameof(GalleryPreloadAheadHelp), nameof(GalleryPreloadBehindLabel), nameof(GalleryPreloadBehindHint), nameof(GalleryPreloadBehindHelp), nameof(ImageTileDiskCacheMiBLabel), nameof(ImageTileDiskCacheMiBHint), nameof(ImageTileDiskCacheMiBHelp), nameof(PixelBufferReleaseSecondsLabel), nameof(PixelBufferReleaseSecondsHint), nameof(PixelBufferReleaseSecondsHelp), nameof(ClipboardUrlLimitLabel), nameof(ClipboardUrlLimitHint), nameof(ClipboardUrlLimitHelp), nameof(ClipboardTextLimitKiBLabel), nameof(ClipboardTextLimitKiBHint), nameof(ClipboardTextLimitKiBHelp), nameof(ImportMaxFilesPerBatchLabel), nameof(ImportMaxFilesPerBatchHint), nameof(ImportMaxFilesPerBatchHelp), nameof(ImportMaxBatchGiBLabel), nameof(ImportMaxBatchGiBHint), nameof(ImportMaxBatchGiBHelp), nameof(ImportMaxFileMiBLabel), nameof(ImportMaxFileMiBHint), nameof(ImportMaxFileMiBHelp), nameof(ImportMaxTotalFilesLabel), nameof(ImportMaxTotalFilesHint), nameof(ImportMaxTotalFilesHelp), nameof(ImportCatalogLimitMiBLabel), nameof(ImportCatalogLimitMiBHint), nameof(ImportCatalogLimitMiBHelp), nameof(ImportMaxTagsPerBatchLabel), nameof(ImportMaxTagsPerBatchHint), nameof(ImportMaxTagsPerBatchHelp), nameof(ImportMaxBatchesLabel), nameof(ImportMaxBatchesHint), nameof(ImportMaxBatchesHelp), nameof(MediaIndexMaxEntriesLabel), nameof(MediaIndexMaxEntriesHint), nameof(MediaIndexMaxEntriesHelp), nameof(MediaIndexMaxThreadsLabel), nameof(MediaIndexMaxThreadsHint), nameof(MediaIndexMaxThreadsHelp), nameof(ListsGroupLabel), nameof(PreviewsGroupLabel), nameof(ImportGroupLabel), nameof(SettingsTitle), nameof(SettingsSubtitle), nameof(DownloadsTitle),
                     nameof(InterfaceTitle), nameof(ReadingMediaTitle), nameof(ReadingFontSizeLabel), nameof(ReaderPostWidthLabel), nameof(ReaderPostWidthHint), nameof(VideoAutoplayLabel),
@@ -1128,7 +1186,7 @@ namespace MeowChan
                     nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(BandwidthUnlimitedLabel), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
                     nameof(ParallelDownloadsPerSourceLabel), nameof(ParallelDownloadsPerSourceHint), nameof(ParallelDownloadsPerSourceHelp),
                     nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
-                    nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(ThemeLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
+                    nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(StartInTrayLabel), nameof(StartInTrayHint), nameof(ThemeLabel), nameof(EffectsTitleLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
                     nameof(LanguageLabel), nameof(LanguagePacksLabel), nameof(LanguagePacksHint), nameof(WorkspaceModeLabel),
                     nameof(DensityLabel), nameof(CompactLabel), nameof(ModeHint), nameof(SaveLabel),
                     nameof(CancelLabel), nameof(RememberReadingPositionLabel), nameof(ReadingPositionHint), nameof(ForgetReadingPositionLabel),
@@ -1156,6 +1214,8 @@ namespace MeowChan
                 RaiseLimitsTextsChanged();
                 RaiseWorkViewNoticeTextsChanged();
                 RaiseSystemNotificationsTextsChanged();
+                RaiseReaderFindTextsChanged();
+                RaiseReaderTagTextsChanged();
                 RaiseShutdownLimitTextsChanged();
                 RaiseBulkRetryTextsChanged();
                 RaiseAdaptiveRecheckTextsChanged();
@@ -1163,6 +1223,10 @@ namespace MeowChan
                 RaiseArchiveThumbnailsTextsChanged();
                 RaiseFooterTextsChanged();
                 RaiseViewerBackdropTextsChanged();
+                RaiseBottomDockTextsChanged();
+                RaiseAccentEffectsTextsChanged();
+                RaiseDesignEffectsTextsChanged();
+                RaiseMascotTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
                 RefreshWorkViewOverviewTexts();
@@ -1176,6 +1240,7 @@ namespace MeowChan
                 finally { _refreshingLanguageLabels = false; }
                 ApplyCommandIcons();
                 RefreshSectionNavigation();
+                RefreshModifiedRowsLanguage();
 
                 if (input != null && visibleInput is { Width: > 0, Height: > 0 })
                 {
@@ -1228,33 +1293,37 @@ namespace MeowChan
             string theme = SelectedTheme?.Value ?? _config.Theme;
             string mode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
             string language = SelectedLanguage?.Code ?? _config.Language;
-            string readingFontSize = SelectedReadingFontSize?.Value ?? _config.ReadingFontSize;
+            string? readingFontSize = SelectedReadingFontSize?.Value ?? ThemeCustomization.EffectiveReadingFontSizeChoice(_config.ReadingFontSize, PersonalAppearanceDraft.ReaderFontDip);
             string animations = SelectedAnimations?.Value ?? _config.Animations;
             string statsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
             string readerPostWidth = SelectedReaderPostWidth?.Value ?? _config.ReaderPostWidth;
             string headerTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
             string headerTaglineFixed = SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId;
             string viewerBackdropMode = SelectedViewerBackdropMode?.Value ?? _config.ViewerBackdropMode;
+            string accentColorMode = SelectedAccentColorMode?.Value ?? _config.AccentColorMode;
             bool wasRefreshing = _refreshingLanguageLabels;
             _refreshingLanguageLabels = true;
             try
             {
-                RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed, viewerBackdropMode);
+                RefreshChoices(theme, mode, language, readingFontSize, animations, statsHeaderGraph, readerPostWidth, headerTagline, headerTaglineFixed, viewerBackdropMode, accentColorMode);
                 RefreshEffectsTexts();
                 RefreshBooruSearchLabels();
                 RefreshWindowMaterialLabels();
+                RefreshYtDlpLabels();
+                RefreshPlatformMannersLabels();
             }
             finally { _refreshingLanguageLabels = wasRefreshing; }
         }
 
-        private void RefreshChoices(string theme, string mode, string language, string? readingFontSize = null, string? animations = null, string? statsHeaderGraph = null, string? readerPostWidth = null, string? headerTagline = null, string? headerTaglineFixed = null, string? viewerBackdropMode = null)
+        private void RefreshChoices(string theme, string mode, string language, string? readingFontSize = null, string? animations = null, string? statsHeaderGraph = null, string? readerPostWidth = null, string? headerTagline = null, string? headerTaglineFixed = null, string? viewerBackdropMode = null, string? accentColorMode = null)
         {
             RefreshThemeChoices(theme);
             AnimationsChoices = new SettingsChoice[]
             {
-                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.System, Texts.T("settings.animations.system")),
-                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.On, Texts.T("settings.animations.on")),
-                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.Off, Texts.T("settings.animations.off"))
+                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.System, Texts.T("settings.effects.motion.auto")),
+                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.On, Texts.T("settings.effects.motion.full")),
+                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.ReducedMode, Texts.T("settings.effects.motion.reduced")),
+                new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.Off, Texts.T("settings.effects.motion.off"))
             };
             ReadingFontSizeChoices = new SettingsChoice[]
             {
@@ -1299,13 +1368,19 @@ namespace MeowChan
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReaderPostWidthChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WorkspaceChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LanguageChoices)));
-            SelectedAnimations = AnimationsChoices.First(item => item.Value == (animations ?? _config.Animations));
-            SetField(ref _selectedReadingFontSize, ReadingFontSizeChoices.First(item => item.Value == (readingFontSize ?? _config.ReadingFontSize)), nameof(SelectedReadingFontSize));
+            SelectedAnimations = AnimationsChoices.First(item => item.Value == MeowChan.Desktop.Motion.MotionPolicy.NormalizeSetting(animations ?? _config.Animations));
+            string? effectiveReadingFontSize = readingFontSize
+                ?? ThemeCustomization.EffectiveReadingFontSizeChoice(_config.ReadingFontSize, PersonalAppearanceDraft.ReaderFontDip);
+            SetReadingFontSizeChoiceWithoutDraftEdit(effectiveReadingFontSize == null
+                ? null
+                : Choice(ReadingFontSizeChoices, effectiveReadingFontSize));
             SelectedReaderPostWidth = ReaderPostWidthChoices.First(item => item.Value == (readerPostWidth ?? _config.ReaderPostWidth));
             SelectedWorkspaceMode = WorkspaceChoices.First(item => item.Value == mode);
             SelectedLanguage = LanguageChoices.First(item => string.Equals(item.Code, language, StringComparison.OrdinalIgnoreCase));
             RefreshStatsHeaderGraphChoices(statsHeaderGraph ?? _config.StatsHeaderGraph);
             RefreshHeaderTaglineChoices(headerTagline ?? _config.HeaderTagline, headerTaglineFixed ?? _config.HeaderTaglineFixedId);
+            RefreshViewerBackdropChoices(viewerBackdropMode ?? _config.ViewerBackdropMode);
+            RefreshAccentEffectsChoices(accentColorMode ?? _config.AccentColorMode);
             RefreshReaderChoiceLabels();
             RefreshTaggingChoiceLabels();
         }
@@ -1429,12 +1504,15 @@ namespace MeowChan
                 candidate.ShowBoardAdmissionWizard = ShowBoardAdmissionWizard;
                 candidate.MinimizeToTray = MinimizeToTray;
                 candidate.CloseToTray = CloseToTray;
+                candidate.StartInTray = StartInTray;
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
                 candidate.IconPreference = SelectedIconPack?.Value ?? _config.IconPreference;
                 candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
+                ApplyPlatformMannersDraft(candidate);
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
+                ApplyDesignEffectsDraft(candidate);
                 SaveDesignTokenDraft(candidate);
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
@@ -1442,11 +1520,10 @@ namespace MeowChan
                 candidate.Language = SelectedLanguage?.Code ?? _config.Language;
                 candidate.WorkspaceMode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
                 if (CompactDensity != _initialCompactDensity)
-                    candidate.CompactDensity = CompactDensity;
+                    candidate.ChooseCompactDensity(CompactDensity);
                 candidate.SettingsBaselineCompactDensity = _initialCompactDensity;
-                string selectedReadingFontSize = SelectedReadingFontSize?.Value ?? _config.ReadingFontSize;
-                if (selectedReadingFontSize != _initialReadingFontSize)
-                    candidate.ReadingFontSize = selectedReadingFontSize;
+                if (_readingFontSizeEdited && SelectedReadingFontSize?.Value is { } selectedReadingFontSize)
+                    candidate.ChooseReadingFontSize(selectedReadingFontSize);
                 ApplyReaderTypographyDraft(candidate);
                 candidate.SettingsBaselineReadingFontSize = _initialReadingFontSize;
                 candidate.SettingsBaselineWorkspaceMode = _initialWorkspaceMode;
@@ -1466,6 +1543,8 @@ namespace MeowChan
                 candidate.ShowInformationNotifications = ShowInformationNotifications;
                 ApplyWorkViewSwitchNoticeDraft(candidate);
                 ApplySystemNotificationsDraft(candidate);
+                ApplyReaderFindHistoryDraft(candidate);
+                ApplyReaderTagQuickSuggestionDraft(candidate);
                 ApplyShutdownLimitDraft(candidate);
                 ApplyBulkRetryDraft(candidate);
                 candidate.ShowWarningNotifications = ShowWarningNotifications;
@@ -1484,6 +1563,8 @@ namespace MeowChan
                 candidate.PrivateTagLimit = GetInteger(PrivateTagLimit, PrivateTagLimitLabel, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit);
                 candidate.PrivateTagFileLimitMiB = GetInteger(PrivateTagFileMiB, PrivateTagFileMiBLabel, Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB);
                 candidate.PrivateTagCustomKindLimit = GetInteger(PrivateTagCustomKindLimit, PrivateTagCustomKindLimitLabel, Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum);
+                candidate.PrivateTagParentLimit = GetInteger(PrivateTagParentLimit, PrivateTagParentLimitLabel, Config.PrivateTagParentMinimum, Config.PrivateTagParentMaximum);
+                candidate.SavedMediaFilterLimit = GetInteger(SavedMediaFilterLimit, SavedMediaFilterLimitLabel, Config.SavedMediaFilterMinimum, Config.SavedMediaFilterMaximum);
                 candidate.MediaIndexCacheLimitMiB = GetInteger(MediaIndexCacheMiB, MediaIndexCacheMiBLabel, Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB);
                 candidate.JournalStartupCacheMiB = GetInteger(JournalStartupCacheMiB, JournalStartupCacheMiBLabel, Persistence.WorkStateStore.JournalStartupCacheMinMiB, Persistence.WorkStateStore.JournalStartupCacheMaxMiB);
                 candidate.FavoriteEntryLimit = GetInteger(FavoriteEntryLimit, FavoriteEntryLimitLabel, Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum);
@@ -1527,6 +1608,7 @@ namespace MeowChan
                 ApplyStatisticsDraft(candidate, _config);
                 ApplyReaderDraft(candidate);
                 ApplyBooruSearchDraft(candidate);
+                ApplyYtDlpDraft(candidate);
                 ApplyTagQueueDraft(candidate);
                 ApplyBooruGalleryDraft(candidate);
                 candidate.BooruListLayout = CaptureBooruListDraft();
@@ -1536,6 +1618,9 @@ namespace MeowChan
                 ApplyLimitsDraft(candidate);
                 ApplyFooterDraft(candidate);
                 ApplyViewerBackdropDraft(candidate);
+                ApplyBottomDockDraft(candidate);
+                ApplyAccentEffectsDraft(candidate);
+                ApplyMascotDraft(candidate);
 
                 if (BandwidthLimiterMB is not decimal rate || !Config.TryConvertBandwidthMiB(rate, out long bandwidth))
                     throw new ArgumentException(Texts.T("settings.bandwidthRange", BandwidthLabel, Config.BandwidthLimiterMaximumMiB));
@@ -1563,9 +1648,13 @@ namespace MeowChan
 
                 if (_applySettings == null)
                 {
-                    bool changedTheme = _config.Theme != candidate.Theme;
+                    bool changedTheme = _config.Theme != candidate.Theme || _config.UsesSystemAccent != candidate.UsesSystemAccent;
+                    bool changedTokens = !_config.PersonalAppearance.Equals(candidate.PersonalAppearance)
+                        || _config.CompactDensity != candidate.CompactDensity
+                        || _config.ReadingFontSize != candidate.ReadingFontSize;
                     _config.CopyFrom(candidate);
                     if (changedTheme) ApplyTrialVariant(null);
+                    else if (changedTokens) ThemeRuntime.TryApplyConfiguration(_config, out _);
                 }
                 else if (!_applySettingsPublishesConfig)
                     _config.CopySettingsFieldsFrom(candidate);
@@ -1596,6 +1685,7 @@ namespace MeowChan
 
         private void CancelChangesAfterSave(ShortcutBindingsSection savedShortcuts)
         {
+            using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
             ShortcutsEditor.CommitSaved(savedShortcuts);
             _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;
@@ -1604,6 +1694,8 @@ namespace MeowChan
             ParallelDownloadsSafetyLimit = _config.ParallelDownloadsSafetyLimit;
             ParallelDownloadsPerSource = _config.ParallelDownloadsPerSource;
             BandwidthLimiterMB = _config.BandwidthLimiter / (1024m * 1024m);
+            DisableEffectsOnBatteryOrRdp = _config.DisableEffectsOnBatteryOrRdp;
+            SetCompactDensityWithoutDraftEdit(_config.CompactDensity);
             VideoAutoplay = _config.VideoAutoplay;
             VideoStartMuted = _config.VideoStartMuted;
             _initialVideoVolume = _config.VideoVolume;
@@ -1618,6 +1710,8 @@ namespace MeowChan
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadSystemNotificationsDraft(_config);
+            LoadReaderFindHistoryDraft(_config);
+            LoadReaderTagQuickSuggestionDraft(_config);
             LoadShutdownLimitDraft(_config);
             ShowWarningNotifications = _config.ShowWarningNotifications;
             ShowErrorNotifications = _config.ShowErrorNotifications;
@@ -1629,6 +1723,7 @@ namespace MeowChan
             LoadReaderDraft(_config);
             LoadReaderTypographyDraft(_config);
             LoadBooruSearchDraft(_config);
+            LoadYtDlpDraft(_config);
             LoadTagQueueDraft(_config);
             LoadBooruGalleryDraft(_config);
             LoadBooruListDraft(_config);
@@ -1636,9 +1731,12 @@ namespace MeowChan
             LoadViewerDraft(_config);
             LoadExportFilenameTemplateDraft(_config);
             LoadQuickTagDraft(_config);
+            LoadDesignEffectsDraft(_config);
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadSystemNotificationsDraft(_config);
+            LoadReaderFindHistoryDraft(_config);
+            LoadReaderTagQuickSuggestionDraft(_config);
             LoadShutdownLimitDraft(_config);
             LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
@@ -1647,7 +1745,10 @@ namespace MeowChan
             LoadFooterDraft(_config);
             LoadEffectsDraft(_config);
             LoadWindowMaterialDraft(_config);
+            LoadPlatformMannersDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
+            LoadBottomDockDraft(_config);
+            LoadAccentEffectsDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             if (SelectedIconPack?.Value != _config.IconPreference) RefreshIconPackChoices(_config.IconPreference);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
@@ -1726,10 +1827,11 @@ namespace MeowChan
             {
                 field = value;
                 bool rebindingChoice = _refreshingLanguageLabels && propertyName is
-                    nameof(SelectedTheme) or nameof(SelectedIconPack) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedOverlayDepth) or nameof(SelectedMotionEasing) or nameof(SelectedUiFont) or nameof(SelectedReadingFont) or nameof(SelectedMonoFont) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
+                    nameof(SelectedTheme) or nameof(SelectedIconPack) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedAccentColorMode) or nameof(SelectedOverlayDepth) or nameof(SelectedMotionEasing) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
                     nameof(SelectedReadingFontSize) or nameof(SelectedReaderPostWidth) or nameof(SelectedGalleryPlaybackMode) or nameof(SelectedStatsHeaderGraph) or nameof(SelectedHeaderTagline) or nameof(SelectedHeaderTaglineFixed) or nameof(SelectedReaderDateStyle) or nameof(SelectedReaderColorScheme) or nameof(SelectedReaderSpoilers) or nameof(SelectedGalleryFitUpscale)
                     or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode) or nameof(SelectedViewerBackdropMode)
-                    or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5);
+                    or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5)
+                    or nameof(SelectedMascotMode);
                 if (!rebindingChoice && propertyName is not (nameof(IsBusy) or nameof(ErrorMessage) or nameof(ErrorDetails) or nameof(StatusMessage)))
                 {
                     _draftRevision++;

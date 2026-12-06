@@ -13,6 +13,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
@@ -101,6 +102,9 @@ public sealed partial class MediaPage
         tools.ColumnDefinitions[0].MaxWidth = MediaToolbarLayout.SearchMaxWidth;
         tools.ColumnDefinitions[2].MinWidth = MediaToolbarLayout.GroupGap;
         _toolbar = tools;
+        // R15: "Customize toolbar…" on the header row (which tools stand on it or under More, and their order under More).
+        ToolbarCustomizer.Attach(tools, ToolbarCustomizer.MediaBarKey, () => _workView, () => CustomizableHeaderTools()
+            .Select(control => (Id: WorkViewElement.GetId(control)!, Control: control)).Where(pair => pair.Id != null));
         // A later Tab or click on More is a new choice. Only a resize that actually sends focus there records a return action.
         _more.GotFocus += (_, e) => { if (ReferenceEquals(e.Source, _more)) _headerResizeFocus = null; };
         _nameFilter.HorizontalAlignment = HorizontalAlignment.Stretch;

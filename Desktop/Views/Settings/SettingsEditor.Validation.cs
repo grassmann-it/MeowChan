@@ -142,6 +142,8 @@ public partial class SettingsEditor
     public string PrivateTagLimitHelp => FieldHelp(nameof(PrivateTagLimitInput), Texts.T("settings.unitCount") + ". " + PrivateTagLimitHint);
     public string PrivateTagFileMiBHelp => FieldHelp(nameof(PrivateTagFileMiBInput), Texts.T("settings.unitMiB") + ". " + PrivateTagFileMiBHint);
     public string PrivateTagCustomKindLimitHelp => FieldHelp(nameof(PrivateTagCustomKindLimitInput), PrivateTagCustomKindLimitHint);
+    public string PrivateTagParentLimitHelp => FieldHelp(nameof(PrivateTagParentLimitInput), PrivateTagParentLimitHint);
+    public string SavedMediaFilterLimitHelp => FieldHelp(nameof(SavedMediaFilterLimitInput), SavedMediaFilterLimitHint);
     public string MediaIndexCacheMiBHelp => FieldHelp(nameof(MediaIndexCacheMiBInput), Texts.T("settings.unitMiB") + ". " + MediaIndexCacheMiBHint);
     public string WriterManifestCacheMiBHelp => FieldHelp(nameof(WriterManifestCacheMiBInput), Texts.T("settings.unitMiB") + ". " + WriterManifestCacheMiBHint);
     public string JournalStartupCacheMiBHelp => FieldHelp(nameof(JournalStartupCacheMiBInput), Texts.T("settings.unitMiB") + ". " + JournalStartupCacheMiBHint);
@@ -189,12 +191,15 @@ public partial class SettingsEditor
             nameof(UpdateIntervalHelp), nameof(UpdateRetryHelp),
             nameof(PrivateTagLimitHelp), nameof(PrivateTagFileMiBHelp), nameof(MediaIndexCacheMiBHelp), nameof(WriterManifestCacheMiBHelp), nameof(JournalStartupCacheMiBHelp),
             nameof(PrivateTagCustomKindLimitHelp),
+            nameof(PrivateTagParentLimitHelp),
+            nameof(SavedMediaFilterLimitHelp),
             nameof(ProfileRegistryLimitHelp),
             nameof(FavoriteEntryLimitHelp), nameof(FavoriteFileLimitMiBHelp), nameof(PostBookmarkLimitHelp), nameof(SavedSearchLimitHelp), nameof(ReaderGroupLimitHelp), nameof(SourcesWatchPreviewRowsHelp), nameof(ExportConfirmFilesHelp), nameof(ExportConfirmGiBHelp), nameof(PosterCacheLimitMiBHelp), nameof(PosterCacheFileLimitHelp), nameof(AudioProbeCacheLimitMiBHelp), nameof(AudioProbeCacheEntriesHelp), nameof(ThumbnailCacheTilesHelp), nameof(GalleryImageCacheMiBHelp), nameof(GalleryPreloadAheadHelp), nameof(GalleryPreloadBehindHelp), nameof(ImageTileDiskCacheMiBHelp), nameof(PixelBufferReleaseSecondsHelp), nameof(ClipboardUrlLimitHelp), nameof(ClipboardTextLimitKiBHelp), nameof(ImportMaxFilesPerBatchHelp), nameof(ImportMaxBatchGiBHelp), nameof(ImportMaxFileMiBHelp), nameof(ImportMaxTotalFilesHelp), nameof(ImportCatalogLimitMiBHelp), nameof(ImportMaxTagsPerBatchHelp), nameof(ImportMaxBatchesHelp), nameof(FolderSourceMaxFilesHelp), nameof(FolderSourceMaxRootsHelp), nameof(FolderSourceHashParallelismHelp), nameof(FolderSourceHashMaxFileGiBHelp), nameof(FolderSourceRescanMinutesHelp), nameof(FolderSourceCatalogLimitMiBHelp), nameof(FolderSourceGalleryHashWindowHelp), nameof(MediaIndexMaxEntriesHelp), nameof(MediaIndexMaxThreadsHelp) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
         NotifyStatisticsHelpChanged();
         NotifyReaderHelpChanged();
         NotifyBooruSearchHelpChanged();
+        NotifyYtDlpHelpChanged();
         NotifyTagQueueHelpChanged();
         NotifyBooruGalleryHelpChanged();
         UpdateBooruListHelp();
@@ -202,11 +207,16 @@ public partial class SettingsEditor
         NotifyQuickTagHelpChanged();
         NotifyLimitsHelpChanged();
         NotifyWorkViewNoticeHelpChanged();
+        Raise(new[] { nameof(FooterStatusMinWidthHelp) });
         NotifySystemNotificationsHelpChanged();
+        NotifyReaderFindHelpChanged();
+        NotifyReaderTagHelpChanged();
         NotifyShutdownLimitHelpChanged();
         NotifyBulkRetryHelpChanged();
+        NotifyBottomDockHelpChanged();
         NotifyAdaptiveRecheckHelpChanged();
         NotifyViewerBackdropHelpChanged();
+        NotifyAccentEffectsHelpChanged();
         Raise([nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp), nameof(ShapePercentHelp), nameof(DensityPercentHelp)]);
     }
 
@@ -232,7 +242,10 @@ public partial class SettingsEditor
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> NumericFields()
     {
         foreach (var field in WorkViewNoticeNumericFields()) yield return field;
+        foreach (var field in FooterNumericFields()) yield return field;
         foreach (var field in SystemNotificationNumericFields()) yield return field;
+        foreach (var field in ReaderFindNumericFields()) yield return field;
+        foreach (var field in ReaderTagNumericFields()) yield return field;
         foreach (var field in ShutdownLimitNumericFields()) yield return field;
         foreach (var field in BulkRetryNumericFields()) yield return field;
         foreach (var field in UpdateNumericFields()) yield return field;
@@ -268,6 +281,10 @@ public partial class SettingsEditor
             Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB, true);
         yield return (PrivateTagCustomKindLimitInput, PrivateTagCustomKindLimit, PrivateTagCustomKindLimitLabel, Texts.T("settings.unitCount"),
             Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum, true);
+        yield return (PrivateTagParentLimitInput, PrivateTagParentLimit, PrivateTagParentLimitLabel, Texts.T("settings.unitCount"),
+            Config.PrivateTagParentMinimum, Config.PrivateTagParentMaximum, true);
+        yield return (SavedMediaFilterLimitInput, SavedMediaFilterLimit, SavedMediaFilterLimitLabel, Texts.T("settings.unitCount"),
+            Config.SavedMediaFilterMinimum, Config.SavedMediaFilterMaximum, true);
         yield return (MediaIndexCacheMiBInput, MediaIndexCacheMiB, MediaIndexCacheMiBLabel, Texts.T("settings.unitMiB"),
             Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB, true);
         yield return (JournalStartupCacheMiBInput, JournalStartupCacheMiB, JournalStartupCacheMiBLabel, Texts.T("settings.unitMiB"),
@@ -349,11 +366,14 @@ public partial class SettingsEditor
         foreach (var field in StatisticsNumericFields()) yield return field;
         foreach (var field in ReaderNumericFields()) yield return field;
         foreach (var field in BooruSearchNumericFields()) yield return field;
+        foreach (var field in YtDlpNumericFields()) yield return field;
         foreach (var field in TagQueueNumericFields()) yield return field;
         foreach (var field in BooruGalleryNumericFields()) yield return field;
         foreach (var field in BooruListNumericFields()) yield return field;
         foreach (var field in ViewerNumericFields()) yield return field;
         foreach (var field in HeaderTaglineNumericFields()) yield return field;
+        foreach (var field in BottomDockNumericFields()) yield return field;
+        foreach (var field in AccentEffectsNumericFields()) yield return field;
         foreach (var field in DesignTokenNumericFields()) yield return field;
         foreach (var field in QuickTagNumericFields()) yield return field;
         foreach (var field in LimitsNumericFields()) yield return field;
@@ -370,6 +390,8 @@ public partial class SettingsEditor
         DownloadPathInputError.Text = null;
         GalleryFrameDirectoryInputError.IsVisible = false;
         GalleryFrameDirectoryInputError.Text = null;
+        YtDlpExecutablePathInputError.IsVisible = false;
+        YtDlpExecutablePathInputError.Text = null;
         _fieldHelpErrors.Clear();
         foreach (var field in NumericFields())
         {
@@ -442,17 +464,36 @@ public partial class SettingsEditor
         return FinishFieldValidation(focusError);
     }
 
-    private static string FieldLabelWithUnit(string label, string unit)
+    private static readonly char[] UnitOpeningParentheses = ['(', '（'];
+
+    internal static string FieldLabelWithUnit(string label, string unit)
     {
         if (string.IsNullOrWhiteSpace(unit)) return label;
-        string suffix = "(" + unit + ")";
-        // Help can spell out a unit and also provide its abbreviation, e.g. MiB/s.
-        int abbreviation = unit.LastIndexOf('(');
-        if (label.Contains(suffix, StringComparison.OrdinalIgnoreCase) ||
-            (abbreviation >= 0 && label.Contains(unit[abbreviation..], StringComparison.OrdinalIgnoreCase)))
+        if (ContainsParenthesizedUnit(label, unit))
             return label;
-        return label + " " + suffix;
+        // Help can spell out a unit and also provide its abbreviation in half-width or full-width parentheses, e.g. MiB/s or MiB/min.
+        int abbreviationStart = unit.LastIndexOfAny(UnitOpeningParentheses);
+        if (abbreviationStart >= 0)
+        {
+            char closing = unit[abbreviationStart] == '（' ? '）' : ')';
+            int abbreviationEnd = unit.IndexOf(closing, abbreviationStart + 1);
+            if (abbreviationEnd > abbreviationStart + 1)
+            {
+                string abbreviation = unit[(abbreviationStart + 1)..abbreviationEnd];
+                if (ContainsParenthesizedUnit(label, abbreviation))
+                    return label;
+            }
+            else if (label.Contains(unit[abbreviationStart..], StringComparison.OrdinalIgnoreCase))
+            {
+                return label;
+            }
+        }
+        return label + " (" + unit + ")";
     }
+
+    private static bool ContainsParenthesizedUnit(string label, string unit) =>
+        label.Contains("(" + unit + ")", StringComparison.OrdinalIgnoreCase)
+        || label.Contains("（" + unit + "）", StringComparison.OrdinalIgnoreCase);
 
     // Parse validation runs before the existing shared Config validation/commit path.
     // Never replace malformed text with a previous NumericUpDown.Value.
@@ -475,7 +516,8 @@ public partial class SettingsEditor
             _firstInvalidInput ??= field.Input;
         }
         ValidateAdaptiveRecheckOrder();
-        return FinishFieldValidation(focusError) && ValidateBooruListDraft(focusError);
+        ValidateBottomDockOrder();
+        return FinishFieldValidation(focusError) && ValidateBooruListDraft(focusError) && ValidateYtDlpPath(focusError);
     }
 
     // Validate the raw draft as well as Value: a rejected edit can leave Value at

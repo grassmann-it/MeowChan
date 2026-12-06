@@ -58,6 +58,8 @@ internal sealed class NativeTransferImportSession : IAsyncDisposable
     private NativeTransferPreparedImport? _prepared;
     private string? _directory;
     private Task<NativeTransferImportSnapshot>? _active;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+        Justification = "The running operation disposes its source in RetireCancellation. DisposeAsync cancels the source and joins that operation.")]
     private CancellationTokenSource? _cancellation;
     private Task? _disposal;
     private bool _closed;
@@ -70,6 +72,8 @@ internal sealed class NativeTransferImportSession : IAsyncDisposable
 
     internal Task<MediaConflictPage> ListMediaConflictsAsync(int offset, int limit, CancellationToken token)
         => _host.ListMediaConflictsAsync(offset, limit, token);
+    /// <summary>Rows the conflicts dialog loads per page, from the profile's dialog page limits.</summary>
+    internal int MediaConflictsPageSize => _host.Config.GetDialogPageLimitOptions().Clamped().MediaConflictsPageSize;
     internal Task<MediaConflictActionOutcome> DecideMediaConflictAsync(string id, MediaConflictUserAction action,
         CancellationToken token) => _host.DecideMediaConflictAsync(id, action, token);
 

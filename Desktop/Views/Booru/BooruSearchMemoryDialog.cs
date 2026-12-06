@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -8,6 +9,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -22,6 +24,8 @@ internal sealed class BooruSearchMemoryDialog
         ItemTemplate = new FuncDataTemplate<string>((entry, _) => new TextBlock { Text = entry, TextWrapping = TextWrapping.Wrap })
     };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _working = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
+    private readonly WorkspaceEmptyState _empty;
     private readonly TextBox _tag = new() { MaxLength = DanbooruTagQuery.MaximumTermUtf8Bytes };
     private readonly Button _use;
     private readonly Button _remove;
@@ -49,12 +53,15 @@ internal sealed class BooruSearchMemoryDialog
         Identify(_list, prefix + "List", title);
         Identify(_status, prefix + "Status", title);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        _empty = WorkspaceEmptyState.Create(prefix + "Empty", string.Empty, sentenceName: prefix + "EmptyText");
+        _empty.IsVisible = false;
         _list.MinHeight = 120;
         _use = IconButtons.WithText(Action("Use", Texts.T(pins ? "booru.searchMemory.useTag" : "booru.searchMemory.useQuery")), pins ? "tag" : "search");
         _use.Classes.Add("primary");
         _remove = IconButtons.WithText(Action("Remove", Texts.T(pins ? "booru.searchMemory.unpin" : "booru.searchMemory.remove")), "minus");
         _clear = IconButtons.WithText(Action("Clear", Texts.T("booru.searchMemory.clear")), "x-circle");
-        _close = Action("Close", Texts.T("savedSearch.close"));
+        _clear.Classes.Add("danger");
+        _close = Action("Close", Texts.T("action.close"));
         _pin = IconButtons.WithText(Action("Pin", Texts.T("booru.searchMemory.pin")), "tag");
         _tag.Text = tagDraft;
         _tag.Watermark = Texts.T("booru.searchMemory.tag");
@@ -62,16 +69,14 @@ internal sealed class BooruSearchMemoryDialog
 
         Button confirm = Action("ClearConfirm", Texts.T("booru.searchMemory.clear"));
         confirm.Classes.Add("danger");
-        Button cancel = Action("ClearCancel", Texts.T("settings.cancel"));
-        StackPanel confirmPanel = new()
+        Button cancel = Action("ClearCancel", Texts.T("action.cancel"));
+        TextBlock confirmQuestion = new() { Text = Texts.T("booru.searchMemory.clearPrompt"), TextWrapping = TextWrapping.Wrap };
+        Border confirmPanel = DialogSections.WarningCard(new StackPanel
         {
-            IsVisible = false, Spacing = 8,
-            Children =
-            {
-                new TextBlock { Text = Texts.T("booru.searchMemory.clearPrompt"), TextWrapping = TextWrapping.Wrap },
-                new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { cancel, confirm } }
-            }
-        };
+            Spacing = 8,
+            Children = { confirmQuestion, new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { cancel, confirm } } }
+        });
+        confirmPanel.IsVisible = false;
         void ConfirmClear(bool show)
         {
             _confirmingClear = confirmPanel.IsVisible = show;
@@ -79,24 +84,60 @@ internal sealed class BooruSearchMemoryDialog
             if (show) cancel.Focus();
         }
 
-        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
-        body.Children.Add(_status);
+        bool CancelClearConfirmation()
+        {
+            if (!_confirmingClear) return false;
+            ConfirmClear(false);
+            _clear.Focus();
+            return true;
+        }
+
+        Grid body = new() { RowDefinitions = new RowDefinitions(pins ? "Auto,*,Auto" : "*,Auto"), RowSpacing = 8 };
+        int listRow = pins ? 1 : 0;
         if (pins)
         {
             DockPanel editor = new() { LastChildFill = true, Children = { _pin, _tag } };
             DockPanel.SetDock(_pin, Dock.Right);
             _pin.Margin = new Thickness(8, 0, 0, 0);
-            Grid.SetRow(editor, 1);
+            Grid.SetRow(editor, 0);
             body.Children.Add(editor);
         }
-        Grid.SetRow(_list, 2);
+        Grid.SetRow(_list, listRow);
         body.Children.Add(_list);
-        Grid.SetRow(confirmPanel, 3);
+        Grid.SetRow(_empty, listRow);
+        body.Children.Add(_empty);
+        Grid.SetRow(confirmPanel, listRow + 1);
         body.Children.Add(confirmPanel);
         Control[] leading = pins ? [_remove] : [_remove, _clear];
-        DialogWindow.Frame(_window, DialogFrame.Build(new TextBlock { Text = Texts.T("archive.sourceChip", sourceName), TextWrapping = TextWrapping.Wrap },
-            body, DialogFooter.Build(_use, [_close], leading: leading), fillBody: true), modal: true);
-        DialogEscape.Attach(_window);
+        TextBlock source = new() { Text = Texts.T("archive.sourceChip", sourceName), TextWrapping = TextWrapping.Wrap };
+        source.Classes.Add("workspace-meta");
+        // The body brings no inset of its own; the frame's body inset is the only one (16 at the sides and the bottom).
+        DialogWindow.Frame(_window, DialogFrame.Build(source, DialogFrame.Body(body),
+            DialogFooter.Build(_use, [_close], _working, leading: leading), DialogFrame.ErrorStrip(_status), fillBody: true), modal: true);
+        // Escape first dismisses the inline "clear everything?" question; only then does it close the dialog.
+        DialogEscape.Attach(_window, tryCancelLocal: CancelClearConfirmation);
+        _textUpdates.Add(() =>
+        {
+            string windowTitle = Texts.T(pins ? "booru.searchMemory.pins" : "booru.searchMemory.history");
+            _window.Title = windowTitle;
+            Identify(_window, prefix + "Dialog", windowTitle);
+            Identify(_list, prefix + "List", windowTitle);
+            Identify(_status, prefix + "Status", windowTitle);
+            Identify(_use, prefix + "Use", Texts.T(pins ? "booru.searchMemory.useTag" : "booru.searchMemory.useQuery"));
+            Identify(_remove, prefix + "Remove", Texts.T(pins ? "booru.searchMemory.unpin" : "booru.searchMemory.remove"));
+            Identify(_clear, prefix + "Clear", Texts.T("booru.searchMemory.clear"));
+            Identify(_close, prefix + "Close", Texts.T("action.close"));
+            Identify(_pin, prefix + "Pin", Texts.T("booru.searchMemory.pin"));
+            Identify(_tag, prefix + "Tag", Texts.T("booru.searchMemory.tag"));
+            Identify(confirm, prefix + "ClearConfirm", Texts.T("booru.searchMemory.clear"));
+            Identify(cancel, prefix + "ClearCancel", Texts.T("action.cancel"));
+            confirmQuestion.Text = Texts.T("booru.searchMemory.clearPrompt");
+            source.Text = Texts.T("archive.sourceChip", sourceName);
+            _tag.Watermark = Texts.T("booru.searchMemory.tag");
+            _empty.Show(Texts.T(_pins ? "booru.searchMemory.noPins" : "booru.searchMemory.noHistory"));
+        });
+        _window.Closed += (_, _) => { _closed = true; Texts.Changed -= OnLanguageChanged; };
+        Texts.Changed += OnLanguageChanged;
 
         _window.Opened += async (_, _) =>
         {
@@ -104,7 +145,6 @@ internal sealed class BooruSearchMemoryDialog
             var rows = await LoadAsync(() => _store.ReadAsync(_scope, _pins));
             if (rows is { Length: > 0 } && !_closed) _list.SelectedIndex = 0;
         };
-        _window.Closed += (_, _) => _closed = true;
         _list.SelectionChanged += (_, _) => RefreshActions();
         _list.AddHandler(InputElement.KeyDownEvent, OnUseSelectionKeyDown, RoutingStrategies.Tunnel);
         _tag.TextChanged += (_, _) => RefreshActions();
@@ -123,14 +163,15 @@ internal sealed class BooruSearchMemoryDialog
                 await LoadAsync(() => _store.RemoveAsync(_scope, _pins, entry));
         };
         _clear.Click += (_, _) => { if (_clear.IsEnabled) ConfirmClear(true); };
-        cancel.Click += (_, _) => { ConfirmClear(false); _clear.Focus(); };
+        cancel.Click += (_, _) => CancelClearConfirmation();
         confirm.Click += async (_, _) =>
         {
             if (_busy || !confirmPanel.IsVisible) return;
             ConfirmClear(false);
             await LoadAsync(() => _store.ClearHistoryAsync(_scope));
         };
-        ShowStatus(Texts.T("savedSearch.working"));
+        // The read in flight is a neutral footer status; only a failure goes to the local error strip.
+        _working.Text = Texts.T("savedSearch.working");
         RefreshActions();
 
         Button Action(string suffix, string label)
@@ -140,6 +181,15 @@ internal sealed class BooruSearchMemoryDialog
             return button;
         }
     }
+
+    private readonly List<Action> _textUpdates = new();
+
+    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        if (_closed) return;
+        foreach (Action update in _textUpdates) update();
+        RefreshActions();
+    });
 
     internal Task<T> ShowDialog<T>(Window owner) => DialogWindow.ShowActiveDialogAsync<T>(_window, owner);
     internal void Close() { if (!_closed) _window.Close(); }
@@ -188,8 +238,10 @@ internal sealed class BooruSearchMemoryDialog
             _list.ItemsSource = entries;
             if (selected is not null && entries.Contains(selected)) _list.SelectedItem = selected;
             _ready = true;
-            _status.Text = entries.Length == 0 ? Texts.T(_pins ? "booru.searchMemory.noPins" : "booru.searchMemory.noHistory") : string.Empty;
-            _status.IsVisible = entries.Length == 0;
+            _status.Text = string.Empty;
+            _empty.Show(Texts.T(_pins ? "booru.searchMemory.noPins" : "booru.searchMemory.noHistory"));
+            _empty.IsVisible = entries.Length == 0;
+            _list.IsVisible = entries.Length > 0;
             return entries;
         }
         catch (BooruPinnedTagLimitException limit)
@@ -202,14 +254,13 @@ internal sealed class BooruSearchMemoryDialog
             ShowStatus(Texts.T("booru.searchMemory.failed"));
             return null;
         }
-        finally { _busy = false; if (!_closed) RefreshActions(); }
+        finally { _busy = false; _working.Text = string.Empty; if (!_closed) RefreshActions(); }
     }
 
     private void ShowStatus(string text)
     {
         if (_closed) return;
         _status.Text = text;
-        _status.IsVisible = true;
     }
 
     private void RefreshActions()

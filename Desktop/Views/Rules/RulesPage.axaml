@@ -8,6 +8,7 @@
              x:Class="MeowChan.RulesPage" x:DataType="local:RulesPage"
              SizeChanged="OnRulesSizeChanged">
     <UserControl.Resources>
+        <!-- R15: these expander insets are the page's own grid (header and content start on the card's content edge, no rule under a folded block); the global Expander style of WorkspaceStyles.axaml insets them by Semi's 16 dip, which would shift every folded block, so the override stays by intent. -->
         <!-- The "Choose another scope" header starts on the content column's left edge (Semi insets it by 16 dip) and so do its fields. -->
         <Thickness x:Key="ExpanderHeaderPadding">0,4</Thickness>
         <Thickness x:Key="ExpanderContentPadding">0</Thickness>

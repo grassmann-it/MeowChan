@@ -302,6 +302,8 @@ public static class CommandBindings
             "reader.expand" => MeowChan.Desktop.Localization.Texts.T("command.reader.expand.compact"),
             "gallery.open" => MeowChan.Desktop.Localization.Texts.T("command.gallery.open.compact"),
             "window.fullscreen" => MeowChan.Desktop.Localization.Texts.T("command.window.fullscreen.compact"),
+            "reader.history-back" => MeowChan.Desktop.Localization.Texts.T("command.reader.history-back.compact"),
+            "reader.history-forward" => MeowChan.Desktop.Localization.Texts.T("command.reader.history-forward.compact"),
             _ => CommandCatalog.Label(id)
         };
     }

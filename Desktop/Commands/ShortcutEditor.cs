@@ -100,6 +100,13 @@ public sealed class ShortcutEditor : UserControl
         Session.Load(section);
     }
 
+    /// <summary>Replaces the shortcut draft with an imported section while keeping the saved baseline intact.</summary>
+    public void ImportDraft(ShortcutBindingsSection section)
+    {
+        _validationFocusRequest++;
+        Session.ImportDraft(section);
+    }
+
     /// <summary>A save of <paramref name="saved"/> finished: edits made to the draft meanwhile (here or in the window) stay pending.</summary>
     public void CommitSaved(ShortcutBindingsSection saved)
     {

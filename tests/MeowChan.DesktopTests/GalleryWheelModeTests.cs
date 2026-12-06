@@ -383,7 +383,7 @@ public sealed class GalleryWheelModeTests : IDisposable
         Assert.Contains("_viewport.PointerWheelChanged += OnViewWheel;", viewerCode);
         Assert.Contains("_nativeVideoOverlay.PointerWheelChanged += OnViewWheel;", viewerCode);
         Assert.Contains("PointerWheelChanged += OnWheel;", Source("Desktop/Controls/GalleryFilmstrip.cs"));
-        Assert.Contains("AdjustVolumeBy(Math.Sign(e.Delta.Y) * VolumeWheelStep);", Source("Desktop/GalleryVideoPlayer.Transport.cs"));
+        Assert.Contains("AdjustVolumeBy(Math.Sign(e.Delta.Y) * _volumeWheelStep);", Source("Desktop/GalleryVideoPlayer.Transport.cs"));
     });
 
     [Fact]

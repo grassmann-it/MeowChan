@@ -25,7 +25,7 @@ public partial class MainWindow
     private bool GalleryPictureOnly => _gallery?.IsPictureOnlySlideshow == true && !_gallerySuspended;
     private bool TitleBarFloats => _mediaFocusHeaderHidden || WindowState == WindowState.FullScreen;
 
-    /// <summary>The footer (status strip and navigation) is hidden by the media focus mode (smokes).</summary>
+    /// <summary>The footer band (status strip and navigation in one row, UIX-12) is hidden by the media focus mode (smokes).</summary>
     internal bool MediaFocusFooterHidden => _mediaFocusFooterHidden;
     /// <summary>The title bar is hidden by the media focus mode and floats over the page when shown (smokes).</summary>
     internal bool MediaFocusHeaderHidden => _mediaFocusHeaderHidden;
@@ -125,7 +125,9 @@ public partial class MainWindow
         }
         WorkspaceNavigation.IsVisible = !hideFooter;
         UpdateFooterStatusStrip();
+        WorkspaceRoot.RowDefinitions[2].Height = hideFooter ? new GridLength(0) : WorkspaceMetrics.FooterBandRow;
         ApplyTitleBarPresentation();
+        UpdateWindowMaterial();
         if (moveFooterFocus) FocusWorkspaceContent();
     }
 

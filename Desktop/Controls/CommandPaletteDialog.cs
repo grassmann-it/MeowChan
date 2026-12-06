@@ -197,6 +197,7 @@ internal static class CommandPaletteDialog
             TextBlock shortcut = new()
             {
                 Text = entry.Shortcut,
+                Classes = { "workspace-meta", "tnum" },
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
             };
             Grid.SetColumn(shortcut, showArea ? 3 : 2);

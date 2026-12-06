@@ -40,7 +40,10 @@ public partial class App : Application
         TransientPopupPolicy.Install();
         ApplyControlLanguage();
         Texts.Changed += OnLanguageChanged;
+        ActualThemeVariantChanged += OnActualThemeVariantChanged;
     }
+
+    private void OnActualThemeVariantChanged(object? sender, EventArgs args) => ReaderFonts.Apply(this, Texts.Language);
 
     private void OnLanguageChanged(object? sender, EventArgs args)
     {
@@ -87,8 +90,11 @@ public partial class App : Application
         {
             // D1: every window that opens follows the motion policy (class motion-off); the saved setting arrives with the main window.
             MeowChan.Desktop.Motion.MotionPolicy.Install();
+            // FX-11: opt-in elevation shadows and focus/hover glow (off by default, suppressed on battery/RDP/high-contrast/fullscreen).
+            MeowChan.Desktop.Theming.DesignEffectsPolicy.Install();
             // Esc closes every light-dismiss popup that has no Esc of its own (keyboard-only use, 16.11.2026).
             MeowChan.Desktop.Controls.PopupEscape.Install();
+            WindowMaterialPopups.Install();
             WindowChrome.LogStartup();
             // macOS Dock icon click while hidden in the tray (plattform-review-neon M4): restore the main window on Reopen.
             IDisposable? reopenSubscription = null;
@@ -96,6 +102,7 @@ public partial class App : Application
             {
                 reopenSubscription?.Dispose();
                 Texts.Changed -= OnLanguageChanged;
+                ActualThemeVariantChanged -= OnActualThemeVariantChanged;
                 MeowChan.Desktop.Theming.ThemeRuntime.ReleaseInstalledFonts();
             };
 #pragma warning disable CA2000 // The registered desktop exit handler owns the subscription.
@@ -142,6 +149,7 @@ public partial class App : Application
                 MainWindow main = new(host);
                 SetMainWindow(desktop, main);
                 EnableProfileActivation(desktop, main);
+                main.PrepareStartInTray();
                 main.Show();
             }
             catch (OperationCanceledException) { }
@@ -234,7 +242,8 @@ public partial class App : Application
             _ => startupLanguage
         };
         Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(language, CultureInfo.CurrentUICulture));
-        ShowStartupFailure(desktop, new(StartupFailureMessage(error)));
+        string? profileDirectory = error is SettingsRecoveryRequiredException recovery ? recovery.ProfileDirectory : null;
+        ShowStartupFailure(desktop, new StartupErrorWindow(StartupFailureMessage(error), null, profileDirectory, DesktopLog.Directory));
     }
 
     internal static string StartupFailureMessage(Exception error) => error switch
@@ -379,6 +388,7 @@ public partial class App : Application
             {
                 try
                 {
+                    main.EnsureVisibleForStartupDialog();
                     DialogPrompt.Parts notice = DialogPrompt.Build(ProfileUpgradeCatalog.SourceChangedTitle, ProfileUpgradeCatalog.SourceChangedMessage,
                         ProfileUpgradeCatalog.ShowBackup, ProfileUpgradeCatalog.Continue, danger: false, automationId: "ProfileUpgradeSourceChanged");
                     AutomationProperties.SetAutomationId(notice.Cancel, "ProfileUpgradeSourceChanged.continue");
@@ -458,7 +468,7 @@ public partial class App : Application
         // Video preflight runs before the profile opens, so only bundled languages and the OS culture are available.
         Texts.Initialize();
         Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(null, CultureInfo.CurrentUICulture));
-        return new(Texts.T(video.MessageKey));
+        return new StartupErrorWindow(Texts.T(video.MessageKey), null, null, DesktopLog.Directory);
     }
 
     private static void ShowStartupFailure(IClassicDesktopStyleApplicationLifetime desktop, StartupErrorWindow error)

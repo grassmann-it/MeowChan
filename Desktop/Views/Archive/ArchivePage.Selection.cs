@@ -168,6 +168,7 @@ public partial class ArchivePage
         _contentCancellation?.Cancel();
         _busy = false;
         ClearArchiveThreadPresentation();
+        UpdateActions();
     }
 
     // A successful saved-search commit clears the old reader without canceling

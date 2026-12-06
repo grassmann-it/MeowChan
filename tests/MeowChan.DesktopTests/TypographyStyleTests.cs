@@ -12,7 +12,7 @@ public sealed class TypographyStyleTests
     [Fact]
     public void DialogHeadingsAndCardTitlesUseTheSubtitleStep()
     {
-        XElement style = Style("Border#DialogFrameHeader TextBlock.page-title, Border#DialogFrameHeader TextBlock.section-title, TextBlock.card-title, SelectableTextBlock.card-title");
+        XElement style = Style("Border#DialogFrameHeader TextBlock.page-title, TextBlock.dialog-title, TextBlock.card-title, SelectableTextBlock.card-title");
         Assert.Equal("{DynamicResource Workspace.Text.Subtitle}", Setting(style, "FontSize"));
         Assert.Equal("SemiBold", Setting(style, "FontWeight"));
         Assert.Contains("Name = HeaderName", File.ReadAllText(Root("Desktop/Controls/DialogFrame.cs")));

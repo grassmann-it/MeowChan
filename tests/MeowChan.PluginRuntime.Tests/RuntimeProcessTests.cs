@@ -439,19 +439,23 @@ public sealed class RuntimeProcessTests
     {
         using Workspace workspace = new();
         await using PluginWorkerManager manager = new();
-        TaskCompletionSource<(IPluginWorkerClient Client, PluginWorkerSnapshot Snapshot)> recovered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        manager.ProductionRecoveryChanged += client => recovered.TrySetResult((client, client.Snapshot));
+        TaskCompletionSource<(PluginWorkerClient Client, PluginWorkerSnapshot Snapshot, PluginWorkerRecoveryOutcome Outcome)> recovered =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.ProductionRecoveryChanged += changed => recovered.TrySetResult((changed, changed.Snapshot, changed.RecoveryOutcome));
         await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
         Assert.False(recovered.Task.IsCompleted); // ordinary first start is not a recovery outcome
         int original = Assert.IsType<int>(worker.Snapshot.ProcessId);
         PluginWorkerClient client = Assert.IsType<PluginWorkerClient>(worker);
         DateTimeOffset lastUsed = client.LastUsed;
+        long registration = client.RecoveryOutcome.RegistrationId;
         using Process process = Process.GetProcessById(original);
         process.Kill();
-        var notice = await recovered.Task.WaitAsync(HangGuard);
-        Assert.Same(worker, notice.Client);
-        Assert.Equal("ready", notice.Snapshot.State);
-        Assert.Equal(1L, notice.Snapshot.RecoveryCount);
+        var outcome = await recovered.Task.WaitAsync(HangGuard);
+        Assert.Same(client, outcome.Client);
+        Assert.Equal(new PluginWorkerRecoveryOutcome(registration, 1), outcome.Outcome);
+        Assert.Equal("ready", outcome.Snapshot.State);
+        Assert.Equal(1L, outcome.Snapshot.RecoveryCount);
+        Assert.NotEqual(original, Assert.IsType<int>(outcome.Snapshot.ProcessId));
         await WaitUntilAsync(() => worker.Snapshot is { State: "ready", RecoveryCount: 1 }, HangGuard);
         Assert.NotEqual(original, worker.Snapshot.ProcessId);
         Assert.True(client.LastUsed > lastUsed, "Background recovery must renew the idle interval without a foreground call.");
@@ -749,6 +753,75 @@ public sealed class RuntimeProcessTests
         await WaitUntilAsync(() => worker.Snapshot.State == "intervention-required", HangGuard);
         Assert.Equal(2, Volatile.Read(ref starts));
         Assert.Equal(0L, worker.Snapshot.RecoveryCount);
+    }
+
+    [Fact]
+    public async Task ConsecutiveFailedStartLimitDoesNotRaiseTheRestartBudgetAfterSuccessfulStarts()
+    {
+        using Workspace workspace = new();
+        int starts = 0;
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumAutomaticRestarts = 3,
+            MaximumConsecutiveFailedStarts = 6,
+            RestartWindowMinutes = 10
+        })
+        {
+            PrepareArtifactForStartAsync = (artifact, _) =>
+            {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult(artifact);
+            }
+        };
+        await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        // Every restart succeeds, so the failed-start series stays at zero. Only the rolling
+        // budget limits the crash restarts and must stop the fourth one.
+        for (long recovered = 1; recovered <= 3; recovered++)
+        {
+            await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+            long expected = recovered;
+            await WaitUntilAsync(() => worker.Snapshot.State == "ready" && worker.Snapshot.RecoveryCount == expected, TimeSpan.FromSeconds(60));
+        }
+        await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+        await WaitUntilAsync(() => worker.Snapshot.State == "intervention-required", HangGuard);
+        PluginWorkerException blocked = await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread(), Operation));
+        Assert.Equal("restart-limit", blocked.Code);
+        Assert.Equal(4, Volatile.Read(ref starts));
+        Assert.Equal(3L, worker.Snapshot.RecoveryCount);
+    }
+
+    [Fact]
+    public async Task ConsecutiveFailedStartLimitCountsFailedStartsAcrossRestartWindows()
+    {
+        using Workspace workspace = new();
+        int starts = 0;
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumAutomaticRestarts = 2,
+            MaximumConsecutiveFailedStarts = 3,
+            RestartWindowMinutes = 1
+        })
+        {
+            PrepareArtifactForStartAsync = async (artifact, token) =>
+            {
+                // The second automatic attempt starts after the first one left the one-minute window.
+                if (Interlocked.Increment(ref starts) == 3) await Task.Delay(TimeSpan.FromSeconds(61), token);
+                return artifact;
+            }
+        };
+        PluginWorkerLaunch normal = Launch(workspace.Path);
+        List<string> arguments = [.. normal.Arguments];
+        await using IPluginWorkerClient worker = await manager.StartAsync(normal with { Arguments = arguments }, Artifact(), Configuration, new Services());
+        arguments.Clear();
+        arguments.AddRange(Launch(workspace.Path, "version").Arguments);
+        await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+        // The window never holds two attempts, so only the failed-start series may stop the
+        // third failed handshake. A budget of two must not cap that series at two.
+        await WaitUntilAsync(() => worker.Snapshot.State == "intervention-required", TimeSpan.FromSeconds(120));
+        Assert.Equal(4, Volatile.Read(ref starts));
+        Assert.Equal(0L, worker.Snapshot.RecoveryCount);
+        PluginWorkerException blocked = await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread(), Operation));
+        Assert.Equal("restart-limit", blocked.Code);
     }
 
     [Theory]

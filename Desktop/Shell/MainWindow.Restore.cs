@@ -17,6 +17,11 @@ public partial class MainWindow
             if (current == WindowState.Minimized && previous != WindowState.Minimized) _beforeMinimize = previous;
         }
 
+        internal void PrimeRestoreTarget(WindowState target)
+        {
+            if (target != WindowState.Minimized) _beforeMinimize = target;
+        }
+
         internal WindowState RestoreTarget => _beforeMinimize;
     }
 

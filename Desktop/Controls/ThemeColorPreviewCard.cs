@@ -20,7 +20,7 @@ namespace MeowChan.Desktop.Controls;
 /// controls (Background, Card, CardEdge, Text, Muted, Accent, OnAccent, ChipSurface, ChipBorder, Favorite, Error, ErrorSurface). It takes
 /// no input; the accessible name is the title, and the sample lines are read as the text they are.
 /// </summary>
-internal sealed class ThemeColorPreviewCard : Border
+internal sealed partial class ThemeColorPreviewCard : Border
 {
     private readonly TextBlock _title = new() { Name = "ThemeColorPreviewTitle" };
     private readonly Border _card = new() { Name = "ThemeColorPreviewPanel", BorderThickness = new Thickness(1), Padding = new Thickness(12) };
@@ -61,7 +61,9 @@ internal sealed class ThemeColorPreviewCard : Border
         marks.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { _star, _starText } });
         marks.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { _rating, _ratingText } });
         _card.Child = new StackPanel { Spacing = 8, Children = { _text, _muted, marks, _errorSurface } };
-        Child = new StackPanel { Spacing = 8, Children = { _title, _card } };
+        StackPanel stack = new() { Spacing = 8, Children = { _title, _card } };
+        BuildStudioSamples(stack);
+        Child = stack;
         ApplyTexts();
     }
 
@@ -116,6 +118,7 @@ internal sealed class ThemeColorPreviewCard : Border
         _ratingText.Foreground = Brush("Workspace.Text");
         _errorSurface.Background = Brush("Workspace.ErrorSurface");
         _error.Foreground = Brush("Workspace.Error");
+        PaintStudioSamples(palette);
         ApplyTexts();
     }
 
@@ -131,5 +134,6 @@ internal sealed class ThemeColorPreviewCard : Border
         _starText.Text = Texts.T("theme.color.favorite");
         _ratingText.Text = Texts.T("theme.color.rating");
         _error.Text = Texts.T("theme.colors.preview.error");
+        ApplyStudioTexts();
     }
 }

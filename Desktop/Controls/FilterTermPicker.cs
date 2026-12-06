@@ -48,7 +48,7 @@ internal class FilterTermPicker : Button
     // 220 so the popover stays small however many entries exist, a name is trimmed at 320, and the popover keeps 280-360 wide
     // so the search box and the include/exclude row stay readable.
     private readonly bool _tagsOnly;
-    private readonly Flyout _flyout = new() { Placement = PlacementMode.BottomEdgeAlignedLeft };
+    private readonly Flyout _flyout = new() { Placement = PlacementMode.BottomEdgeAlignedLeft, FlyoutPresenterClasses = { "workspace-popover" } };
     private readonly SearchBox _search;
     private readonly ListBox _list;
     private readonly RadioButton _asInclude;
@@ -97,8 +97,9 @@ internal class FilterTermPicker : Button
         _list.ContainerPrepared += OnContainerPrepared;
         StackPanel modes = new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _asInclude, _asExclude } };
         StackPanel body = new() { Spacing = 8, MinWidth = 280, MaxWidth = 360, Children = { _search, _list, _empty, modes, _hint, _status, _error } };
-        _flyout.Content = new Border { Padding = new Thickness(4), Child = body };
-        Flyout = _flyout;
+        _flyout.Content = body;
+        PopupToggle.BindFlyout(this, _flyout);
+        Focusable = true; // the keyboard path opens the picker (Enter/Space on the focused button)
         _flyout.Opened += (_, _) =>
         {
             _error.IsVisible = false;

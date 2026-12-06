@@ -1197,7 +1197,7 @@ public sealed class MoebooruSourceTests
     {
         string[] bodies = Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures", "moebooru"))
             .Where(path => !path.EndsWith(".md", StringComparison.Ordinal)).Select(File.ReadAllText).ToArray();
-        Assert.Equal(18, bodies.Length);
+        Assert.Equal(19, bodies.Length);
         foreach (string sourceId in new[] { "yandere", "konachan" })
             foreach (string body in bodies)
             {

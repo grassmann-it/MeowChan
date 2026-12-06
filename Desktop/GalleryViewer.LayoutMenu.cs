@@ -28,9 +28,10 @@ namespace MeowChan.Desktop;
 // Texts: gallery.layout.* (GalleryLayoutCatalog); the command gallery.layout-menu opens the menu from the keyboard (unbound by default).
 internal sealed partial class GalleryViewer
 {
-    private readonly Button _layoutButton = new() { Name = "GalleryLayoutButton", Classes = { "media-control" }, MinHeight = 32 };
+    private readonly Button _layoutButton = new() { Name = "GalleryLayoutButton", Classes = { "gallery-toolbar-action" } };
     private readonly Flyout _layoutFlyout = new() { Placement = PlacementMode.TopEdgeAlignedRight };
-    private readonly TextBlock _layoutButtonText = new() { VerticalAlignment = VerticalAlignment.Center };
+    // Icon and name as a fitted label (the toolbar panel sheds the name before it moves the pager off the toolbar's centre).
+    private GalleryToolbarActionContent _layoutButtonLabel = null!;
     private LayoutMenuPanel _layoutPanel = null!;
     // The same rows as a section of "More" while the button is not on the bar (Simple and Barebones, and below CompactWidth in every view).
     private readonly StackPanel _layoutSection = new() { Name = "GalleryLayoutSection", Spacing = 2, IsVisible = false };
@@ -84,10 +85,18 @@ internal sealed partial class GalleryViewer
 
     private void InitializeLayoutMenu()
     {
+        _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId), string.Empty)
+        {
+            LabelGap = WorkspaceMetrics.Space8
+        };
         _layoutButton.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
-            Children = { CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId), _layoutButtonText, ChevronDown() }
+            Children =
+            {
+                _layoutButtonLabel,
+                ChevronDown()
+            }
         };
         _layoutPanel = new LayoutMenuPanel("GalleryLayoutMenu", LayoutMenuNow, ApplyLayoutRow);
         _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
@@ -149,14 +158,13 @@ internal sealed partial class GalleryViewer
     {
         if (_layoutButton.Content == null) return;
         string name = Texts.T("gallery.layout.button"), help = Texts.T("gallery.layout.help");
-        _layoutButtonText.Text = name;
-        _layoutButtonText.IsVisible = !_compactToolbar;
+        _layoutButtonLabel.Text = name;
+        _layoutButtonLabel.AllowLabel = !_compactToolbar;
         string tip = CommandBindings.Tooltip(GalleryLayoutMenu.OpenCommandId, null, name) + "\n" + help;
         AutomationProperties.SetName(_layoutButton, name);
         AutomationProperties.SetHelpText(_layoutButton, help);
         AutomationProperties.SetAcceleratorKey(_layoutButton, CommandCatalog.ShortcutDisplay(GalleryLayoutMenu.OpenCommandId) ?? string.Empty);
         ToolTip.SetTip(_layoutButton, tip);
-        _layoutButton.Padding = _compactToolbar ? new Thickness(8, 0) : new Thickness(12, 0);
         RefreshLayoutMenu();
     }
 

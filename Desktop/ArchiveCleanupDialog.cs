@@ -11,6 +11,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -53,6 +54,7 @@ internal sealed class ArchiveCleanupDialog : Window
     private readonly CheckBox _ack = new();
     private readonly StackPanel _confirmation = new() { Spacing = 8, IsVisible = false };
     private readonly StackPanel _outcome = new() { Spacing = 8 };
+    private ScrollViewer? _outcomeHost;
     private readonly Button _refresh = new(), _selectShown = new(), _clear = new(), _review = new();
     private readonly Button _inspectSelection = new();
     private readonly Button _confirm = new(), _back = new(), _cancel = new(), _close = new(), _folder = new();
@@ -171,33 +173,37 @@ internal sealed class ArchiveCleanupDialog : Window
         StackPanel detailsContent = new() { Spacing = 8 };
         detailsContent.Children.Add(_details); detailsContent.Children.Add(_folder);
         _detailsSection.Content = detailsContent;
-        StackPanel bottom = new() { Spacing = 12 };
-        bottom.Children.Add(_selectionTotals); bottom.Children.Add(_detailsSection);
+        StackPanel bottom = new() { Spacing = WorkspaceMetrics.Space12 };
+        _selectionSummary.VerticalAlignment = VerticalAlignment.Center;
+        _selectionBar.Children.Add(_selectionSummary); _selectionBar.Children.Add(_inspectSelection);
+        // The selection summary stands directly under the list it summarises, not in the footer.
+        bottom.Children.Add(_selectionBar); bottom.Children.Add(_selectionTotals); bottom.Children.Add(_detailsSection);
         _confirmation.Children.Add(_lossHeading); _confirmation.Children.Add(_loss); _confirmation.Children.Add(_ack);
         Border warning = new() { Child = _confirmation };
         warning.Classes.Add("workspace-warning");
         // Visibility follows the confirmation itself, without a blank warning surface in the preview.
         _confirmation.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) warning.IsVisible = _confirmation.IsVisible; };
         warning.IsVisible = false; bottom.Children.Add(warning);
-        _selectionSummary.VerticalAlignment = VerticalAlignment.Center;
-        _selectionBar.Children.Add(_selectionSummary); _selectionBar.Children.Add(_inspectSelection);
         _outcome.Children.Add(_status);
-        // The outcome keeps the full width above the actions; Refresh sits on the left (leading), and the confirm step's action stands right-most (review and confirm never show together).
-        Border footer = DialogFooter.Build(_confirm, new Control[] { _close, _cancel, _back, _review },
-            new StackPanel { Spacing = WorkspaceMetrics.Space4, Children =
-            {
-                _selectionBar,
-                new ScrollViewer { Content = _outcome, MaxHeight = 200, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
-            } }, statusAbove: true, leading: new Control[] { _refresh });
-        // Inventory, details and loss summary scroll; the next safe action stays in the fixed footer.
-        Grid body = new() { Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset), RowDefinitions = new RowDefinitions("Auto,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space16 };
+        // The outcome stays in the footer only while it says something; it keeps the full width above the actions. Refresh sits on the left
+        // (leading). Step one is [Close, Review (primary)], step two [Back, Confirm (danger)]: the two steps share the primary slot, so
+        // Review takes the place of Confirm in the actions row and the platform order holds for both (never both visible).
+        ScrollViewer outcomeHost = new() { Content = _outcome, MaxHeight = 120, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, IsVisible = false };
+        _status.PropertyChanged += (_, e) =>
+        { if (e.Property == TextBlock.TextProperty) outcomeHost.IsVisible = !string.IsNullOrEmpty(_status.Text); };
+        _outcomeHost = outcomeHost;
+        Border footer = DialogFooter.Build(_confirm, new Control[] { _close, _cancel, _back }, outcomeHost, statusAbove: true, leading: new Control[] { _refresh });
+        if (footer.GetLogicalDescendants().OfType<Panel>().FirstOrDefault(panel => panel.Name == DialogFooter.ActionsName) is { } actions)
+            actions.Children.Insert(actions.Children.IndexOf(_confirm), _review);
+        // Inventory controls, the list (filling the free height, so it grows when maximised) and the selection summary with details.
+        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space12 };
         body.Children.Add(_inventoryControls); body.Children.Add(_selectedHeading);
         body.Children.Add(_list); Grid.SetRow(_list, 1);
         _empty.IsVisible = false;
         body.Children.Add(_empty); Grid.SetRow(_empty, 1);
         body.Children.Add(bottom); Grid.SetRow(bottom, 2);
-        _list.MinHeight = 100; _list.Height = 240;
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
+        _list.MinHeight = 100;
+        DialogWindow.Frame(this, DialogFrame.Build(header, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
         names.Complete();
         Localize();
         // Escape cancels the running operation or returns to the inventory before closing the dialog.
@@ -381,6 +387,7 @@ internal sealed class ArchiveCleanupDialog : Window
         _list.IsVisible = !confirming && !showEmpty;
         _selectionBar.IsVisible = inventory;
         _outcome.IsVisible = !_inspectingSelection;
+        if (_outcomeHost != null) _outcomeHost.IsVisible = !_inspectingSelection && !string.IsNullOrEmpty(_status.Text);
         AutomationProperties.SetName(_list, _inspectingSelection ? _selectedHeading.Text : Texts.T("archive.cleanup.list.label"));
         _detailsSection.IsVisible = _details.IsVisible = !confirming && _list.SelectedItem is ArchiveCleanupPreviewRow;
         _folder.IsVisible = _details.IsVisible && _openFolder != null;

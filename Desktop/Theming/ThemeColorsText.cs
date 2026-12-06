@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Media;
 using MeowChan.Desktop.Localization;
 
@@ -58,10 +60,27 @@ internal static class ThemeColorsText
         return Texts.T(view.IsCustom ? "theme.colors.state.custom" : "theme.colors.state.default");
     }
 
-    /// <summary>The sentence under Apply while the gate refuses the draft (naming the role when one owns the failure), or null.</summary>
-    internal static string? BlockText(ThemeApplyBlock? block) => block == null ? null
-        : block.RoleId is { } role ? Texts.T("theme.colors.blocked", VariantName(block.Theme), RoleName(role))
-        : Texts.T("theme.colors.blockedGeneric", VariantName(block.Theme));
+    /// <summary>
+    /// The sentence under Apply while the gate refuses the draft, or null. TS-40: with a failing pair at hand it names the variant, the
+    /// text role, the surface it sits on, the measured ratio and the required one ("in Dark, Text on Surface has 2.1 : 1, needs 4.5 : 1").
+    /// </summary>
+    internal static string? BlockText(ThemeApplyBlock? block)
+    {
+        if (block == null) return null;
+        if (block.Issue is { Ratio: { } ratio } issue)
+            return Texts.T("theme.colors.blockedDetail", VariantName(block.Theme), KeyName(block.Theme, issue.Foreground),
+                KeyName(block.Theme, issue.Background), Ratio(ratio), Ratio(issue.Required));
+        return block.RoleId is { } role ? Texts.T("theme.colors.blocked", VariantName(block.Theme), RoleName(role))
+            : Texts.T("theme.colors.blockedGeneric", VariantName(block.Theme));
+    }
+
+    /// <summary>The role name a resource key belongs to (a seed, a mirror or a derived key); the bare key when no role offers it.</summary>
+    internal static string KeyName(ThemeTokenTheme theme, string key)
+    {
+        foreach (string seed in ThemeCustomization.SeedsOf(theme, key))
+            if (ThemeUserColors.OwnerOf(seed) is { } owner) return RoleName(owner.Id);
+        return key.StartsWith("Workspace.", StringComparison.Ordinal) ? key["Workspace.".Length..] : key;
+    }
 
     /// <summary>WCAG contrast sentence shown inside the color picker.</summary>
     internal static string PickerContrast(ThemeRoleView view)
@@ -91,5 +110,80 @@ internal static class ThemeColorsText
     {
         (int hue, int saturation, int value) = ThemeColorMath.RoundHsv(color);
         return $"{ThemeColorMath.FormatRgb(color)} · HSV {Texts.T("theme.colors.picker.degrees", hue)}, {Texts.T("theme.colors.picker.percent", saturation)}, {Texts.T("theme.colors.picker.percent", value)}";
+    }
+
+    /// <summary>Catalog key for the format-specific import notice shown in the color dialog, or null for native themes.</summary>
+    internal static string? ImportOriginNoticeKey(ThemeImportOrigin? origin) => origin switch
+    {
+        ThemeImportOrigin.Kde => "settings.userThemes.importKdeNotice",
+        ThemeImportOrigin.Gtk => "settings.userThemes.importGtkNotice",
+        ThemeImportOrigin.Base16 => "settings.userThemes.importBase16Notice",
+        ThemeImportOrigin.Base16Inferred => "settings.userThemes.importBase16InferredNotice",
+        ThemeImportOrigin.Base24 => "settings.userThemes.importBase24Notice",
+        ThemeImportOrigin.Base24Inferred => "settings.userThemes.importBase24InferredNotice",
+        ThemeImportOrigin.VsCode => "settings.userThemes.importVsCodeNotice",
+        ThemeImportOrigin.VsCodeInferred => "settings.userThemes.importVsCodeInferredNotice",
+        ThemeImportOrigin.WindowsTerminal => "settings.userThemes.importWindowsTerminalNotice",
+        _ => null
+    };
+
+    /// <summary>Explains why a separate Reader palette preset stays active instead of following the edited App theme.</summary>
+    internal static string? ReaderSeparateNotice(string? readerPaletteName)
+    {
+        if (string.IsNullOrWhiteSpace(readerPaletteName)
+            || string.Equals(readerPaletteName, ReaderPalette.AppTheme, StringComparison.OrdinalIgnoreCase))
+            return null;
+        return Texts.T("settings.userThemes.readerSeparateNotice", readerPaletteName, Texts.T("settings.reader.palette.app"));
+    }
+
+    /// <summary>Localized display name for a Workspace seed: the curated role name when primary, else the short token suffix.</summary>
+    internal static string SeedDisplayName(string seed)
+    {
+        foreach (ThemeUserColor role in ThemeUserColors.All)
+            if (string.Equals(role.Seed, seed, StringComparison.Ordinal))
+                return RoleName(role.Id);
+        const string prefix = "Workspace.";
+        return seed.StartsWith(prefix, StringComparison.Ordinal) ? seed[prefix.Length..] : seed;
+    }
+
+    /// <summary>Single-line summary of the four import report categories for the dialog expander header.</summary>
+    internal static string ImportReportSummary(ThemeImportReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return string.Join(" · ",
+            Texts.T("settings.userThemes.importReport.title"),
+            Texts.T("settings.userThemes.importReport.direct", report.DirectCount),
+            Texts.T("settings.userThemes.importReport.derived", report.DerivedCount),
+            Texts.T("settings.userThemes.importReport.adjusted", report.AdjustedCount),
+            Texts.T("settings.userThemes.importReport.omitted", report.OmittedCount));
+    }
+
+    /// <summary>Per-role breakdown grouped into the four report categories.</summary>
+    internal static string ImportReportDetails(ThemeImportReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return string.Join(Environment.NewLine,
+            FormatCategory("settings.userThemes.importReport.direct", report.ByOutcome(ThemeImportOutcome.Direct)),
+            FormatCategory("settings.userThemes.importReport.derived", report.ByOutcome(ThemeImportOutcome.Derived)),
+            FormatCategory("settings.userThemes.importReport.adjusted", report.ByOutcome(ThemeImportOutcome.AdjustedForContrast)),
+            FormatCategory("settings.userThemes.importReport.omitted", report.ByOutcome(ThemeImportOutcome.Omitted)));
+    }
+
+    private static string FormatCategory(string key, IReadOnlyList<ThemeImportEntry> entries)
+    {
+        string list = entries.Count == 0
+            ? Texts.T("settings.userThemes.importReport.none")
+            : string.Join(", ", entries.Select(FormatEntry));
+        return Texts.T(key, list);
+    }
+
+    private static string FormatEntry(ThemeImportEntry entry)
+    {
+        string label = entry.TargetSeed != null
+            ? (entry.SourceKey != null ? $"{SeedDisplayName(entry.TargetSeed)} ({entry.SourceKey})" : SeedDisplayName(entry.TargetSeed))
+            : (entry.SourceKey ?? string.Empty);
+        if (entry.Outcome == ThemeImportOutcome.AdjustedForContrast && entry.OriginalHex != null && entry.FinalHex != null)
+            return $"{label}: {entry.OriginalHex} → {entry.FinalHex}";
+        return label;
     }
 }

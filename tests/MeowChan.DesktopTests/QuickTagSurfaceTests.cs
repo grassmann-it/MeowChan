@@ -75,7 +75,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
         try
         {
             var config = new Config { UiTextPercent = 150 };
-            DesignTokenRuntime.WriteResources(window.Resources,
+            DesignTokenRuntime.WriteResources(Assert.IsType<ResourceDictionary>(window.Resources),
                 ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
             window.Show();
             window.UpdateLayout();
@@ -516,8 +516,10 @@ public sealed class QuickTagSurfaceTests : IDisposable
     }
 
     [Theory]
-    // Alt+n toggles suggestions. In the field, bare digits and macOS Option+n stay with text input.
+    // Alt+n (Ctrl+n on macOS) toggles suggestions in the field and the strip. Bare digits and macOS Option+n stay with text input.
     [InlineData(Key.D3, KeyModifiers.Alt, QuickTagFocus.Field, false, false, ShortcutPlatform.Linux, QuickTagKeyAction.ToggleSuggestion, 2)]
+    [InlineData(Key.D1, KeyModifiers.Control, QuickTagFocus.Field, false, true, ShortcutPlatform.MacOS, QuickTagKeyAction.ToggleSuggestion, 0)]
+    [InlineData(Key.D3, KeyModifiers.Control, QuickTagFocus.Field, false, false, ShortcutPlatform.MacOS, QuickTagKeyAction.ToggleSuggestion, 2)]
     [InlineData(Key.NumPad9, KeyModifiers.Alt, QuickTagFocus.Assigned, false, true, ShortcutPlatform.Windows, QuickTagKeyAction.None, 0)]
     [InlineData(Key.D1, KeyModifiers.Meta, QuickTagFocus.Field, false, true, ShortcutPlatform.MacOS, QuickTagKeyAction.None, 0)]
     [InlineData(Key.D1, KeyModifiers.Alt, QuickTagFocus.Field, false, true, ShortcutPlatform.MacOS, QuickTagKeyAction.None, 0)]
@@ -570,6 +572,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
     [InlineData(Key.PageDown, KeyModifiers.Shift, QuickTagKeyAction.MarkNext)]
     [InlineData(Key.PageUp, KeyModifiers.Shift, QuickTagKeyAction.UnmarkPrevious)]
     [InlineData(Key.Enter, KeyModifiers.Control, QuickTagKeyAction.CommitAndNext)]
+    [InlineData(Key.V, KeyModifiers.Control | KeyModifiers.Shift, QuickTagKeyAction.CopyPrevious)]
     [InlineData(Key.T, KeyModifiers.Control, QuickTagKeyAction.ThreadSection)]
     public void GalleryNavigationKeysExistOnlyWhereTheHostMoves(Key key, KeyModifiers modifiers, object expected)
     {
@@ -585,7 +588,8 @@ public sealed class QuickTagSurfaceTests : IDisposable
     {
         Assert.Equal("Alt+1", QuickTagKeys.SuggestionGesture(0, ShortcutPlatform.Linux));
         Assert.Equal("Alt+9", QuickTagKeys.SuggestionGesture(8, ShortcutPlatform.Windows));
-        Assert.Equal("⌥1", QuickTagKeys.SuggestionGesture(0, ShortcutPlatform.MacOS));
+        Assert.Equal("⌃1", QuickTagKeys.SuggestionGesture(0, ShortcutPlatform.MacOS));
+        Assert.Equal("⌃9", QuickTagKeys.SuggestionGesture(8, ShortcutPlatform.MacOS));
         Assert.Null(QuickTagKeys.SuggestionGesture(9, ShortcutPlatform.Linux));
         Assert.Equal("Ctrl+Z", QuickTagKeys.UndoGesture(ShortcutPlatform.Linux));
         Assert.Equal("⌘Z", QuickTagKeys.UndoGesture(ShortcutPlatform.MacOS));
@@ -663,7 +667,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
 
     [Theory]
     [InlineData(ShortcutPlatform.Linux, "Alt+1", "Alt+2")]
-    [InlineData(ShortcutPlatform.MacOS, "⌥1", "⌥2")]
+    [InlineData(ShortcutPlatform.MacOS, "⌃1", "⌃2")]
     public async Task SuggestionChipsCarryNumberReasonAndUsesInTheirNameAndToggleThroughTheSession(
         ShortcutPlatform platform, string firstKey, string secondKey)
     {

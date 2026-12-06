@@ -24,9 +24,14 @@ internal sealed partial class BooruWorkbenchView
 {
     internal static readonly string NewSearchTabName = "BooruNewSearchTab";
     internal static readonly string DownloadAllName = "BooruDownloadAll";
+    internal const string DownloadPageName = "BooruDownloadPage";
     internal static readonly string BulkStatusName = "BooruBulkStatus";
 
     internal const string ReopenSearchTabCommand = "booru.tabs.reopen";
+    internal const string NewSearchTabCommand = "booru.tabs.new";
+    internal const string CloseSearchTabCommand = "booru.tabs.close";
+    internal const string PreviousSearchTabCommand = "booru.tabs.previous";
+    internal const string NextSearchTabCommand = "booru.tabs.next";
     internal static readonly string SubmitCommand = "booru.search.submit";
     internal static readonly string AlternateSubmitCommand = "booru.search.alternate";
     internal static readonly string OpenWatchersName = "BooruOpenWatchers";
@@ -58,6 +63,7 @@ internal sealed partial class BooruWorkbenchView
     internal const string AlternateSubmitName = "BooruSubmitNewTab";
     private readonly Button _alternateSubmit = new() { Name = AlternateSubmitName };
     private readonly Button _downloadAll = new() { Name = DownloadAllName };
+    private readonly Button _downloadPage = new() { Name = DownloadPageName, Classes = { "booru-search-action" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _bulkHost = new() { Name = BulkStatusName, Classes = { "workspace-status" }, IsVisible = false };
     private readonly TextBlock _bulkText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _portabilityNotice = new() { TextWrapping = TextWrapping.Wrap };
@@ -81,6 +87,9 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>The setting that limits the total number of search tabs (read at each use); the default without a host.</summary>
     internal Func<int>? SearchTabsLimit { get; set; }
 
+    /// <summary>The setting that limits how many closed search tabs can be reopened in this session; the default without a host.</summary>
+    internal Func<int>? ClosedTabsDepth { get; set; }
+
     internal BooruSearchTabs SearchTabs => _searchTabs ?? throw new InvalidOperationException("The search tabs are built with the body.");
 
     internal void SetSearchTabsRestoring(bool restoring)
@@ -99,23 +108,25 @@ internal sealed partial class BooruWorkbenchView
     private void InitializeSearchTabs()
     {
         _searchTabs = new BooruSearchTabs(_model.Search,
-            () => SearchTabsLimit?.Invoke() ?? _listProfile?.BooruSearchTabs ?? Config.BooruSearchTabsDefault);
+            () => SearchTabsLimit?.Invoke() ?? _listProfile?.BooruSearchTabs ?? Config.BooruSearchTabsDefault,
+            () => ClosedTabsDepth?.Invoke() ?? _listProfile?.BooruClosedTabsDepth ?? Config.BooruClosedTabsDepthDefault);
         AutomationProperties.SetAutomationId(_tabs, TabsName);
         AutomationProperties.SetAutomationId(_newTabButton, NewSearchTabName);
         AutomationProperties.SetAutomationId(_openWatchers, OpenWatchersName);
         AutomationProperties.SetAutomationId(_watchersTab, WatchersTabName);
         AutomationProperties.SetAutomationId(_tabLimitText, TabLimitNoticeName);
         AutomationProperties.SetAutomationId(_downloadAll, DownloadAllName);
+        AutomationProperties.SetAutomationId(_downloadPage, DownloadPageName);
         AutomationProperties.SetAutomationId(_bulkHost, BulkStatusName);
+        _downloadPage.Click += async (_, _) =>
+        {
+            if (_model.Search.Bulk.IsRunning && _model.Search.Bulk.PageOnly) _model.Search.CancelBulk();
+            else await _model.Search.DownloadPageAsync();
+        };
         _addTab.Header = _newTabButton;
         _tabs.Items.Add(_addTab);
         ViewportToolTip.OpenAbove(_newTabButton);
-        _newTabButton.Click += (_, _) =>
-        {
-            if (OpenSearchTab()) return;
-            if (IsSearchItem(_tabs.SelectedItem)) FocusSearchInput();
-            else _watchersTab.Focus();
-        };
+        _newTabButton.Click += (_, _) => OpenNewSearchTab();
         _tabs.SizeChanged += (_, e) => { if (e.WidthChanged) QueueActiveTabReveal(); };
         _watcherHeader = MakeClosableHeader(_watchersTab, CloseWatchers, CloseWatchersName);
         _searchTabs.Changed += SyncSearchTabs;
@@ -419,6 +430,96 @@ internal sealed partial class BooruWorkbenchView
         return true;
     }
 
+    internal bool CanOpenNewSearchTab => !_closed && Body.IsEnabled && _searchTabs is not null;
+
+    internal void OpenNewSearchTab()
+    {
+        if (!CanOpenNewSearchTab) return;
+        if (OpenSearchTab()) return;
+        if (IsSearchItem(_tabs.SelectedItem)) FocusSearchInput();
+        else _watchersTab.Focus();
+    }
+
+    internal bool CanCloseActiveTab => !_closed && Body.IsEnabled
+        && (_tabs.SelectedItem is TabItem { Tag: int } || ReferenceEquals(_tabs.SelectedItem, _watchersTab));
+
+    internal bool CloseActiveTab()
+    {
+        if (!CanCloseActiveTab) return false;
+        if (_tabs.SelectedItem is TabItem { Tag: int id })
+        {
+            CloseSearchTab(id);
+            return true;
+        }
+        if (ReferenceEquals(_tabs.SelectedItem, _watchersTab))
+        {
+            CloseWatchers();
+            return true;
+        }
+        return false;
+    }
+
+    private List<TabItem> NavigableTabs() =>
+        _tabs.Items.OfType<TabItem>()
+            .Where(item => item.Tag is int || ReferenceEquals(item, _watchersTab))
+            .ToList();
+
+    internal bool CanSwitchSearchTab => !_closed && Body.IsEnabled && NavigableTabs().Count > 1;
+
+    internal bool SelectAdjacentTab(int delta)
+    {
+        if (!CanSwitchSearchTab || delta == 0) return false;
+        List<TabItem> tabs = NavigableTabs();
+        int count = tabs.Count;
+        if (count <= 1) return false;
+        int current = _tabs.SelectedItem is TabItem selected ? tabs.IndexOf(selected) : -1;
+        int target = current < 0 ? (delta > 0 ? 0 : count - 1) : ((current + delta) % count + count) % count;
+        TabItem next = tabs[target];
+        _tabs.SelectedItem = next;
+        if (next.Tag is int id) QueueSearchInputFocus(id);
+        else if (ReferenceEquals(next, _watchersTab)) _watchersTab.Focus();
+        return true;
+    }
+
+    internal bool TryHandleTabShortcut(KeyEventArgs e)
+    {
+        if (_closed || !Body.IsEnabled || e.Handled || ShortcutServiceCapturing()) return false;
+        EffectiveShortcutBindings bindings = ShortcutService.Current;
+        if (MatchesSearchShortcut(e, NewSearchTabCommand, bindings))
+        {
+            e.Handled = true;
+            if (CanOpenNewSearchTab) OpenNewSearchTab();
+            return true;
+        }
+        if (MatchesSearchShortcut(e, CloseSearchTabCommand, bindings))
+        {
+            e.Handled = true;
+            if (CanCloseActiveTab) CloseActiveTab();
+            return true;
+        }
+        if (MatchesSearchShortcut(e, ReopenSearchTabCommand, bindings))
+        {
+            e.Handled = true;
+            if (CanReopenSearchTab) ReopenSearchTab();
+            return true;
+        }
+        if (MatchesSearchShortcut(e, PreviousSearchTabCommand, bindings))
+        {
+            e.Handled = true;
+            if (CanSwitchSearchTab) SelectAdjacentTab(-1);
+            return true;
+        }
+        if (MatchesSearchShortcut(e, NextSearchTabCommand, bindings))
+        {
+            e.Handled = true;
+            if (CanSwitchSearchTab) SelectAdjacentTab(1);
+            return true;
+        }
+        return false;
+    }
+
+    private bool MoveSearchTab(int id, int delta) => !_closed && _searchTabs?.Move(id, delta) == true;
+
     internal bool CanReopenSearchTab => !_closed && Body.IsEnabled && _searchTabs?.HasClosedTab == true;
 
     internal void ReopenSearchTab()
@@ -525,12 +626,26 @@ internal sealed partial class BooruWorkbenchView
 
     private void OnTabHeaderKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_closed || e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right)
+        if (_closed || e.Key is not (Key.Left or Key.Right)
             || e.Source is not TabItem item || ShortcutServiceCapturing()) return;
-        int index = _tabs.Items.IndexOf(item);
-        if (index < 0) return;
         bool forward = (e.Key == Key.Right) != (item.FlowDirection == FlowDirection.RightToLeft);
         int step = forward ? 1 : -1;
+        if (e.KeyModifiers == KeyModifiers.Shift)
+        {
+            if (item.Tag is int tabId && MoveSearchTab(tabId, step))
+            {
+                if (!item.Focus(NavigationMethod.Directional))
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!_closed && _searchItems.ContainsKey(tabId)) item.Focus(NavigationMethod.Directional);
+                    }, DispatcherPriority.Loaded);
+                e.Handled = true;
+            }
+            return;
+        }
+        if (e.KeyModifiers != KeyModifiers.None) return;
+        int index = _tabs.Items.IndexOf(item);
+        if (index < 0) return;
         for (index += step; index >= 0 && index < _tabs.ItemCount; index += step)
         {
             if (_tabs.Items[index] is not TabItem { Focusable: true } next) continue;
@@ -662,6 +777,16 @@ internal sealed partial class BooruWorkbenchView
                 _searchItems[id] = new(item, header, () => BuildSearchTabMenu(id), FocusSearchInput);
                 _tabs.Items.Insert(_tabs.Items.IndexOf(nextItem), item);
             }
+            for (int target = 0; target < ids.Count; target++)
+            {
+                TabItem expected = _searchItems[ids[target]].Item;
+                int current = _tabs.Items.IndexOf(expected);
+                if (current != target)
+                {
+                    _tabs.Items.RemoveAt(current);
+                    _tabs.Items.Insert(target, expected);
+                }
+            }
 
             if (_watchersOpen && !_tabs.Items.Contains(_watchersTab)) _tabs.Items.Insert(_tabs.Items.IndexOf(_addTab), _watchersTab);
             if (!_watchersOpen) _tabs.Items.Remove(_watchersTab);
@@ -681,7 +806,11 @@ internal sealed partial class BooruWorkbenchView
             .Item("booru.tabs.rename", Texts.T("booru.tabs.rename"), () => RequestSearchTabRename(id), icon: "edit-2")
             .Item("booru.tabs.duplicate", Texts.T("booru.tabs.duplicate"), () => OpenSearchTab(id),
                 SearchTabs.CanAdd, reason: SearchTabs.CanAdd ? null : Texts.T("booru.tabs.limit", SearchTabs.Limit),
-                availableWhen: () => SearchTabs.CanAdd && _searchItems.ContainsKey(id), icon: "copy");
+                availableWhen: () => SearchTabs.CanAdd && _searchItems.ContainsKey(id), icon: "copy")
+            .Item("booru.tabs.moveLeft", Texts.T("booru.tabs.moveLeft"), () => MoveSearchTab(id, -1),
+                SearchTabs.CanMove(id, -1), availableWhen: () => _searchItems.ContainsKey(id) && SearchTabs.CanMove(id, -1), icon: "arrow-left")
+            .Item("booru.tabs.moveRight", Texts.T("booru.tabs.moveRight"), () => MoveSearchTab(id, 1),
+                SearchTabs.CanMove(id, 1), availableWhen: () => _searchItems.ContainsKey(id) && SearchTabs.CanMove(id, 1), icon: "arrow-right");
 
         if (ShowTabSettings is { } showSettings)
         {
@@ -690,12 +819,17 @@ internal sealed partial class BooruWorkbenchView
                     () => showSettings(SettingsFieldId.BooruTabTitleFormat, null), availableWhen: CanShowSettings, icon: "settings")
                 .Item("booru.tabs.settings.prefix", Texts.T("settings.booru.tabSourcePrefix") + "…",
                     () => showSettings(SettingsFieldId.BooruTabSourcePrefix, SearchTabs.TitleSourceKey(id)),
-                    availableWhen: CanShowSettings, icon: "settings")
-                .Section();
+                    availableWhen: CanShowSettings, icon: "settings");
         }
 
+        string? ReopenReason() => !CanReopenSearchTab ? null : SearchTabs.CanAdd ? null : Texts.T("booru.tabs.limit", SearchTabs.Limit);
         return menu
-            .Item("booru.tabs.close", Texts.T("booru.tabs.close"), () => CloseSearchTab(id), icon: "x")
+            .Section()
+            .Command(ReopenSearchTabCommand, ReopenSearchTab, available: CanReopenSearchTab && SearchTabs.CanAdd,
+                reason: ReopenReason(), availableWhen: () => CanReopenSearchTab && SearchTabs.CanAdd,
+                reasonWhen: ReopenReason, keyContext: "booru")
+            .Command(CloseSearchTabCommand, () => CloseSearchTab(id), available: _searchItems.ContainsKey(id),
+                availableWhen: () => _searchItems.ContainsKey(id), keyContext: "booru")
             .Item("booru.tabs.closeOthers", Texts.T("booru.tabs.closeOthers"), () =>
             {
                 foreach (int other in SearchTabs.Ids.Where(other => other != id)) CloseSearchTab(other);
@@ -738,9 +872,7 @@ internal sealed partial class BooruWorkbenchView
         if (e.Handled || ShortcutService.Current.Platform != ShortcutPlatform.MacOS
             || e.Source is not Visual source || (source != this && !this.IsVisualAncestorOf(source))
             || !CommandBindings.Matches(e, "window.close")) return false;
-        if (_tabs.SelectedItem is TabItem { Tag: int id }) CloseSearchTab(id);
-        else if (ReferenceEquals(_tabs.SelectedItem, _watchersTab)) CloseWatchers();
-        else return false;
+        if (!CloseActiveTab()) return false;
         e.Handled = true;
         return true;
     }
@@ -812,37 +944,62 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetHelpText(_openWatchers, watchersTip);
         ToolTip.SetTip(_openWatchers, watchersTip);
         RenderTabLimitNotice();
-        IconButtons.Apply(_newTabButton, "plus", Texts.T("booru.tabs.new"));
+        string newTabName = Texts.T("booru.tabs.new");
+        IconButtons.Apply(_newTabButton, "plus", newTabName);
+        ToolTip.SetTip(_newTabButton, AddSearchShortcut(newTabName, NewSearchTabCommand));
 
         BooruSearchModel model = _model.Search;
         BooruBulkView bulk = model.Bulk;
         bool belongsToTab = bulk.TabId == tabs.ActiveId && bulk.Scope == (view.ProviderId, view.InstanceId);
         bool running = bulk.IsRunning && belongsToTab;
+        bool runningAll = running && !bulk.PageOnly;
+        bool runningPage = running && bulk.PageOnly;
         // The download button becomes the owning tab's stop control while the collection is running.
-        if (_bulkDownloadAction.KeepInline != running)
+        if (_bulkDownloadAction.KeepInline != runningAll)
         {
-            _bulkDownloadAction.KeepInline = running;
+            _bulkDownloadAction.KeepInline = runningAll;
             // Width and text changes on a hidden action do not remeasure the toolbar.
             _searchToolbar.InvalidateMeasure();
         }
-        _downloadAll.MaxWidth = running ? SearchToolbar.MinimumInputWidth : double.PositiveInfinity;
-        _downloadAll.ClipToBounds = running;
-        string downloadIcon = running ? "square" : "download";
+        _downloadAll.MaxWidth = runningAll ? SearchToolbar.MinimumInputWidth : double.PositiveInfinity;
+        _downloadAll.ClipToBounds = runningAll;
+        string downloadIcon = runningAll ? "square" : "download";
         if (IconButtons.KeyOf(_downloadAll) != downloadIcon)
             CommandBindings.ShowIconBeforeText(_downloadAll, downloadIcon);
-        string downloadName = Texts.T(running ? "booru.bulk.stop" : "booru.bulk.button");
-        if (running && bulk.ResultId != view.ResultId) downloadName += " · " + bulk.Query;
-        _downloadAll.Content = running ? downloadName : Texts.T("booru.tabs.downloadShort");
-        _downloadAll.IsEnabled = running || model.CanDownloadAll;
-        string bulkHint = running ? string.Empty
+        string stopName = Texts.T("booru.bulk.stop");
+        string downloadName = runningAll ? stopName : Texts.T("booru.bulk.button");
+        if (runningAll && bulk.ResultId != view.ResultId) downloadName += " · " + bulk.Query;
+        _downloadAll.Content = runningAll ? downloadName : Texts.T("booru.tabs.downloadShort");
+        _downloadAll.IsEnabled = runningAll || model.CanDownloadAll;
+        string bulkHint = runningAll ? string.Empty
+            : runningPage ? Texts.T("booru.bulk.pageRunning", bulk.PageNumber ?? 1, bulk.Query, bulk.Found, bulk.Queued)
             : bulk.IsRunning ? Texts.T("booru.bulk.otherTab", bulk.Query)
             : model.CanDownloadAll ? Texts.T("booru.bulk.hint", view.PagerLimits.Pages, view.PagerLimits.PostsPerPage)
             : Texts.T("booru.bulk.needsSearch");
         string downloadTip = _downloadAll.IsEnabled ? AddSearchShortcut(downloadName, DownloadAllCommand) : downloadName;
-        ToolTip.SetTip(_downloadAll, running ? downloadTip : downloadTip + "\n" + bulkHint);
+        ToolTip.SetTip(_downloadAll, runningAll ? downloadTip : downloadTip + "\n" + bulkHint);
         ToolTip.SetShowOnDisabled(_downloadAll, true);
         AutomationProperties.SetName(_downloadAll, downloadName);
         AutomationProperties.SetHelpText(_downloadAll, bulkHint);
+
+        _downloadPage.IsVisible = runningPage || (view.Status == BooruSearchStatus.Results && !view.IsPostResult
+            && view.ExecutedQuery is not null && !view.Rows.IsEmpty);
+        if (runningPage) _viewBar.IsVisible = true;
+        string pageIcon = runningPage ? "square" : "download";
+        if (IconButtons.KeyOf(_downloadPage) != pageIcon)
+            CommandBindings.ShowIconBeforeText(_downloadPage, pageIcon);
+        string pageName = runningPage ? stopName : Texts.T("booru.bulk.pageButton");
+        if (runningPage && bulk.ResultId != view.ResultId) pageName += " · " + bulk.Query;
+        _downloadPage.Content = runningPage ? pageName : Texts.T("booru.bulk.pageShort");
+        _downloadPage.IsEnabled = runningPage || model.CanDownloadPage;
+        string pageHint = runningPage ? string.Empty
+            : runningAll ? Texts.T("booru.bulk.running", bulk.Query, bulk.PagesRead, bulk.PagerLimits.Pages, bulk.Found, bulk.Queued)
+            : bulk.IsRunning ? Texts.T("booru.bulk.otherTab", bulk.Query)
+            : Texts.T("booru.bulk.pageHint");
+        ToolTip.SetTip(_downloadPage, runningPage ? pageName : pageName + "\n" + pageHint);
+        ToolTip.SetShowOnDisabled(_downloadPage, true);
+        AutomationProperties.SetName(_downloadPage, pageName);
+        AutomationProperties.SetHelpText(_downloadPage, pageHint);
 
         // The counts belong to one search: they are shown only beside the results of that same search.
         bool showBulk = belongsToTab && bulk.Phase != BooruBulkPhase.Idle && bulk.ResultId == view.ResultId;
@@ -851,9 +1008,20 @@ internal sealed partial class BooruWorkbenchView
         if (!showBulk) return;
         if (running)
         {
-            _bulkText.Text = Texts.T("booru.bulk.running", bulk.Query, bulk.PagesRead, bulk.PagerLimits.Pages, bulk.Found, bulk.Queued);
+            _bulkText.Text = bulk.PageOnly
+                ? Texts.T("booru.bulk.pageRunning", bulk.PageNumber ?? 1, bulk.Query, bulk.Found, bulk.Queued)
+                : Texts.T("booru.bulk.running", bulk.Query, bulk.PagesRead, bulk.PagerLimits.Pages, bulk.Found, bulk.Queued);
             if (bulk.HiddenCount > 0) _bulkText.Text += " " + Texts.T("booru.content.hidden", bulk.HiddenCount);
             ApplyTone(_bulkHost, BooruNoticeKind.Info);
+            return;
+        }
+        if (bulk.PageOnly)
+        {
+            _bulkText.Text = Texts.T("booru.bulk.pageResult", bulk.PageNumber ?? 1, bulk.Query, bulk.Found, bulk.Queued,
+                bulk.AlreadyQueued, bulk.AlreadySaved, bulk.NoOriginal, bulk.Failed);
+            if (bulk.End == BooruBulkEnd.Canceled) _bulkText.Text += " " + Texts.T("booru.bulk.endCanceled");
+            if (bulk.HiddenCount > 0) _bulkText.Text += " " + Texts.T("booru.content.hidden", bulk.HiddenCount);
+            ApplyTone(_bulkHost, bulk.End == BooruBulkEnd.Canceled || bulk.Failed > 0 ? BooruNoticeKind.Warning : BooruNoticeKind.Info);
             return;
         }
         string end = Texts.T(bulk.End switch

@@ -50,6 +50,50 @@ public sealed class EmptyStateStyleTests
         Assert.Equal("{DynamicResource Workspace.Muted}", Setting("TextBlock.workspace-empty-text, SelectableTextBlock.workspace-empty-text", "Foreground"));
     }
 
+    [Fact]
+    public void TheThemedFormUsesTheDisplayScaleMascotTokenAndThemeLogo()
+    {
+        Assert.Equal("{StaticResource Workspace.Size.EmptyStateMascot}", Setting("Image.workspace-empty-mascot", "Width"));
+        Assert.Equal("{StaticResource Workspace.Size.EmptyStateMascot}", Setting("Image.workspace-empty-mascot", "Height"));
+        Assert.Equal("{DynamicResource Workspace.Text.Display}", Setting("TextBlock.workspace-empty-title", "FontSize"));
+        Assert.Equal("{DynamicResource Workspace.LineHeight.Display}", Setting("TextBlock.workspace-empty-title", "LineHeight"));
+        Assert.Equal("Horizontal", Setting("controls|WorkspaceEmptyState.workspace-empty-compact", "Orientation"));
+        Assert.Equal("{StaticResource Workspace.Size.EmptyStateCompactWidth}", Setting("controls|WorkspaceEmptyState.workspace-empty-compact", "MaxWidth"));
+        Assert.Equal("{StaticResource Workspace.Space.4}", Setting("controls|WorkspaceEmptyState.workspace-empty-compact > StackPanel.workspace-empty-compact-content", "Spacing"));
+
+        string control = File.ReadAllText(Root("Desktop/Controls/WorkspaceEmptyState.cs"));
+        Assert.Contains("ThemeLogo.Follow(mascot, variant => mascot.Source = ThemeLogo.BitmapFor(variant));", control);
+        Assert.DoesNotContain("Assets/meowchan", control);
+        Assert.DoesNotContain("BoxShadow", control);
+        Assert.DoesNotContain("Transitions", control);
+        Assert.DoesNotContain("KeyBinding", control);
+        Assert.DoesNotContain("HotKey", control);
+    }
+
+    [Fact]
+    public void TheDiagnosisSurfacesOptIntoTheThemedForm()
+    {
+        Assert.Contains("ThreadsEmptyPanel.Title =", File.ReadAllText(Root("Desktop/Shell/MainWindow.DownloadSearch.cs")));
+        Assert.Contains("BoardsEmptyPanel.Title =", File.ReadAllText(Root("Desktop/Shell/MainWindow.DownloadSearch.cs")));
+        Assert.Contains("ArchiveSelectHintState.Title =", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.EmptyState.cs")));
+        Assert.Contains("ArchiveNoMediaState.Title =", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.EmptyState.cs")));
+        Assert.Contains("UpdateArchiveSelectHint();", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs")));
+        Assert.Contains("EmptyActionKey = \"emptyState.media.selectFirst\"", File.ReadAllText(Root("Desktop/Views/Media/MediaPage.Panel.cs")));
+        Assert.Contains("SetupEmptyState.IsCompact = true;", File.ReadAllText(Root("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs")));
+    }
+
+    [Fact]
+    public void TheMediaPanelOffersAnExecutableActionForEveryEmptyState()
+    {
+        string panel = File.ReadAllText(Root("Desktop/Views/Media/MediaPage.Panel.cs"));
+        Assert.Contains("_panel.EmptyActionEnabled = true;", panel);
+        Assert.DoesNotContain("EmptyActionEnabled = _shown.Count > 0", panel);
+        Assert.Contains("ActiveFilterCount > 0 ? \"media.filter.reset\" : \"media.refresh\"", panel);
+        Assert.Contains("else if (ActiveFilterCount > 0) ResetFilters();", panel);
+        Assert.Contains("else BuildTask = BuildAsync(force: true);", panel);
+        Assert.Contains("RunPanelEmptyAction()", panel);
+    }
+
     private static IEnumerable<XElement> Styles() => XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Elements(A + "Style");
 
     private static XElement Style(string selector) =>

@@ -446,11 +446,10 @@ echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferen
    to open the Reader, or right-click for **Read posts**, **Open in gallery** and
    **Export as HTML**. Downloads thread rows also open the reader on double-click;
    use Shift+Enter or the context menu for the gallery. Board rows open their
-   details instead. Under **Recent posts** in the Downloads thread details, click a
-   reply or press Space on its row to expand it in place. For a long reply, Tab
-   moves into the text. Use the arrow keys, Page Up, Page Down, Home or End to
-   scroll, then Tab to **Open in reader**. Double-click the row or press Enter
-   to jump straight to that reply. Opening local
+   details instead. Under **Recent posts** in the Downloads thread details, press
+   Space on a reply to open it in place with its images, and Space again to show
+   an image in the gallery (see [Replies in the details panel](#replies-in-the-details-panel)).
+   Double-click the row or press Enter to jump straight to that reply. Opening local
    content never initiates a download. Saved media remain usable offline. Reading
    requires captured posts.
 
@@ -668,7 +667,9 @@ and the screen-reader name. When space runs out, optional actions such as
 **Export** and **Retry missing media** (German: **Exportieren** and
 **Fehlende Medien laden**) move into **More** first; after that the labels give
 way from right to left. The action icons themselves always stay on the row, and
-the details column can be widened up to 600 pixels.
+the details column can be widened up to 720 pixels. Drag the edge to resize it;
+double-click the edge to switch between 320 and 560 pixels. The width is kept
+for the next start.
 
 Die Detailleiste der ausgewählten Beobachtung zeigt neben jedem Aktionssymbol
 eine Beschriftung, solange die Zeile Platz hat. **Prüfen** startet die nächste
@@ -677,7 +678,9 @@ Bezeichnung bleibt im Tooltip und im Screenreader-Namen. Wird der Platz knapp,
 wandern optionale Aktionen wie **Exportieren** und **Fehlende Medien laden**
 zuerst in **Mehr**; danach weichen die Beschriftungen von rechts nach links.
 Die Symbole selbst bleiben immer in der Zeile, und die Detailspalte lässt sich
-bis 600 Pixel breit ziehen.
+bis 720 Pixel breit ziehen. Ziehe am Rand, um die Breite zu ändern; ein
+Doppelklick auf den Rand wechselt zwischen 320 und 560 Pixeln. Die Breite
+bleibt für den nächsten Start erhalten.
 
 To save a single thread as it stands, enter its address in **Downloads**, open
 **⋯** beside the URL field and choose **Archive thread once**. If the field is
@@ -1510,8 +1513,8 @@ adding a file is not permission to activate it or bypass a required review or
 restart. Image-filter access is still granted per rule scope, not by opening
 this page.
 
-The **Marketplace** button appears on this page with `MEOWCHAN_ENABLE_MARKETPLACE=1`.
-Under Marketplace settings, **Maximum repositories** defaults to **8** (range **1–32**).
+The plugin marketplace is not part of 1.2.0 and arrives with 1.4.0. Installing a
+local `.cs` plugin and your existing plugins work as before.
 
 Bundled source plugins can share one worker process: up to the configured
 number of delivered source plugins run as separate slots in the same host and
@@ -1585,9 +1588,9 @@ eine vertrauenswürdige `.cs`-Quelldatei aus. Das Hinzufügen aktiviert nichts u
 ersetzt weder Prüfung noch nötigen Neustart. Bildfilterzugriff erteilst du nach
 wie vor je Regelbereich, nicht durch Öffnen der Seite.
 
-Mit `MEOWCHAN_ENABLE_MARKETPLACE=1` erscheint auf der Seite **Marktplatz**.
-In den Marktplatz-Einstellungen lässt sich **Maximale Anzahl an Repositories**
-einstellen (Standard **8**, Bereich **1–32**).
+Der Plugin-Marktplatz ist nicht Teil von 1.2.0 und kommt mit 1.4.0. Das
+Installieren lokaler `.cs`-Plugins und deine vorhandenen Plugins funktionieren
+wie bisher.
 
 Mitgelieferte Quell-Plugins können sich einen Worker-Prozess teilen: Bis zur
 eingestellten Zahl laufen mitgelieferte Quell-Plugins als getrennte Slots im
@@ -1870,6 +1873,71 @@ If letter keys trigger actions by mistake, for example with speech input, turn o
 shortcuts** in Settings. Shortcuts with Ctrl or ⌘, the F-keys, Enter, Space and the
 arrow keys stay, and so do your own bindings.
 
+#### Replies in the details panel
+
+**Show details** opens the panel of the selected Downloads thread. Opened by
+keyboard, the focus moves into **Recent posts** as soon as the replies are loaded,
+so the next key works on the replies. Space never closes the panel. The keys are the
+same on every platform; macOS shows its glyphs for them (␣ ⎋ ↩ ← →).
+
+| Key | Action |
+| --- | --- |
+| Space | A closed reply opens in place with every image. Space again shows the current image in the gallery, limited to this thread. |
+| Left / Right | Switch between the images of an opened reply. With three or more, the current image is the large one. |
+| Up / Down | Select the previous or next reply. While a reply is open, the opening moves with the selection. |
+| Enter / double-click | Open the reply in the reader. |
+| Esc | One step back: the gallery, then the opened reply, then the details panel. |
+| Tab | From a closed reply to the **Post** and **Media** tabs; from an opened reply through its own buttons (quoted post, **Replies**) first to **Open in reader**, then to the tabs. Never to **Stop watching**. |
+
+A click on the head of a reply opens or folds it. A click on one of its images
+opens the gallery at that image. Rows carry no tooltip; screen readers read the
+keys and the full date of a reply as its help text.
+
+**Quotes inside an opened reply.** A click on a `>>N` in an opened reply opens the
+quoted post of the same thread compactly inside that reply, below its text, with
+its own header and the first lines of its text; the same quote again closes it.
+Resting the pointer on a `>>N` shows a small preview of the quoted post (the delay
+and size are the reader's own quote-preview settings). A quote that has no captured
+post stays inactive; a quote into another thread, a post a filter hides and a quote
+inside the compact post itself open the reader instead. Below the text, **Replies**
+lists the posts that answer the opened reply as `>>N` buttons (oldest first, then
+"+n more"); each opens that answer inside the reply the same way. Esc folds the
+quoted post first, then the reply. The number of lines of a quoted post and of
+listed answers are settings of the details panel (**Lines of a quoted post** 2–20,
+default 6; **Replies listed per post** 4–48, default 12). The answers need the
+complete thread, which is read once and shared with the Media tab.
+
+**Deutsch:** **Details anzeigen** öffnet die Leiste des in Downloads ausgewählten
+Threads. Wird sie per Tastatur geöffnet, springt der Fokus in **Letzte Posts**,
+sobald die Posts geladen sind. Die Leertaste schließt die Leiste nie. **Leertaste**
+klappt einen Post mit allen Bildern auf; ein zweites Mal zeigt sie das aktuelle
+Bild in der Galerie, beschränkt auf diesen Thread. **Links** und **Rechts** wechseln
+zwischen den Bildern eines offenen Posts (ab drei Bildern ist das aktuelle das
+große). **Hoch** und **Runter** wählen den vorigen oder nächsten Post; ist einer
+offen, wandert das Offene mit. **Eingabetaste** oder Doppelklick öffnet den Post im
+Reader. **Esc** geht eine Stufe zurück: Galerie, offener Post, Details-Leiste.
+**Tab** führt von einem geschlossenen Post zu den Tabs **Post** und **Medien**, von
+einem offenen Post zuerst zu **Im Reader öffnen** und dann zu den Tabs, nie zu
+**Beobachtung beenden**. Ein Klick auf den Kopf eines Posts klappt ihn auf oder zu,
+ein Klick auf ein Bild öffnet die Galerie bei diesem Bild. Zeilen zeigen keinen
+Tooltip; Screenreader lesen die Tasten und das volle Datum als Hilfetext.
+
+**Zitate im offenen Post.** Ein Klick auf ein `>>N` in einem offenen Post klappt den
+zitierten Post desselben Threads kompakt darin auf, unter dem Text, mit eigener
+Kopfzeile und den ersten Zeilen seines Textes; dasselbe Zitat noch einmal schließt
+ihn. Ruht der Zeiger auf einem `>>N`, erscheint eine kleine Vorschau des zitierten
+Posts (Verzögerung und Größe sind die Zitat-Vorschau-Einstellungen des Readers).
+Ein Zitat ohne erfassten Post bleibt ohne Wirkung; ein Zitat in einen anderen
+Thread, ein per Filter verborgener Post und ein Zitat im kompakten Post selbst
+öffnen den Reader. Unter dem Text listet **Antworten** die Posts, die den offenen
+Post zitieren, als `>>N`-Schaltflächen (älteste zuerst, danach „+n weitere“); jede
+öffnet diese Antwort auf dieselbe Weise im Post. **Esc** klappt zuerst den
+zitierten Post zu, dann den Post. Die Zeilenzahl eines zitierten Posts und die
+Zahl der aufgelisteten Antworten sind Einstellungen der Details-Leiste (**Zeilen
+eines zitierten Posts** 2–20, Standard 6; **Antworten pro Post in der Liste**
+4–48, Standard 12). Die Antworten brauchen den vollständigen Thread, der einmal
+gelesen und mit dem Medien-Tab geteilt wird.
+
 ### Header tagline and help notes
 
 In Settings → **Interface → Header tagline**, choose a fixed line, one per day,
@@ -2009,6 +2077,25 @@ to the same post in the Archive preview.
 **Im großen Reader weiterlesen** den aktuellen Thread. Mit **Esc** kehrst du
 zum selben Beitrag in der Archivvorschau zurück.
 
+### Bottom dock / Unteres Dock
+
+Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move focus into it. When focus is already inside an open dock, the same key collapses it back to its rail and returns focus to the previous element. Use the close button to hide the dock. **Toggle bottom dock** and **Switch bottom dock between half and full height** are available in the Command Palette for the active view. You can change both bindings in Settings. The height command starts without a shortcut.
+
+**Deutsch:** Drücke **Strg+Umschalt+B** (**⌘⇧B** auf macOS), um das untere Dock zu öffnen und den Fokus hineinzubewegen. Befindet sich der Fokus bereits in einem geöffneten Dock, klappt derselbe Tastenkombination es zurück auf die Schiene und gibt den Fokus an das vorherige Element zurück. Das Dock schließt sich mit dieser Taste nie vollständig; nutze seine Schließen-Aktion oder die Schiene, um es einzuklappen. Der Halb-/Voll-Umschalt ist ein separater Befehl ohne Standardtaste.
+
+**Downloads:** Posts and Media of the selected thread are the tabs of the bottom dock under the thread table (half open by default); the details panel keeps the facts, the actions and the opening post's short form, with a link to the dock. The dock remembers its state, height and tab for this view. A closed dock (rail or closed) reads nothing; in a narrow window it opens as an overlay, and the details panel and the dock overlay never open together. **Esc** inside the dock first closes the picture preview, then the open post, then returns from full to half, then moves the focus back to the table; it never closes the dock. The default, minimum and maximum height are settings (Interface).
+
+**Deutsch – Downloads:** Posts und Medien des ausgewählten Threads sind die Tabs des unteren Docks unter der Thread-Tabelle (standardmäßig halb geöffnet); das Detailpanel behält die Fakten, die Aktionen und die Kurzfassung des Eröffnungsposts samt Link zum Dock. Das Dock merkt sich Zustand, Höhe und Tab je Ansicht. Ein geschlossenes Dock (Schiene oder zu) liest nichts; in einem schmalen Fenster öffnet es als Overlay, Detailpanel und Dock-Overlay öffnen nie zugleich. **Esc** im Dock schließt zuerst die Bildvorschau, dann den offenen Post, dann geht es von voll zurück auf halb, dann wandert der Fokus zurück zur Tabelle; das Dock schließt Esc nie. Standard-, Mindest- und Maximalhöhe sind Einstellungen (Oberfläche).
+
+**Archive:** the reader has a bottom dock under its posts area. It shows the counterpart of what the reader shows: with the **Posts** tab in front the dock lists the thread's **Media** as a strip of small pictures; with **Saved media** in front it lists the thread's **Posts**, one line each. **Enter** or a double-click opens the medium in the gallery, or the post in the reader. The dock starts on its rail, remembers its state, height and tab for this view, and reads nothing while it is closed; in a narrow reader it opens as an overlay. The shortcut (⌘⇧B / Ctrl+Shift+B), Esc and the three heights work as in Downloads. A new profile shows the media sidebar on the right, beside the posts; a saved choice stays.
+
+**Deutsch – Archiv:** Der Reader hat unter dem Posts-Bereich ein unteres Dock. Es zeigt das Gegenstück zu dem, was der Reader zeigt: Steht der Tab **Posts** vorn, listet das Dock die **Medien** des Threads als Streifen kleiner Bilder; steht **Gespeicherte Medien** vorn, listet es die **Posts** des Threads, eine Zeile je Post. **Eingabetaste** oder Doppelklick öffnet das Medium in der Galerie oder den Post im Reader. Das Dock startet auf der Schiene, merkt sich Zustand, Höhe und Tab je Ansicht und liest nichts, solange es geschlossen ist; in einem schmalen Reader öffnet es als Overlay. Kürzel (⌘⇧B / Strg+Umschalt+B), Esc und die drei Höhen gelten wie bei Downloads. Ein neues Profil zeigt die Medienleiste rechts neben den Posts; eine gespeicherte Wahl bleibt.
+
+**Media library:** the page has a bottom dock under the tag list, the grid and the side panel. The grid is the main area, so the dock shows what lies around the selected medium: the **Post** tab the post it came from (a small picture and the text), the **From this thread** tab the thread's other media as a strip of small pictures, the selected one marked. **Enter** or a double-click on a picture selects that medium in the grid, or narrows the page to the thread when the grid does not show it. A downloaded provider medium or an imported file has no post and no thread; the tabs say so. The dock starts on its rail, remembers its state, height and tab for this view, and reads nothing while it is closed (no post is read, no picture decoded); in a narrow window it opens as an overlay. It is off in the focus mode and in an empty library. The shortcut (⌘⇧B / Ctrl+Shift+B), Esc and the three heights work as in Downloads.
+
+**Deutsch – Medienbibliothek:** Die Seite hat unter Tag-Liste, Raster und Seitenpanel ein unteres Dock. Das Raster ist die Hauptfläche, deshalb zeigt das Dock, was um das gewählte Medium liegt: der Tab **Post** den Post, aus dem es stammt (kleines Bild und Text), der Tab **Aus diesem Thread** die übrigen Medien des Threads als Streifen kleiner Bilder, das gewählte markiert. **Eingabetaste** oder Doppelklick auf ein Bild wählt dieses Medium im Raster aus oder schränkt die Seite auf den Thread ein, wenn das Raster es nicht zeigt. Ein geladenes Provider-Medium oder eine importierte Datei hat keinen Post und keinen Thread; die Tabs sagen das. Das Dock startet auf der Schiene, merkt sich Zustand, Höhe und Tab je Ansicht und liest nichts, solange es geschlossen ist (kein Post gelesen, kein Bild dekodiert); in einem schmalen Fenster öffnet es als Overlay. Im Fokusmodus und bei leerer Bibliothek ist es aus. Kürzel (⌘⇧B / Strg+Umschalt+B), Esc und die drei Höhen gelten wie bei Downloads.
+
+
 Back and **Back to …** for pages and overlays stand at the far left of their
 header row, before the title, separated by a gap and thin divider, and come first
 in the Tab order. The other buttons are right-aligned. This holds for the Archive
@@ -2028,7 +2115,9 @@ The gallery keeps **Back to {target}** at the far left, followed by the favorite
 heart and, when there is room, the rating stars. Tooltips and screen-reader names
 keep the full action and target, including in narrow rows. **Esc** first dismisses
 open controls such as a menu or help, then leaves fullscreen, and only then
-closes the gallery or the large Reader.
+closes the gallery or the large Reader. In the Downloads details panel, **Esc**
+closes the gallery, then folds the opened reply, and closes the panel only when no
+reply is open (see [Replies in the details panel](#replies-in-the-details-panel)).
 
 Dialogs keep their title-bar × at the right; information windows such as media
 details and About have no extra Close button. Esc first ends a local edit, recording
@@ -2434,6 +2523,9 @@ once, while new watches and **Check now** always start immediately. The two
 read budgets cap how many MiB per minute the background recheck of saved files
 and background folder hashing may read; gallery and manual folder requests read
 at full speed, and downloads, repairs and retries are not limited by them.
+**Contact sheet: maximum tiles** caps how many selected tiles a single PNG contact
+sheet export accepts (default 100, range 1 to 500); higher values increase memory
+use while rendering the sheet.
 The table gives their defaults and minimum/maximum values from Config.
 
 **Deutsch (zusätzliche Grenzen):** **Archiv-Tagfilter: Tags je Liste** begrenzt jede
@@ -2464,7 +2556,14 @@ Minute die Nachprüfung gespeicherter Dateien (Standard 64 MiB/min, 1 bis
 Foto-Ähnlichkeitsindizierung (Standard 64 MiB/min, 1 bis 4096 MiB/min) lesen
 dürfen; die Galerie und manuelle Ordneranfragen lesen mit voller Geschwindigkeit, und
 Downloads, Reparaturen und Wiederholungen begrenzen sie nicht.
+**Kontaktbogen: maximale Kachelzahl** begrenzt, wie viele ausgewählte Kacheln ein
+einzelner Kontaktbogen-PNG-Export aufnehmen darf (Standard 100, 1 bis 500); höhere
+Werte erhöhen den Speicherbedarf beim Erzeugen.
 Alle Größen sind binär: 1 KiB = 1024 Byte, 1 MiB = 1024 KiB.
+
+**English (archive list and reader find limits):** Under **Settings → Storage and limits**, **Archive list: threads per page** sets how many threads the archive results list loads per page (default 50, range 25 to 200; backlink lists keep their fixed 50-entry page size). Changing it aligns the current page and keeps the shown or selected thread reachable across paging, reveal and resume. Three settings bound **Find in thread** in the Reader: **Reader find: maximum posts scanned** (default 10000, range 1 to 100000), **Reader find: maximum hits** (default 10000, range 1 to 100000) and **Reader find: maximum text scanned (MiB)** (default 16 MiB, range 1 to 64 MiB). When a thread exceeds one of these limits, Reader find warns that results are incomplete and points to these settings.
+
+**Deutsch (Archivliste und Reader-Suchgrenzen):** Unter **Einstellungen → Speicher und Grenzen** legt **Archivliste: Threads pro Seite** fest, wie viele Threads die Archiv-Ergebnisliste pro Seite lädt (Standard 50, Bereich 25 bis 200; Backlink-Listen behalten ihre feste Seitengröße von 50). Beim Ändern bleibt die aktuelle Seite sauber ausgerichtet und der gewählte Thread über Pager, Thread-Reveal und Wiederaufnahme erreichbar. Drei Einstellungen begrenzen **Im Thread suchen** im Reader: **Reader-Suche: maximale geprüfte Posts** (Standard 10000, Bereich 1 bis 100000), **Reader-Suche: maximale Treffer** (Standard 10000, Bereich 1 bis 100000) und **Reader-Suche: maximale Textmenge (MiB)** (Standard 16 MiB, Bereich 1 bis 64 MiB). Greift eine Grenze, weist die Reader-Suche auf unvollständige Ergebnisse und diese Einstellungen hin.
 
 The last seven rows form the **Quick tagging** group (German: **Schnell-Taggen**).
 They size the [gallery tag panel](#gallery-tag-panel): chips, remembered recent
@@ -2633,14 +2732,42 @@ In the **Theme library** you can keep several named themes in the same profile.
    the name and colors in the editor. If the name is already in use, enter a
    different one. Choose **Apply** to save and activate the imported theme or
    **Cancel** to leave the profile as it was.
-5. The same picker opens KDE Plasma `.colors` and Base16 `.yaml` or `.yml`.
-   MeowChan imports five roles (background, panel, text, muted text and
-   accent) and builds the remaining colors from its Light or Dark base.
-   For Tinted Base16, MeowChan uses the `variant` field when present.
-   For KDE and Base16 files without a variant, it infers the base from
+5. The same picker opens KDE Plasma `.colors` and Base16 or Base24 `.yaml` or
+   `.yml`. MeowChan imports colors only, never window frames or effects. Base16
+   maps all 16 palette slots to background, panel, raised, hover, border, text,
+   muted text, hover text, accent, status, tag and statistics colors; Base24
+   maps all 24 slots and also fills cards, popups, selected chip outlines and
+   hover accents. KDE fills the same core roles plus about nine more
+   semantic roles when the scheme defines them. MeowChan builds every remaining
+   color from its Light or Dark base. An import report in the preview lists, per
+   role, what was taken directly, derived, adjusted for contrast or not used.
+   The Reader keeps its own color scheme unless it is set to **App theme**.
+   For Tinted Base16 and Base24, MeowChan uses the `variant` field when present.
+   For KDE and files without a variant, it infers the base from
    the background and text. MeowChan can adapt link and muted text colors and
    derived surfaces for readable text, with a note in the preview. Check the
    base, preview and contrast messages before applying. Exports from the library use MeowChan's `.theme.json`.
+6. The picker also opens VS Code color themes (`.json` or `.jsonc`, comments and
+   trailing commas allowed) and Windows Terminal color schemes (a single scheme or
+   a whole `settings.json`). MeowChan recognizes them by their content, not their
+   name, and never reads one of its own `.theme.json` files as a foreign theme or
+   the other way round. A `settings.json` with several schemes asks which one to
+   import. For VS Code, the workbench and terminal colors fill the background,
+   panel, text, muted text, accent, status, tag and statistics roles; semi-transparent
+   colors are blended with the background. A referenced base theme (`include`) is
+   never opened, only listed in the import report as not used, and code token colors
+   are not imported. Windows Terminal fills the background, text, muted text, accent,
+   status, tag and statistics roles from its 16 terminal colors. The largest foreign
+   file the import opens is **Settings → Storage and limits → Advanced: background, tray & pacing → Foreign
+   theme file: largest size (KiB)**: default 256, range 32 to 2048 KiB. A larger file is refused with a
+   message. MeowChan's own `.theme.json` stays limited to 32 KiB.
+7. Open a GTK or libadwaita `.css` palette in the same picker. MeowChan reads
+   named colors and palette variables from the selected file. On Linux,
+   **Import from desktop…** lists installed KDE and GTK palettes with the
+   active ones first. A desktop palette can include CSS files from its theme
+   directory. Adwaita may store its palette in GTK itself, in which case the
+   dialog explains how to choose a palette on disk. Set the CSS read limit
+   under **Storage and limits → Import**.
 
 **Remove theme…** asks before removing the selected named theme from the profile.
 If it was active, MeowChan uses its built-in Light or Dark base afterward.
@@ -2686,14 +2813,49 @@ Profil speichern.
    Namen und die Farben im Editor. Ist der Name bereits vergeben, gib einen
    anderen ein. Mit **Übernehmen** speicherst und aktivierst du das importierte
    Theme. Mit **Abbrechen** bleibt das Profil wie zuvor.
-5. Dieselbe Dateiauswahl öffnet KDE-Plasma-`.colors` und Base16-`.yaml` oder
-   `.yml`. MeowChan übernimmt fünf Farbrollen (Hintergrund, Fläche, Text,
-   gedämpfter Text und Akzent) und erzeugt die übrigen Farben aus der
-   hellen oder dunklen Basis. Bei Tinted Base16 gilt das Feld `variant`,
-   sofern es angegeben ist. Bei KDE und Base16 ohne Variante leitet
+5. Dieselbe Dateiauswahl öffnet KDE-Plasma-`.colors` sowie Base16- oder
+   Base24-`.yaml` und `.yml`. MeowChan übernimmt nur Farben, nie Fensterrahmen
+   oder Effekte. Base16 ordnet alle 16 Palettenplätze Hintergrund, Fläche,
+   Erhöhung, Hover, Rand, Text, gedämpftem Text, Hover-Text, Akzent sowie
+   Status-, Tag- und Statistikfarben zu; Base24 ordnet alle 24 Plätze zu und
+   füllt zusätzlich Karten, Popups, Auswahlränder für Chips und Akzent-Hover.
+   KDE füllt dieselben
+   Kernrollen und rund neun weitere semantische Rollen, wenn das Schema sie
+   enthält. Alle übrigen Farben erzeugt MeowChan aus der hellen oder dunklen
+   Basis. Ein Importbericht in der Vorschau nennt je Rolle, was direkt
+   übernommen, abgeleitet, für den Kontrast angepasst oder nicht verwendet
+   wurde. Der Reader behält sein eigenes Farbschema, außer er steht auf
+   **App-Farbschema**. Bei Tinted Base16 und Base24 gilt das Feld `variant`,
+   sofern es angegeben ist. Bei KDE und Dateien ohne Variante leitet
    MeowChan die Basis aus Hintergrund und Text ab. Für lesbaren Text kann
    MeowChan Linkfarben, gedämpfte Schriftfarben und abgeleitete Flächen anpassen.
    Die Vorschau weist darauf hin. Prüfe Basis und Kontrasthinweise vor dem Übernehmen. Die Bibliothek exportiert MeowChan-`.theme.json`.
+6. Die Dateiauswahl öffnet auch VS-Code-Farbthemes (`.json` oder `.jsonc`,
+   Kommentare und abschließende Kommas erlaubt) und Windows-Terminal-Farbschemata
+   (ein einzelnes Schema oder eine ganze `settings.json`). MeowChan erkennt sie am
+   Inhalt, nicht am Namen, und liest nie ein eigenes `.theme.json` als fremdes
+   Theme oder umgekehrt. Enthält eine `settings.json` mehrere Schemata, fragt
+   MeowChan, welches importiert werden soll. Bei VS Code füllen die Workbench-
+   und Terminalfarben Hintergrund, Fläche, Text, gedämpften Text, Akzent sowie
+   Status-, Tag- und Statistikrollen; halbtransparente Farben werden mit dem
+   Hintergrund verrechnet. Ein referenziertes Basis-Theme (`include`) wird nie
+   geöffnet, sondern im Importbericht nur als nicht verwendet aufgeführt;
+   Code-Token-Farben werden nicht übernommen. Windows Terminal füllt Hintergrund,
+   Text, gedämpften Text, Akzent sowie Status-, Tag- und Statistikrollen aus seinen
+   16 Terminalfarben. Die größte fremde Datei, die der Import öffnet, stellst du
+   unter **Einstellungen → Speicher und Grenzen → Erweitert: Hintergrund, Tray &
+   Taktung → Fremde Theme-Datei: größte Größe (KiB)** ein:
+   Standard 256, Bereich 32 bis 2048 KiB. Eine größere Datei wird mit einer
+   Meldung abgelehnt. Das eigene `.theme.json` von MeowChan bleibt auf 32 KiB
+   begrenzt.
+7. Öffne eine GTK- oder libadwaita-Palette als `.css` in derselben Dateiauswahl.
+   MeowChan liest benannte Farben und Palettenvariablen aus der gewählten Datei.
+   Unter Linux listet **Vom Desktop importieren…** installierte KDE- und
+   GTK-Paletten auf und zeigt aktive Paletten zuerst. Eine Desktop-Palette
+   kann CSS-Dateien aus ihrem Theme-Verzeichnis einbinden. Wenn Adwaita seine
+   Palette in GTK selbst speichert, erklärt der Dialog, wie du eine Palette
+   als Datei auswählst. Das CSS-Leselimit findest du unter
+   **Speicher und Grenzen → Import**.
 
 **Theme entfernen…** fragt nach, bevor das ausgewählte eigene Theme aus dem
 Profil entfernt wird. War es aktiv, verwendet MeowChan danach seine eingebaute
@@ -2718,9 +2880,17 @@ not save, discard or change that draft. The JSON includes `SchemaVersion` and
 `ExportedBy` but omits window geometry, first-run/notice state, integrity consent,
 session pause, the last export/frame directories and last-used Status segment.
 Download paths and shortcut bindings are included: review the file before sharing
-it. This is not an archive, plugin, credential or whole-profile backup, and there
-is no settings-import UI yet. Canceling the picker leaves the draft alone; an
-export error is shown on the settings page without saving the draft.
+it. This is not an archive, plugin, credential or whole-profile backup. Canceling
+the picker leaves the draft alone; an export error is shown on the settings page
+without saving the draft.
+
+To load a portable settings file, choose **Import settings into draft…** under
+**More settings actions** and pick a JSON export. Import validates the schema
+(schema version 1) and value ranges, ignores profile-local state, and loads
+portable settings (including download path and shortcut bindings) into the unsaved
+draft only. You still need **Save** to apply them; **Discard draft** returns to
+your saved settings. Canceling the picker or selecting an invalid or unsupported
+file leaves your existing draft unchanged and shows an error on the settings page.
 
 **Deutsch:** Nutze **Abschnitt zurücksetzen…** neben einer der sieben bearbeitbaren
 Abschnittsüberschriften (Oberfläche, Lesen & Medien, Downloads, Speicher und Grenzen,
@@ -2742,9 +2912,18 @@ Ersteinrichtungs-/Hinweiszustände, Integritätserlaubnisse, Sitzungspause, zule
 benutzten Export-/Einzelbildordner oder zuletzt geöffneten Status-Bereich.
 Downloadpfade und Tastenkürzel sind enthalten: Prüfe die Datei vor dem Weitergeben.
 Sie ersetzt keine Archiv-, Plugin-, Zugangsdaten- oder vollständige Profilsicherung.
-Eine Oberfläche zum Importieren von Einstellungen gibt es noch nicht. Brichst du
-die Dateiauswahl ab oder schlägt der Export fehl, bleibt dein Entwurf unverändert;
-ein Exportfehler wird auf der Einstellungsseite angezeigt.
+Brichst du die Dateiauswahl ab oder schlägt der Export fehl, bleibt dein Entwurf
+unverändert; ein Exportfehler wird auf der Einstellungsseite angezeigt.
+
+Um eine portable Einstellungsdatei zu laden, wähle unter **Weitere
+Einstellungsaktionen** den Eintrag **Einstellungen in Entwurf importieren…** und
+eine JSON-Exportdatei. Der Import prüft Schema (Schemaversion 1) und Wertebereiche,
+ignoriert profil-lokale Zustände und lädt portable Einstellungen (einschließlich
+Downloadpfad und Tastenkürzeln) ausschließlich in den ungespeicherten Entwurf.
+Erst **Speichern** übernimmt sie; **Entwurf verwerfen** stellt wieder deine
+gespeicherten Einstellungen her. Brichst du die Auswahl ab oder ist die Datei
+ungültig beziehungsweise hat ein fremdes Schema, bleibt dein bisheriger Entwurf
+unverändert und ein Fehler wird auf der Einstellungsseite angezeigt.
 
 ### Work-view overview and switch notice
 
@@ -2868,18 +3047,17 @@ sind davon getrennt; der Schalter pausiert keine Suchbeobachtungen.
 
 Normal HTTP traffic, including source requests, downloads and update checks,
 uses the system proxy settings. Booru requests that carry
-account credentials (including account verification) and requests to the
-plugin marketplace connect directly, without using the system proxy. If the
-HTTP client cannot establish a proxy tunnel, **Status → Diagnostics** shows
-**Proxy tunnel failed**. Any HTTP status shown for this error comes from the proxy.
+account credentials (including account verification) connect directly, without
+using the system proxy. If the HTTP client cannot establish a proxy tunnel,
+**Status → Diagnostics** shows **Proxy tunnel failed**. Any HTTP status shown
+for this error comes from the proxy.
 
 Normale HTTP-Anfragen, etwa Quellenanfragen, Downloads und Updateprüfungen,
 folgen den Systemproxy-Einstellungen. Booru-Anfragen mit
-Kontozugangsdaten (einschließlich Kontoprüfungen) und Anfragen an den
-Plugin-Marktplatz gehen direkt und nutzen den Systemproxy nicht. Kann der
-HTTP-Client keinen Proxy-Tunnel aufbauen, zeigt **Status → Diagnose**
-**Proxy-Tunnel fehlgeschlagen** an. Ein dabei angezeigter HTTP-Status stammt
-vom Proxy.
+Kontozugangsdaten (einschließlich Kontoprüfungen) gehen direkt und nutzen den
+Systemproxy nicht. Kann der HTTP-Client keinen Proxy-Tunnel aufbauen, zeigt
+**Status → Diagnose** **Proxy-Tunnel fehlgeschlagen** an. Ein dabei
+angezeigter HTTP-Status stammt vom Proxy.
 
 <!-- RELEASE-GALLERY-1.2.0:START:help-status -->
 <!--
@@ -2892,6 +3070,32 @@ vom Proxy.
 </table>
 -->
 <!-- RELEASE-GALLERY-1.2.0:END -->
+
+### Log files / Protokolldateien
+
+**Open log folder** opens the folder with MeowChan's log files in your file manager. You find it under
+**Status → Diagnostics**, in **About** and in the start-error window (together with **Open profile folder**
+when the profile settings need recovery). The action is disabled when the session writes no log files.
+Log files stay on your computer and are never sent anywhere.
+
+| Platform | Log folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\MeowChan\Logs` |
+| macOS | `~/Library/Logs/MeowChan` |
+| Linux | `$XDG_STATE_HOME/MeowChan/logs` (fallback `~/.local/state/MeowChan/logs`) |
+
+Each file (`meowchan-*.log`) holds up to **8 MiB**; MeowChan keeps up to **10** files and removes files older
+than **14** days. Folder sessions (`folderSession`) write no log files.
+
+**Protokollordner öffnen** öffnet den Ordner mit den Protokolldateien von MeowChan im Dateimanager. Die Aktion
+steht unter **Status → Diagnose**, in **Über** und im Startfehlerfenster (dort zusammen mit **Profilordner öffnen**,
+wenn die Profileinstellungen wiederhergestellt werden müssen). Schreibt die Sitzung keine Protokolldateien, ist sie
+deaktiviert. Die Dateien bleiben auf Ihrem Rechner und werden nirgends hingeschickt.
+
+Pfade: Windows `%LOCALAPPDATA%\MeowChan\Logs`, macOS `~/Library/Logs/MeowChan`, Linux
+`$XDG_STATE_HOME/MeowChan/logs` (Ersatz `~/.local/state/MeowChan/logs`). Jede Datei (`meowchan-*.log`) umfasst bis
+zu **8 MiB**; MeowChan behält bis zu **10** Dateien und löscht Dateien nach **14** Tagen. Ordner-Sitzungen
+(`folderSession`) schreiben keine Protokolldateien.
 
 ### Statistics and disk traffic
 
@@ -3160,6 +3364,102 @@ Bundled archives and AppImages avoid a separate VLC installation. Linux still ne
 A damaged bundled runtime or invalid package metadata shows a package repair hint instead: re-extract the complete archive or obtain a fresh AppImage. Bundled packages never silently switch to system VLC. Corrupt, unreadable or unsupported media files remain individual preview/playback errors and leave their originals intact.
 
 Desktop packages contain the application, runtime, icon and legal notices. This guide, screenshots, release notes and developer documentation stay on GitHub; they are not extra files to look for inside the download.
+
+### Linux window effects and compositor recipes
+
+**English:** Window material defaults to **Off** on Linux (opt-in). When enabled, effects only tint or soften the application shell (title bar, sidebars, dialogs, settings, about): the media viewer and LibVLC video surface always remain **opaque** (under X11/XWayland, a transparent top-level window uses a 32-bit ARGB visual while the embedded LibVLC child window stays 24-bit opaque). Window material turns off automatically in fullscreen, high-contrast mode, and when the battery/RDP setting disables effects, falling back to an opaque theme surface with no extra cost when off and no impact on gallery scrolling. Where `org.freedesktop.portal.Settings` (`org.freedesktop.appearance` `accent-color`) is available, MeowChan reads the portal accent color with a silent fallback when no portal is present.
+
+MeowChan sets its X11/XWayland `WM_CLASS` to **`MeowChan`**. **Blur** is offered only when **KWin** is detected, and **Transparent** without blur is never chosen automatically:
+
+- **KDE / KWin:** Select **Blur** in MeowChan. KWin blurs behind the shell automatically via `_KDE_NET_WM_BLUR_BEHIND_REGION` (X11 and XWayland).
+- **Hyprland:** Select **Transparent** with a tint, ensure `decoration:blur:enabled = true`, and match `WM_CLASS` `MeowChan` in `~/.config/hypr/hyprland.conf`:
+
+```ini
+windowrule = opacity 0.90 0.85, match:class ^(MeowChan)$
+# Older Hyprland releases:
+# windowrulev2 = opacity 0.90 0.85, class:^(MeowChan)$
+```
+
+- **SwayFX:** Select **Transparent** and configure blur in `~/.config/sway/config` (standard Sway without SwayFX has no blur):
+
+```ini
+blur enable
+blur_xray disable
+blur_passes 2
+blur_radius 5
+for_window [class="^MeowChan$"] opacity 0.92
+```
+
+- **niri (≥ 26.04):** Select **Transparent** and add a rule in `~/.config/niri/config.kdl`:
+
+```kdl
+window-rule {
+    match app-id="^MeowChan$"
+    background-effect {
+        blur true
+    }
+}
+```
+
+- **Wayfire:** Select **Transparent** and enable the `blur` plugin (for example `kawase`) in `~/.config/wayfire.ini`.
+- **picom (X11):** Select **Transparent** and enable Kawase blur in `~/.config/picom/picom.conf`:
+
+```ini
+blur-method = "dual_kawase";
+blur-strength = 5;
+blur-background = true;
+# Optional exclusion if you want an opaque shell despite global blur:
+# blur-background-exclude = [ "class_g = 'MeowChan'" ];
+```
+
+- **GNOME (Mutter) — warning (no blur):** Under X11/XWayland, GNOME/Mutter provides no background blur (native `ext-background-effect` is Wayland-only in GNOME 51+, otherwise only extensions such as Blur my Shell). Selecting **Transparent** shows unblurred desktop content behind the window and reduces readability; keep window material **Off**.
+
+**Deutsch:** Fenstermaterial steht unter Linux standardmäßig auf **Aus** (Opt-in). Wenn aktiviert, betreffen Effekte nur die App-Oberfläche (Titelleiste, Seitenleisten, Dialoge, Einstellungen, Über): Medienbetrachter und LibVLC-Videofläche bleiben immer **opak** (unter X11/XWayland nutzt ein transparentes Top-Level-Fenster ein 32-Bit-ARGB-Visual, während das eingebettete LibVLC-Kindfenster 24-Bit-opak bleibt). Im Vollbild, im Hochkontrastmodus sowie bei aktivem „Effekte im Akkubetrieb/RDP aus“ wird das Material automatisch deaktiviert und fällt auf eine opake Theme-Fläche zurück — ohne Kosten im Zustand „Aus“ und ohne Auswirkung auf das Galerie-Scrolling. Steht das XDG-Desktop-Portal (`org.freedesktop.appearance` `accent-color`) bereit, liest MeowChan die Akzentfarbe aus dem Portal; ohne Portal greift ein stiller Rückfall.
+
+MeowChan setzt unter X11/XWayland die `WM_CLASS` **`MeowChan`**. **Blur** wird unter Linux nur angeboten, wenn **KWin** erkannt wird; **Transparent** ohne Blur wird nie automatisch gewählt:
+
+- **KDE / KWin:** Wähle in MeowChan **Blur**. KWin zeichnet den Hintergrund automatisch über `_KDE_NET_WM_BLUR_BEHIND_REGION` weich (X11 und XWayland).
+- **Hyprland:** Wähle **Transparent** mit Tint, aktiviere `decoration:blur:enabled = true` und passe eine Regel für `WM_CLASS` `MeowChan` in `~/.config/hypr/hyprland.conf` an:
+
+```ini
+windowrule = opacity 0.90 0.85, match:class ^(MeowChan)$
+# Ältere Hyprland-Versionen:
+# windowrulev2 = opacity 0.90 0.85, class:^(MeowChan)$
+```
+
+- **SwayFX:** Wähle **Transparent** und konfiguriere Blur in `~/.config/sway/config` (normales Sway ohne SwayFX hat keinen Blur):
+
+```ini
+blur enable
+blur_xray disable
+blur_passes 2
+blur_radius 5
+for_window [class="^MeowChan$"] opacity 0.92
+```
+
+- **niri (≥ 26.04):** Wähle **Transparent** und ergänze eine Regel in `~/.config/niri/config.kdl`:
+
+```kdl
+window-rule {
+    match app-id="^MeowChan$"
+    background-effect {
+        blur true
+    }
+}
+```
+
+- **Wayfire:** Wähle **Transparent** und aktiviere das `blur`-Plugin (z. B. `kawase`) in `~/.config/wayfire.ini`.
+- **picom (X11):** Wähle **Transparent** und aktiviere Kawase-Blur in `~/.config/picom/picom.conf`:
+
+```ini
+blur-method = "dual_kawase";
+blur-strength = 5;
+blur-background = true;
+# Optionale Ausnahme, falls das Fenster trotz globalem Blur opak bleiben soll:
+# blur-background-exclude = [ "class_g = 'MeowChan'" ];
+```
+
+- **GNOME (Mutter) — Warnung (kein Blur):** Unter X11/XWayland bietet GNOME/Mutter keine Hintergrundunschärfe (`ext-background-effect` kommt erst mit GNOME 51 unter Wayland; sonst nur Erweiterungen wie Blur my Shell). Mit **Transparent** scheint der Desktop unweichgezeichnet durch und die Lesbarkeit leidet; belasse das Fenstermaterial auf **Aus**.
 
 ## Images, search and navigation
 
@@ -3578,6 +3878,31 @@ gespeichert. Die aktuellen Filter und die Sortierung gelten für das Medienraste
 Ein Album kann eine andere verfügbare Fundstelle derselben Datei verwenden.
 Nicht verfügbare Mitglieder bleiben bis zum Entfernen an ihrer Position. Beim
 Entfernen eines Mitglieds und beim Löschen des Albums bleiben die Dateien erhalten.
+
+### Contact sheet / Kontaktbogen
+
+Select media tiles in **Media** and choose **Contact sheet…** in the selection bar
+(under **More** when the bar is narrow). Optionally tick **Include file names in
+the PNG**, then choose a destination folder and file name. The save dialog suggests
+a timestamped name (`contact-sheet-YYYYMMDD-HHMMSS.png`); if a file already exists
+at the chosen destination, MeowChan writes to a unique sibling name (`-2`, `-3`, …)
+in the same folder without overwriting existing files. The selection bar also shows
+the total size of the selected saved files and offers **Invert selection**
+(`Ctrl+Shift+V`, macOS `⇧⌘V`). You can configure the maximum tile count per contact
+sheet under **Settings → Storage and limits** (**Contact sheet: maximum tiles**,
+default 100, range 1–500).
+
+Markiere in **Medien** Kacheln und wähle in der Auswahlleiste **Kontaktbogen…**
+(bei schmaler Leiste unter **Mehr**). Optional kannst du **Dateinamen ins PNG
+übernehmen** aktivieren und anschließend Zielordner und Dateinamen wählen. Der
+Speicherdialog schlägt einen Namen mit Zeitstempel vor
+(`contact-sheet-YYYYMMDD-HHMMSS.png`); existiert am Ziel bereits eine Datei,
+schreibt MeowChan im selben Ordner unter einem eindeutigen Namen (`-2`, `-3`, …),
+ohne vorhandene Dateien zu überschreiben. Die Auswahlleiste zeigt zudem die
+Gesamtgröße der ausgewählten gespeicherten Dateien und bietet **Auswahl umkehren**
+(`Strg+Umschalt+V`, macOS `⇧⌘V`). Die maximale Kachelzahl pro Kontaktbogen lässt
+sich unter **Einstellungen → Speicher und Grenzen** einstellen (**Kontaktbogen:
+maximale Kachelzahl**, Standard 100, Bereich 1–500).
 
 ### Filter chips and focus mode
 
@@ -4176,10 +4501,10 @@ to remove it. A medium that cannot be tagged, for example without a bound versio
 or while the tag index is unavailable, shows the reason with a disabled field
 instead of writing to the previous medium.
 
-**Keys.** In the suggestion strip, Alt+1 through Alt+9 (Option+1 through Option+9
-on macOS) toggle the numbered suggestions by default. The letter shown on a chip
-also toggles it while focus is in the strip. On Windows and Linux, Alt+number also
-works in the tag field. On macOS, Option+number in the tag field goes to text input.
+**Keys.** Alt+1 through Alt+9 (Control+1 through Control+9 on macOS) toggle the
+numbered suggestions by default, both in the tag field and in the suggestion strip.
+The letter shown on a chip also toggles it while focus is in the strip. On macOS,
+Option+number in the tag field goes to text input.
 Page Down and Page Up show the next or previous medium and keep the
 field focused; the counter reads “Medium 4 of 27” or “Medium 4 of at least 27” while
 more threads are still being resolved. Ctrl+Enter (Command+Enter) adds the typed

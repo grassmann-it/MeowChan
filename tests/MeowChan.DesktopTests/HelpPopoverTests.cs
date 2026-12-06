@@ -1,11 +1,16 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -345,6 +350,202 @@ public sealed class HelpPopoverTests : IDisposable
         Assert.Equal("360", Setter(styles, "ToolTip", "MaxWidth"));
         Assert.Equal("Wrap", Setter(styles, "ToolTip TextBlock", "TextWrapping"));
         Assert.Equal("Disabled", Setter(styles, "ToolTip ScrollViewer, ToolTip /template/ ScrollViewer", "HorizontalScrollBarVisibility"));
+    }
+
+    [Fact]
+    public void EscapeFromHelpPopoverReturnsFocusToOpenerButton() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var (window, helpButton, textBox) = CreateFocusHost();
+        try
+        {
+            StackPanel body = OpenHelpPopover(window, helpButton);
+            Assert.False(helpButton.IsFocused);
+
+            TopLevel focusRoot = TopLevel.GetTopLevel(body) ?? window;
+            focusRoot.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            (focusRoot.PlatformImpl != null ? focusRoot : window).KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.False(helpButton.Popover.IsOpen);
+            Assert.True(helpButton.IsFocused);
+            Assert.False(textBox.IsFocused);
+        }
+        finally
+        {
+            helpButton.Popover.Hide();
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ClosingByClickingAnotherTextBoxPreservesTextBoxFocusAndImmediateTyping(bool focusBeforeClose) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var (window, helpButton, textBox) = CreateFocusHost();
+        try
+        {
+            OpenHelpPopover(window, helpButton);
+            Point textBoxCenter = textBox.TranslatePoint(new Rect(textBox.Bounds.Size).Center, window)!.Value;
+
+            if (focusBeforeClose)
+            {
+                // Focus switches to the text box before the popup's Closed event fires.
+                Assert.True(textBox.Focus(NavigationMethod.Pointer));
+                helpButton.Popover.Hide();
+            }
+            else
+            {
+                // Popup closes first and the click focuses the text box before the Input dispatcher turn runs.
+                helpButton.Popover.Hide();
+                window.MouseDown(textBoxCenter, MouseButton.Left);
+                window.MouseUp(textBoxCenter, MouseButton.Left);
+            }
+
+            Assert.False(helpButton.Popover.IsOpen);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.True(textBox.IsFocused);
+            Assert.False(helpButton.IsFocused);
+            window.KeyTextInput("abc");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("abc", textBox.Text);
+        }
+        finally
+        {
+            helpButton.Popover.Hide();
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void MoreLinkClosesPopoverWithoutPullingFocusBackToOpenerButton() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TextBox? destination = null;
+        bool moreInvoked = false;
+        var (window, helpButton, textBox) = CreateFocusHost(() =>
+        {
+            moreInvoked = true;
+            Assert.True(destination!.Focus(NavigationMethod.Pointer));
+        });
+        destination = textBox;
+        try
+        {
+            StackPanel body = OpenHelpPopover(window, helpButton);
+            Button moreLink = Assert.IsType<Button>(body.Children[^1]);
+            moreLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.True(moreInvoked);
+            Assert.False(helpButton.Popover.IsOpen);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.True(textBox.IsFocused);
+            Assert.False(helpButton.IsFocused);
+            window.KeyTextInput("abc");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("abc", textBox.Text);
+        }
+        finally
+        {
+            helpButton.Popover.Hide();
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void ImmediateCloseBeforeOpenedFocusRunsPreservesNewFocus() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var (window, helpButton, textBox) = CreateFocusHost();
+        try
+        {
+            helpButton.Popover.ShowAt(helpButton);
+            Assert.True(helpButton.Popover.IsOpen);
+            // Close before the deferred Opened focus callback runs on DispatcherPriority.Input.
+            helpButton.Popover.Hide();
+            Assert.True(textBox.Focus(NavigationMethod.Pointer));
+
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.False(helpButton.Popover.IsOpen);
+            Assert.True(textBox.IsFocused);
+            Assert.False(helpButton.IsFocused);
+            window.KeyTextInput("abc");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("abc", textBox.Text);
+        }
+        finally
+        {
+            helpButton.Popover.Hide();
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void EscapeDoesNotOverwriteFocusMovedBeforeDeferredReturnRuns() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var (window, helpButton, textBox) = CreateFocusHost();
+        EventHandler? moveToTextBox = null;
+        moveToTextBox = (_, _) =>
+        {
+            helpButton.Popover.Closed -= moveToTextBox;
+            Assert.True(textBox.Focus(NavigationMethod.Pointer));
+        };
+        try
+        {
+            StackPanel body = OpenHelpPopover(window, helpButton);
+            helpButton.Popover.Closed += moveToTextBox;
+
+            TopLevel focusRoot = TopLevel.GetTopLevel(body) ?? window;
+            focusRoot.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            (focusRoot.PlatformImpl != null ? focusRoot : window).KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.False(helpButton.Popover.IsOpen);
+            Assert.True(textBox.IsFocused);
+            Assert.False(helpButton.IsFocused);
+        }
+        finally
+        {
+            helpButton.Popover.Closed -= moveToTextBox;
+            helpButton.Popover.Hide();
+            window.Close();
+        }
+    });
+
+    private static (Window Window, HelpButton Help, TextBox Field) CreateFocusHost(Action? more = null)
+    {
+        TextBox field = new() { Width = 240, HorizontalAlignment = HorizontalAlignment.Left };
+        HelpButton help = new() { HelpKey = "help.stats", HorizontalAlignment = HorizontalAlignment.Left, More = more };
+        StackPanel root = new() { Spacing = 16, Children = { field, help } };
+        Window window = new() { Width = 640, Height = 700, Content = root };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        return (window, help, field);
+    }
+
+    private static StackPanel OpenHelpPopover(Window window, HelpButton help)
+    {
+        help.Popover.ShowAt(help);
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Assert.True(help.Popover.IsOpen);
+        StackPanel body = Assert.IsType<StackPanel>(help.Popover.Content);
+        Assert.True(body.IsFocused);
+        return body;
     }
 
     private static IEnumerable<Avalonia.LogicalTree.ILogical> LogicalDescendants(Avalonia.LogicalTree.ILogical root) =>

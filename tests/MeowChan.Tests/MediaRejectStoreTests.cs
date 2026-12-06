@@ -225,14 +225,62 @@ public sealed class MediaRejectStoreTests
         using TempDirectory temp = new();
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         string path = Path.Combine(temp.Path, MediaRejectStore.FileName);
-        byte[] full = Document(1, 1, Enumerable.Range(0, MediaRejectStore.MaximumEntries).Select(Key).ToArray());
+        byte[] full = Document(1, 1, Enumerable.Range(0, ProfileStoreLimits.DefaultDeletionMarkEntries).Select(Key).ToArray());
         File.WriteAllBytes(path, full);
         MediaRejectStore store = new(lease);
-        Assert.Equal(MediaRejectStore.MaximumEntries, store.Read().Keys.Count);
-        Assert.Throws<InvalidDataException>(() => store.Set(Key(MediaRejectStore.MaximumEntries), true));
+        Assert.Equal(ProfileStoreLimits.DefaultDeletionMarkEntries, store.Read().Keys.Count);
+        Assert.Throws<InvalidDataException>(() => store.Set(Key(ProfileStoreLimits.DefaultDeletionMarkEntries), true));
         Assert.Equal(full, File.ReadAllBytes(path));
         Assert.True(store.Set(Key(0), false).Changed);
-        Assert.True(store.Set(Key(MediaRejectStore.MaximumEntries), true).Changed);
+        Assert.True(store.Set(Key(ProfileStoreLimits.DefaultDeletionMarkEntries), true).Changed);
+    }
+
+    [Fact]
+    public void ConfiguredEntryLimitStopsGrowthTagsTheRefusalAndStillAllowsUnmarkingAfterLowering()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        MediaRejectStore store = new(lease);
+        lease.StoreLimits.DeletionMarkEntries = ProfileStoreLimits.MinimumDeletionMarkEntries;
+        for (int i = 0; i < ProfileStoreLimits.MinimumDeletionMarkEntries; i++) Assert.True(store.Set(Key(i), true).Changed);
+        InvalidDataException refused = Assert.Throws<InvalidDataException>(() => store.Set(Key(100_000), true));
+        Assert.True(PrivateStoreLimit.TryDescribe(refused, out PrivateStoreLimitKind kind, out long limit));
+        Assert.Equal(PrivateStoreLimitKind.DeletionMarkEntries, kind);
+        Assert.Equal(ProfileStoreLimits.MinimumDeletionMarkEntries, limit);
+        Assert.Equal(ProfileStoreLimits.MinimumDeletionMarkEntries, store.Read().Keys.Count);
+
+        // A limit raised above the old fixed value is honoured, and a later lowering never makes the file unreadable.
+        lease.StoreLimits.DeletionMarkEntries = ProfileStoreLimits.DefaultDeletionMarkEntries + 10;
+        for (int i = ProfileStoreLimits.MinimumDeletionMarkEntries; i < ProfileStoreLimits.DefaultDeletionMarkEntries + 10; i++)
+            Assert.True(store.Set(Key(i), true).Changed);
+        lease.StoreLimits.DeletionMarkEntries = ProfileStoreLimits.MinimumDeletionMarkEntries;
+        Assert.Equal(ProfileStoreLimits.DefaultDeletionMarkEntries + 10, store.Read().Keys.Count);
+        Assert.Throws<InvalidDataException>(() => store.Set(Key(200_000), true));
+        Assert.True(store.Set(Key(0), false).Changed);
+        Assert.Equal(ProfileStoreLimits.DefaultDeletionMarkEntries + 9, store.Read().Keys.Count);
+    }
+
+    [Fact]
+    public void ConfiguredFileLimitStopsGrowthTagsTheRefusalAndStillAllowsUnmarking()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        string path = Path.Combine(temp.Path, MediaRejectStore.FileName);
+        const int count = 9_000;
+        byte[] big = Document(1, 1, Enumerable.Range(0, count).Select(Key).ToArray());
+        Assert.True(big.Length > ProfileStoreLimits.MinimumDeletionMarkFileBytes);
+        File.WriteAllBytes(path, big);
+        lease.StoreLimits.DeletionMarkEntries = 20_000;
+        lease.StoreLimits.DeletionMarkFileBytes = ProfileStoreLimits.MinimumDeletionMarkFileBytes;
+        MediaRejectStore store = new(lease);
+        Assert.Equal(count, store.Read().Keys.Count);
+        InvalidDataException refused = Assert.Throws<InvalidDataException>(() => store.Set(Key(count), true));
+        Assert.True(PrivateStoreLimit.TryDescribe(refused, out PrivateStoreLimitKind kind, out long limit));
+        Assert.Equal(PrivateStoreLimitKind.DeletionMarkFile, kind);
+        Assert.Equal(ProfileStoreLimits.MinimumDeletionMarkFileBytes, limit);
+        Assert.Equal(big, File.ReadAllBytes(path));
+        Assert.True(store.Set(Key(0), false).Changed);
+        Assert.Equal(count - 1, store.Read().Keys.Count);
     }
 
     [Fact]
@@ -241,11 +289,11 @@ public sealed class MediaRejectStoreTests
         using TempDirectory temp = new();
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         string path = Path.Combine(temp.Path, MediaRejectStore.FileName);
-        using (FileStream stream = File.Create(path)) stream.SetLength(MediaRejectStore.MaximumFileBytes + 1L);
+        using (FileStream stream = File.Create(path)) stream.SetLength(ProfileStoreLimits.DeletionMarkFileCeilingBytes + 1L);
         MediaRejectStore store = new(lease);
         Assert.Throws<ProfileDocumentTooLargeException>(() => store.Read());
         Assert.Throws<ProfileDocumentTooLargeException>(() => store.Set(Key(1), true));
-        Assert.Equal(MediaRejectStore.MaximumFileBytes + 1L, new FileInfo(path).Length);
+        Assert.Equal(ProfileStoreLimits.DeletionMarkFileCeilingBytes + 1L, new FileInfo(path).Length);
     }
 
     private static byte[] Document(int version, long revision, FavoriteAssetKey[] entries) =>

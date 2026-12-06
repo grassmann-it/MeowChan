@@ -409,20 +409,15 @@ public partial class MainWindow
         }
         // Modals plan MD2: a read-only modal details dialog on the prompt step. The title stands in the title bar only,
         // and a lone Close button is left out: × at the top right and Escape close it.
-        Window dialog = DialogWindow.Create(CommandCatalog.Label("thread.details"), DialogSize.S, modal: true);
+        Window dialog = DialogWindow.Create(CommandCatalog.Label("thread.details"), DialogSize.S, modal: true, heightToContent: true);
         dialog.Name = "GalleryDetailsDialog";
-        SelectableTextBlock text = new()
-        {
-            TextWrapping = TextWrapping.Wrap,
-            Text = entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ " + entry.Key.Thread.Thread + Environment.NewLine
-                + (entry.Asset.OriginalFileName ?? entry.Asset.Path) + Environment.NewLine
-                + MediaProvenanceText.LocalSize(entry.Asset.Length) + Environment.NewLine
-                + "SHA-256: " + entry.Asset.Sha256 + Environment.NewLine
-                + MediaProvenanceText.Details(entry.AttachmentResolution?.Binding) + Environment.NewLine
-                + (entry.Post?.PostId ?? Texts.T("gallery.noPost"))
-        };
-        text.Margin = new Thickness(16, 0, 16, 16);
-        DialogWindow.Frame(dialog, DialogFrame.Build(header: null, text, footer: null), modal: true);
+        string text = entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ " + entry.Key.Thread.Thread + Environment.NewLine
+            + (entry.Asset.OriginalFileName ?? entry.Asset.Path) + Environment.NewLine
+            + MediaProvenanceText.LocalSize(entry.Asset.Length) + Environment.NewLine
+            + "SHA-256: " + entry.Asset.Sha256 + Environment.NewLine
+            + MediaProvenanceText.Details(entry.AttachmentResolution?.Binding) + Environment.NewLine
+            + (entry.Post?.PostId ?? Texts.T("gallery.noPost"));
+        DialogWindow.Frame(dialog, DialogFrame.Build(header: null, DialogFrame.Body(ArchivePage.DetailsCard(text)), footer: null), modal: true);
         DialogEscape.Attach(dialog);
         await dialog.ShowDialog(this);
         if (origin?.IsEffectivelyVisible == true) origin.Focus();

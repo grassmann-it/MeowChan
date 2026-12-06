@@ -64,13 +64,13 @@ public partial class ArchivePage
         if (int.TryParse(current, NumberStyles.Integer, CultureInfo.InvariantCulture, out int dip))
         {
             QuickIntegerField field = ReaderFontSizeSteps.DipField;
-            int next = Math.Clamp(dip + Math.Sign(steps), field.Minimum, field.Maximum);
+            int next = (int)Math.Clamp((long)dip + steps, field.Minimum, field.Maximum);
             return ApplyReaderFontSize(field, next.ToString(CultureInfo.InvariantCulture));
         }
         return ApplyReaderFontSize(ReaderFontSizeSteps.Field, ReaderFontSizeSteps.Step(current, steps));
     }
 
-    /// <summary>Back to Normal; false when it already is.</summary>
+    /// <summary>Back to Normal; false when it already is (and no personal DIP override is active).</summary>
     internal bool ResetReaderFontSize() => ApplyReaderFontSize(ReaderFontSizeSteps.Field, ReaderFontSizeSteps.Default);
 
     private string CurrentReaderFontSize()
@@ -82,7 +82,7 @@ public partial class ArchivePage
 
     private bool ApplyReaderFontSize(QuickSettingField field, string next)
     {
-        if (_ended || QuickSettingsHost is not { } host || string.Equals(next, CurrentReaderFontSize(), StringComparison.Ordinal)) return false;
+        if (_ended || QuickSettingsHost is not { } host || string.Equals(CurrentReaderFontSize(), next, StringComparison.Ordinal)) return false;
         QuickSettingsApplier applier = _readerFontApplier ??= CreateReaderFontApplier(host);
         if (!applier.Set(field, next)) return false;
         _readerFontTarget = next;

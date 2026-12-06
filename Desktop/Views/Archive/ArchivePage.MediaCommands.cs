@@ -50,6 +50,8 @@ public partial class ArchivePage
     /// <summary>Copies a saved file's path to the clipboard and says so; supplied by the shell.</summary>
     internal Func<string, Task>? CopyFilePathAsync { get; set; }
     internal Func<GalleryEntry, Task>? OpenMediaExternallyAsync { get; set; }
+    /// <summary>Opens the local similarity results for the chosen archive/reader medium (supplied by the shell).</summary>
+    internal Action<GalleryEntry>? FindSimilarMediaRequested { get; set; }
     private readonly Dictionary<FavoriteAssetKey, string> _favoriteErrors = new();
     internal void ClearFavoriteError(FavoriteAssetKey key)
     {
@@ -314,7 +316,7 @@ public partial class ArchivePage
     private bool TryRouteArchiveMediaShortcut(Control owner, KeyEventArgs e)
     {
         if (e.Handled || CommandRouter.IsNativeInput(e.Source, e.Key) || IsReaderDialogOpen) return false;
-        string[] ids = { "favorites.toggle", "media.tags.edit", "media.queue.add", "media.export-original", "media.show-in-folder", "media.copy-path", "media.details", "gallery.show-in-thread" };
+        string[] ids = { "favorites.toggle", "media.tags.edit", "media.queue.add", PhotoSimilarityMenu.CommandId, "media.export-original", "media.show-in-folder", "media.copy-path", "media.details", "gallery.show-in-thread" };
         if (!ids.Any(id => CommandBindings.Matches(e, id))) return false;
         Control[] ancestors = (e.Source as Avalonia.Visual)?.GetSelfAndVisualAncestors().OfType<Control>().ToArray() ?? Array.Empty<Control>();
         if (CommandBindings.Matches(e, "media.tags.edit") && IsMediaSidebarSource(e.Source) && _mediaSidebar is { } sidebar
@@ -324,11 +326,12 @@ public partial class ArchivePage
             OpenActions.Start(sidebar.EditTagsAsync, "media.tags.edit");
             return true;
         }
-        // The same medium R and M / U / F act on (ReaderMediumAt). With the post card focused, only the tag key and Q reach the post's medium: the other
+        // The same medium R and M / U / F act on (ReaderMediumAt). With the post card focused, only the tag key, Q and Find similar reach the post's medium: the other
         // gestures are the post's own there (copy link, export, folder, T, I).
         bool queue = CommandBindings.Matches(e, "media.queue.add");
+        bool similar = CommandBindings.Matches(e, PhotoSimilarityMenu.CommandId);
         if (e.Source is not Control source
-            || ReaderMediumAt(ancestors, source, selectedPost: queue || CommandBindings.Matches(e, "media.tags.edit")) is not { } medium) return false;
+            || ReaderMediumAt(ancestors, source, selectedPost: queue || similar || CommandBindings.Matches(e, "media.tags.edit")) is not { } medium) return false;
         // A medium is there but the page is loading: the key is the medium's and waits for nothing (a key without a medium is left to the post).
         if (_busy) { e.Handled = true; return true; }
         (ArchiveAssetRow? asset, ArchiveAttachmentRow? attachment, string? postId, Control origin) = medium;
@@ -349,7 +352,7 @@ public partial class ArchivePage
         // Q (KB-04): the Media page's and the gallery's key, on the medium the focus stands for. Several selected files of the Media tab go together
         // (the selection bar's "Add to tagging queue"), as on the Media page; otherwise the menu's own entry runs under its gates.
         Control mediaList = _mediaTiles ? ArchiveMediaTiles : ArchiveMediaGrid;
-        ArchiveAssetRow[]? several = !queue || mediaList.IsEffectivelyVisible && ancestors.Contains(mediaList)
+        ArchiveAssetRow[]? several = !(queue || similar) || mediaList.IsEffectivelyVisible && ancestors.Contains(mediaList)
             ? SeveralSelectedWith(asset, attachment) : null;
         if (queue && several != null)
         {
@@ -364,6 +367,12 @@ public partial class ArchivePage
         // A key that found its medium but not the queue's way (a Danbooru medium, no wiring) says why, as the tagging keys do: never silence.
         if (routed && queue && menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "media.queue.add")) is { IsEnabled: false })
             Message(TagQueueActions.BlockedReason(saved: true, BooruMediaIdentity.IsBooruThread(_selectedThread!)) ?? MediaMenuReasons.Unavailable);
+        else if (routed && similar && menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, PhotoSimilarityMenu.CommandId)) is { IsEnabled: false })
+        {
+            ArchiveMediaSubject subject = ResolveArchiveMediaSubject(asset, attachment, postId);
+            (_, string? similarReason) = PhotoSimilarityMenu.Evaluate(subject.Target, several is { Length: > 1 }, FindSimilarMediaRequested != null);
+            Message(similarReason ?? MediaMenuReasons.Unavailable);
+        }
         return routed;
     }
 
@@ -502,7 +511,7 @@ public partial class ArchivePage
         if (TagPopoverAsync is { } openPopover)
         {
             using CancellationTokenSource? popoverWrites = sidebarToken.CanBeCanceled ? new() : null;
-            Task editing = openPopover(editTarget, origin, QuickTagPopoverContext.ContextOf(editTarget, subject.GalleryEntries, thread.Summary.Title),
+            Task editing = openPopover(editTarget, origin, QuickTagPopoverContext.ContextOf(editTarget, subject.GalleryEntries, thread.DisplayTitle),
                 PopoverCurrent, new RateAndTagRequest(initialFocus, subject.TagsBlocked, FocusAfterRateAndTag, sidebarToken));
             // The host shows the popover before awaiting its result. Its writes end at Closed, while Advanced still uses the sidebar target's lifetime.
             if (QuickTagPopover.Current is { } popover && ReferenceEquals(popover.Anchor, origin))
@@ -843,6 +852,13 @@ public partial class ArchivePage
             })
         };
         List<Control> context = new();
+        (bool similarAvailable, string? similarReason) = PhotoSimilarityMenu.Evaluate(target, selection is { Length: > 1 }, FindSimilarMediaRequested != null);
+        context.Add(MediaMenuBuilder.ContextCommandItem(session, PhotoSimilarityMenu.CommandId, async () =>
+        {
+            if (verify != null && (!await verify(default) || !session.IsCurrent)) return;
+            if (target != null) FindSimilarMediaRequested?.Invoke(target);
+        }, () => similarAvailable && FindSimilarMediaRequested != null && (!frameMenu || menuSidebar!.CanUseMediaActions), Run,
+            similarReason ?? MediaMenuReasons.Unavailable, CommandCatalog.Label(PhotoSimilarityMenu.CommandId)));
         if (surface is MediaMenuSurface.ArchiveTiles or MediaMenuSurface.ArchiveTable && ManageMediaRatingsAsync != null)
         {
             const string manageCommand = "media.rating.manage";
@@ -874,8 +890,8 @@ public partial class ArchivePage
                 () => AddToTagQueue != null && !_mediaSelectionBusy, Run, unavailable, Icon("media.queue.add")));
             context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.gallery", () => OpenMediaSelectionGalleryAsync(thread, selection, entries, origin),
                 () => OpenMediaGallery != null, Run, unavailable, Icon("gallery.open")));
-            context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.export", () => ExportMediaSelectionAsync(thread, selection, origin),
-                () => true, Run, icon: Icon("media.export-original")));
+            context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.export", Texts.T("selection.export"),
+                () => ExportMediaSelectionAsync(thread, selection, origin), () => true, Run, icon: Icon("media.export-original")));
             context.Add(MediaMenuBuilder.ContextItem(session, "media.selection.clear", () => { ClearMediaSelection(); return Task.CompletedTask; },
                 () => true, Run, icon: "x"));
         }
@@ -896,5 +912,73 @@ public partial class ArchivePage
         try { if (!IsFilenameSearchOpen && session.IsCurrent) await action(); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception error) { reportError(error.Message); }
+    }
+
+    private (bool Available, string? Reason) EvaluateArchiveSelectionSimilar(int count)
+    {
+        if (_ended || !_available || _busy || IsReaderDialogOpen || IsFilenameSearchOpen || _thread == null || _selectedThread == null)
+            return (false, MediaMenuReasons.Unavailable);
+        if (SelectedMediaRow() is not { } row) return (false, MediaMenuReasons.Unavailable);
+        return PhotoSimilarityMenu.Evaluate(ArchiveFavoriteEntry(_thread.Summary, row), count > 1, FindSimilarMediaRequested != null);
+    }
+
+    private (GalleryEntry? Target, bool Available, string? Reason) ResolveCurrentArchiveFindSimilar()
+    {
+        if (_ended || !_available || _busy || IsReaderDialogOpen || IsFilenameSearchOpen || _thread == null || _selectedThread is not { } threadId)
+            return (null, false, MediaMenuReasons.Unavailable);
+        if (ArchiveMediaTab.IsSelected)
+        {
+            if (SelectedMediaRow() is not { } row) return (null, false, MediaMenuReasons.Unavailable);
+            ArchiveMediaSubject subject = ResolveArchiveMediaSubject(row, null, null);
+            (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(subject.Target, SelectedMediaCount > 1, FindSimilarMediaRequested != null);
+            return (subject.Target, available, reason);
+        }
+        if (_mediaSidebarShown && _displayedSidebarMedium is { } shown && ReferenceEquals(_thread, shown.Thread))
+        {
+            ArchiveAssetRow? asset = FindMatchingAsset(threadId, shown.Post.Id, shown.Attachment.Attachment, _assets);
+            ArchiveMediaSubject subject = ResolveArchiveMediaSubject(asset, shown.Attachment, shown.Post.Id);
+            (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(subject.Target, several: false, FindSimilarMediaRequested != null);
+            return (subject.Target, available && (_mediaSidebar?.CanUseMediaActions != false), reason ?? MediaMenuReasons.Unavailable);
+        }
+        if (SelectedPostRateAndTagMedium() is { } medium)
+        {
+            ArchiveMediaSubject subject = ResolveArchiveMediaSubject(medium.Asset, medium.Attachment, medium.PostId);
+            (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(subject.Target, several: false, FindSimilarMediaRequested != null);
+            return (subject.Target, available, reason);
+        }
+        return (null, false, RateAndTagRefusal());
+    }
+
+    internal bool CanFindSimilarCurrentMedium()
+    {
+        if (_ended || !_available || _busy || IsReaderDialogOpen || IsFilenameSearchOpen || _thread == null || _selectedThread is not { } threadId
+            || FindSimilarMediaRequested == null) return false;
+        if (ArchiveMediaTab.IsSelected) return EvaluateArchiveSelectionSimilar(SelectedMediaCount).Available;
+        if (_mediaSidebarShown && _displayedSidebarMedium is { } shown && ReferenceEquals(_thread, shown.Thread))
+        {
+            if (_mediaSidebar?.CanUseMediaActions == false) return false;
+            ArchiveAssetRow? asset = FindMatchingAsset(threadId, shown.Post.Id, shown.Attachment.Attachment, _assets);
+            return asset != null && PhotoSimilarityMenu.Evaluate(ArchiveFavoriteEntry(_thread.Summary, asset), several: false, wired: true).Available;
+        }
+        if (SelectedPostRateAndTagMedium() is { } postMedium)
+            return PhotoSimilarityMenu.Evaluate(ArchiveFavoriteEntry(_thread.Summary, postMedium.Asset), several: false, wired: true).Available;
+        return false;
+    }
+
+    internal void FindSimilarCurrentMedium()
+    {
+        (GalleryEntry? target, bool available, string? reason) = ResolveCurrentArchiveFindSimilar();
+        if (available && target != null) FindSimilarMediaRequested?.Invoke(target);
+        else if (!string.IsNullOrWhiteSpace(reason)) Message(reason);
+    }
+
+    private void OnFindSimilarMediaClick(object? sender, RoutedEventArgs e)
+    {
+        if (_ended || !_available || _busy || IsReaderDialogOpen || _thread == null || _selectedThread == null) return;
+        if (SelectedMediaRow() is not { } row) return;
+        ArchiveMediaSubject subject = ResolveArchiveMediaSubject(row, null, null);
+        (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(subject.Target, SelectedMediaCount > 1, FindSimilarMediaRequested != null);
+        if (available && subject.Target != null) FindSimilarMediaRequested?.Invoke(subject.Target);
+        else if (!string.IsNullOrWhiteSpace(reason)) Message(reason);
     }
 }

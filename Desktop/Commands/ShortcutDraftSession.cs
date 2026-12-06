@@ -105,6 +105,20 @@ public sealed class ShortcutDraftSession
     /// <summary>Back to the baseline (Discard).</summary>
     public void Discard() => Load(_baseline);
 
+    /// <summary>Replaces the draft with an imported section while keeping the committed baseline unchanged.</summary>
+    public void ImportDraft(ShortcutBindingsSection imported)
+    {
+        ArgumentNullException.ThrowIfNull(imported);
+        ShortcutBindingsSection next = imported.Clone();
+        if (next.Raw.GetRawText() == _draft.Raw.GetRawText()) return;
+        _undo.Add(_draft);
+        if (_undo.Count > UndoDepth) _undo.RemoveAt(0);
+        _draft = next;
+        IsDirty = _baseline.Raw.GetRawText() != _draft.Raw.GetRawText();
+        Invalidate();
+        Changed?.Invoke(this, ShortcutDraftChange.Edited);
+    }
+
     /// <summary>Replaces the gestures of <paramref name="id"/>; null restores its default. A read-only (unknown schema) draft stays as it is.</summary>
     public void Set(string id, IReadOnlyList<ShortcutGesture>? gestures) { if (_draft.IsEditable) Edit(_draft.Set(id, gestures)); }
     public void Clear(string id) => Set(id, Array.Empty<ShortcutGesture>());

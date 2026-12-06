@@ -64,7 +64,7 @@ public partial class MainWindow
             }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
-        DownloadsIntakeMenuButton.Flyout = menu;
+        BindShellPopup(DownloadsIntakeMenuButton, menu);
         InitializeStorageConfirmation();
         _submitOnPasteItem.Click += OnIntakeSettingClick;
         _monitorClipboardItem.Click += OnIntakeSettingClick;

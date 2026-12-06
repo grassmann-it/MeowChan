@@ -6,7 +6,9 @@ using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
@@ -54,7 +56,7 @@ public sealed class DesignTokenContractTests
         Assert.Equal(DesignTokenContract.TokenCatalogVersion, tokens.CatalogVersion);
         Assert.Equal(new[] { 11d, 12, 13, 13, 15, 18, 24 }, tokens.Typography.AllRoles().Select(role => role.SizeDip));
         Assert.Equal(new[] { 14d, 16, 18, 18, 20, 24, 32 }, tokens.Typography.AllRoles().Select(role => role.LineHeightDip));
-        Assert.Equal(FontWeight.Medium, tokens.Typography.Caption.Weight);
+        Assert.Equal(FontWeight.Normal, tokens.Typography.Caption.Weight);
         Assert.Equal(FontWeight.SemiBold, tokens.Typography.Title.Weight);
         Assert.All(tokens.Typography.AllRoles(), role => Assert.False(role.ItalicAllowed));
         Assert.Equal("tnum", tokens.Typography.TabularFeatures);
@@ -90,7 +92,7 @@ public sealed class DesignTokenContractTests
         ResolvedDesignTokens accessible = ThemeTokenResolver.Resolve(document, ThemeTokenTheme.Dark, personal,
             new SystemDesignSignals(ReducedMotion: true, ReducedTransparency: true, HighContrast: true)).Tokens!;
         Assert.Equal(19.5, accessible.Typography.Body.SizeDip);
-        Assert.Equal(1d, accessible.Elevation.SurfaceTintHint);
+        Assert.Equal(1d, accessible.Elevation.SurfaceTintHint!.Value);
         Assert.Equal(ElevationProfile.Flat, accessible.Elevation.Profile);
         Assert.Equal(default, accessible.Elevation.E4Shadow);
         Assert.All(Enum.GetValues<MotionRole>(), role => Assert.Equal(TimeSpan.Zero, accessible.Motion.Effective(role, motionOff: false)));
@@ -182,6 +184,39 @@ public sealed class DesignTokenContractTests
         Assert.False(runtime.TryApplyConfiguration(bad, ThemeColorOverrides.Empty, personal, SystemDesignSignals.None, out _));
         Assert.Same(before, runtime.CurrentTokens(ThemeTokenTheme.Dark));
         Assert.Same(published, Assert.Single(resources.MergedDictionaries));
+    }
+
+    [Fact]
+    public void InstallationReadsTheOsMotionSignalAndRepublishesPublishedResourcesWhenItChanges()
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            TokenApplication app = TokenApplication.Bind();
+            var host = typeof(ThemeRuntime).GetField("s_host", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            object? previous = host.GetValue(null);
+            host.SetValue(null, null);
+            try
+            {
+                MotionPolicy.SetOsReduced(false);
+                ThemeRuntime.Install(app);
+                ResourceDictionary published = Assert.IsType<ResourceDictionary>(Assert.Single(app.Resources.MergedDictionaries));
+                ResourceDictionary dark = Assert.IsType<ResourceDictionary>(published.ThemeDictionaries[ThemeVariant.Dark]);
+                Assert.Equal(240d, Assert.IsType<double>(dark[DesignTokenKeys.MotionSlowMs]));
+                Assert.Equal(TimeSpan.FromMilliseconds(168), Assert.IsType<TimeSpan>(dark[DesignTokenKeys.MotionSlowExitDuration]));
+
+                MotionPolicy.SetOsReduced(true);
+                Dispatcher.UIThread.RunJobs();
+                published = Assert.IsType<ResourceDictionary>(Assert.Single(app.Resources.MergedDictionaries));
+                dark = Assert.IsType<ResourceDictionary>(published.ThemeDictionaries[ThemeVariant.Dark]);
+                Assert.Equal(0d, Assert.IsType<double>(dark[DesignTokenKeys.MotionSlowMs]));
+                Assert.Equal(TimeSpan.Zero, Assert.IsType<TimeSpan>(dark[DesignTokenKeys.MotionSlowExitDuration]));
+            }
+            finally
+            {
+                host.SetValue(null, previous);
+                MotionPolicy.SetOsReduced(false);
+            }
+        });
     }
 
     [Fact]

@@ -166,6 +166,16 @@ internal sealed class GalleryFilmstrip : Border
         set { if (_flags.Source == value) return; _flags.Source = value; UpdateTileNames(); }
     }
 
+    /// <summary>
+    /// Reads whether an entry is persistently marked for deletion from the published in-memory index (no disk access per tile; honors the content boundary).
+    /// Setting it refreshes only the realized tiles in the visible window.
+    /// </summary>
+    internal Func<GalleryEntry, bool>? RejectSource
+    {
+        get => _flags.RejectSource;
+        set { if (_flags.RejectSource == value) return; _flags.RejectSource = value; if (!_retired) UpdateTileNames(); }
+    }
+
     /// <summary>The user activated a media tile by pointer or keyboard.</summary>
     internal event Action<int>? TileActivated;
     internal event Action? LoadMoreRequested;
@@ -267,13 +277,26 @@ internal sealed class GalleryFilmstrip : Border
         if (!_retired && _flags.Shown != FilmstripFlagKinds.None) UpdateTileNames();
     }
 
+    /// <summary>
+    /// Persisted deletion marks or the content boundary changed: re-reads badges and accessible names for the realized
+    /// tiles in the visible window only (no archive rebuild, no offscreen work).
+    /// </summary>
+    internal void RefreshRejects()
+    {
+        if (!_retired && _flags.RejectSource != null) UpdateTileNames();
+    }
+
     /// <summary>The flags that are shown now (tests and smokes).</summary>
     internal FilmstripFlagKinds ShownFlags => _flags.Shown;
 
     /// <summary>The badge state of the tile at <paramref name="index"/> with the length known so far and the flags shown now (tests and smokes); default for the "more" tile.</summary>
-    internal MediaBadgeState BadgeStateAt(int index) =>
-        index < 0 || index >= _count || _entries == null ? default
-            : _flags.StateFor(_entries[index], BadgeStateOf(_entries[index], DurationAt(index)));
+    internal MediaBadgeState BadgeStateAt(int index)
+    {
+        if (index < 0 || index >= _count || _entries == null) return default;
+        GalleryEntry entry = _entries[index];
+        MediaBadgeState state = _flags.StateFor(entry, BadgeStateOf(entry, DurationAt(index)));
+        return AllowsMedia?.Invoke(entry) == false ? state with { Rejected = false } : state;
+    }
 
     /// <summary>Marks the shown medium and scrolls it into view (centred, or just into view when the strip itself asked for it).</summary>
     internal void SetCurrent(int index)
@@ -492,6 +515,8 @@ internal sealed class GalleryFilmstrip : Border
         _strip.InvalidateArrange();
         GalleryFilmstripPlan.TileRange decode = GalleryFilmstripPlan.Decode(visible, _preload, _count);
         _thumbnails.SetWindow(decode, _current >= 0 ? _current : visible.IsEmpty ? 0 : (visible.First + visible.Last) / 2);
+        foreach ((int index, FilmstripTile tile) in _live)
+            tile.SetLoading(!tile.HasPicture && _thumbnails.IsPending(index));
         _back.IsEnabled = _offset > 0.5;
         _forward.IsEnabled = _offset < GalleryFilmstripPlan.MaximumOffset(Slots, _tile, _viewport, _gap) - 0.5;
         UpdateChevrons();
@@ -578,11 +603,12 @@ internal sealed class GalleryFilmstrip : Border
     {
         GalleryEntry entry = _entries![index];
         string name = FileName(entry);
+        bool allowed = AllowsMedia?.Invoke(entry) != false;
         MediaBadgeState badges = _flags.StateFor(entry, BadgeStateOf(entry, DurationAt(index)));
+        if (!allowed) badges = badges with { Rejected = false };
         MediaBadgeOptions options = _flags.Options;
         string label = _threadPositions is not { } positions ? TileName(index + 1, _count, name, badges, options)
             : TileName(positions.NumberAt(index), positions.Count, name, badges, options);
-        bool allowed = AllowsMedia?.Invoke(entry) != false;
         tile.SetPreviewTreatment(allowed ? PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show : BooruPreviewTreatment.Hide,
             resetReveal: true);
         Bitmap? bitmap = _thumbnails.TryGet(index);
@@ -603,6 +629,7 @@ internal sealed class GalleryFilmstrip : Border
     {
         var window = new FilmstripThumbnailWindow<Bitmap>(LoadAsync, MediaTileThumbnails.Release);
         window.Loaded += OnThumbnailLoaded;
+        window.Finished += OnThumbnailFinished;
         return window;
     }
 
@@ -623,6 +650,13 @@ internal sealed class GalleryFilmstrip : Border
         tile.SetPreviewTreatment(allowed && entry is not null
             ? PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show : BooruPreviewTreatment.Hide, resetReveal: false);
         tile.SetPicture(allowed ? _thumbnails.TryGet(index) : null);
+        tile.SetLoading(false);
+    }
+
+    private void OnThumbnailFinished(int index)
+    {
+        if (_retired || !_live.TryGetValue(index, out FilmstripTile? tile)) return;
+        tile.SetLoading(false);
     }
 
     // ---- texts and visuals ----
@@ -763,6 +797,7 @@ internal sealed class GalleryFilmstrip : Border
             IsHitTestVisible = false, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Micro")
         };
+        private readonly TileLoadingSkeleton _loadingSkeleton = new();
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly BooruPreviewPresentation _booruPreview;
         private readonly TextBlock _extension = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -785,6 +820,7 @@ internal sealed class GalleryFilmstrip : Border
             _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
             _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
             Grid content = new();
+            content.Children.Add(_loadingSkeleton);
             content.Children.Add(_extension);
             _booruPreview = new(_image, () => HasPicture && CanReveal?.Invoke() == true);
             content.Children.Add(_booruPreview);
@@ -815,28 +851,34 @@ internal sealed class GalleryFilmstrip : Border
             ApplyBorders();
         }
 
-        // The file name; with a flag on the tile (favourite, rating, no tags yet) a second line says it in words, like the tile's accessible name.
+        // The file name; with a flag or deletion mark on the tile a second line says it in words, like the tile's accessible name.
         private static string TipOf(string fileName, in MediaBadgeState badges, in MediaBadgeOptions options)
         {
-            if (!badges.Favorite && badges.Rating is not >= 1 && badges.TagCount != 0) return fileName;
+            if (!badges.Rejected && !badges.Favorite && badges.Rating is not >= 1 && badges.TagCount != 0) return fileName;
             // Only the flags, not the kind (the length and "GIF" are chips on the tile already); the sentence is cached per state.
-            string flags = MediaBadgeSentences.Get(new MediaBadgeState(Favorite: badges.Favorite, Rating: badges.Rating, TagCount: badges.TagCount), options);
+            string flags = MediaBadgeSentences.Get(new MediaBadgeState(Favorite: badges.Favorite, Rating: badges.Rating, TagCount: badges.TagCount, Rejected: badges.Rejected), options);
             return flags.Length == 0 ? fileName : fileName + Environment.NewLine + flags;
         }
 
         internal void Unbind()
         {
-            // Never hold a preview the window may have given back.
+            // Never hold a preview the window may have given back, nor a stale mark or accessible text on a recycled tile.
+            _loadingSkeleton.IsLoading = false;
             _image.Source = null;
             CanReveal = null;
             _booruPreview.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
             _badges.Clear();
+            ToolTip.SetTip(this, null);
+            AutomationProperties.SetName(this, string.Empty);
             _current = _hover = false;
             ApplyBorders();
         }
 
+        internal void SetLoading(bool loading) => _loadingSkeleton.IsLoading = loading && !HasPicture;
+
         internal void SetPicture(Bitmap? picture)
         {
+            if (picture != null) _loadingSkeleton.IsLoading = false;
             _image.Source = picture;
             _extension.IsVisible = picture == null;
         }

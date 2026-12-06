@@ -19,6 +19,7 @@ public sealed record PersonalAppearance
     public const int DensityPercentDefault = 100, DensityPercentMinimum = 80, DensityPercentMaximum = 125;
     public const int ReaderFontDipDefault = 15, ReaderFontDipMinimum = 11, ReaderFontDipMaximum = 24;
     public const int ReaderLineHeightPercentDefault = 145, ReaderLineHeightPercentMinimum = 115, ReaderLineHeightPercentMaximum = 185;
+    public const double DefaultReaderLineHeightFactor = 1.45;
     public const int FontFamilyMaxLength = 128;
 
     public static PersonalAppearance Default { get; } = new();
@@ -57,9 +58,9 @@ public sealed record PersonalAppearance
         DensityPercent = Clamp(DensityPercent, DensityPercentMinimum, DensityPercentMaximum),
         ReaderFontDip = Clamp(ReaderFontDip, ReaderFontDipMinimum, ReaderFontDipMaximum),
         ReaderLineHeightPercent = Clamp(ReaderLineHeightPercent, ReaderLineHeightPercentMinimum, ReaderLineHeightPercentMaximum),
-        UiFontFamily = Family(UiFontFamily),
-        ReadingFontFamily = Family(ReadingFontFamily),
-        MonoFontFamily = Family(MonoFontFamily),
+        UiFontFamily = NormalizeFontFamily(UiFontFamily),
+        ReadingFontFamily = NormalizeFontFamily(ReadingFontFamily),
+        MonoFontFamily = NormalizeFontFamily(MonoFontFamily),
     };
 
     /// <summary>Whether an area holds any personal choice.</summary>
@@ -84,12 +85,13 @@ public sealed record PersonalAppearance
 
     private static int? Clamp(int? value, int minimum, int maximum) => value is { } number ? Math.Clamp(number, minimum, maximum) : null;
 
-    private static string? Family(string? name)
+    internal static string? NormalizeFontFamily(string? name)
     {
         string? trimmed = name?.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed.Length > FontFamilyMaxLength) return null;
         foreach (char c in trimmed)
             if (char.IsControl(c)) return null;
+        if (trimmed.IndexOfAny(['/', '\\', ':', '#', ',', '\u2028', '\u2029']) >= 0) return null;
         return trimmed;
     }
 }

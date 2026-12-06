@@ -36,3 +36,4 @@ plugin declares; they are reconstructed from public knowledge, not recorded.
 | `duplicate-ids.json` | a repeated post ID in one page |
 | `error-envelope.json` | a provider error carrying an empty list |
 | `too-many-posts.json` | four posts (descending ids) for a request limit of three |
+| `search-tag-categories.json` | three posts separating grouped type-table categories (`artist`, `circle`, `copyright`, `character`, `general`, `faults`, unknown `style`, unlisted), empty `tags`, and missing/null `tags` |

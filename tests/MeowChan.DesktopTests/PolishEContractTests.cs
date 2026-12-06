@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
@@ -155,6 +156,7 @@ public sealed class PolishEContractTests : IDisposable
     public void MediaCollectionsDialogPlacesManagingActionsLeftStatusInFooterAndCentersEmptyState() =>
         BooruComponentDispatcher.Run(async () =>
         {
+            using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             using TempDirectory profile = new();
             using ProfileLease lease = ProfileLease.Acquire(profile.Path);
@@ -175,8 +177,10 @@ public sealed class PolishEContractTests : IDisposable
                 ListBox list = dialog.GetVisualDescendants().OfType<ListBox>().Single(c => c.Name == "MediaCollectionsList");
                 Assert.False(list.IsVisible);
 
-                // X1: Managing buttons in DialogFooterLeading, Close and Open in DialogFooterActions.
-                WrapPanel leading = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == DialogFooter.LeadingName);
+                // X1 (R15): Managing buttons sit in the action row above the list, Close and Open in DialogFooterActions.
+                WrapPanel leading = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == "MediaCollectionsManage");
+                Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<WrapPanel>(), p => p.Name == DialogFooter.LeadingName);
+                Assert.Contains("danger", leading.Children.Single(c => c.Name == "MediaCollectionsDelete").Classes);
                 WrapPanel actions = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == DialogFooter.ActionsName);
                 Assert.Equal(new[] { "MediaCollectionsSaveCurrent", "MediaCollectionsRename", "MediaCollectionsReplace", "MediaCollectionsDelete" },
                     leading.Children.Select(c => c.Name).ToArray());
@@ -186,6 +190,9 @@ public sealed class PolishEContractTests : IDisposable
                 // X4: Feedback status lives inside the dialog footer, not above the list.
                 TextBlock status = dialog.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "MediaCollectionsStatus");
                 Assert.Contains(status.GetVisualAncestors().OfType<Border>(), b => b.Classes.Contains("workspace-dialog-footer"));
+                Border body = dialog.GetVisualDescendants().OfType<Border>().Single(b => b.Name == DialogFrame.BodyName);
+                Assert.Equal(new Thickness(16, 0, 16, 8), body.Margin);
+                Assert.True(body.Margin.Bottom > 0); // Keep the last editor row clear of the bottom window edge.
             }
             finally
             {
@@ -302,7 +309,7 @@ public sealed class PolishEContractTests : IDisposable
                 emptyDialog.UpdateLayout();
                 Assert.True(emptyDialog.EmptyState.IsVisible);
                 Assert.Equal(Texts.T("tags.none"), emptyDialog.EmptyState.Sentence!.Text);
-                StackPanel populated = emptyDialog.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "TagManagerPopulated");
+                Grid populated = emptyDialog.GetVisualDescendants().OfType<Grid>().Single(p => p.Name == "TagManagerPopulated");
                 Assert.False(populated.IsVisible);
                 Assert.False(emptyDialog.Status.IsVisible);
             }

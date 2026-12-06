@@ -53,6 +53,35 @@ public sealed class PhotoHashSessionTests
     }
 
     [Fact]
+    public async Task AnUnhashedVideoPosterWaitsForTheSessionPixelBudget()
+    {
+        using TempDirectory profile = new();
+        await using DesktopSessionHost host = OpenVideoProfile(profile.Path);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        CancellationToken token = deadline.Token;
+        await host.StartAsync().WaitAsync(token);
+        MediaLibraryEntry video = await SeedBooruMediaAsync(host, "101", "clip.webm", "Verified video bytes"u8.ToArray(), token);
+        string poster = PosterPath(profile.Path, video);
+        Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
+        await File.WriteAllBytesAsync(poster, Png, token);
+
+        PixelDecodeAdmission pixels = host.PhotoPixelsForTests;
+        Task<PhotoHashSearchResult> search;
+        using (await pixels.AcquireAsync(pixels.BudgetBytes, token))
+        {
+            search = host.FindSimilarPhotosAsync(video, token);
+            while (pixels.Waiting == 0 && !search.IsCompleted)
+                await Task.Delay(TimeSpan.FromMilliseconds(10), token);
+            Assert.Equal(1, pixels.Waiting);
+            Assert.False(search.IsCompleted);
+        }
+
+        PhotoHashSearchResult result = await search;
+        Assert.True(result.Status is PhotoHashSearchStatus.Indexing or PhotoHashSearchStatus.Ready);
+        Assert.Equal(new VideoPosterCoverage(1, 1, 0), result.VideoPosters);
+    }
+
+    [Fact]
     public async Task OnlySavedPostersMatchPhotosAndReplacementOrEvictionInvalidatesOldHits()
     {
         using TempDirectory profile = new();
@@ -152,6 +181,84 @@ public sealed class PhotoHashSessionTests
         else Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, (await host.FindSimilarPhotosAsync(video, token)).Status);
         Assert.Equal(0, Volatile.Read(ref opens));
         Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, (await host.FindSimilarPhotosAsync(video, token)).Status);
+    }
+
+    [Fact]
+    public async Task IdlePassSkipsUnchangedPostersAndResumesAfterCacheMutations()
+    {
+        using TempDirectory profile = new();
+        using SemaphoreSlim finished = new(0, 1);
+        using SemaphoreSlim next = new(0, 1);
+        await using DesktopSessionHost host = OpenVideoProfile(profile.Path);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        CancellationToken token = deadline.Token;
+        await host.StartAsync().WaitAsync(token);
+        MediaLibraryEntry video = await SeedBooruMediaAsync(host, "101", "clip.webm", "Verified video bytes"u8.ToArray(), token);
+        MediaAssetSnapshot manifest = await host.OpenMediaManifestAsync(video.Directory!, token);
+        MediaAssetReference asset = Assert.IsType<MediaAssetReference>(manifest.FindById(video.AssetId!));
+        string cache = SavedPhotoPoster.CacheDirectory(profile.Path);
+        string poster = PosterPath(profile.Path, video);
+        int probes = 0, opens = 0;
+        host.PhotoPosterProbingForTests = () => Interlocked.Increment(ref probes);
+        host.PhotoPosterOpenedForTests = _ => Interlocked.Increment(ref opens);
+        host.AfterPhotoBackgroundPassForTests = cancellation =>
+        {
+            finished.Release();
+            return next.WaitAsync(cancellation);
+        };
+        host.SetWindowHiddenInTray(false);
+
+        await finished.WaitAsync(token);
+        Assert.False(Directory.Exists(cache));
+        Assert.Equal(0, Volatile.Read(ref probes));
+        Assert.Equal(0, Volatile.Read(ref opens));
+
+        await PublishAsync(Png);
+        await NextPassAsync();
+        Assert.Equal(1, Volatile.Read(ref probes));
+        Assert.Equal(1, Volatile.Read(ref opens));
+
+        await NextPassAsync();
+        Assert.Equal(1, Volatile.Read(ref probes));
+        Assert.Equal(1, Volatile.Read(ref opens));
+
+        using SKBitmap bitmap = new(16, 16);
+        bitmap.Erase(SKColors.Red);
+        using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        await File.AppendAllTextAsync(poster, "invalid trailer", token);
+        await PublishAsync(encoded.ToArray());
+        await NextPassAsync();
+        Assert.Equal(2, Volatile.Read(ref probes));
+        Assert.Equal(2, Volatile.Read(ref opens));
+
+        VideoPosterCache.Trim(cache, incomingBytes: 0, maximumBytes: 1, maximumFiles: 1);
+        Assert.False(File.Exists(poster));
+        await NextPassAsync();
+        Assert.Equal(3, Volatile.Read(ref probes));
+        Assert.Equal(2, Volatile.Read(ref opens));
+
+        await NextPassAsync();
+        Assert.Equal(3, Volatile.Read(ref probes));
+        Assert.Equal(2, Volatile.Read(ref opens));
+
+        async Task PublishAsync(byte[] png)
+        {
+            VideoPosterCacheTestSeam seam = new()
+            {
+                Decoder = (verified, _) =>
+                {
+                    verified.Dispose();
+                    return Task.FromResult(png);
+                }
+            };
+            Assert.Equal(png, await VideoPosterCache.GetPngAsync(manifest, asset, cache, token, testSeam: seam));
+        }
+
+        async Task NextPassAsync()
+        {
+            next.Release();
+            await finished.WaitAsync(token);
+        }
     }
 
     private static DesktopSessionHost OpenVideoProfile(string profile, bool videoPosters = true)
@@ -357,7 +464,7 @@ public sealed class PhotoHashSessionTests
 
         TaskCompletionSource<CancellationToken> admitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        host.AfterBackgroundPhotoPixelAdmissionForTests = token =>
+        host.AfterBackgroundPhotoPixelAdmissionForTests = (_, token) =>
         {
             admitted.TrySetResult(token);
             return release.Task.WaitAsync(token);
@@ -450,6 +557,47 @@ public sealed class PhotoHashSessionTests
     }
 
     [Fact]
+    public async Task UnhashedForegroundSourceWaitsForTheBackgroundPixelReservation()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false,
+            PhotoHashEnabled = true, BackgroundProfileEnabled = true, PhotoHashStartupSeconds = 0, PhotoHashDecodeMiB = 8
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        // PNG needs a source-sized buffer. Each original fits in 8 MiB, but two decoded buffers do not.
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 2, deadline.Token, side: 1100);
+        TaskCompletionSource<MediaLibraryEntry> background = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> foreground = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.AfterBackgroundPhotoPixelAdmissionForTests = (entry, token) =>
+        {
+            background.TrySetResult(entry);
+            return release.Task.WaitAsync(token);
+        };
+        host.PhotoForegroundPixelAdmissionForTests = immediate => foreground.TrySetResult(immediate);
+        host.SetWindowHiddenInTray(false);
+
+        try
+        {
+            MediaLibraryEntry active = await background.Task.WaitAsync(deadline.Token);
+            MediaLibraryEntry unhashed = Assert.Single(entries, entry => entry.AssetId != active.AssetId);
+            Task<PhotoHashSearchResult> search = host.FindSimilarPhotosAsync(unhashed, deadline.Token);
+            Assert.False(await foreground.Task.WaitAsync(deadline.Token));
+            Assert.False(search.IsCompleted);
+            release.TrySetResult();
+            PhotoHashSearchResult result = await search;
+            Assert.True(result.Status is PhotoHashSearchStatus.Indexing or PhotoHashSearchStatus.Ready);
+            Assert.Equal(1, result.EligibleCount);
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    [Fact]
     public async Task WarmSourceChangesFinishWhileTheIndexerKeepsItsPassAndCommitsProgress()
     {
         using TempDirectory profile = new();
@@ -465,7 +613,7 @@ public sealed class PhotoHashSessionTests
         TaskCompletionSource<CancellationToken> background = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        host.AfterBackgroundPhotoPixelAdmissionForTests = token =>
+        host.AfterBackgroundPhotoPixelAdmissionForTests = (_, token) =>
         {
             background.TrySetResult(token);
             return release.Task.WaitAsync(token);
@@ -538,6 +686,70 @@ public sealed class PhotoHashSessionTests
         host.FolderHashingPaused = true;
         host.FolderHashingPaused = false;
         await repaired.Task.WaitAsync(deadline.Token);
+    }
+
+    [Fact]
+    public async Task BackgroundPassRetriesAfterATransientLibraryReadFailure()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        ConfigureImportProfile(profile.Path, maxResults: 100, startupSeconds: 0);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 2, deadline.Token);
+
+        int builds = 0, passes = 0;
+        TaskCompletionSource retried = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoSnapshotBuildingForTests = () =>
+        {
+            if (Interlocked.Increment(ref builds) == 1) throw new IOException("Temporary library read failure.");
+        };
+        host.PhotoBackgroundPassFinishedForTests = () =>
+        {
+            if (Interlocked.Increment(ref passes) == 2) retried.TrySetResult();
+        };
+
+        host.SetWindowHiddenInTray(false);
+        await retried.Task.WaitAsync(deadline.Token);
+        Assert.True(Volatile.Read(ref builds) >= 2);
+        PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Ready, result.Status);
+        Assert.Equal(entries[1].AssetId, Assert.Single(result.Matches).Entry.AssetId);
+    }
+
+    [Fact]
+    public async Task RefreshWithMissingHashesRetriesAnUnchangedOccurrenceAfterAReadError()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        ConfigureImportProfile(profile.Path, maxResults: 100, startupSeconds: 0);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 2, deadline.Token);
+
+        int opens = 0;
+        host.PhotoOriginalOpenedForTests = entry =>
+        {
+            if (entry.AssetId == entries[1].AssetId && Interlocked.Increment(ref opens) == 1)
+                throw new IOException("Temporary original read failure.");
+        };
+        TaskCompletionSource pass = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoBackgroundPassFinishedForTests = () => Volatile.Read(ref pass).TrySetResult();
+        host.SetWindowHiddenInTray(false);
+        await pass.Task.WaitAsync(deadline.Token);
+        Assert.Equal(1, Volatile.Read(ref opens));
+
+        Volatile.Write(ref pass, new(TaskCreationOptions.RunContinuationsAsynchronously));
+        PhotoHashSearchResult partial = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Indexing, partial.Status);
+        Assert.Empty(partial.Matches);
+        await pass.Task.WaitAsync(deadline.Token);
+        PhotoHashSearchResult complete = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Ready, complete.Status);
+        Assert.Equal(entries[1].AssetId, Assert.Single(complete.Matches).Entry.AssetId);
+        Assert.True(Volatile.Read(ref opens) >= 2);
     }
 
     [Fact]

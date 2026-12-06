@@ -11,8 +11,8 @@ namespace MeowChan.Desktop.Stats;
 /// </summary>
 internal static class ByteUnits
 {
-    internal static string Size(long bytes, CultureInfo? culture = null) =>
-        SizeText.FormatScaled(bytes, fixedMebibytes: true, culture);
+    internal static string Size(long bytes, CultureInfo? culture = null, char separator = ' ') =>
+        SizeText.FormatScaled(bytes, fixedMebibytes: true, culture, separator);
 
     private static readonly string[] RateUnits = { "B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB" };
 

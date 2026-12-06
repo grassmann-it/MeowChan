@@ -328,6 +328,57 @@ public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
         }
     });
 
+    [Fact]
+    public void LateClipboardFailureCannotReplaceNewerImportStatusOrFocus() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        const string validUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+        TaskCompletionSource<string?> clipboard = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<ManualImportBatch> importGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ManualImportBatch completed = new(Guid.NewGuid(), "video", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            ManualImportBatchState.Completed, "/tmp/video", null, false, false, [], false, []);
+        var dialog = new YtDlpImportDialog("/tmp/import", (_, _, _) => importGate.Task, () => clipboard.Task);
+        try
+        {
+            dialog.Show();
+            Dispatcher.UIThread.RunJobs();
+            TextBox url = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>());
+            Button paste = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => b.Name == "VideoImportPaste");
+            Button primary = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => b.Name == "VideoImportConfirm");
+            Button secondary = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => b.Name == "VideoImportCancel");
+            url.Text = validUrl;
+            paste.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(paste.IsEnabled);
+            primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => !primary.IsEnabled && secondary.IsFocused, "new import owns focus");
+            string progress = Texts.T("ytdlp.resolving");
+
+            clipboard.SetException(new IOException("late clipboard failure"));
+            var pasting = typeof(YtDlpImportDialog).GetField("_pasting",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            await BooruTestSupport.WaitAsync(() => !(bool)pasting.GetValue(dialog)!, "old clipboard read settled");
+            Dispatcher.UIThread.RunJobs();
+            TextBlock status = Assert.Single(dialog.GetVisualDescendants().OfType<TextBlock>(), t => t.Name == YtDlpImportDialog.StatusName);
+            Border errorStrip = Assert.Single(dialog.GetVisualDescendants().OfType<Border>(), b => b.Name == DialogFrame.ErrorStripName);
+            Assert.Equal(progress, status.Text);
+            Assert.False(errorStrip.IsVisible);
+            Assert.True(secondary.IsFocused);
+            Assert.False(url.IsFocused);
+            Assert.False(importGate.Task.IsCompleted);
+            Assert.True(dialog.IsVisible);
+
+            importGate.SetResult(completed);
+            await BooruTestSupport.WaitAsync(() => primary.IsEnabled, "import finished");
+        }
+        finally
+        {
+            clipboard.TrySetResult(null);
+            importGate.TrySetResult(completed);
+            if (dialog.IsVisible) dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
+
     private static LocalReadingHistoryEntry Entry(string source, string board, string thread, string postId, string? title) =>
         new(new LocalReadingPosition(source, board, thread, postId, 0, null, title), Now.AddMinutes(-5));
 }

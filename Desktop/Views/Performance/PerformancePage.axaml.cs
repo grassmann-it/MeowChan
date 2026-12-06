@@ -44,7 +44,8 @@ public partial class PerformancePage : UserControl, IDisposable
         _pageKeyContext = KeyContextHost.Install(this, _ => "performance");
         InitializeComponent();
         _pageMargin = PerformanceContent.Margin;
-        PerformanceHelpButton.Source = () => new HelpContent(Texts.T("nav.performance"), [Texts.T("perf.footnote")], []);
+        PerformanceHelpButton.Source = () => new HelpContent(Texts.T("nav.performance"),
+            [Texts.T("perf.footnote"), Texts.T("perf.windowMaterial.help")], []);
         ToolTip.SetShowOnDisabled(ExportTsvButton, true);
         ToolTip.SetShowOnDisabled(ClearHistoryButton, true);
         ApplyIcons();
@@ -139,6 +140,7 @@ public partial class PerformancePage : UserControl, IDisposable
         PerformanceTitle.Text = Texts.T("nav.performance");
         PerformanceSubtitle.Text = Texts.T("perf.subtitle");
         RecordingTrayHintText.Text = Texts.T("perf.recording.trayNote");
+        WindowMaterialLoadHint.Text = Texts.T("perf.windowMaterial.hint");
         ExportTsvButton.Content = Texts.T("perf.export");
         CommandBindings.EnsureIconBeforeText(ExportTsvButton, "save");
         ClearHistoryButton.Content = Texts.T("perf.clear");
@@ -191,6 +193,7 @@ public partial class PerformancePage : UserControl, IDisposable
     private void ApplyEmptyValues()
     {
         RecordingSummaryText.Text = Texts.T("perf.recording.waiting");
+        WindowMaterialLoadHint.IsVisible = false;
         CpuValue.Text = MemoryRssValue.Text = MemoryHeapValue.Text = Dash;
         DiskReadValue.Text = DiskWriteValue.Text = Dash;
         ApplyProcessDiskRead(default, false, false);
@@ -255,6 +258,7 @@ public partial class PerformancePage : UserControl, IDisposable
             PerformanceUnits.Duration(latest.UptimeSeconds));
 
         // 1. CPU
+        WindowMaterialLoadHint.IsVisible = snapshot.HasSustainedWindowMaterialLoad;
         SetText(CpuValue, snapshot.HasRates ? PerformanceUnits.Percent(latest.CpuPct) : Dash);
         SetText(CpuPeakDetail, snapshot.HasRates ? Texts.T("perf.cpu.peak", PerformanceUnits.Percent(snapshot.PeakCpuPct)) : string.Empty);
         ApplySparkline(CpuGraph, CpuScaleText, CpuAxisTop, CpuAxisHalf, "perf.cpu.title",
@@ -455,9 +459,9 @@ public partial class PerformancePage : UserControl, IDisposable
         string top = format(graph.Peak);
         string half = format(graph.Peak / 2.0);
         SetText(scaleText, Texts.T("perf.scale", top));
-        bool active = graph.HasActivity;
-        axisTop.IsVisible = active;
-        axisHalf.IsVisible = active;
+        // Y-axis labels stay visible when idle so every chart keeps the same left gutter.
+        axisTop.IsVisible = true;
+        axisHalf.IsVisible = true;
         SetText(axisTop, top);
         SetText(axisHalf, half);
         string graphName = Texts.T("perf.graph.name", Texts.T(metricKey), top);

@@ -118,6 +118,7 @@ internal sealed partial class GalleryViewer
     {
         if (_terminalRetirement) return;
         if (MediaMenu?.IsOpen == true) InvalidateMediaMenu();
+        _filmstrip?.RefreshRejects();
         MediaRejectStateChanged?.Invoke();
     }
 

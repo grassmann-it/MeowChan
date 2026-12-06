@@ -72,6 +72,7 @@ public partial class MainWindow
         _admissionFlyout.Hide();
         DisposeMediaFocusChrome();
         CloseGallery(restoreOrigin: false);
+        DisposeMediaAccent();
         CloseLargeReader(restoreOrigin: false);
         if (!_workspaceInitialized) return;
         EndWatcherAccountVisit();
@@ -137,7 +138,7 @@ public partial class MainWindow
         ApplyHeaderGraphMode(); // below 1000 DIPs every graph goes and the labelled values stay; two blocks need 1280
         ApplyHeaderMonitorVisibility(); // gone below 760 DIPs (more with "Continue reading" shown) and with the setting "Off"
         if (ShellHelpOverlay.IsVisible)
-            ShellHelpOverlay.MaxHeight = Math.Max(180, ClientSize.Height - 40);
+            ShellHelpCard.MaxHeight = Math.Min(560, Math.Max(180, ClientSize.Height - 32));
         RememberNormalGeometry();
         QueueWindowPreferences();
         UpdateWorkspaceLayout();
@@ -177,6 +178,7 @@ public partial class MainWindow
             }
             if (_mediaPage != null) _mediaPage.ArchiveTagFilterTagsPerListPreference = _config.ArchiveTagFilterTagsPerList;
             ApplyFooterDisplayPreferences();
+            ApplyDownloadsDockPreferences();
             RefreshSubmitOnPaste();
             UpdateMediaFocusChrome(); // the "hide the app header" setting applies to a focus mode that is already on
             if (_gallery?.TagPanelController is { } tagPanel
@@ -355,8 +357,11 @@ public partial class MainWindow
         AutomationProperties.SetName(InspectorCloseButton, closeDetails);
         AutomationProperties.SetHelpText(InspectorCloseButton, closeDetailsTip);
         string inspectorResize = Texts.T("detail.panel.resize");
+        string inspectorResizeToggle = Texts.T("detail.panel.resizeToggle",
+            Config.DownloadsInspectorDockWidthDefault, Config.DownloadsInspectorDockWidthWide);
         AutomationProperties.SetName(WorkspaceInspectorSplitter, inspectorResize);
-        ToolTip.SetTip(WorkspaceInspectorSplitter, inspectorResize);
+        AutomationProperties.SetHelpText(WorkspaceInspectorSplitter, inspectorResizeToggle);
+        ToolTip.SetTip(WorkspaceInspectorSplitter, inspectorResize + " · " + inspectorResizeToggle);
         AutomationProperties.SetName(WorkspaceMenuItem, CommandCatalog.Label("navigation.app-menu")); // A24: the application menu, not "Settings"
         UpdateWindowControls();
         RefreshSourcesPage();
@@ -450,7 +455,7 @@ public partial class MainWindow
         CommandBindings.ApplyLabeled(DetailsToggleButton, "thread.details", Texts.T("detail.title"),
             tip => visible ? Texts.T("action.hideDetails") + " · " + EscapeKeyDisplay() : tip);
         DetailsToggleButton.Classes.Set("compact-details", _intakeCompact && !IsDownloadsWatcherTab);
-        if (_workspaceInitialized) RefreshDownloadsToolbarEmptiness(!string.IsNullOrWhiteSpace(DownloadSearchText));
+        if (_workspaceInitialized) RefreshDownloadsToolbarEmptiness(HasActiveDownloadFilter);
     }
 
     private bool _statusColumnVisible;
@@ -487,8 +492,9 @@ public partial class MainWindow
         if (IsDownloadsWatcherTab)
         {
             InspectorSummaryScroll.IsVisible = InspectorFooter.IsVisible = false;
-            InspectorPreviewHeader.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = false;
+            InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorDockSummary.IsVisible = _inspectorPostsWanted = false;
             ClearInspectorPreviews();
+            RefreshDownloadsDockSelection(false);
             BindInspectorCopyValues(null, null, null);
             RefreshInspectorOptions([], false);
             RenderDownloadsWatcherInspector();
@@ -499,7 +505,7 @@ public partial class MainWindow
         DownloadsWatcherInspector.IsVisible = false;
         if (_sessionRowsApplying) return;
         RefreshInspectorRemoveLabel();
-        if (!WorkspaceInspector.IsVisible || _selectedPage != WorkspacePage.Downloads)
+        if (_selectedPage != WorkspacePage.Downloads)
         {
             ClearInspectorPreviews();
             return;
@@ -510,6 +516,13 @@ public partial class MainWindow
         BoardRow[] boards = selected is BoardRow ? SelectedBoards() : [];
         int count = threads.Length + boards.Length;
         bool single = count == 1;
+        // BD-04: Posts and Media belong to the bottom dock, so they follow the selection whether or not the details panel is open.
+        if (!WorkspaceInspector.IsVisible)
+        {
+            RefreshInspectorPreviews(selected, single);
+            return;
+        }
+
         InspectorEmptyState.IsVisible = selected == null;
         InspectorSummaryScroll.IsVisible = selected != null;
         InspectorFooter.IsVisible = selected != null;
@@ -525,7 +538,7 @@ public partial class MainWindow
 
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
-        InspectorSourceDetails.IsVisible = single;
+        InspectorSourceDetails.IsVisible = single && (_inspectorSourceDetailsOpen || !isThread);
         InspectorMediaSection.IsVisible = isThread;
         InspectorStatusChip.IsVisible = single;
         InspectorOpenFolderButton.IsVisible = single;
@@ -707,10 +720,18 @@ public partial class MainWindow
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;
-                if (visible) UpdateInspectorPreviewVisibility();
-                else ClearInspectorPreviews();
+                if (visible)
+                {
+                    UpdateInspectorPreviewVisibility();
+                    MeowChan.Desktop.Motion.CompositionMotion.RevealDock(inspector, MeowChan.Desktop.Motion.DockEdge.Right);
+                    if (narrow) DownloadsDock?.DismissOverlay();
+                }
+                else
+                {
+                    MeowChan.Desktop.Motion.CompositionMotion.ResetDock(inspector);
+                }
             }
-            ApplyInspectorHeight(shortWindow);
+            ApplyDownloadsDockLayout(narrow);
             bool docked = visible && !narrow;
             splitter.IsVisible = docked;
             // A narrow window opens details over the right side of the table. Reserving a
@@ -731,6 +752,20 @@ public partial class MainWindow
         finally { _updatingWorkspaceLayout = false; }
     }
 
+    // MR-06: double-click on the dock grip alternates the compact default and the wide reading step.
+    // Any other dragged width jumps to Wide first; the column change feeds the shared width persistence.
+    internal static double NextInspectorDockWidth(double current) =>
+        Math.Abs(current - Config.DownloadsInspectorDockWidthWide) < 0.5
+            ? Config.DownloadsInspectorDockWidthDefault
+            : Config.DownloadsInspectorDockWidthWide;
+
+    private void OnInspectorSplitterDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (!WorkspaceInspectorSplitter.IsEffectivelyVisible) return;
+        e.Handled = true;
+        WorkspaceContentGrid.ColumnDefinitions[2].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth));
+    }
+
     private void OpenWorkspaceDetails()
     {
         if (!_workspaceInitialized || GetWorkspaceSelection() == null) return;
@@ -738,6 +773,7 @@ public partial class MainWindow
         else _workspaceInspectorVisible = true;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
+        RequestInspectorPostFocus();
     }
 
     private void OnDetailsToggleClick(object? sender, RoutedEventArgs e)
@@ -769,6 +805,7 @@ public partial class MainWindow
         else _workspaceInspectorVisible = !_workspaceInspectorVisible;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
+        if (!closing) RequestInspectorPostFocus();
     }
 
     private void OnWorkspaceTabChanged(object? sender, SelectionChangedEventArgs e)

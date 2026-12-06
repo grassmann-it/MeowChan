@@ -25,11 +25,13 @@ Dezent halbiert Versatz, Unschärfe und Alpha der E4-/E5-Schatten. Bei Hochkontr
 
 ## JSON-Dateivertrag
 
-`format` ist `meowchan-theme`. `version` versioniert die Datei, `tokens` den Katalog und `meta.version` das Paket. `meta.id` bezeichnet das Paket unabhängig von der Profil-ID. Ein Dokument hat `base` für eine Variante oder `variants.Dark` und/oder `variants.Light`. Fehlende Rollen erben den eingebauten Wert ihrer Variante.
+`format` ist `meowchan-theme`. `version` versioniert die Datei, `tokens` den Katalog und `meta.version` das Paket. `meta.id` bezeichnet das Paket unabhängig von der Profil-ID. Ein Dokument verwendet `base` für eine einzelne Variante oder enthält unter `variants` sowohl `Dark` als auch `Light`. Fehlende Rollen erben den eingebauten Wert ihrer Variante.
 
 Der [JSON-Dateivertrag](theme-v2.schema.json) beschreibt die kanonischen Felder und Einheiten. Das [Beispiel](theme-v2.example.json) enthält beide Varianten. Ein Theme mit beiden Varianten folgt der Systemdarstellung. Fehlende Theme-Werte erben die eingebaute Variante. Danach gelten persönliche Einstellungen und zuletzt die Systemsignale. Die persönliche UI-Skalierung und die Theme-Skalierung werden multipliziert. Das Ergebnis ist auf 150 % begrenzt.
 
 `palette` enthält benannte, deckende Farben. `colors`, `elevation` und die Farbhinweise in `reader` können eine Palette-Farbe über `{palette.name}` referenzieren. Ein Verweis führt in einer Stufe zu einem Farbwert. Der kanonische Export erhält die aufgelösten Farben und alle bekannten Theme-Einstellungen. Eigene Farbpaletten des Readers sind persönliche Einstellungen. Theme-Hinweise für Reader-Rollen werden beim Farbschema **App-Theme** sichtbar.
+
+`surface.tintHint` nennt die geringste Tönung, die ein Theme beim Fenster-Material verlangt; der Wert liegt immer **über** dem Regler der Person. Ohne diesen Abschnitt sagt das Theme nichts aus und der Regler gilt unverändert. `1` verlangt eine vollständig deckende Fläche, `0,72` bis `0,99` eine entsprechend deckendere Tönung. Die Kontrastprüfung kann die Tönung weiter anheben.
 
 Unter **Oberfläche** importiert die Theme-Bibliothek `*.meowtheme.json` und zeigt den Entwurf vor dem Speichern an. Der Export eines v2-Themes enthält Metadaten und beide Varianten, falls vorhanden. Alte v1-Farbdateien bleiben auf eine Variante und 32 KiB begrenzt und werden weiterhin in v1 exportiert. Datei- und Profileinträge verwenden getrennte Paket- und Profil-IDs.
 
@@ -50,6 +52,37 @@ Unbekannte v2-Felder werden mit einer Warnung übergangen. Doppelte Schlüssel, 
 
 ## Personal overrides (TS-11)
 
+Shape, density, font and reader choices of the user are stored in the profile (`Config.PersonalAppearance`), never inside a theme. They
+sit above the selected theme variant, so switching from theme A to theme B keeps them; `null` means "the theme decides". Each of the four
+areas (shape, density, font, reader) resets on its own. Bounds: shape 0-150 %, density 80-125 %, reader size 11-24 DIP, reader line height
+115-185 %. `CompactDensity` and `ReadingFontSize` (Small/Normal/Large = 13/15/18 DIP) stay as they are and keep their meaning; a personal
+density scale or reader size outranks them. Font names are stored but only applied once the font runtime of a later package reads them.
+
+## Theme-Pakete
+
+Ein `.meowpack` ist ein ZIP-Archiv mit `manifest.json` und `theme.json` auf der obersten Ebene. `manifest.json` enthält `{"format":"meowchan-theme-pack","version":1}`. `theme.json` enthält ein Theme der Formatversion 2 mit Pflichtfeld `meta.license`. `meta.author` nennt den Urheber. Beispielsweise kann eine Lizenzdatei unter `LICENSE.txt` oder `LICENSE.md` beigelegt werden.
+
+`pack:`-Referenzen beziehen sich auf Pfade ab der Wurzel des Archivs. Schriftreferenzen bezeichnen eine Datei, Symbol- und Maskottchenreferenzen eine Datei oder einen Ordner. `builtin:feather`, `builtin:mila` und `builtin:simba` bleiben im Export Referenzen auf die eingebauten Assets. Schrift-, Symbol- und Maskottchendateien bleiben im Paket für die jeweiligen Laufzeitpakete erhalten.
+
+Zulässige Dateiendungen sind `.json`, `.png`, `.ttf`, `.otf`, `.txt` und `.md`. Das Archiv unterstützt gespeicherte und per Deflate komprimierte Einträge bis zu einem Verhältnis von 20:1 pro Eintrag. Relative Pfade verwenden ASCII-Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich und Schrägstrich. Verweise auf Elternordner, Links, kollidierende Pfade und unzulässige Dateitypen werden abgelehnt.
+
+Unter **Oberfläche → Eigene Themes** öffnet **Theme importieren…** die Vorschau. **Übernehmen** installiert das Paket und wählt es aus. Im Profil liegt der unveränderte Paketinhalt unter `distribution/themes/<Paket-ID>/` und verwendet die Pfade aus dem ZIP. Die Bibliothek führt die lokal bearbeitete Theme-Variante. **Theme-Paket exportieren…** kombiniert deren Dokument mit den installierten Dateien. Für ein bislang eigenständiges Theme ohne Lizenzangabe fragt der Paketexport nach einer Lizenz. Mit **Theme exportieren…** lassen sich eigenständige Themes weiterhin als JSON weitergeben.
+
+Der portable Einstellungsexport erhält Varianten, Metadaten und eingebaute Assets. Er entfernt lokale Paket-IDs und Verweise auf Symbole und Maskottchen aus dem Paket. Mitgelieferte Schriften werden zu lokalen Familienangaben mit den bisherigen Ausweichschriften. Beim Paketexport aus einem Profil, das mit einer älteren Einstellungsdatei eingerichtet wurde, gilt dieselbe Umwandlung für verbliebene Paketverweise ohne Paket-ID. Für die Übertragung der Originaldateien dient **Theme-Paket exportieren…** im Quellprofil.
+
+## Theme-Studio
+
+Unter **Oberfläche › Farben anpassen** öffnet das Theme-Studio. Es hat sieben Tabs: Farben, Form & Dichte, Schrift, Tiefe & Material, Bewegung, Icons & Maskottchen und Reader. Rechts zeigt eine Vorschaukarte den Entwurf mit Schaltfläche, Fokusring, Tabelle, Dialog, Reader-Beitrag und Overlay. Sie zeichnet aus dem Entwurf und nicht aus dem, was das Fenster gerade zeigt.
+
+| Regel | Verhalten |
+| --- | --- |
+| Entwurf | Jeder Wert liegt immer in seinen Grenzen. Nur Farben kann das Kontrasttor ablehnen. |
+| Ablehnung | Der Satz unter **Übernehmen** nennt Variante, Textrolle, Fläche, gemessenes Verhältnis und die geforderten 4,5 : 1. **Kontrast korrigieren** verschiebt nur Farben, die das Tor ablehnt, gerade so weit, dass es sie annimmt. |
+| Ausprobieren im Fenster | Farben folgen höchstens alle 120 ms, strukturelle Werte (Form, Schrift, Tiefe, Bewegung, Reader) höchstens alle 250 ms. Die Dichte folgt erst, wenn der Regler losgelassen wird. Solange das Tor den Entwurf ablehnt, ändert sich das laufende Fenster nicht. |
+| Zurücknehmen | Abbrechen, Esc, Schließen und das Schließen des Besitzerfensters stellen Farben, Maße, Schrift, Tiefe, Bewegung, Reader-Schema sowie Maskottchen- und Icon-Wahl wieder her. Nach **Übernehmen** gilt der Entwurf als gespeichert. |
+| Reihenfolge | Eingebaute Basis, Theme, persönliche Werte, Systemsignale. Das Studio schreibt nur die persönliche Ebene und verändert keine Themefarben. |
+
+Jeder Tab ist eine eigene Datei (`ThemeColorsDialog.Tab*.cs`). Ein Dimensionspaket (TS-20 Form, TS-21 Dichte, TS-22 Schrift, TS-25 Bewegung, TS-30 Maskottchen, TS-31 Icons) erweitert nur seine Datei und schaltet sein Steuerelement über `ThemeStudioCapabilities` frei. Bis dahin sind Rundung, Dichtefaktor, Maskottchen und Icon-Paket sichtbar, aber gesperrt und nennen den Grund. Das eingebaute Icon-Set und die eingebauten Katzen bleiben der Standard. Material (Transluzenz) bleibt eine Geräteeinstellung und gehört nicht zum Theme. Fensterrahmen, Titelleiste und Fensterknöpfe sind keine Tokens und bleiben eckig.
 Shape, density, font and reader choices of the user are stored in the profile (`Config.PersonalAppearance`), never inside a theme. They
 sit above the selected theme variant, so switching from theme A to theme B keeps them; `null` means "the theme decides". Each of the four
 areas (shape, density, font, reader) resets on its own. Bounds: shape 0-150 %, density 80-125 %, reader size 11-24 DIP, reader line height

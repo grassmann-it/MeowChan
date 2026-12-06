@@ -41,10 +41,10 @@ public enum ElevationProfile
     Standard = 2,
 }
 
-/// <summary>Typography roles of the UIX-10 type scale (Inter; regular 400 and strong 600, caption 500 with fallback; tabular figures).</summary>
+/// <summary>Typography roles of the UIX-10 type scale (Inter; regular 400 and strong 600; tabular figures).</summary>
 public enum TypographyRole
 {
-    /// <summary>11 / 14 DIP, weight 500 (meters, badges; smallest size).</summary>
+    /// <summary>11 / 14 DIP, weight 400 (meters, badges; smallest size).</summary>
     Caption = 0,
     /// <summary>12 / 16 DIP, weight 400 (secondary text, metadata).</summary>
     Small = 1,
@@ -151,7 +151,8 @@ internal static class DesignTokenBounds
     internal const double MotionScaleDefault = 1.0, MotionScaleMin = 0.0, MotionScaleMax = 1.5;
     internal const int MotionMaxDurationMs = 300;
     internal const double MotionExitFactorDefault = 0.7;
-    internal const double SurfaceTintHintDefault = 1.0, SurfaceTintHintMin = 0.72, SurfaceTintHintMax = 1.0;
+    // A theme's surface.tintHint is optional: absent means "no preference", 1.0 means "fully opaque".
+    internal const double SurfaceTintHintMin = 0.72, SurfaceTintHintMax = 1.0;
     internal const double MinimumHitTargetDip = 28;
     internal const double LineSubtleOpacity = 0.08;
     internal const double LineStrongOpacity = 0.14;
@@ -434,7 +435,7 @@ internal sealed record ElevationTokens(
     Color TextTertiary,
     Color LineSubtle,
     Color LineStrong,
-    double SurfaceTintHint)
+    double? SurfaceTintHint)
 {
     /// <summary>Opaque fallback of E2 is always identical to the E2 surface color so the hierarchy stays stable without OS material.</summary>
     internal Color E2MaterialFallback => E2;
@@ -482,7 +483,7 @@ internal sealed record TypographyRoleTokens(
 {
     /// <summary>
     /// Maps a role's weight when a custom theme font only supplies Regular (400) and SemiBold (600):
-    /// 400 stays 400, 600 stays 600, and Caption 500 falls back to 600 if strong caption weight is requested or 400 otherwise.
+    /// 400 stays 400, 600 stays 600, and a Medium (500) role falls back to 600 if strong weight is requested or 400 otherwise.
     /// Bold (700) is never produced by the contract.
     /// </summary>
     internal FontWeight ResolveWeight(bool fontSupportsMedium, bool preferStrongForMedium = true) => Weight switch
@@ -494,7 +495,7 @@ internal sealed record TypographyRoleTokens(
     };
 }
 
-/// <summary>Resolved typography scale across all seven roles, with separate theme and personal scale factors.</summary>
+/// <summary>Resolved typography scale across all seven roles, with separate theme and personal scale factors, font families and reader typography.</summary>
 internal sealed record TypographyTokens(
     double ThemeScale,
     double PersonalScale,
@@ -506,7 +507,12 @@ internal sealed record TypographyTokens(
     TypographyRoleTokens Subtitle,
     TypographyRoleTokens Title,
     TypographyRoleTokens Display,
-    string TabularFeatures)
+    string TabularFeatures,
+    string? UiFontFamily = null,
+    string? ReadingFontFamily = null,
+    string? MonoFontFamily = null,
+    double ReaderFontDip = ThemeCustomization.DefaultReaderFontDip,
+    double ReaderLineHeightScale = PersonalAppearance.DefaultReaderLineHeightFactor)
 {
     internal string? UiFamilyHead { get; init; }
     internal string? ReadingFamilyHead { get; init; }
@@ -892,7 +898,12 @@ internal static class DesignTokenCatalog
             Subtitle: ReadTypeRole(shared, TypographyRole.Subtitle, tabular: false),
             Title: ReadTypeRole(shared, TypographyRole.Title, tabular: false),
             Display: ReadTypeRole(shared, TypographyRole.Display, tabular: false),
-            TabularFeatures: String(shared, DesignTokenKeys.TypeTabularFeatures));
+            TabularFeatures: String(shared, DesignTokenKeys.TypeTabularFeatures),
+            UiFontFamily: null,
+            ReadingFontFamily: null,
+            MonoFontFamily: null,
+            ReaderFontDip: ThemeCustomization.DefaultReaderFontDip,
+            ReaderLineHeightScale: PersonalAppearance.DefaultReaderLineHeightFactor);
 
         MotionTokens motion = new(
             Scale: Double(shared, DesignTokenKeys.MotionScale),
@@ -969,7 +980,7 @@ internal static class DesignTokenCatalog
                 TextTertiary: Color(entries, DesignTokenKeys.TextTertiary),
                 LineSubtle: Color(entries, DesignTokenKeys.LineSubtle),
                 LineStrong: Color(entries, DesignTokenKeys.LineStrong),
-                SurfaceTintHint: DesignTokenBounds.SurfaceTintHintDefault);
+                SurfaceTintHint: null); // the built-in catalog states no tint preference
             result[theme] = new ResolvedDesignTokens(catalogVersion, theme, elevation, typography, motion, shape, layout, accentRole);
         }
         return result.ToFrozenDictionary();

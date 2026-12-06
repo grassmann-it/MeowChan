@@ -1,3 +1,5 @@
+using System;
+using Avalonia.Layout;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -38,8 +40,22 @@ internal static class DialogFrame
     /// The body gets exactly the height between header and footer instead of scrolling as a whole. For a body whose own
     /// list scrolls (and virtualizes): inside a vertically scrolling body such a list would be measured at infinite height.
     /// </param>
-    internal static Grid Build(Control? header, Control body, Control? footer, Control? errorStrip = null, bool fillBody = false)
+    /// <param name="bodyPadding">
+    /// Optional inset around the body (e.g. <c>new Thickness(16, 0, 16, 16)</c>). Without a header the frame already leaves one
+    /// header inset above the body, so a body that brings its own top inset (a 16 dip margin) stands 32 dip below the title bar: give the
+    /// body the side and bottom inset only (<see cref="Body"/>, <c>Workspace.Inset.DialogBody</c> = 16,0,16,16).
+    /// </param>
+    /// <param name="subtitle">
+    /// A plain introduction line for the header slot (<see cref="DialogSections.Subtitle(string)"/>), used when <paramref name="header"/> is
+    /// null. It never repeats the window title (owner decision E1).
+    /// </param>
+    internal static Grid Build(Control? header, Control body, Control? footer, Control? errorStrip = null, bool fillBody = false,
+        Thickness? bodyPadding = null, string? subtitle = null)
     {
+        if (header == null && !string.IsNullOrWhiteSpace(subtitle)) header = DialogSections.Subtitle(subtitle);
+        // A bare error text becomes the local strip, so it is neither unstyled nor permanently visible (LegacyTrashWindow).
+        if (errorStrip is TextBlock bareText) errorStrip = ErrorStrip(bareText);
+        if (bodyPadding is { } padding) body = new Border { Child = body, Padding = padding };
         ScrollViewer scroll = new()
         {
             Name = BodyName, Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -75,6 +91,19 @@ internal static class DialogFrame
         }
         KeyboardNavigation.SetTabNavigation(layout, KeyboardNavigationMode.Cycle);
         return layout;
+    }
+
+    /// <summary>
+    /// The body inset of a dialog: <c>Workspace.Inset.DialogBody</c> (16 at the sides and the bottom, none above: the frame already
+    /// leaves one inset below the title bar or the header). Put a body's content in it instead of giving the content a margin of its
+    /// own, which doubled the top inset to 32 dip.
+    /// </summary>
+    internal static Border Body(Control content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        Border host = new() { Child = content };
+        host.Classes.Add("workspace-dialog-body");
+        return host;
     }
 
     /// <summary>

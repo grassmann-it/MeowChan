@@ -54,30 +54,25 @@ public partial class SavedArchiveSearchesDialog : Window
     private SavedArchiveSearch? Selected => List.SelectedItem as SavedArchiveSearch;
     internal bool Applied { get; private set; }
 
-    /// <summary>
-    /// Minimum window height: the eight wrapped footer actions, the header and a usable body fit together in the longest of
-    /// the 12 languages (SavedSearchesFooterBudgetTests). The step's own minimum is lower.
-    /// </summary>
-    internal const double MinimumHeight = 500;
-
     internal SavedArchiveSearchesDialog(DesktopSessionHost host, ArchivePage page, ArchiveSearchSpec? initialDefinition = null)
     {
         InitializeComponent();
-        // I1b: the secondary tools carry a catalog icon before their text (Apply, Delete, Close and the name editor stay text).
+        // I1b: the secondary tools carry a catalog icon before their text (Delete, Close and the name editor stay text).
         MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchRename"), "edit-2"); MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchReplace"), "search"); MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchReload"), "refresh-cw");
         IconButtons.WithText(Button("SavedSearchCreate"), CommandCatalog.Get("archive.saved-searches.save-current").Icon);
         IconButtons.WithText(Button("SavedSearchApply"), CommandCatalog.Get("archive.saved-searches.apply").Icon);
-        IconButtons.WithText(Button("SavedSearchDelete"), CommandCatalog.Get("archive.saved-searches.delete").Icon);
         IconButtons.WithText(Button("SavedSearchRecover"), "rotate-ccw");
-        // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize); the
-        // footer's eight actions need a little more height than the step's minimum in the longest languages.
+        // R15 modal pass: L-step modal dialog; list management sits above the list so the footer fits the standard step minimum.
         DialogWindow.Configure(this, DialogSize.L, modal: true);
-        MinHeight = Math.Max(MinHeight, MinimumHeight);
         DialogWindow.Wrap(this, modal: true);
         DialogFooter.Fill(this.FindControl<Border>("DialogFrameFooter")!, Button("SavedSearchApply"),
             [Button("SavedSearchClose")], this.FindControl<ScrollViewer>("SavedSearchStatusHost"), statusAbove: true,
-            leading: [Button("SavedSearchCreate"), Button("SavedSearchRename"), Button("SavedSearchReplace"), Button("SavedSearchDelete"),
-                Button("SavedSearchReload"), Button("SavedSearchRecover")]);
+            leading: [Button("SavedSearchReload"), Button("SavedSearchRecover")]);
+        WrapPanel editorActions = this.FindControl<WrapPanel>("SavedSearchEditorActions")!;
+        Button confirmButton = Button("SavedSearchConfirm"), cancelEditButton = Button("SavedSearchCancelEdit");
+        editorActions.Children.Clear();
+        foreach (Control action in DialogFooter.Order(confirmButton, [cancelEditButton])) editorActions.Children.Add(action);
+        AutomationProperties.SetLabeledBy(NameInput, this.FindControl<TextBlock>("SavedSearchNameLabel")!);
         _host = host; _page = page; _initialDefinition = initialDefinition;
         _router = new CommandRouter(this);
         AutomationProperties.SetLiveSetting(this.FindControl<TextBlock>("SavedSearchError")!, AutomationLiveSetting.Assertive);
@@ -238,12 +233,13 @@ public partial class SavedArchiveSearchesDialog : Window
     }
     private void ArrangeWorkspace()
     {
-        // Workspace and editor share the scrolling frame body; Refresh shows exactly one of them.
-        bool stacked = ClientSize.Width < 580;
-        Grid workspace = this.FindControl<Grid>("SavedSearchWorkspace")!;
-        workspace.ColumnDefinitions = new(stacked ? "*" : "220,*");
-        workspace.RowDefinitions = new(stacked ? "*,*" : "*");
-        ScrollViewer detail = this.FindControl<ScrollViewer>("SavedSearchSelection")!;
+        // Workspace and editor share the fillBody host; Refresh shows exactly one of them.
+        double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
+        bool stacked = width < 580;
+        Grid split = this.FindControl<Grid>("SavedSearchSplit")!;
+        split.ColumnDefinitions = new(stacked ? "*" : "1.1*,*");
+        split.RowDefinitions = new(stacked ? "*,*" : "*");
+        Border detail = this.FindControl<Border>("SavedSearchSelectionCard")!;
         Grid.SetColumn(detail, stacked ? 0 : 1); Grid.SetRow(detail, stacked ? 1 : 0);
     }
     internal void CloseForLifetime() { if (_closed) return; _closingAccepted = true; _lifetime.Cancel(); Close(); }
@@ -345,7 +341,9 @@ public partial class SavedArchiveSearchesDialog : Window
     {
         if (_initialFocusTarget != null && _edit != _initialFocusEdit) CancelInitialFocus();
         this.FindControl<StackPanel>("SavedSearchEditor")!.IsVisible = _edit != EditKind.None;
-        NameInput.IsVisible = _edit is EditKind.Create or EditKind.Rename;
+        bool showName = _edit is EditKind.Create or EditKind.Rename;
+        NameInput.IsVisible = showName;
+        this.FindControl<StackPanel>("SavedSearchNameField")!.IsVisible = showName;
         Button("SavedSearchConfirm").Classes.Set("danger", _edit is EditKind.Delete or EditKind.Discard);
         Button("SavedSearchConfirm").Classes.Set("primary", _edit is not (EditKind.Delete or EditKind.Discard));
         this.FindControl<TextBlock>("SavedSearchPrompt")!.Text = Texts.T("savedSearch.prompt." + _edit, _initialName);
@@ -359,6 +357,7 @@ public partial class SavedArchiveSearchesDialog : Window
     {
         bool show = _conflict && _edit != EditKind.None && _edit != EditKind.Discard && _snapshot != null;
         this.FindControl<StackPanel>("SavedSearchConflictPanel")!.IsVisible = show;
+        this.FindControl<Border>("SavedSearchConflictCard")!.IsVisible = show;
         if (!show) return;
         this.FindControl<TextBlock>("SavedSearchConflictTitle")!.Text = Texts.T("savedSearch.conflictTitle");
         SavedArchiveSearch? current = _edit == EditKind.Create ? null : _snapshot!.Searches.FirstOrDefault(x => x.Id == _target);
@@ -510,6 +509,7 @@ public partial class SavedArchiveSearchesDialog : Window
     {
         Title = Texts.T("savedSearch.title");
         this.FindControl<TextBlock>("SavedSearchHint")!.Text = Texts.T("savedSearch.hint");
+        this.FindControl<TextBlock>("SavedSearchNameLabel")!.Text = Texts.T("savedSearch.name");
         foreach (var pair in new[] { ("SavedSearchCreate", "save-current"), ("SavedSearchApply", "apply"), ("SavedSearchRename", "rename"), ("SavedSearchReplace", "replace"), ("SavedSearchDelete", "delete") }) CommandBindings.Apply(Button(pair.Item1), "archive.saved-searches." + pair.Item2);
         Button("SavedSearchReload").Content = Texts.T("savedSearch.reload"); Button("SavedSearchRecover").Content = Texts.T("savedSearch.recover"); Button("SavedSearchClose").Content = Texts.T("savedSearch.close");
         AutomationProperties.SetName(List, Texts.T("savedSearch.title")); AutomationProperties.SetName(NameInput, Texts.T("savedSearch.name"));
