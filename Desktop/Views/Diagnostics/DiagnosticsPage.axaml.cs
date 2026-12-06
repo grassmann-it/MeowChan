@@ -90,11 +90,11 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         }
         // The privacy note is help, not page text: it sits on the copy buttons (tooltip and accessible help) and nowhere else.
         Button copy = this.FindControl<Button>("CopyDiagnosticButton")!;
-        CommandBindings.ApplyLabeled(copy, "diagnostics.copy", Texts.T("diagnostics.copy"));
+        CommandBindings.ApplyLabeled(copy, "diagnostics.copy", Texts.T("diagnostics.copy"), _ => Texts.T("diagnostics.copyPrivacy"), keyContext: "diagnostics");
+        ToolTip.SetShowOnDisabled(copy, true);
         ToolTip.SetTip(copy, Texts.T("diagnostics.copyPrivacy"));
         AutomationProperties.SetHelpText(copy, Texts.T("diagnostics.copyPrivacy"));
         ApplyFeedbackButtonLabels();
-        CommandBindings.ApplyLabeled(this.FindControl<Button>("OpenDiagnosticWatchButton")!, "watch.show-in-downloads", Texts.T("diagnostics.openWatch"));
         DataGrid grid = this.FindControl<DataGrid>("DiagnosticsGrid")!;
         grid.Columns[0].Header = Texts.T("diagnostics.category");
         grid.Columns[1].Header = Texts.T("diagnostics.resource");
@@ -175,20 +175,34 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         this.FindControl<TextBox>("DiagnosticDetails")!.IsVisible = selected != null;
         AutomationProperties.SetName(this.FindControl<TextBox>("DiagnosticDetails")!,
             selected == null ? Texts.T("diagnostics.choose") : selected.Summary);
-        this.FindControl<Button>("CopyDiagnosticButton")!.IsEnabled = _available && Selected != null;
+        Button copy = this.FindControl<Button>("CopyDiagnosticButton")!;
+        copy.IsEnabled = _available && selected != null;
+        ToolTip.SetShowOnDisabled(copy, true);
         // A removed watch keeps its rows until the next snapshot; its watch actions stay off and say why.
-        bool removed = IsRemoved(Selected?.Target);
-        string? removedReason = removed ? Texts.T("diagnostics.removed") : null;
+        bool removed = IsRemoved(selected?.Target);
         Button open = this.FindControl<Button>("OpenDiagnosticWatchButton")!;
-        open.IsEnabled = _available && Selected?.Target != null && !removed;
-        ToolTip.SetTip(open, removedReason);
+        string openLabel = Texts.T("diagnostics.openWatch");
+        open.IsEnabled = _available && selected?.Target != null && !removed;
+        string? openReason = open.IsEnabled ? null
+            : selected == null ? Texts.T("diagnostics.choose")
+            : removed ? Texts.T("diagnostics.removed")
+            : Texts.T("menu.unavailable.target");
+        CommandBindings.ApplyLabeled(open, "watch.show-in-downloads", openLabel,
+            _ => CommandBindings.Tooltip("watch.show-in-downloads", openReason, openLabel, "diagnostics"),
+            keyContext: "diagnostics");
         Button retry = this.FindControl<Button>("RetryDiagnosticButton")!;
-        CommandBindings.ApplyLabeled(retry, "watch.check",
-            Texts.T(Selected?.DownloadTargetPath != null ? "targets.check" : Selected?.Target?.Kind == DiagnosticTargetKind.Board ? "check.boardAction" : "check.action"));
+        string retryLabel = Texts.T(selected?.DownloadTargetPath != null ? "targets.check"
+            : selected?.Target?.Kind == DiagnosticTargetKind.Board ? "check.boardAction" : "check.action");
         retry.IsEnabled = _available && !_retryBusy
-            && (Selected?.DownloadTargetPath != null && CheckTargetsAsync != null
-                || Selected?.Target is DiagnosticTarget target && !removed && _retry != null && _canRetry?.Invoke(target) == true);
-        ToolTip.SetTip(retry, removedReason);
+            && (selected?.DownloadTargetPath != null && CheckTargetsAsync != null
+                || selected?.Target is DiagnosticTarget target && !removed && _retry != null && _canRetry?.Invoke(target) == true);
+        string? retryReason = retry.IsEnabled ? null
+            : selected == null ? Texts.T("diagnostics.choose")
+            : removed ? Texts.T("diagnostics.removed")
+            : Texts.T("menu.unavailable.target");
+        CommandBindings.ApplyLabeled(retry, "watch.check", retryLabel,
+            _ => CommandBindings.Tooltip("watch.check", retryReason, retryLabel, "diagnostics"),
+            keyContext: "diagnostics");
         RefreshDiagnosticBatchControls();
         RenderDiagnosticActionFeedback();
     }

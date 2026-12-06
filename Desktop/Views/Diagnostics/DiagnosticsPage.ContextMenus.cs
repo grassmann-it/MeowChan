@@ -137,12 +137,18 @@ public partial class DiagnosticsPage
     {
         if (_ended || !_available || _copy == null) return;
         int generation = BeginDiagnosticAction();
-        try { await _copy(frozen.Details); }
+        ActionContext context = new(ActionContextKind.Diagnostic, frozen.Key);
+        try
+        {
+            await _copy(frozen.Details);
+            ShowDiagnosticActionFeedback(generation, context, Texts.T("startup.messageCopied"),
+                failed: false, messageKey: "startup.messageCopied");
+        }
         catch (Exception)
         {
             if (_ended) return;
-            string message = Texts.T("clipboard.writeFailed");
-            ShowDiagnosticActionFeedback(generation, new(ActionContextKind.Diagnostic, frozen.Key), message);
+            string message = Texts.T("ctxmenu.copyFailed");
+            ShowDiagnosticActionFeedback(generation, context, message, messageKey: "ctxmenu.copyFailed");
             _feedback?.Record(Desktop.Feedback.FeedbackCategory.Error, "diagnostics.copy", frozen.Key, message);
         }
     }

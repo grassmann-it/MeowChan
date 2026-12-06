@@ -104,12 +104,18 @@ public partial class DiagnosticsPage
     {
         if (_ended || _copy == null || this.FindControl<DataGrid>("SessionFeedbackGrid")!.SelectedItem is not SessionFeedback entry) return;
         int generation = BeginDiagnosticAction();
-        try { await _copy(entry.DetailText); }
+        ActionContext context = new(ActionContextKind.SessionFeedback, FeedbackId: entry.Id);
+        try
+        {
+            await _copy(entry.DetailText);
+            ShowDiagnosticActionFeedback(generation, context, Texts.T("startup.messageCopied"),
+                failed: false, messageKey: "startup.messageCopied");
+        }
         catch (Exception)
         {
             if (_ended) return;
-            string message = Texts.T("clipboard.writeFailed");
-            ShowDiagnosticActionFeedback(generation, new(ActionContextKind.SessionFeedback, FeedbackId: entry.Id), message);
+            string message = Texts.T("ctxmenu.copyFailed");
+            ShowDiagnosticActionFeedback(generation, context, message, messageKey: "ctxmenu.copyFailed");
             _feedback?.Record(FeedbackCategory.Error, "diagnostics.copy-message", entry.Id.ToString(), message);
         }
     }
