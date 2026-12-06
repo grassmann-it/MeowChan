@@ -433,8 +433,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         try
         {
             PhotoHashSearchResult result = await _services.SearchAsync(token);
-            if (!IsRunActive(revision, revocation, token)) return;
-            if (result.ContentGeneration != expectedGeneration || result.ContentGeneration != _services.ReadContentGeneration())
+            if (!OwnsRun(revision)) return;
+            if (!IsRunCurrent(revision, revocation, expectedGeneration, token) || result.ContentGeneration != expectedGeneration)
             {
                 WithdrawDisplayedResults();
                 return;
@@ -448,8 +448,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 {
                     previewRevision = _previewRevision;
                     items = await PresentMatchesAsync(result.Matches, token);
-                    if (!IsRunActive(revision, revocation, token)) return;
-                    if (expectedGeneration != _services.ReadContentGeneration())
+                    if (!OwnsRun(revision)) return;
+                    if (!IsRunCurrent(revision, revocation, expectedGeneration, token))
                     {
                         WithdrawDisplayedResults();
                         return;
@@ -478,14 +478,20 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             _rowsPanel.ItemsSource = items;
             ApplyStateText();
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
+        catch (OperationCanceledException)
         {
-            if (Volatile.Read(ref _disposed) == 0 && revision == _searchRevision && _state == SimilarPhotosViewState.Searching)
+            // The session can cancel its own linked token before (or without) a window notification.
+            if (OwnsRun(revision) && _state == SimilarPhotosViewState.Searching)
                 WithdrawDisplayedResults();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         {
-            if (!IsRunCurrent(revision, revocation, expectedGeneration, token)) return;
+            if (!OwnsRun(revision)) return;
+            if (!IsRunCurrent(revision, revocation, expectedGeneration, token))
+            {
+                WithdrawDisplayedResults();
+                return;
+            }
             ClearRows();
             _lastResult = null;
             _state = SimilarPhotosViewState.Failed;
@@ -579,14 +585,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         }
     }
 
-    private bool IsRunActive(long revision, long revocation, CancellationToken token) =>
-        Volatile.Read(ref _disposed) == 0
-        && !token.IsCancellationRequested
-        && revision == _searchRevision
-        && revocation == Volatile.Read(ref _revocationVersion);
+    private bool OwnsRun(long revision) => Volatile.Read(ref _disposed) == 0 && revision == _searchRevision;
 
     private bool IsRunCurrent(long revision, long revocation, long expectedGeneration, CancellationToken token) =>
-        IsRunActive(revision, revocation, token) && expectedGeneration == _services.ReadContentGeneration();
+        OwnsRun(revision) && !token.IsCancellationRequested && revocation == Volatile.Read(ref _revocationVersion)
+        && expectedGeneration == _services.ReadContentGeneration();
 
     private Task OpenMatchAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
         RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.OpenEntryAsync);
@@ -597,28 +600,37 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private async Task RunRowActionAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation,
         CancellationToken token, Func<MediaLibraryEntry, long, CancellationToken, Task>? action)
     {
-        if (action == null || !IsRunActive(revision, revocation, token)) return;
+        if (action == null || !OwnsRun(revision)) return;
+        bool Current() => IsRunCurrent(revision, revocation, expectedGeneration, token);
+        async Task<bool> CheckAllowedAsync() => Current()
+            && (_services.AllowsEntry is not { } allows || await Task.Run(() => allows(entry), token)) && Current();
+        void WithdrawAction()
+        {
+            if (!OwnsRun(revision)) return;
+            WithdrawDisplayedResults();
+            ShowActionStatus(Texts.T("phash.action.entryUnavailable"));
+        }
+
         try
         {
-            bool allowed = expectedGeneration == _services.ReadContentGeneration()
-                && (_services.AllowsEntry is not { } allows || await Task.Run(() => allows(entry), token));
-            if (!IsRunActive(revision, revocation, token)) return;
-            if (!allowed || expectedGeneration != _services.ReadContentGeneration())
+            if (!await CheckAllowedAsync())
             {
-                WithdrawDisplayedResults();
-                ShowActionStatus(Texts.T("phash.action.entryUnavailable"));
+                WithdrawAction();
                 return;
             }
             _actionStatus.IsVisible = false;
             _actionStatus.Text = string.Empty;
             await action(entry, expectedGeneration, token);
+            if (!await CheckAllowedAsync()) WithdrawAction();
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
+        catch (OperationCanceledException)
         {
+            WithdrawAction();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            if (Volatile.Read(ref _disposed) == 0) ShowActionStatus(error.Message);
+            if (!Current()) WithdrawAction();
+            else ShowActionStatus(error.Message);
         }
     }
 

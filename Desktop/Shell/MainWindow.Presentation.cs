@@ -69,6 +69,7 @@ public partial class MainWindow
     {
         // Pages install this before InitializeWorkspace: also release it on partial construction and before fallible cleanup.
         StopAdmissionStatusTimeout();
+        CloseSimilarPhotosWindow();
         _admissionFlyout.Hide();
         DisposeMediaFocusChrome();
         CloseGallery(restoreOrigin: false);

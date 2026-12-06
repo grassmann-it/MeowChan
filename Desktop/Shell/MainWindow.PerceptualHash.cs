@@ -85,7 +85,7 @@ public partial class MainWindow
         _similarPhotosWindow = null;
         try
         {
-            if (existing.IsVisible) existing.Close();
+            existing.Close();
         }
         finally
         {
@@ -103,6 +103,7 @@ public partial class MainWindow
 
     private bool IsSimilarEntryAllowed(MediaLibraryEntry entry)
     {
+        if (_isClosing) return false;
         if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)) return true;
         return _session.ReadLocalMediaBoundary().Allows(entry);
     }
@@ -247,9 +248,9 @@ public partial class MainWindow
             && !token.IsCancellationRequested
             && _session.PhotoHashContentGeneration == expectedGeneration
             && IsSimilarEntryAllowed(entry);
-        if (!Current()) return;
         try
         {
+            if (!Current()) throw new OperationCanceledException(token);
             IReadOnlyList<GalleryEntry> entries = await ResolveSimilarMatchGalleryAsync(
                 entry,
                 Current,
@@ -258,23 +259,27 @@ public partial class MainWindow
                 _session.ReadBooruCatalog,
                 _session.ReadManualImportCatalog,
                 token);
-            if (!Current()) return;
+            if (!Current()) throw new OperationCanceledException(token);
             GalleryEntry? first = entries.FirstOrDefault(candidate => MediaMenuIdentity.Matches(entry, candidate));
             if (first == null)
             {
                 ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "phash.gallery");
                 return;
             }
-            if (await OpenMediaGalleryAsync(entries, first.EntryKey, origin: _similarPhotosWindow, stillRequested: Current) != null
-                && !_isClosing)
-                Activate();
+            var gallery = await OpenMediaGalleryAsync(entries, first.EntryKey, origin: _similarPhotosWindow, stillRequested: Current);
+            if (!Current()) throw new OperationCanceledException(token);
+            if (gallery != null) Activate();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || _isClosing)
         {
         }
+        catch (ObjectDisposedException) when (_isClosing)
+        {
+        }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (Current()) ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "phash.gallery");
+            if (!Current()) throw new OperationCanceledException(token);
+            ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "phash.gallery");
         }
     }
 
