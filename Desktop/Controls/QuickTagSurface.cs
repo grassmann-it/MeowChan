@@ -609,7 +609,9 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (Footer.Children is [PanelActionStack stack])
         {
             stack.FillRow = true;
-            stack.StackBelowWidth = WorkspaceMetrics.MediaFactStackWidth;
+            // The pinned undo/stamp row stays one row of two equal columns at every panel width; it never stacks.
+            stack.StackBelowWidth = 0;
+            stack.FixedColumns = 2;
             PanelActionStack.SizeButton(_undo, compactSpacing: true, fill: true);
             PanelActionStack.SizeButton(_stamp, compactSpacing: true, fill: true);
         }

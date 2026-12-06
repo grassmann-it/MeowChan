@@ -92,7 +92,14 @@ internal static class GalleryTagSidebarChecks
             {
                 viewer.PanelWidth = panelWidth;
                 await ResizeAsync(window, 1380, 850);
-                AssertSidebarRaster(viewer, surface, dock, $"{theme} {panelWidth}");
+                Require(!dock.IsExpanded, "The dock must start closed for the raster check.");
+                AssertSidebarRaster(viewer, surface, dock, $"{theme} {panelWidth} dock closed");
+                PressAtFocus(window, Key.T, Primary);
+                await UntilAsync(() => dock.IsExpanded, "Ctrl+T to open the dock for the raster check");
+                await LayoutAsync(window);
+                AssertSidebarRaster(viewer, surface, dock, $"{theme} {panelWidth} dock open");
+                PressAtFocus(window, Key.T, Primary);
+                await UntilAsync(() => !dock.IsExpanded, "Ctrl+T to close the dock after the raster check");
             }
 
             viewer.PanelWidth = 320;
@@ -279,7 +286,11 @@ internal static class GalleryTagSidebarChecks
         Rect undoBox = Bounds(undo, surface), stampBox = Bounds(stamp, surface);
         Require(pinnedBox.Bottom <= dockBox.Top + 0.5, $"The pinned undo/stamp row reaches into the thread dock ({context}).");
         Require(undoBox.Bottom <= dockBox.Top + 0.5 && stampBox.Bottom <= dockBox.Top + 0.5, $"The thread dock covers undo or stamp ({context}).");
+        Require(Math.Abs(undoBox.Top - stampBox.Top) <= 0.5, $"Undo and stamp do not share one row: tops {undoBox.Top} vs {stampBox.Top} ({context}).");
+        Require(stampBox.Left >= undoBox.Right && stampBox.Left - undoBox.Right <= 9, $"Undo and stamp are not side by side ({context}).");
         Require(Math.Abs(undoBox.Width - stampBox.Width) <= 1, $"Undo and stamp differ in width: {undoBox.Width} vs {stampBox.Width} ({context}).");
+        Require(Math.Abs(undoBox.Width + stampBox.Width + (stampBox.Left - undoBox.Right) - pinnedBox.Width) <= 1,
+            $"Undo and stamp do not span the full row width {pinnedBox.Width} ({context}).");
         Require(Math.Abs(undoBox.Left - pinnedBox.Left) <= 1 && Math.Abs(stampBox.Right - pinnedBox.Right) <= 1,
             $"Undo and stamp do not fill the pinned row ({context}).");
         Require(Math.Abs(pinnedBox.Left - Bounds(Find<Control>(surface, "GalleryTagPanelTags"), surface).Left) <= 1,
