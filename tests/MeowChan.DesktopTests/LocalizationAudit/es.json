@@ -108,5 +108,8 @@
   "viewer.export.scope.one": {"text": "{0} · {1} original", "reason": "Same-spelling original label in a summary template."},
   "viewer.playback.manual": {"text": "Manual", "reason": "Same-spelling Spanish term “Manual” in this context."},
   "work.missingAndErrors.one": {"text": "{0} / {1} error", "reason": "Same-spelling Spanish error label in a counter."},
-  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."}
+  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
+  "privateTagKind.general": {"text": "General", "reason": "Same-spelling Spanish term “General” for the general tag category."},
+  "privateTagKind.meta": {"text": "Meta", "reason": "Same-spelling term for the meta tag category."},
+  "settings.windowMaterial.micaAlt": {"text": "Mica Alt", "reason": "Windows material name."}
 }

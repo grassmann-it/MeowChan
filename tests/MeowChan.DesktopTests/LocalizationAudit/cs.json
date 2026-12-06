@@ -113,5 +113,7 @@
   "theme.colors.picker.percent": {"text": "{0} %", "reason": "Number formatted with a percent sign."},
   "urltext.export.board": {"text": "Board: {0}", "reason": "Imageboard term retained alongside a board identifier."},
   "viewer.closeLayer": {"text": "{0} · Esc", "reason": "Shared status template with a keyboard key label."},
-  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."}
+  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
+  "privateTagKind.meta": {"text": "Meta", "reason": "Same-spelling term for the meta tag category."},
+  "settings.windowMaterial.micaAlt": {"text": "Mica Alt", "reason": "Windows material name."}
 }

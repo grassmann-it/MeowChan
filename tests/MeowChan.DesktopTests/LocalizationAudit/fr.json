@@ -148,5 +148,7 @@
   "viewer.video.volume": {"text": "Volume", "reason": "Same-spelling French term “Volume” in this context."},
   "workview.overview.page": {"text": "Page", "reason": "Same-spelling French term “Page” in this context."},
   "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
-  "workview.presence.direct": {"text": "Direct", "reason": "Same-spelling French term “Direct” in this context."}
+  "workview.presence.direct": {"text": "Direct", "reason": "Same-spelling French term “Direct” in this context."},
+  "settings.windowMaterial.grain": {"text": "Grain", "reason": "Same-spelling French term “Grain” for a visual texture."},
+  "settings.windowMaterial.micaAlt": {"text": "Mica Alt", "reason": "Windows material name."}
 }

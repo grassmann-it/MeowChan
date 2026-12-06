@@ -81,5 +81,6 @@
   "theme.colors.picker.degrees": {"text": "{0}°", "reason": "Angle with degree symbol."},
   "theme.colors.picker.percent": {"text": "{0} %", "reason": "Number formatted with a percent sign."},
   "viewer.closeLayer": {"text": "{0} · Esc", "reason": "Shared status template with a keyboard key label."},
-  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."}
+  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
+  "settings.windowMaterial.micaAlt": {"text": "Mica Alt", "reason": "Windows material name."}
 }

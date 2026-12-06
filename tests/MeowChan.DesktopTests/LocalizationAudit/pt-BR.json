@@ -166,5 +166,7 @@
   "workview.overview.page.downloads": {"text": "Downloads", "reason": "Established download term in Brazilian Portuguese."},
   "workview.overview.page.plugins": {"text": "Plugins", "reason": "Established extension term in Brazilian Portuguese."},
   "workview.overview.page.status": {"text": "Status", "reason": "Same-spelling Brazilian Portuguese term “Status” in this context."},
-  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."}
+  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
+  "privateTagKind.meta": {"text": "Meta", "reason": "Same-spelling term for the meta tag category."},
+  "settings.windowMaterial.micaAlt": {"text": "Mica Alt", "reason": "Windows material name."}
 }
