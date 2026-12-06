@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -11,6 +12,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Updates;
+using MeowChan.DesktopTests.Hygiene;
 
 namespace MeowChan.DesktopTests;
 
@@ -352,4 +354,14 @@ public sealed class CommandPaletteTests : IDisposable
             (target.IsVisible ? target : returnTarget).KeyReleaseQwerty(key, modifiers);
         }
     });
+
+    [Fact]
+    public void CommandPaletteShellSourceIntroducesNoFireAndForgetDebt()
+    {
+        string source = Source("Desktop/Shell/MainWindow.CommandPalette.cs");
+        Assert.Empty(HygieneScanner.ScanFile("Desktop/Shell/MainWindow.CommandPalette.cs", source));
+    }
+
+    private static string Source(string relative, [CallerFilePath] string file = "") =>
+        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "../..", relative)));
 }

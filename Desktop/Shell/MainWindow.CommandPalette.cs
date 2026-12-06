@@ -155,8 +155,8 @@ public partial class MainWindow
                 if (!CanNavigateByShellCommand("navigation.sources")) return;
                 if (_gallery != null) CloseGallery(restoreOrigin: false);
                 if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-                if (NavigateWorkspace(WorkspacePage.Sources))
-                    _ = _sourcesPage?.ActivateAsync(SourcesPluginsFilter.AllPlugins);
+                if (NavigateWorkspace(WorkspacePage.Sources) && _sourcesPage is { } sources)
+                    OpenActions.Start(() => sources.ActivateAsync(SourcesPluginsFilter.AllPlugins), "navigation.plugins");
             });
         foreach (string id in MainPageOrder.StatusSegmentCommandIds)
         {
@@ -176,9 +176,14 @@ public partial class MainWindow
             if (item.ItemCount != 0 || CommandBindings.ActionId(item) is not { } menuCmdId) continue;
             if (menuCmdId is "session.pause" or "window.fullscreen" or "import.open" or "viewer.shortcut-help") continue;
             if (!IsUnroutedShellCommand(menuCmdId) || CommandRouter.HasExplicitRegistration(menuCmdId, this)) continue;
+            if (item.Parent is MenuItem parentMenu && !ReferenceEquals(parentMenu, WorkspaceMenuItem) && !WorkViewActionStateGuard.CanInvoke(parentMenu)) continue;
             if (!WorkViewActionStateGuard.CanInvoke(item)) continue;
             MenuItem target = item;
-            Add(menuCmdId, () => WorkViewActionStateGuard.Invoke(target));
+            Add(menuCmdId, () =>
+            {
+                if (target.Parent is MenuItem parent && !ReferenceEquals(parent, WorkspaceMenuItem) && !WorkViewActionStateGuard.CanInvoke(parent)) return;
+                WorkViewActionStateGuard.Invoke(target);
+            });
         }
 
         return shellActions;
