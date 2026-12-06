@@ -3,6 +3,15 @@
              xmlns:wv="using:MeowChan.Desktop.WorkViews"
              xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
              x:Class="MeowChan.StatusPage">
+    <UserControl.Styles>
+        <Style Selector="Border.chip-badge.workspace-status-warning">
+            <Setter Property="Background" Value="{DynamicResource Workspace.WarningSurface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Warning}" />
+        </Style>
+        <Style Selector="Border.chip-badge.workspace-status-warning TextBlock.chip-label">
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" />
+        </Style>
+    </UserControl.Styles>
     <!-- Status: Statistics and Diagnostics as two segments of one page (plan "Diagnose und Statistik", structure A).
          The page owns only its head (title, hint, the shared status line) and the segment bar; both segments are the
          unchanged StatisticsPage and DiagnosticsPage, hosted below and shown one at a time like the Downloads tabs. -->
@@ -16,9 +25,9 @@
             <!-- One line for both segments: active, waiting, problems and, while the hub samples, the current rates.
                  Set only when it changes; no live region, so nothing is read out every second. Trimmed lines keep the full text as tooltip. -->
             <TextBlock x:Name="StatusStrip" wv:WorkViewElement.Id="status.strip" controls:PageHeader.Role="Aside" Classes="muted tnum"
-                       TextTrimming="CharacterEllipsis" MaxWidth="560" VerticalAlignment="Top" Margin="0,4,0,0" />
+                       TextTrimming="CharacterEllipsis" MaxWidth="560" VerticalAlignment="Center" />
         </controls:PageHeader>
-        <TabControl x:Name="StatusSegments" wv:WorkViewElement.Id="status.segments" Grid.Row="1" Classes="workspace-tab-headers" Margin="12,8,12,0" Padding="0"
+        <TabControl x:Name="StatusSegments" wv:WorkViewElement.Id="status.segments" Grid.Row="1" Classes="workspace-tab-headers" Margin="{DynamicResource Workspace.Inset.PageHeader}" Padding="0"
                     SelectionChanged="OnSegmentSelectionChanged">
             <TabItem x:Name="StatisticsSegmentTab" Header="Statistics" />
             <TabItem x:Name="DiagnosticsSegmentTab" Header="Diagnostics" />

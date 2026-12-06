@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 
@@ -42,12 +43,13 @@ public partial class StatusPage : UserControl
     {
         InitializeComponent();
         _diagnosticsBadge = new Border { Classes = { "chip-badge", "chip-compact" }, Child = _diagnosticsBadgeText, VerticalAlignment = VerticalAlignment.Center, IsVisible = false, IsHitTestVisible = false };
+        _diagnosticsBadgeText.Classes.Add("tnum");
         AutomationProperties.SetAccessibilityView(_diagnosticsBadge, AccessibilityView.Raw);
         StatisticsSegmentTab.Header = _statisticsLabel;
         DiagnosticsSegmentTab.Header = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            Spacing = WorkspaceMetrics.Space8,
             VerticalAlignment = VerticalAlignment.Center,
             Children = { _diagnosticsLabel, _diagnosticsBadge }
         };
@@ -198,6 +200,7 @@ public partial class StatusPage : UserControl
         _diagnosticsLabel.Text = Texts.T("nav.diagnostics");
         _diagnosticsBadgeText.Text = problems.ToString(Texts.Culture);
         _diagnosticsBadge.IsVisible = problems > 0;
+        _diagnosticsBadge.Classes.Set("workspace-status-warning", problems > 0);
         // The badge alone is not read as a name: the tab's accessible name is the sentence with the count.
         AutomationProperties.SetName(DiagnosticsSegmentTab, DiagnosticsHeader(problems));
         _performanceLabel.Text = Texts.T("nav.performance");
