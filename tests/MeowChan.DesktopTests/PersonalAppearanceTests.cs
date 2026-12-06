@@ -784,6 +784,91 @@ public sealed class PersonalAppearanceRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void AreaResetDiscardsTheVisibleNumberAndSavesTheOtherEditedArea() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory downloads = new();
+        Config config = new() { DownloadPath = downloads.Path };
+        using (SettingsEditor editor = new(config, _ => Task.CompletedTask) { IsAvailable = true })
+        {
+            NumericUpDown shape = editor.FindControl<NumericUpDown>("ShapePercentInput")!;
+            NumericUpDown density = editor.FindControl<NumericUpDown>("DensityPercentInput")!;
+            Assert.False(editor.CanResetPersonalShape);
+            Assert.False(editor.CanResetPersonalDensity);
+            shape.SetCurrentValue(NumericUpDown.TextProperty, "65");
+            density.SetCurrentValue(NumericUpDown.TextProperty, "115");
+            Assert.True(editor.CanResetPersonalShape && editor.CanResetPersonalDensity);
+
+            editor.FindControl<Button>("PersonalShapeResetButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(100m, shape.Value);
+            Assert.Equal("100", shape.Text);
+            Assert.False(editor.CanResetPersonalShape);
+            Assert.Equal("115", density.Text);
+            Save(editor);
+        }
+
+        using SettingsEditor reopened = new(config, _ => Task.CompletedTask) { IsAvailable = true };
+        Assert.Null(config.PersonalAppearance.ShapePercent);
+        Assert.Equal(115, config.PersonalAppearance.DensityPercent);
+        Assert.Equal(115m, reopened.DensityPercent);
+        Assert.True(reopened.ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density));
+        Assert.Equal("100", reopened.FindControl<NumericUpDown>("DensityPercentInput")!.Text);
+        Save(reopened);
+        Assert.Null(config.PersonalAppearance.DensityPercent);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FontResetClearsLoadedAndLocallyEditedChoices(bool changePicker) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory downloads = new();
+        PersonalAppearance expected = new() { ShapePercent = 100, DensityPercent = 85, UiFontFamily = "Fira Sans", MonoFontFamily = "Fira Code" };
+        Config source = new() { DownloadPath = downloads.Path, CompactDensity = true, PersonalAppearance = expected };
+        Config config = new() { DownloadPath = downloads.Path };
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(SettingsTransfer.Export(source).ToJsonString()).Settings);
+        using (SettingsEditor editor = new(config, _ => Task.CompletedTask) { IsAvailable = true })
+        {
+            editor.LoadPortableSettingsIntoDraft(imported);
+            Assert.Equal("Fira Sans", editor.SelectedUiFont?.Value);
+            if (changePicker) editor.SelectedUiFont = editor.UiFontChoices.Single(choice => choice.Value == SystemFontCatalog.SystemChoice);
+            Assert.True(editor.CanResetPersonalFont);
+            Assert.True(editor.ResetPersonalAppearanceDraft(PersonalAppearanceArea.Font));
+            Assert.Equal(string.Empty, editor.SelectedUiFont?.Value);
+            Assert.Equal(string.Empty, editor.SelectedMonoFont?.Value);
+            Assert.False(editor.CanResetPersonalFont);
+            Save(editor);
+        }
+
+        using SettingsEditor reopened = new(config, _ => Task.CompletedTask) { IsAvailable = true };
+        Assert.Equal(expected.Reset(PersonalAppearanceArea.Font), config.PersonalAppearance);
+        Assert.True(config.CompactDensity);
+        Assert.False(reopened.CanResetPersonalFont);
+        reopened.SelectedUiFont = reopened.UiFontChoices.Single(choice => choice.Value == SystemFontCatalog.SystemChoice);
+        Assert.True(reopened.CanResetPersonalFont);
+        Save(reopened);
+        Assert.Equal(SystemFontCatalog.SystemChoice, config.PersonalAppearance.UiFontFamily);
+    });
+
+    [Fact]
+    public void ExplicitDensityEnteredAfterChangingTheLegacyPresetIsSaved() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory downloads = new();
+        Config config = JsonSerializer.Deserialize("""{"CompactDensity":true}""", ConfigJsonContext.Default.Config)!;
+        config.DownloadPath = downloads.Path;
+        using SettingsEditor editor = new(config, _ => Task.CompletedTask) { IsAvailable = true };
+        Assert.True(editor.CanResetPersonalDensity);
+        editor.CompactDensity = false;
+        NumericUpDown input = editor.FindControl<NumericUpDown>("DensityPercentInput")!;
+        input.SetCurrentValue(NumericUpDown.TextProperty, "120");
+        Save(editor);
+        Assert.False(config.CompactDensity);
+        Assert.Equal(120, config.PersonalAppearance.DensityPercent);
+    });
+
+    [Fact]
     public void SettingsEditorResetsPersonalAreasByButtonSectionAndRowMenuAndDiscardsCleanly() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

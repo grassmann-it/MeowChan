@@ -90,7 +90,7 @@ internal sealed partial class ThemeColorPreviewCard
     {
         ArgumentNullException.ThrowIfNull(dimensions);
         _dimensions = dimensions.Normalized();
-        double shape = _dimensions.ShapePercent / 100d;
+        double shape = (_dimensions.ShapePercent ?? ThemeStudioDimensions.ShapeDefault) / 100d;
         double row = Math.Max(ThemeStudioMetrics.MinimumHitTarget, RowFor(_dimensions));
         double font = BaseFontSize * _dimensions.UiTextPercent / 100d;
         // Role radius, never above half of the element's height; scale 0 is exactly square.
@@ -125,7 +125,7 @@ internal sealed partial class ThemeColorPreviewCard
     internal static double RowFor(ThemeStudioDimensions dimensions)
     {
         double preset = dimensions.Density switch { DensityPreset.Compact => RowCompact, DensityPreset.Comfortable => RowComfortable, _ => RowNormal };
-        return preset * dimensions.DensityPercent / 100d;
+        return preset * (dimensions.DensityPercent ?? ThemeStudioDimensions.DensityDefault) / 100d;
     }
 
     private static BoxShadows Shadow(int depth)

@@ -401,6 +401,7 @@ namespace MeowChan
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             InitializeAccentColorPicker();
             DataContext = this;
+            InitializePersonalAppearanceInputs();
             ApplyCommandIcons();
             InitializeSectionNavigation();
             InitializeSearch();
@@ -1726,7 +1727,7 @@ namespace MeowChan
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
                 ApplyDesignEffectsDraft(candidate);
                 candidate.WorkspaceMode = SelectedWorkspaceMode?.Value ?? _config.WorkspaceMode;
-                if (_importedReadingFontSize != null && (candidate.WorkspaceMode != _initialWorkspaceMode || CompactDensity != _initialCompactDensity))
+                if (CompactDensity != _initialCompactDensity || (_importedReadingFontSize != null && candidate.WorkspaceMode != _initialWorkspaceMode))
                     candidate.CompactDensity = CompactDensity;
                 if (PendingImportedReadingFontSize is { } importedSize && (candidate.WorkspaceMode != _initialWorkspaceMode || importedSize != _initialReadingFontSize))
                     candidate.ReadingFontSize = importedSize;
@@ -1735,8 +1736,6 @@ namespace MeowChan
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
                 candidate.HeaderTaglineFixedId = HeaderTaglineFixedEnabled ? SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId : _config.HeaderTaglineFixedId;
                 candidate.Language = SelectedLanguage?.Code ?? _config.Language;
-                if (_importedReadingFontSize == null && CompactDensity != _initialCompactDensity)
-                    candidate.ChooseCompactDensity(CompactDensity);
                 candidate.SettingsBaselineCompactDensity = _initialCompactDensity;
                 if (_readingFontSizeEdited && SelectedReadingFontSize?.Value is { } selectedReadingFontSize)
                     candidate.ChooseReadingFontSize(selectedReadingFontSize);

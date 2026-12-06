@@ -136,10 +136,8 @@ public partial class SettingsEditor
         }
         UiTextPercent = config.UiTextPercent;
         MotionDurationPercent = config.MotionDurationPercent;
-        ShapePercent = config.PersonalAppearance.ShapePercent ?? PersonalAppearance.ShapePercentDefault;
-        DensityPercent = config.PersonalAppearance.DensityPercent ?? PersonalAppearance.DensityPercentDefault;
-        ResetNumber(ShapePercentInput, config.PersonalAppearance.ShapePercent ?? PersonalAppearance.ShapePercentDefault);
-        ResetNumber(DensityPercentInput, config.PersonalAppearance.DensityPercent ?? PersonalAppearance.DensityPercentDefault);
+        SetShapePercentDraft(config.PersonalAppearance.ShapePercent ?? PersonalAppearance.ShapePercentDefault);
+        SetDensityPercentDraft(config.PersonalAppearance.DensityPercent ?? PersonalAppearance.DensityPercentDefault);
         ResetNumber(UiTextPercentInput, config.UiTextPercent);
         ResetNumber(MotionDurationPercentInput, config.MotionDurationPercent);
         MotionFeedback = config.MotionCategories.Feedback;
@@ -191,23 +189,23 @@ public partial class SettingsEditor
         candidate.UiTextPercent = GetInteger(UiTextPercent, UiTextPercentLabel, Config.UiTextPercentMinimum, Config.UiTextPercentMaximum);
         candidate.MotionDurationPercent = GetInteger(MotionDurationPercent, MotionDurationPercentLabel,
             Config.MotionDurationPercentMinimum, Config.MotionDurationPercentMaximum);
-        int shape = GetInteger(ShapePercent, ShapePercentLabel, PersonalAppearance.ShapePercentMinimum, PersonalAppearance.ShapePercentMaximum);
-        int density = GetInteger(DensityPercent, DensityPercentLabel, PersonalAppearance.DensityPercentMinimum, PersonalAppearance.DensityPercentMaximum);
-        candidate.PersonalAppearance = PersonalAppearanceDraft with
+        int shape = GetInteger(ReadAppearanceNumber(ShapePercentInput), ShapePercentLabel, PersonalAppearance.ShapePercentMinimum, PersonalAppearance.ShapePercentMaximum);
+        int density = GetInteger(ReadAppearanceNumber(DensityPercentInput), DensityPercentLabel, PersonalAppearance.DensityPercentMinimum, PersonalAppearance.DensityPercentMaximum);
+        candidate.PersonalAppearance = WithFontPickerDraft(PersonalAppearanceDraft with
         {
             ShapePercent = AppearanceOverride(shape, PersonalAppearanceDraft.ShapePercent, PersonalAppearance.ShapePercentDefault),
             DensityPercent = AppearanceOverride(density, PersonalAppearanceDraft.DensityPercent, PersonalAppearance.DensityPercentDefault)
-        };
+        });
         candidate.MotionEasing = SelectedMotionEasing?.Value ?? candidate.MotionEasing;
         candidate.MotionCategories = new MotionCategorySwitches(MotionFeedback, MotionSurfaces, MotionContent);
         if (int.TryParse(SelectedOverlayDepth?.Value, CultureInfo.InvariantCulture, out int depth))
             candidate.OverlayDepth = depth;
         candidate.SettingsBaselinePersonalAppearance = PersonalAppearanceBaseline;
-        ApplyFontPickerDraft(candidate);
     }
 
     internal bool ResetPersonalAppearanceDraft(PersonalAppearanceArea area)
     {
+        if (!HasPersonalDraftChoice(area)) return false;
         Config draft = new()
         {
             PersonalAppearance = PersonalAppearanceDraft,
@@ -215,24 +213,29 @@ public partial class SettingsEditor
             ReadingFontSize = PendingImportedReadingFontSize ?? SelectedReadingFontSize?.Value ?? _config.ReadingFontSize,
             ReaderColorScheme = SelectedReaderColorScheme?.Value ?? _config.ReaderColorScheme,
         };
-        if (!draft.HasPersonalChoice(area)) return false;
         draft.ResetPersonalAppearance(area);
         _personalAppearanceDraft = draft.PersonalAppearance;
         bool wasSyncing = _syncingPersonalAppearanceDraft;
         _syncingPersonalAppearanceDraft = true;
         try
         {
-            if (area == PersonalAppearanceArea.Density)
+            if (area == PersonalAppearanceArea.Shape)
+                ResetShapePercentDraft();
+            else if (area == PersonalAppearanceArea.Density)
             {
                 CompactDensity = draft.CompactDensity;
-                if (_importedReadingFontSize != null) ResetDensityPercentDraft();
+                ResetDensityPercentDraft();
             }
+            else if (area == PersonalAppearanceArea.Font)
+                ResetFontPickerDraft();
             else if (area == PersonalAppearanceArea.Reader)
             {
                 SelectedReadingFontSize = Choice(ReadingFontSizeChoices, draft.ReadingFontSize);
                 SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, draft.ReaderColorScheme);
                 _readingFontSizeEdited = true;
-                if (_importedReadingFontSize != null) LoadReaderTypographyDraft(draft);
+                LoadReaderTypographyDraft(draft);
+                ClearResetNumberError(ReaderFontDipInput);
+                ClearResetNumberError(ReaderLineHeightPercentInput);
             }
         }
         finally { _syncingPersonalAppearanceDraft = wasSyncing; }
@@ -245,10 +248,14 @@ public partial class SettingsEditor
 
     private bool HasPersonalDraftChoice(PersonalAppearanceArea area) => area switch
     {
-        PersonalAppearanceArea.Shape => PersonalAppearanceDraft.Has(area),
-        PersonalAppearanceArea.Density => PersonalAppearanceDraft.Has(area) || CompactDensity,
-        PersonalAppearanceArea.Font => PersonalAppearanceDraft.Has(area),
+        PersonalAppearanceArea.Shape => PersonalAppearanceDraft.Has(area)
+            || ReadAppearanceNumber(ShapePercentInput) != PersonalAppearance.ShapePercentDefault,
+        PersonalAppearanceArea.Density => PersonalAppearanceDraft.Has(area) || CompactDensity
+            || ReadAppearanceNumber(DensityPercentInput) != PersonalAppearance.DensityPercentDefault,
+        PersonalAppearanceArea.Font => WithFontPickerDraft(PersonalAppearanceDraft).Has(area),
         PersonalAppearanceArea.Reader => PersonalAppearanceDraft.Has(area)
+            || ReadAppearanceNumber(ReaderFontDipInput) != PersonalAppearance.ReaderFontDipDefault
+            || ReadAppearanceNumber(ReaderLineHeightPercentInput) != PersonalAppearance.ReaderLineHeightPercentDefault
             || !string.Equals(PendingImportedReadingFontSize ?? SelectedReadingFontSize?.Value ?? _config?.ReadingFontSize ?? ThemeCustomization.DefaultReadingFontSize,
                 ThemeCustomization.DefaultReadingFontSize, StringComparison.Ordinal)
             || !string.Equals(ReaderPalette.Normalize(SelectedReaderColorScheme?.Value ?? _config?.ReaderColorScheme),
@@ -269,16 +276,54 @@ public partial class SettingsEditor
 
     private void OnCompactDensityDraftEdited()
     {
-        if (PersonalAppearanceDraft.DensityPercent != null)
-            _personalAppearanceDraft = PersonalAppearanceDraft with { DensityPercent = null };
-        if (_importedReadingFontSize != null) ResetDensityPercentDraft();
+        ResetDensityPercentDraft();
         RaisePersonalAppearanceResetAvailability();
+    }
+
+    private void ResetShapePercentDraft()
+    {
+        _personalAppearanceDraft = PersonalAppearanceDraft.Reset(PersonalAppearanceArea.Shape);
+        SetShapePercentDraft(PersonalAppearance.ShapePercentDefault);
+        ClearResetNumberError(ShapePercentInput);
+        Raise([nameof(CanResetPersonalShape)]);
     }
 
     private void ResetDensityPercentDraft()
     {
-        DensityPercent = PersonalAppearance.DensityPercentDefault;
-        ResetNumber(DensityPercentInput, PersonalAppearance.DensityPercentDefault);
+        _personalAppearanceDraft = PersonalAppearanceDraft.Reset(PersonalAppearanceArea.Density);
+        SetDensityPercentDraft(PersonalAppearance.DensityPercentDefault);
+        ClearResetNumberError(DensityPercentInput);
+        Raise([nameof(CanResetPersonalDensity)]);
+    }
+
+    private void SetShapePercentDraft(int value)
+    {
+        ShapePercent = value;
+        ResetNumber(ShapePercentInput, value);
+    }
+
+    private void SetDensityPercentDraft(int value)
+    {
+        DensityPercent = value;
+        ResetNumber(DensityPercentInput, value);
+    }
+
+    private static decimal? ReadAppearanceNumber(NumericUpDown input) =>
+        decimal.TryParse(input.Text, input.ParsingNumberStyle, input.NumberFormat, out decimal value) ? value : null;
+
+    private void InitializePersonalAppearanceInputs()
+    {
+        foreach (NumericUpDown input in new NumericUpDown[] { ShapePercentInput, DensityPercentInput, ReaderFontDipInput, ReaderLineHeightPercentInput })
+        {
+            input.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == NumericUpDown.TextProperty)
+                {
+                    RaisePersonalAppearanceResetAvailability();
+                    QueueGroupSweep();
+                }
+            };
+        }
     }
 
     private void OnReadingFontSizeDraftEdited(string choice)

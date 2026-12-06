@@ -36,7 +36,17 @@ internal sealed partial class ThemeColorsDialog
     internal TabControl? StudioTabs => _studioTabControl;
     internal Button FixContrastButton => _fixContrast;
     internal bool StudioDirty => _studioDraft?.IsDirty == true;
-    private bool StudioCanReset => _studioDraft != null && !_studioDraft.Draft.Equals(ThemeStudioDimensions.Default);
+    private bool StudioCanReset => _studioDraft != null && _studioDraft.Draft != StudioDefaults(_studioDraft.Draft);
+
+    private ThemeStudioDimensions StudioDefaults(ThemeStudioDimensions draft) => ThemeStudioDimensions.Default with
+    {
+        ShapePercent = _studio!.Capabilities.Shape ? null : draft.ShapePercent,
+        DensityPercent = _studio.Capabilities.DensityFactor ? null : draft.DensityPercent,
+        Mascot = draft.Mascot,
+        Icons = draft.Icons
+    };
+
+    private void ResetStudioDimensions() => _studioDraft?.Edit(StudioDefaults, ThemeChangeKind.Structural);
 
     /// <summary>Tests: the studio page of a tab id.</summary>
     internal Control? StudioPage(string id) => _studioTabs.Find(tab => tab.Id == id)?.Item.Content as Control;

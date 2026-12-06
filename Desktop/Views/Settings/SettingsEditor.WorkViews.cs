@@ -9,6 +9,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
@@ -58,7 +59,9 @@ public partial class SettingsEditor
         || UseSystemAccent != _config.UseSystemAccent || UseSystemFont != _config.UseSystemFont
         || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))
         || NumberDraftChanged(ParallelDownloadsInput, MaxParallelDownloads, _config.MaxParallelDownloads)
-        || !PersonalAppearanceDraft.Equals(_config.PersonalAppearance)
+        || NumberDraftChanged(ShapePercentInput, ShapePercent, _config.PersonalAppearance.ShapePercent ?? PersonalAppearance.ShapePercentDefault)
+        || NumberDraftChanged(DensityPercentInput, DensityPercent, _config.PersonalAppearance.DensityPercent ?? PersonalAppearance.DensityPercentDefault)
+        || !WithFontPickerDraft(PersonalAppearanceDraft).Equals(_config.PersonalAppearance)
         || (PendingImportedReadingFontSize is { } importedSize && importedSize != _config.ReadingFontSize)
         || _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true);
 
