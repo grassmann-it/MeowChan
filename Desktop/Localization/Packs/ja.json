@@ -1642,6 +1642,8 @@
     "settings.restoreSession": "起動時にセッションを復元",
     "settings.closeToTray": "閉じるときにトレイへ格納",
     "settings.minimizeToTray": "最小化時にトレイへ格納",
+    "settings.startInTray": "システムトレイで起動",
+    "settings.startInTrayHint": "トレイサービスが利用できる場合、システムトレイに隠した状態で起動します（--minimized と同じ）。起動時のダイアログがある場合はウィンドウを表示します。",
     "settings.shutdownTimeLimit": "終了の制限時間（秒）",
     "settings.shutdownTimeLimitHint": "アプリの終了にかけられる時間です：ダウンロードと監視の停止、最後の設定の保存、動画プレーヤーの解放。この時間を過ぎても実行中の手順があると、アプリは自ら終了し、その手順をログに記録します。保存済みのデータはすでに完全です。既定値 30、許容範囲 5～600。",
     "settings.bulkRetryConfirmTargets": "一括再試行の前に確認する（スレッド／対象）",

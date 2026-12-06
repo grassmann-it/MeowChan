@@ -1438,6 +1438,8 @@
     "settings.restoreSession": "Ripristina la sessione all’avvio",
     "settings.closeToTray": "Chiudi nell’area di notifica",
     "settings.minimizeToTray": "Riduci nell’area di notifica",
+    "settings.startInTray": "Avvia nell’area di notifica",
+    "settings.startInTrayHint": "Avvia nascosto nell’area di notifica quando è disponibile un servizio dell’area di notifica (come --minimized). Le finestre di dialogo di avvio mostrano comunque la finestra.",
     "settings.shutdownTimeLimit": "Tempo massimo di chiusura (secondi)",
     "settings.shutdownTimeLimitHint": "Quanto può durare la chiusura dell’app: arresto dei download e del monitoraggio, salvataggio delle ultime impostazioni, rilascio dei lettori video. Se dopo questo tempo un passaggio è ancora in corso, l’app si chiude da sola e indica il passaggio nel registro; i dati salvati sono già completi. Predefinito 30; consentito da 5 a 600.",
     "settings.bulkRetryConfirmTargets": "Chiedi prima di un nuovo tentativo multiplo (thread/obiettivi)",

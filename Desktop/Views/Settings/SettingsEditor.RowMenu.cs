@@ -194,6 +194,7 @@ public partial class SettingsEditor
             Flag(BoardAdmissionWizardInput, () => ShowBoardAdmissionWizard, value => ShowBoardAdmissionWizard = value, config => config.ShowBoardAdmissionWizard),
             Flag(MinimizeToTrayInput, () => MinimizeToTray, value => MinimizeToTray = value, config => config.MinimizeToTray),
             Flag(CloseToTrayInput, () => CloseToTray, value => CloseToTray = value, config => config.CloseToTray),
+            Flag(StartInTrayInput, () => StartInTray, value => StartInTray = value, config => config.StartInTray),
             Flag(CompactDensityInput, () => CompactDensity, value => CompactDensity = value, config => config.CompactDensity),
             Flag(ShowFooterNetworkInput, () => ShowFooterNetwork, value => ShowFooterNetwork = value, config => config.ShowFooterNetwork),
             Flag(ShowFooterDiskInput, () => ShowFooterDisk, value => ShowFooterDisk = value, config => config.ShowFooterDisk),

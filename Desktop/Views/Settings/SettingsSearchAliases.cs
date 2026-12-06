@@ -118,6 +118,7 @@ internal static class SettingsSearchAliases
         ["ShutdownTimeLimitSeconds"] = "shutdown quit exit close hang stuck time limit timeout beenden schließen hängt zeitlimit herunterfahren",
         ["BulkRetryConfirmTargets"] = "bulk mass retry confirm threshold threads targets massen wiederholen bestätigung schwellenwert",
         ["MinimizeToTray"] = "tray system tray taskbar background infobereich minimieren hintergrund",
+        ["StartInTray"] = "tray system tray taskbar background startup minimized infobereich start hintergrund minimiert",
         ["StatsHeaderIcons"] = "statistics header icons symbols words network disk graph statistik kopfleiste symbole wörter netz platte",
         ["FooterLayoutSection"] = "footer navigation bar buttons pages order reorder show hide visible taskbar fußleiste fusszeile navigationsleiste knöpfe seiten reihenfolge ausblenden einblenden sichtbar",
         ["ShowBooruActions"] = "booru danbooru actions tools page show hide footer master aktionen anzeigen ausblenden fußleiste",

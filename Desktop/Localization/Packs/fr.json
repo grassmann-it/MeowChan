@@ -1666,6 +1666,8 @@
     "settings.restoreSession": "Restaurer la session au démarrage",
     "settings.closeToTray": "Fermer dans la zone de notification",
     "settings.minimizeToTray": "Réduire dans la zone de notification",
+    "settings.startInTray": "Démarrer dans la zone de notification",
+    "settings.startInTrayHint": "Démarre masqué dans la zone de notification lorsqu’un service de zone de notification est disponible (comme --minimized). Les boîtes de dialogue de démarrage affichent tout de même la fenêtre.",
     "settings.shutdownTimeLimit": "Délai maximal de fermeture (secondes)",
     "settings.shutdownTimeLimitHint": "Durée que peut prendre la fermeture de l’application : arrêt des téléchargements et de la surveillance, enregistrement des derniers paramètres, libération des lecteurs vidéo. Si une étape est encore en cours après ce délai, l’application se ferme d’elle-même et nomme l’étape dans le journal ; les données enregistrées sont déjà complètes. Par défaut : 30 ; autorisé : de 5 à 600.",
     "settings.bulkRetryConfirmTargets": "Demander avant une relance groupée (fils/cibles)",

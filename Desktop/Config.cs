@@ -2670,6 +2670,7 @@ namespace MeowChan
                 DownloadsPaused = DownloadsPaused,
                 MinimizeToTray = MinimizeToTray,
                 CloseToTray = CloseToTray,
+                StartInTray = StartInTray,
                 ShutdownTimeLimitSeconds = ShutdownTimeLimitSeconds,
                 BulkRetryConfirmTargets = BulkRetryConfirmTargets,
                 BandwidthLimiter = BandwidthLimiter,
@@ -3115,6 +3116,7 @@ namespace MeowChan
             DownloadsPaused = source.DownloadsPaused;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
+            StartInTray = source.StartInTray;
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds;
             BulkRetryConfirmTargets = source.BulkRetryConfirmTargets;
             BandwidthLimiter = source.BandwidthLimiter;
@@ -3477,6 +3479,7 @@ namespace MeowChan
             InspectorTileSize = source.InspectorTileSize;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
+            StartInTray = source.StartInTray;
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds;
             BulkRetryConfirmTargets = source.BulkRetryConfirmTargets;
             BandwidthLimiter = source.BandwidthLimiter;

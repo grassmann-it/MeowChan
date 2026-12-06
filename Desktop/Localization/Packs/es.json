@@ -1666,6 +1666,8 @@
     "settings.restoreSession": "Restaurar sesión al iniciar",
     "settings.closeToTray": "Cerrar a la bandeja",
     "settings.minimizeToTray": "Minimizar a la bandeja",
+    "settings.startInTray": "Iniciar en la bandeja del sistema",
+    "settings.startInTrayHint": "Inicia oculto en la bandeja del sistema cuando haya un servicio de bandeja disponible (igual que --minimized). Los diálogos de inicio siguen mostrando la ventana.",
     "settings.shutdownTimeLimit": "Tiempo máximo para cerrar (segundos)",
     "settings.shutdownTimeLimitHint": "Cuánto puede tardar el cierre de la aplicación: detener las descargas y el seguimiento, guardar los últimos ajustes y liberar los reproductores de vídeo. Si un paso sigue en curso pasado este tiempo, la aplicación se cierra por sí misma y nombra el paso en el registro; los datos guardados ya están completos. Predeterminado: 30; permitido: de 5 a 600.",
     "settings.bulkRetryConfirmTargets": "Preguntar antes de un reintento masivo (hilos/destinos)",

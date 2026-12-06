@@ -115,6 +115,7 @@ public static class SettingsTransfer
             BottomDockMaxHeightPercent = source.BottomDockMaxHeightPercent,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
+            StartInTray = source.StartInTray,
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds,
             BulkRetryConfirmTargets = source.BulkRetryConfirmTargets,
             BandwidthLimiter = source.BandwidthLimiter,
