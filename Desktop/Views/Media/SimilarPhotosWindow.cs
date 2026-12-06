@@ -442,6 +442,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         ClearRows();
         _lastResult = null;
         _activeGeneration = null;
+        _indexProgress.Value = 0;
+        _indexProgress.Maximum = 1;
         ClearActionStatus();
     }
 
@@ -494,6 +496,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                         return;
                     }
                 } while (previewRevision != _previewRevision);
+            }
+            if (!IsRunCurrent(revision, revocation, result.ContentGeneration, token))
+            {
+                if (OwnsRun(revision)) WithdrawDisplayedResults();
+                return;
             }
             _lastResult = result;
             _activeGeneration = result.ContentGeneration;

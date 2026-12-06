@@ -22,6 +22,8 @@ internal sealed partial class DesktopSessionHost
     private readonly LocalMediaReadBudget _localMediaReads = new(TimeProvider.System);
     private readonly object _photoSync = new();
     private readonly VerifiedFileMemo _photoVerified = new(capacity: 131_072);
+    // Keep outstanding leases charged to the same budget when photo settings change.
+    private readonly PixelDecodeAdmission _photoPixels = new(1);
     private readonly VerifiedFileMemo _posterVerified = new(capacity: global::MeowChan.Config.PosterCacheFileLimitMaximum);
     private readonly HashSet<CancellationTokenSource> _photoSearchTokens = [];
     private readonly HashSet<Task> _photoSearches = [];
@@ -37,6 +39,7 @@ internal sealed partial class DesktopSessionHost
     private long _photoGeneration;
     private long _photoLibraryRevision;
     private long _photoManifestRevision;
+    private long _photoPosterRevision;
     private long _photoStarted;
     private long _photoActivity;
     private bool _photoDropStore;
@@ -51,6 +54,7 @@ internal sealed partial class DesktopSessionHost
 
     // Frame/store replacement is serialized by _photoWork. Failure history is worker-owned.
     private MediaLibrarySnapshot? _photoSnapshot;
+    private (MediaLibrarySnapshot? Snapshot, long Generation, long CacheRevision) _photoPostersCompleted;
     private PhotoLibraryView? _photoLibraryView;
     private PerceptualHashStore? _photoStore;
     private int _photoStoreMiB;
@@ -64,10 +68,13 @@ internal sealed partial class DesktopSessionHost
     /// <summary>Invalidation on an arbitrary thread; never grants permission to display or open an occurrence.</summary>
     internal event Action? PhotoHashContentChanged;
 
+    internal PixelDecodeAdmission PhotoPixelsForTests => _photoPixels;
     internal Func<MediaLibraryEntry, CancellationToken, Task>? BeforePhotoOriginalForTests { get; set; }
     internal Action<MediaLibraryEntry>? PhotoOriginalOpenedForTests { get; set; }
     internal Func<MediaLibraryEntry, CancellationToken, Task>? BeforePhotoPosterForTests { get; set; }
     internal Action<MediaLibraryEntry>? PhotoPosterOpenedForTests { get; set; }
+    internal Action? PhotoPosterProbingForTests { get; set; }
+    internal Func<CancellationToken, Task>? AfterPhotoBackgroundPassForTests { get; set; }
     internal Action<int>? PhotoReadReservedForTests { get; set; }
     internal Func<CancellationToken, Task>? AfterBackgroundPhotoPixelAdmissionForTests { get; set; }
     internal Action? PhotoSnapshotBuildingForTests { get; set; }
@@ -108,6 +115,7 @@ internal sealed partial class DesktopSessionHost
             {
                 _photoDropStore |= !options.Enabled;
                 RevokePhotoHashLocked();
+                _photoPixels.BudgetBytes = options.DecodeBytes;
             }
         }
         if (changed) SignalPhotoHashRevoked();
@@ -148,6 +156,7 @@ internal sealed partial class DesktopSessionHost
             if (!_photoOptions.Enabled || _photoWorker != null) return;
             FolderSourcesChanged += WakePhotoLibrary;
             _downloadQueue.MediaManifestPublished += InvalidatePhotoManifests;
+            VideoPosterCache.CacheChanged += OnPhotoPosterCacheChanged;
             _photoWorker = Task.Run(() => RunPhotoWorkerAsync(_startupCancellation.Token));
         }
     }
@@ -207,6 +216,19 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
+    private void OnPhotoPosterCacheChanged(string directory)
+    {
+        if (!string.Equals(directory, Path.GetFullPath(SavedPhotoPoster.CacheDirectory(ProfileDirectory)),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return;
+        lock (_photoSync)
+        {
+            if (_photoStopped || !_photoOptions.Enabled || !_photoOptions.VideoPostersEnabled) return;
+            Interlocked.Increment(ref _photoPosterRevision);
+            _photoLibraryRevision++;
+            WakePhotoLocked();
+        }
+    }
+
     private void RevokePhotoHashLocked()
     {
         Interlocked.Increment(ref _photoGeneration);
@@ -234,6 +256,7 @@ internal sealed partial class DesktopSessionHost
         lock (_photoSync)
         {
             _photoStopped = true;
+            VideoPosterCache.CacheChanged -= OnPhotoPosterCacheChanged;
             if (_photoContent != null) _photoContent.Changed -= InvalidatePhotoHashContent;
             if (_photoCatalog != null)
             {
@@ -374,7 +397,7 @@ internal sealed partial class DesktopSessionHost
                     if (!dropStore && !dropViews && PhotoHashReady && options.Enabled
                         && !PhotoBackgroundParked && _photoCatalog?.HasObservationsInProgress != true)
                     {
-                        if (attempted != revision)
+                        if (attempted != revision || AfterPhotoBackgroundPassForTests != null)
                         {
                             TimeSpan startup = TimeSpan.FromSeconds(options.StartupSeconds) - Stopwatch.GetElapsedTime(_photoStarted);
                             TimeSpan idle = PhotoIdleRemaining;
@@ -406,6 +429,8 @@ internal sealed partial class DesktopSessionHost
                     {
                         attempted = revision;
                         PhotoBackgroundPassFinishedForTests?.Invoke();
+                        if (AfterPhotoBackgroundPassForTests is { } afterPass)
+                            await afterPass(lifetime).ConfigureAwait(false);
                     }
                     continue;
                 }
@@ -426,6 +451,7 @@ internal sealed partial class DesktopSessionHost
     private void DropPhotoCaches(bool dropStore)
     {
         _photoSnapshot = null;
+        _photoPostersCompleted = default;
         Volatile.Write(ref _photoLibraryView, null);
         _photoManifests.Clear();
         _photoVerified.Clear();
@@ -498,11 +524,13 @@ internal sealed partial class DesktopSessionHost
     private async Task BuildPhotoPassAsync(Config.PhotoHashOptions options, long generation, PhotoCpuGovernor cpu, CancellationToken token)
     {
         await WaitForPhotoBackgroundAsync(cpu, options.CpuPercent, token).ConfigureAwait(false);
+        long posterRevision = Interlocked.Read(ref _photoPosterRevision);
         var (store, frame) = await AcquirePhotoReadStateAsync(options, generation, background: true, token).ConfigureAwait(false);
         if (store == null || frame == null) return;
         _photoFailures.Configure(generation, options.FailureEntries);
-        var pixelBudget = new PixelDecodeAdmission(options.DecodeBytes);
-        bool canProbePosters = options.VideoPostersEnabled && SavedPhotoPoster.HasCacheDirectory(ProfileDirectory);
+        var posterPass = (frame.Snapshot, generation, posterRevision);
+        bool scanPosters = options.VideoPostersEnabled && _photoPostersCompleted != posterPass;
+        bool canProbePosters = scanPosters && SavedPhotoPoster.HasCacheDirectory(ProfileDirectory);
         // Posters may appear or be evicted without an archive generation change.
         // Candidate pages, not an unbounded job queue. A failed/replaced occurrence doesn't
         // disqualify alternatives: only a verified key or a confirmed unsupported decode does.
@@ -520,7 +548,7 @@ internal sealed partial class DesktopSessionHost
                     if (FindPhotoKey(pair.Key) is { } known && (store.Hashes.ContainsKey(known) || Volatile.Read(ref _photoSkipped).Contains(known))) return;
                     await WaitForPhotoBackgroundAsync(cpu, options.CpuPercent, cancel).ConfigureAwait(false);
                     foreach (MediaLibraryEntry occurrence in pair.Value.Entries)
-                        if (await VerifyPhotoAsync(frame, occurrence, pair.Key, options, store, pixelBudget,
+                        if (await VerifyPhotoAsync(frame, occurrence, pair.Key, options, store,
                             decode: true, background: true, generation, cancel, pending.Enqueue).ConfigureAwait(false)) break;
                 }).ConfigureAwait(false);
             }
@@ -533,6 +561,8 @@ internal sealed partial class DesktopSessionHost
                     await CommitPhotoHashesAsync(store, pending.ToArray(), generation, _startupCancellation.Token).ConfigureAwait(false);
             }
         }
+        CheckPhotoCurrent(generation, token);
+        if (scanPosters && !store.Full) _photoPostersCompleted = posterPass;
     }
 
     private async Task WaitForPhotoBackgroundAsync(PhotoCpuGovernor cpu, int target, CancellationToken token)
@@ -777,8 +807,12 @@ internal sealed partial class DesktopSessionHost
     {
         if (!posters.TryGetValue(original, out SavedPhotoPoster? poster))
         {
-            poster = canProbePosters && original.Length <= VideoPosterCache.MaximumVideoBytes
-                ? SavedPhotoPoster.Probe(ProfileDirectory, original.Sha256) : null;
+            poster = null;
+            if (canProbePosters && original.Length <= VideoPosterCache.MaximumVideoBytes)
+            {
+                PhotoPosterProbingForTests?.Invoke();
+                poster = SavedPhotoPoster.Probe(ProfileDirectory, original.Sha256);
+            }
             posters.Add(original, poster);
         }
         return poster;
@@ -851,8 +885,7 @@ internal sealed partial class DesktopSessionHost
             bool decode = before is not { } existing || !store.Hashes.ContainsKey(existing);
             if (store.Full && decode && (!video || before != null))
                 return PhotoStatus(PhotoHashSearchStatus.IndexUnavailable, generation);
-            var pixelBudget = new PixelDecodeAdmission(options.DecodeBytes);
-            if (!await VerifyPhotoAsync(frame, origin, input, options, store, pixelBudget,
+            if (!await VerifyPhotoAsync(frame, origin, input, options, store,
                 decode, background: false, generation, token).ConfigureAwait(false))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
             var hashes = store.Hashes;
@@ -907,7 +940,7 @@ internal sealed partial class DesktopSessionHost
                     : groups[candidate].Entries;
                 foreach (MediaLibraryEntry occurrence in occurrences)
                 {
-                    if (!await VerifyPhotoAsync(frame, occurrence, candidate, options, store, pixelBudget,
+                    if (!await VerifyPhotoAsync(frame, occurrence, candidate, options, store,
                         decode: false, background: false, generation, token).ConfigureAwait(false)) continue;
                     matches.Add(match with { Entry = occurrence });
                     break;
@@ -1000,7 +1033,7 @@ internal sealed partial class DesktopSessionHost
     private sealed class PhotoOriginalNotAdmittedException() : UnauthorizedAccessException("Photo occurrence is not admitted.");
 
     private async Task<bool> VerifyPhotoAsync(PhotoFrame frame, MediaLibraryEntry entry, PhotoInput input, Config.PhotoHashOptions options,
-        PerceptualHashStore store, PixelDecodeAdmission pixels, bool decode, bool background, long generation, CancellationToken token,
+        PerceptualHashStore store, bool decode, bool background, long generation, CancellationToken token,
         Action<(PhotoHashKey Key, ulong Hash)>? collect = null)
     {
         PhotoHashKey key = input.Original;
@@ -1072,7 +1105,7 @@ internal sealed partial class DesktopSessionHost
                     if (decode && input.Poster == null)
                     {
                         using BudgetedMediaReadStream image = new(verified, reserve, token, nativeCallbacks: true);
-                        hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, pixels.AcquireAsync, token,
+                        hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, _photoPixels.AcquireAsync, token,
                             background ? AfterBackgroundPhotoPixelAdmissionForTests : null)
                             .ConfigureAwait(false);
                         image.CheckRead();
@@ -1109,7 +1142,7 @@ internal sealed partial class DesktopSessionHost
                             // The immutable bytes have already been charged once at the file read.
                             using MemoryStream memory = new(png, writable: false);
                             using BudgetedMediaReadStream image = new(memory, static (_, _) => Task.CompletedTask, token, nativeCallbacks: true);
-                            hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, pixels.AcquireAsync, token,
+                            hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, _photoPixels.AcquireAsync, token,
                                 background ? AfterBackgroundPhotoPixelAdmissionForTests : null).ConfigureAwait(false);
                             image.CheckRead();
                         }
