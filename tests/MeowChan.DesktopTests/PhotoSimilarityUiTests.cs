@@ -166,13 +166,15 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         });
 
     [Theory]
-    [InlineData(PhotoHashSearchStatus.Disabled, SimilarPhotosViewState.Disabled)]
-    [InlineData(PhotoHashSearchStatus.SourceUnavailable, SimilarPhotosViewState.SourceUnavailable)]
-    [InlineData(PhotoHashSearchStatus.IndexUnavailable, SimilarPhotosViewState.IndexUnavailable)]
+    [InlineData(nameof(PhotoHashSearchStatus.Disabled), nameof(SimilarPhotosViewState.Disabled))]
+    [InlineData(nameof(PhotoHashSearchStatus.SourceUnavailable), nameof(SimilarPhotosViewState.SourceUnavailable))]
+    [InlineData(nameof(PhotoHashSearchStatus.IndexUnavailable), nameof(SimilarPhotosViewState.IndexUnavailable))]
     public void NonSearchableStatesLoadZeroPreviewsAndDisabledOffersSettingsAction(
-        PhotoHashSearchStatus status, SimilarPhotosViewState expectedState) =>
+        string statusName, string expectedStateName) =>
         BooruComponentDispatcher.Run(async () =>
         {
+            PhotoHashSearchStatus status = Enum.Parse<PhotoHashSearchStatus>(statusName);
+            SimilarPhotosViewState expectedState = Enum.Parse<SimilarPhotosViewState>(expectedStateName);
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             using WriteableBitmap unused = CreateBitmap();
             int decodeCalls = 0;
