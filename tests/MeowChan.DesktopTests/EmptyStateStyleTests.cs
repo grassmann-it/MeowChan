@@ -78,6 +78,7 @@ public sealed class EmptyStateStyleTests
         Assert.Contains("ArchiveSelectHintState.Title =", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.EmptyState.cs")));
         Assert.Contains("ArchiveNoMediaState.Title =", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.EmptyState.cs")));
         Assert.Contains("UpdateArchiveSelectHint();", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs")));
+        Assert.Contains("_emptyState.Title =", File.ReadAllText(Root("Desktop/Views/Media/MediaPage.cs")));
         Assert.Contains("EmptyActionKey = \"emptyState.media.selectFirst\"", File.ReadAllText(Root("Desktop/Views/Media/MediaPage.Panel.cs")));
         Assert.Contains("SetupEmptyState.IsCompact = true;", File.ReadAllText(Root("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs")));
     }

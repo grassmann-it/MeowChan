@@ -1,62 +1,208 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
-using Avalonia.LogicalTree;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Booru exact navigation")]
 public sealed class MediaTileInsetTests
 {
-    // UI-H7 (Opus review r14, item 13): the selection surface ran into the container frame and kept 9 dip above the picture against 23 beside it.
-    // The card now keeps one inset from the frame and the tile content one inset inside the card, all on the WorkspaceMetrics.Space8 grid.
+    // UIX-13 contract on the real MediaPage grid: containers are flush (Padding = 0, Margin = 0),
+    // _grid.Padding (Space4) + _tile.Margin (TileGap / 2 = 4) yields a uniform Space8 outer inset
+    // from MediaGridSurface on top, left and right, and identical horizontal and vertical TileGap
+    // between neighboring tiles (no UI-H7 24 DIP horizontal inflation).
     [Fact]
-    public void TheSelectionCardKeepsOneInsetFromTheFrameAndTheTileKeepsOneInsetInsideTheCard() => BooruComponentDispatcher.Run(() =>
+    public void TheMediaGridKeepsSymmetricOuterInsetAndIdenticalHorizontalAndVerticalTileGaps() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize();
+        string previousLanguage = Texts.Language;
         Texts.SetLanguage("en");
-        using MediaTileEnterTests.Fixture fixture = new();
-        MediaPage page = fixture.Page;
-        page.TagServices = new(() => new(PrivateTagLoadState.Unavailable, null, null), (_, _, _, _) => throw new InvalidOperationException(),
-            (_, _, _, _, _) => throw new InvalidOperationException());
-        page.AddToTagQueue = _ => throw new InvalidOperationException("No queue action is invoked.");
-        page.IsAvailable = true;
+        MediaPage page = new(_ => throw new InvalidOperationException("The inset test must not open archive data."))
+        {
+            IsAvailable = true,
+            TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null)
+        };
         page.ApplyLayout(page.PageLayout with { Panel = false, TagList = false }, save: false);
         page.ApplyWorkView(WorkView.Barebones, viewChanged: true);
-        ((Decorator)fixture.RootControl).Child = null;
+        MediaLibraryEntry[] entries = Enumerable.Range(0, 12).Select(index => new MediaLibraryEntry(
+            new ResourceId("offline", "b", "1"), "Thread 1", 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch,
+            index.ToString(), index, null, 0, null, "/synthetic/not-opened", "asset-" + index, index.ToString("x64"), 7,
+            "media-" + index, "original", index + ".png", SavedMediaKind.Image, MediaLibraryPresence.Present, false, false)).ToArray();
+        MediaLibrarySnapshot snapshot = new(entries, Array.Empty<MediaLibraryThreadState>(), Array.Empty<string>(), complete: true);
         Window window = new() { Content = page, Width = 1200, Height = 750 };
         try
         {
             window.Show();
-            fixture.Grid.SelectedIndex = MediaTileEnterTests.Fixture.LocalIndex;
+            page.ShowSnapshotForTests(snapshot);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            page.Grid.SelectedIndex = 0;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            ListBoxItem item = (ListBoxItem)fixture.Container(MediaTileEnterTests.Fixture.LocalIndex);
-            Assert.Equal(new Thickness(0), item.Padding);
-            Assert.Equal(new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, 0), item.Margin);
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(page.Grid.ItemsPanelRoot);
+            Assert.True(panel.Columns >= 2, $"Expected at least 2 columns at 1200 DIP, got {panel.Columns}.");
+            Assert.True(entries.Length > panel.Columns, $"Expected at least 2 rows for {panel.Columns} columns.");
+            Assert.Equal(new Thickness(WorkspaceMetrics.Space4), page.Grid.Padding);
 
-            Border surface = page.GetLogicalDescendants().OfType<Border>().Single(control => control.Name == "MediaGridSurface");
-            MediaLibraryTileView tile = item.GetLogicalDescendants().OfType<MediaLibraryTileView>().Single();
-            MediaTileView block = tile.GetLogicalDescendants().OfType<MediaTileView>().Single();
-            Point card = item.TranslatePoint(default, surface)!.Value;
-            Point content = block.TranslatePoint(default, surface)!.Value;
-            double frame = surface.BorderThickness.Left;
+            ListBoxItem first = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
+            ListBoxItem right = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(1));
+            ListBoxItem below = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(panel.Columns));
+            ListBoxItem rowEnd = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(panel.Columns - 1));
+            foreach (ListBoxItem item in new[] { first, right, below, rowEnd })
+            {
+                Assert.Equal(new Thickness(0), item.Padding);
+                Assert.Equal(new Thickness(0), item.Margin);
+                Assert.Equal(new Thickness(0), item.BorderThickness);
+            }
 
-            // The selection card is inset from the container frame on every anchor edge ("Auswahl eingerückt").
-            Assert.Equal(WorkspaceMetrics.Space8, card.X - frame, 0.5);
-            Assert.Equal(WorkspaceMetrics.Space8, card.Y - frame, 0.5);
-            // The tile content keeps the designed 8 dip on every side of the card ("einheitlicher Innenabstand"),
-            // the reserved 3 dip selection bar included in the start side.
-            Assert.Equal(WorkspaceMetrics.Space8, content.X - card.X, 0.5);
-            Assert.Equal(WorkspaceMetrics.Space8, content.Y - card.Y, 0.5);
-            Assert.Equal(WorkspaceMetrics.Space8, card.X + item.Bounds.Width - (content.X + block.Bounds.Width), 0.5);
-            Assert.Equal(WorkspaceMetrics.Space8, card.Y + item.Bounds.Height - (content.Y + block.Bounds.Height), 0.5);
+            Border surface = page.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "MediaGridSurface");
+            MediaTileView BlockOf(ListBoxItem item) =>
+                item.GetVisualDescendants().OfType<MediaLibraryTileView>().Single()
+                    .GetVisualDescendants().OfType<MediaTileView>().Single();
+            Rect InSurface(Control control) => new(control.TranslatePoint(default, surface)!.Value, control.Bounds.Size);
+
+            double defaultGap = page.TileAppearance.Gap;
+            Assert.Equal(WorkspaceMetrics.Space8, defaultGap);
+            double frameLeft = surface.BorderThickness.Left;
+            double frameTop = surface.BorderThickness.Top;
+            double frameRight = surface.BorderThickness.Right;
+
+            Rect firstCard = InSurface(first);
+            Rect firstBlock = InSurface(BlockOf(first));
+            Rect rightBlock = InSurface(BlockOf(right));
+            Rect belowBlock = InSurface(BlockOf(below));
+            Rect rowEndBlock = InSurface(BlockOf(rowEnd));
+
+            // Symmetric WorkspaceMetrics.Space8 outer inset from MediaGridSurface at default TileGap = 8.
+            Assert.Equal(WorkspaceMetrics.Space8, firstBlock.Left - frameLeft, 0.5);
+            Assert.Equal(WorkspaceMetrics.Space8, firstBlock.Top - frameTop, 0.5);
+            Assert.Equal(WorkspaceMetrics.Space8, surface.Bounds.Width - frameRight - rowEndBlock.Right, 0.5);
+
+            // Half the gap on every side of the flush cell; identical horizontal and vertical TileGap between neighbors.
+            Assert.Equal(defaultGap / 2d, firstBlock.Left - firstCard.Left, 0.5);
+            Assert.Equal(defaultGap / 2d, firstBlock.Top - firstCard.Top, 0.5);
+            Assert.Equal(defaultGap / 2d, firstCard.Right - firstBlock.Right, 0.5);
+            Assert.Equal(defaultGap / 2d, firstCard.Bottom - firstBlock.Bottom, 0.5);
+            double horizontalGap = rightBlock.Left - firstBlock.Right;
+            double verticalGap = belowBlock.Top - firstBlock.Bottom;
+            Assert.Equal(defaultGap, horizontalGap, 0.5);
+            Assert.Equal(defaultGap, verticalGap, 0.5);
+            Assert.Equal(horizontalGap, verticalGap, 0.5);
+
+            // A custom TileGap scales horizontal and vertical gaps identically without container margin distortion.
+            page.ApplySavedTileGap(16);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.Equal(16d, page.TileAppearance.Gap);
+            ListBoxItem wideFirstItem = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
+            ListBoxItem wideRightItem = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(1));
+            ListBoxItem wideBelowItem = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(panel.Columns));
+            Assert.Equal(new Thickness(0), wideFirstItem.Margin);
+            Assert.Equal(new Thickness(0), wideRightItem.Margin);
+            Assert.Equal(new Thickness(0), wideBelowItem.Margin);
+            Rect wideFirst = InSurface(BlockOf(wideFirstItem));
+            Rect wideRight = InSurface(BlockOf(wideRightItem));
+            Rect wideBelow = InSurface(BlockOf(wideBelowItem));
+            Assert.Equal(16d, wideRight.Left - wideFirst.Right, 0.5);
+            Assert.Equal(16d, wideBelow.Top - wideFirst.Bottom, 0.5);
         }
-        finally { window.Close(); }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    // UIX-15 parity on MediaPage: empty library and filtered empty states show the display title
+    // and theme-following Mila/Simba mascot while preserving MediaEmpty text.
+    [Fact]
+    public void TheMediaEmptyStateShowsTheThemedMascotAndDisplayTitleAcrossEmptyModesAndThemes() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        string previousLanguage = Texts.Language;
+        Texts.SetLanguage("en");
+        MediaPage page = new(_ => throw new InvalidOperationException("The empty-state test must not open archive data."))
+        {
+            IsAvailable = true,
+            TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null)
+        };
+        MediaLibraryEntry entry = new(
+            new ResourceId("offline", "b", "1"), "Thread 1", 1, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch,
+            "1", 1, null, 0, null, "/synthetic/not-opened", "asset-1", new string('a', 64), 7,
+            "media-1", "original", "cat.png", SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
+        MediaLibrarySnapshot populated = new([entry], Array.Empty<MediaLibraryThreadState>(), Array.Empty<string>(), complete: true);
+        Window window = new() { Content = page, Width = 1200, Height = 750, RequestedThemeVariant = ThemeVariant.Light };
+        try
+        {
+            window.Show();
+            page.ShowSnapshotForTests(MediaLibrarySnapshot.Empty);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            WorkspaceEmptyState emptyState = Assert.Single(page.GetVisualDescendants().OfType<WorkspaceEmptyState>(), control => control.Name == "MediaEmptyState");
+            TextBlock sentence = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), control => control.Name == "MediaEmpty");
+            Assert.True(emptyState.IsVisible);
+            Assert.Equal(Texts.T("emptyState.archive.noMediaTitle"), emptyState.Title);
+            Assert.Equal(Texts.T("emptyState.archive.noMediaTitle"), emptyState.TitleText!.Text);
+            Assert.Equal(Texts.T("media.empty"), sentence.Text);
+            Assert.NotNull(emptyState.Mascot);
+            Assert.Same(ThemeLogo.BitmapFor(ThemeVariant.Light), emptyState.Mascot!.Source);
+
+            // Theme switch updates the mascot between Simba (Light) and Mila (Dark).
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(ThemeLogo.BitmapFor(ThemeVariant.Dark), emptyState.Mascot.Source);
+
+            // Language switch updates the display title without losing the mascot.
+            Texts.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(Texts.T("emptyState.archive.noMediaTitle"), emptyState.Title);
+            Assert.Equal(Texts.T("emptyState.archive.noMediaTitle"), emptyState.TitleText!.Text);
+            Assert.Equal(Texts.T("media.empty"), sentence.Text);
+
+            // Populated library hides the empty state and clears its title.
+            Texts.SetLanguage("en");
+            Dispatcher.UIThread.RunJobs();
+            page.ShowSnapshotForTests(populated);
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(emptyState.IsVisible);
+            Assert.Null(emptyState.Title);
+
+            // A filter matching nothing shows the filter title and preserves media.filter.noMatch.
+            Assert.Null(page.AddFilterTerm(MediaFilterTerm.Source("other")));
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(emptyState.IsVisible);
+            Assert.Equal(Texts.T("media.filters"), emptyState.Title);
+            Assert.Equal(Texts.T("media.filter.noMatch"), sentence.Text);
+            Assert.NotNull(emptyState.Mascot);
+            Assert.Same(ThemeLogo.BitmapFor(ThemeVariant.Dark), emptyState.Mascot!.Source);
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+            Texts.SetLanguage(previousLanguage);
+        }
     });
 }
