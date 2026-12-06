@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -21,7 +22,12 @@ internal sealed class BooruSearchMemoryDialog
     private readonly Window _window;
     private readonly ListBox _list = new()
     {
-        ItemTemplate = new FuncDataTemplate<string>((entry, _) => new TextBlock { Text = entry, TextWrapping = TextWrapping.Wrap })
+        ItemTemplate = new FuncDataTemplate<string>((entry, _) => new TextBlock
+        {
+            Text = entry,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(WorkspaceMetrics.Space4)
+        })
     };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _working = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
@@ -56,12 +62,14 @@ internal sealed class BooruSearchMemoryDialog
         _empty = WorkspaceEmptyState.Create(prefix + "Empty", string.Empty, sentenceName: prefix + "EmptyText");
         _empty.IsVisible = false;
         _list.MinHeight = 120;
+        ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         _use = IconButtons.WithText(Action("Use", Texts.T(pins ? "booru.searchMemory.useTag" : "booru.searchMemory.useQuery")), pins ? "tag" : "search");
         _use.Classes.Add("primary");
         _remove = IconButtons.WithText(Action("Remove", Texts.T(pins ? "booru.searchMemory.unpin" : "booru.searchMemory.remove")), "minus");
         _clear = IconButtons.WithText(Action("Clear", Texts.T("booru.searchMemory.clear")), "x-circle");
         _clear.Classes.Add("danger");
         _close = Action("Close", Texts.T("action.close"));
+        _close.Classes.Add("subtle");
         _pin = IconButtons.WithText(Action("Pin", Texts.T("booru.searchMemory.pin")), "tag");
         _tag.Text = tagDraft;
         _tag.Watermark = Texts.T("booru.searchMemory.tag");
@@ -71,10 +79,12 @@ internal sealed class BooruSearchMemoryDialog
         confirm.Classes.Add("danger");
         Button cancel = Action("ClearCancel", Texts.T("action.cancel"));
         TextBlock confirmQuestion = new() { Text = Texts.T("booru.searchMemory.clearPrompt"), TextWrapping = TextWrapping.Wrap };
+        WrapPanel confirmActions = new() { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
+        foreach (Control control in DialogFooter.Order(confirm, [cancel])) confirmActions.Children.Add(control);
         Border confirmPanel = DialogSections.WarningCard(new StackPanel
         {
-            Spacing = 8,
-            Children = { confirmQuestion, new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { cancel, confirm } } }
+            Spacing = WorkspaceMetrics.Space8,
+            Children = { confirmQuestion, confirmActions }
         });
         confirmPanel.IsVisible = false;
         void ConfirmClear(bool show)
@@ -92,13 +102,17 @@ internal sealed class BooruSearchMemoryDialog
             return true;
         }
 
-        Grid body = new() { RowDefinitions = new RowDefinitions(pins ? "Auto,*,Auto" : "*,Auto"), RowSpacing = 8 };
+        Grid body = new()
+        {
+            RowDefinitions = new RowDefinitions(pins ? "Auto,*,Auto" : "*,Auto"),
+            RowSpacing = WorkspaceMetrics.Space8
+        };
         int listRow = pins ? 1 : 0;
         if (pins)
         {
             DockPanel editor = new() { LastChildFill = true, Children = { _pin, _tag } };
             DockPanel.SetDock(_pin, Dock.Right);
-            _pin.Margin = new Thickness(8, 0, 0, 0);
+            _pin.Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0);
             Grid.SetRow(editor, 0);
             body.Children.Add(editor);
         }
@@ -109,10 +123,9 @@ internal sealed class BooruSearchMemoryDialog
         Grid.SetRow(confirmPanel, listRow + 1);
         body.Children.Add(confirmPanel);
         Control[] leading = pins ? [_remove] : [_remove, _clear];
-        TextBlock source = new() { Text = Texts.T("archive.sourceChip", sourceName), TextWrapping = TextWrapping.Wrap };
-        source.Classes.Add("workspace-meta");
+        TextBlock source = new() { Text = Texts.T("archive.sourceChip", sourceName) };
         // The body brings no inset of its own; the frame's body inset is the only one (16 at the sides and the bottom).
-        DialogWindow.Frame(_window, DialogFrame.Build(source, DialogFrame.Body(body),
+        DialogWindow.Frame(_window, DialogFrame.Build(DialogSections.Subtitle(source), DialogFrame.Body(body),
             DialogFooter.Build(_use, [_close], _working, leading: leading), DialogFrame.ErrorStrip(_status), fillBody: true), modal: true);
         // Escape first dismisses the inline "clear everything?" question; only then does it close the dialog.
         DialogEscape.Attach(_window, tryCancelLocal: CancelClearConfirmation);
