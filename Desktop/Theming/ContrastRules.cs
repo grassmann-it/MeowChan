@@ -104,7 +104,7 @@ public static class ContrastRules
     public static double Luminance(int red, int green, int blue) =>
         0.2126 * ChannelLuminance(red) + 0.7152 * ChannelLuminance(green) + 0.0722 * ChannelLuminance(blue);
 
-    private static double ChannelLuminance(int channel)
+    private static double ChannelLuminance(double channel)
     {
         double value = channel / 255d;
         return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
