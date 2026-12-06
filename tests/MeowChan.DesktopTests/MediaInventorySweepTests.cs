@@ -48,13 +48,21 @@ public sealed class MediaInventorySweepTests
         Assert.NotNull(next.FindById(replaced.AssetId));
     }
 
-    [Fact]
-    public async Task InventoryManifestCacheMissWaitsForBudgetButCacheHitDoesNot()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InventoryManifestCacheMissWaitsForBudgetButCacheHitDoesNot(bool legacy)
     {
         using TempDirectory temp = new();
         using CancellationTokenSource stop = new(TimeSpan.FromSeconds(10));
         MediaInventorySweep.Original item = await SeedAsync(temp.Path);
         string manifest = Path.Combine(temp.Path, MediaStore.ManifestFileName);
+        if (legacy)
+        {
+            string legacyPath = Path.Combine(temp.Path, MediaStore.LegacyManifestFileName);
+            File.Move(manifest, legacyPath);
+            manifest = legacyPath;
+        }
         await File.AppendAllTextAsync(manifest, new string(' ', 512 * 1024), stop.Token);
         long length = new FileInfo(manifest).Length;
 
