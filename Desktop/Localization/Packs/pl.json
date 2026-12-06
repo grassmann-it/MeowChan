@@ -7599,6 +7599,12 @@
     "command.media.select-invert": "Odwróć zaznaczenie",
     "media.selection.invert.hint": "Zaznacza wszystkie aktualnie wyświetlane elementy, które nie są zaznaczone",
     "budgets.contactSheetMaxTiles": "Arkusz stykowy: maksymalna liczba kafelków",
-    "budgets.contactSheetMaxTilesHint": "Maksymalna liczba zaznaczonych kafelków dozwolona w jednym eksporcie arkusza stykowego PNG. Wyższe wartości zwiększają zużycie pamięci podczas renderowania. Domyślnie: {0}. Zakres: {1}–{2}."
+    "budgets.contactSheetMaxTilesHint": "Maksymalna liczba zaznaczonych kafelków dozwolona w jednym eksporcie arkusza stykowego PNG. Wyższe wartości zwiększają zużycie pamięci podczas renderowania. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "media.label.batch.applied": "{0} — zastosowano do {1} elementów.",
+    "media.label.batch.applied.one": "{0} — zastosowano do {1} elementu.",
+    "media.label.batch.applied.few": "{0} — zastosowano do {1} elementów.",
+    "media.label.batch.cleared": "{0} elementów: usunięto etykietę",
+    "media.label.batch.cleared.one": "{0} element: usunięto etykietę",
+    "media.label.batch.cleared.few": "{0} elementy: usunięto etykietę"
   }
 }

@@ -7392,6 +7392,8 @@
     "command.media.select-invert": "선택 반전",
     "media.selection.invert.hint": "현재 표시된 항목 중 선택되지 않은 항목을 모두 선택합니다",
     "budgets.contactSheetMaxTiles": "콘택트 시트: 최대 타일 수",
-    "budgets.contactSheetMaxTilesHint": "단일 콘택트 시트 PNG 내보내기에서 허용되는 최대 선택 타일 수입니다. 값이 높을수록 렌더링 중 메모리 사용량이 늘어납니다. 기본값: {0}. 범위: {1}–{2}."
+    "budgets.contactSheetMaxTilesHint": "단일 콘택트 시트 PNG 내보내기에서 허용되는 최대 선택 타일 수입니다. 값이 높을수록 렌더링 중 메모리 사용량이 늘어납니다. 기본값: {0}. 범위: {1}–{2}.",
+    "media.label.batch.applied": "항목 {1}개에 “{0}”을(를) 적용했습니다.",
+    "media.label.batch.cleared": "항목 {0}개: 라벨 제거됨"
   }
 }

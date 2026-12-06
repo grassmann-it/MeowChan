@@ -7533,6 +7533,10 @@
     "command.media.select-invert": "Inverter seleção",
     "media.selection.invert.hint": "Seleciona todos os itens exibidos no momento que não estão selecionados",
     "budgets.contactSheetMaxTiles": "Folha de contatos: máximo de itens",
-    "budgets.contactSheetMaxTilesHint": "Número máximo de itens selecionados permitidos em uma única exportação PNG da folha de contatos. Valores maiores aumentam o uso de memória durante a renderização. Padrão: {0}. Faixa: {1}–{2}."
+    "budgets.contactSheetMaxTilesHint": "Número máximo de itens selecionados permitidos em uma única exportação PNG da folha de contatos. Valores maiores aumentam o uso de memória durante a renderização. Padrão: {0}. Faixa: {1}–{2}.",
+    "media.label.batch.applied": "{0} aplicada a {1} itens.",
+    "media.label.batch.applied.one": "{0} aplicada a {1} item.",
+    "media.label.batch.cleared": "{0} itens: etiqueta removida",
+    "media.label.batch.cleared.one": "{0} item: etiqueta removida"
   }
 }

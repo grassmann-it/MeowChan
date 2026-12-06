@@ -7527,6 +7527,10 @@
     "command.media.select-invert": "Invertir selección",
     "media.selection.invert.hint": "Selecciona todos los elementos mostrados actualmente que no estén seleccionados",
     "budgets.contactSheetMaxTiles": "Hoja de contactos: máximo de mosaicos",
-    "budgets.contactSheetMaxTilesHint": "Número máximo de mosaicos seleccionados permitidos en una sola exportación PNG de hoja de contactos. Valores más altos aumentan el uso de memoria al renderizar. Predeterminado: {0}. Rango: {1}–{2}."
+    "budgets.contactSheetMaxTilesHint": "Número máximo de mosaicos seleccionados permitidos en una sola exportación PNG de hoja de contactos. Valores más altos aumentan el uso de memoria al renderizar. Predeterminado: {0}. Rango: {1}–{2}.",
+    "media.label.batch.applied": "{0} aplicada a {1} elementos.",
+    "media.label.batch.applied.one": "{0} aplicada a {1} elemento.",
+    "media.label.batch.cleared": "{0} elementos: etiqueta quitada",
+    "media.label.batch.cleared.one": "{0} elemento: etiqueta quitada"
   }
 }

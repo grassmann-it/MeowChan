@@ -7599,6 +7599,12 @@
     "command.media.select-invert": "Invertovat výběr",
     "media.selection.invert.hint": "Vybere všechny právě zobrazené položky, které nejsou vybrány",
     "budgets.contactSheetMaxTiles": "Kontaktní arch: maximální počet dlaždic",
-    "budgets.contactSheetMaxTilesHint": "Maximální počet vybraných dlaždic povolený v jednom exportu kontaktního archu do PNG. Vyšší hodnoty zvyšují spotřebu paměti při vykreslování. Výchozí: {0}. Rozsah: {1}–{2}."
+    "budgets.contactSheetMaxTilesHint": "Maximální počet vybraných dlaždic povolený v jednom exportu kontaktního archu do PNG. Vyšší hodnoty zvyšují spotřebu paměti při vykreslování. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "media.label.batch.applied": "{0} použit na {1} položek.",
+    "media.label.batch.applied.one": "{0} použit na {1} položku.",
+    "media.label.batch.applied.few": "{0} použit na {1} položky.",
+    "media.label.batch.cleared": "{0} položek: štítek odebrán",
+    "media.label.batch.cleared.one": "{0} položka: štítek odebrán",
+    "media.label.batch.cleared.few": "{0} položky: štítek odebrán"
   }
 }

@@ -7392,6 +7392,8 @@
     "command.media.select-invert": "反选",
     "media.selection.invert.hint": "选择当前显示的所有未选项目",
     "budgets.contactSheetMaxTiles": "缩略图汇总页：最大图块数",
-    "budgets.contactSheetMaxTilesHint": "单次导出缩略图汇总页 PNG 允许的最大已选图块数。更高的值会增加渲染时的内存占用。默认：{0}。范围：{1}–{2}。"
+    "budgets.contactSheetMaxTilesHint": "单次导出缩略图汇总页 PNG 允许的最大已选图块数。更高的值会增加渲染时的内存占用。默认：{0}。范围：{1}–{2}。",
+    "media.label.batch.applied": "已将“{0}”应用于 {1} 个项目。",
+    "media.label.batch.cleared": "{0} 个项目：已移除标签"
   }
 }

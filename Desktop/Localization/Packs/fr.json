@@ -7527,6 +7527,10 @@
     "command.media.select-invert": "Inverser la sélection",
     "media.selection.invert.hint": "Sélectionne tous les éléments actuellement affichés qui ne sont pas sélectionnés",
     "budgets.contactSheetMaxTiles": "Planche-contact : nombre maximal de vignettes",
-    "budgets.contactSheetMaxTilesHint": "Nombre maximal de vignettes sélectionnées autorisées dans un seul export PNG de planche-contact. Des valeurs plus élevées augmentent la mémoire utilisée lors du rendu. Défaut : {0}. Plage : {1}–{2}."
+    "budgets.contactSheetMaxTilesHint": "Nombre maximal de vignettes sélectionnées autorisées dans un seul export PNG de planche-contact. Des valeurs plus élevées augmentent la mémoire utilisée lors du rendu. Défaut : {0}. Plage : {1}–{2}.",
+    "media.label.batch.applied": "{0} appliquée à {1} éléments.",
+    "media.label.batch.applied.one": "{0} appliquée à {1} élément.",
+    "media.label.batch.cleared": "{0} éléments : étiquette supprimée",
+    "media.label.batch.cleared.one": "{0} élément : étiquette supprimée"
   }
 }

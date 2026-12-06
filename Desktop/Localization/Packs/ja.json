@@ -7392,6 +7392,8 @@
     "command.media.select-invert": "選択を反転",
     "media.selection.invert.hint": "現在表示されている未選択の項目をすべて選択します",
     "budgets.contactSheetMaxTiles": "コンタクトシート: 最大タイル数",
-    "budgets.contactSheetMaxTilesHint": "1回のコンタクトシート PNG 書き出しに含められる選択タイルの最大数です。大きい値ほど描画時のメモリ使用量が増えます。既定: {0}。範囲: {1}〜{2}。"
+    "budgets.contactSheetMaxTilesHint": "1回のコンタクトシート PNG 書き出しに含められる選択タイルの最大数です。大きい値ほど描画時のメモリ使用量が増えます。既定: {0}。範囲: {1}〜{2}。",
+    "media.label.batch.applied": "「{0}」を {1} 件の項目に適用しました。",
+    "media.label.batch.cleared": "{0} 件の項目: ラベルを削除しました"
   }
 }

@@ -7533,6 +7533,10 @@
     "command.media.select-invert": "Inverti selezione",
     "media.selection.invert.hint": "Seleziona tutti gli elementi attualmente mostrati che non sono selezionati",
     "budgets.contactSheetMaxTiles": "Foglio di contatto: riquadri massimi",
-    "budgets.contactSheetMaxTilesHint": "Numero massimo di riquadri selezionati consentiti in una singola esportazione PNG del foglio di contatto. Valori più alti aumentano l’uso di memoria durante il rendering. Predefinito: {0}. Intervallo: {1}–{2}."
+    "budgets.contactSheetMaxTilesHint": "Numero massimo di riquadri selezionati consentiti in una singola esportazione PNG del foglio di contatto. Valori più alti aumentano l’uso di memoria durante il rendering. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "media.label.batch.applied": "{0} applicata a {1} elementi.",
+    "media.label.batch.applied.one": "{0} applicata a {1} elemento.",
+    "media.label.batch.cleared": "{0} elementi: etichetta rimossa",
+    "media.label.batch.cleared.one": "{0} elemento: etichetta rimossa"
   }
 }
