@@ -201,7 +201,11 @@ internal sealed class BottomDockTabStrip : Border
         if (!modeChanged && string.Equals(_activeTabId, activeTabId, StringComparison.Ordinal)) return;
         _effectiveMode = effectiveMode;
         _activeTabId = activeTabId;
-        if (modeChanged) ApplyStateVisuals();
+        if (modeChanged)
+        {
+            ApplyStateVisuals();
+            RefreshShortcuts();
+        }
         UpdateSelection();
     }
 
@@ -254,10 +258,11 @@ internal sealed class BottomDockTabStrip : Border
     {
         string? toggleShortcut = CommandCatalog.ShortcutTooltipDisplay(BottomDockHost.ToggleCommandId, BottomDockPlatform.IsMacOS, ShortcutContext);
         string? heightShortcut = CommandCatalog.ShortcutTooltipDisplay(BottomDockHost.ToggleFullCommandId, BottomDockPlatform.IsMacOS, ShortcutContext);
+        bool isFull = _effectiveMode == DockMode.Full;
         LocalizeAction(_expandButton, Texts.T("bottomDock.expand"), toggleShortcut);
         LocalizeAction(_railButton, Texts.T("bottomDock.rail"), toggleShortcut);
-        LocalizeAction(_halfButton, Texts.T("bottomDock.half"), heightShortcut);
-        LocalizeAction(_fullButton, Texts.T("bottomDock.full"), heightShortcut);
+        LocalizeAction(_halfButton, Texts.T("bottomDock.half"), isFull ? heightShortcut : null);
+        LocalizeAction(_fullButton, Texts.T("bottomDock.full"), isFull ? null : heightShortcut);
         LocalizeAction(_closeButton, Texts.T("bottomDock.close"), shortcut: null);
     }
 

@@ -369,6 +369,7 @@ internal sealed class BottomDockHost : Decorator
         }
 
         RequestFull();
+        if (Plan.IsFull && !IsFocusWithinDock) FocusDock();
     }
 
     /// <summary>Closes a transient bottom overlay back to the rail when another overlay opens (never two overlays at once).</summary>

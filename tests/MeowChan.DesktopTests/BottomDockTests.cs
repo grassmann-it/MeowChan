@@ -305,6 +305,9 @@ public sealed class BottomDockTests
                 Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
                 Press(window, Key.F9, PhysicalKey.F9, modifiers);
                 Assert.True(host.Plan.IsFull);
+                Assert.Equal(Texts.T("bottomDock.full"), ToolTip.GetTip(full));
+                Assert.Equal(Texts.T("bottomDock.half") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleFullCommandId, false),
+                    ToolTip.GetTip(Find<Button>(host, "BottomDockHalf")));
                 Press(window, Key.F9, PhysicalKey.F9, modifiers);
                 Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
 
@@ -330,8 +333,10 @@ public sealed class BottomDockTests
             var actions = router.AvailableActions().ToDictionary(action => action.CommandId);
             Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleCommandId]));
             Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+            Assert.True(Find<Button>(host, "MainButton").Focus());
             Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
             Assert.True(host.Plan.IsFull);
+            Assert.True(host.IsFocusWithinDock);
             Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
             Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
 
