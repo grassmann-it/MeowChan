@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -195,6 +196,18 @@ public sealed class GalleryThreadDockStyleAndHeightTests : IDisposable
         }
     }
 
+    [Fact]
+    public void RussianDockTextsUseConsistentThreadTerminology()
+    {
+        Texts.SetLanguage("ru");
+        foreach (string key in new[] { "tags.quick.dock.name", "tags.quick.dock.expand", "tags.quick.dock.collapse", "tags.quick.dock.threadEmpty" })
+        {
+            string text = Texts.T(key);
+            Assert.Contains("треда", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("темы", text, StringComparison.Ordinal);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -236,6 +249,7 @@ public sealed class GalleryThreadDockStyleAndHeightTests : IDisposable
             Border shadow = ByName<Border>(surface, "GalleryThreadDockShadow");
             Border headerRule = ByName<Border>(dock, "GalleryThreadDockHeaderRule");
             TextBlock title = ByName<TextBlock>(dock, "GalleryThreadDockTitle");
+            TextBlock summary = ByName<TextBlock>(dock, "GalleryThreadDockSummary");
             Border headerSurface = ByName<Border>(dock, "GalleryThreadDockHeader");
             Assert.Same(dock.Header, headerSurface.Child);
             Assert.Equal(Texts.T("gallery.thread"), AutomationProperties.GetName(dock.Header));
@@ -245,6 +259,9 @@ public sealed class GalleryThreadDockStyleAndHeightTests : IDisposable
             Assert.True(shadow.IsVisible);
             Assert.False(headerRule.IsVisible);
             Assert.Equal(Texts.T("gallery.thread"), title.Text);
+            Assert.Equal(FontWeight.SemiBold, title.FontWeight);
+            Assert.Contains("muted", summary.Classes);
+            Assert.Contains("tnum", summary.Classes);
             Assert.Contains(Texts.T("tags.quick.dock.expand"), ToolTip.GetTip(dock.Header)?.ToString());
             Assert.Equal(new Thickness(WorkspaceMetrics.SectionInset, WorkspaceMetrics.Space8), dock.Header.Margin);
             Assert.Equal(frame.Bounds.Height - frame.BorderThickness.Bottom, In(dock, frame).Bottom, 0.5);
@@ -256,6 +273,11 @@ public sealed class GalleryThreadDockStyleAndHeightTests : IDisposable
             Assert.True(headerRule.IsVisible);
             Assert.Contains(Texts.T("tags.quick.dock.collapse"), ToolTip.GetTip(dock.Header)?.ToString());
             Assert.Equal(200, dock.Bounds.Height, 0.5);
+            GalleryThreadTagSection section = Assert.Single(dock.GetVisualDescendants().OfType<GalleryThreadTagSection>());
+            WrapPanel chips = ByName<WrapPanel>(section, section.Name + "Chips");
+            Assert.Equal(WorkspaceMetrics.Space8, section.Spacing);
+            Assert.Equal(WorkspaceMetrics.Space8, chips.ItemSpacing);
+            Assert.Equal(WorkspaceMetrics.Space8, chips.LineSpacing);
 
             viewer.ThreadDockHeight = 320;
             Settle(window);

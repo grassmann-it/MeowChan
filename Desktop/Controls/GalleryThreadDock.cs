@@ -20,10 +20,10 @@ internal sealed class GalleryThreadDock : Border
     private bool _restoringExpanded;
     private double _lastAvailableHeight = double.NaN;
     private int _maximumHeight = Config.GalleryThreadDockHeightDefault;
-    private readonly TextBlock _title = new() { Name = "GalleryThreadDockTitle", VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _title = new() { Name = "GalleryThreadDockTitle", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _summary = new()
     {
-        Name = "GalleryThreadDockSummary", Classes = { "muted" },
+        Name = "GalleryThreadDockSummary", Classes = { "muted", "tnum" },
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Border _headerRule = new()
