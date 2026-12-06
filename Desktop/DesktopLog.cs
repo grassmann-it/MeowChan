@@ -24,8 +24,8 @@ internal static class DesktopLog
     // Render first: exceptions, nested properties and literal message text can all echo an input URL.
     // This is output redaction only; never use it to change a request, watch identity or provider query.
     // A linear scan is deliberate: log text is untrusted and a backtracking regex here would make
-    // an error path an avoidable CPU sink. A relevant URL consumes its line remainder because Add
-    // queries may contain unencoded spaces; unrelated URL prefixes remain visible.
+    // an error path an avoidable CPU sink. Known Booru addresses consume their line remainder because Add
+    // queries may contain unencoded spaces. For other links, only sensitive query values are removed.
     internal static string RedactText(string text)
     {
         if (text.Length == 0) return text;
@@ -38,16 +38,11 @@ internal static class DesktopLog
             int start = FindHttpStart(text, searchFrom);
             if (start < 0) break;
             int tokenEnd = FindHttpTokenEnd(text, start);
-            if (tokenEnd <= start)
-            {
-                searchFrom = start + 1;
-                continue;
-            }
 
             string? replacement = AddressRedaction(text, start, tokenEnd);
             if (replacement is null)
             {
-                searchFrom = tokenEnd;
+                searchFrom = RedactQueryValues(text, start, tokenEnd, ref redacted, ref copyFrom);
                 continue;
             }
 
@@ -75,13 +70,15 @@ internal static class DesktopLog
     private static int FindHttpTokenEnd(string text, int start)
     {
         int end = start;
-        while (end < text.Length && !char.IsWhiteSpace(text[end]))
+        while (end < text.Length && !IsUrlTokenDelimiter(text[end]))
         {
             if (end > start && IsHttpStartAt(text, end)) return end;
             end++;
         }
         return end;
     }
+
+    private static bool IsUrlTokenDelimiter(char value) => char.IsWhiteSpace(value) || value is '"' or '<' or '>';
 
     private static bool IsHttpStartAt(string text, int index) =>
         text.AsSpan(index).StartsWith("http://", StringComparison.OrdinalIgnoreCase)
@@ -130,10 +127,74 @@ internal static class DesktopLog
         if (host.Equals(DanbooruPostReference.MetadataHost, StringComparison.OrdinalIgnoreCase)
             || host.Equals(DanbooruPostReference.SafebooruHost, StringComparison.OrdinalIgnoreCase))
             return "[Danbooru address]";
-        return host.Equals("gelbooru.com", StringComparison.OrdinalIgnoreCase) ? "[Gelbooru address]" : null;
+        if (host.Equals("gelbooru.com", StringComparison.OrdinalIgnoreCase)) return "[Gelbooru address]";
+        if (host.Equals(DerpibooruRules.Host, StringComparison.OrdinalIgnoreCase)) return "[Derpibooru]";
+        return host.Equals(AIBooruSource.MetadataHost, StringComparison.OrdinalIgnoreCase) ? "[AIBooru]" : null;
     }
 
     private static bool IsAuthorityPunctuation(char value) => value is '.' or ',' or ';' or '!' or ')' or ']' or '}';
+
+    private static int RedactQueryValues(string text, int start, int tokenEnd, ref StringBuilder? redacted, ref int copyFrom)
+    {
+        int cursor = start;
+        while (cursor < tokenEnd && text[cursor] is not ('?' or '#')) cursor++;
+        if (cursor == tokenEnd || text[cursor] == '#') return tokenEnd;
+
+        while (++cursor < tokenEnd)
+        {
+            int nameStart = cursor;
+            while (cursor < tokenEnd && text[cursor] is not ('=' or '&' or '#')) cursor++;
+            if (cursor == tokenEnd || text[cursor] == '#') break;
+            if (text[cursor] == '&') continue;
+
+            bool sensitive = IsSensitiveQueryName(text.AsSpan(nameStart, cursor - nameStart));
+            int valueStart = ++cursor;
+            if (sensitive)
+            {
+                // An embedded HTTP scheme can itself be part of a credential. Do not leave its suffix visible.
+                while (cursor < text.Length && !IsUrlTokenDelimiter(text[cursor]) && text[cursor] is not ('&' or '#')) cursor++;
+                if (cursor > tokenEnd) tokenEnd = FindHttpTokenEnd(text, cursor);
+                if (cursor > valueStart)
+                {
+                    redacted ??= new StringBuilder(text.Length);
+                    redacted.Append(text, copyFrom, valueStart - copyFrom);
+                    redacted.Append("***");
+                    copyFrom = cursor;
+                }
+            }
+            else
+                while (cursor < tokenEnd && text[cursor] is not ('&' or '#')) cursor++;
+
+            if (cursor == tokenEnd || text[cursor] == '#') break;
+        }
+        return tokenEnd;
+    }
+
+    private static bool IsSensitiveQueryName(ReadOnlySpan<char> name)
+    {
+        // Only the fixed ASCII names are compared. Decode escaped letters without allocating a URI or string.
+        Span<char> decoded = stackalloc char["password".Length];
+        if (name.Length > decoded.Length * 3) return false;
+        int length = 0;
+        for (int i = 0; i < name.Length; i++)
+        {
+            if (length == decoded.Length) return false;
+            char c = name[i];
+            if (c == '%' && i + 2 < name.Length && Uri.IsHexDigit(name[i + 1]) && Uri.IsHexDigit(name[i + 2]))
+            {
+                c = (char)((Uri.FromHex(name[i + 1]) << 4) | Uri.FromHex(name[i + 2]));
+                i += 2;
+            }
+            decoded[length++] = c;
+        }
+        ReadOnlySpan<char> key = decoded[..length];
+        return key.Equals("key", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("api_key", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("login", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("user_id", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("password", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("token", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static ITextFormatter ConsoleFormatter { get; } =
         new AddressRedactingFormatter("[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}");
