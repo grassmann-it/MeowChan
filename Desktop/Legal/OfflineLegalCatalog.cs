@@ -21,15 +21,17 @@ public sealed class OfflineLegalCatalog
         public override string ToString() => $"{Name} · {Version} · {License}";
     }
 
+    public sealed record LoadError(string? Key, string? Detail = null);
+
     private static readonly Regex PackageRow = new(
         @"^\| \[(?<name>[^]]+)\]\((?<source>[^)]+)\) \| (?<version>[^|]+) \| (?<license>[^|]+) \| (?<copyright>[^|]+) \|$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public IReadOnlyList<Entry> Entries { get; }
     public string Notices { get; }
-    public string? Error { get; }
+    public LoadError? Error { get; }
 
-    private OfflineLegalCatalog(IReadOnlyList<Entry> entries, string notices, string? error)
+    private OfflineLegalCatalog(IReadOnlyList<Entry> entries, string notices, LoadError? error)
     {
         Entries = entries;
         Notices = notices;
@@ -66,7 +68,7 @@ public sealed class OfflineLegalCatalog
                 string[] cells = runtimeRow.TrimEnd('\r').Split('|');
                 if (cells.Length < 5 || string.IsNullOrWhiteSpace(cells[1]) || string.IsNullOrWhiteSpace(cells[2])
                     || string.IsNullOrWhiteSpace(cells[3]) || string.IsNullOrWhiteSpace(cells[4]))
-                    throw new InvalidOperationException("Incomplete .NET runtime row in THIRD-PARTY-NOTICES.md.");
+                    return new OfflineLegalCatalog(Array.Empty<Entry>(), "", new LoadError("about.licenseIncompleteRuntimeRow"));
                 entries.Add(new Entry(cells[1].Trim(), cells[2].Trim(), cells[3].Trim(), cells[4].Trim(),
                     "THIRD-PARTY-NOTICES.md · Microsoft.NETCore.App.Runtime",
                     Section(notices, ".NET runtime — MIT") + "\n\n" + Section(notices, ".NET runtime — upstream third-party notices")));
@@ -118,7 +120,7 @@ public sealed class OfflineLegalCatalog
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException
             or InvalidOperationException or ArgumentException)
         {
-            return new OfflineLegalCatalog(Array.Empty<Entry>(), "", exception.Message);
+            return new OfflineLegalCatalog(Array.Empty<Entry>(), "", new LoadError(null, exception.Message));
         }
     }
 

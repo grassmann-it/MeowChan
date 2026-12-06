@@ -43,6 +43,7 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
     [Fact]
     public void TruncatedRuntimeNoticeOffersRetryAndRecoversInPlaceWithoutDuplicateLoads() => BooruComponentDispatcher.Run(async () =>
     {
+        Texts.SetLanguage("en");
         string root = FindRepository();
         string validNotices = File.ReadAllText(Path.Combine(root, "THIRD-PARTY-NOTICES.md"));
         string normalized = validNotices.ReplaceLineEndings("\n");
@@ -92,14 +93,15 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
             Assert.Equal(Texts.T("action.retry"), AutomationProperties.GetName(retry));
             Assert.True(retry.IsEnabled);
             Assert.Empty(licenses.Items);
-            Assert.Contains("Incomplete .NET runtime row", hint.Text);
+            Assert.Equal(Texts.T("about.licenseReadFailed", "Incomplete .NET runtime row in THIRD-PARTY-NOTICES.md."), hint.Text);
 
             Texts.SetLanguage("de");
             await BooruTestSupport.WaitAsync(() => Equals(retry.Content, "Wiederholen"),
                 "the German retry button text");
             Assert.Equal("Wiederholen", AutomationProperties.GetName(retry));
             Assert.True(retry.IsVisible);
-            Assert.Equal(Texts.T("about.licenseReadFailed", "Incomplete .NET runtime row in THIRD-PARTY-NOTICES.md."), hint.Text);
+            Assert.Equal(Texts.T("about.licenseReadFailed", "Die Zeile zur .NET-Laufzeit in THIRD-PARTY-NOTICES.md ist unvollständig."), hint.Text);
+            Assert.Equal(1, Volatile.Read(ref loadStarts));
 
             search.Text = "Cole Bemis";
             Dispatcher.UIThread.RunJobs();
@@ -150,6 +152,23 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
             if (Directory.Exists(fixture)) Directory.Delete(fixture, recursive: true);
         }
     });
+
+    [Fact]
+    public void IncompleteRuntimeNoticeDetailIsTranslatedInEveryBundledLanguage()
+    {
+        const string key = "about.licenseIncompleteRuntimeRow";
+        Texts.SetLanguage("en");
+        string? english = Texts.Own(key);
+        Assert.False(string.IsNullOrWhiteSpace(english));
+        foreach (string language in Texts.BundledPackCodes().Append("de"))
+        {
+            Texts.SetLanguage(language);
+            string? detail = Texts.Own(key);
+            Assert.False(string.IsNullOrWhiteSpace(detail), $"Missing {key} in {language}.");
+            Assert.NotEqual(english, detail);
+            Assert.Contains("THIRD-PARTY-NOTICES.md", detail);
+        }
+    }
 
     private static string FindRepository([CallerFilePath] string sourcePath = "")
     {

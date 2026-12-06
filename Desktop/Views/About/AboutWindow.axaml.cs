@@ -251,7 +251,8 @@ public partial class AboutWindow : Window
     {
         bool failed = !_loadingLegal && _legal?.Error != null;
         LicenseHintText.Text = _loadingLegal ? Texts.T("about.licenseLoading")
-            : _legal?.Error is { } error ? Texts.T("about.licenseReadFailed", error)
+            : _legal?.Error is { } error ? Texts.T("about.licenseReadFailed",
+                error.Key is { } key ? Texts.T(key) : error.Detail)
             : Texts.T(_legal != null && LicenseList.ItemCount == 0 ? "about.licenseEmpty" : "about.licenseHint");
         LicenseHintText.Classes.Set("workspace-error", failed);
         LicenseHintText.Classes.Set("workspace-help", !failed);

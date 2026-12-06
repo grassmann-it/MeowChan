@@ -105,7 +105,9 @@ public sealed class OfflineLegalCatalogTests
             File.Copy(Path.Combine(root, "LICENSE"), Path.Combine(fixture, "LICENSE"));
             File.WriteAllText(Path.Combine(fixture, "THIRD-PARTY-NOTICES.md"), notices.Replace(runtimeRow, truncatedRow));
             OfflineLegalCatalog catalog = OfflineLegalCatalog.Load(fixture);
-            Assert.False(string.IsNullOrWhiteSpace(catalog.Error));
+            Assert.NotNull(catalog.Error);
+            Assert.Equal("about.licenseIncompleteRuntimeRow", catalog.Error.Key);
+            Assert.Null(catalog.Error.Detail);
             Assert.Empty(catalog.Entries);
         }
         finally { Directory.Delete(fixture, recursive: true); }
