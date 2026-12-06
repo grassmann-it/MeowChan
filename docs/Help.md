@@ -2744,6 +2744,20 @@ In the **Theme library** you can keep several named themes in the same profile.
    the background and text. MeowChan can adapt link and muted text colors and
    derived surfaces for readable text, with a note in the preview. Check the
    base, preview and contrast messages before applying. Exports from the library use MeowChan's `.theme.json`.
+6. The picker also opens VS Code color themes (`.json` or `.jsonc`, comments and
+   trailing commas allowed) and Windows Terminal color schemes (a single scheme or
+   a whole `settings.json`). MeowChan recognizes them by their content, not their
+   name, and never reads one of its own `.theme.json` files as a foreign theme or
+   the other way round. A `settings.json` with several schemes asks which one to
+   import. For VS Code, the workbench and terminal colors fill the background,
+   panel, text, muted text, accent, status, tag and statistics roles; semi-transparent
+   colors are blended with the background. A referenced base theme (`include`) is
+   never opened, only listed in the import report as not used, and code token colors
+   are not imported. Windows Terminal fills the background, text, muted text, accent,
+   status, tag and statistics roles from its 16 terminal colors. The largest foreign
+   file the import opens is **Settings → Storage and limits → Advanced: background, tray & pacing → Foreign
+   theme file: largest size (KiB)**: default 256, range 32 to 2048 KiB. A larger file is refused with a
+   message. MeowChan's own `.theme.json` stays limited to 32 KiB.
 
 **Remove theme…** asks before removing the selected named theme from the profile.
 If it was active, MeowChan uses its built-in Light or Dark base afterward.
@@ -2801,6 +2815,24 @@ Profil speichern.
    MeowChan die Basis aus Hintergrund und Text ab. Für lesbaren Text kann
    MeowChan Linkfarben, gedämpfte Schriftfarben und abgeleitete Flächen anpassen.
    Die Vorschau weist darauf hin. Prüfe Basis und Kontrasthinweise vor dem Übernehmen. Die Bibliothek exportiert MeowChan-`.theme.json`.
+6. Die Dateiauswahl öffnet auch VS-Code-Farbthemes (`.json` oder `.jsonc`,
+   Kommentare und abschließende Kommas erlaubt) und Windows-Terminal-Farbschemata
+   (ein einzelnes Schema oder eine ganze `settings.json`). MeowChan erkennt sie am
+   Inhalt, nicht am Namen, und liest nie ein eigenes `.theme.json` als fremdes
+   Theme oder umgekehrt. Enthält eine `settings.json` mehrere Schemata, fragt
+   MeowChan, welches importiert werden soll. Bei VS Code füllen die Workbench-
+   und Terminalfarben Hintergrund, Fläche, Text, gedämpften Text, Akzent sowie
+   Status-, Tag- und Statistikrollen; halbtransparente Farben werden mit dem
+   Hintergrund verrechnet. Ein referenziertes Basis-Theme (`include`) wird nie
+   geöffnet, sondern im Importbericht nur als nicht verwendet aufgeführt;
+   Code-Token-Farben werden nicht übernommen. Windows Terminal füllt Hintergrund,
+   Text, gedämpften Text, Akzent sowie Status-, Tag- und Statistikrollen aus seinen
+   16 Terminalfarben. Die größte fremde Datei, die der Import öffnet, stellst du
+   unter **Einstellungen → Speicher und Grenzen → Erweitert: Hintergrund, Tray &
+   Taktung → Fremde Theme-Datei: größte Größe (KiB)** ein:
+   Standard 256, Bereich 32 bis 2048 KiB. Eine größere Datei wird mit einer
+   Meldung abgelehnt. Das eigene `.theme.json` von MeowChan bleibt auf 32 KiB
+   begrenzt.
 
 **Theme entfernen…** fragt nach, bevor das ausgewählte eigene Theme aus dem
 Profil entfernt wird. War es aktiv, verwendet MeowChan danach seine eingebaute

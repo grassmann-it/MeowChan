@@ -6592,7 +6592,7 @@
     "settings.userThemes.export": "Exportar tema…",
     "settings.userThemes.remove": "Quitar tema…",
     "settings.userThemes.fileType": "Tema de MeowChan",
-    "settings.userThemes.importFileType": "Archivos de tema (.json, .colors, .yaml, .yml)",
+    "settings.userThemes.importFileType": "Archivos de tema (.json, .jsonc, .colors, .yaml, .yml)",
     "settings.userThemes.importKdeNotice": "Importación de colores de KDE. MeowChan ha deducido la base a partir de los colores de fondo y del texto y ha asignado los roles de color del esquema. Los marcos y efectos de ventana de KDE no se importan.",
     "settings.userThemes.importBase16Notice": "Importación de colores de Base16. El archivo indica la base y asigna las 16 posiciones de la paleta a roles de color. Los roles derivados y posibles ajustes de contraste figuran en el informe de abajo.",
     "settings.userThemes.importBase16InferredNotice": "Importación de colores de Base16. MeowChan ha deducido la base a partir de los colores de fondo y del texto y ha asignado las 16 posiciones de la paleta a roles de color. Los roles derivados y posibles ajustes de contraste figuran en el informe de abajo.",
@@ -7911,6 +7911,14 @@
     "toolbar.name.ArchiveHeaderActions": "Cabecera del archivo",
     "toolbar.name.WorkspaceListActions": "Barra de descargas",
     "toolbar.name.MediaToolbar": "Cabecera de la biblioteca de medios",
-    "toolbar.name.GalleryToolbar": "Barra de la galería"
+    "toolbar.name.GalleryToolbar": "Barra de la galería",
+    "budgets.foreignThemeFileKiB": "Archivo de tema externo: tamaño máximo (KiB)",
+    "budgets.foreignThemeFileKiBHint": "El archivo de tema de VS Code o Windows Terminal más grande que abre la importación de temas. Un archivo mayor se rechaza con un aviso y no se sigue leyendo. El .theme.json propio de MeowChan sigue limitado a 32 KiB. Valor predeterminado: {0} KiB. Rango: {1}–{2} KiB.",
+    "settings.userThemes.importVsCodeNotice": "Importación de colores de VS Code. El archivo define la base y los colores del entorno de trabajo y del terminal se asignan a los roles de color. Los colores semitransparentes se mezclan con el fondo. Los temas base referenciados («include») y los colores de tokens de código no se importan; el informe de abajo los enumera.",
+    "settings.userThemes.importVsCodeInferredNotice": "Importación de colores de VS Code. MeowChan dedujo la base a partir del fondo y del color del texto y asignó los colores del entorno de trabajo y del terminal a los roles de color. Los colores semitransparentes se mezclan con el fondo. Los temas base referenciados («include») y los colores de tokens de código no se importan; el informe de abajo los enumera.",
+    "settings.userThemes.importWindowsTerminalNotice": "Importación de colores de Windows Terminal. MeowChan dedujo la base a partir del fondo y del color del texto y asignó los colores del esquema a los roles de color. Los colores del esquema sin usar figuran en el informe de abajo.",
+    "settings.userThemes.schemeTitle": "Elegir un esquema de color",
+    "settings.userThemes.schemeIntro": "Esquemas de color en este archivo: {0}. Elige el que quieres importar.",
+    "settings.userThemes.schemeAccept": "Importar esquema"
   }
 }

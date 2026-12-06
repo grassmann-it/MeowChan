@@ -400,6 +400,7 @@ public static class SettingsTransfer
             DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds,
             SkiaResourceCacheMiB = source.SkiaResourceCacheMiB,
             SkiaFontCacheMiB = source.SkiaFontCacheMiB,
+            ForeignThemeFileKiB = source.ForeignThemeFileKiB,
             SqliteArchiveCacheMiB = source.SqliteArchiveCacheMiB,
             SqliteWorkCacheMiB = source.SqliteWorkCacheMiB,
             SqliteMmapMiB = source.SqliteMmapMiB,

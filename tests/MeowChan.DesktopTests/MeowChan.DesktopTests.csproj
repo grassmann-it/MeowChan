@@ -43,6 +43,9 @@
     <EmbeddedResource Include="LocalizationAudit/*.json"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.LocalizationAudit.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Fixtures/ReferenceThemes/*.json"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.ReferenceThemes.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Fixtures/ru-v113.json.gz" WithCulture="false" LogicalName="ru-v113.json.gz" />
     <EmbeddedResource Include="Fixtures/Booru112/*.json"
                       WithCulture="false"

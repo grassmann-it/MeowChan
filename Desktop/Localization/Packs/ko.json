@@ -6437,7 +6437,7 @@
     "settings.userThemes.export": "테마 내보내기…",
     "settings.userThemes.remove": "테마 제거…",
     "settings.userThemes.fileType": "MeowChan 테마",
-    "settings.userThemes.importFileType": "테마 파일 (.json, .colors, .yaml, .yml)",
+    "settings.userThemes.importFileType": "테마 파일 (.json, .jsonc, .colors, .yaml, .yml)",
     "settings.userThemes.importKdeNotice": "KDE 색상 가져오기입니다. MeowChan이 배경색과 글자색을 바탕으로 기본 테마를 판단하고 색 구성표의 색상 역할을 매핑했습니다. 창 테두리와 KDE 창 효과는 가져오지 않습니다.",
     "settings.userThemes.importBase16Notice": "Base16 색상 가져오기입니다. 파일에 기본 테마가 지정되어 있으며 16개 팔레트 슬롯을 모두 색상 역할에 매핑합니다. 파생 역할과 대비 조정 내역은 아래 보고서에 표시됩니다.",
     "settings.userThemes.importBase16InferredNotice": "Base16 색상 가져오기입니다. MeowChan이 배경색과 글자색을 바탕으로 기본 테마를 판단하고 16개 팔레트 슬롯을 모두 색상 역할에 매핑했습니다. 파생 역할과 대비 조정 내역은 아래 보고서에 표시됩니다.",
@@ -7774,6 +7774,14 @@
     "toolbar.name.ArchiveHeaderActions": "아카이브 머리글",
     "toolbar.name.WorkspaceListActions": "다운로드 도구 모음",
     "toolbar.name.MediaToolbar": "미디어 라이브러리 머리글",
-    "toolbar.name.GalleryToolbar": "갤러리 도구 모음"
+    "toolbar.name.GalleryToolbar": "갤러리 도구 모음",
+    "budgets.foreignThemeFileKiB": "외부 테마 파일: 최대 크기(KiB)",
+    "budgets.foreignThemeFileKiBHint": "테마 가져오기에서 여는 VS Code 또는 Windows Terminal 테마 파일의 최대 크기입니다. 이보다 큰 파일은 안내 메시지와 함께 거부되며 더 읽지 않습니다. MeowChan 고유의 .theme.json은 계속 32 KiB로 제한됩니다. 기본값: {0} KiB. 범위: {1}~{2} KiB.",
+    "settings.userThemes.importVsCodeNotice": "VS Code 색상 가져오기입니다. 파일에서 기본 모드를 지정하며 워크벤치와 터미널 색상이 색상 역할에 할당됩니다. 반투명 색상은 배경과 합성됩니다. 참조된 기본 테마(“include”)와 코드 토큰 색상은 가져오지 않으며 아래 보고서에 표시됩니다.",
+    "settings.userThemes.importVsCodeInferredNotice": "VS Code 색상 가져오기입니다. MeowChan이 배경색과 글자색에서 기본 모드를 판단하고 워크벤치와 터미널 색상을 색상 역할에 할당했습니다. 반투명 색상은 배경과 합성됩니다. 참조된 기본 테마(“include”)와 코드 토큰 색상은 가져오지 않으며 아래 보고서에 표시됩니다.",
+    "settings.userThemes.importWindowsTerminalNotice": "Windows Terminal 색상 가져오기입니다. MeowChan이 배경색과 글자색에서 기본 모드를 판단하고 배색의 색상을 색상 역할에 할당했습니다. 사용하지 않은 배색 색상은 아래 보고서에 표시됩니다.",
+    "settings.userThemes.schemeTitle": "배색 선택",
+    "settings.userThemes.schemeIntro": "이 파일에 있는 배색 수: {0}. 가져올 배색을 선택하세요.",
+    "settings.userThemes.schemeAccept": "배색 가져오기"
   }
 }

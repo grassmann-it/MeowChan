@@ -6655,7 +6655,7 @@
     "settings.userThemes.export": "Eksportuj motyw…",
     "settings.userThemes.remove": "Usuń motyw…",
     "settings.userThemes.fileType": "Motyw MeowChan",
-    "settings.userThemes.importFileType": "Pliki motywów (.json, .colors, .yaml, .yml)",
+    "settings.userThemes.importFileType": "Pliki motywów (.json, .jsonc, .colors, .yaml, .yml)",
     "settings.userThemes.importKdeNotice": "Import kolorów KDE. MeowChan określił podstawę na podstawie kolorów tła i tekstu oraz odwzorował role kolorów schematu. Obramowania i efekty okien KDE nie są importowane.",
     "settings.userThemes.importBase16Notice": "Import kolorów Base16. Plik określa podstawę i przypisuje wszystkie 16 pozycji palety do ról kolorów. Role pochodne oraz ewentualne korekty kontrastu są wymienione w raporcie poniżej.",
     "settings.userThemes.importBase16InferredNotice": "Import kolorów Base16. MeowChan określił podstawę na podstawie kolorów tła i tekstu oraz przypisał wszystkie 16 pozycji palety do ról kolorów. Role pochodne oraz ewentualne korekty kontrastu są wymienione w raporcie poniżej.",
@@ -7985,6 +7985,14 @@
     "toolbar.name.ArchiveHeaderActions": "Nagłówek archiwum",
     "toolbar.name.WorkspaceListActions": "Pasek pobierania",
     "toolbar.name.MediaToolbar": "Nagłówek biblioteki multimediów",
-    "toolbar.name.GalleryToolbar": "Pasek galerii"
+    "toolbar.name.GalleryToolbar": "Pasek galerii",
+    "budgets.foreignThemeFileKiB": "Obcy plik motywu: największy rozmiar (KiB)",
+    "budgets.foreignThemeFileKiBHint": "Największy plik motywu z VS Code lub Windows Terminal, który otwiera import motywów. Większy plik jest odrzucany z komunikatem i nie jest czytany dalej. Własny plik .theme.json MeowChan pozostaje ograniczony do 32 KiB. Wartość domyślna: {0} KiB. Zakres: {1}–{2} KiB.",
+    "settings.userThemes.importVsCodeNotice": "Import kolorów z VS Code. Plik określa bazę, a kolory obszaru roboczego i terminala są przypisywane do ról kolorów. Półprzezroczyste kolory są mieszane z tłem. Wskazane motywy bazowe („include”) i kolory tokenów kodu nie są importowane; raport poniżej je wymienia.",
+    "settings.userThemes.importVsCodeInferredNotice": "Import kolorów z VS Code. MeowChan wywnioskował bazę z koloru tła i tekstu i przypisał kolory obszaru roboczego i terminala do ról kolorów. Półprzezroczyste kolory są mieszane z tłem. Wskazane motywy bazowe („include”) i kolory tokenów kodu nie są importowane; raport poniżej je wymienia.",
+    "settings.userThemes.importWindowsTerminalNotice": "Import kolorów z Windows Terminal. MeowChan wywnioskował bazę z koloru tła i tekstu i przypisał kolory schematu do ról kolorów. Nieużyte kolory schematu są wymienione w raporcie poniżej.",
+    "settings.userThemes.schemeTitle": "Wybierz schemat kolorów",
+    "settings.userThemes.schemeIntro": "Liczba schematów kolorów w tym pliku: {0}. Wybierz ten, który ma zostać zaimportowany.",
+    "settings.userThemes.schemeAccept": "Importuj schemat"
   }
 }

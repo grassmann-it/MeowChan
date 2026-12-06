@@ -6437,7 +6437,7 @@
     "settings.userThemes.export": "导出主题…",
     "settings.userThemes.remove": "移除主题…",
     "settings.userThemes.fileType": "MeowChan 主题",
-    "settings.userThemes.importFileType": "主题文件（.json、.colors、.yaml、.yml）",
+    "settings.userThemes.importFileType": "主题文件（.json、.jsonc、.colors、.yaml、.yml）",
     "settings.userThemes.importKdeNotice": "KDE 配色导入。MeowChan 根据背景色和文字色推断了基础主题，并映射了该配色的颜色角色。不会导入窗口边框和 KDE 窗口效果。",
     "settings.userThemes.importBase16Notice": "Base16 配色导入。基础主题由文件指定，全部 16 个调色板槽位均已映射到颜色角色。派生角色和对比度调整会列在下方报告中。",
     "settings.userThemes.importBase16InferredNotice": "Base16 配色导入。MeowChan 根据背景色和文字色推断了基础主题，并将全部 16 个调色板槽位映射到颜色角色。派生角色和对比度调整会列在下方报告中。",
@@ -7774,6 +7774,14 @@
     "toolbar.name.ArchiveHeaderActions": "存档页眉",
     "toolbar.name.WorkspaceListActions": "下载工具栏",
     "toolbar.name.MediaToolbar": "媒体库页眉",
-    "toolbar.name.GalleryToolbar": "图库工具栏"
+    "toolbar.name.GalleryToolbar": "图库工具栏",
+    "budgets.foreignThemeFileKiB": "外部主题文件：最大大小（KiB）",
+    "budgets.foreignThemeFileKiBHint": "主题导入所打开的 VS Code 或 Windows Terminal 主题文件的最大大小。更大的文件会被拒绝并给出提示，不会继续读取。MeowChan 自己的 .theme.json 仍限制为 32 KiB。默认值为 {0} KiB，范围为 {1}–{2} KiB。",
+    "settings.userThemes.importVsCodeNotice": "VS Code 颜色导入。文件指定了基础模式，工作台和终端的颜色会映射到颜色角色。半透明颜色会与背景混合。被引用的基础主题（“include”）和代码标记颜色不会导入，下方的报告会列出它们。",
+    "settings.userThemes.importVsCodeInferredNotice": "VS Code 颜色导入。MeowChan 根据背景色和文字颜色推断了基础模式，并将工作台和终端的颜色映射到颜色角色。半透明颜色会与背景混合。被引用的基础主题（“include”）和代码标记颜色不会导入，下方的报告会列出它们。",
+    "settings.userThemes.importWindowsTerminalNotice": "Windows Terminal 颜色导入。MeowChan 根据背景色和文字颜色推断了基础模式，并将配色方案的颜色映射到颜色角色。未使用的配色方案颜色会列在下方的报告中。",
+    "settings.userThemes.schemeTitle": "选择配色方案",
+    "settings.userThemes.schemeIntro": "此文件中的配色方案数量：{0}。请选择要导入的方案。",
+    "settings.userThemes.schemeAccept": "导入方案"
   }
 }

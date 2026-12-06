@@ -490,6 +490,12 @@ namespace MeowChan
         internal const int SkiaFontCacheMiBDefault = 2;
         internal const int SkiaFontCacheMiBMinimum = 1;
         internal const int SkiaFontCacheMiBMaximum = 64;
+        // Largest foreign theme file (VS Code, Windows Terminal) read by the theme import. MeowChan's own .theme.json keeps its fixed 32 KiB.
+        [JsonInclude]
+        internal int ForeignThemeFileKiB { get; set; } = ForeignThemeFileKiBDefault;
+        internal const int ForeignThemeFileKiBDefault = 256;
+        internal const int ForeignThemeFileKiBMinimum = 32;
+        internal const int ForeignThemeFileKiBMaximum = 2048;
         [JsonInclude]
         internal int SqliteArchiveCacheMiB { get; set; } = SqliteArchiveCacheMiBDefault;
         internal const int SqliteArchiveCacheMiBDefault = ProfileSqliteTuning.DefaultArchiveCacheMiB;
@@ -1554,6 +1560,7 @@ namespace MeowChan
             DownloadWaveTrimDelaySeconds = Math.Clamp(DownloadWaveTrimDelaySeconds, DownloadWaveTrimDelaySecondsMinimum, DownloadWaveTrimDelaySecondsMaximum);
             SkiaResourceCacheMiB = Math.Clamp(SkiaResourceCacheMiB, SkiaResourceCacheMiBMinimum, SkiaResourceCacheMiBMaximum);
             SkiaFontCacheMiB = Math.Clamp(SkiaFontCacheMiB, SkiaFontCacheMiBMinimum, SkiaFontCacheMiBMaximum);
+            ForeignThemeFileKiB = Math.Clamp(ForeignThemeFileKiB, ForeignThemeFileKiBMinimum, ForeignThemeFileKiBMaximum);
             SqliteArchiveCacheMiB = Math.Clamp(SqliteArchiveCacheMiB, SqliteArchiveCacheMiBMinimum, SqliteArchiveCacheMiBMaximum);
             SqliteWorkCacheMiB = Math.Clamp(SqliteWorkCacheMiB, SqliteWorkCacheMiBMinimum, SqliteWorkCacheMiBMaximum);
             SqliteMmapMiB = Math.Clamp(SqliteMmapMiB, SqliteMmapMiBMinimum, SqliteMmapMiBMaximum);
@@ -2403,6 +2410,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(SkiaResourceCacheMiB), $"SkiaResourceCacheMiB must be between {SkiaResourceCacheMiBMinimum} and {SkiaResourceCacheMiBMaximum} MiB.");
             if (SkiaFontCacheMiB is < SkiaFontCacheMiBMinimum or > SkiaFontCacheMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(SkiaFontCacheMiB), $"SkiaFontCacheMiB must be between {SkiaFontCacheMiBMinimum} and {SkiaFontCacheMiBMaximum} MiB.");
+            if (ForeignThemeFileKiB is < ForeignThemeFileKiBMinimum or > ForeignThemeFileKiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ForeignThemeFileKiB), $"ForeignThemeFileKiB must be between {ForeignThemeFileKiBMinimum} and {ForeignThemeFileKiBMaximum} KiB.");
             if (SqliteArchiveCacheMiB is < SqliteArchiveCacheMiBMinimum or > SqliteArchiveCacheMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(SqliteArchiveCacheMiB), $"The archive database page cache must be between {SqliteArchiveCacheMiBMinimum} and {SqliteArchiveCacheMiBMaximum} MiB.");
             if (SqliteWorkCacheMiB is < SqliteWorkCacheMiBMinimum or > SqliteWorkCacheMiBMaximum)
@@ -2864,6 +2873,7 @@ namespace MeowChan
                 DownloadWaveTrimDelaySeconds = DownloadWaveTrimDelaySeconds,
                 SkiaResourceCacheMiB = SkiaResourceCacheMiB,
                 SkiaFontCacheMiB = SkiaFontCacheMiB,
+                ForeignThemeFileKiB = ForeignThemeFileKiB,
                 SqliteArchiveCacheMiB = SqliteArchiveCacheMiB,
                 SqliteWorkCacheMiB = SqliteWorkCacheMiB,
                 SqliteMmapMiB = SqliteMmapMiB,
@@ -3342,6 +3352,7 @@ namespace MeowChan
             DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds;
             SkiaResourceCacheMiB = source.SkiaResourceCacheMiB;
             SkiaFontCacheMiB = source.SkiaFontCacheMiB;
+            ForeignThemeFileKiB = source.ForeignThemeFileKiB;
             SqliteArchiveCacheMiB = source.SqliteArchiveCacheMiB;
             SqliteWorkCacheMiB = source.SqliteWorkCacheMiB;
             SqliteMmapMiB = source.SqliteMmapMiB;
@@ -3726,6 +3737,7 @@ namespace MeowChan
             DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds;
             SkiaResourceCacheMiB = source.SkiaResourceCacheMiB;
             SkiaFontCacheMiB = source.SkiaFontCacheMiB;
+            ForeignThemeFileKiB = source.ForeignThemeFileKiB;
             SqliteArchiveCacheMiB = source.SqliteArchiveCacheMiB;
             SqliteWorkCacheMiB = source.SqliteWorkCacheMiB;
             SqliteMmapMiB = source.SqliteMmapMiB;

@@ -36,7 +36,7 @@ public sealed class ThemeFilePickerTests
         Assert.True(source.Disposed);
         Assert.False(input.CanRead);
         Assert.False(picker.OpenOptions?.AllowMultiple);
-        Assert.Equal(["*.json", "*.colors", "*.yaml", "*.yml"], Assert.Single(picker.OpenOptions!.FileTypeFilter!).Patterns);
+        Assert.Equal(["*.json", "*.jsonc", "*.colors", "*.yaml", "*.yml"], Assert.Single(picker.OpenOptions!.FileTypeFilter!).Patterns);
     }
 
     [Theory]

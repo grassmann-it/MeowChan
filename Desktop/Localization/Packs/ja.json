@@ -6437,7 +6437,7 @@
     "settings.userThemes.export": "テーマをエクスポート…",
     "settings.userThemes.remove": "テーマを削除…",
     "settings.userThemes.fileType": "MeowChan テーマ",
-    "settings.userThemes.importFileType": "テーマファイル (.json, .colors, .yaml, .yml)",
+    "settings.userThemes.importFileType": "テーマファイル (.json, .jsonc, .colors, .yaml, .yml)",
     "settings.userThemes.importKdeNotice": "KDE カラーインポートです。MeowChan は背景色と文字色からベースを判定し、配色のカラーロールを取り込みました。ウィンドウ枠や KDE のウィンドウ効果は取り込みません。",
     "settings.userThemes.importBase16Notice": "Base16 カラーインポートです。ファイルでベースが指定されており、16 枠すべてのパレット色をカラーロールに割り当てます。派生ロールやコントラスト調整は下のレポートに表示されます。",
     "settings.userThemes.importBase16InferredNotice": "Base16 カラーインポートです。MeowChan は背景色と文字色からベースを判定し、16 枠すべてのパレット色をカラーロールに割り当てました。派生ロールやコントラスト調整は下のレポートに表示されます。",
@@ -7774,6 +7774,14 @@
     "toolbar.name.ArchiveHeaderActions": "アーカイブのヘッダー",
     "toolbar.name.WorkspaceListActions": "ダウンロードのツールバー",
     "toolbar.name.MediaToolbar": "メディアライブラリのヘッダー",
-    "toolbar.name.GalleryToolbar": "ギャラリーのツールバー"
+    "toolbar.name.GalleryToolbar": "ギャラリーのツールバー",
+    "budgets.foreignThemeFileKiB": "外部テーマファイル: 最大サイズ（KiB）",
+    "budgets.foreignThemeFileKiBHint": "テーマのインポートで開く VS Code または Windows Terminal のテーマファイルの最大サイズです。これより大きいファイルはメッセージとともに拒否され、それ以上は読み込まれません。MeowChan 独自の .theme.json は 32 KiB のままです。既定値: {0} KiB。範囲: {1}～{2} KiB。",
+    "settings.userThemes.importVsCodeNotice": "VS Code カラーインポートです。ファイルでベースが指定されており、ワークベンチとターミナルの色がカラーロールに割り当てられます。半透明の色は背景と合成されます。参照されるベーステーマ（「include」）とコードのトークン色は取り込まれず、下のレポートに表示されます。",
+    "settings.userThemes.importVsCodeInferredNotice": "VS Code カラーインポートです。MeowChan は背景色と文字色からベースを判定し、ワークベンチとターミナルの色をカラーロールに割り当てました。半透明の色は背景と合成されます。参照されるベーステーマ（「include」）とコードのトークン色は取り込まれず、下のレポートに表示されます。",
+    "settings.userThemes.importWindowsTerminalNotice": "Windows Terminal カラーインポートです。MeowChan は背景色と文字色からベースを判定し、配色の色をカラーロールに割り当てました。未使用の配色の色は下のレポートに表示されます。",
+    "settings.userThemes.schemeTitle": "配色を選択",
+    "settings.userThemes.schemeIntro": "このファイル内の配色の数: {0}。インポートする配色を選んでください。",
+    "settings.userThemes.schemeAccept": "配色をインポート"
   }
 }

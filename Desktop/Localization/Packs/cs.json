@@ -6655,7 +6655,7 @@
     "settings.userThemes.export": "Exportovat motiv…",
     "settings.userThemes.remove": "Odebrat motiv…",
     "settings.userThemes.fileType": "Motiv MeowChan",
-    "settings.userThemes.importFileType": "Soubory motivů (.json, .colors, .yaml, .yml)",
+    "settings.userThemes.importFileType": "Soubory motivů (.json, .jsonc, .colors, .yaml, .yml)",
     "settings.userThemes.importKdeNotice": "Barevný import KDE. MeowChan odvodil základ z barvy pozadí a textu a převzal barevné role schématu. Rámečky oken ani efekty oken KDE se neimportují.",
     "settings.userThemes.importBase16Notice": "Barevný import Base16. Základ určuje soubor a všech 16 pozic palety se přiřadí barevným rolím. Odvozené role a případné úpravy kontrastu jsou uvedeny v přehledu níže.",
     "settings.userThemes.importBase16InferredNotice": "Barevný import Base16. MeowChan odvodil základ z barvy pozadí a textu a všech 16 pozic palety přiřadil barevným rolím. Odvozené role a případné úpravy kontrastu jsou uvedeny v přehledu níže.",
@@ -7985,6 +7985,14 @@
     "toolbar.name.ArchiveHeaderActions": "Záhlaví archivu",
     "toolbar.name.WorkspaceListActions": "Panel stahování",
     "toolbar.name.MediaToolbar": "Záhlaví knihovny médií",
-    "toolbar.name.GalleryToolbar": "Panel galerie"
+    "toolbar.name.GalleryToolbar": "Panel galerie",
+    "budgets.foreignThemeFileKiB": "Cizí soubor motivu: největší velikost (KiB)",
+    "budgets.foreignThemeFileKiBHint": "Největší soubor motivu z VS Code nebo Windows Terminal, který import motivů otevře. Větší soubor se odmítne se zprávou a dále se nečte. Vlastní .theme.json aplikace MeowChan zůstává omezen na 32 KiB. Výchozí hodnota: {0} KiB. Rozsah: {1}–{2} KiB.",
+    "settings.userThemes.importVsCodeNotice": "Barevný import VS Code. Základ určuje soubor a barvy pracovního prostředí a terminálu se přiřadí barevným rolím. Poloprůhledné barvy se smíchají s pozadím. Odkazované základní motivy („include“) a barvy tokenů kódu se neimportují; přehled níže je uvádí.",
+    "settings.userThemes.importVsCodeInferredNotice": "Barevný import VS Code. MeowChan odvodil základ z barvy pozadí a textu a barvy pracovního prostředí a terminálu přiřadil barevným rolím. Poloprůhledné barvy se smíchají s pozadím. Odkazované základní motivy („include“) a barvy tokenů kódu se neimportují; přehled níže je uvádí.",
+    "settings.userThemes.importWindowsTerminalNotice": "Barevný import Windows Terminal. MeowChan odvodil základ z barvy pozadí a textu a barvy schématu přiřadil barevným rolím. Nepoužité barvy schématu jsou uvedeny v přehledu níže.",
+    "settings.userThemes.schemeTitle": "Vyberte barevné schéma",
+    "settings.userThemes.schemeIntro": "Počet barevných schémat v tomto souboru: {0}. Vyberte to, které chcete importovat.",
+    "settings.userThemes.schemeAccept": "Importovat schéma"
   }
 }

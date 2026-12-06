@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
@@ -409,8 +410,11 @@ public partial class SettingsEditor
         try
         {
             if (GetThemeDialogOwner() is not { } owner) return;
+            // A file with several color schemes asks on the UI thread; the file itself is read off it.
+            ThemeSchemeSelector chooseScheme = (names, _) => Dispatcher.UIThread.InvokeAsync(() => ThemeSchemeChoiceDialog.ChooseAsync(owner, names));
             ThemeFileData? file = await PickThemeFileAsync(cancellation => ThemeFilePicker.ImportAsync(owner.StorageProvider,
-                Texts.T(UserThemeText + "importTitle"), Texts.T(UserThemeText + "importFileType"), cancellation));
+                Texts.T(UserThemeText + "importTitle"), Texts.T(UserThemeText + "importFileType"), cancellation,
+                _config.ForeignThemeFileKiB, chooseScheme));
             if (file != null && !_isClosed && IsEditable)
             {
                 if (file.Origin != null)
