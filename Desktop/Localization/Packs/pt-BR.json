@@ -7252,6 +7252,6 @@
     "systemNotify.export.collectionBody": "Exportação de coleção concluída · Tópicos: {0} · Arquivos: {1}",
     "systemNotify.export.transferBody": "Exportação de transferência do acervo concluída · Pacotes: {0}",
     "systemNotify.export.originalsBody": "Exportação de originais concluída · Copiados: {0}",
-    "systemNotify.export.linksBody": "Exportação da lista de links concluída · Links: {0}"
+    "systemNotify.export.linksBody": "Exportação da lista de links concluída"
   }
 }

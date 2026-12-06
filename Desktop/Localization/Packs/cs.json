@@ -7318,6 +7318,6 @@
     "systemNotify.export.collectionBody": "Export sbírky dokončen · Vlákna: {0} · Soubory: {1}",
     "systemNotify.export.transferBody": "Export přenosu archivu dokončen · Balíčky: {0}",
     "systemNotify.export.originalsBody": "Export originálů dokončen · Zkopírováno: {0}",
-    "systemNotify.export.linksBody": "Export seznamu odkazů dokončen · Odkazy: {0}"
+    "systemNotify.export.linksBody": "Export seznamu odkazů dokončen"
   }
 }

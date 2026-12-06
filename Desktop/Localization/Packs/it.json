@@ -7252,6 +7252,6 @@
     "systemNotify.export.collectionBody": "Esportazione raccolta completata · Thread: {0} · File: {1}",
     "systemNotify.export.transferBody": "Esportazione trasferimento archivio completata · Pacchetti: {0}",
     "systemNotify.export.originalsBody": "Esportazione originali completata · Copiati: {0}",
-    "systemNotify.export.linksBody": "Esportazione elenco link completata · Link: {0}"
+    "systemNotify.export.linksBody": "Esportazione elenco link completata"
   }
 }

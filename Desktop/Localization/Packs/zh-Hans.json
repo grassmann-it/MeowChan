@@ -7113,6 +7113,6 @@
     "systemNotify.export.collectionBody": "合集导出已完成 · 串数：{0} · 文件：{1}",
     "systemNotify.export.transferBody": "归档传输导出已完成 · 传输包：{0}",
     "systemNotify.export.originalsBody": "原图导出已完成 · 已复制：{0}",
-    "systemNotify.export.linksBody": "链接列表导出已完成 · 链接：{0}"
+    "systemNotify.export.linksBody": "链接列表导出已完成"
   }
 }

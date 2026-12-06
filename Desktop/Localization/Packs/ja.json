@@ -7113,6 +7113,6 @@
     "systemNotify.export.collectionBody": "コレクションのエクスポート完了 · スレッド: {0} · ファイル: {1}",
     "systemNotify.export.transferBody": "アーカイブ転送のエクスポート完了 · パッケージ: {0}",
     "systemNotify.export.originalsBody": "オリジナルのエクスポート完了 · コピー済み: {0}",
-    "systemNotify.export.linksBody": "リンク一覧のエクスポート完了 · リンク: {0}"
+    "systemNotify.export.linksBody": "リンク一覧のエクスポート完了"
   }
 }

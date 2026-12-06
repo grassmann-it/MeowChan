@@ -7113,6 +7113,6 @@
     "systemNotify.export.collectionBody": "컬렉션 내보내기 완료 · 스레드: {0} · 파일: {1}",
     "systemNotify.export.transferBody": "보관함 전송 내보내기 완료 · 패키지: {0}",
     "systemNotify.export.originalsBody": "원본 내보내기 완료 · 복사됨: {0}",
-    "systemNotify.export.linksBody": "링크 목록 내보내기 완료 · 링크: {0}"
+    "systemNotify.export.linksBody": "링크 목록 내보내기 완료"
   }
 }
