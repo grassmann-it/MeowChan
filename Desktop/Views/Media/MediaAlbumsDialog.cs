@@ -59,6 +59,7 @@ internal sealed class MediaAlbumsDialog : Window
     private readonly Button _remove = IconButtons.WithText(Action("Remove", "media.albums.remove"), "minus");
     private readonly Button _open = IconButtons.WithText(Action("Open", "media.albums.open"), "image");
     private readonly Button _filterInMedia = IconButtons.WithText(Action("FilterInMedia", "media.albums.filterInMedia"), "filter");
+    private readonly Button _reload = IconButtons.WithText(Action("Reload", "media.albums.reload"), "refresh-cw");
     private readonly Button _close = Action("Close", "action.close");
     private readonly Button _cancel = Action("Cancel", "savedSearch.cancel");
     private readonly Button _confirm = Action("Confirm", "settings.save");
@@ -70,11 +71,13 @@ internal sealed class MediaAlbumsDialog : Window
     private IReadOnlyList<MediaAlbumMemberKey> _appendMembers = [];
     private Edit _edit;
     private bool _busy;
+    private bool _readFailed;
     private bool _updatingAlbums;
     private bool _closed;
 
     internal IReadOnlyList<SavedMediaAlbum>? LoadedAlbums => _snapshot?.Albums;
     internal bool HasOnlyLocalDraft { get; private set; }
+    internal Func<CancellationToken, Task<MediaAlbumSnapshot>>? ReadAlbumsOverride { get; set; }
 
     internal MediaAlbumsDialog(MediaAlbumStore store, IReadOnlyList<MediaAlbumMemberKey> selection,
         Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> resolve,
@@ -101,7 +104,7 @@ internal sealed class MediaAlbumsDialog : Window
         AutomationProperties.SetLiveSetting(_memberStatus, AutomationLiveSetting.Polite);
 
         DialogWindow.Frame(this, DialogFrame.Build(null, BuildBody(),
-            DialogFooter.Build(_confirm, [_close, _cancel, _open], status: _status, leading: [_filterInMedia]), fillBody: true), modal: true);
+            DialogFooter.Build(_confirm, [_close, _cancel, _reload, _open], status: _status, leading: [_filterInMedia]), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
             if (_edit == Edit.None || _busy) return false;
@@ -113,6 +116,7 @@ internal sealed class MediaAlbumsDialog : Window
         _albumRowMenu = ListRowActions.AttachMenu(_albums, ComposeAlbumMenu);
         _cancel.Click += (_, _) => EndEdit();
         _close.Click += (_, _) => Close();
+        _reload.Click += async (_, _) => await ReadAsync();
         _open.Click += (_, _) => OpenGallery();
         _filterInMedia.Click += (_, _) =>
         {
@@ -243,17 +247,21 @@ internal sealed class MediaAlbumsDialog : Window
 
     private async Task ReadAsync()
     {
+        if (_busy || _closed || _lifetime.IsCancellationRequested || _snapshot is not null) return;
         _busy = true;
+        SetStatus(Texts.T("savedSearch.working"));
         RefreshActions();
         try
         {
-            MediaAlbumSnapshot snapshot = await _store.ReadAsync(_lifetime);
+            MediaAlbumSnapshot snapshot = await (ReadAlbumsOverride is { } read ? read(_lifetime) : _store.ReadAsync(_lifetime));
             if (_closed) return;
+            _readFailed = false;
             SetStatus(null);
             await ShowSnapshotAsync(snapshot, null);
         }
         catch (Exception error) when (IsAlbumError(error))
         {
+            if (!_lifetime.IsCancellationRequested) _readFailed = true;
             if (!_closed) SetStatus(Texts.T("media.albums.failed"));
         }
         finally
@@ -521,6 +529,7 @@ internal sealed class MediaAlbumsDialog : Window
         bool album = ready && browsing && SelectedAlbum is not null;
         bool member = album && _resolution is null && SelectedMember is not null;
         bool empty = _snapshot is not null && _snapshot.Albums.Count == 0;
+        bool showReload = browsing && _readFailed && _snapshot is null && !_lifetime.IsCancellationRequested;
         _albumsEmpty.IsVisible = empty;
         _albums.IsVisible = !empty;
         _albums.IsEnabled = ready && browsing;
@@ -546,42 +555,8 @@ internal sealed class MediaAlbumsDialog : Window
         _up.IsEnabled = member && _members.SelectedIndex > 0;
         _down.IsEnabled = member && _members.SelectedIndex < _shown.Count - 1;
         _remove.IsEnabled = member;
-        _close.IsVisible = browsing;
-        _open.IsVisible = _filterInMedia.IsVisible = browsing && !_membershipOnly;
-        _filterInMedia.IsEnabled = album && !_membershipOnly;
-        _open.IsEnabled = album && _resolution is null && _canOpen && !_membershipOnly;
-        _close.IsEnabled = !_busy;
-        _cancel.IsVisible = _confirm.IsVisible = !browsing;
-        _cancel.IsEnabled = !_busy;
-        _confirm.IsEnabled = ready && !browsing && (_edit == Edit.Delete || ValidName())
-            && (_edit == Edit.Create || _snapshot!.Albums.Any(item => item.Id == _editAlbum?.Id));
-        _confirm.IsDefault = _name.IsVisible;
-    }
-
-    private bool ValidName()
-    {
-        try { _ = SavedArchiveSearchStore.ValidateName(_name.Text ?? string.Empty); return true; }
-        catch (ArgumentException) { return false; }
-    }
-
-    private void FocusAlbums()
-    {
-        if (_albums.IsEnabled && _albums.ItemCount > 0) _albums.Focus();
-        else if (_create.IsEnabled) _create.Focus();
-        else if (_close.IsEnabled) _close.Focus();
-    }
-
-    private void SetStatus(string? text)
-    {
-        _status.Text = text;
-        AutomationProperties.SetName(_status, text);
-        _status.IsVisible = !string.IsNullOrEmpty(text);
-    }
-
-    private void SetMemberStatus(string? text)
-    {
-        _memberStatus.Text = text;
-        AutomationProperties.SetName(_memberStatus, text);
-        _memberStatus.IsVisible = !string.IsNullOrEmpty(text);
-    }
-}
+        _open.IsVisible = _filterInMedia.IsVisible = _close.IsVisible = browsing;
+        _filterInMedia.IsEnabled = album;
+        _open.IsEnabled = album && _resolution is null && _canOpen;
+        _reload.IsVisible = showReload;
+        _reload.IsEnabled = showReload && !_busy && !_closed;

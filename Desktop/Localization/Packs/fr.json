@@ -7219,6 +7219,7 @@
     "media.albums.galleryUnavailable": "Aucun média de cet album n’est disponible dans la galerie.",
     "media.albums.deleteConfirm": "Supprimer l’album",
     "media.albums.deletePrompt": "Supprimer l’album « {0} » ? Les fichiers multimédias restent dans la bibliothèque.",
+    "media.albums.reload": "Recharger",
     "budgets.downloadWaveTrimThresholdMiB": "Restituer la mémoire après les vagues de téléchargement (MiB)",
     "budgets.downloadWaveTrimThresholdMiBHint": "Lorsque la fenêtre est visible, libère les manifestes en cache et restitue la mémoire inutilisée au système une fois les téléchargements terminés dès qu’au moins autant de MiB (ou le nombre de tâches configuré) ont été traités. 0 désactive cette restitution visible après téléchargement. Par défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.downloadWaveTrimDelaySeconds": "Délai de calme avant la restitution mémoire après téléchargement (secondes)",

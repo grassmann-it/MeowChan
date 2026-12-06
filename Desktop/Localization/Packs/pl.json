@@ -7287,6 +7287,7 @@
     "media.albums.galleryUnavailable": "W galerii brakuje dostępnych multimediów z tego albumu.",
     "media.albums.deleteConfirm": "Usuń album",
     "media.albums.deletePrompt": "Usunąć album „{0}”? Pliki multimedialne pozostaną w bibliotece.",
+    "media.albums.reload": "Wczytaj ponownie",
     "budgets.downloadWaveTrimThresholdMiB": "Zwróć pamięć po falach pobierania (MiB)",
     "budgets.downloadWaveTrimThresholdMiBHint": "Gdy okno jest widoczne, zwalnia manifesty w pamięci podręcznej i zwraca nieużywaną pamięć systemowi po zakończeniu pobierania, gdy przetworzono co najmniej tyle MiB (lub skonfigurowaną liczbę zadań). 0 wyłącza zwalnianie po pobieraniu przy widocznym oknie. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.downloadWaveTrimDelaySeconds": "Czas spokoju przed zwrotem pamięci po pobieraniu (sekundy)",
