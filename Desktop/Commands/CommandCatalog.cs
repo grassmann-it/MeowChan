@@ -134,6 +134,7 @@ public static class CommandCatalog
         new("workspace.command-palette", "command.workspace.command-palette", "Command palette", "Befehlspalette", "search", "Primary+K", CommandScope.Application, new[] { "app-menu" }),
         new("navigation.settings", "command.navigation.settings", "Settings", "Einstellungen", "settings", "Primary+,", CommandScope.Application, new[] { "footer", "app-menu" }),
         new("navigation.about", "command.navigation.about", "About MeowChan", "Über MeowChan", "info", null, CommandScope.Settings | CommandScope.Application, new[] { "app-menu", "settings:planned" }),
+        new("about.whats-new", "about.whatsNew.open", "What's new", "Neu in dieser Version", "file-text", null, CommandScope.About | CommandScope.Application, new[] { "about", "shell" }, new[] { "shell" }),
         new("navigation.tools-menu", "command.navigation.tools-menu", "More", "Mehr", "more-horizontal", null, CommandScope.Application, new[] { "footer" }),
         // R8 of the work-view plan: switches Minimal -> Simple -> Advanced -> Minimal. No default gesture (it would collide with a
         // profile's own bindings); the user assigns one under Shortcuts. The app menu carries it in every view.

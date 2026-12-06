@@ -146,7 +146,10 @@
             </TabItem>
             <TabItem x:Name="WhatsNewTab" AutomationProperties.AutomationId="about.whats-new">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <SelectableTextBlock x:Name="WhatsNewText" Margin="12" TextWrapping="Wrap" Focusable="True" />
+                    <StackPanel Spacing="{StaticResource Workspace.Space.8}" Margin="12">
+                        <TextBlock x:Name="WhatsNewLanguageNote" Classes="workspace-help" IsVisible="False" />
+                        <SelectableTextBlock x:Name="WhatsNewText" TextWrapping="Wrap" Focusable="True" />
+                    </StackPanel>
                 </ScrollViewer>
             </TabItem>
         </TabControl>

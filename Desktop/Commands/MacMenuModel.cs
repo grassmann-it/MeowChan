@@ -67,7 +67,7 @@ public static class MacMenuModel
             MacMenuNode.Command("navigation.continue-reading"), MacMenuNode.Command("input.focus-url")
         }),
         new MacTopMenu("macmenu.window", "window", new[] { MacMenuNode.Command("window.minimize") }),
-        new MacTopMenu("macmenu.help", "help", new[] { MacMenuNode.Command("help.user-guide"), MacMenuNode.Command("viewer.shortcut-help") })
+        new MacTopMenu("macmenu.help", "help", new[] { MacMenuNode.Command("help.user-guide"), MacMenuNode.Command("viewer.shortcut-help"), MacMenuNode.Separator, MacMenuNode.Command("about.whats-new") })
     };
 
     /// <summary>Every command id the menu refers to (entries and what they resolve).</summary>

@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -9,6 +10,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Legal;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Updates;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Localization;
 using Serilog;
@@ -21,6 +23,7 @@ namespace MeowChan;
 public partial class AboutWindow : Window
 {
     private static readonly TimeSpan CopyFeedbackDuration = TimeSpan.FromSeconds(2);
+    private static readonly FontFamily CodeFont = new("monospace");
     private readonly UpdateSession? _updates;
     private readonly Func<string, Task> _openBrowser;
     private readonly Func<Task<OfflineLegalCatalog>> _loadLegal;
@@ -59,7 +62,8 @@ public partial class AboutWindow : Window
         Opened += (_, _) =>
         {
             MeowChan.Desktop.Commands.LegacyCommandAdapters.Register(this);
-            CopyVersionButton.Focus();
+            if (AboutTabs.SelectedItem == WhatsNewTab) WhatsNewText.Focus();
+            else CopyVersionButton.Focus();
             ArrangeLicenseLayout(Bounds.Width);
             LoadReleaseNotesIfSelected();
             OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
@@ -104,7 +108,12 @@ public partial class AboutWindow : Window
         CreditsTab.Header = Texts.T("about.tab.credits");
         LicensesTab.Header = Texts.T("about.tab.licenses");
         WhatsNewTab.Header = Texts.T("about.tab.whatsNew");
-        if (_releaseNotesLoaded && !_releaseNotesAvailable) WhatsNewText.Text = Texts.T("about.whatsNewUnavailable");
+        if (_releaseNotesLoaded && !_releaseNotesAvailable)
+        {
+            WhatsNewText.Inlines?.Clear();
+            WhatsNewText.Text = Texts.T("about.whatsNewUnavailable");
+        }
+        UpdateWhatsNewLanguageNote();
         AutomationProperties.SetName(CatLogoPair, Texts.T("about.logoDescription"));
         // Each cat is named by tooltip (and a name for tools); the images stay out of the accessibility tree.
         AutomationProperties.SetName(CatLogo, Texts.T("about.logoSimba"));
@@ -192,15 +201,49 @@ public partial class AboutWindow : Window
         OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
     }
 
+    internal void SelectWhatsNewTab()
+    {
+        AboutTabs.SelectedItem = WhatsNewTab;
+        LoadReleaseNotesIfSelected();
+    }
+
+    private void UpdateWhatsNewLanguageNote()
+    {
+        WhatsNewLanguageNote.Text = Texts.T("about.whatsNewEnglishOnly");
+        WhatsNewLanguageNote.IsVisible = _releaseNotesLoaded && _releaseNotesAvailable
+            && !Texts.Language.StartsWith("en", StringComparison.OrdinalIgnoreCase);
+    }
+
     private void LoadReleaseNotesIfSelected()
     {
         if (_closed || _releaseNotesLoaded || _releaseNotesVersion == null || AboutTabs.SelectedItem != WhatsNewTab) return;
         _releaseNotesLoaded = true;
-        string? notes = null;
-        try { notes = AboutReleaseNotes.ReadBundled(_releaseNotesVersion); }
+        IReadOnlyList<AboutReleaseNoteSpan>? spans = null;
+        try { spans = AboutReleaseNotes.ParseBundled(_releaseNotesVersion); }
         catch (IOException error) { Log.Warning(error, "Could not read the bundled changelog."); }
-        _releaseNotesAvailable = notes != null;
-        WhatsNewText.Text = notes ?? Texts.T("about.whatsNewUnavailable");
+        _releaseNotesAvailable = spans != null;
+        if (spans != null)
+        {
+            WhatsNewText.Text = null;
+            InlineCollection inlines = WhatsNewText.Inlines ??= new InlineCollection();
+            inlines.Clear();
+            foreach (AboutReleaseNoteSpan span in spans)
+            {
+                Run run = span.Style switch
+                {
+                    AboutReleaseNoteStyle.Bold => new Run(span.Text) { FontWeight = FontWeight.SemiBold },
+                    AboutReleaseNoteStyle.Code => new Run(span.Text) { FontFamily = CodeFont },
+                    _ => new Run(span.Text)
+                };
+                inlines.Add(run);
+            }
+        }
+        else
+        {
+            WhatsNewText.Inlines?.Clear();
+            WhatsNewText.Text = Texts.T("about.whatsNewUnavailable");
+        }
+        UpdateWhatsNewLanguageNote();
     }
 
     private void OnRetryLicensesClick(object? sender, RoutedEventArgs e)
