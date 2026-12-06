@@ -7,7 +7,7 @@ using Avalonia.Platform;
 namespace MeowChan.Desktop.Theming;
 
 /// <summary>Why dynamic design effects (such as FX-06 media accent extraction) are currently suppressed.</summary>
-internal enum DesignEffectsBlockReason
+internal enum MediaAccentEffectsBlockReason
 {
     None,
     DisabledBySetting,
@@ -18,42 +18,42 @@ internal enum DesignEffectsBlockReason
 }
 
 /// <summary>Snapshot of OS accessibility, power and remote-session signals relevant to design effects.</summary>
-internal readonly record struct DesignEffectsEnvironment(
+internal readonly record struct MediaAccentEffectsEnvironment(
     bool HighContrast,
     bool OnBattery,
     bool PowerSaver,
     bool RemoteDesktop);
 
 /// <summary>Result of evaluating the FX-06 fallback chain for a given configuration and environment.</summary>
-internal readonly record struct DesignEffectsDecision(bool Allowed, DesignEffectsBlockReason Reason);
+internal readonly record struct MediaAccentEffectsDecision(bool Allowed, MediaAccentEffectsBlockReason Reason);
 
 /// <summary>
 /// FX-06 fallback chain: respects the opt-in setting, Sepia's fixed palette, OS high-contrast mode (always off),
 /// and battery / power-saver / Remote Desktop sessions when “Disable effects on battery or Remote Desktop” is enabled.
 /// Probes run only when dynamic effects are actually requested so “System” and “Custom” incur zero overhead.
 /// </summary>
-internal static class DesignEffectsPolicy
+internal static class MediaAccentEffectsPolicy
 {
-    internal static DesignEffectsDecision Evaluate(
+    internal static MediaAccentEffectsDecision Evaluate(
         string? accentColorMode,
         bool disableOnBatteryOrRdp,
         bool isSepiaTheme,
-        DesignEffectsEnvironment environment)
+        MediaAccentEffectsEnvironment environment)
     {
         if (!AccentColorMode.IsFromMedia(accentColorMode))
-            return new DesignEffectsDecision(false, DesignEffectsBlockReason.DisabledBySetting);
+            return new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.DisabledBySetting);
         if (isSepiaTheme)
-            return new DesignEffectsDecision(false, DesignEffectsBlockReason.SepiaTheme);
+            return new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.SepiaTheme);
         if (environment.HighContrast)
-            return new DesignEffectsDecision(false, DesignEffectsBlockReason.HighContrast);
+            return new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.HighContrast);
         if (disableOnBatteryOrRdp && environment.RemoteDesktop)
-            return new DesignEffectsDecision(false, DesignEffectsBlockReason.RemoteDesktop);
+            return new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.RemoteDesktop);
         if (disableOnBatteryOrRdp && (environment.OnBattery || environment.PowerSaver))
-            return new DesignEffectsDecision(false, DesignEffectsBlockReason.BatteryOrPowerSaver);
-        return new DesignEffectsDecision(true, DesignEffectsBlockReason.None);
+            return new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.BatteryOrPowerSaver);
+        return new MediaAccentEffectsDecision(true, MediaAccentEffectsBlockReason.None);
     }
 
-    internal static DesignEffectsEnvironment ReadEnvironment()
+    internal static MediaAccentEffectsEnvironment ReadEnvironment()
     {
         bool highContrast = ReadHighContrast();
         bool onBattery = false;
@@ -76,6 +76,7 @@ internal static class DesignEffectsPolicy
             else if (OperatingSystem.IsMacOS())
             {
                 powerSaver = ReadMacLowPowerMode();
+                onBattery = ReadMacOnBattery();
                 remoteDesktop = IsRemoteDesktopEnvironment(Environment.GetEnvironmentVariable);
             }
         }
@@ -84,7 +85,7 @@ internal static class DesignEffectsPolicy
             // Best-effort probes must never crash the desktop UI.
         }
 
-        return new DesignEffectsEnvironment(highContrast, onBattery, powerSaver, remoteDesktop);
+        return new MediaAccentEffectsEnvironment(highContrast, onBattery, powerSaver, remoteDesktop);
     }
 
     internal static (bool OnBattery, bool PowerSaver) EvaluateWindowsPowerStatus(byte acLineStatus, byte systemStatusFlag) =>
@@ -193,6 +194,31 @@ internal static class DesignEffectsPolicy
 
     [DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
     private static extern byte SendBool(IntPtr receiver, IntPtr selector);
+
+    /// <summary>True when <c>pmset -g batt</c> output reports that the Mac currently draws from its battery.</summary>
+    internal static bool ParseMacPmsetOnBattery(string? output) =>
+        !string.IsNullOrEmpty(output) && output.Contains("'Battery Power'", StringComparison.OrdinalIgnoreCase);
+
+    private static bool ReadMacOnBattery()
+    {
+        try
+        {
+            using System.Diagnostics.Process? process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/pmset", "-g batt")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (process == null) return false;
+            string output = process.StandardOutput.ReadToEnd();
+            if (!process.WaitForExit(1000)) return false;
+            return ParseMacPmsetOnBattery(output);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     private static bool ReadMacLowPowerMode()
     {

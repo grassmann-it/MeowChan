@@ -27,7 +27,7 @@ namespace MeowChan.DesktopTests;
 [Collection("Theme runtime")]
 public sealed class MediaAccentEffectsTests
 {
-    private static readonly DesignEffectsEnvironment NormalEnv = new(
+    private static readonly MediaAccentEffectsEnvironment NormalEnv = new(
         HighContrast: false, OnBattery: false, PowerSaver: false, RemoteDesktop: false);
 
     [Theory]
@@ -176,46 +176,60 @@ public sealed class MediaAccentEffectsTests
     }
 
     [Fact]
-    public void DesignEffectsPolicyEnforcesCompleteFallbackChain()
+    public void MediaAccentEffectsPolicyEnforcesCompleteFallbackChain()
     {
         // System & Custom always disabled (zero overhead).
-        Assert.Equal(new DesignEffectsDecision(false, DesignEffectsBlockReason.DisabledBySetting),
-            DesignEffectsPolicy.Evaluate(AccentColorMode.System, true, false, NormalEnv));
-        Assert.Equal(new DesignEffectsDecision(false, DesignEffectsBlockReason.DisabledBySetting),
-            DesignEffectsPolicy.Evaluate(AccentColorMode.Custom, false, false, NormalEnv));
+        Assert.Equal(new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.DisabledBySetting),
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.System, true, false, NormalEnv));
+        Assert.Equal(new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.DisabledBySetting),
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.Custom, false, false, NormalEnv));
 
         // Media allowed on normal Dark/Light desktop.
-        Assert.Equal(new DesignEffectsDecision(true, DesignEffectsBlockReason.None),
-            DesignEffectsPolicy.Evaluate(AccentColorMode.Media, true, false, NormalEnv));
+        Assert.Equal(new MediaAccentEffectsDecision(true, MediaAccentEffectsBlockReason.None),
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.Media, true, false, NormalEnv));
 
         // Sepia keeps its fixed palette.
-        Assert.Equal(new DesignEffectsDecision(false, DesignEffectsBlockReason.SepiaTheme),
-            DesignEffectsPolicy.Evaluate(AccentColorMode.Media, false, isSepiaTheme: true, NormalEnv));
+        Assert.Equal(new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.SepiaTheme),
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.Media, false, isSepiaTheme: true, NormalEnv));
 
         // High Contrast ALWAYS disables effects, even when disableOnBatteryOrRdp is false.
-        DesignEffectsEnvironment highContrast = NormalEnv with { HighContrast = true };
-        Assert.Equal(new DesignEffectsDecision(false, DesignEffectsBlockReason.HighContrast),
-            DesignEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: false, false, highContrast));
+        MediaAccentEffectsEnvironment highContrast = NormalEnv with { HighContrast = true };
+        Assert.Equal(new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.HighContrast),
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: false, false, highContrast));
 
         // Battery, power saver, and Remote Desktop respect disableOnBatteryOrRdp.
-        DesignEffectsEnvironment onBattery = NormalEnv with { OnBattery = true };
-        DesignEffectsEnvironment powerSaver = NormalEnv with { PowerSaver = true };
-        DesignEffectsEnvironment rdp = NormalEnv with { RemoteDesktop = true };
-        Assert.Equal(new DesignEffectsDecision(false, DesignEffectsBlockReason.BatteryOrPowerSaver),
-            DesignEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: true, false, onBattery));
-        Assert.Equal(new DesignEffectsDecision(true, DesignEffectsBlockReason.None),
-            DesignEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: false, false, onBattery));
-        Assert.Equal(new DesignEffectsDecision(false, DesignEffectsBlockReason.BatteryOrPowerSaver),
-            DesignEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: true, false, powerSaver));
-        Assert.Equal(new DesignEffectsDecision(false, DesignEffectsBlockReason.RemoteDesktop),
-            DesignEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: true, false, rdp));
-        Assert.Equal(new DesignEffectsDecision(true, DesignEffectsBlockReason.None),
-            DesignEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: false, false, rdp));
+        MediaAccentEffectsEnvironment onBattery = NormalEnv with { OnBattery = true };
+        MediaAccentEffectsEnvironment powerSaver = NormalEnv with { PowerSaver = true };
+        MediaAccentEffectsEnvironment rdp = NormalEnv with { RemoteDesktop = true };
+        Assert.Equal(new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.BatteryOrPowerSaver),
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: true, false, onBattery));
+        Assert.Equal(new MediaAccentEffectsDecision(true, MediaAccentEffectsBlockReason.None),
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: false, false, onBattery));
+        Assert.Equal(new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.BatteryOrPowerSaver),
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: true, false, powerSaver));
+        Assert.Equal(new MediaAccentEffectsDecision(false, MediaAccentEffectsBlockReason.RemoteDesktop),
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: true, false, rdp));
+        Assert.Equal(new MediaAccentEffectsDecision(true, MediaAccentEffectsBlockReason.None),
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.Media, disableOnBatteryOrRdp: false, false, rdp));
 
         // Windows power status helper.
-        Assert.Equal((false, false), DesignEffectsPolicy.EvaluateWindowsPowerStatus(acLineStatus: 1, systemStatusFlag: 0));
-        Assert.Equal((true, false), DesignEffectsPolicy.EvaluateWindowsPowerStatus(acLineStatus: 0, systemStatusFlag: 0));
-        Assert.Equal((false, true), DesignEffectsPolicy.EvaluateWindowsPowerStatus(acLineStatus: 1, systemStatusFlag: 1));
+        Assert.Equal((false, false), MediaAccentEffectsPolicy.EvaluateWindowsPowerStatus(acLineStatus: 1, systemStatusFlag: 0));
+        Assert.Equal((true, false), MediaAccentEffectsPolicy.EvaluateWindowsPowerStatus(acLineStatus: 0, systemStatusFlag: 0));
+        Assert.Equal((false, true), MediaAccentEffectsPolicy.EvaluateWindowsPowerStatus(acLineStatus: 1, systemStatusFlag: 1));
+    }
+
+    [Fact]
+    public void MacBookOnBatteryWithLowPowerModeOffIsTreatedAsOnBattery()
+    {
+        const string battery = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t83%; discharging; 5:10 remaining present: true";
+        const string ac = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t100%; charged; 0:00 remaining present: true";
+        Assert.True(MediaAccentEffectsPolicy.ParseMacPmsetOnBattery(battery));
+        Assert.False(MediaAccentEffectsPolicy.ParseMacPmsetOnBattery(ac));
+        Assert.False(MediaAccentEffectsPolicy.ParseMacPmsetOnBattery(null));
+
+        MediaAccentEffectsEnvironment env = new(HighContrast: false, OnBattery: true, PowerSaver: false, RemoteDesktop: false);
+        Assert.Equal(MediaAccentEffectsBlockReason.BatteryOrPowerSaver,
+            MediaAccentEffectsPolicy.Evaluate(AccentColorMode.Media, true, false, env).Reason);
     }
 
     [Fact]
@@ -226,7 +240,7 @@ public sealed class MediaAccentEffectsTests
         // Desktop: no batteries.
         string desktopRoot = Path.Combine(temp.Path, "desktop");
         Directory.CreateDirectory(desktopRoot);
-        Assert.False(DesignEffectsPolicy.DetectLinuxBattery(desktopRoot));
+        Assert.False(MediaAccentEffectsPolicy.DetectLinuxBattery(desktopRoot));
 
         // Laptop on AC power.
         string acRoot = Path.Combine(temp.Path, "ac");
@@ -236,7 +250,7 @@ public sealed class MediaAccentEffectsTests
         Directory.CreateDirectory(Path.Combine(acRoot, "BAT0"));
         File.WriteAllText(Path.Combine(acRoot, "BAT0", "type"), "Battery\n");
         File.WriteAllText(Path.Combine(acRoot, "BAT0", "status"), "Charging\n");
-        Assert.False(DesignEffectsPolicy.DetectLinuxBattery(acRoot));
+        Assert.False(MediaAccentEffectsPolicy.DetectLinuxBattery(acRoot));
 
         // Laptop discharging on battery.
         string batRoot = Path.Combine(temp.Path, "battery");
@@ -246,20 +260,20 @@ public sealed class MediaAccentEffectsTests
         Directory.CreateDirectory(Path.Combine(batRoot, "BAT0"));
         File.WriteAllText(Path.Combine(batRoot, "BAT0", "type"), "Battery\n");
         File.WriteAllText(Path.Combine(batRoot, "BAT0", "status"), "Discharging\n");
-        Assert.True(DesignEffectsPolicy.DetectLinuxBattery(batRoot));
+        Assert.True(MediaAccentEffectsPolicy.DetectLinuxBattery(batRoot));
 
         // Unix remote session detection.
-        Assert.False(DesignEffectsPolicy.IsRemoteDesktopEnvironment(_ => null));
-        Assert.True(DesignEffectsPolicy.IsRemoteDesktopEnvironment(k => k == "XRDP_SESSION" ? "1" : null));
-        Assert.True(DesignEffectsPolicy.IsRemoteDesktopEnvironment(k => k == "VNCDESKTOP" ? "host:1" : null));
-        Assert.True(DesignEffectsPolicy.IsRemoteDesktopEnvironment(k => k == "X2GO_SESSION" ? "s1" : null));
-        Assert.True(DesignEffectsPolicy.IsRemoteDesktopEnvironment(k => k switch
+        Assert.False(MediaAccentEffectsPolicy.IsRemoteDesktopEnvironment(_ => null));
+        Assert.True(MediaAccentEffectsPolicy.IsRemoteDesktopEnvironment(k => k == "XRDP_SESSION" ? "1" : null));
+        Assert.True(MediaAccentEffectsPolicy.IsRemoteDesktopEnvironment(k => k == "VNCDESKTOP" ? "host:1" : null));
+        Assert.True(MediaAccentEffectsPolicy.IsRemoteDesktopEnvironment(k => k == "X2GO_SESSION" ? "s1" : null));
+        Assert.True(MediaAccentEffectsPolicy.IsRemoteDesktopEnvironment(k => k switch
         {
             "SSH_CONNECTION" => "10.0.0.1 51234 10.0.0.2 22",
             "DISPLAY" => "localhost:10.0",
             _ => null
         }));
-        Assert.False(DesignEffectsPolicy.IsRemoteDesktopEnvironment(k => k switch
+        Assert.False(MediaAccentEffectsPolicy.IsRemoteDesktopEnvironment(k => k switch
         {
             "SSH_CONNECTION" => "10.0.0.1 51234 10.0.0.2 22",
             "DISPLAY" => ":0",
@@ -365,7 +379,7 @@ public sealed class MediaAccentEffectsTests
         byte[] bluePoster = EncodeSolidPng(64, 48, new SKColor(30, 120, 240));
         byte[] grayPoster = EncodeSolidPng(64, 48, new SKColor(120, 120, 120));
 
-        DesignEffectsEnvironment env = NormalEnv;
+        MediaAccentEffectsEnvironment env = NormalEnv;
         int envReads = 0;
         int posterReads = 0;
         byte[]? currentPoster = bluePoster;

@@ -20,7 +20,7 @@ namespace MeowChan.Desktop.Theming;
 internal sealed class MediaAccentController : IDisposable
 {
     private readonly MediaAccentCache _cache;
-    private readonly Func<DesignEffectsEnvironment> _readEnvironment;
+    private readonly Func<MediaAccentEffectsEnvironment> _readEnvironment;
     private readonly Func<bool> _isMotionReduced;
     private readonly Func<ThemeTokenTheme, ThemePaletteBase?> _getBasePalette;
     private readonly Func<ThemeTokenTheme, ThemePalette?> _getBaseApplied;
@@ -46,7 +46,7 @@ internal sealed class MediaAccentController : IDisposable
     internal MediaAccentController(
         Func<ThemeTokenTheme, IReadOnlyDictionary<string, Color>> getBaseOverrides,
         MediaAccentCache? cache = null,
-        Func<DesignEffectsEnvironment>? readEnvironment = null,
+        Func<MediaAccentEffectsEnvironment>? readEnvironment = null,
         Func<bool>? isMotionReduced = null,
         Func<ThemeTokenTheme, ThemePaletteBase?>? getBasePalette = null,
         Func<ThemeTokenTheme, ThemePalette?>? getBaseApplied = null,
@@ -60,7 +60,7 @@ internal sealed class MediaAccentController : IDisposable
     {
         _getBaseOverrides = getBaseOverrides ?? throw new ArgumentNullException(nameof(getBaseOverrides));
         _cache = cache ?? MediaAccentCache.Shared;
-        _readEnvironment = readEnvironment ?? DesignEffectsPolicy.ReadEnvironment;
+        _readEnvironment = readEnvironment ?? MediaAccentEffectsPolicy.ReadEnvironment;
         _isMotionReduced = isMotionReduced ?? (() => Motion.MotionPolicy.IsOff);
         _getBasePalette = getBasePalette ?? (theme => ThemeRuntime.BaseOf(ThemeRuntime.Variant(theme)));
         _getBaseApplied = getBaseApplied ?? (theme => ThemeRuntime.BaseApplied(ThemeRuntime.Variant(theme)));
@@ -339,8 +339,8 @@ internal sealed class MediaAccentController : IDisposable
     private bool IsAllowedNow()
     {
         bool isSepia = _activeVariant == ThemePreference.SepiaVariant;
-        DesignEffectsEnvironment env = _readEnvironment();
-        return DesignEffectsPolicy.Evaluate(_mode, _disableOnBatteryOrRdp, isSepia, env).Allowed;
+        MediaAccentEffectsEnvironment env = _readEnvironment();
+        return MediaAccentEffectsPolicy.Evaluate(_mode, _disableOnBatteryOrRdp, isSepia, env).Allowed;
     }
 
     private bool TryResolveTheme(out ThemeTokenTheme theme)
