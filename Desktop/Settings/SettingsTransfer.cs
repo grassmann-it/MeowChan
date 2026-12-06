@@ -411,7 +411,7 @@ public static class SettingsTransfer
             Theme = source.Theme,
             WindowBorderColor = source.WindowBorderColor,
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop,
-            UserThemes = source.UserThemes.WithoutPackageLocations(), // Installed files travel in a .meowpack.
+            UserThemes = source.UserThemes.ForPortableSettings(),
             ThemeOverrides = source.ThemeOverrides, // immutable: sharing the instance is a detached value copy
             ThemeManifestKiB = source.ThemeManifestKiB,
             ThemeTokenEntries = source.ThemeTokenEntries,

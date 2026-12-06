@@ -139,9 +139,12 @@ public sealed class UserThemeLibrary
 
     internal bool ReferencesPackage(Guid id) => Themes.Any(theme => theme.PackageId == id);
 
-    internal UserThemeLibrary WithoutPackageLocations() => Themes.Any(theme => theme.PackageId != null)
-        ? new UserThemeLibrary(Themes.Select(theme => theme.PackageId == null ? theme : theme with { PackageId = null }).ToImmutableArray())
-        : this;
+    internal UserThemeLibrary ForPortableSettings() => Themes.IsEmpty ? this
+        : new UserThemeLibrary(Themes.Select(theme => theme with
+        {
+            PackageId = null,
+            Document = theme.Document?.WithoutPackageAssets(),
+        }).ToImmutableArray());
 
     internal static bool IsPackLicense(string? license) => license is { Length: > 0 and <= DesignTokenBounds.MaxMetadataLength }
         && !string.IsNullOrWhiteSpace(license) && !license.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029');
