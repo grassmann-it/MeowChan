@@ -215,6 +215,37 @@ public sealed class DiskReadMeteringAuditTests
     }
 
     [Fact]
+    public async Task BudgetedVerificationAndDecodeCountEachFilePassOnce()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        byte[] payload = new byte[128 * 1024];
+        DownloadItem item = CreateItem(board, directory.Path, "budgeted", payload);
+        using (MemoryStream source = new(payload))
+            await new MediaStore().CommitAsync(item, source, CancellationToken.None);
+
+        MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory.Path);
+        MediaAssetReference asset = Assert.Single(snapshot.GetPage());
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        int reserved = 0;
+        Task Reserve(int count, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            reserved += count;
+            return Task.CompletedTask;
+        }
+
+        long before = Volatile.Read(ref local.DiskRead);
+        await using Stream verified = await snapshot.OpenSessionVerifiedReadAsync(asset.AssetId,
+            new VerifiedFileMemo(), Reserve, open => open(), CancellationToken.None);
+        Assert.Equal(payload.Length, Volatile.Read(ref local.DiskRead) - before);
+        using BudgetedMediaReadStream decoder = new(verified, Reserve, CancellationToken.None);
+        decoder.ReadExactly(new byte[payload.Length]);
+        Assert.Equal(2 * payload.Length, Volatile.Read(ref local.DiskRead) - before);
+        Assert.Equal(2 * payload.Length, reserved);
+    }
+
+    [Fact]
     public async Task OpenVerifiedDerivedFileCountsLocalDiskReadAndThrottlesUnderIntegrityReadMeter()
     {
         using TempDirectory directory = new();

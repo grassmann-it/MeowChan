@@ -311,7 +311,8 @@ public static class MediaAssetReader
     internal static Task<MediaAssetSnapshot> OpenInDirectoryAsync(string threadDirectory, SafeFileHandle directory,
         CancellationToken token, bool allowRecall = true, bool includeLegacy = true,
         Action<string, RegularProfileFileIdentity>? onManifestRead = null, bool throttle = false) =>
-        MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory, allowRecall, includeLegacy, onManifestRead, throttle);
+        MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory, allowRecall, includeLegacy, onManifestRead,
+            throttle: throttle);
 
     /// <summary>
     /// <see cref="OpenAsync(string, CancellationToken)"/> for a preview (media tiles, the sound check): a folder source file whose bytes were not read yet is

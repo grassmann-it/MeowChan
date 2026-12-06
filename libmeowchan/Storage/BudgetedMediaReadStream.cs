@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Storage;
 
@@ -10,6 +11,7 @@ internal sealed class BudgetedMediaReadStream(Stream source, Func<int, Cancellat
     CancellationToken lifetime, bool nativeCallbacks = false) : Stream
 {
     private Exception? _readError;
+    private readonly SourceCounters? _counters = source is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
     internal void CheckRead()
     {
         lifetime.ThrowIfCancellationRequested();
@@ -40,6 +42,7 @@ internal sealed class BudgetedMediaReadStream(Stream source, Func<int, Cancellat
                 lifetime.ThrowIfCancellationRequested();
                 int read = source.Read(buffer.Slice(total, count));
                 if (read == 0) break;
+                CountDiskRead(read);
                 total += read;
             }
         }
@@ -59,7 +62,14 @@ internal sealed class BudgetedMediaReadStream(Stream source, Func<int, Cancellat
         if (count == 0) return 0;
         await reserve(count, cancellationToken).ConfigureAwait(false);
         lifetime.ThrowIfCancellationRequested();
-        return await source.ReadAsync(buffer[..count], cancellationToken).ConfigureAwait(false);
+        int read = await source.ReadAsync(buffer[..count], cancellationToken).ConfigureAwait(false);
+        CountDiskRead(read);
+        return read;
+    }
+
+    private void CountDiskRead(int read)
+    {
+        if (_counters != null) Interlocked.Add(ref _counters.DiskRead, read);
     }
 
     private int Count(int requested) => (int)Math.Min(Math.Max(0, Length - Position),

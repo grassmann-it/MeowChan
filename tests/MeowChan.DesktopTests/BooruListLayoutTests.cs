@@ -238,6 +238,25 @@ public sealed class BooruListLayoutTests
     });
 
     [Fact]
+    public void RemeasuringFoldedTagsDoesNotRetemplateTheLiveToggleForCandidateCounts() => Run(() =>
+    {
+        using Fixture fixture = new(tagCount: 200, singleCategory: true);
+        fixture.ResizeViewport(800);
+        Border card = fixture.Card("101");
+        Button toggle = Toggle(card, "101");
+        Assert.True(toggle.IsHitTestVisible);
+        int contentChanges = 0;
+        toggle.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ContentControl.ContentProperty) contentChanges++;
+        };
+        FindById<BooruListTagFlow>(card, "BooruListTags:101").InvalidateMeasure();
+        fixture.Settle();
+        Assert.Equal(0, contentChanges);
+        Assert.Equal(Texts.T("booru.ui.tags.more", 200 - ShownTags(card).Length), toggle.Content);
+    });
+
+    [Fact]
     public void DenseRowsUseTheAvailableHeightAndCanBeRestrictedByTagLines() => Run(() =>
     {
         using Fixture automatic = new(tagCount: 200, singleCategory: true);

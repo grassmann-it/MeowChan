@@ -131,6 +131,7 @@ internal sealed class BooruListTagFlow : Panel
     private const double Gap = 4;
     private const double CategoryGap = 12;
     private const double ChipRowHeight = 20;
+    private const int ToggleIconSize = 12;
 
     private static readonly BooruTagCategory[] FoldOrder =
     [
@@ -232,7 +233,7 @@ internal sealed class BooruListTagFlow : Panel
 
     private string ToggleIcon => _expanded ? "chevron-up" : "chevron-down";
 
-    private void UpdateToggleIcon() => CommandBindings.ShowIconBeforeText(_toggle, ToggleIcon, 12);
+    private void UpdateToggleIcon() => CommandBindings.ShowIconBeforeText(_toggle, ToggleIcon, ToggleIconSize);
 
     private void Toggle()
     {
@@ -269,7 +270,6 @@ internal sealed class BooruListTagFlow : Panel
         _showToggle = _expanded || hidden > 0;
         if (_showToggle)
         {
-            _toggle.Content = ToggleLabel(hidden);
             if (_hidden != hidden || _expanded)
                 UpdateToggleDescription(hidden);
         }
@@ -298,9 +298,21 @@ internal sealed class BooruListTagFlow : Panel
         }
         if (_expanded || hidden > 0)
         {
-            _toggle.Content = ToggleLabel(hidden);
-            _toggle.Measure(space);
-            if (!Place(_tags.Length, _toggle.DesiredSize, CategoryGap))
+            string label = ToggleLabel(hidden);
+            Size toggleSize;
+            if (output == null)
+            {
+                // Changing the live button's Content at each binary-search step rebuilds its
+                // icon-label template and invalidates the layout that is currently measuring it.
+                toggleSize = MeasureToggleLabel(label);
+            }
+            else
+            {
+                if (!Equals(_toggle.Content, label)) _toggle.Content = label;
+                _toggle.Measure(space);
+                toggleSize = _toggle.DesiredSize;
+            }
+            if (!Place(_tags.Length, toggleSize, CategoryGap))
                 return double.PositiveInfinity;
         }
         CenterRow();
@@ -342,6 +354,17 @@ internal sealed class BooruListTagFlow : Panel
                 output[index] = slot.Translate(new Vector(0, (height - slot.Height) / 2));
             }
         }
+    }
+
+    private Size MeasureToggleLabel(string label)
+    {
+        FormattedText text = new(label, Texts.Culture, _toggle.FlowDirection,
+            new Typeface(_toggle.FontFamily, _toggle.FontStyle, _toggle.FontWeight, _toggle.FontStretch),
+            _toggle.FontSize, _toggle.Foreground);
+        Thickness padding = _toggle.Padding;
+        Thickness border = _toggle.BorderThickness;
+        return new Size(Math.Ceiling(text.Width) + ToggleIconSize + Gap + padding.Left + padding.Right + border.Left + border.Right,
+            Math.Max(Math.Ceiling(text.Height), ToggleIconSize) + padding.Top + padding.Bottom + border.Top + border.Bottom);
     }
 
     private Control Realize(int index)
