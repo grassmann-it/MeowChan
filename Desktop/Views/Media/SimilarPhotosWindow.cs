@@ -365,6 +365,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         ClearRows();
         _lastResult = null;
         _activeGeneration = null;
+        _indexProgress.Value = 0;
+        _indexProgress.Maximum = 1;
         _state = SimilarPhotosViewState.Withdrawn;
         _actionStatus.IsVisible = false;
         _actionStatus.Text = string.Empty;
@@ -390,29 +392,14 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         try
         {
             PhotoHashSearchResult result = await _services.SearchAsync(token);
-            if (!IsRunCurrent(revision, revocation, expectedGeneration, token))
+            if (Volatile.Read(ref _disposed) != 0 || token.IsCancellationRequested
+                || revision != _searchRevision || revocation != Volatile.Read(ref _revocationVersion))
                 return;
             if (result.ContentGeneration != expectedGeneration || result.ContentGeneration != _services.ReadContentGeneration())
             {
                 WithdrawDisplayedResults();
                 return;
             }
-
-            _lastResult = result;
-            _activeGeneration = result.ContentGeneration;
-            _state = result.Status switch
-            {
-                PhotoHashSearchStatus.Ready => SimilarPhotosViewState.Ready,
-                PhotoHashSearchStatus.Indexing => SimilarPhotosViewState.Indexing,
-                PhotoHashSearchStatus.Disabled => SimilarPhotosViewState.Disabled,
-                PhotoHashSearchStatus.SourceUnavailable => SimilarPhotosViewState.SourceUnavailable,
-                PhotoHashSearchStatus.NoPoster => SimilarPhotosViewState.NoPoster,
-                PhotoHashSearchStatus.VideoPostersDisabled => SimilarPhotosViewState.VideoPostersDisabled,
-                PhotoHashSearchStatus.IndexUnavailable => SimilarPhotosViewState.IndexUnavailable,
-                _ => SimilarPhotosViewState.Failed
-            };
-            if (result.Status == PhotoHashSearchStatus.SourceUnavailable)
-                Volatile.Write(ref _sourceName, null);
 
             if (result.Status is PhotoHashSearchStatus.Ready or PhotoHashSearchStatus.Indexing && result.Matches.Count > 0)
             {
@@ -423,7 +410,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                         WithdrawDisplayedResults();
                         return;
                     }
-                    if (_services.AllowsEntry?.Invoke(match.Entry) == false) continue;
+                    if (_services.AllowsEntry?.Invoke(match.Entry) == false)
+                    {
+                        WithdrawDisplayedResults();
+                        return;
+                    }
 
                     BooruPreviewTreatment treatment = TreatmentFor(match.Entry);
                     SimilarPhotoRowView? created = new(
@@ -443,8 +434,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                         SimilarPhotoRowView row = created;
                         created = null;
                         _rowsPanel.Children.Add(row);
-                        if (treatment != BooruPreviewTreatment.Hide && _services.DecodeThumbnailAsync != null)
-                            StartRowThumbnailLoad(row, result.ContentGeneration, revision, revocation, token);
                     }
                     finally
                     {
@@ -453,7 +442,30 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 }
             }
 
+            if (!IsRunCurrent(revision, revocation, result.ContentGeneration, token))
+            {
+                WithdrawDisplayedResults();
+                return;
+            }
+            _lastResult = result;
+            _activeGeneration = result.ContentGeneration;
+            _state = result.Status switch
+            {
+                PhotoHashSearchStatus.Ready => SimilarPhotosViewState.Ready,
+                PhotoHashSearchStatus.Indexing => SimilarPhotosViewState.Indexing,
+                PhotoHashSearchStatus.Disabled => SimilarPhotosViewState.Disabled,
+                PhotoHashSearchStatus.SourceUnavailable => SimilarPhotosViewState.SourceUnavailable,
+                PhotoHashSearchStatus.NoPoster => SimilarPhotosViewState.NoPoster,
+                PhotoHashSearchStatus.VideoPostersDisabled => SimilarPhotosViewState.VideoPostersDisabled,
+                PhotoHashSearchStatus.IndexUnavailable => SimilarPhotosViewState.IndexUnavailable,
+                _ => SimilarPhotosViewState.Failed
+            };
+            if (result.Status == PhotoHashSearchStatus.SourceUnavailable)
+                Volatile.Write(ref _sourceName, null);
             ApplyStateText();
+            foreach (SimilarPhotoRowView row in _rows)
+                if (TreatmentFor(row.Match.Entry) != BooruPreviewTreatment.Hide)
+                    StartRowThumbnailLoad(row, result.ContentGeneration, revision, revocation, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
         {

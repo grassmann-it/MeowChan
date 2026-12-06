@@ -216,6 +216,65 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             }
         });
 
+    [Fact]
+    public void RejectedPosterMatchWithdrawsRowsAndCoverageBeforeContentChangedArrives() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            MediaLibraryEntry photo = ChanPhoto("a1", "visible.png", "42", "p10");
+            MediaLibraryEntry video = BooruPhoto("b9", "900", "blocked.webm") with { Kind = SavedMediaKind.Video };
+            PhotoHashSearchResult result = new(PhotoHashSearchStatus.Indexing, 1,
+                [new(photo, 0, 1), new(video, 0, 1)], 2, 4, new(1, 2, 3));
+            TaskCompletionSource<PhotoHashSearchResult> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool allowVideo = true;
+            bool refresh = false;
+            int decodeCalls = 0;
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => refresh ? pending.Task : Task.FromResult(result),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null,
+                AllowsEntry: entry => entry.BooruPostId == null || allowVideo,
+                PreviewTreatment: null,
+                DecodeThumbnailAsync: (_, _, _) => { decodeCalls++; return Task.FromResult<Bitmap?>(null); },
+                ReleaseThumbnail: null, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
+                SourceName: "source.png");
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                ProgressBar progress = ByName<ProgressBar>(window, "SimilarPhotosIndexProgress");
+                TextBlock status = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
+                Assert.Equal(2, window.DisplayedRowCount);
+                Assert.True(progress.IsVisible);
+                Assert.Equal(3d, progress.Value);
+                Assert.Contains(Texts.T("phash.status.videoCoverage", 1, 2, 3), status.Text!, StringComparison.Ordinal);
+                Assert.Equal(1, decodeCalls);
+
+                refresh = true;
+                Task search = window.StartSearch();
+                allowVideo = false;
+                pending.SetResult(result);
+                await search.WaitAsync(BooruComponentDispatcher.Cancellation);
+
+                Assert.Equal(SimilarPhotosViewState.Withdrawn, window.ViewState);
+                Assert.Null(window.ActiveContentGeneration);
+                Assert.Equal(0, window.DisplayedRowCount);
+                Assert.Equal(Texts.T("phash.status.withdrawn"), status.Text);
+                Assert.Empty(ByName<TextBlock>(window, "SimilarPhotosSummary").Text!);
+                Assert.False(progress.IsVisible);
+                Assert.Equal(0d, progress.Value);
+                Assert.Equal(1d, progress.Maximum);
+                Assert.Equal(1, decodeCalls);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
     [Theory]
     [InlineData(nameof(PhotoHashSearchStatus.Disabled), nameof(SimilarPhotosViewState.Disabled))]
     [InlineData(nameof(PhotoHashSearchStatus.SourceUnavailable), nameof(SimilarPhotosViewState.SourceUnavailable))]
