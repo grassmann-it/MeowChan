@@ -91,7 +91,7 @@ internal static class GalleryImageDecoder
             throw new InvalidDataException(Localization.Texts.T("gallery.image.error.pixelLimit"));
         }
         if (apng && codec.EncodedFormat == SKEncodedImageFormat.Png) return new(shown.Width, shown.Height, "APNG", StillFrame: true);
-        return new(shown.Width, shown.Height, codec.EncodedFormat.ToString(),
+        return new(shown.Width, shown.Height, codec.EncodedFormat.ToString().ToUpperInvariant(),
             codec.EncodedFormat == SKEncodedImageFormat.Gif || codec.FrameCount > 1);
     }
 
