@@ -263,10 +263,11 @@ public sealed class ThemeStudioTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ThemeTokenTheme.Dark)]
-    [InlineData(ThemeTokenTheme.Light)]
-    public void FixContrastMakesARefusedDraftApplicableAndTouchesNothingElse(ThemeTokenTheme theme)
+    [InlineData((int)ThemeTokenTheme.Dark)]
+    [InlineData((int)ThemeTokenTheme.Light)]
+    public void FixContrastMakesARefusedDraftApplicableAndTouchesNothingElse(int themeValue)
     {
+        ThemeTokenTheme theme = (ThemeTokenTheme)themeValue;
         ThemeConfiguratorModel model = BlockedModel(theme);
         Assert.NotNull(model.Block);
         Color panel = model.Preview(theme).Palette.Colors["Workspace.Panel"];
@@ -376,15 +377,15 @@ public sealed class ThemeStudioTests : IDisposable
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         ThemeColorPreviewCard flat = Card(new ThemeStudioDimensions { OverlayDepth = 0 });
-        Assert.Empty(flat.Dialog.BoxShadow);
-        Assert.Empty(flat.Toast.BoxShadow);
+        Assert.Equal(0, flat.Dialog.BoxShadow.Count);
+        Assert.Equal(0, flat.Toast.BoxShadow.Count);
         ThemeColorPreviewCard standard = Card(ThemeStudioDimensions.Default);
         ThemeColorPreviewCard subtle = Card(new ThemeStudioDimensions { OverlayDepth = 1 });
         Assert.Equal(24, standard.Dialog.BoxShadow[0].Blur);
         Assert.Equal(12, subtle.Dialog.BoxShadow[0].Blur);
         // Never on cards, rows, the post or the in-window overlay (D6).
         foreach (Border noShadow in new[] { standard.PanelBorder, standard.Table, standard.ReaderPost, standard.Overlay, standard.ErrorSurface })
-            Assert.Empty(noShadow.BoxShadow);
+            Assert.Equal(0, noShadow.BoxShadow.Count);
     });
 
     [Fact]

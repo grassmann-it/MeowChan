@@ -3651,11 +3651,11 @@
         <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.FocusGlow}" />
     </Style>
     <!-- Never apply BoxShadows to controls inside virtualised containers, gallery grids, tiles, or filmstrips. -->
-    <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow DataGridRow Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow DataGridRow ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow controls|GalleryFilmstrip Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow DataGridRow Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow DataGridRow ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow controls|GalleryFilmstrip Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
 </Styles>

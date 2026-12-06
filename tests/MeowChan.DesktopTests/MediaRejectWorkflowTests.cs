@@ -358,7 +358,7 @@ public sealed class MediaRejectWorkflowTests
             Assert.Same(sentence, tile.BadgeDescription);
             Assert.True(allocated < 16 * 1024, "2000 unchanged badge refreshes through the session's reject lookup allocated " + allocated + " bytes.");
             Assert.True(tile.Badges.State.Rejected);
-        });
+        }, duplicateBytes: false);
 
     [Fact]
     public void HiddenBooruPostNeverAppearsOrLeaksCountsInReviewFilter() => BooruComponentDispatcher.Run(async () =>

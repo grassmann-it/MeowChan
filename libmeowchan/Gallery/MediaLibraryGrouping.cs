@@ -76,8 +76,10 @@ internal readonly struct MediaLibraryByteIdentity : IEquatable<MediaLibraryByteI
 
     public override bool Equals(object? obj) => obj is MediaLibraryByteIdentity other && Equals(other);
 
-    // The digest is already uniformly distributed: one word and the length suffice.
-    public override int GetHashCode() => _text == null ? HashCode.Combine(_a, _length) : HashCode.Combine(StringComparer.Ordinal.GetHashCode(_text), _length);
+    // Cached and foreign digests can share a prefix. Hash all words to keep lookups inexpensive for those rows.
+    public override int GetHashCode() => _text == null
+        ? HashCode.Combine(_a, _b, _c, _d, _length)
+        : HashCode.Combine(StringComparer.Ordinal.GetHashCode(_text), _length);
 
     public static bool operator ==(MediaLibraryByteIdentity left, MediaLibraryByteIdentity right) => left.Equals(right);
     public static bool operator !=(MediaLibraryByteIdentity left, MediaLibraryByteIdentity right) => !left.Equals(right);
