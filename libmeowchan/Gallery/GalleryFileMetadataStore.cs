@@ -241,7 +241,7 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
     private List<FileMetadata> Read()
     {
         lease.EnsureDirectoryIdentity();
-        string? text = RegularProfileFile.ReadBoundedText(_path, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
+        string? text = GalleryDiskReadStream.ReadBoundedText(_path, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
         return text is null ? [] : Validate(JsonSerializer.Deserialize<Document>(text, Json));
     }
 

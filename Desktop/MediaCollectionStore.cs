@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 
 namespace MeowChan.Desktop;
@@ -146,7 +147,7 @@ internal sealed class MediaCollectionStore(ProfileLease lease)
     private MediaCollectionSnapshot Read()
     {
         lease.EnsureDirectoryIdentity();
-        string? text = RegularProfileFile.ReadBoundedText(_path, SavedArchiveSearchStore.MaximumFileBytes);
+        string? text = GalleryDiskReadStream.ReadBoundedText(_path, SavedArchiveSearchStore.MaximumFileBytes);
         if (text is null) return new(0, [], string.Empty);
         return Validate(JsonSerializer.Deserialize<Document>(text, Json), Encoding.UTF8.GetBytes(text));
     }
