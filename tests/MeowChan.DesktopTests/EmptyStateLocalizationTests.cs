@@ -27,7 +27,7 @@ public sealed class EmptyStateLocalizationTests : IDisposable
                 string text = Texts.Own(entry.Key);
                 Assert.False(string.IsNullOrWhiteSpace(text), $"{language.Code}: {entry.Key}");
                 Assert.NotEqual(entry.Key, text);
-                if (language.Code != "en") Assert.NotEqual(entry.English, text, $"{language.Code}: {entry.Key} fell back to English");
+                if (language.Code != "en") Assert.True(entry.English != text, $"{language.Code}: {entry.Key} fell back to English");
             }
         }
     }

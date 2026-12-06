@@ -75,7 +75,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
         try
         {
             var config = new Config { UiTextPercent = 150 };
-            DesignTokenRuntime.WriteResources(window.Resources,
+            DesignTokenRuntime.WriteResources(Assert.IsType<ResourceDictionary>(window.Resources),
                 ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
             window.Show();
             window.UpdateLayout();

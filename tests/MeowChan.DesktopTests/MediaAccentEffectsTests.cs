@@ -579,7 +579,7 @@ public sealed class MediaAccentEffectsTests
         return bytes;
     }
 
-    private static byte[] EncodeSolidPng(int width, int height, SKColor color)
+    internal static byte[] EncodeSolidPng(int width, int height, SKColor color)
     {
         using SKBitmap bitmap = new(width, height);
         using SKCanvas canvas = new(bitmap);
@@ -784,7 +784,7 @@ public sealed class MediaAccentSettingsEditorTests : IDisposable
     {
         using IDisposable scope = AvaloniaLocator.EnterScope();
         TokenApplication.Bind();
-        using MemoryStream stream = new(EncodeSolidPng(1600, 1200, new SKColor(45, 180, 120)));
+        using MemoryStream stream = new(MediaAccentEffectsTests.EncodeSolidPng(1600, 1200, new SKColor(45, 180, 120)));
         using Bitmap bitmap = new(stream);
         Assert.IsNotType<WriteableBitmap>(bitmap);
 

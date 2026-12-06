@@ -337,7 +337,7 @@ public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
         TaskCompletionSource<ManualImportBatch> importGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ManualImportBatch completed = new(Guid.NewGuid(), "video", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             ManualImportBatchState.Completed, "/tmp/video", null, false, false, [], false, []);
-        using var dialog = new YtDlpImportDialog("/tmp/import", (_, _, _) => importGate.Task, () => clipboard.Task);
+        var dialog = new YtDlpImportDialog("/tmp/import", (_, _, _) => importGate.Task, () => clipboard.Task);
         try
         {
             dialog.Show();

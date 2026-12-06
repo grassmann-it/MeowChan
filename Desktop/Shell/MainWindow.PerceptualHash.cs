@@ -191,10 +191,8 @@ public partial class MainWindow
         token.ThrowIfCancellationRequested();
         if (_isClosing || entry.Directory == null || entry.AssetId == null) return null;
         var policy = CreateSimilarPresentationPolicy();
-        bool Permitted() => !token.IsCancellationRequested && !_isClosing
-            && _session.PhotoHashContentGeneration == expectedGeneration
-            && (!SimilarPhotoPresentationPolicy.IsBooru(entry) || policy.IsCurrent?.Invoke() == true);
-        if (policy.ReadTreatment(entry) is not (BooruPreviewTreatment.Show or BooruPreviewTreatment.Blur) || !Permitted()) return null;
+        bool Permitted() => !token.IsCancellationRequested && IsSimilarPreviewPermitted(entry, expectedGeneration, policy);
+        if (!Permitted()) return null;
 
         Bitmap? bitmap = null;
         try
@@ -223,11 +221,17 @@ public partial class MainWindow
         }
     }, token);
 
+    private bool IsSimilarPreviewPermitted(MediaLibraryEntry entry, long expectedGeneration, SimilarPhotoPresentationPolicy policy) =>
+        !_isClosing && _session.PhotoHashContentGeneration == expectedGeneration
+        && (!SimilarPhotoPresentationPolicy.IsBooru(entry) || policy.IsCurrent?.Invoke() == true)
+        && policy.ReadTreatment(entry) is BooruPreviewTreatment.Show or BooruPreviewTreatment.Blur;
+
     private Task<PixelSize?> ReadSimilarPhotoDimensionsAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token)
     {
         if (_isClosing || token.IsCancellationRequested || entry.Directory == null || entry.AssetId == null)
             return Task.FromResult<PixelSize?>(null);
-        bool Permitted() => !_isClosing && !token.IsCancellationRequested && IsSimilarPreviewPermitted(entry, expectedGeneration);
+        SimilarPhotoPresentationPolicy policy = CreateSimilarPresentationPolicy();
+        bool Permitted() => !token.IsCancellationRequested && IsSimilarPreviewPermitted(entry, expectedGeneration, policy);
         if (!Permitted()) return Task.FromResult<PixelSize?>(null);
         if (TryGetCachedSimilarDimensions(entry, _similarPhotoDimensions, out PixelSize cached))
             return Task.FromResult<PixelSize?>(Permitted() ? cached : null);

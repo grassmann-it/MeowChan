@@ -1,3 +1,4 @@
+using Pointer = Avalonia.Input.Pointer;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;

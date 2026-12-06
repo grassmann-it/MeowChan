@@ -91,7 +91,8 @@ internal static class PlatformManners
     private static readonly AsyncLocal<PlatformDesktop?> TestOverride = new();
     private static DialogButtonOrder? s_dialogOrder;
 
-    internal static DialogButtonOrder CurrentDialogButtonOrder => s_dialogOrder ?? Current.DialogButtons;
+    internal static DialogButtonOrder CurrentDialogButtonOrder =>
+        TestOverride.Value is { } desktop ? For(desktop).DialogButtons : s_dialogOrder ?? Current.DialogButtons;
 
     internal static DialogButtonOrder ResolveDialogButtonOrder(bool isWindows, bool isMacOS, string? desktop) =>
         For(DetectDesktop(isWindows, isMacOS, isLinux: !isWindows && !isMacOS, _ => desktop)).DialogButtons;

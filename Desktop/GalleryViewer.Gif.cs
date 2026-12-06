@@ -1,4 +1,5 @@
 using System;
+using Avalonia.Media.Imaging;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;

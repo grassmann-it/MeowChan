@@ -547,11 +547,12 @@ public sealed class ExternalJsonThemesTests
     }
 
     [Theory]
-    [InlineData(ThemeImportOrigin.VsCode, "settings.userThemes.importVsCodeNotice")]
-    [InlineData(ThemeImportOrigin.VsCodeInferred, "settings.userThemes.importVsCodeInferredNotice")]
-    [InlineData(ThemeImportOrigin.WindowsTerminal, "settings.userThemes.importWindowsTerminalNotice")]
-    public void EachForeignJsonOriginHasItsOwnNoticeInEveryLanguage(ThemeImportOrigin origin, string key)
+    [InlineData((int)ThemeImportOrigin.VsCode, "settings.userThemes.importVsCodeNotice")]
+    [InlineData((int)ThemeImportOrigin.VsCodeInferred, "settings.userThemes.importVsCodeInferredNotice")]
+    [InlineData((int)ThemeImportOrigin.WindowsTerminal, "settings.userThemes.importWindowsTerminalNotice")]
+    public void EachForeignJsonOriginHasItsOwnNoticeInEveryLanguage(int originValue, string key)
     {
+        ThemeImportOrigin origin = (ThemeImportOrigin)originValue;
         Assert.Equal(key, ThemeColorsText.ImportOriginNoticeKey(origin));
         Assert.True(BuiltInCatalog.English.ContainsKey(key));
         Assert.True(BuiltInCatalog.German.ContainsKey(key));

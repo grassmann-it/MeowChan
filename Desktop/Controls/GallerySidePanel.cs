@@ -45,7 +45,7 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
         _tagSlot = tagSlot;
         CloseButton = close;
         // The counter sits against the close button, not floating between it and the segments.
-        position.HorizontalAlignment = HorizontalAlignment.Right;
+        position.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         Name = "GallerySidePanel";
         RowDefinitions[1].Height = GridLength.Star;
         PostButton.Click += (_, _) => OnSegmentClick(GallerySidePanelSegment.Post);

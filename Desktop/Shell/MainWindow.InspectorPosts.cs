@@ -540,6 +540,8 @@ public partial class MainWindow
             }, "inspector.read-quote");
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+        Justification = "ShowInspectorQuotePreviewAsync disposes the source in finally. The window cancels it when the preview or window closes.")]
     private CancellationTokenSource? _inspectorQuoteHover;
 
     private CancellationToken InspectorPostVisitToken => (_inspectorPostVisit ??= new CancellationTokenSource()).Token;
@@ -607,7 +609,7 @@ public partial class MainWindow
     {
         _inspectorQuoteHover?.Cancel();
         _inspectorQuoteHover = null;
-        InspectorRecentList.HideQuotePreview();
+        InspectorRecentList?.HideQuotePreview();
     }
 
     private void OnInspectorQuoteHovered(ArchiveQuoteRow? quote, Rect area, ListBoxItem origin)

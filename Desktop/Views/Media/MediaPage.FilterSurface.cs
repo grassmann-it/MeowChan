@@ -39,15 +39,15 @@ public sealed partial class MediaPage
         _filterScroll.Content = new Border { Padding = new Thickness(0, 0, 12, 0), Child = body };
         Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8, Margin = new Thickness(0, 0, 0, 8) };
         header.Children.Add(_filterSurfaceTitle);
-        header.Children.Add(_filterSurfaceReset); Grid.SetColumn(_filterSurfaceReset, 1);
-        header.Children.Add(_filterSurfaceClose); Grid.SetColumn(_filterSurfaceClose, 2);
+        header.Children.Add(_filterSurfaceReset); Avalonia.Controls.Grid.SetColumn(_filterSurfaceReset, 1);
+        header.Children.Add(_filterSurfaceClose); Avalonia.Controls.Grid.SetColumn(_filterSurfaceClose, 2);
         _filterSurfaceReset.Click += (_, _) =>
         {
             ResetFilters(); // the surface stays open: the fields show the cleared state
             FocusWithinSurfaceOr(_filterSurfaceClose);
         };
         _filterSurfaceClose.Click += (_, _) => CloseFilterSurface(restoreFocus: true);
-        Grid.SetRow(_filterScroll, 1);
+        Avalonia.Controls.Grid.SetRow(_filterScroll, 1);
         Border surface = new()
         {
             Name = "MediaFilterSurface", Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { header, _filterScroll } },

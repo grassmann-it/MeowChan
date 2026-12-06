@@ -623,13 +623,6 @@ namespace MeowChan
         public string EffectsTitleLabel => Texts.T("settings.effects.title");
         public string AnimationsLabel => Texts.T("settings.effects.motion");
         public string AnimationsHint => Texts.T("settings.effects.motion.hint");
-        public string DisableEffectsOnBatteryOrRdpLabel => Texts.T("settings.effects.batteryRdp");
-        public string DisableEffectsOnBatteryOrRdpHint => Texts.T("settings.effects.batteryRdp.hint");
-        public bool DisableEffectsOnBatteryOrRdp
-        {
-            get => _disableEffectsOnBatteryOrRdp;
-            set => SetField(ref _disableEffectsOnBatteryOrRdp, value, nameof(DisableEffectsOnBatteryOrRdp));
-        }
         public string LanguageLabel => Texts.T("settings.language");
         public string LanguagePacksLabel => Texts.T("settings.languagePacksTitle");
         public string LanguagePacksHint => Texts.T("settings.languagePacks");

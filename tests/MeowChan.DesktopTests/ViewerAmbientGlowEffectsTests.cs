@@ -384,7 +384,7 @@ public sealed class ViewerAmbientGlowEffectsTests
             LoadVideoBackdropPosterPngAsync = (entry, _) =>
             {
                 posterCalls++;
-                return Task.FromResult<byte[]?>(entry.Asset.FileName == "ambient-poster.webm" ? posterPng : null);
+                return Task.FromResult<byte[]?>(entry.Asset.RequestedFileName == "ambient-poster.webm" ? posterPng : null);
             }
         };
         try

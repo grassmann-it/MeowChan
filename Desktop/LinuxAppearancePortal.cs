@@ -264,7 +264,7 @@ internal sealed class LinuxAppearancePortal : IDisposable
                 static (message, _) => ReadRgbVariant(message),
                 null).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (DBusException) { return null; }
+        catch (DBusExceptionBase) { return null; }
     }
 
     private static async Task<string?> TryReadStringSettingAsync(DBusConnection connection, string ns, string key, CancellationToken cancellationToken)
@@ -276,7 +276,7 @@ internal sealed class LinuxAppearancePortal : IDisposable
                 static (message, _) => ReadStringVariant(message),
                 null).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (DBusException) { return null; }
+        catch (DBusExceptionBase) { return null; }
     }
 
     private static MessageBuffer BuildReadOne(DBusConnection connection, string ns, string key)

@@ -162,6 +162,7 @@ internal sealed class InspectorRecentPostList : ListBox
         AddHandler(KeyDownEvent, OnRecentKey, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnRecentKeyDone, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(PointerPressedEvent, OnRecentPointerPressed, RoutingStrategies.Tunnel);
+        SelectionChanged += OnRecentSelectionChanged;
         GotFocus += (_, e) =>
         {
             // The list itself got the focus (Tab, its owner): a row takes it, the arrow keys need a focused row.
@@ -169,9 +170,9 @@ internal sealed class InspectorRecentPostList : ListBox
         };
     }
 
-    protected override void OnSelectionChanged(SelectionChangedEventArgs e)
+    private void OnRecentSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        base.OnSelectionChanged(e);
+        if (!ReferenceEquals(e.Source, this)) return;
         // Follow mode (MR-04): the arrow keys moved the selection while a reply was open; the opening moves with it.
         if (_followSelection && e.AddedItems.OfType<InspectorRecentPost>().FirstOrDefault() is { } selected) Expand(selected);
     }
@@ -451,7 +452,7 @@ internal sealed class InspectorRecentPostList : ListBox
         Dispatcher.UIThread.Post(() =>
         {
             if (_outerScroll is not { } scroll || item.DataContext is not InspectorRecentPost post || post.Id != _expandedPost
-                || item.GetVisualRoot() == null || item.TranslatePoint(default, scroll) is not { } top) return;
+                || TopLevel.GetTopLevel(item) == null || item.TranslatePoint(default, scroll) is not { } top) return;
             if (top.Y >= 0 && top.Y + item.Bounds.Height <= scroll.Viewport.Height) return;
             scroll.Offset = new Vector(scroll.Offset.X, Math.Max(0, scroll.Offset.Y + top.Y));
         }, DispatcherPriority.Loaded);
@@ -522,7 +523,7 @@ internal sealed class InspectorRecentPostList : ListBox
                     e.Handled = StepStop(back, item, e.Source, -1);
                     return;
             }
-            // Follow mode (MR-04): the list's own navigation moves the selection; OnSelectionChanged moves the opening with it.
+            // Follow mode (MR-04): the list's own navigation moves the selection; OnRecentSelectionChanged moves the opening with it.
             if (_expandedPost != null && e.KeyModifiers == KeyModifiers.None
                 && e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
             {
@@ -815,7 +816,7 @@ internal sealed class InspectorRecentPostList : ListBox
 
         internal void ShowPreview(string header, string body, Rect area)
         {
-            if (_body.GetVisualRoot() == null) return;
+            if (TopLevel.GetTopLevel(_body) == null) return;
             if (_preview == null)
             {
                 _preview = new InspectorQuotePreview();

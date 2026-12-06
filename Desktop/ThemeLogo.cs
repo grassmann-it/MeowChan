@@ -68,7 +68,7 @@ internal static class ThemeLogo
     }
 
     private static bool IsSepia(ThemeVariant? variant) =>
-        variant != null && string.Equals(variant.Name, Theming.ThemePreference.Sepia, StringComparison.Ordinal);
+        variant == Theming.ThemePreference.SepiaVariant;
 
     private static MascotSlot OtherSlot(ThemeVariant? variant) =>
         Theming.ThemePreference.IsDark(variant) ? MascotSlot.Light : MascotSlot.Dark;

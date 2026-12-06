@@ -368,15 +368,21 @@ internal static class DesktopThemeDiscovery
         int flags = RegularProfileFile.GetUnixReadFlags(macOS: false, RuntimeInformation.ProcessArchitecture)
             | (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x4000 : 0x10000); // O_DIRECTORY
         SafeFileHandle? directory = null;
-        foreach (string name in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        try
         {
-            if (name is "." or ".." || name.Contains('\0')) { directory?.Dispose(); return null; }
-            int descriptor = OpenAt(directory ?? root, name, flags, 0);
-            directory?.Dispose();
-            if (descriptor < 0) return null;
-            directory = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
+            foreach (string name in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (name is "." or ".." || name.Contains('\0')) return null;
+                int descriptor = OpenAt(directory ?? root, name, flags, 0);
+                if (descriptor < 0) return null;
+                directory?.Dispose();
+                directory = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
+            }
+            SafeFileHandle? result = directory;
+            directory = null;
+            return result;
         }
-        return directory;
+        finally { directory?.Dispose(); }
     }
 
     [DllImport("libc", EntryPoint = "openat")]

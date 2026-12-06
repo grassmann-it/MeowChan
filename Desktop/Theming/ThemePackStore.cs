@@ -65,23 +65,31 @@ internal static class ThemePackStore
             foreach (string leaf in RegularProfileFile.EnumerateReadDirectoryNames(folder))
             {
                 token.ThrowIfCancellationRequested();
-                using SafeFileHandle entry = RegularProfileFile.OpenReadEntryRelative(folder, leaf, out bool isDirectory);
-                string name = prefix + leaf;
-                paths.Add(name, isDirectory);
-                if (isDirectory)
+                SafeFileHandle? entry = null;
+                try
                 {
-                    ReadDirectory(entry, name + "/");
-                    continue;
-                }
+#pragma warning disable CA2000 // The directory handle is released in finally. FileStream takes ownership of a file handle below.
+                    entry = RegularProfileFile.OpenReadEntryRelative(folder, leaf, out bool isDirectory);
+#pragma warning restore CA2000
+                    string name = prefix + leaf;
+                    paths.Add(name, isDirectory);
+                    if (isDirectory)
+                    {
+                        ReadDirectory(entry, name + "/");
+                        continue;
+                    }
 
-                using FileStream input = new(entry, FileAccess.Read, bufferSize: 4096, isAsync: false);
-                long length = input.Length;
-                ThemePackArchive.Admit(budget, limits, name, length);
-                var content = new byte[(int)length];
-                input.ReadExactly(content);
-                RegularProfileFile.CountLocalDiskRead(length);
-                if (input.ReadByte() != -1) throw ThemePackArchive.Invalid();
-                files.Add(name, content);
+                    using FileStream input = new(entry, FileAccess.Read, bufferSize: 4096, isAsync: false);
+                    entry = null; // FileStream now owns the handle.
+                    long length = input.Length;
+                    ThemePackArchive.Admit(budget, limits, name, length);
+                    var content = new byte[(int)length];
+                    input.ReadExactly(content);
+                    RegularProfileFile.CountLocalDiskRead(length);
+                    if (input.ReadByte() != -1) throw ThemePackArchive.Invalid();
+                    files.Add(name, content);
+                }
+                finally { entry?.Dispose(); }
             }
         }
     }

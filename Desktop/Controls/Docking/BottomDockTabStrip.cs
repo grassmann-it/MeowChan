@@ -101,7 +101,7 @@ internal sealed class BottomDockTabStrip : Border
         Name = "BottomDockTabStrip";
         Classes.Add("bottom-dock-tab-strip");
         Height = BottomDockPlan.RailHeight;
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
+        this[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
 
         _tabsPanel = new StackPanel
         {

@@ -334,7 +334,7 @@ public sealed class DialogPageLimitSettingsTests : IDisposable
 
     private static MediaAssetReference Asset(string id) =>
         new(id, "media-" + id, "original", "PRIVATE-file.bin", "/PRIVATE/never-opened/" + id,
-            123, Hash, "https://PRIVATE.invalid/?token=secret", "PRIVATE-original.bin", current: true);
+            123, Hash, "https://PRIVATE.invalid/?token=secret", "PRIVATE-original.bin", IsCurrent: true);
 
     private static MediaAssetSnapshot Snapshot(MediaAssetReference[] assets) => new("/PRIVATE/never-opened",
         MediaManifestStatus.Available, 4, "captured-generation", assets, "PRIVATE warning");

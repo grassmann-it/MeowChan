@@ -117,7 +117,7 @@ public sealed class MascotStoreTests : IDisposable
     {
         Assert.False(MascotStore.IsSafeReference(reference));
         MascotException error = Assert.Throws<MascotException>(() => ReadManifest(
-            $$"""{"format":"meowchan-mascot","version":1,"meta":{"id":"t","name":"T","license":"CC0-1.0"},"slots":{"light":"{{reference}}"}}"""));
+            $$$"""{"format":"meowchan-mascot","version":1,"meta":{"id":"t","name":"T","license":"CC0-1.0"},"slots":{"light":{{{JsonSerializer.Serialize(reference)}}} }}"""));
         Assert.Equal(MascotError.Corrupt, error.Reason);
     }
 

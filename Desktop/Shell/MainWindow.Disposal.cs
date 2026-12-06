@@ -64,6 +64,7 @@ public partial class MainWindow : IAsyncDisposable
         _storageProgressDelay = null;
         _inspectorMediaRead?.Dispose();
         _inspectorPostRead?.Dispose();
+        CancelInspectorQuoteHover();
         CancelInspectorPostMediaRead();
         _inspectorOpeningGalleryRequest?.Dispose();
         _readingHistoryFlyout?.Dispose();

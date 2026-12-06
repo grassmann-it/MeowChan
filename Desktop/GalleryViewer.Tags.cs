@@ -1,4 +1,5 @@
 using System;
+using MeowChan.Desktop.MediaActions;
 using System.Collections.Generic;
 using Avalonia.Automation;
 using Avalonia.Controls;

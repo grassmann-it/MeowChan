@@ -153,7 +153,7 @@ internal static class PreviewLanguagePackChecks
         bool installed = FontManager.Current.SystemFonts.Any(family => family.Name == preferred);
         foreach ((FontFamily family, string sample) in new[] { (ui, Texts.T("settings.title") + " 设置、媒体与归档"), (reading, "帖子正文：图库与阅读器。") })
         {
-            TextLayout layout = new(sample, new Typeface(family), 13, Brushes.Black);
+            using TextLayout layout = new(sample, new Typeface(family), 13, Brushes.Black);
             var runs = layout.TextLines.SelectMany(line => line.TextRuns).OfType<ShapedTextRun>().ToArray();
             Require(runs.Length > 0 && runs.All(run => run.GlyphRun.GlyphInfos.All(glyph => glyph.GlyphIndex != 0)), code + ": tofu (.notdef) glyphs in " + sample);
             string[] families = runs.Select(run => run.GlyphRun.GlyphTypeface.FamilyName).Distinct().ToArray();

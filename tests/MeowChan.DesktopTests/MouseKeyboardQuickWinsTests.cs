@@ -38,7 +38,7 @@ public sealed class MouseKeyboardQuickWinsTests : IDisposable
         Assert.Equal("Normal", ReaderFontSizeSteps.Step("Normal", 0));
         // A value that is none of the three counts as the default, like the configuration reads it.
         Assert.Equal("Large", ReaderFontSizeSteps.Step("huge", 1));
-        Assert.Equal("Large", ReaderFontSizeSteps.Step(null, 1));
+        Assert.Equal("Large", ReaderFontSizeSteps.Step((string?)null, 1));
         Assert.Equal("Normal", ReaderFontSizeSteps.Default);
         Assert.Equal(new Config().ReadingFontSize, ReaderFontSizeSteps.Default);
     }

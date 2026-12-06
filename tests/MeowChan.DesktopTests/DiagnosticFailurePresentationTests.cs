@@ -69,16 +69,16 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     }
 
     [Fact]
-    public void JournaledMediaProxyFailureKeepsItsCauseAndRetryTime()
+    public void JournaledMediaFailureKeepsRetryTimeWithoutInferringAProxyCause()
     {
         MediaWork failed = Media() with
         {
             Status = MediaWorkStatus.Waiting, DueAt = ReportedRetry, Attempts = 1,
-            FailureReason = MediaWorkFailureReason.ProxyTunnel
+            HttpStatus = 403
         };
 
         string details = DiagnosticFailurePresentation.FormatWork(Work(failed), string.Empty);
-        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.proxyTunnel"), details);
         Assert.Contains(Texts.T("diagnostics.observed.retryAt", TimestampText.Detail(ReportedRetry)), details);
     }
 
@@ -231,13 +231,14 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.ProxyAuthenticationRequired, DiagnosticOperation.Thread)]
-    [InlineData(HttpStatusCode.Forbidden, DiagnosticOperation.Thread)]
-    [InlineData(HttpStatusCode.NotFound, DiagnosticOperation.Thread)]
-    [InlineData(HttpStatusCode.NotFound, DiagnosticOperation.Media)]
-    [InlineData(HttpStatusCode.Forbidden, DiagnosticOperation.Board)]
-    public void ProxyTunnelCauseIsShownSeparatelyFromTheHttpStatus(HttpStatusCode status, DiagnosticOperation operation)
+    [InlineData(HttpStatusCode.ProxyAuthenticationRequired, (int)DiagnosticOperation.Thread)]
+    [InlineData(HttpStatusCode.Forbidden, (int)DiagnosticOperation.Thread)]
+    [InlineData(HttpStatusCode.NotFound, (int)DiagnosticOperation.Thread)]
+    [InlineData(HttpStatusCode.NotFound, (int)DiagnosticOperation.Media)]
+    [InlineData(HttpStatusCode.Forbidden, (int)DiagnosticOperation.Board)]
+    public void ProxyTunnelCauseIsShownSeparatelyFromTheHttpStatus(HttpStatusCode status, int operationValue)
     {
+        DiagnosticOperation operation = (DiagnosticOperation)operationValue;
         FailureInfo failure = FailureInfo.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
             "opaque detail", statusCode: status), media: operation == DiagnosticOperation.Media);
         string details = DiagnosticFailurePresentation.Format(failure, operation);

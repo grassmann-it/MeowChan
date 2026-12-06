@@ -384,7 +384,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
     // The real shell over a captured thread: the opening post (43), three text replies and three replies with one, two and three images.
     // The newest reply is first in the list: 105, 104, 103, 102, 101.
-    private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, ListBox, Task> exercise)
+    private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -438,7 +438,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 long watch = Assert.IsType<long>((await host.AddAsync(url)).WatchId);
                 await BooruTestSupport.WaitAsync(() => window.VisibleThreads.Any(row => row.WatchId == watch), "the watched thread");
                 downloads.Select(watch);
-                ListBox recent = downloads.Find<ListBox>("InspectorRecentList");
+                InspectorRecentPostList recent = downloads.Find<InspectorRecentPostList>("InspectorRecentList");
                 await exercise(window, downloads, recent);
             }
             finally

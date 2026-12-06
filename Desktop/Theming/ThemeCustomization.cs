@@ -233,9 +233,6 @@ internal static class ThemeCustomization
             MonoFontFamily = normalized.MonoFontFamily ?? overrides.MonoFontFamily,
             ReaderFontDip = normalized.ReaderFontDip ?? overrides.ReaderFontDip,
             ReaderLineHeightScale = normalized.ReaderLineHeightPercent / 100d ?? overrides.ReaderLineHeightScale,
-            UiFontFamily = appearance.UiFontFamily ?? overrides.UiFontFamily,
-            ReadingFontFamily = appearance.ReadingFontFamily ?? overrides.ReadingFontFamily,
-            MonoFontFamily = appearance.MonoFontFamily ?? overrides.MonoFontFamily,
         };
     }
 

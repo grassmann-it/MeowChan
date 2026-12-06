@@ -198,6 +198,8 @@ internal sealed class QuickSettingsSession
 {
     /// <summary>The rows the page offers right now (read again whenever the popover looks).</summary>
     internal required Func<IReadOnlyList<QuickSettingsSessionItem>> Items { get; init; }
+    internal Func<int>? ActiveCount { get; init; }
+    internal Action? Reset { get; init; }
     /// <summary>The page's session state changed (a switch, a thread change): open popovers read their rows again.</summary>
     internal event Action? Changed;
     internal void RaiseChanged() => Changed?.Invoke();

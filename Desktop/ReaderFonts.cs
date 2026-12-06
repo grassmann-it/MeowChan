@@ -197,11 +197,12 @@ internal static class ReaderFonts
     internal static void WriteThemeFamilies(ResourceDictionary resources, TypographyTokens type, string? uiLanguage)
     {
         LocalizedFamilies builtIn = Families(uiLanguage);
-        resources[UiFamilyResource] = type.UiFamilyHead is { } ui ? new FontFamily(ui + ", " + UiFamily(uiLanguage)) : builtIn.Ui;
-        resources[ReadingFamilyResource] = type.ReadingFamilyHead is { } reading
-            ? new FontFamily(reading + ", " + ReadingFamily(uiLanguage)) : builtIn.Reading;
-        resources[MonoFamilyResource] = type.MonoFamilyHead is { } mono
-            ? new FontFamily(mono + ", " + MonoFamily() + ", " + UiFamily(uiLanguage)) : builtIn.Mono;
+        SetIfChanged(resources, UiFamilyResource,
+            type.UiFamilyHead is { } ui ? new FontFamily(ui + ", " + UiFamily(uiLanguage)) : builtIn.Ui);
+        SetIfChanged(resources, ReadingFamilyResource,
+            type.ReadingFamilyHead is { } reading ? new FontFamily(ReadingFamily(uiLanguage, reading)) : builtIn.Reading);
+        SetIfChanged(resources, MonoFamilyResource,
+            type.MonoFamilyHead is { } mono ? new FontFamily(MonoFamily(uiLanguage, mono)) : builtIn.Mono);
     }
 
     /// <summary>
@@ -269,7 +270,7 @@ internal static class ReaderFonts
     {
         // FontFamily.Name is only the first family, so compare the whole fallback order before skipping republish.
         if (resources.TryGetValue(key, out object? current) && current is FontFamily existing
-            && existing.FamilyNames.SequenceEqual(next.FamilyNames))
+            && Equals(existing.Key, next.Key) && existing.FamilyNames.SequenceEqual(next.FamilyNames))
             return;
         resources[key] = next;
     }

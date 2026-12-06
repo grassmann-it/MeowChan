@@ -160,8 +160,8 @@ public partial class SettingsEditor
         FooterEditor.Load(values.FooterLayout);
         ShowBooruActions = values.ShowBooruTools;
         LoadFooterDisplayDraft(FooterDisplayPreferences.FromConfig(values));
-        FooterStatusMinWidth = defaults.FooterStatusMinWidth;
-        ResetNumber(FooterStatusMinWidthInput, defaults.FooterStatusMinWidth);
+        FooterStatusMinWidth = values.FooterStatusMinWidth;
+        ResetNumber(FooterStatusMinWidthInput, values.FooterStatusMinWidth);
         _resetFooterDisplaysRequested = true;
     }
 

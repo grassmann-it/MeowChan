@@ -7,10 +7,9 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class SectionNavigationPickTests
 {
-    private static (SectionNavigationControl Control, List<string> Unavailable) Build()
+    private static (SectionNavigationControl Control, List<string> Unavailable) Build(SectionNavigationController controller)
     {
         Control target = new();
-        SectionNavigationController controller = new(new ScrollViewer(), () => true);
         controller.SetSections([new SectionDescriptor("a", "A", () => target), new SectionDescriptor("b", "B", () => target)]);
         List<string> requests = [];
         // Without a window the controller answers a request with "unavailable": that is the observable trace of a jump.
@@ -23,7 +22,8 @@ public sealed class SectionNavigationPickTests
     [Fact]
     public void ChoosingADifferentSectionInTheOpenListJumpsWithoutTheGoButton()
     {
-        (SectionNavigationControl control, List<string> requests) = Build();
+        using SectionNavigationController controller = new(new ScrollViewer(), () => true);
+        (SectionNavigationControl control, List<string> requests) = Build(controller);
         control.BeginSelectionPick();
         control.CompactSelection.SelectedIndex = 1;
         control.CompleteSelectionPick();
@@ -33,7 +33,8 @@ public sealed class SectionNavigationPickTests
     [Fact]
     public void ClosingTheListWithoutAChangeDoesNotJump()
     {
-        (SectionNavigationControl control, List<string> requests) = Build();
+        using SectionNavigationController controller = new(new ScrollViewer(), () => true);
+        (SectionNavigationControl control, List<string> requests) = Build(controller);
         control.CompactSelection.SelectedIndex = 0;
         control.BeginSelectionPick();
         control.CompleteSelectionPick();
@@ -43,7 +44,8 @@ public sealed class SectionNavigationPickTests
     [Fact]
     public void ChangingTheSelectionOutsideAnOpenListNeverJumps()
     {
-        (SectionNavigationControl control, List<string> requests) = Build();
+        using SectionNavigationController controller = new(new ScrollViewer(), () => true);
+        (SectionNavigationControl control, List<string> requests) = Build(controller);
         control.CompactSelection.SelectedIndex = 1;
         control.CompleteSelectionPick();
         Assert.Empty(requests);

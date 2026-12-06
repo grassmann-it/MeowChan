@@ -694,7 +694,7 @@ public sealed class ActionToolBarPanel : StackPanel
             _itemWidths[i] = visible ? DecisionWidth(item) : 0;
             // The header probe and the real placement must agree. Treat a required-inline primary like Never for this
             // layout pass only; its attached mode stays AsNeeded so a later work-view reduction can still set Always.
-            _modes[i] = IsRequiredInline(item) ? OverflowMode.Never : ToolBar.GetOverflowMode(item);
+            _modes[i] = ActionToolBar.IsRequiredInline(item) ? OverflowMode.Never : ToolBar.GetOverflowMode(item);
             _preferred[i] = visible && _modes[i] == OverflowMode.Always && item.GetValue(ActionToolBar.PreferOverflowProperty);
             _hasPreferredOverflow |= _preferred[i];
             _groups[i] = ActionToolBar.GetGroup(item);
