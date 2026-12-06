@@ -11,7 +11,7 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.BottomThickness}" />
-        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.TabTop}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
@@ -42,27 +42,48 @@
         </Setter>
         <Style Selector="^[TabStripPlacement=Bottom]">
             <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.TopThickness}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlBottom}" />
         </Style>
         <Style Selector="^[TabStripPlacement=Left]">
             <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlEnd}" />
         </Style>
         <Style Selector="^[TabStripPlacement=Right]">
             <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.RightThickness}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" />
         </Style>
         <Style Selector="^:pointerover">
             <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource TabItemLinePipePointeroverBorderBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         </Style>
         <Style Selector="^:pressed">
             <Setter Property="Background" Value="{DynamicResource Workspace.SegmentPressed}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource TabItemLinePipePressedBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         </Style>
-        <Style Selector="^:selected">
+        <Style Selector="^:selected, ^:selected:pointerover">
             <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="^:disabled">
+            <Setter Property="Opacity" Value="0.75" />
+            <Setter Property="Cursor" Value="Arrow" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="^:disabled:pointerover, ^:disabled:pressed">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        </Style>
+        <Style Selector="^:selected:disabled, ^:selected:disabled:pointerover">
+            <Setter Property="Opacity" Value="0.75" />
+            <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         </Style>
     </ControlTheme>
