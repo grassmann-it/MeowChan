@@ -21,7 +21,7 @@ internal sealed partial class BooruSearchModel
 
     internal BooruSourceProfile? ProfileFor(BooruSearchView view) => BindingFor(view)?.Source?.BooruProfile;
 
-    private bool IsBound(BooruSearchView view) => BindingFor(view) is not null;
+    internal bool IsBound(BooruSearchView view) => BindingFor(view) is not null;
 
     private Binding? BindingFor(BooruSearchView view) => BindingFor(view.ProviderId, view.InstanceId);
 
