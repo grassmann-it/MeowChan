@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
@@ -49,6 +50,8 @@ public sealed class ArchiveMediaTileView : UserControl
             Avalonia.Interactivity.RoutingStrategies.Bubble);
     /// <summary>The rating caption under the title opens "Rate and tag" on click.</summary>
     internal TextBlock RatingCaption => _rating;
+    /// <summary>The preview status caption inside the picture slot (loading, unavailable or failure text).</summary>
+    internal TextBlock PreviewMessage => _message;
     /// <summary>
     /// The tile size of the surface a tile stands on: set it on the tile list (the reader's Media tab) and every tile in it, realized or made later,
     /// follows (the value is inherited down the tree). Medium is the tile as it always was.
@@ -82,11 +85,37 @@ public sealed class ArchiveMediaTileView : UserControl
     }
     internal static string UnavailableKey(ArchiveAssetRow row) =>
         UsesVideoPoster(row) ? "archive.tileVideoPosterUnavailable" : "archive.tilePreviewUnavailable";
+    internal static string FailureKey(ArchiveAssetRow row, Exception exception)
+    {
+        if (ArchiveMediaBadges.IsMissingFile(exception)) return "media.badge.missing";
+        bool tooLarge = false, invalidData = false;
+        int depth = 0;
+        for (Exception? current = exception; current != null && depth < 8; depth++, current = current.InnerException)
+        {
+            if (current is UnauthorizedAccessException) return "error.cause.access";
+            if (current is ArchivePage.ThumbnailVerificationException) return "archive.previewLoadFailed";
+            if (current is GalleryPreviewTooLargeException) tooLarge = true;
+            else if (current is InvalidDataException)
+            {
+                if (IsTooLargeMessage(current.Message)) tooLarge = true;
+                else invalidData = true;
+            }
+        }
+        if (tooLarge) return "archive.tooLarge";
+        if (invalidData && MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.PreviewFileName) == MeowChan.Gallery.SavedMediaKind.Image)
+            return "archive.invalidImage";
+        return "archive.previewLoadFailed";
+    }
+    private static bool IsTooLargeMessage(string message) =>
+        string.Equals(message, Texts.T("archive.tooLarge"), StringComparison.Ordinal)
+        || string.Equals(message, Texts.T("gallery.image.error.pixelLimit"), StringComparison.Ordinal)
+        || string.Equals(message, Texts.T("gallery.image.error.fileLimit"), StringComparison.Ordinal);
     internal static Task<Bitmap?> DecodeAsync(ArchiveAssetRow row, CancellationToken token, string? posterCacheDirectory) =>
         UsesVideoPoster(row)
             ? MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory, PosterWidth, PosterHeight,
                 MediaTileThumbnails.PosterKey(row.Asset, PosterWidth, PosterHeight), token)
-            : ArchivePage.DecodeThumbnailAsync(row, token, verifiedFiles: MediaTileThumbnails.Verified, persistTile: true); // P-041/P-042
+            : ArchivePage.DecodeThumbnailAsync(row, token, verifiedFiles: MediaTileThumbnails.Verified,
+                persistTile: true, distinguishVerificationFailure: true); // P-041/P-042
 
     public ArchiveMediaTileView()
     {
@@ -259,7 +288,7 @@ public sealed class ArchiveMediaTileView : UserControl
             if (request != _request) return;
             // A file that is gone is a safety fact the badges show (a failure to decode is not).
             _missing = ArchiveMediaBadges.IsMissingFile(exception);
-            _message.Text = exception.Message;
+            _message.Text = Texts.T(FailureKey(row, exception));
             UpdateBadges(row);
             UpdateDescription();
         }
@@ -273,7 +302,10 @@ public sealed class ArchiveMediaTileView : UserControl
         string kind = row != null && MeowChan.Gallery.SavedMediaTypes.Classify(row.Asset.PreviewFileName)
             is not (MeowChan.Gallery.SavedMediaKind.Image or MeowChan.Gallery.SavedMediaKind.Video) ? KindLabel(row) : string.Empty;
         string badges = BadgeDescription;
-        string description = string.Join(Environment.NewLine, new[] { _tile.Title.Text, kind, badges, _status.Text, _rating.Text, _message.Text }.Where(part => !string.IsNullOrEmpty(part)));
+        // "File missing" is already said by the badges' sentence when the missing badge is active; do not repeat it in the name or tooltip.
+        string message = Badges.State.Missing && string.Equals(_message.Text, Texts.T("media.badge.missing"), StringComparison.Ordinal)
+            ? string.Empty : _message.Text ?? string.Empty;
+        string description = string.Join(Environment.NewLine, new[] { _tile.Title.Text, kind, badges, _status.Text, _rating.Text, message }.Where(part => !string.IsNullOrEmpty(part)));
         ToolTip.SetTip(this, description);
         AutomationProperties.SetName(this, description);
         AutomationProperties.SetHelpText(this, badges);
