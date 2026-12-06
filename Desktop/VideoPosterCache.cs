@@ -404,6 +404,7 @@ internal static class VideoPosterCache
             if ((file.Attributes & FileAttributes.ReparsePoint) == 0 && observedLength is > 0 and <= MaximumPngBytes)
             {
                 byte[] bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                GalleryDiskReadStream.Count(bytes.Length);
                 if (ValidStored(bytes)) return bytes;
             }
             DeleteIfUnchanged(path, observedLength, observedWrite);

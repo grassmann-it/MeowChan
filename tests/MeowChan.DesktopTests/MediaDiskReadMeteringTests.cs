@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Downloader;
@@ -120,6 +121,56 @@ public sealed class MediaDiskReadMeteringTests
         Assert.Equal(MD5.HashData(payload), digest);
         Assert.Equal(payload.Length, scope.Bytes);
         Assert.True(Volatile.Read(ref local.DiskRead) - before >= payload.Length);
+    }
+
+    [Fact]
+    public async Task VideoPosterAndScrubDiskCacheReadsCountBytesInTransferMeter()
+    {
+        using TempDirectory temp = new();
+        byte[] video = [1, 2, 3, 4, 5, 6, 7, 8];
+        string videoPath = Path.Combine(temp.Path, "clip.webm");
+        await File.WriteAllBytesAsync(videoPath, video);
+        string sha256 = Convert.ToHexStringLower(SHA256.HashData(video));
+        await File.WriteAllTextAsync(Path.Combine(temp.Path, MediaStore.ManifestFileName), JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            Entries = new Dictionary<string, object>
+            {
+                ["clip.webm"] = new
+                {
+                    MediaIdentifier = "vid-1",
+                    Variant = "original",
+                    SourceUrl = "https://cdn.example.test/clip.webm",
+                    FileName = "clip.webm",
+                    Length = video.Length,
+                    Sha256 = sha256,
+                    Md5 = Convert.ToBase64String(MD5.HashData(video))
+                }
+            }
+        }));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(temp.Path);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+
+        string posterDir = Directory.CreateDirectory(Path.Combine(temp.Path, "posters")).FullName;
+        byte[] posterPng = EncodePng(160, 90);
+        await File.WriteAllBytesAsync(Path.Combine(posterDir, sha256 + ".png"), posterPng);
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long beforePoster = Volatile.Read(ref local.DiskRead);
+        byte[]? loadedPoster = await VideoPosterCache.GetPngAsync(manifest, asset, posterDir, CancellationToken.None);
+        Assert.Equal(posterPng, loadedPoster);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforePoster >= posterPng.Length);
+
+        string scrubDir = Directory.CreateDirectory(Path.Combine(temp.Path, "scrub")).FullName;
+        VideoScrubPreviewCache scrubCache = new(scrubDir, VideoScrubPreviewOptions.Default);
+        VideoScrubFrameKey key = VideoScrubFrameKey.For(asset, 3);
+        byte[] scrubPng = EncodePng(160, 90);
+        await File.WriteAllBytesAsync(scrubCache.PathOf(key), scrubPng);
+
+        long beforeScrub = Volatile.Read(ref local.DiskRead);
+        byte[]? loadedScrub = await scrubCache.ReadAsync(key, CancellationToken.None);
+        Assert.Equal(scrubPng, loadedScrub);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeScrub >= scrubPng.Length);
     }
 
     private static byte[] EncodePng(int width, int height)

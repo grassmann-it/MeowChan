@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Gallery;
 using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
@@ -483,6 +484,7 @@ internal sealed class VideoScrubPreviewCache
                 && observedLength is > 0 and <= VideoScrubPreviewOptions.MaximumThumbnailBytes)
             {
                 bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                GalleryDiskReadStream.Count(bytes.Length);
                 if (_testSeam?.AfterFileRead is { } afterRead) await afterRead(path, token).ConfigureAwait(false);
                 if (!ValidStored(bytes)) bytes = null;
             }
