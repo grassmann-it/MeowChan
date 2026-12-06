@@ -8,12 +8,15 @@ internal static class ThemeColorsCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("theme.sepia", "Sepia", "Sepia"),
+        ("theme.classicDark", "Classic (dark)", "Klassisch (dunkel)"),
+        ("theme.classicLight", "Classic (light)", "Klassisch (hell)"),
         ("settings.reader.palette", "Reader color scheme", "Farbschema des Readers"),
         ("settings.reader.palette.hint", "Changes the post area and quote previews. The rest of the app uses the theme selected in Interface.", "Ändert die Beitragsfläche und die Zitatvorschau. Für den Rest der App gilt das unter Oberfläche gewählte Farbschema."),
         ("settings.reader.palette.app", "App theme", "App-Farbschema"),
         ("settings.accentColor.label", "Accent color", "Akzentfarbe"),
         ("settings.accentColor.hint", "Pick the accent color for {0} with palette, Hex/RGB/HSV and WCAG contrast check. Changes apply at once.", "Akzentfarbe für {0} mit Palette, Hex/RGB/HSV und WCAG-Kontrastprüfung wählen. Änderungen gelten sofort."),
         ("settings.accentColor.sepiaHint", "Sepia uses a fixed color palette. Switch to Light, Dark or a custom theme to change the accent color.", "Sepia verwendet eine feste Farbpalette. Wechsle zu Hell, Dunkel oder einem eigenen Theme, um die Akzentfarbe zu ändern."),
+        ("settings.accentColor.classicHint", "Classic keeps the look from before the surface redesign with fixed colors. Switch to Light, Dark or a custom theme to change the accent color.", "Klassisch bewahrt den früheren Look mit festen Farben. Wechsle zu Hell, Dunkel oder einem eigenen Theme, um die Akzentfarbe zu ändern."),
         ("settings.accentColor.choose", "Choose accent color for {0} (now {1})", "Akzentfarbe für {0} wählen (jetzt {1})"),
         ("settings.themeColors.label", "Colors", "Farben"),
         ("settings.themeColors.open", "Customize colors…", "Farben anpassen…"),

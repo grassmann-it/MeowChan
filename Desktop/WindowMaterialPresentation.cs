@@ -151,7 +151,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private void RefreshPalette()
     {
         if (WindowMaterialPolicy.EffectiveLevel(_hints, window.ActualTransparencyLevel) == None) return;
-        bool dark = window.ActualThemeVariant == ThemeVariant.Dark;
+        bool dark = Theming.ThemePreference.IsDark(window.ActualThemeVariant);
         Color background = ResolveColor("Workspace.Background", dark ? Colors.Black : Colors.White);
         Color text = ResolveColor("Workspace.Text", dark ? Colors.White : Colors.Black);
         byte alpha = WindowMaterialPolicy.ContrastSafeAlpha(background, _settings, text,

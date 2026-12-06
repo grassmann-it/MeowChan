@@ -23,6 +23,8 @@ internal sealed class ThemeRuntimeHost
     private readonly IResourceDictionary _target;
     private readonly FrozenDictionary<ThemeTokenTheme, ThemePaletteBase> _bases;
     private readonly ThemePalette _sepia;
+    private readonly ThemePalette _classicDark;
+    private readonly ThemePalette _classicLight;
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _palettes = new();
     // The stored overrides last handled per base (applied or refused), so an unchanged settings save does not rebuild the palette.
     private readonly Dictionary<ThemeTokenTheme, IReadOnlyDictionary<string, string>> _requested = new();
@@ -37,6 +39,8 @@ internal sealed class ThemeRuntimeHost
             throw new ArgumentException("The Dark and Light bases must be the Dark and Light palettes.");
         _bases = new Dictionary<ThemeTokenTheme, ThemePaletteBase> { [ThemeTokenTheme.Dark] = dark, [ThemeTokenTheme.Light] = light }.ToFrozenDictionary();
         _sepia = WorkspaceThemePresets.BuildSepia(light);
+        _classicDark = WorkspaceThemePresets.BuildClassic(dark, ThemePreference.ClassicDark);
+        _classicLight = WorkspaceThemePresets.BuildClassic(light, ThemePreference.ClassicLight);
     }
 
     /// <summary>The merged dictionary that currently carries the generated palettes; null before the first apply.</summary>
@@ -46,7 +50,10 @@ internal sealed class ThemeRuntimeHost
     internal ThemePalette? Current(ThemeTokenTheme theme) => _palettes.GetValueOrDefault(theme);
 
     internal ThemePalette? Current(ThemeVariant variant) =>
-        variant == ThemePreference.SepiaVariant ? _sepia : Current(ThemeRuntime.Base(variant));
+        variant == ThemePreference.SepiaVariant ? _sepia
+        : variant == ThemePreference.ClassicDarkVariant ? _classicDark
+        : variant == ThemePreference.ClassicLightVariant ? _classicLight
+        : Current(ThemeRuntime.Base(variant));
 
     /// <summary>The built-in base of a theme as read at startup.</summary>
     internal ThemePaletteBase BaseOf(ThemeTokenTheme theme) => _bases[theme];
@@ -108,6 +115,8 @@ internal sealed class ThemeRuntimeHost
         var next = new ResourceDictionary();
         foreach (var (key, value) in _palettes) next.ThemeDictionaries[ThemeRuntime.Variant(key)] = ToDictionary(value);
         next.ThemeDictionaries[ThemePreference.SepiaVariant] = ToDictionary(_sepia);
+        next.ThemeDictionaries[ThemePreference.ClassicDarkVariant] = ToDictionary(_classicDark);
+        next.ThemeDictionaries[ThemePreference.ClassicLightVariant] = ToDictionary(_classicLight);
         // Add the new one before removing the old one: a lookup never falls back to the XAML palette in between.
         _target.MergedDictionaries.Add(next);
         if (_generated != null) _target.MergedDictionaries.Remove(_generated);
@@ -133,7 +142,7 @@ internal sealed class ThemeRuntimeHost
 /// dictionaries sit in <c>Application.Resources</c>, which Avalonia consults before <c>Application.Styles</c>.
 /// <para>
 /// No configuration is read here; the window passes <c>Config.ThemeOverrides</c> to <see cref="ApplyOverrides"/> (TH2). The requested variant and <see cref="ThemeLogo"/>
-/// are untouched by color overrides. Sepia uses its own generated palette and inherits Light.
+/// are untouched by color overrides. Sepia and the Klassisch themes use their own generated palettes and inherit Light or Dark.
 /// If the base cannot be read, the XAML palette stays in use.
 /// </para>
 /// Resources resolved once in code (a <c>TryFindResource</c> whose result is cached) or through <c>StaticResource</c> do not

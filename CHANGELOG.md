@@ -3,6 +3,11 @@
 ## 1.2.0
 
 - Open What's new from the About window to read the installed version's changes offline.
+- The Light and Dark themes have a new surface ladder: page, panels, fields and
+  popups are told apart by lightness instead of outlines, Dark no longer uses pure
+  black, and fields are lighter than the page in Light. The earlier look stays
+  available as **Classic (dark)** and **Classic (light)** under **Settings →
+  Interface → Theme**.
 - Choose which bundled sources to enable during setup. If a bundled plugin needs
   repair, review it from the startup warning and confirm it for the next start.
 - Search and filter sources and plugins in one place, and open their details

@@ -39,18 +39,19 @@ public partial class SettingsEditor
     private string _accentContrast = string.Empty;
 
     private UserTheme? SelectedUserTheme => _config.UserThemes.Find(SelectedTheme?.Value ?? _config.Theme);
-    private bool IsSelectedThemeSepia => (SelectedTheme?.Value ?? _config.Theme) == ThemePreference.Sepia;
+    // Sepia and both Klassisch themes have a fixed palette: no accent editing, no colour overrides.
+    private bool IsSelectedThemeFixed => ThemePreference.IsFixedPalette(SelectedTheme?.Value ?? _config.Theme);
     public bool HasSelectedUserTheme => SelectedUserTheme != null;
     public string AccentColorLabel => Texts.T("settings.accentColor.label");
-    public string AccentColorHint => IsSelectedThemeSepia
-        ? Texts.T("settings.accentColor.sepiaHint")
+    public string AccentColorHint => IsSelectedThemeFixed
+        ? Texts.T((SelectedTheme?.Value ?? _config.Theme) == ThemePreference.Sepia ? "settings.accentColor.sepiaHint" : "settings.accentColor.classicHint")
         : Texts.T("settings.accentColor.hint", AccentTargetName());
     public string AccentColorHex => _accentHex;
     public string AccentColorState => _accentState;
     public string AccentColorContrast => _accentContrast;
     public bool HasAccentColorContrast => _accentContrast.Length > 0;
     public string AccentColorButtonName => Texts.T("settings.accentColor.choose", AccentTargetName(), _accentHex);
-    public bool CanEditAccentColor => IsEditable && !IsSelectedThemeSepia;
+    public bool CanEditAccentColor => IsEditable && !IsSelectedThemeFixed;
     public bool CanResetAccentColor => CanEditAccentColor && _accentIsCustom;
     public string ThemeColorsLabel => Texts.T("settings.themeColors.label");
     public string ThemeColorsHint => Texts.T(HasSelectedUserTheme ? UserThemeText + "editHint" : "settings.themeColors.hint");
@@ -75,7 +76,9 @@ public partial class SettingsEditor
             new(ThemePreference.Dark, Texts.T("theme.dark")),
             new(ThemePreference.Light, Texts.T("theme.light")),
             new(ThemePreference.System, Texts.T("r08d.settings.systemTheme")),
-            new(ThemePreference.Sepia, Texts.T("theme.sepia"))
+            new(ThemePreference.Sepia, Texts.T("theme.sepia")),
+            new(ThemePreference.ClassicDark, Texts.T("theme.classicDark")),
+            new(ThemePreference.ClassicLight, Texts.T("theme.classicLight"))
         ];
         choices.AddRange(_config.UserThemes.Themes.Select(theme => new SettingsChoice(theme.Preference, theme.Name)));
         ThemeChoices = choices.AsReadOnly();
@@ -185,11 +188,13 @@ public partial class SettingsEditor
         ThemeTokenTheme baseTheme = CurrentAccentTarget(out ThemeColorOverrides overrides);
         Color swatch = default;
         bool hasSwatch = false;
-        if (IsSelectedThemeSepia)
+        if (IsSelectedThemeFixed)
         {
-            if (TryBuiltInPalette(ThemeTokenTheme.Light) is { } light)
+            string fixedTheme = ThemePreference.Normalize(SelectedTheme?.Value ?? _config.Theme);
+            ThemeTokenTheme fixedBase = fixedTheme == ThemePreference.ClassicDark ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
+            if (TryBuiltInPalette(fixedBase) is { } light)
             {
-                ThemePalette sepia = WorkspaceThemePresets.BuildSepia(light);
+                ThemePalette sepia = WorkspaceThemePresets.BuildFixed(light, fixedTheme);
                 swatch = sepia.Colors["Workspace.Accent"];
                 Color panel = sepia.Colors["Workspace.Panel"];
                 double ratio = ContrastRules.Contrast(ThemeColorMath.Format(swatch), ThemeColorMath.Format(panel));
@@ -265,7 +270,7 @@ public partial class SettingsEditor
 
     private void PrepareAccentFlyout()
     {
-        if (_accentPicker == null || IsSelectedThemeSepia) return;
+        if (_accentPicker == null || IsSelectedThemeFixed) return;
         RefreshAccentColorDisplay();
         ThemeTokenTheme baseTheme = CurrentAccentTarget(out _);
         _accentDraftColor = _accentSavedColor;
@@ -484,8 +489,8 @@ public partial class SettingsEditor
 
     private ThemeTokenTheme SelectedBase(Window? owner) => (SelectedTheme?.Value ?? _config.Theme) switch
     {
-        ThemePreference.Dark => ThemeTokenTheme.Dark,
-        ThemePreference.Light or ThemePreference.Sepia => ThemeTokenTheme.Light,
+        ThemePreference.Dark or ThemePreference.ClassicDark => ThemeTokenTheme.Dark,
+        ThemePreference.Light or ThemePreference.Sepia or ThemePreference.ClassicLight => ThemeTokenTheme.Light,
         ThemePreference.System when Application.Current?.PlatformSettings is { } system =>
             system.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light,
         _ => owner != null && owner.ActualThemeVariant != ThemeVariant.Default
@@ -495,7 +500,7 @@ public partial class SettingsEditor
 
     private ThemeColorOverrides SelectedBuiltInColors(ThemeTokenTheme baseTheme)
     {
-        if ((SelectedTheme?.Value ?? _config.Theme) == ThemePreference.Sepia) return ThemeColorOverrides.Empty;
+        if (ThemePreference.IsFixedPalette(SelectedTheme?.Value ?? _config.Theme)) return ThemeColorOverrides.Empty;
         ThemeTokenTheme other = baseTheme == ThemeTokenTheme.Dark ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;
         return _config.ThemeOverrides.ResetTheme(other);
     }
