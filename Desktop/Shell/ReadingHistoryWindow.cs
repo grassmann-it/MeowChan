@@ -56,8 +56,7 @@ internal static class ReadingHistoryWindow
         Button clearSearch = new()
         {
             Name = ClearSearchName,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Classes = { "primary" }
+            HorizontalAlignment = HorizontalAlignment.Center
         };
         AutomationProperties.SetAutomationId(clearSearch, ClearSearchName);
 
@@ -263,16 +262,26 @@ internal static class ReadingHistoryWindow
         {
             if (entry == null) return new TextBlock();
             (string title, string detail) = ReadingHistoryMenu.Row(entry, now);
-            TextBlock titleText = new() { Text = title, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-            titleText.Classes.Add("section-title");
+            TextBlock titleText = new()
+            {
+                Text = title, FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap
+            };
             TextBlock detailText = new() { Text = detail, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
             detailText.Classes.Add("workspace-meta");
+            detailText.Classes.Add("tnum");
             Control icon = CommandBindings.Icon(ReadingHistoryMenu.ContinueCommandId);
             icon.VerticalAlignment = VerticalAlignment.Center;
-            StackPanel lines = new() { Spacing = 2, Children = { titleText, detailText } };
+            StackPanel lines = new() { Spacing = WorkspaceMetrics.Space2, Children = { titleText, detailText } };
             // A grid, not a horizontal stack: a stack measures its children without a width limit, so a long thread title never wrapped
             // and ran past the list edge at the window's minimum width (narrow-window sweep, 16.11.2026).
-            Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12, Margin = new Thickness(4, 8), Children = { icon, lines } };
+            Grid row = new()
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                ColumnSpacing = WorkspaceMetrics.Space12,
+                Margin = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space8),
+                Children = { icon, lines }
+            };
             Grid.SetColumn(lines, 1);
             AutomationProperties.SetName(row, title + ", " + detail);
             ToolTip.SetTip(row, ReadingHistoryMenu.EntryTip(entry.Position));
