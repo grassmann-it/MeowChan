@@ -9,6 +9,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -298,7 +299,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _emptyPanel = WorkspaceEmptyState.Create("SimilarPhotosEmptyPanel", string.Empty, _disabledSettingsButton, "SimilarPhotosEmptyMessage");
         _emptyPanel.IsVisible = false;
         AutomationProperties.SetAutomationId(_emptyPanel, _emptyPanel.Name!);
-        if (_emptyPanel.Sentence is { } emptySentence) AutomationProperties.SetAutomationId(emptySentence, "SimilarPhotosEmptyMessage");
+        if (_emptyPanel.Sentence is { } emptySentence)
+        {
+            AutomationProperties.SetAutomationId(emptySentence, "SimilarPhotosEmptyMessage");
+            AutomationProperties.SetLiveSetting(emptySentence, AutomationLiveSetting.Polite);
+        }
 
         StackPanel header = new()
         {
@@ -306,7 +311,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             Children = { _indexStatus, _indexProgress, _summary }
         };
         // The list and the empty state share the one body cell: the state shows only while the list has no rows.
-        Grid listHost = new() { Children = { _rowsPanel, _emptyPanel } };
+        Grid listHost = new() { Name = "SimilarPhotosBody", Children = { _rowsPanel, _emptyPanel } };
         Control body = DialogFrame.Body(listHost);
         List<Control> leading = new() { _refreshButton };
         if (_services.OpenSettings != null) leading.Add(_settingsButton);
@@ -794,21 +799,26 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private void ApplyStateText()
     {
         UpdateWindowTitle();
+        _indexStatus.IsVisible = _state is SimilarPhotosViewState.Searching or SimilarPhotosViewState.Ready
+            or SimilarPhotosViewState.Indexing or SimilarPhotosViewState.Disabled;
+        _rowsPanel.IsVisible = _items.Length > 0;
         switch (_state)
         {
             case SimilarPhotosViewState.Searching:
                 _indexStatus.Text = Texts.T("phash.status.searching");
+                _indexStatus.IsVisible = true;
                 _summary.Text = string.Empty;
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
                 _emptyPanel.IsVisible = false;
                 _disabledSettingsButton.IsVisible = false;
+                _rowsPanel.IsVisible = false;
                 break;
 
             case SimilarPhotosViewState.Ready when _lastResult is { } ready:
                 _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Ready, ready.IndexedCount, ready.EligibleCount);
                 _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, _items.Length);
-                _summary.IsVisible = _rows.Count > 0 && !string.IsNullOrEmpty(_summary.Text);
+                _summary.IsVisible = _items.Length > 0 && !string.IsNullOrEmpty(_summary.Text);
                 _indexProgress.IsVisible = false;
                 SetEmptyText(Texts.T("phash.results.empty"));
                 _disabledSettingsButton.IsVisible = false;
@@ -818,7 +828,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             case SimilarPhotosViewState.Indexing when _lastResult is { } indexing:
                 _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Indexing, indexing.IndexedCount, indexing.EligibleCount);
                 _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, _items.Length);
-                _summary.IsVisible = _rows.Count > 0 && !string.IsNullOrEmpty(_summary.Text);
+                _summary.IsVisible = _items.Length > 0 && !string.IsNullOrEmpty(_summary.Text);
                 int total = indexing.EligibleCount + (indexing.VideoPosters?.WithPoster ?? 0);
                 int indexed = indexing.IndexedCount + (indexing.VideoPosters?.Indexed ?? 0);
                 _indexProgress.Maximum = Math.Max(1, total);
@@ -831,6 +841,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
             case SimilarPhotosViewState.Disabled:
                 _indexStatus.Text = Texts.T("phash.status.disabled");
+                _indexStatus.IsVisible = true;
                 _summary.Text = string.Empty;
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
@@ -855,7 +866,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _summary.Text = string.Empty;
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
-                _emptyMessage.Text = _indexStatus.Text;
+                SetEmptyText(_indexStatus.Text);
                 _disabledSettingsButton.IsVisible = _state == SimilarPhotosViewState.VideoPostersDisabled && _services.OpenSettings != null;
                 _emptyPanel.IsVisible = true;
                 break;
@@ -881,13 +892,24 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 break;
 
             default:
-                _indexStatus.Text = Texts.T("phash.status.failed");
+                string statusKey = _state switch
+                {
+                    SimilarPhotosViewState.SourceUnavailable => "phash.status.sourceUnavailable",
+                    SimilarPhotosViewState.IndexUnavailable => "phash.status.indexUnavailable",
+                    SimilarPhotosViewState.Withdrawn => "phash.status.withdrawn",
+                    _ => "phash.status.failed"
+                };
+                string message = Texts.T(statusKey);
+                // Show the terminal message once in the centered empty state rather than repeating it in the header.
+                _indexStatus.Text = string.Empty;
+                _indexStatus.IsVisible = false;
                 _summary.Text = string.Empty;
                 _summary.IsVisible = false;
                 _indexProgress.IsVisible = false;
-                SetEmptyText(Texts.T("phash.status.failed"));
+                SetEmptyText(message);
                 _disabledSettingsButton.IsVisible = false;
                 _emptyPanel.IsVisible = true;
+                _rowsPanel.IsVisible = false;
                 break;
         }
         if (_lastResult?.VideoPosters is { } coverage)
@@ -903,6 +925,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _rowsPanel.ItemsSource = null;
         foreach (SimilarPhotoRowView row in _rows.Values) row.Dispose();
         _rows.Clear();
+        _rowsPanel.IsVisible = false;
     }
 
     private void ReleaseOrDispose(Bitmap bitmap)

@@ -12,12 +12,14 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Diagnostics;
@@ -198,11 +200,14 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Dispatcher.UIThread.RunJobs();
 
                 TextBlock indexStatus = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
+                TextBlock summary = ByName<TextBlock>(window, "SimilarPhotosSummary");
                 ProgressBar progress = ByName<ProgressBar>(window, "SimilarPhotosIndexProgress");
                 TextBlock emptyMessage = ByName<TextBlock>(window, "SimilarPhotosEmptyMessage");
 
                 Assert.Equal(SimilarPhotosViewState.Indexing, window.ViewState);
                 Assert.Equal(0, window.DisplayedRowCount);
+                Assert.False(summary.IsVisible);
+                Assert.Equal(string.Empty, summary.Text);
                 Assert.True(progress.IsVisible);
                 Assert.Equal(12d, progress.Value);
                 Assert.Equal(100d, progress.Maximum);
@@ -215,6 +220,8 @@ public sealed class PhotoSimilarityUiTests : IDisposable
 
                 Assert.Equal(SimilarPhotosViewState.Indexing, window.ViewState);
                 Assert.Equal(2, window.DisplayedRowCount);
+                Assert.True(summary.IsVisible);
+                Assert.Equal(SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, 2), summary.Text);
                 Assert.Equal(40d, progress.Value);
                 TextBlock[] distances = window.GetLogicalDescendants().OfType<TextBlock>()
                     .Where(block => block.Name == "SimilarPhotoDistance").ToArray();
@@ -233,6 +240,8 @@ public sealed class PhotoSimilarityUiTests : IDisposable
 
                 Assert.Equal(SimilarPhotosViewState.Ready, window.ViewState);
                 Assert.Equal(0, window.DisplayedRowCount);
+                Assert.False(summary.IsVisible);
+                Assert.Equal(string.Empty, summary.Text);
                 Assert.False(progress.IsVisible);
                 Assert.Equal(Texts.T("phash.status.ready", 100, 100), indexStatus.Text);
                 Assert.Equal(Texts.T("phash.results.empty"), emptyMessage.Text);
@@ -341,6 +350,127 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Assert.Equal(0d, progress.Value);
                 Assert.Equal(1d, progress.Maximum);
                 Assert.Equal(1, decodeCalls);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmptyStateAvoidsDuplicateTextAndCentersVerticallyInBodyAcrossThemesAndLanguages(bool dark) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ThemeVariant theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+            Application.Current!.RequestedThemeVariant = theme;
+
+            PhotoHashSearchStatus status = PhotoHashSearchStatus.Ready;
+            MediaLibraryEntry match = ChanPhoto("m1", "match.jpg", "42", "p10");
+            IReadOnlyList<PhotoHashMatch> matches = [];
+
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(status, 1, matches, IndexedCount: 5, EligibleCount: 5)),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null,
+                AllowsEntry: null,
+                PreviewTreatment: null,
+                DecodeThumbnailAsync: null,
+                ReleaseThumbnail: null,
+                OpenEntryAsync: null,
+                ShowInThreadAsync: null,
+                OpenSettings: () => { },
+                SourceName: "query.png");
+
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.Equal(theme, window.ActualThemeVariant);
+
+                ScrollViewer bodyScroll = ByName<ScrollViewer>(window, DialogFrame.BodyName);
+                ScrollViewer rowsScroll = ByName<ScrollViewer>(window, "SimilarPhotosRowsScroll");
+                StackPanel emptyPanel = ByName<StackPanel>(window, "SimilarPhotosEmptyPanel");
+                TextBlock indexStatus = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
+                TextBlock summary = ByName<TextBlock>(window, "SimilarPhotosSummary");
+                TextBlock emptyMessage = ByName<TextBlock>(window, "SimilarPhotosEmptyMessage");
+
+                void AssertCenteredWithoutDuplicates()
+                {
+                    window.UpdateLayout();
+                    Assert.True(emptyPanel.IsVisible);
+                    Assert.False(rowsScroll.IsVisible);
+                    Assert.False(summary.IsVisible);
+                    Assert.Equal(string.Empty, summary.Text);
+                    if (indexStatus.IsVisible)
+                        Assert.NotEqual(indexStatus.Text, emptyMessage.Text);
+
+                    Assert.True(bodyScroll.Bounds.Height > 200);
+                    Assert.True(emptyPanel.Bounds.Width > 0 && emptyPanel.Bounds.Height > 0);
+                    Point bodyOrigin = bodyScroll.TranslatePoint(default, window)!.Value;
+                    Point emptyOrigin = emptyPanel.TranslatePoint(default, window)!.Value;
+                    double bodyCenterX = bodyOrigin.X + bodyScroll.Bounds.Width / 2;
+                    double emptyCenterX = emptyOrigin.X + emptyPanel.Bounds.Width / 2;
+                    double bodyCenterY = bodyOrigin.Y + bodyScroll.Bounds.Height / 2;
+                    double emptyCenterY = emptyOrigin.Y + emptyPanel.Bounds.Height / 2;
+                    Assert.InRange(Math.Abs(emptyCenterX - bodyCenterX), 0, 2);
+                    Assert.InRange(Math.Abs(emptyCenterY - bodyCenterY), 0, 2);
+                }
+
+                // Ready + empty across every language pack
+                foreach (LanguageInfo language in Texts.Languages)
+                {
+                    Texts.SetLanguage(language.Code);
+                    await BooruTestSupport.WaitAsync(
+                        () => emptyMessage.Text == Texts.T("phash.results.empty"),
+                        $"empty message localization for {language.Code}");
+                    AssertCenteredWithoutDuplicates();
+                }
+
+                Texts.SetLanguage("en");
+                await BooruTestSupport.WaitAsync(
+                    () => emptyMessage.Text == Texts.T("phash.results.empty"),
+                    "English empty message restoration");
+
+                // Indexing + empty, Disabled, SourceUnavailable, IndexUnavailable, Withdrawn
+                foreach (PhotoHashSearchStatus emptyStatus in new[]
+                {
+                    PhotoHashSearchStatus.Indexing,
+                    PhotoHashSearchStatus.Disabled,
+                    PhotoHashSearchStatus.SourceUnavailable,
+                    PhotoHashSearchStatus.IndexUnavailable
+                })
+                {
+                    status = emptyStatus;
+                    await window.StartSearch().WaitAsync(BooruComponentDispatcher.Cancellation);
+                    Dispatcher.UIThread.RunJobs();
+                    AssertCenteredWithoutDuplicates();
+                }
+
+                window.RefreshContentBoundary();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(SimilarPhotosViewState.Withdrawn, window.ViewState);
+                AssertCenteredWithoutDuplicates();
+
+                // Matches restore the list view and summary while hiding the empty state
+                status = PhotoHashSearchStatus.Ready;
+                matches = [new PhotoHashMatch(match, Distance: 2, OccurrenceCount: 1)];
+                await window.StartSearch().WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.False(emptyPanel.IsVisible);
+                Assert.True(rowsScroll.IsVisible);
+                Assert.True(summary.IsVisible);
+                Assert.Equal(SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, 1), summary.Text);
             }
             finally
             {
