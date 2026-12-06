@@ -179,13 +179,13 @@ public sealed class WorkViewSettingsTests
 
             Assert.True(editor.ShowFooterNetwork);
             Assert.True(editor.ShowFooterDisk);
-            Assert.False(editor.ShowFooterStatus);
+            Assert.Equal("Off", editor.SelectedFooterStatistics!.Value);
             Assert.Equal(0, InterfaceGroup().Changed);
             Assert.False(InterfaceGroup().Expanded);
             Assert.False(editor.HasUnsavedChanges);
 
             editor.ShowFooterNetwork = false;
-            editor.ShowFooterStatus = true;
+            editor.SelectedFooterStatistics = editor.FooterStatisticsChoices.Single(choice => choice.Value == "Detailed");
             editor.CompactDensity = !config.CompactDensity;
             Dispatcher.UIThread.RunJobs();
             Assert.True(InterfaceGroup().Expanded);
@@ -197,7 +197,7 @@ public sealed class WorkViewSettingsTests
 
             Assert.False(editor.ShowFooterNetwork);
             Assert.False(editor.ShowFooterDisk);
-            Assert.True(editor.ShowFooterStatus);
+            Assert.Equal("Detailed", editor.SelectedFooterStatistics!.Value);
             Assert.NotEqual(config.CompactDensity, editor.CompactDensity);
             Assert.Equal(2, InterfaceGroup().Changed);
             Assert.True(editor.HasUnsavedChanges);
@@ -225,7 +225,7 @@ public sealed class WorkViewSettingsTests
             editor.RefreshConfirmedFooterDisplays();
             Dispatcher.UIThread.RunJobs();
 
-            Assert.Equal((false, false, true), (editor.ShowFooterNetwork, editor.ShowFooterDisk, editor.ShowFooterStatus));
+            Assert.Equal((false, false, "Compact"), (editor.ShowFooterNetwork, editor.ShowFooterDisk, editor.SelectedFooterStatistics!.Value));
             Assert.Equal(1, InterfaceGroup().Changed);
             Assert.True(editor.HasUnsavedChanges);
 

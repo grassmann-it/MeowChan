@@ -42,6 +42,7 @@ public partial class MainWindow
             acceptSource: source => IsFooterMenuSource(source, WorkspaceStatusBar));
         WorkspaceNavigation.AddHandler(PointerReleasedEvent, OnFooterPointerReleased, RoutingStrategies.Bubble);
         WorkspaceStatusBar.AddHandler(PointerReleasedEvent, OnFooterPointerReleased, RoutingStrategies.Bubble);
+        WorkspaceStatisticsButton.AddHandler(PointerPressedEvent, OnStatisticsPointerPressed, RoutingStrategies.Tunnel);
         GalleryHost.PropertyChanged += OnFooterCoverChanged;
         ReaderHost.PropertyChanged += OnFooterCoverChanged;
     }
@@ -52,20 +53,28 @@ public partial class MainWindow
         _footerStatusMenu?.Dispose();
         WorkspaceNavigation.RemoveHandler(PointerReleasedEvent, OnFooterPointerReleased);
         WorkspaceStatusBar.RemoveHandler(PointerReleasedEvent, OnFooterPointerReleased);
+        WorkspaceStatisticsButton.RemoveHandler(PointerPressedEvent, OnStatisticsPointerPressed);
         GalleryHost.PropertyChanged -= OnFooterCoverChanged;
         ReaderHost.PropertyChanged -= OnFooterCoverChanged;
     }
 
-    private static bool IsFooterMenuSource(object? source, Control surface)
+    private bool IsFooterMenuSource(object? source, Control surface)
     {
         if (source is not Visual visual) return false;
         foreach (Visual ancestor in visual.GetSelfAndVisualAncestors())
         {
             if (ancestor == surface) return true;
+            if (ancestor == WorkspaceStatisticsButton && surface == WorkspaceStatusBar) continue;
             if (ancestor is Button or ComboBox or Control { ContextMenu: not null } or Control { ContextFlyout: not null })
                 return false;
         }
         return false;
+    }
+
+    private void OnStatisticsPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (UseMacFooterContextClick && CanChangeFooterDisplays)
+            ContextClick.RequestOnMacControlPress(e, WorkspaceStatisticsButton);
     }
 
     // The native secondary click uses ContextRequested. Also accept a Ctrl+left
@@ -93,7 +102,7 @@ public partial class MainWindow
                 () => SaveFooterDisplay(config => config.ShowFooterNetwork = !network), icon: "activity")
             .Check("footer.disk", IoStatsDisplay.DiskTitle(), disk,
                 () => SaveFooterDisplay(config => config.ShowFooterDisk = !disk), icon: "hard-drive")
-            .Check("footer.status", Texts.T("settings.footer.statusLines"), status,
+            .Check("footer.status", Texts.T("settings.footer.statistics"), status,
                 () => SaveFooterDisplay(config => config.ShowFooterStatus = !status), icon: "info")
             .Check("footer.iconsOnly", Texts.T("settings.footer.iconsOnly"), iconsOnly,
                 () => SaveFooterDisplay(config => config.FooterIconsOnly = !iconsOnly), icon: "grid");
@@ -127,10 +136,11 @@ public partial class MainWindow
         if (_appliedFooterDisplays == displays && _appliedFooterStatusMinWidth == statusMinWidth) return;
         _appliedFooterDisplays = displays;
         _appliedFooterStatusMinWidth = statusMinWidth;
-        WorkspaceStatus.IsVisible = WorkspaceCounts.IsVisible = displays.Status;
+        WorkspaceStatisticsButton.IsVisible = displays.Status;
         FooterNetworkRate.IsVisible = displays.Network;
         FooterDiskRate.IsVisible = displays.Disk;
         WorkspaceStatusRow.FillFirst = displays.Status;
+        RefreshFooterStatistics();
         // Review of 6.12.2026 (UIX-12): the strip's visibility, the icons-only choice and the reserved width all feed one plan.
         // The strip only updates its visibility here; the next line plans once for the whole change (each plan measures the localized buttons).
         UpdateFooterStatusStrip(replan: false);
@@ -147,7 +157,7 @@ public partial class MainWindow
     /// (<see cref="ApplyFooterDisplayPreferences"/>): the change is then planned once, by the caller.</param>
     private void UpdateFooterStatusStrip(bool replan = true)
     {
-        bool showStatus = WorkspaceStatus.IsVisible || FooterNetworkRate.IsVisible
+        bool showStatus = WorkspaceStatisticsButton.IsVisible || FooterNetworkRate.IsVisible
             || FooterDiskRate.IsVisible || WorkspaceStoreWarningButton.IsVisible || _updateNotice?.IsVisible == true;
         if (!showStatus) _footerStatusMenu?.Close();
         // The status strip hides on its own when no status display is on; the navigation band keeps its row.

@@ -20,7 +20,8 @@ internal static class DownloadSafetyLimitChecks
         string media = Path.Combine(profile, "media");
         new Config { DownloadPath = media, MaxParallelDownloads = 90, ParallelDownloadsSafetyLimit = 32,
             AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
-            MinimumFreeSpaceGiB = 0, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Advanced" }.SaveConfig(profile);
+            MinimumFreeSpaceGiB = 0, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Advanced",
+            FooterStatisticsDetailed = true }.SaveConfig(profile);
         Directory.CreateDirectory(media);
         DesktopSessionHost? host = null;
         MainWindow? shell = null;
@@ -64,12 +65,13 @@ internal static class DownloadSafetyLimitChecks
                 && Config.LoadConfig(profile).ParallelDownloadsSafetyLimit == 64,
                 "Real settings save did not persist/apply requested90/cap64.");
             Require(cap.Value == 64 && cap.Text == "64", "Post-save reset lost the cap.");
-            TextBlock counts = shell.FindControl<TextBlock>("WorkspaceCounts")!;
+            Button statistics = shell.FindControl<Button>("WorkspaceStatisticsButton")!;
+            Panel counts = shell.FindControl<Panel>("WorkspaceCounts")!;
             string details = Texts.T("downloads.protectionDetails", 90, 64);
-            await Program.WaitUntilAsync(() => AutomationProperties.GetName(counts)?.Contains(details, StringComparison.Ordinal) == true);
-            Require((ToolTip.GetTip(counts)?.ToString() ?? "").Contains(details, StringComparison.Ordinal)
-                && counts.Text!.Contains(Texts.T("downloads.protectionShort", 64), StringComparison.Ordinal),
-                "Footer does not explain effective media transfers separately from watched threads.");
+            await Program.WaitUntilAsync(() => AutomationProperties.GetName(statistics)?.Contains(details, StringComparison.Ordinal) == true);
+            Require((ToolTip.GetTip(statistics)?.ToString() ?? "").Contains(details, StringComparison.Ordinal)
+                && !counts.IsVisible,
+                "The footer must explain the effective limit in its tooltip and keep the idle activity row empty.");
             Program.CaptureWindow(shell, "smoke-download-safety-limit.png");
             await CloseAsync(shell);
             await shell.DisposeAsync();

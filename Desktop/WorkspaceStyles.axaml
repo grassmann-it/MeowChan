@@ -2135,6 +2135,9 @@
     <Style Selector="TextBlock.panel-action-label">
         <Setter Property="FontWeight" Value="Normal" />
     </Style>
+    <Style Selector="Button.footer-statistics TextBlock.panel-action-label">
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
+    </Style>
     <Style Selector="Button.rating-clear">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>

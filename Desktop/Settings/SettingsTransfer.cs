@@ -727,6 +727,7 @@ public static class SettingsTransfer
             ShowFooterNetwork = source.ShowFooterNetwork,
             ShowFooterDisk = source.ShowFooterDisk,
             ShowFooterStatus = source.ShowFooterStatus,
+            FooterStatisticsDetailed = source.FooterStatisticsDetailed,
             FooterIconsOnly = source.FooterIconsOnly,
             FooterStatusMinWidth = source.FooterStatusMinWidth,
             ReaderPostWidth = source.ReaderPostWidth,

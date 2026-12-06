@@ -299,12 +299,6 @@ public partial class MainWindow
         summary.Classes.Set("tnum", true);
         bool current = DownloadResultsCurrent;
         string pending = current ? string.Empty : DownloadResultsPendingText;
-        if (!current)
-        {
-            WorkspaceCounts.Text = pending;
-            ToolTip.SetTip(WorkspaceCounts, pending);
-            AutomationProperties.SetName(WorkspaceCounts, pending);
-        }
         summary.Text = !current ? pending + (textActive && !_downloadSearchOpen ? " · " + DownloadSearchText : string.Empty)
             : textActive && !_downloadSearchOpen ? Texts.Count("downloads.searchActive", VisibleResultCount, VisibleResultCount, DownloadSearchText)
             : Texts.Count("downloads.searchCount", VisibleResultCount);

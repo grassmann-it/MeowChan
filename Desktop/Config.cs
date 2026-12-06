@@ -231,6 +231,8 @@ namespace MeowChan
         public bool ShowFooterDisk { get; set; }
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShowFooterStatus { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool FooterStatisticsDetailed { get; set; }
         /// <summary>
         /// UIX-12 (Resolve-style bottom band): show only page icons in the footer navigation strip while keeping
         /// localized labels and platform shortcuts in tooltips and accessible names.
@@ -2807,6 +2809,7 @@ namespace MeowChan
                 ShowFooterNetwork = ShowFooterNetwork,
                 ShowFooterDisk = ShowFooterDisk,
                 ShowFooterStatus = ShowFooterStatus,
+                FooterStatisticsDetailed = FooterStatisticsDetailed,
                 FooterIconsOnly = FooterIconsOnly,
                 FooterStatusMinWidth = FooterStatusMinWidth,
                 // Capture a profile's live values on the first clone and retain them when the draft is frozen.
@@ -3347,6 +3350,7 @@ namespace MeowChan
             ShowFooterNetwork = source.ShowFooterNetwork;
             ShowFooterDisk = source.ShowFooterDisk;
             ShowFooterStatus = source.ShowFooterStatus;
+            FooterStatisticsDetailed = source.FooterStatisticsDetailed;
             FooterIconsOnly = source.FooterIconsOnly;
             FooterStatusMinWidth = source.FooterStatusMinWidth;
             PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth;

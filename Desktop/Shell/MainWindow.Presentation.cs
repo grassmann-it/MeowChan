@@ -407,20 +407,6 @@ public partial class MainWindow
         RefreshStorageConfirmation();
         DesktopSessionProjection priorityFrame = _appliedSessionProjection ?? _session.Projection;
         foreach (ThreadRow row in UrlList) row.ApplyUserPriority(priorityFrame.HighPriorityWatches.Contains(row.WatchId));
-        string summary, fullSummary;
-        if (DownloadResultsCurrent)
-        {
-            summary = Texts.T("downloads.statusSummary", UrlList.Count, BoardsList.Count,
-                UrlList.Sum(row => (long)row.Queued), UrlList.Sum(row => (long)row.Active));
-            var concurrency = priorityFrame.MediaConcurrency;
-            fullSummary = summary + " · " + Texts.T("downloads.protectionDetails", concurrency.Configured, concurrency.Effective);
-            if (concurrency.DeferredSlots > 0)
-                summary += " · " + Texts.T("downloads.protectionShort", concurrency.Effective);
-        }
-        else summary = fullSummary = DownloadResultsPendingText;
-        WorkspaceCounts.Text = summary;
-        ToolTip.SetTip(WorkspaceCounts, fullSummary);
-        AutomationProperties.SetName(WorkspaceCounts, fullSummary);
         SettingsNavigationButton.IsEnabled = SettingsMenuItem.IsEnabled;
         DownloadsNavigationButton.IsEnabled = SettingsMenuItem.IsEnabled;
         RefreshCopyListUrlsButton();
@@ -433,25 +419,7 @@ public partial class MainWindow
     private void RefreshWorkspaceStatusText()
     {
         ApplyFooterDisplayPreferences(); // a retried view-preference write also publishes a confirmed configuration
-        string stateKey = _isClosing ? "shell.stopping" : _session.Projection.IsPauseTransitioning ? "shell.pausing" : _importing ? "shell.importing" : _session.Projection.View.State switch
-        {
-            DesktopSessionState.Ready => _session.Projection.IsPaused ? "shell.paused" : "shell.ready",
-            DesktopSessionState.RecoveryFailed => "shell.recoveryFailed",
-            DesktopSessionState.Stopping or DesktopSessionState.Stopped => "shell.stopping",
-            _ => "shell.starting"
-        };
-        // A running storage check is background work of a ready session: it takes the state text until it ends.
-        string statusText = (stateKey is "shell.ready" or "shell.paused") && StorageCheckStatus is { } checking
-            ? checking : Texts.T(stateKey);
-        WorkspaceStatus.Text = statusText;
-        string? startupError = _session.StartupError;
-        string statusTip = string.IsNullOrWhiteSpace(startupError)
-            ? statusText
-            : string.Equals(statusText, startupError, StringComparison.Ordinal)
-                ? startupError
-                : statusText + Environment.NewLine + startupError;
-        ToolTip.SetTip(WorkspaceStatus, statusTip);
-        AutomationProperties.SetName(WorkspaceStatus, statusTip);
+        RefreshFooterStatistics();
         RefreshStoreLimitWarning();
     }
 

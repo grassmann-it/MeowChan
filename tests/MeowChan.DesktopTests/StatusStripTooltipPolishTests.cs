@@ -37,6 +37,7 @@ public sealed class StatusStripTooltipPolishTests : IDisposable
             MainWindow window = fixture.Window;
             DesktopSessionHost session = fixture.WindowField<DesktopSessionHost>("_session");
             TextBlock status = fixture.Find<TextBlock>("WorkspaceStatus");
+            Button statistics = fixture.Find<Button>("WorkspaceStatisticsButton");
             ShrinkRowPanel row = fixture.Find<ShrinkRowPanel>("WorkspaceStatusRow");
             BooruReviewTestPlatform.Resize(window, 800);
 
@@ -54,37 +55,39 @@ public sealed class StatusStripTooltipPolishTests : IDisposable
                 fixture.Layout();
 
                 string expectedStatus = Texts.T("shell.paused");
+                string totals = Texts.T("downloads.statusSummary", 0, 0, 0, 0);
+                string open = Texts.T("footer.statistics.open", Texts.T("nav.status"));
                 Assert.Equal(expectedStatus, status.Text);
-                Assert.Equal(expectedStatus, ToolTip.GetTip(status));
-                Assert.Equal(expectedStatus, AutomationProperties.GetName(status));
+                AssertDetails(expectedStatus, totals);
 
                 // Subsequent ticks and ShrinkRowPanel arranges must keep the full-text tooltip intact.
                 fixture.CallWindow("RefreshWorkspaceStatusText");
                 row.InvalidateArrange();
                 fixture.Layout();
-                Assert.Equal(expectedStatus, ToolTip.GetTip(status));
-                Assert.Equal(expectedStatus, AutomationProperties.GetName(status));
+                AssertDetails(expectedStatus, totals);
 
                 // With a startup error set, the tooltip carries both the status text and the error (without duplicating identical text).
                 SetStartupError(session, "Storage relocation warning");
                 fixture.CallWindow("RefreshWorkspaceStatusText");
                 fixture.Layout();
-                string expectedCombined = expectedStatus + Environment.NewLine + "Storage relocation warning";
-                Assert.Equal(expectedCombined, ToolTip.GetTip(status));
-                Assert.Equal(expectedCombined, AutomationProperties.GetName(status));
+                AssertDetails(expectedStatus, "Storage relocation warning", totals);
 
                 SetStartupError(session, expectedStatus);
                 fixture.CallWindow("RefreshWorkspaceStatusText");
                 fixture.Layout();
-                Assert.Equal(expectedStatus, ToolTip.GetTip(status));
-                Assert.Equal(expectedStatus, AutomationProperties.GetName(status));
+                AssertDetails(expectedStatus, totals);
 
                 // Clearing the startup error keeps the full status text as tooltip instead of null.
                 SetStartupError(session, null);
                 fixture.CallWindow("RefreshWorkspaceStatusText");
                 fixture.Layout();
-                Assert.Equal(expectedStatus, ToolTip.GetTip(status));
-                Assert.Equal(expectedStatus, AutomationProperties.GetName(status));
+                AssertDetails(expectedStatus, totals);
+
+                void AssertDetails(params string[] lines)
+                {
+                    Assert.Equal(string.Join(Environment.NewLine, lines), ToolTip.GetTip(statistics));
+                    Assert.Equal(string.Join(Environment.NewLine, lines.Prepend(open)), AutomationProperties.GetName(statistics));
+                }
             }
             finally
             {
