@@ -91,9 +91,9 @@ internal readonly record struct BottomDockPlan(
     internal bool ShowsGrip => Placement.Mode == DockMode.Pinned;
     internal bool UsesOverlayWhenOpened => !CanPinHalf;
 
-    /// <summary>Downloads starts half-open because Posts/Media moved out of its right panel; every other view starts on the rail.</summary>
+    /// <summary>Downloads starts hidden; every other view starts on the rail.</summary>
     internal static DockMode DefaultMode(BottomDockViewKind view) =>
-        view == BottomDockViewKind.Downloads ? DockMode.Pinned : DockMode.Rail;
+        view == BottomDockViewKind.Downloads ? DockMode.Hidden : DockMode.Rail;
 
     internal static DockWish DefaultWish(BottomDockViewKind view, BottomDockLimits limits) =>
         new(DefaultMode(view), limits.Normalize().DefaultHeight);

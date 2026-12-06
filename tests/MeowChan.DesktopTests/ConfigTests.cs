@@ -1149,12 +1149,28 @@ public sealed class ConfigTests
     [Fact]
     public void ViewsStartInTheirDefaultDockStateUntilSomethingIsRemembered()
     {
-        // Startzustand: Downloads „halb", weil Posts und Medien dort schon sichtbar sind; überall sonst „Schiene".
         Config config = new() { BottomDockDefaultHeight = 360 };
         Assert.Empty(config.BottomDockViews);
-        Assert.Equal(new BottomDockViewState(DockMode.Pinned, 360, null), config.GetBottomDockState(BottomDockViewKind.Downloads));
+        Assert.Equal(new BottomDockViewState(DockMode.Hidden, 360, null), config.GetBottomDockState(BottomDockViewKind.Downloads));
         foreach (BottomDockViewKind view in new[] { BottomDockViewKind.Archive, BottomDockViewKind.Media, BottomDockViewKind.Gallery })
             Assert.Equal(new BottomDockViewState(DockMode.Rail, 360, null), config.GetBottomDockState(view));
+    }
+
+    [Theory]
+    [InlineData(false, (int)DockMode.Hidden)]
+    [InlineData(true, (int)DockMode.Pinned)]
+    public void LegacyDownloadsDefaultIsHiddenAndAnExplicitHalfDockSurvives(bool explicitChoice, int expectedMode)
+    {
+        using TempDirectory directory = new();
+        string downloads = explicitChoice ? """ ,"Downloads":{"Mode":"Pinned","Height":280,"TabId":"posts"} """ : "";
+        File.WriteAllText(SettingsPath(directory),
+            """{"BottomDockViews":{"Archive":{"Mode":"Full","Height":320,"TabId":"media"}""" + downloads + "}}");
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal((DockMode)expectedMode, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
+        Assert.Equal(new BottomDockViewState(DockMode.Full, 320, "media"), loaded.GetBottomDockState(BottomDockViewKind.Archive));
+        loaded.SaveConfig(directory.Path);
+        Assert.Equal((DockMode)expectedMode, Config.LoadConfig(directory.Path).GetBottomDockState(BottomDockViewKind.Downloads).Mode);
     }
 
     [Theory]
@@ -1260,7 +1276,7 @@ public sealed class ConfigTests
         Assert.Null(loaded.LoadWarning);
         Assert.Equal(120, loaded.RecheckTimer);
         Assert.Empty(loaded.BottomDockViews);
-        Assert.Equal(DockMode.Pinned, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
+        Assert.Equal(DockMode.Hidden, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
         loaded.Validate();
     }
 
@@ -1279,7 +1295,7 @@ public sealed class ConfigTests
         Assert.Null(loaded.LoadWarning);
         // No usable height: the default height (280) applies; the other views are not remembered at all.
         Assert.Equal(new BottomDockViewState(mode, height, tabId), loaded.GetBottomDockState(BottomDockViewKind.Media));
-        Assert.Equal(DockMode.Pinned, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
+        Assert.Equal(DockMode.Hidden, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
         loaded.Validate();
     }
 
@@ -1316,7 +1332,7 @@ public sealed class ConfigTests
         Config loaded = Config.LoadConfig(directory.Path);
         Assert.Null(loaded.LoadWarning);
         Assert.Equal("Pinned", loaded.BottomDockViews["Reader"].Mode);
-        Assert.Equal(DockMode.Pinned, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
+        Assert.Equal(DockMode.Hidden, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
         loaded.SaveConfig(directory.Path);
         Assert.Equal("Pinned", Config.LoadConfig(directory.Path).BottomDockViews["Reader"].Mode);
 

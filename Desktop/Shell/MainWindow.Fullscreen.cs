@@ -884,9 +884,16 @@ public partial class MainWindow
             { _pluginsPage.CancelDiscardConfirmation(); e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Sources && _gallery == null && !_largeReaderOpen && _sourcesPage?.TryDismissMergedLayer() == true)
             { e.Handled = true; return; }
-            // MR-04 / BD-04: the picture preview and the opened reply belong to the dock, which takes Esc itself while the focus is
-            // inside it (preview, open post, full -> half, focus back; Esc never closes the dock). This window route closes the details panel.
-            if (_selectedPage == WorkspacePage.Downloads && DownloadsDock?.IsFocusWithinDock == true) return;
+            if (_selectedPage == WorkspacePage.Downloads)
+            {
+                if (DownloadsDock?.IsFocusWithinDock == true) return;
+                if (WorkspaceInspector.IsKeyboardFocusWithin
+                    && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorRecentList.FoldOpenPost()))
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
             if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible)
             {
                 // An open removal question owns the first Escape; only a plain inspector closes here.

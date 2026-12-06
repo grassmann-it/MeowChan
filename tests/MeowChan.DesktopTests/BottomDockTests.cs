@@ -123,7 +123,7 @@ public sealed class BottomDockTests
     [Fact]
     public void DownloadsStartsHalfAndEveryOtherViewStartsOnTheRail()
     {
-        Assert.Equal(DockMode.Pinned, BottomDockPlan.DefaultMode(BottomDockViewKind.Downloads));
+        Assert.Equal(DockMode.Hidden, BottomDockPlan.DefaultMode(BottomDockViewKind.Downloads));
         foreach (BottomDockViewKind view in new[] { BottomDockViewKind.Archive, BottomDockViewKind.Media, BottomDockViewKind.Gallery })
             Assert.Equal(DockMode.Rail, BottomDockPlan.DefaultMode(view));
         Assert.Equal(280, BottomDockPlan.DefaultWish(BottomDockViewKind.Downloads, BottomDockLimits.Default).Extent);

@@ -181,7 +181,7 @@ public sealed class MediaBottomDockTests : IDisposable
         BottomDockViewState chosen = new(DockMode.Pinned, 300, MediaDockRules.ThreadTab);
         config.SetBottomDockState(BottomDockViewKind.Media, chosen);
         Assert.Equal(chosen, config.GetBottomDockState(BottomDockViewKind.Media));
-        Assert.Equal(DockMode.Pinned, config.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
+        Assert.Equal(DockMode.Hidden, config.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
         Assert.Equal(DockMode.Rail, config.GetBottomDockState(BottomDockViewKind.Archive).Mode);
     }
 

@@ -1,7 +1,8 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
+using Avalonia.Automation;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -49,17 +50,18 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();
 
-        TextBlock subjectBlock = fixture.Find<TextBlock>("InspectorPostSubject");
         SelectableTextBlock titleBlock = fixture.Find<SelectableTextBlock>("InspectorTitle");
         Assert.Equal("Thread 1", titleBlock.Text);
 
         InvokeApplyInspectorPosts(window, "  thread 1  ");
-        Assert.Equal("  thread 1  ", subjectBlock.Text);
-        Assert.False(subjectBlock.IsVisible);
+        ListBox posts = fixture.Find<ListBox>("InspectorRecentList");
+        Assert.Null(Assert.IsType<InspectorRecentPost>(Assert.Single(posts.Items)).Subject);
 
         InvokeApplyInspectorPosts(window, "Distinct opening subject");
-        Assert.Equal("Distinct opening subject", subjectBlock.Text);
-        Assert.True(subjectBlock.IsVisible);
+        fixture.Layout();
+        Assert.Equal("Distinct opening subject", Assert.IsType<InspectorRecentPost>(Assert.Single(posts.Items)).Subject);
+        TextBlock subject = posts.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "RecentPostSubject");
+        Assert.True(subject.IsEffectivelyVisible);
         return Task.CompletedTask;
     });
 
@@ -77,7 +79,7 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
     public void WideBottomDockMediaLoadingShowsMoreThanThreeSkeletonTiles() => RunWithGrid(fixture =>
     {
         MainWindow window = fixture.Window;
-        window.DownloadsDock.SelectTab(MainWindow.DockMediaTab);
+        window.DownloadsDock.Open(MainWindow.DockMediaTab);
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
         fixture.Layout();
@@ -93,47 +95,21 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
     });
 
     [Fact]
-    public void InspectorDockLinkHasArrowDownWrappingIconTemplateAndStringContent() => RunWithGrid(fixture =>
+    public void DetailsTabsFollowTheLanguageAndKeepAccessibleNames() => RunWithGrid(fixture =>
     {
-        MainWindow window = fixture.Window;
-        fixture.Layout();
-
-        Button dockLink = fixture.Find<Button>("InspectorDockLink");
-        Assert.NotNull(dockLink.ContentTemplate);
-        Assert.Equal("arrow-down", IconButtons.KeyOf(dockLink));
-        string enLabel = Assert.IsType<string>(dockLink.Content);
-        Assert.Equal(Texts.T("bottomDock.openPostsMedia"), enLabel);
-
-        Control built = Assert.IsAssignableFrom<Control>(dockLink.ContentTemplate.Build(dockLink.Content));
-        Grid layout = Assert.IsType<Grid>(built);
-        TextBlock text = Assert.Single(layout.Children.OfType<TextBlock>());
-        Assert.Equal(TextWrapping.Wrap, text.TextWrapping);
-        Assert.Equal(enLabel, text.Text);
-
         Texts.SetLanguage("ru");
         fixture.CallWindow("LocalizeInspectorMedia");
-        Assert.Equal("Посты и медиа в нижней панели", Assert.IsType<string>(dockLink.Content));
-        Assert.NotNull(dockLink.ContentTemplate);
+
+        foreach (var (name, label) in new[] { ("InspectorPostTab", "Посты"), ("InspectorMediaTab", "Медиа"),
+            ("InspectorRepliesTab", Texts.T("bottomDock.tab.replies")) })
+        {
+            TabItem tab = fixture.Find<TabItem>(name);
+            Assert.Equal(label, Assert.IsType<TextBlock>(tab.Header).Text);
+            Assert.Equal(label, AutomationProperties.GetName(tab));
+        }
+        Assert.Null(fixture.Window.FindControl<Control>("InspectorDockLink"));
         return Task.CompletedTask;
     });
-
-    [Fact]
-    public void RussianBottomDockTextsAreCompactAndConsistent()
-    {
-        Texts.SetLanguage("ru");
-        string posts = Texts.T("bottomDock.tab.posts");
-        string media = Texts.T("bottomDock.tab.media");
-        string open = Texts.T("bottomDock.openPostsMedia");
-
-        Assert.Equal("Посты", posts);
-        Assert.Equal("Медиа", media);
-        Assert.Equal("Посты и медиа в нижней панели", open);
-        Assert.False(string.IsNullOrWhiteSpace(posts));
-        Assert.False(string.IsNullOrWhiteSpace(media));
-        Assert.False(string.IsNullOrWhiteSpace(open));
-        Assert.Contains(posts, open, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(media, open, StringComparison.OrdinalIgnoreCase);
-    }
 
     private static void InvokeApplyInspectorPosts(MainWindow window, string? subject)
     {

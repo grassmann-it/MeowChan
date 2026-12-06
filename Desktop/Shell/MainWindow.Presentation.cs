@@ -228,6 +228,7 @@ public partial class MainWindow
                     _workspaceNarrowInspectorVisible = _normalWorkspaceNarrowInspectorVisible;
                 }
                 _appliedWorkspaceMode = mode;
+                InspectorPreviewTabs.SelectedIndex = _config.GetLayoutProfile(mode).InspectorShowsMedia ? 1 : 0;
                 _workViews.Set(view);
                 ApplyArchiveModePreferences();
             }
@@ -502,9 +503,10 @@ public partial class MainWindow
         if (IsDownloadsWatcherTab)
         {
             InspectorSummaryScroll.IsVisible = InspectorFooter.IsVisible = false;
-            InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorDockSummary.IsVisible = _inspectorPostsWanted = false;
+            InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorPreviewHeader.IsVisible = _inspectorPostsWanted = false;
+            SetInspectorRepliesVisible(false);
+            SizeInspectorSummary();
             ClearInspectorPreviews();
-            RefreshDownloadsDockSelection(false);
             BindInspectorCopyValues(null, null, null);
             RefreshInspectorOptions([], false);
             RenderDownloadsWatcherInspector();
@@ -526,7 +528,6 @@ public partial class MainWindow
         BoardRow[] boards = selected is BoardRow ? SelectedBoards() : [];
         int count = threads.Length + boards.Length;
         bool single = count == 1;
-        // BD-04: Posts and Media belong to the bottom dock, so they follow the selection whether or not the details panel is open.
         if (!WorkspaceInspector.IsVisible)
         {
             RefreshInspectorPreviews(selected, single);
@@ -549,7 +550,6 @@ public partial class MainWindow
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
         InspectorSourceDetails.IsVisible = single && (_inspectorSourceDetailsOpen || !isThread);
-        InspectorMediaSection.IsVisible = isThread;
         InspectorStatusChip.IsVisible = single;
         InspectorOpenFolderButton.IsVisible = single;
         InspectorOpenBrowserButton.IsVisible = single;

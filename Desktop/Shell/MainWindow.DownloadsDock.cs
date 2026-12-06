@@ -1,19 +1,12 @@
-using System;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls.Docking;
-using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-/// <summary>
-/// BD-04: the Downloads view's bottom dock. Posts and Media moved out of the narrow details panel into a dock under the thread
-/// table: the table stays the main area, the panel on the right keeps what the selected thread is (facts, actions, the opening post's
-/// short form) and the dock shows what lies around it. A closed dock (rail or zu) starts no read at all.
-/// </summary>
+/// <summary>The optional Downloads bottom dock and its shared Mini-Reader content.</summary>
 public partial class MainWindow
 {
     internal const string DockPostsTab = "posts";
@@ -34,13 +27,12 @@ public partial class MainWindow
     private BottomDockViewState? _pendingDownloadsDockState;
     private BottomDockViewState? _pendingArchiveDockState;
     private BottomDockViewState? _pendingMediaDockState;
-    private (bool Previews, string? Tab) _syncedDockPreviews;
-    private bool _applyingDockState;
-    private bool _downloadsDockVisible;
+    private (bool InDock, string? Tab) _syncedInspectorPreview;
+    private bool _downloadsPreviewWindowVisible;
 
-    /// <summary>The dock is open and laid out, so Posts or Media (whichever tab is active) may read; closed, they read nothing.</summary>
+    /// <summary>The optional dock is open and can host the Mini-Reader.</summary>
     internal bool DownloadsDockShowsPreviews =>
-        _downloadsDockVisible && DownloadsDock is { HasPlan: true, IsEffectivelyVisible: true, Suppressed: false } dock && dock.Plan.IsBodyOpen;
+        _downloadsPreviewWindowVisible && DownloadsDock is { HasPlan: true, IsEffectivelyVisible: true, Suppressed: false } dock && dock.Plan.IsBodyOpen;
 
     private void InitializeDownloadsDock()
     {
@@ -61,55 +53,29 @@ public partial class MainWindow
             new BottomDockTab(DockMediaTab, BuildDownloadsDockBody, titleKey: "bottomDock.tab.media"),
             new BottomDockTab(DockRepliesTab, BuildDownloadsDockBody, titleKey: "bottomDock.tab.replies")
         ]);
-        ApplyRememberedDownloadsDock();
+        dock.ApplyState(_config.GetBottomDockState(BottomDockViewKind.Downloads));
         // Esc inside the dock: the picture preview, then the open post (the host adds full -> half and the focus back; it never closes).
-        dock.TryDismissLightbox = () => FocusManager?.GetFocusedElement() is { } focused
-            && (InspectorMediaGrid.TryDismissKeyboardPreview(focused) || InspectorOpeningMedia.TryDismissKeyboardPreview(focused));
+        dock.TryDismissLightbox = () => InspectorMediaGrid.TryDismissKeyboardPreview(FocusManager?.GetFocusedElement());
         dock.TryDismissOpenPost = () => InspectorRecentList.FoldOpenPost();
         dock.StateChanged += OnDownloadsDockStateChanged;
         dock.ActiveTabChanged += _ => SyncDownloadsDockPreviews();
         dock.OverlayOpening += OnDownloadsDockOverlayOpening;
-        dock.SizeChanged += (_, _) => SyncDownloadsDockPreviews();
+        dock.PlanChanged += SyncDownloadsDockPreviews;
         ThumbnailViewport.TrackWindow(dock, visible =>
         {
-            _downloadsDockVisible = visible;
+            if (_downloadsPreviewWindowVisible == visible) return;
+            _downloadsPreviewWindowVisible = visible;
+            if (!visible) PauseInspectorPreviews();
             SyncDownloadsDockPreviews();
+            if (visible) _workspaceRefresh?.Request();
         });
     }
 
-    /// <summary>Both tabs show one body: the post list and the media grid are two faces of it, selected by the active tab.</summary>
-    private Grid BuildDownloadsDockBody()
+    private Grid BuildDownloadsDockBody() => _downloadsDockBody ??= new Grid
     {
-        if (_downloadsDockBody != null) return _downloadsDockBody;
-        Panel store = DownloadsDockStore;
-        store.Children.Remove(InspectorPostBody);
-        store.Children.Remove(InspectorMediaBody);
-        store.Children.Remove(InspectorMediaSettings);
-        Grid lists = new();
-        lists.Children.Add(InspectorPostBody);
-        lists.Children.Add(InspectorMediaBody);
-        lists.Children.Add(BuildInspectorReplies());
-        Grid body = new() { Name = "DownloadsDockBody", ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        Grid.SetColumn(InspectorMediaSettings, 1);
-        body.Children.Add(lists);
-        body.Children.Add(InspectorMediaSettings);
-        return _downloadsDockBody = body;
-    }
-
-    /// <summary>
-    /// The remembered state of the view (half, rail, zu or full, the chosen height, the active tab). A profile that never used the dock
-    /// but chose the Media tab of the old details panel keeps that choice as its first dock tab.
-    /// </summary>
-    private void ApplyRememberedDownloadsDock()
-    {
-        BottomDockViewState state = _config.GetBottomDockState(BottomDockViewKind.Downloads);
-        if (state.ActiveTabId == null && !_config.BottomDockViews.ContainsKey(BottomDockViewPreference.Key(BottomDockViewKind.Downloads))
-            && _config.GetLayoutProfile(_config.WorkspaceMode).InspectorShowsMedia)
-            state = state with { ActiveTabId = DockMediaTab };
-        _applyingDockState = true;
-        try { DownloadsDock.ApplyState(state); }
-        finally { _applyingDockState = false; }
-    }
+        Name = "DownloadsDockBody",
+        ColumnDefinitions = new ColumnDefinitions("*,Auto")
+    };
 
     /// <summary>After the settings were saved: the dock takes the new limits, the remembered height stays what the person chose.</summary>
     private void ApplyDownloadsDockPreferences()
@@ -157,63 +123,46 @@ public partial class MainWindow
         if (DownloadsDock == null) return;
         DownloadsDock.ForceOverlay = narrow;
         DownloadsDock.Suppressed = IsDownloadsWatcherTab;
-        UpdateInspectorOpSummary();
         SyncDownloadsDockPreviews();
     }
 
     private void OnDownloadsDockStateChanged(BottomDockViewState state)
     {
-        if (_applyingDockState) return;
         // A drag reports every step: the window's preference timer saves the last one.
         _pendingDownloadsDockState = state;
         QueueWindowPreferences();
         SyncDownloadsDockPreviews();
     }
 
-    /// <summary>
-    /// Posts and Media follow the dock: they refresh when the dock opens, closes or changes its tab, and only then (a height drag
-    /// does not re-read anything).
-    /// </summary>
     private void SyncDownloadsDockPreviews()
     {
         if (!_workspaceInitialized || _isClosing) return;
-        (bool Previews, string? Tab) now = (DownloadsDockShowsPreviews, DownloadsDock.ActiveTabId);
-        if (now == _syncedDockPreviews) return;
-        bool tabChanged = !string.Equals(now.Tab, _syncedDockPreviews.Tab, StringComparison.Ordinal);
-        _syncedDockPreviews = now;
-        if (tabChanged)
+        bool inDock = DownloadsDockShowsPreviews;
+        string? dockTab = inDock ? DownloadsDock.ActiveTabId : null;
+        if ((inDock, dockTab) == _syncedInspectorPreview) return;
+
+        if (inDock != _syncedInspectorPreview.InDock)
         {
-            ++_inspectorMediaVisit;
-            CancelInspectorPostVisit();
+            InspectorMediaSettings.Flyout?.Hide();
+            Grid fromContent = inDock ? InspectorPreviewSlot : _downloadsDockBody!;
+            Grid fromSettings = inDock ? InspectorPreviewHeaderGrid : _downloadsDockBody!;
+            fromContent.Children.Remove(InspectorPreviewContent);
+            fromSettings.Children.Remove(InspectorMediaSettings);
+            Grid toContent = inDock ? BuildDownloadsDockBody() : InspectorPreviewSlot;
+            Grid toSettings = inDock ? toContent : InspectorPreviewHeaderGrid;
+            toContent.Children.Add(InspectorPreviewContent);
+            toSettings.Children.Add(InspectorMediaSettings);
         }
-        RefreshWorkspaceInspector();
+
+        _syncedInspectorPreview = (inDock, dockTab);
+        RefreshInspectorPreviewTab();
     }
 
-    /// <summary>The count of the thread's pictures is the Media tab's badge; null while it is not known.</summary>
-    private void SetDownloadsDockMediaBadge(int? count) =>
-        DownloadsDock?.SetTabBadge(DockMediaTab, count is int media && media > 0 ? media.ToString(Texts.Culture) : null);
-
-    /// <summary>What the dock shows depends on the selection: no selected thread, nothing to list.</summary>
-    private void RefreshDownloadsDockSelection(bool hasSelection)
+    private void ToggleDownloadsBottomDock()
     {
-        if (DownloadsDock == null) return;
-        if (!hasSelection) SetDownloadsDockMediaBadge(null);
-        UpdateInspectorOpSummary();
+        if (DownloadsDock.CaptureState().Mode == DockMode.Hidden) DownloadsDock.Open();
+        else DownloadsDock.Close(restoreFocus: true);
     }
-
-    /// <summary>
-    /// The details panel keeps the opening post's short form (its own tile, filled by the same read as the post list) and the way to the
-    /// dock, which carries the rest of the thread. Both belong to a selected thread and an open panel.
-    /// </summary>
-    private void UpdateInspectorOpSummary()
-    {
-        InspectorDockSummary.IsVisible = WorkspaceInspector.IsVisible && GetWorkspaceSelection() is ThreadRow;
-        InspectorOpeningPost.IsVisible = InspectorDockSummary.IsVisible && _inspectorPostResult is { Projection.Opening: not null } result
-            && result.Stamp.Capture.Watch == _inspectorSelectionWatch && result.Stamp.Capture.Thread == _inspectorSelectionThread
-            && InspectorPostSettingsCurrent(result.Stamp) && AllowsInspectorThread(result.Stamp.Capture.Thread);
-    }
-
-    private void OnInspectorDockLinkClick(object? sender, RoutedEventArgs e) => DownloadsDock.Open(focusDock: true);
 
     // A narrow window's overlay dock closes that window's details overlay (never two overlays at once).
     private void OnDownloadsDockOverlayOpening()

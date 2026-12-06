@@ -9,7 +9,6 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
-using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -32,69 +31,66 @@ internal static class DownloadsInspectorChecks
             Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
             var tiles = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
-            // BD-04: Posts and Media are the tabs of the Downloads bottom dock.
-            var previews = window.DownloadsDock;
-            var openingMedia = window.FindControl<InspectorMediaGrid>("InspectorOpeningMedia")!;
-            var recent = window.FindControl<ListBox>("InspectorRecentList")!;
-            Require(previews.ActiveTabId == MainWindow.DockPostsTab, "The Posts tab was not the default.");
-            await Program.WaitUntilAsync(() => recent.ItemCount == 10 && Loaded(openingMedia), Details);
-            var openingPanel = (MediaTilePanel)openingMedia.ItemsPanelRoot!;
-            Require(!openingPanel.FitSquareCells && openingPanel.Columns == 1
-                && openingPanel.ItemHeight == openingPanel.ColumnWidth, "The opening post stopped using its fixed preview size.");
+            var previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+            var recent = window.FindControl<InspectorRecentPostList>("InspectorRecentList")!;
+            Require(previews.SelectedIndex == 0 && !window.DownloadsDock.Plan.IsVisible
+                && inspector.IsVisualAncestorOf(recent), "Details did not start with the Posts tab and a hidden bottom dock.");
+            await Program.WaitUntilAsync(() => recent.ItemCount == 10 && OpeningRow() is { } row && HasBitmap(row), Details);
+            var openingMedia = Part<InspectorPostMediaView>(OpeningRow()!, "RecentPostMedia");
+            Require(openingMedia.IsEffectivelyVisible && openingMedia.Bounds.Width >= OpeningRow()!.Bounds.Width * .8 - 1,
+                "The opening post did not display media across the panel.");
             var workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
             var splitter = window.FindControl<GridSplitter>("WorkspaceInspectorSplitter")!;
             Require(splitter.IsEffectivelyVisible && splitter.ResizeBehavior == GridResizeBehavior.PreviousAndNext
                 && workspace.ColumnDefinitions[2].MinWidth == 288 && workspace.ColumnDefinitions[2].MaxWidth == 720,
                 "The docked inspector splitter did not constrain the details column.");
-            Require(window.FindControl<TextBlock>("InspectorPostSubject")!.Text == "Alpine light",
+            Require(Part<TextBlock>(OpeningRow()!, "RecentPostSubject").Text == "Alpine light",
                 "The opening post subject was not shown.");
             Require(tiles.ItemCount == 0, "The media tab was populated before being selected.");
+            Require(AutomationProperties.GetLabeledBy(Part<ReaderBodyTextBlock>(OpeningRow()!, "RecentPostText")) is TextBlock,
+                "The post text did not inherit the post metadata label.");
             Require(((InspectorRecentPost)recent.Items[0]!).Id == ShowcaseData.Hero.Thread
                 && ((InspectorRecentPost)recent.Items[1]!).Id == ShowcaseData.InspectorLongReply,
                 "The opening post and most recent reply were out of order.");
 
             window.Hide();
-            Require(!Loaded(openingMedia), "Hiding the window retained the opening post bitmap.");
+            Require(!HasBitmap(openingMedia), "Hiding the window retained the opening post bitmap.");
             window.Show();
-            await Program.WaitUntilAsync(() => Loaded(openingMedia), Details);
+            await Program.WaitUntilAsync(() => OpeningRow() is { } row && HasBitmap(row), Details);
             await CaptureThemesAsync(window, "post");
 
-            ReaderBodyTextBlock body = window.FindControl<ReaderBodyTextBlock>("InspectorPostText")!;
+            ListBoxItem openingRow = OpeningRow()!;
+            ReaderBodyTextBlock body = Part<ReaderBodyTextBlock>(openingRow, "RecentPostText");
             ReaderBodyDocument document = body.Document!;
-            body.Expanded = true;
             object? posts = recent.ItemsSource;
             await synthetic.UpdateAsync(first with { Snapshot = first.Snapshot with { CompletedMedia = 7 } });
-            Require(body.Expanded && ReferenceEquals(document, body.Document) && ReferenceEquals(posts, recent.ItemsSource),
-                "A media completion replaced or folded the post projection.");
+            Require(recent.OpenPostId == ShowcaseData.Hero.Thread && ReferenceEquals(document, body.Document)
+                && ReferenceEquals(posts, recent.ItemsSource), "A media completion replaced or folded the post projection.");
             window.ArchivePage.ReaderView.HideMedia = true;
-            Require(!openingMedia.IsVisible && openingMedia.ItemCount == 0 && !HasBitmap(recent)
-                && body.Expanded && ReferenceEquals(document, body.Document),
+            Require(!HasBitmap(recent) && recent.OpenPostId == ShowcaseData.Hero.Thread && ReferenceEquals(document, body.Document),
                 "Hiding reader media did not retire the post thumbnails or disturbed the captured text.");
             window.ArchivePage.ReaderView.HideMedia = false;
-            await Program.WaitUntilAsync(() => Loaded(openingMedia), Details);
-            body.Expanded = false;
+            await Program.WaitUntilAsync(() => OpeningRow() is { } row && HasBitmap(row), Details);
 
             ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
-            openingMedia.SelectedIndex = 0;
-            ListBoxItem openingTile = (ListBoxItem)openingMedia.ContainerFromIndex(0)!;
             window.Activate();
             await Program.WaitUntilAsync(() => window.IsActive, Details);
-            openingTile.Focus();
-            ShowBorrowedPreview(openingTile);
-            Press(openingTile, Key.Escape);
-            Require(Overlay(openingTile) == null && window.FindControl<Border>("WorkspaceInspector")!.IsVisible
-                && openingTile.IsFocused, "Escape closed the inspector or moved focus instead of dismissing the preview.");
-            Press(openingTile, Key.Enter);
+            Require(openingRow.Focus(), "The opening post could not take focus.");
+            Press(openingRow, Key.Space);
             await Program.WaitUntilAsync(() => gallery.IsVisible
                 && gallery.Content is GalleryViewer { CurrentEntry.Post.PostId: "900000001" }, Details);
-            Require(((GalleryViewer)gallery.Content!).Filmstrip.Count == 8, "The opening thumbnail did not open the full thread gallery.");
+            Require(((GalleryViewer)gallery.Content!).Filmstrip.Count == 8, "The opening post did not open the full thread gallery.");
             CloseGallery((GalleryViewer)gallery.Content!);
-            await Program.WaitUntilAsync(() => !gallery.IsVisible && openingTile.IsFocused && Loaded(openingMedia), Details);
+            await Program.WaitUntilAsync(() => !gallery.IsVisible && openingRow.IsFocused && HasBitmap(openingRow), Details);
+            Press(openingRow, Key.Escape);
+            Require(!Part<StackPanel>(openingRow, "RecentPostDetails").IsVisible && inspector.IsVisible
+                && openingRow.IsFocused, "Escape did not fold the opening post and keep focus in Details.");
 
+            ListBoxItem? OpeningRow() => recent.ContainerFromIndex(0) as ListBoxItem;
             ContentControl reader = window.FindControl<ContentControl>("ReaderHost")!;
             ListBox readerPosts = window.ArchivePage.FindControl<ListBox>("ArchivePosts")!;
             Control longReply = await RealizeRecentAsync(0);
-            InspectorRecentPost longPost = (InspectorRecentPost)recent.Items[0]!;
+            InspectorRecentPost longPost = (InspectorRecentPost)longReply.DataContext!;
             Require(!longPost.Excerpt.Contains(ShowcaseData.InspectorReplyTail, StringComparison.Ordinal) && !HasBitmap(longReply),
                 "The collapsed text-only reply showed the full text or an unrelated picture.");
             longReply.Focus();
@@ -184,14 +180,13 @@ internal static class DownloadsInspectorChecks
             Press(window.FocusManager?.GetFocusedElement() as Control ?? readerPosts, Key.Escape);
             await Program.WaitUntilAsync(() => !reader.IsVisible && recent.ItemCount == 8
                 && window.FindControl<TextBlock>("InspectorPostNotice")!.Text == Texts.T("detail.openingPostUnavailable"), Details);
-            Require(!window.FindControl<Border>("InspectorOpeningPost")!.IsVisible && body.Document == null
-                && !openingMedia.IsVisible && openingMedia.ItemCount == 0
-                && recent.Items.Cast<InspectorRecentPost>().All(post => post.Id != ShowcaseData.InspectorLongReply),
+            Require(recent.Items.Cast<InspectorRecentPost>().All(post => post.Id != ShowcaseData.InspectorLongReply
+                    && post.Id != ShowcaseData.Hero.Thread) && recent.OpenPostId == null,
                 "Hiding captured posts in the Reader left their original inspector text or thumbnail accessible.");
             Require(await window.ArchivePage.UnhidePostAsync(ShowcaseData.Hero, ShowcaseData.Hero.Thread!)
                 && await window.ArchivePage.UnhidePostAsync(ShowcaseData.Hero, ShowcaseData.InspectorLongReply),
                 "The fixture filters could not be restored.");
-            await Program.WaitUntilAsync(() => recent.ItemCount == 10 && Loaded(openingMedia), Details);
+            await Program.WaitUntilAsync(() => recent.ItemCount == 10 && OpeningRow() is { } row && HasBitmap(row), Details);
 
             window.ArchivePage.ReaderView.HideMedia = true;
             window.ArchivePage.ReaderView.HideMedia = false;
@@ -199,17 +194,16 @@ internal static class DownloadsInspectorChecks
             await Program.WaitUntilAsync(() => recent.ItemCount == 3 && recent.ContainerFromIndex(0) is Control secondReply
                 && HasBitmap(secondReply), Details);
             Require(recent.Items.Cast<InspectorRecentPost>().All(post => post.Id != ShowcaseData.InspectorImageReply)
-                && !Part<StackPanel>(recent.ContainerFromIndex(0)!, "RecentPostDetails").IsVisible,
+                && recent.OpenPostId == ((InspectorRecentPost)recent.Items[0]!).Id,
                 "The new thread inherited the previous reply or its expansion.");
             threads.SelectedItem = synthetic.Threads[0];
             await Program.WaitUntilAsync(() => recent.ItemCount == 10, Details);
 
-            previews.TabStrip.FocusActiveTab();
+            Require(((TabItem)previews.SelectedItem!).Focus(), "The Posts tab could not take focus.");
             Press((Control)window.FocusManager!.GetFocusedElement()!, Key.Right);
-            Require(previews.ActiveTabId == MainWindow.DockMediaTab,
-                "The dock tabs did not support arrow navigation.");
+            Require(previews.SelectedIndex == 1, "The Details tabs did not support arrow navigation.");
             await Program.WaitUntilAsync(() => tiles.ItemCount == 8 && Loaded(tiles)
-                && window.SessionHost.Config.GetBottomDockState(BottomDockViewKind.Downloads).ActiveTabId == MainWindow.DockMediaTab, Details);
+                && window.SessionHost.Config.GetLayoutProfile(window.SessionHost.Config.WorkspaceMode).InspectorShowsMedia, Details);
             Require(window.FindControl<Border>("InspectorFooter")!.IsEffectivelyVisible, "The fixed inspector footer was hidden.");
             ColumnDefinition detailsColumn = workspace.ColumnDefinitions[2];
             string profile = window.SessionHost.Config.ProfileDirectory!;
@@ -275,6 +269,10 @@ internal static class DownloadsInspectorChecks
             CheckSquarePreview(window, tile);
             Program.CaptureWindow(window, "smoke-downloads-inspector-media-88.png");
             ShowBorrowedPreview(tile);
+            Press(tile, Key.Escape);
+            Require(Overlay(tile) == null && inspector.IsVisible && tile.IsFocused,
+                "Escape closed Details or moved focus instead of dismissing the media preview.");
+            ShowBorrowedPreview(tile);
             window.ArchivePage.ReaderView.HideMedia = true;
             Require(Overlay(tile) == null, "Hiding Reader media left a full inspector preview open.");
             Press(tile, Key.P);
@@ -308,13 +306,13 @@ internal static class DownloadsInspectorChecks
             TabControl downloadTabs = window.FindControl<TabControl>("DownloadsTabs")!;
             downloadTabs.SelectedIndex = 1;
             window.FindControl<DataGrid>("BoardsDataGrid")!.SelectedItem = synthetic.Boards[0];
-            previews.SelectTab(MainWindow.DockPostsTab);
+            previews.SelectedIndex = 0;
             await Program.WaitUntilAsync(() => window.FindControl<TextBlock>("InspectorPostNotice")!.Text == Texts.T("detail.boardPreview")
                 && recent.ItemCount == 0 && tiles.ItemCount == 0, Details);
             downloadTabs.SelectedIndex = 0;
             threads.SelectedItem = synthetic.Threads[0];
             await Program.WaitUntilAsync(() => recent.ItemCount == Config.InspectorPostLimitMinimum + 1, Details);
-            previews.SelectTab(MainWindow.DockMediaTab);
+            previews.SelectedIndex = 1;
             await Program.WaitUntilAsync(() => tiles.ItemCount == Config.InspectorTileCountMinimum && Loaded(tiles), Details);
 
             splitter.Focus();
@@ -324,7 +322,7 @@ internal static class DownloadsInspectorChecks
             Require(Math.Abs(dockWidth - initialDockWidth) > 1, "The dock width did not change before opening the overlay.");
             await WorkViewCaptures.ResizeAsync(window, 960, 710);
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
-            await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && !tiles.IsEffectivelyVisible
+            await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && tiles.IsEffectivelyVisible
                 && !splitter.IsEffectivelyVisible && Grid.GetColumn(inspector) == 0
                 && Grid.GetColumnSpan(inspector) == 3 && workspace.ColumnDefinitions[2].ActualWidth == 0
                 && Math.Abs(inspector.Bounds.Width - 320) < 1,
@@ -334,7 +332,7 @@ internal static class DownloadsInspectorChecks
                     + $"dockWidth={workspace.ColumnDefinitions[2].ActualWidth}, inspector={inspector.Bounds}");
             Program.CaptureWindow(window, "smoke-downloads-inspector-compact.png");
             SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
-            await Program.WaitUntilAsync(() => !inspector.IsVisible && tiles.ItemCount == 0);
+            await Program.WaitUntilAsync(() => !inspector.IsVisible && !tiles.IsEffectivelyVisible && !Loaded(tiles));
             await Program.WaitUntilAsync(() =>
             {
                 Config saved = Config.LoadConfig(profile);

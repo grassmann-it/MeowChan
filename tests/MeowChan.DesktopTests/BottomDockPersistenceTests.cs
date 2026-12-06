@@ -21,14 +21,14 @@ public sealed class BottomDockPersistenceTests
             using TempDirectory profile = new();
             Config config = new() { DownloadPath = Path.Combine(profile.Path, "media") };
 
-            // Nothing remembered yet: Downloads starts half, every other view on its rail.
+            // Downloads starts hidden until the profile chooses a dock state.
             host.Limits = config.GetBottomDockLimits();
             host.ApplyState(config.GetBottomDockState(BottomDockViewKind.Downloads));
             Settle(window);
-            Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
-            Assert.Equal(280, host.Plan.Placement.Extent);
+            Assert.Equal(DockMode.Hidden, host.Plan.Placement.Mode);
+            Assert.Equal(280, host.Wish.Extent);
 
-            host.SelectTab("media");
+            host.Open("media");
             host.SetWish(new DockWish(DockMode.Pinned, 328));
             Settle(window);
             config.SetBottomDockState(BottomDockViewKind.Downloads, host.CaptureState());
@@ -130,6 +130,7 @@ public sealed class BottomDockPersistenceTests
 
             host.Limits = loaded.GetBottomDockLimits();
             host.ApplyState(loaded.GetBottomDockState(BottomDockViewKind.Downloads));
+            host.Open();
             Settle(window);
             // 40 % of 720 is the ceiling; the wish of 600 does not fit under it.
             Assert.Equal(288, host.Plan.Placement.Extent);

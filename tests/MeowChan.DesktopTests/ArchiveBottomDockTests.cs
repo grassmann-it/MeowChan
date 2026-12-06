@@ -119,7 +119,7 @@ public sealed class ArchiveBottomDockTests : IDisposable
         config.SetBottomDockState(BottomDockViewKind.Archive, chosen);
         Assert.Equal(chosen, config.GetBottomDockState(BottomDockViewKind.Archive));
         // Per view: the Downloads dock keeps its own start state.
-        Assert.Equal(DockMode.Pinned, config.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
+        Assert.Equal(DockMode.Hidden, config.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
     }
 
     [Fact]

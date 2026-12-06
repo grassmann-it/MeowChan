@@ -2119,8 +2119,9 @@ inline; the **Replies** row lists the posts that answer it. The panel is 320 px
 wide by default (288–720 px); double-click its edge to switch between 320 and
 560 px.
 
-The recent-post list, the media and the replies sit in the **bottom dock**
-described next; the panel keeps the thread header, status and actions.
+The **Posts**, **Media**, and **Replies** tabs are in the right-hand **Details**
+panel. The bottom dock is off by default. Choose **Bottom dock** in the Downloads
+**⋯** menu to move the tabs below the thread list while the dock is open.
 
 **Deutsch:** Der Detailbereich der **Downloads** zeigt die neuesten Posts des
 gewählten Threads (**Vorschau-Einstellungen** unter dem Zahnrad legen Anzahl,
@@ -2135,9 +2136,10 @@ ein `>>`-Zitat klappt den zitierten Post direkt auf; die Zeile **Antworten** lis
 die Posts, die darauf antworten. Der Bereich ist standardmäßig 320 px breit
 (288–720 px); ein Doppelklick auf den Rand wechselt zwischen 320 und 560 px.
 
-Die Liste der neuesten Posts, die Medien und die Antworten liegen im **unteren
-Dock**, das als Nächstes beschrieben wird; der Bereich behält Thread-Kopf, Status
-und Aktionen.
+Die Tabs **Posts**, **Medien** und **Antworten** stehen rechts unter **Details**.
+Das untere Dock ist standardmäßig ausgeblendet. Über **Unteres Dock** im Menü
+**⋯** der Downloads kannst du die Tabs bei geöffnetem Dock unter die Threadliste
+verschieben.
 
 ### Bottom dock / Unteres Dock
 

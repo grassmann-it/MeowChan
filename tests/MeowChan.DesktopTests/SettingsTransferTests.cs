@@ -70,7 +70,7 @@ public sealed class SettingsTransferTests
         Assert.False(export.ContainsKey(nameof(Config.BottomDockViews)));
         Config restored = export.Deserialize(ConfigJsonContext.Default.Config)!;
         Assert.Empty(restored.BottomDockViews);
-        Assert.Equal(new BottomDockViewState(DockMode.Pinned, 360, null), restored.GetBottomDockState(BottomDockViewKind.Downloads));
+        Assert.Equal(new BottomDockViewState(DockMode.Hidden, 360, null), restored.GetBottomDockState(BottomDockViewKind.Downloads));
 
         // The editor's export snapshot carries the limits too; an unchanged settings draft leaves the profile's own dock state alone.
         Config snapshot = SettingsExportUi.CaptureSavedSnapshot(source);

@@ -258,7 +258,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.True(page.IsEffectivelyVisible && page.Focusable);
         Assert.NotEqual(AutomationProperties.GetName(intake), AutomationProperties.GetName(page));
         var management = Assert.IsType<MenuFlyout>(page.Flyout);
-        Assert.Equal(new[] { "DownloadsRecheckSettings", "DownloadsManageStorage", "DownloadsConfirmStorage" },
+        Assert.Equal(new[] { "DownloadsRecheckSettings", "DownloadsManageStorage", "DownloadsConfirmStorage", "DownloadsToggleBottomDock" },
             management.Items.OfType<MenuItem>().Select(AutomationProperties.GetAutomationId));
         var inputOptions = Assert.IsType<MenuFlyout>(intake.Flyout);
         Assert.Contains(inputOptions.Items.OfType<MenuItem>(),
@@ -271,6 +271,23 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Press(fixture, TopLevel.GetTopLevel(management.Items.OfType<MenuItem>().First())!, new KeyGesture(Key.Escape));
         Assert.False(management.IsOpen);
         Assert.True(page.IsKeyboardFocusWithin);
+
+        MenuItem dockToggle = management.Items.OfType<MenuItem>().Single(item =>
+            AutomationProperties.GetAutomationId(item) == "DownloadsToggleBottomDock");
+        Assert.Equal(MenuItemToggleType.CheckBox, dockToggle.ToggleType);
+        Click(fixture, page);
+        Assert.False(dockToggle.IsChecked);
+        dockToggle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        fixture.Layout();
+        Assert.True(fixture.Window.DownloadsDock.Plan.IsVisible);
+        management.Hide();
+
+        Click(fixture, page);
+        Assert.True(dockToggle.IsChecked);
+        dockToggle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        fixture.Layout();
+        Assert.False(fixture.Window.DownloadsDock.Plan.IsVisible);
+        management.Hide();
         return Task.CompletedTask;
     });
 

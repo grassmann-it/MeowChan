@@ -147,8 +147,9 @@ public partial class Config
         new(BottomDockDefaultHeight, BottomDockMinHeight, BottomDockMaxHeightPercent);
 
     /// <summary>
-    /// The remembered state of the view's bottom dock, or the view's start state when nothing is remembered: Downloads half, every
-    /// other view on its rail. The height is what the person asked for, never what a small window could actually show.
+    /// The remembered state of the view's bottom dock, or the view's start state when nothing is remembered.
+    /// Older Downloads profiles only saved an entry after a dock action, so the former implicit half-open
+    /// default migrates to hidden through this fallback. Explicit choices retain their state and extent.
     /// </summary>
     internal BottomDockViewState GetBottomDockState(BottomDockViewKind view)
     {

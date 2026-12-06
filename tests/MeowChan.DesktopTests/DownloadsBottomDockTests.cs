@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Interfaces;
 using MeowChan.Desktop.Localization;
@@ -11,8 +12,7 @@ using static MeowChan.DesktopTests.DownloadWindowFixture;
 
 namespace MeowChan.DesktopTests;
 
-// BD-04: Posts and Media moved from the narrow details panel into the bottom dock under the Downloads table. The panel keeps what the
-// selected thread is; the dock keeps what lies around it. A closed dock starts no read.
+// Downloads uses the right-hand Mini-Reader and can move it to the optional bottom dock.
 [Collection("Localization")]
 public sealed class DownloadsBottomDockTests : IDisposable
 {
@@ -71,25 +71,32 @@ public sealed class DownloadsBottomDockTests : IDisposable
     });
 
     [Fact]
-    public void PostsAndMediaAreTabsOfTheDockUnderTheTableNotOfTheDetailsPanel() => RunWithGrid(fixture =>
+    public void DownloadsStartsWithTheMiniReaderInDetailsAndTheFullHeightForTheTable() => RunWithGrid(fixture =>
     {
         MainWindow window = fixture.Window;
         BottomDockHost dock = window.DownloadsDock;
+        fixture.ShowThreads([Thread(1)]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();
 
         Assert.Equal(new[] { MainWindow.DockPostsTab, MainWindow.DockMediaTab, MainWindow.DockRepliesTab }, dock.Tabs.Select(tab => tab.Id));
-        // The thread table is the dock's main area, so the dock sits under it and beside the details panel.
-        Assert.Same(fixture.Find<Border>("DownloadsPanel"), dock.MainContent);
+        Border table = fixture.Find<Border>("DownloadsPanel");
+        Assert.Same(table, dock.MainContent);
         Assert.Same(fixture.Find<Grid>("WorkspaceContentGrid"), dock.GetVisualParent());
-        // Downloads starts half open: Posts and Media were visible there before.
-        Assert.True(dock.Plan.IsPinned);
-        Assert.Equal(MainWindow.DockPostsTab, dock.ActiveTabId);
-        // Nothing of the old header is left in the panel: no tab strip, no post list, no media grid.
-        Assert.Null(window.FindControl<Control>("InspectorPreviewTabs"));
+        Assert.False(dock.Plan.IsVisible);
+        Assert.Equal(0, dock.Plan.ReservedHeight);
+        Assert.Equal(dock.Bounds.Height, table.Bounds.Height, 1);
+
         Border panel = fixture.Find<Border>("WorkspaceInspector");
-        Assert.False(panel.GetVisualDescendants().Contains(fixture.Find<Control>("InspectorRecentList")));
-        Assert.False(panel.GetVisualDescendants().Contains(fixture.Find<Control>("InspectorMediaGrid")));
-        Assert.True(dock.GetVisualDescendants().Contains(fixture.Find<Control>("InspectorRecentList")));
+        TabControl tabs = fixture.Find<TabControl>("InspectorPreviewTabs");
+        var posts = fixture.Find<InspectorRecentPostList>("InspectorRecentList");
+        Assert.True(panel.IsVisualAncestorOf(tabs));
+        Assert.True(panel.IsVisualAncestorOf(posts));
+        Assert.True(fixture.Find<Grid>("InspectorPostBody").IsEffectivelyVisible);
+        Assert.Equal(new[] { "InspectorPostTab", "InspectorMediaTab", "InspectorRepliesTab" },
+            tabs.Items.OfType<TabItem>().Select(tab => tab.Name));
+        Assert.Null(window.FindControl<Control>("InspectorDockLink"));
         return Task.CompletedTask;
     });
 
@@ -98,6 +105,7 @@ public sealed class DownloadsBottomDockTests : IDisposable
     {
         MainWindow window = fixture.Window;
         BottomDockHost dock = window.DownloadsDock;
+        dock.Open();
         fixture.Layout();
         Assert.True(window.DownloadsDockShowsPreviews);
 
@@ -145,16 +153,19 @@ public sealed class DownloadsBottomDockTests : IDisposable
             .SetValue(window, reads);
         fixture.ShowThreads(rows);
         fixture.Select(1);
-        if (!fixture.Find<Border>("WorkspaceInspector").IsVisible) fixture.CallWindow("OpenWorkspaceDetails");
-        ReaderBodyTextBlock op = fixture.Find<ReaderBodyTextBlock>("InspectorPostText");
-        await BooruTestSupport.WaitAsync(() => op.Document?.Text == "Opening 101", "the opening post of the first thread");
+        if (fixture.Find<Border>("WorkspaceInspector").IsVisible) fixture.CallWindow("ToggleWorkspaceDetails");
+        window.DownloadsDock.Open();
+        fixture.Layout();
+        var posts = fixture.Find<InspectorRecentPostList>("InspectorRecentList");
+        await BooruTestSupport.WaitAsync(() => (posts.Items.OfType<InspectorRecentPost>().FirstOrDefault())?.ExpandedText == "Opening 101",
+            "the opening post of the first thread");
         Assert.True(window.DownloadsDock.Plan.IsBodyOpen);
         window.DownloadsDock.CollapseToRail();
         fixture.Layout();
         long started = reads.FullReads + reads.ExcerptReads + reads.ManifestReads;
         fixture.Select(2);
-        Assert.Null(op.Document);
-        Assert.False(fixture.Find<Border>("InspectorOpeningPost").IsVisible);
+        Assert.Empty(posts.Items);
+        Assert.False(fixture.Find<Grid>("InspectorPostBody").IsVisible);
         Assert.Equal(started, reads.FullReads + reads.ExcerptReads + reads.ManifestReads);
     });
 
@@ -174,6 +185,7 @@ public sealed class DownloadsBottomDockTests : IDisposable
         Assert.Equal(new BottomDockLimits(360, 150, 55), dock.Limits);
         Assert.False(dock.ForceOverlay);
 
+        dock.Open();
         window.Width = 1000;
         fixture.Layout();
         Assert.True(dock.ForceOverlay);
@@ -186,7 +198,7 @@ public sealed class DownloadsBottomDockTests : IDisposable
     });
 
     [Fact]
-    public void TheDockStateIsRememberedForTheViewAndTheOpeningPostStaysInThePanel() => RunWithGrid(fixture =>
+    public void TheDockStateIsRememberedAndTheMiniReaderReturnsToDetailsWhenClosed() => RunWithGrid(fixture =>
     {
         MainWindow window = fixture.Window;
         BottomDockHost dock = window.DownloadsDock;
@@ -201,11 +213,18 @@ public sealed class DownloadsBottomDockTests : IDisposable
         saved.SetBottomDockState(BottomDockViewKind.Downloads, captured);
         Assert.Equal(captured, saved.GetBottomDockState(BottomDockViewKind.Downloads));
 
-        // The opening post's short form (its tile) and the way to the dock live in the details panel.
+        fixture.ShowThreads([Thread(1)]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+        var posts = fixture.Find<InspectorRecentPostList>("InspectorRecentList");
+        Assert.True(dock.IsVisualAncestorOf(posts));
+
+        dock.Close();
+        fixture.Layout();
         Border panel = fixture.Find<Border>("WorkspaceInspector");
-        Assert.Contains(fixture.Find<Border>("InspectorOpeningPost"), panel.GetVisualDescendants());
-        Assert.Contains(fixture.Find<Button>("InspectorDockLink"), panel.GetVisualDescendants());
-        Assert.Equal(Texts.T("bottomDock.openPostsMedia"), fixture.Find<Button>("InspectorDockLink").Content);
+        Assert.True(panel.IsVisualAncestorOf(posts));
+        Assert.True(fixture.Find<TabControl>("InspectorPreviewTabs").IsEffectivelyVisible);
         return Task.CompletedTask;
     });
 
@@ -215,7 +234,7 @@ public sealed class DownloadsBottomDockTests : IDisposable
         foreach (string code in new[] { "cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans" })
         {
             Texts.SetLanguage(code);
-            foreach (string key in new[] { "bottomDock.tab.posts", "bottomDock.tab.media", "bottomDock.tab.replies", "bottomDock.noReplies", "bottomDock.openPostsMedia" })
+            foreach (string key in new[] { "bottomDock.tab.posts", "bottomDock.tab.media", "bottomDock.tab.replies", "bottomDock.noReplies", "bottomDock.name" })
                 Assert.NotEqual(key, Texts.T(key));
         }
     }

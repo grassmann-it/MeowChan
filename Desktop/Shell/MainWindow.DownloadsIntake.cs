@@ -12,6 +12,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using Serilog;
 
@@ -28,6 +29,7 @@ public partial class MainWindow
     private readonly MenuItem _lastAdmissionItem = new();
     private readonly MenuItem _downloadStorageItem = new();
     private readonly MenuItem _downloadRecheckSettingsItem = new();
+    private readonly MenuItem _downloadsBottomDockItem = new() { ToggleType = MenuItemToggleType.CheckBox };
     private bool _downloadRecheckSettingsVisit;
     private bool _intakeSettingSaving;
     private int _urlInputRevision;
@@ -69,11 +71,13 @@ public partial class MainWindow
         var management = new MenuFlyout
         {
             Placement = PlacementMode.BottomEdgeAlignedRight,
-            ItemsSource = new Control[] { _downloadRecheckSettingsItem, _downloadStorageItem, _confirmStorageItem }
+            ItemsSource = new Control[] { _downloadRecheckSettingsItem, _downloadStorageItem, _confirmStorageItem, new Separator(), _downloadsBottomDockItem }
         };
         management.Opening += (_, _) => RefreshDownloadsManagementMenu();
         BindShellPopup(DownloadsPageMenuButton, management);
         RestoreDownloadsMenuFocus(DownloadsPageMenuButton);
+        _downloadsBottomDockItem.Click += (_, _) => ToggleDownloadsBottomDock();
+        AutomationProperties.SetAutomationId(_downloadsBottomDockItem, "DownloadsToggleBottomDock");
         InitializeStorageConfirmation();
         _submitOnPasteItem.Click += OnIntakeSettingClick;
         _monitorClipboardItem.Click += OnIntakeSettingClick;
@@ -126,6 +130,7 @@ public partial class MainWindow
         _downloadStorageItem.Header = Texts.T("downloadStorage.manage");
         _downloadStorageItem.Icon = CommandBindings.NamedIcon("hard-drive");
         AutomationProperties.SetAutomationId(_downloadStorageItem, "DownloadsManageStorage");
+        _downloadsBottomDockItem.Header = Texts.T("bottomDock.name");
         _downloadRecheckSettingsItem.Header = Texts.T("settings.recheckLabel");
         _downloadRecheckSettingsItem.Icon = CommandBindings.NamedIcon("sliders");
         AutomationProperties.SetAutomationId(_downloadRecheckSettingsItem, "DownloadsRecheckSettings");
@@ -194,6 +199,8 @@ public partial class MainWindow
         _downloadStorageItem.IsEnabled = _restoreCompleted && !_isClosing && !WorkspaceCommandBusy
             && _selectedPage == WorkspacePage.Downloads && !_largeReaderOpen;
         _downloadRecheckSettingsItem.IsEnabled = _downloadStorageItem.IsEnabled;
+        _downloadsBottomDockItem.IsEnabled = !IsDownloadsWatcherTab;
+        _downloadsBottomDockItem.IsChecked = DownloadsDock.CaptureState().Mode != DockMode.Hidden;
         RefreshStorageConfirmation();
     }
 

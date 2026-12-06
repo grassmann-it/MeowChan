@@ -60,27 +60,25 @@ public partial class MainWindow
     private void InitializeInspectorMedia()
     {
         ThumbnailDecodeGate gate = _archivePage?.ListThumbnailGate ?? new ThumbnailDecodeGate(ThumbnailDecodeGate.ArchiveSlots);
-        // BD-04: Posts and Media live in the bottom dock; its tabs exist before the lists below are wired to it.
+        InspectorPreviewTabs.SelectedIndex = _config.GetLayoutProfile(_config.WorkspaceMode).InspectorShowsMedia ? 1 : 0;
+        InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
+        InspectorRecentList.StateChanged += UpdateInspectorHeaderCompact;
+        WorkspaceInspector.SizeChanged += (_, _) => SizeInspectorSummary();
+        InspectorPreviewContent.Children.Add(BuildInspectorReplies());
         InitializeDownloadsDock();
         InspectorMediaGrid.FitSquareCellsToViewport();
         InspectorMediaGrid.UseDecodeGate(gate);
         InspectorMediaGrid.PreviewAllowed = entry => DockPostFiltersReady && !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread);
-        InspectorOpeningMedia.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
         InspectorRecentList.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
         InspectorMediaGrid.OpenRequested += OpenInspectorMediaTile;
         InspectorMediaGrid.EnableLargePreview(
             () => !InspectorHidesMedia && InspectorMediaBody.IsVisible
                 && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp) && AllowsInspectorPixels(stamp.Thread),
             () => _config.TileHoverPreview);
-        InspectorOpeningMedia.EnableLargePreview(
-            () => !InspectorHidesMedia && _inspectorPostStamp is { } stamp
-                && CanActivateInspectorPost(stamp) && AllowsInspectorPixels(stamp.Capture.Thread),
-            () => _config.TileHoverPreview);
-        // f-H3: the profile's hover limits reach both inspector grids as soon as the shell is built
+        // f-H3: the profile's hover limits reach the inspector grid as soon as the shell is built
         // (later saves re-apply them through ConfigureMediaPanel).
         Config.FeedbackLimitOptions feedback = _config.GetFeedbackLimitOptions().Clamped();
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
-        InspectorOpeningMedia.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         // MR-04: details opened by keyboard land in the post list. A key dispatch is what makes an opening a keyboard opening (a click on the
         // same button asks for nothing): the window's tunnel handlers see every key first, its last bubble handlers end the dispatch.
         AddHandler(KeyDownEvent, OnInspectorKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -115,12 +113,12 @@ public partial class MainWindow
     private void LocalizeInspectorMedia()
     {
         SetInspectorIcon(InspectorMediaSettings, "sliders", "detail.previewSettings");
-        IconButtons.WithText(InspectorPostMore, "chevron-down");
         IconButtons.WithText(InspectorMediaShowAll, CommandCatalog.Get("thread.show-in-media").Icon);
-        CommandBindings.EnsureIconBeforeText(InspectorDockLink, "arrow-down", wrapLabel: true);
-        InspectorDockLink.Content = Texts.T("bottomDock.openPostsMedia");
-        ToolTip.SetTip(InspectorDockLink, CommandBindings.Tooltip("dock.bottom.toggle"));
-        AutomationProperties.SetName(InspectorDockLink, Texts.T("bottomDock.openPostsMedia"));
+        InspectorPostTabLabel.Text = Texts.T("bottomDock.tab.posts");
+        InspectorRepliesTabLabel.Text = Texts.T("bottomDock.tab.replies");
+        AutomationProperties.SetName(InspectorPostTab, InspectorPostTabLabel.Text);
+        AutomationProperties.SetName(InspectorRepliesTab, InspectorRepliesTabLabel.Text);
+        AutomationProperties.SetName(InspectorPreviewTabs, Texts.T("bottomDock.tabs"));
         InspectorMediaShowAll.Content = Texts.T("detail.showAll");
         ToolTip.SetTip(InspectorMediaShowAll, Texts.T("detail.showAll"));
         AutomationProperties.SetName(InspectorMediaGrid, Texts.T("detail.media"));
@@ -132,8 +130,34 @@ public partial class MainWindow
 
     private void RefreshInspectorPreviewHeading()
     {
-        // BD-04: the count sits on the dock's Media tab as its badge; the tab's own title stays "Media".
-        SetDownloadsDockMediaBadge(_inspectorMediaCount);
+        string? badge = _inspectorMediaCount is > 0 ? _inspectorMediaCount.Value.ToString(Texts.Culture) : null;
+        InspectorMediaTabLabel.Text = badge == null ? Texts.T("bottomDock.tab.media") : Texts.T("detail.mediaCount", _inspectorMediaCount);
+        AutomationProperties.SetName(InspectorMediaTab, InspectorMediaTabLabel.Text);
+        DownloadsDock.SetTabBadge(DockMediaTab, badge);
+    }
+
+    private void SizeInspectorSummary()
+    {
+        bool showReader = InspectorPreviewHeader.IsVisible;
+        InspectorLayout.RowDefinitions[1].Height = showReader ? GridLength.Auto : GridLength.Star;
+        InspectorLayout.RowDefinitions[3].Height = showReader ? GridLength.Star : new GridLength(0);
+        InspectorSummaryScroll.MaxHeight = showReader
+            ? Math.Max(96, WorkspaceInspector.Bounds.Height * _config.InspectorHeaderPercent / 100d)
+            : double.PositiveInfinity;
+    }
+
+    private bool _inspectorHeaderCompact;
+
+    private void UpdateInspectorHeaderCompact()
+    {
+        InspectorRecentPostList list = InspectorRecentList;
+        // Retain a scroll-triggered compact header until the list is back at the top. Allow
+        // for the height the expanded header needs so the viewport change cannot oscillate.
+        _inspectorHeaderCompact = InspectorPreviewHeader.IsVisible && InspectorPostBody.IsVisible
+            && (list.HasOpenPost || list.ScrollOffset > 0.5
+                || (_inspectorHeaderCompact && list.ScrollExtent - list.ScrollViewport is > 0 and <= 48));
+        InspectorTitle.MaxLines = _inspectorHeaderCompact ? 1 : 2;
+        InspectorMediaSection.IsVisible = !_inspectorHeaderCompact && GetWorkspaceSelection() is ThreadRow;
     }
 
     private void OnInspectorSourceDetailsMenuClick(object? sender, RoutedEventArgs e) => SetInspectorSourceDetailsOpen(!_inspectorSourceDetailsOpen);
@@ -176,6 +200,7 @@ public partial class MainWindow
         if (!_keyDispatch) return;
         // The toggle keeps the focus until the posts are there: Space must not press it again and close the panel.
         if (DetailsToggleButton.IsKeyboardFocusWithin) FocusInspectorPreviewTabs();
+        if (InspectorPreviewTab != DockPostsTab) return;
         _inspectorFocusPosts = true;
         _inspectorFocusPostsOrigin = FocusManager?.GetFocusedElement();
         TryFocusInspectorPosts();
@@ -201,10 +226,56 @@ public partial class MainWindow
     private static bool FocusStaysAt(IInputElement? focused, IInputElement? origin) =>
         ReferenceEquals(focused, origin) || focused is Visual inner && origin is Visual outer && outer.IsVisualAncestorOf(inner);
 
-    // MR-04: Tab leaves the post list toward the tabs of the dock; the tabs also hold the focus while Details opens by keyboard.
-    private bool FocusInspectorPreviewTabs() => DownloadsDock.Plan.IsVisible && DownloadsDock.TabStrip.FocusActiveTab();
+    // MR-04: the selected tab holds focus during a keyboard opening while the post list loads.
+    private bool FocusInspectorPreviewTabs() => _syncedInspectorPreview.InDock
+        ? DownloadsDock.TabStrip.FocusActiveTab()
+        : InspectorPreviewHeader.IsEffectivelyVisible && InspectorPreviewTabs.SelectedItem is TabItem selected && selected.Focus();
 
-    private bool InspectorShowsMedia => string.Equals(DownloadsDock.ActiveTabId, DockMediaTab, StringComparison.Ordinal);
+    private string InspectorPreviewTab => _syncedInspectorPreview.InDock ? DownloadsDock.ActiveTabId ?? DockPostsTab
+        : InspectorPreviewTabs.SelectedIndex switch
+        {
+            1 => DockMediaTab,
+            2 => DockRepliesTab,
+            _ => DockPostsTab
+        };
+
+    private void OnInspectorPreviewTabKey(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Source is not TabItem item || !InspectorPreviewTabs.Items.Contains(item)) return;
+        int count = InspectorPreviewTabs.ItemCount;
+        int index = e.Key switch
+        {
+            Key.Left => (InspectorPreviewTabs.SelectedIndex + count - 1) % count,
+            Key.Right => (InspectorPreviewTabs.SelectedIndex + 1) % count,
+            Key.Home => 0,
+            Key.End => count - 1,
+            _ => -1
+        };
+        if (index < 0) return;
+        e.Handled = true;
+        InspectorPreviewTabs.SelectedIndex = index;
+        ((TabItem)InspectorPreviewTabs.Items[index]!).Focus(NavigationMethod.Directional);
+    }
+
+    private void OnInspectorPreviewTabChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_workspaceInitialized || _updatingWorkspacePreferences || DownloadsDock == null
+            || !ReferenceEquals(e.Source, InspectorPreviewTabs)) return;
+        RefreshInspectorPreviewTab();
+        // Keep the existing per-work-view Posts/Media preference for the next opening.
+        string mode = _config.WorkspaceMode;
+        bool media = InspectorPreviewTabs.SelectedIndex == 1;
+        if (InspectorPreviewTabs.SelectedIndex is 0 or 1)
+            OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.GetLayoutProfile(mode).InspectorShowsMedia = media),
+                "inspector.preview-tab");
+    }
+
+    private void RefreshInspectorPreviewTab()
+    {
+        ++_inspectorMediaVisit;
+        CancelInspectorPostVisit();
+        RefreshWorkspaceInspector();
+    }
 
     private void UpdateInspectorPreviewVisibility()
     {
@@ -281,7 +352,7 @@ public partial class MainWindow
 
     private bool CanShowInspectorPreviews() => _workspaceInitialized && !_isClosing && !_galleryCoversWorkspace && !_largeReaderOpen
         && !IsDownloadsWatcherTab && WindowState != WindowState.Minimized && _selectedPage == WorkspacePage.Downloads
-        && DownloadsDockShowsPreviews;
+        && _downloadsPreviewWindowVisible && (WorkspaceInspector.IsEffectivelyVisible || DownloadsDockShowsPreviews);
 
     private void RefreshInspectorPreviews(object? selection, bool single)
     {
@@ -294,12 +365,15 @@ public partial class MainWindow
         }
 
         bool expanded = selection != null && CanShowInspectorPreviews();
-        InspectorMediaBody.IsVisible = expanded && InspectorShowsMedia;
-        InspectorPostBody.IsVisible = expanded && DownloadsDock.ActiveTabId == DockPostsTab;
-        SetInspectorRepliesVisible(expanded && DownloadsDock.ActiveTabId == DockRepliesTab);
-        _inspectorPostsWanted = expanded && (InspectorPostBody.IsVisible || InspectorRepliesVisible || WorkspaceInspector.IsEffectivelyVisible);
+        string tab = InspectorPreviewTab;
+        InspectorPreviewHeader.IsVisible = expanded && !_syncedInspectorPreview.InDock;
+        InspectorMediaBody.IsVisible = expanded && tab == DockMediaTab;
+        InspectorPostBody.IsVisible = expanded && tab == DockPostsTab;
+        SetInspectorRepliesVisible(expanded && tab == DockRepliesTab);
+        _inspectorPostsWanted = InspectorPostBody.IsVisible || InspectorRepliesVisible;
         InspectorMediaSettings.IsVisible = expanded && row != null;
-        RefreshDownloadsDockSelection(row != null);
+        SizeInspectorSummary();
+        UpdateInspectorHeaderCompact();
 
         if (!expanded)
         {
@@ -463,7 +537,8 @@ public partial class MainWindow
 
     internal int ComputeInspectorMediaSkeletonCount() =>
         ComputeInspectorMediaSkeletonCount(_config.InspectorTileSize, _config.InspectorTileCount,
-            InspectorMediaBody.Bounds.Width > 0 ? InspectorMediaBody.Bounds.Width : DownloadsDock?.Bounds.Width ?? 0);
+            InspectorMediaBody.Bounds.Width > 0 ? InspectorMediaBody.Bounds.Width
+                : (_syncedInspectorPreview.InDock ? DownloadsDock.Bounds.Width : WorkspaceInspector.Bounds.Width));
 
     internal static int ComputeInspectorMediaSkeletonCount(int tileSize, int tileCountLimit, double availableWidth)
     {
@@ -534,7 +609,11 @@ public partial class MainWindow
         _inspectorSelectionWatch = null;
         _inspectorSelectionThread = null;
         _inspectorCountStamp = null;
-        _inspectorMediaCount = null;
+        if (_inspectorMediaCount != null)
+        {
+            _inspectorMediaCount = null;
+            RefreshInspectorPreviewHeading();
+        }
     }
 
     private void RefreshInspectorContentBoundary()

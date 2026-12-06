@@ -7,9 +7,6 @@ using static MeowChan.DesktopTests.DownloadWindowFixture;
 
 namespace MeowChan.DesktopTests;
 
-// MR-01 -> BD-04: the post list left the details panel for the bottom dock, so the header no longer shrinks for it (the cap by percent
-// and the shrink-on-scroll rule are gone with the list; the stored percent stays a profile value). What remains of MR-01 here: the
-// old preview collapse arrow is gone and the header stays inside its panel.
 [Collection("Localization")]
 public sealed class InspectorMiniReaderHeaderTests
 {
@@ -40,10 +37,10 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Null(fixture.Window.FindControl<Control>("InspectorPreviewToggle"));
         Border panel = fixture.Find<Border>("WorkspaceInspector");
         ScrollViewer summary = fixture.Find<ScrollViewer>("InspectorSummaryScroll");
-        Assert.True(summary.Bounds.Height <= panel.Bounds.Height + 1);
-        // BD-04: neither the tabs nor the post and media bodies are part of the panel any more; they live in the bottom dock.
-        Assert.Null(fixture.Window.FindControl<Control>("InspectorPreviewTabs"));
-        Assert.False(panel.GetVisualDescendants().Contains(fixture.Find<Control>("InspectorRecentList")));
+        Assert.True(summary.Bounds.Height <= panel.Bounds.Height * .30 + 1);
+        Assert.Contains(fixture.Find<TabControl>("InspectorPreviewTabs"), panel.GetVisualDescendants());
+        Assert.Contains(fixture.Find<Control>("InspectorRecentList"), panel.GetVisualDescendants());
+        Assert.True(fixture.Find<Grid>("InspectorPostBody").Bounds.Height >= panel.Bounds.Height * .55);
         // URL and folder do not take header room until the "..." menu asks for them.
         Assert.False(fixture.Find<StackPanel>("InspectorSourceDetails").IsEffectivelyVisible);
         // The header details give way as one block.
