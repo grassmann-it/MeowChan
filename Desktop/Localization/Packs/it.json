@@ -7219,6 +7219,10 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "settings.elevationFocusGlow": "Ombre di elevazione e bagliore di focus",
+    "settings.elevationFocusGlow.hint": "Aggiunge ombre di elevazione discrete a dock, popup e finestre di dialogo, oltre a un bagliore d’accento sui controlli con focus o al passaggio del puntatore. I riquadri della galleria restano piatti.",
+    "settings.effectsBatteryRdp": "Disattiva effetti a batteria o in Desktop remoto",
+    "settings.effectsBatteryRdp.hint": "Disattiva automaticamente gli effetti visivi durante l’uso a batteria o in una sessione Desktop remoto per risparmiare energia e banda."
   }
 }

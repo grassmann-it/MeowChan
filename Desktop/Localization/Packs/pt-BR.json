@@ -7219,6 +7219,10 @@
     "budgets.photoHashDecodeMiB": "Semelhança de fotos: limite de buffer do decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memória nativa estimada máxima de buffer do decodificador reservada entre as tarefas ativas de semelhança de fotos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Semelhança de fotos: limite do cache do índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "settings.elevationFocusGlow": "Sombras de elevação e brilho de foco",
+    "settings.elevationFocusGlow.hint": "Adiciona sombras de elevação sutis a docks, pop-ups e caixas de diálogo, e um brilho de destaque nos controles em foco ou sob o ponteiro. Os blocos da galeria permanecem planos.",
+    "settings.effectsBatteryRdp": "Desativar efeitos na bateria ou Área de Trabalho Remota",
+    "settings.effectsBatteryRdp.hint": "Desativa automaticamente os efeitos visuais ao usar a bateria ou em uma sessão de Área de Trabalho Remota para economizar energia e largura de banda."
   }
 }

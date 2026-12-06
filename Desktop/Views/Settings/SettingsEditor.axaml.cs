@@ -318,6 +318,7 @@ namespace MeowChan
             LoadViewerDraft(config);
             LoadExportFilenameTemplateDraft(config);
             LoadQuickTagDraft(config);
+            LoadDesignEffectsDraft(config);
             LoadLimitsDraft(config);
             LoadWorkViewSwitchNoticeDraft(config);
             LoadShutdownLimitDraft(config);
@@ -944,6 +945,7 @@ namespace MeowChan
             LoadViewerDraft(_config);
             LoadExportFilenameTemplateDraft(_config);
             LoadQuickTagDraft(_config);
+            LoadDesignEffectsDraft(_config);
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadShutdownLimitDraft(_config);
@@ -1117,6 +1119,7 @@ namespace MeowChan
                 RaiseMediaVerificationTextsChanged();
                 RaiseArchiveThumbnailsTextsChanged();
                 RaiseFooterTextsChanged();
+                RaiseDesignEffectsTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
                 RefreshWorkViewOverviewTexts();
@@ -1376,6 +1379,7 @@ namespace MeowChan
                 candidate.CloseToTray = CloseToTray;
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
+                ApplyDesignEffectsDraft(candidate);
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
                 candidate.HeaderTaglineFixedId = HeaderTaglineFixedEnabled ? SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId : _config.HeaderTaglineFixedId;
@@ -1570,6 +1574,7 @@ namespace MeowChan
             LoadViewerDraft(_config);
             LoadExportFilenameTemplateDraft(_config);
             LoadQuickTagDraft(_config);
+            LoadDesignEffectsDraft(_config);
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadShutdownLimitDraft(_config);

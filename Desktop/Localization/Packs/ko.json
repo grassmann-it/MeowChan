@@ -7080,6 +7080,10 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "settings.elevationFocusGlow": "높이 그림자 및 포커스 글로우",
+    "settings.elevationFocusGlow.hint": "도크, 팝업 및 대화 상자에 은은한 높이 그림자를 추가하고 포커스되거나 마우스를 올린 컨트롤에 강조 글로우를 표시합니다. 갤러리 타일은 평면으로 유지됩니다.",
+    "settings.effectsBatteryRdp": "배터리 사용 또는 원격 데스크톱에서 효과 끄기",
+    "settings.effectsBatteryRdp.hint": "배터리로 실행 중이거나 원격 데스크톱(RDP) 세션 중일 때 전력과 대역폭을 절약하기 위해 시각 효과를 자동으로 끕니다."
   }
 }

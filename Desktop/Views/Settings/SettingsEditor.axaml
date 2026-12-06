@@ -238,6 +238,24 @@
                     </Border>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock x:Name="ElevationAndFocusGlowFieldLabel" Text="{Binding ElevationAndFocusGlowLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ElevationAndFocusGlowHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="ElevationAndFocusGlowInput" IsChecked="{Binding ElevationAndFocusGlow, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=ElevationAndFocusGlowFieldLabel}" AutomationProperties.Name="{Binding ElevationAndFocusGlowLabel}" AutomationProperties.HelpText="{Binding ElevationAndFocusGlowHint}" ToolTip.Tip="{Binding ElevationAndFocusGlowHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock x:Name="DisableEffectsOnBatteryOrRdpFieldLabel" Text="{Binding DisableEffectsOnBatteryOrRdpLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding DisableEffectsOnBatteryOrRdpHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="DisableEffectsOnBatteryOrRdpInput" IsChecked="{Binding DisableEffectsOnBatteryOrRdp, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=DisableEffectsOnBatteryOrRdpFieldLabel}" AutomationProperties.Name="{Binding DisableEffectsOnBatteryOrRdpLabel}" AutomationProperties.HelpText="{Binding DisableEffectsOnBatteryOrRdpHint}" ToolTip.Tip="{Binding DisableEffectsOnBatteryOrRdpHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="DensityFieldLabel" Text="{Binding DensityLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>

@@ -297,6 +297,7 @@ public partial class SettingsEditor
         Config defaults = ResetDefaults.Values;
         SelectedTheme = Choice(ThemeChoices, defaults.Theme);
         SelectedAnimations = Choice(AnimationsChoices, defaults.Animations);
+        LoadDesignEffectsDraft(defaults);
         SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, defaults.Language, StringComparison.OrdinalIgnoreCase));
         SelectedWorkspaceMode = Choice(WorkspaceChoices, defaults.WorkspaceMode);
         CompactDensity = defaults.CompactDensity;

@@ -7080,6 +7080,10 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "settings.elevationFocusGlow": "层级阴影与焦点辉光",
+    "settings.elevationFocusGlow.hint": "为停靠栏、弹出层和对话框添加柔和的层级阴影，并在获得焦点或悬停的控件上显示强调色辉光。图库缩略图卡片保持扁平。",
+    "settings.effectsBatteryRdp": "使用电池或远程桌面时关闭效果",
+    "settings.effectsBatteryRdp.hint": "在使用电池供电或处于远程桌面（RDP）会话时自动关闭视觉效果，以节省电量和带宽。"
   }
 }

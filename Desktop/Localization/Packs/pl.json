@@ -7285,6 +7285,10 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "settings.elevationFocusGlow": "Cienie poziomów wysokości i poświata fokusu",
+    "settings.elevationFocusGlow.hint": "Dodaje subtelne cienie wysokości do doków, okienek podręcznych i okien dialogowych oraz akcentowaną poświatę na elementach z fokusem lub pod kursorem. Kafelki galerii pozostają płaskie.",
+    "settings.effectsBatteryRdp": "Wyłącz efekty na baterii lub w sesji RDP",
+    "settings.effectsBatteryRdp.hint": "Automatycznie wyłącza efekty wizualne podczas pracy na baterii lub w sesji pulpitu zdalnego, aby oszczędzać energię i przepustowość."
   }
 }

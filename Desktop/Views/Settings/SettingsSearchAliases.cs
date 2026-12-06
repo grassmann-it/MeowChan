@@ -19,6 +19,8 @@ internal static class SettingsSearchAliases
         ["Theme"] = "oled amoled sepia schwarz black dark mode light mode dark light dunkel hell dunkelmodus nachtmodus farbschema appearance design color scheme darstellung",
         ["ThemeColors"] = "accent color colour customize palette presets contrast orange blue green violet pink grey akzent akzentfarbe farben anpassen vorlagen kontrast orange blau grün violett rosa grau",
         ["Animations"] = "motion effects transitions reduce motion bewegung effekte animation weniger bewegung",
+        ["ElevationAndFocusGlow"] = "elevation shadow glow focus hover depth height höhenstufen schatten fokus glow schein tiefe effekte",
+        ["DisableEffectsOnBatteryOrRdp"] = "battery rdp remote desktop power saving effects akku akkubetrieb energiesparen remotedesktop effekte",
         ["CompactDensity"] = "density spacing dense kompakt dichte abstand zeilenabstand",
         ["ReadingFontSize"] = "font text size zoom schrift schriftgröße lesen lesbarkeit",
         ["ReaderColorScheme"] = "theme palette colors colours farben lesefläche chan yotsuba futaba tomorrow photon",
