@@ -109,12 +109,12 @@ internal static class DialogSections
 
     /// <summary>
     /// Facts as a two-column grid: a muted label (<c>workspace-meta</c>) and its value (body size, tabular figures) per row, 16 dip between
-    /// the columns and 6 between the rows. Selectable values can be copied; this replaces a read-only text box without a label.
+    /// the columns and 8 between the rows. Selectable values can be copied; this replaces a read-only text box without a label.
     /// </summary>
     internal static Grid FactList(IEnumerable<(string Label, string Value)> facts, bool selectableValues = true)
     {
         ArgumentNullException.ThrowIfNull(facts);
-        Grid grid = new() { Name = FactListName, ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 16, RowSpacing = 6 };
+        Grid grid = new() { Name = FactListName, ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space16, RowSpacing = WorkspaceMetrics.Space8 };
         int row = 0;
         foreach ((string label, string value) in facts)
         {

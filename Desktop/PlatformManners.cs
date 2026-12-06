@@ -44,6 +44,9 @@ internal static class PlatformManners
         _override ?? ResolveDialogButtonOrder(OperatingSystem.IsWindows(), OperatingSystem.IsMacOS(),
             Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP"));
 
+    /// <summary>Sets the process-wide default order for test assemblies without allocating a disposable scope.</summary>
+    internal static void PinForTests(DialogButtonOrder order) => _override = order;
+
     /// <summary>
     /// Forces <see cref="CurrentDialogButtonOrder"/> until the scope is disposed. For tests only; the tests that use it belong to the
     /// <c>Avalonia global state</c> collection because the override is process-wide.

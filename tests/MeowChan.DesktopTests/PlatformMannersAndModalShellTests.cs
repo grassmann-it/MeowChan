@@ -25,7 +25,7 @@ public sealed class PlatformMannersAndModalShellTests
     internal static class AssemblyDefaults
     {
         [ModuleInitializer]
-        internal static void PinDialogButtonOrder() => PlatformManners.Override(DialogButtonOrder.PrimaryRight);
+        internal static void PinDialogButtonOrder() => PlatformManners.PinForTests(DialogButtonOrder.PrimaryRight);
     }
 
     [Theory]
@@ -111,7 +111,7 @@ public sealed class PlatformMannersAndModalShellTests
         Grid facts = DialogSections.FactList([("Size", "1.2 MB"), ("Files", "42")]);
         Assert.Equal(2, facts.RowDefinitions.Count);
         Assert.Equal(16, facts.ColumnSpacing);
-        Assert.Equal(6, facts.RowSpacing);
+        Assert.Equal(8, facts.RowSpacing);
         Assert.Contains("workspace-meta", facts.Children[0].Classes);
         Assert.IsType<SelectableTextBlock>(facts.Children[1]);
         Assert.Contains("tnum", facts.Children[1].Classes);

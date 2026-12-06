@@ -70,7 +70,7 @@ internal static class OverlayFrame
     }
 
     /// <summary>The parts of a <see cref="BuildModalCard"/>: the scrim to put in the window's overlay layer, the card, the header and the focus scope.</summary>
-    internal sealed record ModalCard(Border Scrim, Border Card, HeaderBar Header, Scope Scope);
+    internal sealed record ModalCard(Border Scrim, Border Card, HeaderBar Header, Scope FocusScope);
 
     /// <summary>
     /// The one in-window modal (R15, level E5): the full backdrop (<c>Workspace.Scrim</c>) with a centred card (<c>workspace-overlay</c>
