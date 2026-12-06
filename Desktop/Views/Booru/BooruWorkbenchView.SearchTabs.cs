@@ -118,11 +118,6 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_downloadAll, DownloadAllName);
         AutomationProperties.SetAutomationId(_downloadPage, DownloadPageName);
         AutomationProperties.SetAutomationId(_bulkHost, BulkStatusName);
-        _downloadPage.Click += async (_, _) =>
-        {
-            if (_model.Search.Bulk.IsRunning && _model.Search.Bulk.PageOnly) _model.Search.CancelBulk();
-            else await _model.Search.DownloadPageAsync();
-        };
         _addTab.Header = _newTabButton;
         _tabs.Items.Add(_addTab);
         ViewportToolTip.OpenAbove(_newTabButton);
@@ -177,6 +172,14 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_portabilityNotice, PortabilityNoticeName);
         AutomationProperties.SetLiveSetting(_portabilityNotice, AutomationLiveSetting.Polite);
         _portabilityHost.Child = _portabilityNotice;
+        _bulkHost.Child = new WrapPanel
+        {
+            ItemSpacing = WorkspaceTokens.Space(8), LineSpacing = WorkspaceTokens.Space(4),
+            Children = { _bulkText, _downloadAll, _downloadPage }
+        };
+        AutomationProperties.SetLiveSetting(_bulkText, AutomationLiveSetting.Polite);
+        _downloadAll.Click += (_, _) => CancelCurrentBulk(pageOnly: false);
+        _downloadPage.Click += (_, _) => CancelCurrentBulk(pageOnly: true);
         _searchNotices.Children.AddRange([_portabilityHost, _bulkHost]);
         return _searchNotices;
     }
@@ -195,7 +198,7 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>The page is wide enough for the words "List" and "Grid" beside the icons of the view switch (dip).</summary>
     private const double ViewToggleLabelsMinimumWidth = 720;
 
-    /// <summary>The result status, active local filter and pager under the results.</summary>
+    /// <summary>The status of the visible results.</summary>
     private Control BuildBottomBar()
     {
         _bottomStatusHost.Child = _bottomStatusText;
@@ -205,7 +208,7 @@ internal sealed partial class BooruWorkbenchView
             if (e.Property != BoundsProperty || _closed) return;
             if ((_tabs.Bounds.Width >= ViewToggleLabelsMinimumWidth) != _wideViewToggle) RenderViewToggleLabels(_tabs.Bounds.Width);
         };
-        _bottomBar.Children.AddRange([_bottomStatusHost, _pagerRow, _pageLimit]);
+        _bottomBar.Children.Add(_bottomStatusHost);
         _bottomBar.Margin = new Thickness(0, WorkspaceTokens.Space(8), 0, 0);
         return _bottomBar;
     }
@@ -240,7 +243,7 @@ internal sealed partial class BooruWorkbenchView
             _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
         }
         _bottomStatusHost.IsVisible = below && !empty && (!compact || filterSummary is not null);
-        _bottomBar.IsVisible = _bottomStatusHost.IsVisible || _pagerRow.IsVisible || _pageLimit.IsVisible;
+        _bottomBar.IsVisible = _bottomStatusHost.IsVisible;
         WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
         string? summary = compact ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
@@ -588,6 +591,7 @@ internal sealed partial class BooruWorkbenchView
     internal void ShowWatchers(IBooruSearchPort? source = null)
     {
         if (_closed || _searchTabs is null) return;
+        if (!ReferenceEquals(_watchersSource, source)) DismissActionMenus();
         _watchersSource = source;
         _watchersOpen = true;
         SyncSearchTabs();
@@ -665,7 +669,7 @@ internal sealed partial class BooruWorkbenchView
             return;
         }
         _resultMiddleClick.Cancel();
-        _more.ContextMenu?.Close();
+        DismissActionMenus();
         ClearTabLimitNotice();
         SyncTabContent();
         QueueActiveTabReveal();
@@ -687,7 +691,7 @@ internal sealed partial class BooruWorkbenchView
     {
         DismissLocalTags();
         _mode.IsDropDownOpen = _sourcePicker.IsDropDownOpen = false;
-        _searchOverflow.Flyout?.Hide();
+        DismissActionMenus();
     }
 
     private BooruTabPosition? CurrentTabPosition(BooruSearchView view)
@@ -734,9 +738,14 @@ internal sealed partial class BooruWorkbenchView
             ReleaseGallery();
             TabResults? restored = tabs.ActiveId is { } active ? _tabResults.GetValueOrDefault(active) : null;
             _cursorPostId = restored?.Position.Cursor;
-            if (restored is not null && restored.ResultId == _model.Search.View.ResultId)
-                _pendingTabScroll = new(_model.Search.View.ResultRevision, restored.Position);
-            _selectedResults = restored?.Selected ?? new HashSet<string>(StringComparer.Ordinal);
+            BooruSearchView current = _model.Search.View;
+            if (restored is not null && restored.ResultId == current.ResultId)
+            {
+                _pendingTabScroll = new(current.ResultRevision, restored.Position);
+                _selectedResults = restored.Selected;
+            }
+            else _selectedResults = new HashSet<string>(StringComparer.Ordinal);
+            _selectionPage = SelectionPage(current);
             _resultsLayout = null;
         }
         _syncingTabs = true;
@@ -954,55 +963,13 @@ internal sealed partial class BooruWorkbenchView
         bool running = bulk.IsRunning && belongsToTab;
         bool runningAll = running && !bulk.PageOnly;
         bool runningPage = running && bulk.PageOnly;
-        // The download button becomes the owning tab's stop control while the collection is running.
-        if (_bulkDownloadAction.KeepInline != runningAll)
-        {
-            _bulkDownloadAction.KeepInline = runningAll;
-            // Width and text changes on a hidden action do not remeasure the toolbar.
-            _searchToolbar.InvalidateMeasure();
-        }
-        _downloadAll.MaxWidth = runningAll ? SearchToolbar.MinimumInputWidth : double.PositiveInfinity;
-        _downloadAll.ClipToBounds = runningAll;
-        string downloadIcon = runningAll ? "square" : "download";
-        if (IconButtons.KeyOf(_downloadAll) != downloadIcon)
-            CommandBindings.ShowIconBeforeText(_downloadAll, downloadIcon);
-        string stopName = Texts.T("booru.bulk.stop");
-        string downloadName = runningAll ? stopName : Texts.T("booru.bulk.button");
-        if (runningAll && bulk.ResultId != view.ResultId) downloadName += " · " + bulk.Query;
-        _downloadAll.Content = runningAll ? downloadName : Texts.T("booru.tabs.downloadShort");
-        _downloadAll.IsEnabled = runningAll || model.CanDownloadAll;
-        string bulkHint = runningAll ? string.Empty
-            : runningPage ? Texts.T("booru.bulk.pageRunning", bulk.PageNumber ?? 1, bulk.Query, bulk.Found, bulk.Queued)
-            : bulk.IsRunning ? Texts.T("booru.bulk.otherTab", bulk.Query)
-            : model.CanDownloadAll ? Texts.T("booru.bulk.hint", view.PagerLimits.Pages, view.PagerLimits.PostsPerPage)
-            : Texts.T("booru.bulk.needsSearch");
-        string downloadTip = _downloadAll.IsEnabled ? AddSearchShortcut(downloadName, DownloadAllCommand) : downloadName;
-        ToolTip.SetTip(_downloadAll, runningAll ? downloadTip : downloadTip + "\n" + bulkHint);
-        ToolTip.SetShowOnDisabled(_downloadAll, true);
-        AutomationProperties.SetName(_downloadAll, downloadName);
-        AutomationProperties.SetHelpText(_downloadAll, bulkHint);
-
-        _downloadPage.IsVisible = runningPage || (view.Status == BooruSearchStatus.Results && !view.IsPostResult
-            && view.ExecutedQuery is not null && !view.Rows.IsEmpty);
-        if (runningPage) _viewBar.IsVisible = true;
-        string pageIcon = runningPage ? "square" : "download";
-        if (IconButtons.KeyOf(_downloadPage) != pageIcon)
-            CommandBindings.ShowIconBeforeText(_downloadPage, pageIcon);
-        string pageName = runningPage ? stopName : Texts.T("booru.bulk.pageButton");
-        if (runningPage && bulk.ResultId != view.ResultId) pageName += " · " + bulk.Query;
-        _downloadPage.Content = runningPage ? pageName : Texts.T("booru.bulk.pageShort");
-        _downloadPage.IsEnabled = runningPage || model.CanDownloadPage;
-        string pageHint = runningPage ? string.Empty
-            : runningAll ? Texts.T("booru.bulk.running", bulk.Query, bulk.PagesRead, bulk.PagerLimits.Pages, bulk.Found, bulk.Queued)
-            : bulk.IsRunning ? Texts.T("booru.bulk.otherTab", bulk.Query)
-            : Texts.T("booru.bulk.pageHint");
-        ToolTip.SetTip(_downloadPage, runningPage ? pageName : pageName + "\n" + pageHint);
-        ToolTip.SetShowOnDisabled(_downloadPage, true);
-        AutomationProperties.SetName(_downloadPage, pageName);
-        AutomationProperties.SetHelpText(_downloadPage, pageHint);
+        string stop = Texts.T("booru.bulk.stop");
+        if (running && bulk.ResultId != view.ResultId) stop += " · " + bulk.Query;
+        RenderStopButton(_downloadAll, runningAll, AddSearchShortcut(stop, DownloadAllCommand));
+        RenderStopButton(_downloadPage, runningPage, stop);
 
         // The counts belong to one search: they are shown only beside the results of that same search.
-        bool showBulk = belongsToTab && bulk.Phase != BooruBulkPhase.Idle && bulk.ResultId == view.ResultId;
+        bool showBulk = running || (belongsToTab && bulk.Phase == BooruBulkPhase.Finished && bulk.ResultId == view.ResultId);
         _bulkHost.IsVisible = showBulk;
         _searchNotices.IsVisible = _portabilityHost.IsVisible || showBulk;
         if (!showBulk) return;
@@ -1036,4 +1003,32 @@ internal sealed partial class BooruWorkbenchView
         if (bulk.HiddenCount > 0) _bulkText.Text += " " + Texts.T("booru.content.hidden", bulk.HiddenCount);
         ApplyTone(_bulkHost, bulk.End is BooruBulkEnd.Blocked or BooruBulkEnd.Canceled || bulk.Failed > 0 ? BooruNoticeKind.Warning : BooruNoticeKind.Info);
     }
+    private void RenderStopButton(Button button, bool visible, string tip)
+    {
+        bool hadFocus = button.IsFocused;
+        button.IsVisible = visible;
+        button.IsEnabled = visible;
+        if (visible)
+        {
+            string label = Texts.T("booru.bulk.stop");
+            button.Content = label;
+            if (IconButtons.KeyOf(button) != "square") CommandBindings.ShowIconBeforeText(button, "square");
+            AutomationProperties.SetName(button, label);
+            ToolTip.SetTip(button, tip);
+        }
+        else if (hadFocus && !_resultMenuButton.Focus())
+            FocusSearchInput();
+    }
+
+    private bool CancelCurrentBulk(bool pageOnly)
+    {
+        if (!IsCurrentSearchSurface()) return false;
+        BooruSearchView view = _model.Search.View;
+        BooruBulkView bulk = _model.Search.Bulk;
+        if (!bulk.IsRunning || bulk.TabId != SearchTabs.ActiveId || bulk.Scope != (view.ProviderId, view.InstanceId)
+            || bulk.PageOnly != pageOnly) return false;
+        _model.Search.CancelBulk(bulk.TabId);
+        return true;
+    }
+
 }

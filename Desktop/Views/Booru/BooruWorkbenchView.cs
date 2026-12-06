@@ -138,19 +138,18 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private BooruCatalogStore? _localTagStore;
     private int _localTagSelection = -1;
     private readonly Button _submit = new() { Name = SubmitName };
-    private readonly Button _cancel = new() { Name = CancelName };
+    private readonly Button _cancel = new() { Name = CancelName, IsVisible = false };
     // Why the field is not accepted, shown under it: the red border alone is colour only.
     private readonly TextBlock _inputIssue = new() { Name = InputIssueName, Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Border _statusHost = new() { Name = StatusName };
     private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _retry = new() { Name = RetryName, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Grid _pager = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceTokens.Space(8), HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly Button _previous = new() { Name = PreviousName, Focusable = false, IsTabStop = false, Classes = { "icon-square" } };
-    private readonly Button _next = new() { Name = NextName, Focusable = false, IsTabStop = false, Classes = { "icon-square" } };
+    private readonly Button _previous = new() { Name = PreviousName, Classes = { "icon-square" } };
+    private readonly Button _next = new() { Name = NextName, Classes = { "icon-square" } };
     private readonly TextBlock _pageInfo = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
         TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
     private readonly TextBlock _pageLimit = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" }, TextAlignment = TextAlignment.Center };
-    private readonly Button _createWatcher = new() { Name = CreateWatcherName, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Border _noticeHost = new();
     private readonly TextBlock _noticeText = new() { Name = NoticeName, TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _results = new() { Name = ResultsName, Spacing = WorkspaceTokens.Space(8) };
@@ -315,7 +314,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         DetachSuggestionEvents();
-        DismissLocalTags();
+        DismissSearchPopups();
         _clock.Stop();
         _clockParked = false;
         LayoutUpdated -= OnClockLayoutUpdated;
@@ -398,7 +397,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     // ---- construction ------------------------------------------------------------------------------
 
-    private readonly Button _contentSettings = new() { Classes = { "bar-flat" } };
     internal Action? EditContent { get; set; }
     internal Func<IBooruSearchPort, bool>? CanNavigateWatcher { get; set; }
     internal Func<IBooruSearchPort, string, bool>? ShowWatcherFindings { get; set; }
@@ -413,18 +411,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             if (ReferenceEquals(_tabs.SelectedItem, _watchersTab)) CloseWatchers();
             else ShowWatchers();
         };
-        AutomationProperties.SetAutomationId(_contentSettings, "BooruContentSettings");
-        CommandBindings.EnsureIconBeforeText(_contentSettings, CommandCatalog.Get("rules.edit-scope").Icon);
-        _contentSettings.Click += (_, _) => EditContent?.Invoke();
         InitializeContentProfiles();
         WrapPanel actions = new()
         {
             Classes = { "workspace-toolbar" }, VerticalAlignment = VerticalAlignment.Top,
-            Children = { _contentProfiles, _contentSettings, _previewPrivacyButton, _more, _searchHelp }
+            Children = { _openWatchers, _contentProfiles, _previewPrivacyButton, _more }
         };
         PageHeader.SetRole(actions, PageHeaderRole.Actions);
-        PageHeader.SetRole(_openWatchers, PageHeaderRole.Help);
-        PageHeader heading = new() { Children = { details, actions, _openWatchers } };
+        PageHeader.SetRole(_searchHelp, PageHeaderRole.Help);
+        PageHeader heading = new() { Children = { details, actions, _searchHelp } };
         _tabLimitHost.Child = _tabLimitText;
         AutomationProperties.SetLiveSetting(_tabLimitText, AutomationLiveSetting.Polite);
         return new StackPanel { Spacing = WorkspaceTokens.Space(4), Children = { heading, _tabLimitHost } };
@@ -455,16 +450,17 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetAutomationId(_input, InputName);
         AutomationProperties.SetAutomationId(_submit, SubmitName);
         AutomationProperties.SetAutomationId(_mode, ModeName);
-        AutomationProperties.SetAutomationId(_createWatcher, CreateWatcherName);
         _mode.SelectionChanged += (_, _) =>
         {
             if (_applying || _mode.SelectedItem is not ComboBoxItem { Tag: BooruInputMode mode }) return;
+            DismissActionMenus();
             _model.Search.SetMode(mode);
         };
         // SearchBox raises this synchronously, so closing can capture the latest keystroke.
         _input.QueryChanged += (_, _) =>
         {
             if (_applying) return;
+            DismissActionMenus();
             _model.Search.SetInput(_input.Text);
             QueueLocalTags();
         };
@@ -477,20 +473,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         };
         _input.AddHandler(KeyDownEvent, async (_, e) =>
         {
-            if (e.Handled || ShortcutServiceCapturing()) return;
+            if (e.Handled || ShortcutServiceCapturing() || !IsCurrentSearchSurface()) return;
             if (_input.IsComposing && e.Key == Key.Enter) return;
             if (HandleLocalTagKey(e)) { e.Handled = true; return; }
             EffectiveShortcutBindings bindings = ShortcutService.Current;
-            Button? action = MatchesSearchShortcut(e, WatchSearchCommand, bindings) ? _createWatcher
-                : MatchesSearchShortcut(e, DownloadAllCommand, bindings) ? _downloadAll : null;
-            if (action != null)
-            {
-                // Overflow changes the presentation only. Both paths invoke the same enabled action.
-                if (!action.IsEffectivelyEnabled) return;
-                e.Handled = true;
-                CommandBindings.InvokeAction(action);
-                return;
-            }
             bool alternate = MatchesSearchShortcut(e, AlternateSubmitCommand, bindings);
             if (!alternate && !MatchesSearchShortcut(e, SubmitCommand, bindings)) return;
             DismissLocalTags();
@@ -498,9 +484,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             await SubmitSearchAsync(alternate);
         }, RoutingStrategies.Tunnel);
         _submit.Classes.Add("primary");
-        ToolTip.SetShowOnDisabled(_createWatcher, true);
         CommandBindings.EnsureIconBeforeText(_submit, "search");
-        CommandBindings.EnsureIconBeforeText(_createWatcher, "plus");
         CommandBindings.EnsureIconBeforeText(_cancel, CardMenuIcons.Cancel);
         CommandBindings.EnsureIconBeforeText(_retry, CardMenuIcons.Retry);
         _submit.Click += async (_, _) =>
@@ -510,11 +494,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         };
         _cancel.Click += (_, _) => _model.Search.Cancel();
         _retry.Click += async (_, _) => await RetrySearchAsync();
-        _previous.Click += async (_, _) => await ChangePageAsync(-1, fromPagerButton: true);
-        _next.Click += async (_, _) => await ChangePageAsync(1, fromPagerButton: true);
-        _createWatcher.Click += async (_, _) => await _model.CreateWatcherAsync();
+        _previous.Click += async (_, _) => { if (IsCurrentSearchSurface()) await ChangePageAsync(-1, fromPagerButton: true); };
+        _next.Click += async (_, _) => { if (IsCurrentSearchSurface()) await ChangePageAsync(1, fromPagerButton: true); };
 
-        _searchToolbar = BuildSearchToolbar();
+        SearchToolbar searchToolbar = BuildSearchToolbar();
         StackPanel status = new() { Spacing = WorkspaceTokens.Space(8) };
         status.Children.Add(_statusText);
         status.Children.Add(_retry);
@@ -538,14 +521,16 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // Keep the live region in the search surface so its automation peer survives popup dismissal.
         AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
         AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);
-        tab.Children.Add(new Panel { Children = { _searchToolbar, _localTagStatus, BuildLocalTagPopup() } });
+        tab.Children.Add(new Panel { Children = { searchToolbar, _localTagStatus, BuildLocalTagPopup() } });
+        tab.Children.Add(_contentLimit);
         AutomationProperties.SetLiveSetting(_inputIssue, AutomationLiveSetting.Polite);
         tab.Children.Add(_inputIssue);
         tab.Children.Add(_noticeHost);
+        Control resultTools = BuildResultTools();
         tab.Children.Add(BuildBulkStatus());
         tab.Children.Add(BuildDisabledSourcePanel());
         tab.Children.Add(_statusHost);
-        tab.Children.Add(BuildResultViewBar()); // the list/tile switch and the tile size (BooruWorkbenchView.Grid.cs)
+        tab.Children.Add(resultTools);
         Grid.SetIsSharedSizeScope(_results, true);
         AutomationProperties.SetAutomationId(_resultScroll, _resultScroll.Name);
         _resultScroll.Content = _results;
@@ -865,8 +850,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private void OnTextsChanged(object? sender, EventArgs e) => Dispatcher.Post(() =>
     {
         if (_closed) return;
-        _more.ContextMenu?.Close();
-        DismissLocalTags();
+        DismissSearchPopups();
         foreach (SearchTabControl tab in _searchItems.Values) tab.CloseMenu();
         Render(force: true);
     });
@@ -962,8 +946,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         BooruSearchView titleView = _model.Search.View;
         _title.Text = BooruWorkbenchModel.TitleSourceName(watchersShown, DisplayedWatcherBinding.Source.ProviderName,
             titleView.ProviderName, _model.Search.IsBound(titleView)) ?? Texts.T("workview.page.booru");
-        _contentSettings.Content = Texts.T("booru.content.title");
-        _contentSettings.IsVisible = _model.Services.Content is not null;
         RenderContentProfiles();
         RenderPreviewPrivacyButton();
         if ((_linkNoteScope is { } scope && !IsCurrentResultLink(scope)) || _watcherLinkNoteCurrent?.Invoke() == false)
@@ -1017,7 +999,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         RenderSearchActions(view);
         RenderSearchToolbar(view);
         _cancel.Content = Texts.T("booru.ui.cancel");
-        _cancel.IsVisible = view.IsBusy;
 
         string help = string.Join(Environment.NewLine, new[]
         {
@@ -1028,21 +1009,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         ToolTip.SetTip(_input, help);
         AutomationProperties.SetHelpText(_input, help);
         _searchHelp.Refresh();
-
-        string createName = Texts.T("booru.tabs.watchShort");
-        _createWatcher.Content = createName;
-        bool creatingWatcher = _model.Watchers.View.Creating;
-        _createWatcher.IsVisible = model.SupportsWatchers(view);
-        _createWatcher.IsEnabled = model.CanCreateWatcher && !creatingWatcher;
-        string createHelp = Texts.T(creatingWatcher ? "booru.ui.watcher.creating"
-            : model.WatchersWithheld(view) ? "booru.ui.watcher.createWithheld"
-            : view.Mode == BooruInputMode.Post ? "booru.ui.watcher.createNeedsTags"
-            : model.CanCreateWatcher ? "booru.ui.watcher.createHint"
-            : "booru.ui.watcher.createInvalidTags");
-        if (_createWatcher.IsEnabled) createHelp = AddSearchShortcut(createHelp, WatchSearchCommand);
-        AutomationProperties.SetName(_createWatcher, createName);
-        AutomationProperties.SetHelpText(_createWatcher, createHelp);
-        ToolTip.SetTip(_createWatcher, createHelp);
 
         if (_renderedResultRevision != view.ResultRevision) _loadMirror = new();
         _loadMirror.Update(view.Rows.Select(row => (row.Post.PostId,
@@ -1059,8 +1025,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (_pendingTabScroll is { Position.Cursor: { } cursor } pending && pending.Revision == view.ResultRevision
             && shown.Any(row => row.Post.PostId == cursor))
             _cursorPostId = cursor;
-        // Marks belong to the content-authorized page, even while the local filter hides their cards.
-        _selectedResults.IntersectWith(view.Rows.Select(row => row.Post.PostId));
+        RenderResultSelection(view);
         if (view.HiddenCount > 0)
         {
             string hidden = Texts.T("booru.content.hidden", view.HiddenCount);
@@ -1087,6 +1052,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _next.IsEnabled = view.HasNextPage && !paused;
         RenderPager(view);
         RenderResultViewBar(view);
+        RenderResultTools(view);
 
         int decodeEdge = _resultView == BooruResultView.List ? ListDecodeEdge : 0;
         BooruGallerySampleLimits previews = ReadGallerySampleSettings();
@@ -1096,7 +1062,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             || ResultActionsChanged(shown);
         if (rebuild)
         {
-            if (_renderedResultRevision != view.ResultRevision) _more.ContextMenu?.Close();
+            CloseObjectMenus();
             _resultsLayout = layout;
             _renderedListDecodeEdge = decodeEdge;
             _expandedTagPosts.IntersectWith(view.Rows.Select(row => row.Post.PostId));
@@ -1852,7 +1818,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         bool CurrentTarget(BooruWatcherListView current) => !_closed && IsWatchersTabSelected
             && ReferenceEquals(DisplayedWatcherBinding, binding)
             && current.Rows.Any(item => item.WatcherId == watcher.WatcherId && item.Watcher.Query == watcher.Query);
-        bool Current() => IsEffectivelyVisible && model.View is { Status: BooruWatcherListStatus.Ready } current && CurrentTarget(current);
+        bool Current() => card.IsAttachedToVisualTree() && IsEffectivelyVisible
+            && model.View is { Status: BooruWatcherListStatus.Ready } current && CurrentTarget(current);
         bool CanNavigate() => CanNavigateWatcher?.Invoke(binding.Source) ?? true;
         void ReportUnavailable()
         {
@@ -1877,7 +1844,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         Button check = WatcherButton(CheckPrefix + watcher.WatcherId, "booru.ui.watcher.checkNow", BooruText.WatcherCheckName(watcher),
             watcher.Query, checkBlock, cooling, async () =>
             {
-                if (ResolveWatcherAccount?.Invoke(binding.Services).CheckProblem is null)
+                if (Current() && ResolveWatcherAccount?.Invoke(binding.Services).CheckProblem is null)
                     await model.CheckNowAsync(watcher.WatcherId);
             }, CommandCatalog.Get("watch.check").Icon,
             unavailableReason: account.CheckProblem is null ? null : Texts.T(account.CheckProblem));
@@ -1897,30 +1864,38 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             Button resume = WatcherButton(ResumePrefix + watcher.WatcherId,
                 "booru.ui.watcher.resume", "booru.ui.watcher.resumeFor",
-                watcher.Query, model.ResumeBlock(row), cooling, async () => await model.ResumeAsync(watcher.WatcherId), CardMenuIcons.Resume);
+                watcher.Query, model.ResumeBlock(row), cooling,
+                async () => { if (Current()) await model.ResumeAsync(watcher.WatcherId); }, CardMenuIcons.Resume);
             RegisterWorkViewAction(resume, "booru.watcher.pause", _watcherWorkViewActions);
             actions.Children.Add(resume);
         }
         else
         {
             Button pause = WatcherButton(PausePrefix + watcher.WatcherId, "booru.ui.watcher.pause", "booru.ui.watcher.pauseFor",
-                watcher.Query, model.PauseBlock(row), cooling, async () => await model.PauseAsync(watcher.WatcherId), CardMenuIcons.Pause);
+                watcher.Query, model.PauseBlock(row), cooling,
+                async () => { if (Current()) await model.PauseAsync(watcher.WatcherId); }, CardMenuIcons.Pause);
             RegisterWorkViewAction(pause, "booru.watcher.pause", _watcherWorkViewActions);
             actions.Children.Add(pause);
         }
         string removeIcon = CommandCatalog.Get("watch.remove").Icon;
-        Button remove = WatcherButton(RemovePrefix + watcher.WatcherId, "booru.ui.watcher.remove", "booru.ui.watcher.removeFor",
-            watcher.Query, model.RemoveBlock(row), cooling, () => { model.RequestRemoval(watcher.WatcherId); return Task.CompletedTask; }, removeIcon);
-        remove.Classes.Add("danger");
+        Button remove = WatcherButton(RemovePrefix + watcher.WatcherId, "command.watch.remove", "booru.ui.watcher.removeFor",
+            watcher.Query, model.RemoveBlock(row), cooling,
+            () => { if (Current()) model.RequestRemoval(watcher.WatcherId); return Task.CompletedTask; }, removeIcon);
+        AutomationProperties.SetName(remove, CommandCatalog.Label("watch.remove") + " · " + watcher.Query);
         RegisterWorkViewAction(remove, "booru.watcher.remove", _watcherWorkViewActions);
         actions.Children.Add(remove);
         if (BooruWatcherListModel.CanRestartFromNow(watcher))
         {
             Button restart = WatcherButton(RestartPrefix + watcher.WatcherId, "booru.ui.watcher.restart", "booru.ui.watcher.restartFor",
-                watcher.Query, model.RestartBlock(row), cooling, async () => await model.RestartFromNowAsync(watcher.WatcherId), CardMenuIcons.Restart);
+                watcher.Query, model.RestartBlock(row), cooling,
+                async () => { if (Current()) await model.RestartFromNowAsync(watcher.WatcherId); }, CardMenuIcons.Restart);
             RegisterWorkViewAction(restart, "booru.watcher.restart", _watcherWorkViewActions);
             actions.Children.Add(restart);
         }
+        Button watcherMenu = new() { Name = "BooruWatcherActions:" + watcher.WatcherId };
+        string watcherMenuName = Texts.T("plugins.actions") + " · " + watcher.Query;
+        IconButtons.Apply(watcherMenu, "more-horizontal", watcherMenuName);
+        actions.Children.Add(watcherMenu);
         panel.Children.Add(actions);
 
         if (row.ConfirmingRemoval)
@@ -1942,7 +1917,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             CommandBindings.EnsureIconBeforeText(no, "x");
             AutomationProperties.SetHelpText(no, removeHelp);
             no.Click += (_, _) => model.CancelRemoval(watcher.WatcherId);
-            Button yes = new() { Name = RemoveConfirmPrefix + watcher.WatcherId, Content = Texts.T("booru.ui.watcher.removeConfirm") };
+            Button yes = new() { Name = RemoveConfirmPrefix + watcher.WatcherId, Content = CommandCatalog.Label("watch.remove") };
             CommandBindings.EnsureIconBeforeText(yes, removeIcon);
             yes.Classes.Add("danger");
             AutomationProperties.SetName(yes, Texts.T("booru.ui.watcher.removeFor", watcher.Query));
@@ -1958,7 +1933,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             panel.Children.Add(confirm);
         }
         card.Child = panel;
-        AttachCardMenu(card, () => ComposeWatcherMenu(card, watcher.WatcherId, watcher.Query));
+        AttachCardMenu(card, () => Current() ? ComposeWatcherMenu(card, watcher.WatcherId, watcherMenuName, Current) : null,
+            trigger: watcherMenu);
         ConfigureWatcherCard(card, watcher.Query, () =>
         {
             if (!Current()) return;
@@ -2042,7 +2018,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         DetachSuggestionEvents();
         DisposePreviewPrivacy();
         CloseSearchMemory();
-        DismissLocalTags();
+        DismissSearchPopups();
+        _pageMenu.Dispose();
+        _resultMenu.Dispose();
         DismissResultViewer();
         _gallery.Dispose();
         DisposeMediaSidebar();
