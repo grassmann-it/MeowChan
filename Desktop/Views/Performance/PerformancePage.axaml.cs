@@ -49,6 +49,7 @@ public partial class PerformancePage : UserControl, IDisposable
         PerformanceHelpButton.Source = () => new HelpContent(Texts.T("nav.performance"),
             [Texts.T("perf.footnote"), Texts.T("perf.windowMaterial.help")], []);
         ToolTip.SetShowOnDisabled(ExportTsvButton, true);
+        ToolTip.SetShowOnDisabled(ClearHistoryButton, true);
         BuildClearConfirmation();
         ApplyIcons();
         ApplyLanguage();
@@ -100,14 +101,12 @@ public partial class PerformancePage : UserControl, IDisposable
         _statusHide = null;
         CancelAndDisposeExport();
         _clearConfirmation?.Hide();
-        PopupToggle.Close(ClearHistoryButton);
         Texts.Changed -= OnLanguageChanged;
     }
 
     internal void Deactivate()
     {
         _clearConfirmation?.Hide();
-        PopupToggle.Close(ClearHistoryButton);
         ExportStatusPanel.IsVisible = false;
         _formatStatus = null;
         _statusHide?.Dispose();
@@ -151,8 +150,8 @@ public partial class PerformancePage : UserControl, IDisposable
         WindowMaterialLoadHint.Text = Texts.T("perf.windowMaterial.hint");
         ExportTsvButton.Content = Texts.T("perf.export");
         CommandBindings.EnsureIconBeforeText(ExportTsvButton, "save");
-        ClearHistoryButton.Content = Texts.T("nav.performance") + "…";
-        CommandBindings.EnsureIconBeforeText(ClearHistoryButton, "more-horizontal");
+        ClearHistoryButton.Content = Texts.T("perf.clear") + "…";
+        CommandBindings.EnsureIconBeforeText(ClearHistoryButton, "rotate-ccw");
         PerformanceHelpButton.Refresh();
         ApplyClearConfirmationTexts();
 
@@ -224,6 +223,7 @@ public partial class PerformancePage : UserControl, IDisposable
     {
         _canClear = canClear;
         ExportTsvButton.IsEnabled = !_exporting && canExport;
+        ClearHistoryButton.IsEnabled = CanClearHistory;
         RefreshActionTooltips();
     }
 
@@ -232,6 +232,9 @@ public partial class PerformancePage : UserControl, IDisposable
         string? exportReason = !ExportTsvButton.IsEnabled && !_exporting ? Texts.T("perf.export.empty") : null;
         ToolTip.SetTip(ExportTsvButton, exportReason);
         AutomationProperties.SetHelpText(ExportTsvButton, exportReason);
+        string? clearReason = CanClearHistory ? null : Texts.T("perf.recording.waiting");
+        ToolTip.SetTip(ClearHistoryButton, clearReason);
+        AutomationProperties.SetHelpText(ClearHistoryButton, clearReason);
     }
 
     /// <summary>Updates all live numbers, verification progress indicators, and sparklines from a hub snapshot.</summary>
@@ -602,25 +605,7 @@ public partial class PerformancePage : UserControl, IDisposable
         }
     }
 
-    private void OnPerformanceMenuClick(object? sender, RoutedEventArgs e)
-    {
-        if (_ended || PopupToggle.ConsumeActivation(ClearHistoryButton)) return;
-        ContextMenu menu = ContextMenuBuilder.Empty();
-        if (!BuildPerformanceMenu(menu)) return;
-        PopupToggle.Track(ClearHistoryButton, menu);
-        menu.Placement = PlacementMode.BottomEdgeAlignedRight;
-        menu.Open(ClearHistoryButton);
-    }
-
-    private bool BuildPerformanceMenu(ContextMenu menu)
-    {
-        ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("nav.performance"));
-        builder.Item("perf.clear", Texts.T("perf.clear") + "…", OpenClearConfirmation,
-            available: CanClearHistory,
-            reason: CanClearHistory ? null : Texts.T("perf.recording.waiting"),
-            icon: "rotate-ccw");
-        return builder.Populate(menu);
-    }
+    private void OnClearHistoryClick(object? sender, RoutedEventArgs e) => OpenClearConfirmation();
 
     private void BuildClearConfirmation()
     {

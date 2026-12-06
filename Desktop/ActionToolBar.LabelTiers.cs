@@ -70,24 +70,19 @@ public sealed partial class ActionToolBar
 
     private void MeasureLabelWidths()
     {
-        var widths = new double[_labelNeeds.Length, _generatedItems.Length];
+        var widths = new double[_labelNeeds.Length, GeneratedItems.Length];
         LabelMoreWidth = MoreWidth();
         for (int tier = 0; tier < _labelNeeds.Length; tier++)
         {
             ApplyLabelTier(tier);
             double need = 0;
             Control? previous = null;
-            bool menu = false;
-            for (int i = 0; i < _generatedItems.Length; i++)
+            int menu = 0;
+            double singleWidth = 0;
+            for (int i = 0; i < GeneratedItems.Length; i++)
             {
-                Control item = _generatedItems[i];
-                if (!item.IsVisible || GetOmitted(item)) continue;
-                if (ToolBar.GetOverflowMode(item) == OverflowMode.Always)
-                {
-                    menu = true;
-                    continue;
-                }
-
+                Control item = GeneratedItems[i];
+                if (!item.IsVisible || IsOmitted(item)) continue;
                 // An item's popup presentation has different padding and shows its label.
                 // Probe its inline styling without moving it or touching More.
                 bool reduced = item.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass);
@@ -95,10 +90,16 @@ public sealed partial class ActionToolBar
                 item.Measure(Size.Infinity);
                 widths[tier, i] = item.DesiredSize.Width;
                 if (reduced) ActionToolBarPanel.MarkReduced(item, true);
+                if (!IsRequiredInline(item) && ToolBar.GetOverflowMode(item) == OverflowMode.Always)
+                {
+                    menu++;
+                    singleWidth = widths[tier, i] + ActionToolBarPanel.ItemGap;
+                    continue;
+                }
                 need += ActionToolBarPanel.LeadingGap(previous, item) + widths[tier, i];
                 previous = item;
             }
-            _labelNeeds[tier] = Math.Ceiling(need + (menu ? LabelMoreWidth : 0));
+            _labelNeeds[tier] = Math.Ceiling(need + (menu > 1 ? LabelMoreWidth : menu == 1 ? singleWidth : 0));
         }
         _tierWidths = widths;
     }

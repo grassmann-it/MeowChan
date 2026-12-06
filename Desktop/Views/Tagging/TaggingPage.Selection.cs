@@ -161,8 +161,10 @@ public sealed partial class TaggingPage
             foreach (ContextMenuEntry entry in baseModel.Sections[section])
             {
                 if (entry.Kind == ContextMenuEntryKind.Submenu)
-                    menu.Submenu(entry.Id, entry.Label, new ContextMenuModel(entry.Children ?? Array.Empty<IReadOnlyList<ContextMenuEntry>>()),
-                        entry.Available, entry.Reason, entry.Icon, entry.Tooltip);
+                {
+                    if (entry.Children is { } children && children.Any(section => section.Count > 0))
+                        menu.Submenu(entry.Id, entry.Label, new ContextMenuModel(children), entry.Available, entry.Reason, entry.Icon, entry.Tooltip);
+                }
                 else if (entry.CommandId is { } commandId)
                     menu.Command(commandId, entry.Invoke ?? (() => { }), entry.Available, entry.Reason,
                         label: entry.Label, entryId: entry.Id, showShortcut: entry.ShowShortcut,

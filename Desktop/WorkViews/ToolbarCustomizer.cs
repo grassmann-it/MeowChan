@@ -35,6 +35,7 @@ internal static class ToolbarCustomizer
     }
 
     private static IEnumerable<(string Id, Control Control)> Actions(ActionToolBar toolbar) => toolbar.Items.OfType<Control>()
+        .Where(control => ActionToolBar.GetPanelSlot(control) == ToolBarPanelSlot.None)
         .Select(control => (Id: WorkViewElement.GetId(control)!, Control: control)).Where(pair => pair.Id != null);
 
     internal static Task OpenAsync(ActionToolBar toolbar, Control returnTo, WorkView view) =>

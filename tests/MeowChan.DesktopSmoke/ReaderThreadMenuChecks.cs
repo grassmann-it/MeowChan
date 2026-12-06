@@ -111,30 +111,25 @@ internal static class ReaderThreadMenuChecks
                 foreach (string command in new[] { "archive.capture-toggle", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links" })
                     Require(Item(command).IsEnabled, command + " is disabled although it needs no watch.");
 
-                if (detached) RequireBookmarkManagerUnavailable(Item(BookmarkManager));
-                else
-                {
-                    MenuItem manager = Item(BookmarkManager);
-                    Require(manager.IsEnabled, "The embedded bookmark manager is disabled without a watch.");
-                    calls.Clear();
-                    SmokeActionClick.Execute(manager);
-                    Require(calls.SequenceEqual(new[] { "bookmarks" }),
-                        "The embedded bookmark manager did not activate exactly once without a watch.");
-                }
+                Require(!Items().Any(item => Equals(AutomationProperties.GetAutomationId(item), BookmarkManager)),
+                    "Post bookmarks belong to the Reader toolbar.");
+                calls.Clear();
+                SmokeActionClick.Execute(page.PostBookmarksButton);
+                Require(calls.SequenceEqual(new[] { "bookmarks" }),
+                    "The Reader bookmark button did not activate exactly once without a watch.");
 
                 watched = true;
                 Require(Items().All(item =>
                 {
                     string? command = AutomationProperties.GetAutomationId(item);
-                    return item.IsEnabled == (command != ReviewChanges && (!detached || command != BookmarkManager));
+                    return item.IsEnabled == (command != ReviewChanges);
                 }), "The Thread menu has unexpected availability for a watched, idle thread.");
                 RequireReviewChangesUnavailable(Item(ReviewChanges));
-                if (detached) RequireBookmarkManagerUnavailable(Item(BookmarkManager));
                 bool captureBefore = page.CurrentThread!.Summary.CaptureEnabled;
                 Dictionary<string, string> expected = new()
                 {
                     ["archive.capture-toggle"] = "capture:7300:" + !captureBefore, ["watch.check"] = "check:7300", ["watch.retry-media"] = "retry:7300",
-                    ["rules.edit-scope"] = "rules:7300", [BookmarkManager] = "bookmarks", ["thread.details"] = "details:7300",
+                    ["rules.edit-scope"] = "rules:7300", ["thread.details"] = "details:7300",
                     ["thread.show-in-media"] = "media:7300:" + title, ["location.open-folder"] = "folder:7300",
                     ["archive.check-local-files"] = "local-files:7300",
                     ["location.open-source"] = "browser:7300", [OpenThirdPartyArchive] = "https://desuarchive.org/g/thread/7300/",
@@ -142,7 +137,7 @@ internal static class ReaderThreadMenuChecks
                 };
                 foreach (string command in expectedIds)
                 {
-                    if (command == ReviewChanges || (detached && command == BookmarkManager)) continue;
+                    if (command == ReviewChanges) continue;
                     calls.Clear();
                     localCheck = null;
                     SmokeActionClick.Execute(Item(command));
@@ -161,7 +156,6 @@ internal static class ReaderThreadMenuChecks
             {
                 await Program.WaitUntilAsync(() => open.Content as string == Texts.T("reader.thread.menu"));
                 Require(Item("watch.check").Header as string == Texts.T("command.watch.check"), "The Thread menu was not localized.");
-                RequireBookmarkManagerUnavailable(Item(BookmarkManager));
                 RequireReviewChangesUnavailable(Item(ReviewChanges));
             }
             finally { Texts.SetLanguage("en"); }
@@ -185,13 +179,4 @@ internal static class ReaderThreadMenuChecks
             "Review changes must be unavailable with a readable localized reason.");
     }
 
-    private static void RequireBookmarkManagerUnavailable(MenuItem manager)
-    {
-        string reason = Texts.T("reader.thread.bookmarksUnavailable");
-        Require(!manager.IsEnabled && manager.Command?.CanExecute(manager.CommandParameter) == false
-            && ToolTip.GetShowOnDisabled(manager) && ToolTip.GetTip(manager) is string tip
-            && tip.Contains(reason, StringComparison.Ordinal)
-            && AutomationProperties.GetHelpText(manager)?.Contains(reason, StringComparison.Ordinal) == true,
-            "The detached bookmark manager must be unavailable with a readable localized reason.");
-    }
 }

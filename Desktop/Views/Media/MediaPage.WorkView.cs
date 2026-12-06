@@ -205,10 +205,10 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_collections, view, stateVisible: _collectionStore is not null);
         WorkViewGate.Apply(_albums, view, stateVisible: _albumStore is not null);
         WorkViewGate.Apply(_booruOpen, view, stateVisible: !HasFooterNavigation && _canOpenBooru?.Invoke() == true);
-        WorkViewGate.Apply(_booruMode, view);
+        _booruMode.IsVisible = true;
         WorkViewGate.Apply(_layoutButton, view);
         if (!_headerBody.IsVisible) _layoutButton.IsVisible = false;
-        WorkViewGate.Apply(_panelToggle, view, stateVisible: CanTogglePanel);
+        _panelToggle.IsVisible = CanTogglePanel;
         WorkViewGate.Apply(_queueWalk, view, stateVisible: OpenTagQueueWalk != null);
         WorkViewGate.Apply(_taggingPageOpen, view, stateVisible: !HasFooterNavigation && OpenTaggingPage != null);
         WorkViewGate.Apply(_queueAll, view, stateVisible: AddToTagQueue != null);
@@ -220,6 +220,11 @@ public sealed partial class MediaPage
         FitViewTools();
         FitTitleActions();
         List<Control> headerItems = HeaderOverflow();
+        if (headerItems.Count == 1 && !_openingHeaderMenu)
+        {
+            headerItems[0].IsVisible = true;
+            headerItems.Clear();
+        }
         UpdateMore(_more, headerItems);
         RestoreHeaderFocus(headerFocus, headerItems);
         // Filter fields.
@@ -268,7 +273,7 @@ public sealed partial class MediaPage
 
     private void UpdateMore(Button more, List<Control> items)
     {
-        more.IsVisible = more == _more || items.Count > 0;
+        more.IsVisible = items.Count > 0;
         string label = more == _selMore ? Texts.T("media.selection.menu") : Texts.T("workview.pageActions", _mediaTitleBar.PageName);
         string name = items.Count > 0 ? label + " · " + Texts.Count("workview.moreCount", items.Count) : label;
         WorkViewMoreSurface.Apply(more, name);
@@ -303,16 +308,6 @@ public sealed partial class MediaPage
         bool groupHeader = ReferenceEquals(flyout, _more.Flyout);
         Dictionary<MenuItem, Control> sources = groupHeader ? _headerMenuSources : _selectionMenuSources;
         sources.Clear();
-        if (groupHeader && items.Count == 0)
-        {
-            flyout.Items.Add(new MenuItem
-            {
-                Header = Texts.T("toolbar.customize.menu"),
-                Command = new DelegateCommand(() => Dispatcher.UIThread.Post(() =>
-                    _ = ToolbarCustomizer.OpenAsync(_mediaTitleBar, _more, ToolbarCustomizer.MediaBarKey, _workView, HeaderCustomizationActions()),
-                    DispatcherPriority.Background))
-            });
-        }
         void AddItem(MenuItem item, Control source)
         {
             sources.Add(item, source);

@@ -11,7 +11,6 @@ public partial class ArchivePage
     // that reads the label are unchanged; the content template draws the icon. Called once from InitializeReaderToolbarIcons.
     internal static readonly (string Name, string Icon)[] ToolButtonIcons =
     [
-        ("ArchiveLayoutList", "list"), ("ArchiveLayoutTable", "columns"),
         ("ArchiveMediaLayoutTiles", "grid"), ("ArchiveMediaLayoutTable", "columns"),
         ("ArchiveAddSource", "plus"), ("ArchiveAddBoard", "plus"),
         ("ArchiveTagManage", "sliders"), ("ReaderTagManage", "tag"),

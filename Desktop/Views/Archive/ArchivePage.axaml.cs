@@ -1232,15 +1232,9 @@ public partial class ArchivePage : UserControl
         _archiveFavoritesOnly = favoritesOnly;
         RenderMedia();
     }
-    private async void OnArchiveLayoutClick(object? sender, RoutedEventArgs e)
+    internal async Task SetArchiveViewAsync(string layout)
     {
-        string layout = sender == Control<Button>("ArchiveLayoutTable") ? "Table" : "List";
-        if (_archiveLayout == layout)
-        {
-            // A selected toggle remains selected when it is clicked again.
-            UpdateLayoutMode();
-            return;
-        }
+        if (_ended || _archiveLayout == layout) return;
         ArchiveLayoutPreference = layout;
         RestoreArchiveSelection(ArchiveVisibleRows);
         await PersistArchiveViewAsync();
@@ -1271,6 +1265,7 @@ public partial class ArchivePage : UserControl
             _readerChangesBaseline = null;
             _readerChangesDialog?.Close();
             ClearBookmarkHighlight();
+            CloseReaderBookmarks(restoreFocus: false);
         }
         bool narrow = !CanShowArchivePreviewBesideList;
         bool compact = Bounds.Height > 0 && Bounds.Height < 500;
@@ -1299,8 +1294,6 @@ public partial class ArchivePage : UserControl
         ArchiveThreads.IsVisible = _archiveLayout == "List";
         ArchiveThreadTable.IsVisible = _archiveLayout == "Table";
         ArchiveThreadColumnsButton.IsVisible = _archiveLayout == "Table";
-        ArchiveLayoutList.IsChecked = _archiveLayout == "List";
-        ArchiveLayoutTable.IsChecked = _archiveLayout == "Table";
         ArchiveBackButton.IsVisible = narrow && !_largeReader;
         RefreshThreadListToggle();
         RefreshArchiveResultActions();
@@ -1406,8 +1399,6 @@ public partial class ArchivePage : UserControl
         LocalizeSearch();
         LocalizeEmptyState();
         UpdateArchiveEmptyState();
-        Control<Button>("ArchiveLayoutList").Content = Texts.T("gallery.list");
-        Control<Button>("ArchiveLayoutTable").Content = Texts.T("gallery.table");
         RefreshArchiveResultActions();
         LocalizeArchiveColumns();
         UpdateArchiveReadingPlaceRows(ArchiveVisibleRows);

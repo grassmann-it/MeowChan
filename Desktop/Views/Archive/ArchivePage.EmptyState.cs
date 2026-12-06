@@ -114,6 +114,7 @@ public partial class ArchivePage
     /// </summary>
     private void UpdateReaderThreadActions()
     {
+        RefreshPostBookmarksButton();
         bool shown = !_ended && _thread != null;
         ReaderFindOpen.IsEnabled = shown && !_busy;
         ReaderThreadOpen.IsEnabled = shown;

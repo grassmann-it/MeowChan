@@ -222,7 +222,7 @@ public sealed class DownloadStatusFilterTests
             ToggleButton waitingChip = fixture.Find<ToggleButton>("DownloadStatusFilterWaiting");
             ToggleButton problemsChip = fixture.Find<ToggleButton>("DownloadStatusFilterProblems");
             Control searchBar = fixture.Find<Control>("DownloadSearchBar");
-            Button copy = fixture.Find<Button>("CopyAllUrlsButton");
+            MenuItem copy = fixture.Window.CopyListUrlsMenuItem;
             TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
 
             // Empty session hides the status filter bar.

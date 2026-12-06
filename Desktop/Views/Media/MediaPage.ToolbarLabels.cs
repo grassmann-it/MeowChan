@@ -31,13 +31,13 @@ public sealed partial class MediaPage
 
     private void ApplyToolbarLabels(double rowWidth)
     {
-        if (!_workViewRegistered || _toolbarQuery is not { } query || _toolbarView is not { } view) return;
+        if (!_workViewRegistered || _toolbarQuery is not { } query || _toolbarOrder is not { } order || _toolbarView is not { } view) return;
         bool shuffle = _scopedAlbum is null && Sort == MediaLibrarySort.Random && WorkViewGate.Visible(_shuffle, _workView);
         var inputs = new LabelInputs(Texts.Language, _workView, ToolbarCustomization.Current, _layout.TagListSide,
             _layout.PanelSide, shuffle, _filters.BadgeText, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
         if (_labelInputs != inputs)
         {
-            MeasureToolbarLabelNeeds(query, view, shuffle);
+            MeasureToolbarLabelNeeds(query, order, view, shuffle);
             _labelInputs = inputs;
         }
         if (double.IsFinite(rowWidth))
@@ -45,7 +45,7 @@ public sealed partial class MediaPage
         ApplyToolbarLabelTier(_toolbarLabelTier);
     }
 
-    private void MeasureToolbarLabelNeeds(Control query, Control view, bool shuffle)
+    private void MeasureToolbarLabelNeeds(Control query, Control order, Control view, bool shuffle)
     {
         // Measure the full controls without the row's current narrow-width reductions.
         var layout = (_layoutButton.IsVisible, _layoutLabel.IsVisible);
@@ -60,7 +60,7 @@ public sealed partial class MediaPage
             ApplyToolbarLabelTier(tier);
             // The optional sidebar words use surplus room after the search field has reached its preferred width.
             double search = tier == 0 ? MediaToolbarLayout.SearchMaxWidth : MediaToolbarLayout.SearchMinWidth;
-            _toolbarLabelNeeds[tier] = Math.Ceiling(search + MediaToolbarLayout.GroupGap + NaturalWidth(query) + NaturalWidth(view));
+            _toolbarLabelNeeds[tier] = Math.Ceiling(search + MediaToolbarLayout.GroupGap + NaturalWidth(query) + NaturalWidth(order) + NaturalWidth(view) + NaturalWidth(_leadingSidebarToggles));
         }
         (_layoutButton.IsVisible, _layoutLabel.IsVisible) = layout;
         (_sort.ShowsPrefix, _sort.MinWidth, _sort.MaxWidth, _shuffle.IsVisible, _sortDirection.IsVisible) = sort;
@@ -68,7 +68,7 @@ public sealed partial class MediaPage
 
     private void ApplyToolbarLabelTier(int tier)
     {
-        _sidebarToggles.ShowLabels = tier == 0;
+        _sidebarToggles.ShowLabels = _leadingSidebarToggles.ShowLabels = tier == 0;
         _filters.LabelVisible = tier <= 1;
     }
 
@@ -80,13 +80,13 @@ public sealed partial class MediaPage
 
     private void ReapplyToolbarLabels(bool force = true)
     {
-        _sidebarToggles.Describe(_booruMode, Texts.T("media.tagList"), Texts.T("media.tagList.tip", PlatformKeyNames.Alt()));
-        _sidebarToggles.Describe(_panelToggle, CommandCatalog.Label(MediaPanelKeys.ToggleCommandId),
+        UpdateSidebarTogglePlacement();
+        ((SidebarToggleGroup)_booruMode.Parent!).Describe(_booruMode, Texts.T("media.tagList"), Texts.T("media.tagList.tip", PlatformKeyNames.Alt()));
+        ((SidebarToggleGroup)_panelToggle.Parent!).Describe(_panelToggle, CommandCatalog.Label(MediaPanelKeys.ToggleCommandId),
             CommandBindings.Tooltip(MediaPanelKeys.ToggleCommandId, PanelHint()));
         string key = Texts.Language + _layout.PanelSide + _layout.TagListSide;
         if (!force && key == _labelsKey) return;
         _labelsKey = key;
-        bool tagsRight = _layout.TagListSide == MediaTagListSide.Right;
         // The tag list is a tag icon (the media panel keeps its half-frame icon), so the two switches differ even when their labels are hidden.
         const string tagsIcon = "tag";
         if (IconButtons.KeyOf(_booruMode) != tagsIcon)
@@ -94,8 +94,8 @@ public sealed partial class MediaPage
             IconButtons.Record(_booruMode, tagsIcon);
             _tagsLabelContent.SetIcon(CommandBindings.NamedIcon(tagsIcon));
         }
-        _tagsLabelContent.Apply(Texts.T("media.toolbar.tagsLabel"), tagsRight);
-        _mediaLabelContent.Apply(Texts.T("media.toolbar.mediaLabel"), _layout.PanelSide == MediaPanelSide.Right);
+        _tagsLabelContent.Apply(Texts.T("media.toolbar.tagsLabel"));
+        _mediaLabelContent.Apply(Texts.T("media.toolbar.mediaLabel"));
         InvalidateToolbarLabelNeeds();
     }
 }

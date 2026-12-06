@@ -40,7 +40,8 @@ internal static class ToolbarBarPresenter
         HashSet<Control> present = current.ToHashSet();
         IEnumerable<Control> order = States.TryGetValue(toolbar, out BarState? state) && state.Reordered
             ? state.Baseline.Where(present.Contains) : current;
-        return order.Select(item => WorkViewElement.GetId(item)).OfType<string>().ToArray();
+        return order.Where(item => ActionToolBar.GetPanelSlot(item) == ToolBarPanelSlot.None)
+            .Select(item => WorkViewElement.GetId(item)).OfType<string>().ToArray();
     }
 
     /// <summary>Applies order, priorities and the label preference. A tiered bar uses that preference as its minimum tier.</summary>
@@ -73,7 +74,7 @@ internal static class ToolbarBarPresenter
         string?[] ids = baseline.Select(item => WorkViewElement.GetId(item)).ToArray();
         if (ids.Where(id => id != null).GroupBy(id => id).Any(group => group.Count() > 1)) return false; // ids must name one control
         IReadOnlyList<string?> arranged = ToolbarCustomization.ArrangeOrder(
-            baseline.Select(item => (WorkViewElement.GetId(item), ActionToolBar.GetGroup(item))).ToArray(), layout.Order);
+            baseline.Select(item => (ActionToolBar.GetPanelSlot(item) == ToolBarPanelSlot.None ? WorkViewElement.GetId(item) : null, ActionToolBar.GetGroup(item))).ToArray(), layout.Order);
         Dictionary<string, Control> byId = new(StringComparer.Ordinal);
         foreach (Control item in baseline) if (WorkViewElement.GetId(item) is { } id) byId[id] = item;
         Control[] wanted = new Control[baseline.Length];

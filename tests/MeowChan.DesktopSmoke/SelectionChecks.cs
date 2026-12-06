@@ -153,7 +153,7 @@ internal static class SelectionChecks
 
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Archive);
         await Program.WaitUntilAsync(() => !page.IsBusy && page.FindControl<DataGrid>("ArchiveThreadTable")!.ItemsSource.Cast<object>().Count() == 50);
-        Click(page.FindControl<Button>("ArchiveLayoutTable")!);
+        SmokeActionClick.SetArchiveView(page, "Table");
         DataGrid table = page.FindControl<DataGrid>("ArchiveThreadTable")!;
         ArchiveThreadRow[] archived = table.ItemsSource.Cast<ArchiveThreadRow>().ToArray();
         await ArchiveCommandChecks.RunAsync(page, table);
@@ -180,7 +180,7 @@ internal static class SelectionChecks
         ResourceId[] archiveIds = table.SelectedItems.Cast<ArchiveThreadRow>().Select(row => row.Summary.Id).ToArray();
         Texts.SetLanguage("de"); await Task.Delay(80);
         Require(table.SelectedItems.Count == 4, "Archive language refresh collapsed the set.");
-        Click(page.FindControl<Button>("ArchiveLayoutList")!);
+        SmokeActionClick.SetArchiveView(page, "List");
         ListBox cards = page.FindControl<ListBox>("ArchiveThreads")!;
         Require(cards.SelectedItems!.Cast<ArchiveThreadRow>().Select(row => row.Summary.Id).ToHashSet().SetEquals(archiveIds), "Table-to-card selection lost resource IDs.");
         ResourceId firstCardId = archived[0].Summary.Id;
@@ -207,7 +207,7 @@ internal static class SelectionChecks
         await PressAsync(window, await CardForAsync(window, cards, firstCardId));
         await PressAsync(window, await CardForAsync(window, cards, thirdCardId), KeyModifiers.Shift);
         Require(cards.SelectedItems!.Count == 3 && table.SelectedItems.Count == 3, "Archive card Shift range or table synchronization failed.");
-        Click(page.FindControl<Button>("ArchiveLayoutTable")!);
+        SmokeActionClick.SetArchiveView(page, "Table");
         PressKey(table, Key.A, CommandModifier);
         Require(table.SelectedItems.Count == 50, "Archive Select All escaped the current page.");
         Button nextPage = page.FindControl<Button>("NextThreadsButton")!;
@@ -277,7 +277,7 @@ internal static class SelectionChecks
         // Fable §1 Z2 adds the third-party action directly after the source for these /g/ threads.
         var expected = new List<string>
         {
-            "thread.favorite-toggle", "thread.read", "gallery.open", "thread.details", "thread.show-in-media", "post-bookmarks.open-manager", "export.open-html-dialog",
+            "thread.favorite-toggle", "thread.read", "gallery.open", "thread.details", "thread.show-in-media", "export.open-html-dialog",
             "selection.copy-links", "location.open-folder", "location.open-source", "location.open-third-party-archive", "watch.check", "watch.retry-media",
             "rules.edit-scope", "watch.remove", "archive.delete-permanently"
         };

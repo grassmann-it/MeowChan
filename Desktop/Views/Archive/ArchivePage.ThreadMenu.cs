@@ -20,7 +20,7 @@ public partial class ArchivePage
     {
         "reader.thread-info", "reader.jump-to-day", "thread.tags", "thread.favorite-toggle", "export.open-html-dialog",
         "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
-        "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links",
+        "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links",
         "watch.remove"
     };
 
@@ -134,11 +134,6 @@ public partial class ArchivePage
             () => Texts.T("rules.thisThread"), showShortcut: true);
         builder.Section();
 
-        // RL1: the post bookmarks manager (the archive list's button and the app menu open the same dialog); not from the large reader,
-        // where the shell does not open it.
-        // QW-A #10 (glue wave8): one entry for RL1 and QW-A; RL1's place and large-reader guard, QW-A's menu label.
-        Add("post-bookmarks.open-manager", () => OpenPostBookmarks?.Invoke(), () => OpenPostBookmarks != null && !_largeReader,
-            () => Texts.T("reader.thread.bookmarksUnavailable"), () => Texts.T("reader.thread.postBookmarks"));
         Add("thread.details", () => { if (row != null) _ = ShowArchiveDetailsAsync(row); });
         builder.Item("reader.review-changes", Texts.T("reader.changes.title"),
             () => OpenActions.Start(ReviewReaderChangesAsync, "reader.reviewChanges"),

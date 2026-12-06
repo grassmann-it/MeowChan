@@ -38,8 +38,7 @@ public partial class ArchivePage
 
     private void ShapeFilterSurface()
     {
-        foreach (var label in new[] { ArchiveDateTitle, ArchiveDateFromLabel, ArchiveDateToLabel })
-            if (!label.Classes.Contains("workspace-field-label")) label.Classes.Add("workspace-field-label");
+        ArchiveDateTitle.Classes.Add("workspace-field-label");
         ArchiveFilterApply.Classes.Add("primary");
         ArchiveFilterApply.HorizontalAlignment = HorizontalAlignment.Right;
         ArchiveFilterSurface.MinWidth = FilterSurfaceMinWidth;

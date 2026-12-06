@@ -175,7 +175,6 @@ internal sealed partial class ReaderMediaSidebar
     {
         // MenuFlyout's presenter takes the backing collection before Opening.
         MenuItem autoHide = AddCheck("autoHide", "ReaderMediaSidebarSettingsAutoHide", ToggleAutoHide);
-        MenuItem facts = AddCheck("facts", "ReaderMediaSidebarSettingsFacts", ToggleDetails);
         AddVideoCheck("videoAutoplay", SettingsFieldId.ReaderSidebarVideoAutoplay, "settings.reader.sidebarVideoAutoplay", "play",
             config => config.ReaderSidebarVideoAutoplay, (config, value) => config.ReaderSidebarVideoAutoplay = value);
         AddVideoCheck("videoLoop", SettingsFieldId.ReaderSidebarVideoLoop, "settings.reader.sidebarVideoLoop", "repeat",
@@ -187,7 +186,6 @@ internal sealed partial class ReaderMediaSidebar
         _settingsMenu.Opening += (_, _) =>
         {
             RefreshCheck(autoHide, "media.sidebar.autohide", CommandCatalog.Label("media.sidebar.autohide"), _infoPreferences.MediaSidebarAutoHide);
-            RefreshCheck(facts, "media.sidebar.info", CommandCatalog.Label("media.sidebar.info"), FactsVisible);
         };
         _settingsMenu.Opened += (_, _) => SettingsButton.IsChecked = true;
         _settingsMenu.Closed += (_, _) => SettingsButton.IsChecked = false;
@@ -325,12 +323,6 @@ internal sealed partial class ReaderMediaSidebar
         _frame.Children.Add(_overlayLayer);
         _layout.Children.Add(_dockedHead);
         InitializeSettingsMenu();
-        InfoToggle.ContextRequested += (_, e) =>
-        {
-            new ContextMenuBuilder().Check("facts", CommandCatalog.Label("media.sidebar.info"), FactsVisible, ToggleDetails)
-                .Build()!.Open(InfoToggle);
-            e.Handled = true;
-        };
         _frame.SizeChanged += (_, _) => PositionBars();
         PositionBars();
         AddHandler(PointerMovedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);

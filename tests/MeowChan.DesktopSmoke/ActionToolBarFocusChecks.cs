@@ -18,10 +18,12 @@ internal static class ActionToolBarFocusChecks
         var view = new Button { Name = "FocusList", Content = "List", Width = 80 };
         var gallery = new Button { Name = "FocusGallery", Content = "Gallery", Width = 100, Command = command };
         var always = new Button { Name = "FocusAlways", Content = "Always", Width = 80 };
+        var secondAlways = new Button { Content = "Other menu action", Width = 80 };
+        ToolBar.SetOverflowMode(secondAlways, OverflowMode.Always);
         ToolBar.SetOverflowMode(view, OverflowMode.Never);
         ToolBar.SetOverflowMode(gallery, OverflowMode.AsNeeded);
         ToolBar.SetOverflowMode(always, OverflowMode.Always);
-        var toolbar = new ActionToolBar { Width = 120, Items = { view, gallery, always } };
+        var toolbar = new ActionToolBar { Width = 120, Items = { view, gallery, always, secondAlways } };
         var outside = new Button { Name = "FocusOutside", Content = "Another focus target" };
         var fixture = new Window
         {

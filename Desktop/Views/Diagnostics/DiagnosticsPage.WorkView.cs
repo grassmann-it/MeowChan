@@ -81,12 +81,10 @@ public partial class DiagnosticsPage
         RefreshWorkViewTexts();
     }
 
-    // Only what the menu would list: an action its state hides (S2 hides "Retry filtered" while the selection retry shows) leaves no entry,
-    // so "More" must not stay visible for it and open nothing.
-    private int MoreCount => ReducibleActions.Count(button => WorkViewElement.GetId(button) is { } id
-        && WorkViewPolicy.Resolve(id, _workView) == Presence.Overflow && WorkViewElement.GetStateVisible(button));
+    private WorkViewMoreSurface.Entry[] MoreEntries() =>
+        WorkViewMoreSurface.ForButtons(ReducibleActions, _workView).ToArray();
 
-    private void RefreshMoreButton() => WorkViewMoreSurface.Configure(MoreButton, MoreCount);
+    private void RefreshMoreButton() => WorkViewMoreSurface.Configure(MoreButton, MoreEntries());
 
     // The filter group's header carries how many filters are set, so a closed group never hides one.
     private void RefreshWorkViewTexts()
@@ -101,14 +99,7 @@ public partial class DiagnosticsPage
     // The entries are built when the menu opens, so their enabled state and counts are the buttons' current ones.
     private void OnDiagnosticMoreClick(object? sender, RoutedEventArgs e)
     {
-        if (_ended || PopupToggle.ConsumeActivation(MoreButton)) return;
-        string Label(Button button) => AutomationProperties.GetName(button) is { Length: > 0 } name ? name
-            : WorkViewElement.GetId(button) is { } id && WorkViewPolicy.Get(id).CommandId is { } command ? CommandCatalog.Label(command) : string.Empty;
-        ContextMenu menu = ContextMenuBuilder.Empty();
-        if (WorkViewOverflow.Populate(menu, ReducibleActions, _workView, Label) == 0) return;
-        menu.Placement = PlacementMode.BottomEdgeAlignedRight;
-        PopupToggle.Track(MoreButton, menu);
-        menu.Open(MoreButton);
+        if (!_ended) WorkViewMoreSurface.Open(MoreButton, MoreEntries());
     }
 
     // A filter edit may make the group non-default (open it) or default again (the user's own choice stays).

@@ -13,6 +13,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -122,18 +123,20 @@ internal static partial class MediaPageChecks
                     Require(Same(bounds.Row, target) && page.ToolbarLevel == MediaToolbarLayout.For(bounds.Row),
                         info.Code + ": the measured toolbar width " + F(bounds.Row) + " must match the target " + F(target) + ".");
                     RecordHeaderBounds(table, info.Code + "-sweep-" + target.ToString(CultureInfo.InvariantCulture), "none", bounds);
-                    if (bounds.Gap < MediaToolbarLayoutGroupGap - 0.5)
-                        failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): filters to order gap " + F(bounds.Gap) + " < " + MediaToolbarLayoutGroupGap);
+                    if (Same(filters.TranslatePoint(default, row)!.Value.Y, order.TranslatePoint(default, row)!.Value.Y)
+                        && !Same(bounds.Gap, ActionToolBarPanel.ItemGap))
+                        failures.Add(info.Code + ": Filters and Sort need the same item gap as Search and Filters.");
                     if (bounds.SearchW < 239.5 || bounds.SearchW > 690.5 || (target == 1896 && !Same(bounds.SearchW, 690)))
                         failures.Add(info.Code + " row " + F(bounds.Row) + ": search width must stay between 240 and 690 DIP and reach its cap.");
-                    if (!Same(bounds.SortRight, bounds.Row))
-                        failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): the sort direction misses the raster edge at " + F(bounds.SortRight));
+                    bool tagsRight = page.PageLayout.TagListSide == MediaTagListSide.Right;
+                    bool mediaRight = page.PageLayout.PanelSide == MediaPanelSide.Right;
                     if (!tags.IsEffectivelyVisible || !media.IsEffectivelyVisible || !more.IsEffectivelyVisible
-                        || tags.Parent is not SidebarToggleGroup group || !ReferenceEquals(media.Parent, group)
-                        || !ReferenceEquals(group.Parent, order.Parent) || !ReferenceEquals(more.Parent, C<Control>(page, "MediaTitleBar"))
-                        || !Same(X(media, row), X(tags, row) + tags.Bounds.Width + group.Spacing)
-                        || X(group, row) + group.Bounds.Width > X(order, row))
-                        failures.Add(info.Code + " row " + F(bounds.Row) + ": the panel toggles must precede sorting and the page menu must stay in the page header.");
+                        || !ReferenceEquals(more.Parent, C<Control>(page, "MediaTitleBar"))
+                        || (tagsRight == mediaRight && (!ReferenceEquals(tags.Parent, media.Parent)
+                            || !Same(X(media, row), X(tags, row) + tags.Bounds.Width)))
+                        || (mediaRight && !Same(X(media, row) + media.Bounds.Width, bounds.Row))
+                        || (!tagsRight && X(tags, row) + tags.Bounds.Width > bounds.SearchX))
+                        failures.Add(info.Code + " row " + F(bounds.Row) + ": a panel switch is away from its opening edge.");
 
                 }
             }
@@ -150,12 +153,11 @@ internal static partial class MediaPageChecks
 
     private static async Task CheckSelectionOverflowFocusAsync(MediaPage page)
     {
-        const int narrow = 560, wide = 1440;
-        const string galleryId = "media.selection.gallery";
+        const int narrow = 440, wide = 1440;
         Control row = C<Control>(page, "MediaSelectionRow");
-        Button gallery = C<Button>(page, "MediaSelectionGallery");
         Button more = C<Button>(page, "MediaSelectionMore");
         Button clear = C<Button>(page, "MediaSelectionClear");
+        Panel actions = C<Panel>(page, "MediaSelectionActions");
         async Task LayoutAsync(int width)
         {
             row.MaxWidth = width;
@@ -166,20 +168,25 @@ internal static partial class MediaPageChecks
         Texts.SetLanguage("en");
         page.Grid.Selection.SelectRange(0, 1);
         await LayoutAsync(wide);
-        Require(gallery.IsEffectivelyVisible && gallery.Focus(NavigationMethod.Tab), "A wide multi-selection must let Gallery take focus.");
+        Button[] wideActions = actions.Children.OfType<Button>().Where(button => button != more && button.IsEffectivelyVisible).ToArray();
         await LayoutAsync(narrow);
-        Require(!gallery.IsEffectivelyVisible && page.SelectionMoreIds.Contains(galleryId) && more.IsFocused && more.Flyout?.IsOpen == false,
-            "At 560 DIP the displaced Gallery must hand keyboard focus to the closed selection menu.");
+        Button displaced = wideActions.First(button => page.SelectionMoreIds.Contains(WorkViewElement.GetId(button)!));
         await LayoutAsync(wide);
-        Require(gallery.IsFocused, "When Gallery returns inline it must recover focus from the closed menu.");
+        Require(displaced.Focus(NavigationMethod.Tab), "The wider selection row must let the secondary command take focus.");
+        await LayoutAsync(narrow);
+        Require(!displaced.IsEffectivelyVisible && more.IsFocused && more.Flyout?.IsOpen == false,
+            "The displaced command must hand keyboard focus to the closed selection menu.");
+        await LayoutAsync(wide);
+        Require(displaced.IsFocused, "When the command returns inline it must recover focus from the closed menu.");
 
         await LayoutAsync(narrow);
         Require(more.IsFocused && clear.Focus(NavigationMethod.Tab), "At narrow width Clear must remain manually focusable.");
         await LayoutAsync(wide);
-        Require(clear.IsFocused && gallery.IsEffectivelyVisible, "A deliberate focus move to Clear must survive widening.");
+        Require(clear.IsFocused && displaced.IsEffectivelyVisible, "A deliberate focus move to Clear must survive widening.");
+        await LayoutAsync(narrow);
         MenuFlyout menu = (MenuFlyout)more.Flyout!;
         menu.ShowAt(more);
-        Require(menu.IsOpen, "The selection menu must open at 1440 DIP.");
+        Require(menu.IsOpen, "The selection menu must open at the narrow width.");
         page.Grid.Selection.Select(2);
         Require(!menu.IsOpen, "Changing the selection must close a menu opened for the previous selection.");
         page.Grid.Selection.Clear();
@@ -356,16 +363,17 @@ internal static partial class MediaPageChecks
                 await SelectAsync(1);
                 HeaderBounds one = Measure(); Record(cell, "one", one); RequireOneLine(cell, "one", gridTopNone); Capture("header-" + cell + "-one");
                 if (width == 1920)
-                    Require(!copyTable.IsEffectivelyVisible && !buttons[3].IsEffectivelyVisible && !addAlbum.IsEffectivelyVisible
-                        && selectionMore.IsEffectivelyVisible && actions.Children.Count(child => child.IsEffectivelyVisible) == 4,
-                        cell + ": three direct actions lead the row and secondary commands remain in the selection menu.");
+                    Require(copyTable.IsEffectivelyVisible && addAlbum.IsEffectivelyVisible
+                        && actions.Children.Count(child => child.IsEffectivelyVisible && child != selectionMore) > 3,
+                        cell + ": wider selection rows must surface secondary actions.");
                 if (width is 760 or 800)
-                    Require(selectionMore.IsEffectivelyVisible && page.SelectionMoreIds.Contains("media.selection.copy-table")
-                        && gallery.IsEffectivelyVisible && gallery.Classes.Contains("primary"),
-                        cell + ": a compact single selection must prioritize the Gallery and offer the table in the menu.");
+                    Require(gallery.IsEffectivelyVisible && gallery.Classes.Contains("primary")
+                        && (copyTable.IsEffectivelyVisible ^ page.SelectionMoreIds.Contains("media.selection.copy-table")),
+                        cell + ": Gallery stays primary and Copy table has one reachable placement.");
                 Require(!matchScope.IsEffectivelyVisible, cell + ": the selection row must not include the result scope.");
                 await SelectAsync(2);
-                Require(page.SelectionMoreIds.Contains("media.selection.contact-sheet"), cell + ": the secondary actions remain reachable.");
+                Require(C<Button>(page, "MediaSelectionContactSheet").IsEffectivelyVisible
+                    ^ page.SelectionMoreIds.Contains("media.selection.contact-sheet"), cell + ": Contact sheet has one reachable placement.");
                 await SelectAsync(12);
                 HeaderBounds twelve = Measure(); Record(cell, "twelve", twelve); RequireOneLine(cell, "twelve", gridTopNone); Capture("header-" + cell + "-twelve");
                 Require(buttons[0].IsEffectivelyVisible && buttons[0].Classes.Contains("primary"), cell + ": selecting several tiles prioritizes the queue.");
@@ -401,8 +409,8 @@ internal static partial class MediaPageChecks
                 for (int index = 0; index < buttons.Length; index++)
                     if (!double.IsNaN(one.Buttons[index]) && !Same(one.Buttons[index], building.Buttons[index]))
                         failures.Add("(c) " + cell + ": " + buttons[index].Name + " moved from " + F(one.Buttons[index]) + " to " + F(building.Buttons[index]) + " with the building reason.");
-                if (none.Gap < MediaToolbarLayoutGroupGap - 0.5)
-                    failures.Add("(b) " + cell + ": filters to order gap " + F(none.Gap) + " < " + MediaToolbarLayoutGroupGap);
+                if (none.Gap >= 0 && !Same(none.Gap, ActionToolBarPanel.ItemGap))
+                    failures.Add(cell + ": Filters and Sort must share one item gap.");
             }
 
             foreach (double width in CaptureWidths)
@@ -707,7 +715,7 @@ internal static partial class MediaPageChecks
             }
             Require(failures.Count == 0, "Media header/grid stability: " + failures.Count + " failure(s):\n" + string.Join("\n", failures.Take(40)));
             Console.WriteLine("SMOKE media header stability [12 languages]: search, filters and order keep their bounds with nothing, 1 and 12 selected and while the index is built; the filters keep >= "
-                + MediaToolbarLayoutGroupGap + " dip from the order at every row width 616-1896; the selection buttons keep their x with the building reason; a data re-present keeps the scroll anchor, the selected tile's place and its shown thumbnails.");
+                + ActionToolBarPanel.ItemGap + " dip from Sort on the same line; the selection buttons keep their x with the building reason; a data re-present keeps the scroll anchor, the selected tile's place and its shown thumbnails.");
         }
         finally
         {
@@ -720,7 +728,6 @@ internal static partial class MediaPageChecks
 
     // The group gap the design asks for between the filter toggle and the order (MediaToolbarLayout.GroupGap since the fix; a literal so the
     // check also runs against the code before it).
-    private const double MediaToolbarLayoutGroupGap = 24;
 
     // The region as the window draws it (its background included): the whole window is rendered, then the region's pixels are copied out.
     private static void SaveRegion(Control region, string path)

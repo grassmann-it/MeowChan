@@ -25,6 +25,7 @@ public partial class MainWindow
     private readonly MenuItem _archiveThreadOnceItem = new();
     private readonly MenuItem _collectDownloadLinksItem = new();
     private readonly MenuItem _importVideoLinkItem = new();
+    internal MenuItem CopyListUrlsMenuItem { get; } = new();
     private readonly MenuItem _lastAdmissionItem = new();
     private readonly MenuItem _downloadStorageItem = new();
     private readonly MenuItem _downloadRecheckSettingsItem = new();
@@ -60,7 +61,7 @@ public partial class MainWindow
             {
                 _submitOnPasteItem, _monitorClipboardItem, new Separator(),
                 _importClipboardItem, _collectDownloadLinksItem, _archiveThreadOnceItem, _importVideoLinkItem,
-                new Separator(), _lastAdmissionItem
+                new Separator(), _lastAdmissionItem, CopyListUrlsMenuItem
             }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
@@ -178,6 +179,7 @@ public partial class MainWindow
     private void RefreshIntakeMenu()
     {
         RefreshSubmitOnPaste();
+        RefreshCopyListUrlsMenuItem();
         _monitorClipboardItem.IsChecked = _config.MonitorClipboardUrls;
         UpdateIntakeSettingsAvailability();
         _importClipboardItem.IsEnabled = AddUrlButton.IsEnabled && !WorkspaceCommandBusy;

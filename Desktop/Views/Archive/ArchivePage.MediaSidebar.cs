@@ -541,7 +541,7 @@ public partial class ArchivePage
     /// left panel half; with the media sidebar on its default left side both switches showed the same panel icon. The picture icon belongs to
     /// "Open in gallery" in the same toolbar (rule 2.3). The catalog entry (menus, shortcut help) still names the side the sidebar sits in.
     /// </summary>
-    internal const string ReaderMediaSidebarToggleIcon = "grid";
+    internal const string ReaderMediaSidebarToggleIcon = "panel-right";
 
     private void RefreshMediaSidebarToggle()
     {

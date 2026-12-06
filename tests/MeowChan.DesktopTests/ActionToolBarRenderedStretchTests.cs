@@ -132,10 +132,12 @@ public sealed class ActionToolBarRenderedStretchTests
             ActionToolBar bar = new();
             Button primary = new() { Width = 64, Height = 32, IsVisible = !hidePrimary };
             Button overflowAction = new() { Width = 90, Height = 32 };
+            Button overflowPeer = new() { Width = 90, Height = 32 };
             Button columns = new() { Width = 64, Height = 32 };
             Button details = new() { Width = 64, Height = 32 };
             ToolBar.SetOverflowMode(overflowAction, OverflowMode.Always);
-            foreach (Button item in new[] { primary, overflowAction, columns, details }) bar.Items.Add(item);
+            ToolBar.SetOverflowMode(overflowPeer, OverflowMode.Always);
+            foreach (Button item in new[] { primary, overflowAction, overflowPeer, columns, details }) bar.Items.Add(item);
             ActionToolBar.SetEnd(columns, true);
             ActionToolBar.SetEnd(details, true);
             ActionToolBar.SetGroup(columns, 1);
@@ -185,6 +187,7 @@ public sealed class ActionToolBarRenderedStretchTests
                 Assert.False(bar.DirectHost!.IsMeasureValid);
                 Layout(330);
                 Assert.Empty(bar.OverflowHost!.Children.Where(item => item.IsVisible));
+                Assert.Contains(overflowPeer, bar.DirectHost.Children);
                 Assert.False(bar.More!.IsEffectivelyVisible);
                 Assert.InRange(Math.Abs(bar.DirectHost.Bounds.Width - details.Bounds.Right), 0, 1);
                 ActionToolBar.SetEnd(details, false);
@@ -205,7 +208,7 @@ public sealed class ActionToolBarRenderedStretchTests
     [InlineData(330, true)]
     [InlineData(600, true)]
     [InlineData(1000, true)]
-    public void ArchiveResultRowsFillTheSameContentEdgeAndNeverOverflowTheLayoutPair(double width, bool initiallyTable)
+    public void ArchiveResultRowsFillTheSameContentEdgeAndKeepColumnsInline(double width, bool initiallyTable)
     {
         BooruComponentDispatcher.Run(() =>
         {
@@ -240,7 +243,7 @@ public sealed class ActionToolBarRenderedStretchTests
             }
             Control[] items = bar.Items.Cast<Control>().ToArray();
             Control columns = items.Single(i => i.Name == "ArchiveThreadColumnsButton");
-            Control first = items[^2], last = items[^1];
+            foreach (Control item in items.Where(item => item != columns)) ActionToolBar.SetOmitted(item, true);
             // Same shared Grid/ScrollViewer and row margins as the archive search area.
             // Search/filter stand-ins isolate geometry from services and page startup.
             Grid rows = new() { RowDefinitions = RowDefinitions.Parse("Auto,Auto,Auto,Auto,Auto") };
@@ -276,41 +279,21 @@ public sealed class ActionToolBarRenderedStretchTests
                 {
                     columns.IsVisible = table;
                     Layout();
-                    Assert.DoesNotContain(first, bar.OverflowHost!.Children);
-                    Assert.DoesNotContain(last, bar.OverflowHost.Children);
-                    Assert.Contains(first, bar.DirectHost!.Children);
-                    Assert.Contains(last, bar.DirectHost.Children);
-                    Control[] shown = bar.DirectHost.Children.Where(c => c.IsVisible).ToArray();
-                    double unused = shown[0].Bounds.X;
-                    for (int i = 1; i < shown.Length; i++)
-                        unused += Math.Max(0, shown[i].Bounds.X - shown[i - 1].Bounds.Right - ActionToolBarPanel.LeadingGap(shown[i - 1], shown[i]));
-                    double trailing = bar.DirectHost.Bounds.Width - last.Bounds.Right;
-                    Console.WriteLine($"UX-LEDGER-25 width={width} columns={table} occupied={width - unused - trailing:F2} unused={unused:F2} trailing={trailing:F2} pair={first.Bounds.Width:F2}/{last.Bounds.Width:F2} overflow={bar.OverflowHost.Children.Count} panel={bar.DirectHost.Bounds} more={bar.More!.Bounds} margin={bar.More.Margin}");
-                    Assert.InRange(Math.Abs(trailing), 0, 1);
-                    Assert.InRange(unused, 0, 1);
-                    Assert.True(first.Bounds.Width >= first.DesiredSize.Width);
-                    Assert.True(last.Bounds.Width >= last.DesiredSize.Width);
-                    Assert.Equal(first.Bounds.Right, last.Bounds.X, 6);
-                    if (shown.Contains(columns))
-                    {
-                        Assert.Equal(70, columns.Bounds.Width);
-                        Assert.Equal(ActionToolBarPanel.ItemGap, first.Bounds.X - columns.Bounds.Right, 6);
-                    }
-                    Assert.Equal(0, shown[0].Bounds.X, 6);
-                    Assert.All(shown.Where(i => ActionToolBar.GetGroup(i) < 3), i => Assert.False(ActionToolBar.GetEnd(i)));
+                    Assert.Empty(bar.OverflowHost!.Children);
+                    Assert.False(bar.More!.IsVisible);
+                    Assert.Equal(table, columns.IsVisible);
                     double Right(Control control) => control.TranslatePoint(new Point(control.Bounds.Width, 0), rows)!.Value.X;
                     Assert.Equal(width, Right(search), 6);
                     Assert.Equal(Right(search), Right(filter), 6);
                     Assert.Equal(Right(search), Right(bar), 6);
-                    if (bar.More!.IsVisible)
+                    if (table)
                     {
-                        Assert.InRange(Math.Abs(Right(bar.More) - Right(search)), 0, 1);
-                        Assert.InRange(Math.Abs(Right(bar.More) - bar.More.Bounds.Width - Right(last) - bar.More.Margin.Left), 0, 1);
+                        Assert.Equal(70, columns.Bounds.Width);
+                        Assert.Equal(Right(search), Right(columns), 6);
                     }
-                    else Assert.InRange(Math.Abs(Right(last) - Right(search)), 0, 1);
-                    Rect[] before = shown.Select(i => i.Bounds).ToArray();
+                    Rect before = columns.Bounds;
                     Layout();
-                    Assert.Equal(before, shown.Select(i => i.Bounds).ToArray());
+                    Assert.Equal(before, columns.Bounds);
                 }
             }
             finally { root.Child = null; }

@@ -26,10 +26,11 @@ namespace MeowChan;
 public sealed partial class TaggingPage
 {
     private readonly ListBox _grid = new TaggingResultList() { Name = "TaggingGrid", SelectionMode = SelectionMode.Multiple, Classes = { "workspace-selection-bar" }, IsVisible = false };
-    private readonly TwoWayToggle _viewToggle = new() { Name = "TaggingViewToggle" };
+    private readonly RadioButton _listViewAction = new() { Name = "TaggingListView", GroupName = "TaggingView" };
+    private readonly RadioButton _gridViewAction = new() { Name = "TaggingGridView", GroupName = "TaggingView" };
     private TaggingViewMode _viewMode = TaggingViewMode.List;
     private ContextMenuHost? _gridMenuHost;
-    private bool _syncingView, _rendering;
+    private bool _rendering;
     private MediaTileAppearance _tileAppearance = MediaTileMetrics.StandardTagging;
     private MediaTileSize _currentTileSize = MediaTileSize.Medium;
 
@@ -46,8 +47,9 @@ public sealed partial class TaggingPage
     /// <summary>The view the person picked: the shell saves it for the profile.</summary>
     internal Action<TaggingViewMode>? SaveViewMode { get; set; }
     internal TaggingViewMode ViewMode => _viewMode;
+    internal RadioButton ListViewAction => _listViewAction;
+    internal RadioButton GridViewAction => _gridViewAction;
     internal ListBox TileGrid => _grid;
-    internal TwoWayToggle ViewToggle => _viewToggle;
     /// <summary>The list that shows the entries now: the table in the list view, the tile grid in the grid view.</summary>
     internal ListBox ShownList => ActiveList;
 
@@ -95,11 +97,8 @@ public sealed partial class TaggingPage
                 ApplyTileAppearance();
                 return true;
             });
-        _viewToggle.SelectionChanged += (_, _) =>
-        {
-            if (_syncingView || _localizing) return;
-            SetViewMode(_viewToggle.SelectedIndex == 1 ? TaggingViewMode.Grid : TaggingViewMode.List, save: true);
-        };
+        _listViewAction.Click += (_, _) => SetViewMode(TaggingViewMode.List, save: true);
+        _gridViewAction.Click += (_, _) => SetViewMode(TaggingViewMode.Grid, save: true);
         AutomationProperties.SetName(_grid, Texts.T("tagging.page.listName"));
     }
 
@@ -130,9 +129,10 @@ public sealed partial class TaggingPage
 
     private void LocalizeView()
     {
-        _viewToggle.SetLabeledIconItems("list", Texts.T("tagging.page.view.list"), Texts.T("tagging.page.view.list.hint"),
-            "grid", Texts.T("tagging.page.view.grid"), Texts.T("tagging.page.view.grid.hint"));
-        AutomationProperties.SetName(_viewToggle, Texts.T("tagging.page.view"));
+        _listViewAction.Content = Texts.T("archive.viewChoice", Texts.T("tagging.page.view.list"));
+        _gridViewAction.Content = Texts.T("archive.viewChoice", Texts.T("tagging.page.view.grid"));
+        _listViewAction.IsChecked = _viewMode == TaggingViewMode.List;
+        _gridViewAction.IsChecked = _viewMode == TaggingViewMode.Grid;
         AutomationProperties.SetName(_grid, Texts.T("tagging.page.listName"));
     }
 
@@ -146,9 +146,8 @@ public sealed partial class TaggingPage
     internal void SetViewMode(TaggingViewMode mode, bool save)
     {
         bool changed = mode != _viewMode;
-        _syncingView = true;
-        try { _viewToggle.SelectedIndex = mode == TaggingViewMode.Grid ? 1 : 0; }
-        finally { _syncingView = false; }
+        _listViewAction.IsChecked = mode == TaggingViewMode.List;
+        _gridViewAction.IsChecked = mode == TaggingViewMode.Grid;
         if (!changed) return;
         TagQueueKey[] keys = SelectedKeys();
         TagQueueKey? lead = Lead?.Key;

@@ -55,11 +55,28 @@ internal sealed partial class BooruWorkbenchView
         PopupToggle.Prepare(_more);
         _more.Focusable = true;
         _pageMenu = new ContextMenuHost(_more, ComposePageMenu, toggle: true);
-        _more.Click += (_, _) => _pageMenu.Activate();
+        _more.Click += (_, _) =>
+        {
+            ContextMenuEntry[] actions = PageMenuActions();
+            if (actions.Length == 1 && actions[0].Invoke != null)
+                WorkViewMoreSurface.Open(_more, WorkViewMoreSurface.Entries(BuildPageMenu()!.ToModel()));
+            else if (actions.Length > 0) _pageMenu.Activate();
+        };
         _workViewRegistered = true;
     }
 
+    private ContextMenuEntry[] PageMenuActions() => BuildPageMenu()?.ToModel().Entries
+        .Where(entry => entry.Invoke != null || entry.Children is { Count: > 0 }).ToArray() ?? [];
+
     private ContextMenuBuilder? ComposePageMenu()
+    {
+        ContextMenuBuilder? builder = BuildPageMenu();
+        if (builder?.ToModel().Entries.ToArray() is [ContextMenuEntry { Children: { Count: > 0 } children } entry])
+            return new ContextMenuBuilder().Named(entry.Label).Append(ContextMenuBuilder.BuildItems(new ContextMenuModel(children)).ToArray());
+        return builder;
+    }
+
+    private ContextMenuBuilder? BuildPageMenu()
     {
         if (_closed) return null;
         object? tab = _tabs.SelectedItem;
@@ -113,11 +130,21 @@ internal sealed partial class BooruWorkbenchView
         foreach (Button button in _resultWorkViewButtons.Concat(_sidebarWorkViewButtons).Concat(_watcherWorkViewActions))
             WorkViewGate.Apply(button, _workView, WorkViewElement.GetStateVisible(button));
 
-        _more.IsVisible = (_model.Services.Content is not null && EditContent is not null) || CanToggleCatalogUsage()
-            || SwitchableProfiles is not null || (IsSearchItem(_tabs.SelectedItem) && _renderedSearchAccount is not null);
-        string name = Texts.T("workview.page.booru") + " · " + Texts.T("booru.tabs.moreActions");
-        IconButtons.Apply(_more, "more-horizontal", name);
-        if (!_more.IsVisible) _pageMenu.Close();
+        ContextMenuEntry[] actions = PageMenuActions();
+        if (actions is [ContextMenuEntry action])
+        {
+            if (action.Invoke != null)
+                WorkViewMoreSurface.Configure(_more, WorkViewMoreSurface.Entries(new ContextMenuModel([actions])));
+            else
+                WorkViewMoreSurface.Configure(_more, [new(0, null, () => action.Label, () => { }, () => action.Available, "sliders")]);
+        }
+        else
+        {
+            _more.IsVisible = actions.Length > 0;
+            _more.IsEnabled = true;
+            WorkViewMoreSurface.Apply(_more, ActionToolBar.OverflowAccessibleName(actions.Length));
+        }
+        if (actions.Length < 2) _pageMenu.Close();
     }
 
     private void DismissActionMenus()

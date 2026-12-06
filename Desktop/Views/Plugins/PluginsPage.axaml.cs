@@ -253,7 +253,7 @@ public partial class PluginsPage : UserControl, IDisposable
         AutomationProperties.SetName(C<Button>("PluginsReviewRepairs"), Texts.T("plugins.repair.review"));
         C<Button>("PluginsReviewRepairs").Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("check"), new TextBlock { Text = Texts.T("plugins.repair.review") } } };
         C<TextBlock>("PluginInventoryHeader").Text = Texts.T("plugins.inventoryProblems");
-        PresentPluginSurfaceMenu(C<Button>("PluginsMoreButton"), pageName);
+        RefreshPluginsMoreButton();
         AutomationProperties.SetName(PluginList, Texts.T("nav.plugins"));
         C<Expander>("PluginInfoExpander").Header = Texts.T("plugins.information");
         C<Expander>("PluginGrantExpander").Header = Texts.T("plugins.grants");

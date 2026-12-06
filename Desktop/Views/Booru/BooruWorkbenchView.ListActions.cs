@@ -242,6 +242,12 @@ internal sealed class BooruResultActionRow : Panel
             HideEntries(extras: false);
         }
 
+        if (overflow.Count == 1)
+        {
+            // The one remaining action can use the icon slot reserved for More.
+            widths[_entries.IndexOf(overflow[0])] = HeightDip;
+            overflow.Clear();
+        }
         Entry[] orderedOverflow = _entries.Where(overflow.Contains).ToArray();
         if (!_overflow.SequenceEqual(orderedOverflow))
         {
@@ -318,7 +324,7 @@ internal sealed class BooruResultActionRow : Panel
 
     private void ToggleOverflow(Action returnFocus)
     {
-        if (PopupToggle.ConsumeActivation(_more)) return;
+        if (PopupToggle.ConsumeActivation(_more) || _overflow.Length < 2) return;
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(AutomationProperties.GetName(_more) ?? string.Empty);
         foreach (Entry entry in _overflow) entry.AddToMenu(builder);
         if (builder.Build() is not { } menu) return;

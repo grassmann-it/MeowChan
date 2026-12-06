@@ -55,14 +55,22 @@ public partial class SourcesPage
 
         Button pluginMore = this.FindControl<Button>("SourcePluginMore")!;
         pluginMore.IsVisible = row?.Plugin != null;
-        SourcesMoreButton.IsVisible = row != null && !pluginMore.IsVisible;
-        if (row == null) return;
-        Button owner = pluginMore.IsVisible ? pluginMore : SourcesMoreButton;
-        string label = Texts.T("plugins.actionsFor", row.Name);
-        if (!pluginMore.IsVisible) WorkViewMoreSurface.Apply(owner, label);
-        else AutomationProperties.SetName(owner, label);
-        ToolTip.SetTip(owner, label);
-        owner.IsEnabled = !IsBusy && !SourcePluginManagement.IsDiscardConfirmationOpen;
+        WorkViewMoreSurface.Entry[] entries = row == null || pluginMore.IsVisible ? [] : SourceMoreEntries(row);
+        WorkViewMoreSurface.Configure(SourcesMoreButton, entries);
+        if (pluginMore.IsVisible && row != null)
+        {
+            string label = Texts.T("plugins.actionsFor", row.Name);
+            AutomationProperties.SetName(pluginMore, label);
+            ToolTip.SetTip(pluginMore, label);
+            pluginMore.IsEnabled = !IsBusy && !SourcePluginManagement.IsDiscardConfirmationOpen;
+        }
+    }
+
+    private WorkViewMoreSurface.Entry[] SourceMoreEntries(SourceListRow row)
+    {
+        var menu = new ContextMenuBuilder();
+        AppendSourceActions(menu, row);
+        return WorkViewMoreSurface.Entries(menu.ToModel());
     }
 
     private void OnSourcesMoreClick(object? sender, RoutedEventArgs e)
@@ -75,9 +83,7 @@ public partial class SourcesPage
             return;
         }
 
-        var menu = new ContextMenuBuilder().Named(AutomationProperties.GetName(origin)!);
-        AppendSourceActions(menu, row);
-        SourcePluginManagement.OpenPluginSurfaceMenu(origin, menu);
+        WorkViewMoreSurface.Open(origin, SourceMoreEntries(row));
     }
 
     private void AppendSourceActions(ContextMenuBuilder menu, SourceListRow row, bool fromList = false)
@@ -86,11 +92,16 @@ public partial class SourcesPage
         bool Current() => !_ended && !IsBusy && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources
             && (fromList ? SourceList.IsEffectivelyVisible && _rows.Any(item => ReferenceEquals(item, row))
                          : ReferenceEquals(Selected, row));
-        Add("location.open-source", "sources.website", () => _ = OpenFrozenSourceAsync(row), requiresSession: false);
-        Add("rules.edit-scope", "sources.rules", () => _editRules?.Invoke(row.Id), _editRules != null);
-        Add("navigation.diagnostics", "sources.diagnostics", () => _openDiagnostics?.Invoke(row.Id), _openDiagnostics != null);
-        if (!row.IsBooruOnly)
+        if (InMenu(this.FindControl<Button>("SourceWebsiteButton")!))
+            Add("location.open-source", "sources.website", () => _ = OpenFrozenSourceAsync(row), requiresSession: false);
+        if (InMenu(SourceRulesButton))
+            Add("rules.edit-scope", "sources.rules", () => _editRules?.Invoke(row.Id), _editRules != null);
+        if (InMenu(SourceDiagnosticsButton))
+            Add("navigation.diagnostics", "sources.diagnostics", () => _openDiagnostics?.Invoke(row.Id), _openDiagnostics != null);
+        if (!row.IsBooruOnly && InMenu(SourceAddToDownloadsButton))
             Add("input.focus-url", "sources.addInDownloads", () => OnAddToDownloadsClick(this, new RoutedEventArgs()), _addToDownloads != null);
+
+        bool InMenu(Button button) => fromList || WorkViewGate.HiddenByView(button);
 
         void Add(string id, string label, Action run, bool hasHandler = true, bool requiresSession = true)
         {

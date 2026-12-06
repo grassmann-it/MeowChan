@@ -43,7 +43,7 @@ internal static class ReaderShortcutContextChecks
             SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Archive);
             ArchivePage page = window.ArchivePage;
             await Program.WaitUntilAsync(() => !page.IsBusy);
-            Click(page.FindControl<Button>("ArchiveLayoutTable")!);
+            SmokeActionClick.SetArchiveView(page, "Table");
             DataGrid table = page.FindControl<DataGrid>("ArchiveThreadTable")!;
             await Program.WaitUntilAsync(() => table.IsEffectivelyVisible && table.ItemsSource.Cast<object>().Count() >= 2);
             ArchiveThreadRow[] rows = table.ItemsSource.Cast<ArchiveThreadRow>().Take(2).ToArray();
@@ -84,7 +84,7 @@ internal static class ReaderShortcutContextChecks
                 && Equals(Find("selection.copy-links").Header, copyLabel), "menu-new-materialization");
             menu.Close();
 
-            Click(page.FindControl<Button>("ArchiveLayoutList")!);
+            SmokeActionClick.SetArchiveView(page, "List");
             page.FindControl<TextBox>("ArchiveSearchText")!.Text = "Reader mixed navigation";
             await page.ApplySearchAsync();
             page.FindControl<ListBox>("ArchiveThreads")!.SelectedIndex = 0;

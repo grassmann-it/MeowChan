@@ -193,7 +193,7 @@ public sealed class ToolbarVisualIconAuditTests
             AssertRenderedMask(Bar(page, "ArchiveTransferPreview"), "package");
             AssertRenderedMask(Bar(page, "ArchiveTransferExport"), "upload");
             AssertRenderedMask(Bar(page, "ArchiveCleanupOpen"), "trash-2");
-            Audit(Bar(page, "ArchiveResultActions"), "ArchiveLayoutList", "ArchiveLayoutTable");
+            Audit(Bar(page, "ArchiveResultActions"), "ArchiveThreadColumnsButton");
             Audit(Bar(page, "ReaderToolbar"), "ArchiveOpenGallery", "ReaderFindOpen", "ReaderTagsOpen");
             ActionToolBar mediaTools = Bar<ActionToolBar>(page, "ReaderMediaTools");
             Audit(mediaTools, "ArchiveMediaLayoutTiles", "ArchiveMediaLayoutTable");

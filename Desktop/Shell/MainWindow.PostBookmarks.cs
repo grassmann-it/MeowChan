@@ -20,7 +20,7 @@ public partial class MainWindow
     private readonly List<IDisposable> _postBookmarkRegistrations = new();
     private MenuItem? _postBookmarksMenu;
     private bool CanOpenPostBookmarks => _archivePage?.IsFilenameSearchOpen != true && !_isClosing && _session.State == DesktopSessionState.Ready
-        && !_largeReaderOpen && _gallery == null && _postBookmarkEditor == null;
+        && (_gallery == null || _gallerySuspended) && _postBookmarkEditor == null;
 
     private void InitializePostBookmarks()
     {
@@ -57,7 +57,7 @@ public partial class MainWindow
     {
         // W17 shared registration hunk. W13 owns the central router lifecycle.
         _postBookmarkRegistrations.Add(_shortcutRouter!.Register(new CommandRegistration(
-            "post-bookmarks.open-manager", this, () => !_isClosing && !_largeReaderOpen && _gallery == null
+            "post-bookmarks.open-manager", this, () => !_isClosing && (_gallery == null || _gallerySuspended)
                 && _postBookmarkEditor == null, () => CanOpenPostBookmarks,
             async () => await ShowPostBookmarksAsync())));
         _postBookmarkRegistrations.Add(_shortcutRouter!.Register(new CommandRegistration(
@@ -96,9 +96,13 @@ public partial class MainWindow
     private async Task ShowPostBookmarksAsync()
     {
         if (!CanOpenPostBookmarks) return;
+        if (ArchivePage.CanShowReaderBookmarks)
+        {
+            await ArchivePage.ShowReaderBookmarksAsync(_session.ReadPostBookmarksAsync);
+            return;
+        }
         if (_postBookmarksDialog != null)
         {
-            if (_largeReaderOpen) CloseLargeReader();
             if (!_postBookmarksDialog.IsVisible) _postBookmarksDialog.ReturnFromReader();
             else _postBookmarksDialog.Activate();
             return;
@@ -112,7 +116,6 @@ public partial class MainWindow
         };
         try
         {
-            if (_largeReaderOpen) CloseLargeReader();
             dialog.Show(this);
             await dialog.InitializeAsync();
         }
@@ -126,9 +129,9 @@ public partial class MainWindow
 
     private async Task<bool> OpenBookmarkedPostAsync(PostBookmarkKey key, CancellationToken token)
     {
-        if (_archivePage?.IsFilenameSearchOpen == true || _isClosing || _largeReaderOpen || _gallery != null) return false;
+        if (_archivePage?.IsFilenameSearchOpen == true || _isClosing || (_gallery != null && !_gallerySuspended)) return false;
         PostBookmarkSnapshot snapshot = await _session.ReadPostBookmarksAsync(token);
-        if (_isClosing || _largeReaderOpen || _gallery != null || _archivePage?.IsFilenameSearchOpen == true)
+        if (_isClosing || (_gallery != null && !_gallerySuspended) || _archivePage?.IsFilenameSearchOpen == true)
             return false;
         PostBookmarkTextAnchor? anchor = snapshot.Bookmarks.FirstOrDefault(entry => entry.Key == key)?.TextAnchor;
         bool opened = await ArchivePage.OpenPostBookmarkAsync(key, () =>

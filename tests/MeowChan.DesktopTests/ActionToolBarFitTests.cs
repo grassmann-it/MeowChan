@@ -24,11 +24,14 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
         ActionToolBar bar = new();
         Button pin = new() { Content = "1", Width = 48 };
         Button columns = new();
+        Button peer = new() { Content = "2", Width = 20 };
+        ActionToolBar.SetGroup(peer, 1);
         WorkViewElement.SetId(columns, "downloads.toolbar.columns");
         ActionToolBar.SetGroup(columns, 1);
         ToolBar.SetOverflowMode(pin, OverflowMode.Never);
         bar.Items.Add(pin);
         bar.Items.Add(columns);
+        bar.Items.Add(peer);
         WorkViewPresenter.ApplyToolBar(bar, WorkView.Barebones);
         Window window = new() { Width = 700, Height = 220, Content = bar };
         try
@@ -48,7 +51,7 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             Assert.False(bar.More!.IsVisible);
             Assert.True(columns.Focus(NavigationMethod.Tab));
             Layout(german - 1);
-            Assert.Same(columns, Assert.Single(bar.OverflowHost!.Children));
+            Assert.Equal(new Control[] { columns, peer }, bar.OverflowHost!.Children);
             Assert.Same(bar.More, window.FocusManager!.GetFocusedElement());
             Layout(german);
             Assert.Empty(bar.OverflowHost.Children);
@@ -83,7 +86,7 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             Assert.Empty(bar.OverflowHost!.Children);
             Assert.False(bar.More!.IsVisible);
             Assert.Contains(columns, bar.DirectHost!.Children);
-            return pin.DesiredSize.Width + ActionToolBarPanel.GroupGap + columns.DesiredSize.Width;
+            return pin.DesiredSize.Width + ActionToolBarPanel.GroupGap + columns.DesiredSize.Width + ActionToolBarPanel.ItemGap + peer.DesiredSize.Width;
         }
 
         void Layout(double width)
@@ -146,11 +149,13 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
         Button info = new() { Content = "Thread-Info", Width = 140 };
         WorkViewElement.SetId(info, "reader.toolbar.thread-info");
         Button fixedAction = new() { Content = "Menu", Width = 90 };
+        Button fixedPeer = new() { Content = "Other", Width = 60 };
         ToolBar.SetOverflowMode(fixedAction, OverflowMode.Always);
-        foreach (Button tool in new[] { date, info, fixedAction }) ActionToolBar.SetGroup(tool, 1);
+        ToolBar.SetOverflowMode(fixedPeer, OverflowMode.Always);
+        foreach (Button tool in new[] { date, info, fixedAction, fixedPeer }) ActionToolBar.SetGroup(tool, 1);
         info.Classes.Add(ActionToolBarPanel.SegmentClass);
         fixedAction.Classes.Add(ActionToolBarPanel.SegmentClass);
-        foreach (Button tool in new[] { pinned, date, info, fixedAction }) bar.Items.Add(tool);
+        foreach (Button tool in new[] { pinned, date, info, fixedAction, fixedPeer }) bar.Items.Add(tool);
         WorkViewPresenter.ApplyToolBar(bar, WorkView.Advanced);
         Window window = new() { Width = 700, Height = 220, Content = bar };
         try
@@ -158,21 +163,22 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             Layout(600);
-            Assert.Same(fixedAction, Assert.Single(bar.OverflowHost!.Children));
+            Assert.Equal(new Control[] { fixedAction, fixedPeer }, bar.OverflowHost!.Children);
             double partialWidth = pinned.DesiredSize.Width + ActionToolBarPanel.GroupGap + info.DesiredSize.Width + bar.MoreWidth();
             Layout(partialWidth - 1);
-            Assert.Equal(new Control[] { date, info, fixedAction }, bar.OverflowHost.Children);
+            Assert.Equal(new Control[] { date, info, fixedAction, fixedPeer }, bar.OverflowHost.Children);
             bar.More!.IsChecked = true;
             Layout(partialWidth - 1);
             Assert.True(info.Focus(NavigationMethod.Tab));
 
             Layout(partialWidth);
             Assert.Contains(info, bar.DirectHost!.Children);
-            Assert.Equal(new Control[] { date, fixedAction }, bar.OverflowHost.Children);
+            Assert.Equal(new Control[] { date, fixedAction, fixedPeer }, bar.OverflowHost.Children);
             Assert.True(bar.More.IsVisible);
             Assert.Same(info, window.FocusManager!.GetFocusedElement());
 
             fixedAction.IsVisible = false;
+            fixedPeer.IsVisible = false;
             Layout(600);
             Assert.Contains(date, bar.DirectHost.Children);
             Assert.Contains(info, bar.DirectHost.Children);
@@ -211,11 +217,12 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
             window.Show();
             window.UpdateLayout();
             Assert.Contains(columns, bar.DirectHost!.Children);
-            Assert.Same(fixedAction, Assert.Single(bar.OverflowHost!.Children));
-            Assert.True(bar.More!.IsVisible);
+            Assert.Contains(fixedAction, bar.DirectHost.Children);
+            Assert.Empty(bar.OverflowHost!.Children);
+            Assert.False(bar.More!.IsVisible);
             Assert.Same(omitted, Assert.Single(bar.OmittedHost.Children));
 
-            WorkViewPresenter.ApplyToolBar(bar, WorkView.Barebones, menuOnly: true);
+            ToolBar.SetOverflowMode(columns, OverflowMode.Always);
             window.UpdateLayout();
             Assert.Equal(new Control[] { columns, fixedAction }, bar.OverflowHost.Children);
 

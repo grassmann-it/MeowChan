@@ -259,7 +259,7 @@ internal sealed partial class BooruWorkbenchView
         }
     }
 
-    private readonly Panel _panelSlot = new() { Name = "BooruResultPanelSlot" };
+    private readonly SidebarToggleGroup _panelSlot = new() { Name = "BooruResultPanelSlot" };
     private readonly ToolbarLabel _listLabel = new("list");
     private readonly ToolbarLabel _gridLabel = new("grid");
     private readonly ToolbarLabel _galleryLabel = new("image");
@@ -296,7 +296,7 @@ internal sealed partial class BooruWorkbenchView
             var segments = _view.ResultSegments();
             double[] labelWidths = Array.ConvertAll(segments, item => Math.Clamp(item.Label.NaturalWidth(_height), 92, 130));
             double tagsWidth = _view._tagsToggle.IsVisible ? Math.Clamp(_view._tagsLabel.NaturalWidth(_height), 92, 134) : 0;
-            double panelWidth = _view._mediaToggle.IsVisible ? _height : tagsWidth;
+            double panelWidth = (_view._mediaToggle.IsVisible ? _height : 0) + tagsWidth;
             double leadingWidth = (_view._pager.IsVisible ? 268 : 0) + (_view._gallerySplit.IsVisible ? 204 + ToolbarGroupGap : 0);
             double trailingWidth = 0;
             foreach (double labelWidth in labelWidths) trailingWidth += labelWidth;

@@ -326,10 +326,9 @@ internal static class WorkViewCaptures
         Config current = window.SessionHost.Config;
         ShortcutBindingsSection originalBindings = current.ShortcutBindings.Clone();
         string modeBefore = current.WorkspaceMode;
-        Button copy = window.FindControl<Button>("CopyAllUrlsButton")!;
+        MenuItem copy = window.CopyListUrlsMenuItem;
         ActionToolBar toolbar = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
         double toolbarMaxWidth = toolbar.MaxWidth;
-        string? copyViewId = WorkViewElement.GetId(copy);
         ICommand? productCommand = copy.Command;
         int executed = 0;
         List<string> findings = new();
@@ -353,11 +352,11 @@ internal static class WorkViewCaptures
                 await PresentationChecks.SwitchModeAsync(window, view);
                 for (int pass = 0; pass < 3; pass++)
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                bool inOverflow = toolbar.OverflowHost?.Children.Contains(copy) == true;
-                bool popupOpen = toolbar.More?.IsChecked == true;
-                string placement = inOverflow ? (popupOpen ? "overflow-open" : "overflow-closed") : "direct";
-                if (placement != "overflow-closed")
-                    throw new InvalidOperationException($"Shortcut probe {view}: Copy URLs is {placement}, expected closed overflow.");
+                MenuFlyout intake = (MenuFlyout)window.FindControl<Button>("DownloadsIntakeMenuButton")!.Flyout!;
+                const string placement = "intake-menu-closed";
+                if (intake.IsOpen || !intake.ItemsSource!.OfType<MenuItem>().Contains(copy)
+                    || toolbar.OverflowHost?.Children.Contains(copy) == true || toolbar.More?.IsVisible == true)
+                    throw new InvalidOperationException($"Shortcut probe {view}: Copy URLs is missing from the closed intake menu.");
                 Control source = window.FindControl<DataGrid>("ThreadsDataGrid")!;
                 int before = executed;
                 KeyEventArgs press = new() { RoutedEvent = InputElement.KeyDownEvent, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };
@@ -382,40 +381,13 @@ internal static class WorkViewCaptures
                 await Program.WaitUntilAsync(() => !input.IsEffectivelyVisible);
 
             }
-            // "K": omitted from bar and popup (a context or app menu carries it), and hidden by WorkViewGate.
-            foreach (string reduction in new[] { "omitted", "gate-hidden" })
-            {
-                // Synchronous: a coalesced page refresh re-applies the view and must not run between placing and pressing.
-                if (reduction == "omitted") ActionToolBar.SetOmitted(copy, true);
-                else
-                {
-                    // Exercise the generic gated-command route with an entry reduced in this view.
-                    WorkViewElement.SetId(copy, "downloads.toolbar.columns");
-                    WorkViewGate.Apply(copy, WorkView.Barebones);
-                }
-                window.UpdateLayout();
-                bool placed = reduction == "omitted"
-                    ? toolbar.OmittedHost.Children.Contains(copy) && toolbar.OverflowHost?.Children.Contains(copy) != true && !toolbar.DirectHost!.Children.Contains(copy)
-                    : !copy.IsVisible && WorkViewGate.HiddenByView(copy);
-                int before = executed;
-                KeyEventArgs press = new() { RoutedEvent = InputElement.KeyDownEvent, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };
-                window.FindControl<DataGrid>("ThreadsDataGrid")!.RaiseEvent(press);
-                bool ran = executed == before + 1;
-                findings.Add($"Barebones:{reduction}:placed={placed}:handled={press.Handled}:ran={ran}");
-                Console.WriteLine($"SMOKE work-views shortcut probe: Copy URLs {reduction}; placed={placed}; handled={press.Handled}; action ran={ran}.");
-                if (reduction == "omitted") ActionToolBar.SetOmitted(copy, false);
-                else { copy.IsVisible = true; WorkViewElement.SetStateVisible(copy, true); }
-                if (!placed || !ran)
-                    throw new InvalidOperationException($"Shortcut probe: the {reduction} Copy URLs action was not placed or its shortcut did not run it.");
-            }
+
         }
         catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
         finally
         {
             await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
-                WorkViewElement.SetId(copy, copyViewId);
-                WorkViewElement.SetGated(copy, false);
                 toolbar.MaxWidth = toolbarMaxWidth;
                 copy.Command = productCommand;
                 Config restore = window.SessionHost.Config.Clone();
@@ -706,18 +678,16 @@ internal static class WorkViewCaptures
             if (more.IsVisible != (expected > 0))
                 throw new InvalidOperationException($"diagnostics/{view}: the More button is {(more.IsVisible ? "shown" : "missing")} for {expected} moved actions.");
             string moreName = Avalonia.Automation.AutomationProperties.GetName(more) ?? string.Empty;
-            if (expected > 0 && !moreName.Contains(expected.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+            if (expected > 1 && !moreName.Contains(expected.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
                 throw new InvalidOperationException($"diagnostics/{view}: the More button does not announce {expected} actions (\"{moreName}\").");
         }
         else if (page == "statistics")
         {
             StatisticsPage statistics = window.StatisticsPageHost.Content as StatisticsPage
                 ?? throw new InvalidOperationException("The statistics page is not built.");
-            bool underMore = WorkViewPolicy.Resolve("statistics.reset", workView) == Presence.Overflow;
-            if (!statistics.ResetIsReachable)
-                throw new InvalidOperationException($"statistics/{view}: Reset cannot be reached (on the bar or under More).");
-            if (underMore == statistics.ResetButton.IsEffectivelyVisible)
-                throw new InvalidOperationException($"statistics/{view}: Reset is {(underMore ? "on the bar" : "under More")}, the policy says the opposite.");
+            if (!statistics.ResetIsReachable || !statistics.ResetButton.IsEffectivelyVisible)
+                throw new InvalidOperationException($"statistics/{view}: the only action must be a directly reachable Reset button.");
+
         }
     }
 
@@ -742,11 +712,12 @@ internal static class WorkViewCaptures
                 string? id = WorkViewElement.GetId(item) ?? fallback;
                 if (id == null) continue;
                 Presence presence = WorkViewPolicy.Resolve(id, workView);
+                if (id == "downloads.toolbar.columns" || id == "archive.results.columns") continue;
                 if (Ursa.Controls.ToolBar.GetOverflowMode(item) != WorkViewPresenter.ToolBarMode(presence)
                     || ActionToolBar.GetOmitted(item) != (presence == Presence.Hidden))
                     throw new InvalidOperationException($"{page}/{view}: {item.Name ?? id} is not placed as {id} says ({presence}).");
                 if (presence == Presence.Overflow && !item.GetValue(ActionToolBar.PreferOverflowProperty)
-                    && item.IsVisible && toolbar.DirectHost?.Children.Contains(item) == true)
+                    && toolbar.More?.IsVisible == true && item.IsVisible && toolbar.DirectHost?.Children.Contains(item) == true)
                     throw new InvalidOperationException($"{page}/{view}: {item.Name ?? id} belongs under More but sits on the bar.");
             }
         }

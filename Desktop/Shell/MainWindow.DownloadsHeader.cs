@@ -21,9 +21,10 @@ public partial class MainWindow
     private void InitializeDownloadsHeader()
     {
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
-        CopyAllUrlsButton.Command = new DelegateCommand(async () => await CopyListUrlsAsync(), () => CanCopyListUrls);
+        CopyListUrlsMenuItem.Command = new DelegateCommand(
+            () => OpenActions.Start(CopyListUrlsAsync, "watch.copy-all-links"), () => CanCopyListUrls);
         // With nothing to copy the action stays in place, disabled, and its tooltip names the reason.
-        ToolTip.SetShowOnDisabled(CopyAllUrlsButton, true);
+        AutomationProperties.SetAutomationId(CopyListUrlsMenuItem, nameof(CopyListUrlsMenuItem));
         AutomationProperties.SetName(WorkspaceListActions, Texts.T("toolbar.name.WorkspaceListActions"));
         BindShellPopup(DownloadFilterButton, DownloadFilterButton.Flyout);
         RestoreDownloadsMenuFocus(DownloadFilterButton);
@@ -37,6 +38,7 @@ public partial class MainWindow
         {
             if (!ReferenceEquals(e.Source, DownloadsTabs)) return;
             if (WorkspaceListActions.More is { } more) more.IsChecked = false;
+            DownloadsIntakeMenuButton.Flyout?.Hide();
             DownloadFilterButton.Flyout?.Hide();
             InspectorMoreActions.Flyout?.Hide();
             ArrangeDownloadsInspectorInset();
@@ -87,18 +89,18 @@ public partial class MainWindow
         ? ListUrlCandidates().Where(url => !string.IsNullOrWhiteSpace(url)).Distinct(StringComparer.Ordinal).ToArray()
         : [];
 
-    private void RefreshCopyListUrlsButton()
+    private void RefreshCopyListUrlsMenuItem()
     {
         bool filtered = DownloadSearchFiltersList;
         int count = GetListUrls().Length;
-        CopyAllUrlsButton.IsEnabled = !_isClosing && count > 0;
+        CopyListUrlsMenuItem.IsEnabled = !_isClosing && count > 0;
         // A disabled action says why: the startup preview has no live rows yet, otherwise the list (or the search) shows no URL.
         string? reason = count > 0 ? null : CanCopyDownloadResults
             ? Texts.T("downloads.copyListUrlsNone") : DownloadResultsPendingText;
         string scope = DownloadsResultScope();
-        CommandBindings.ApplyLabeled(CopyAllUrlsButton, "watch.copy-all-links",
-            Texts.T(filtered ? "downloads.copyResultUrls" : "downloads.copyListUrls", count),
-            tip => tip + "\n" + scope + (reason is null ? string.Empty : "\n" + reason));
+        CommandBindings.Apply(CopyListUrlsMenuItem, "watch.copy-all-links",
+            unavailableReason: () => scope + (reason is null ? string.Empty : "\n" + reason),
+            label: () => Texts.T(filtered ? "downloads.copyResultUrls" : "downloads.copyListUrls", count));
     }
 
     private async Task CopyListUrlsAsync()
@@ -155,7 +157,7 @@ public partial class MainWindow
         RefreshWorkspaceModeSelectionPresentation(modes);
     }
 
-    private static readonly string[] DownloadsHeaderCommandButtons = ["DownloadSearchButton", "DownloadsColumnsButton", "CopyAllUrlsButton"];
+    private static readonly string[] DownloadsHeaderCommandButtons = ["DownloadSearchButton", "DownloadsColumnsButton"];
     private (WorkView View, object? Languages, object Shortcuts)? _downloadsHeaderLayoutKey;
     private bool _downloadsToolbarCustomizable;
 
@@ -181,16 +183,18 @@ public partial class MainWindow
             _downloadsToolbarCustomizable = true;
             ToolbarCustomizer.Attach(WorkspaceListActions, () => ConfiguredWorkView); // R15
         }
-        // Availability follows the rows (Copy URLs needs a URL) and stays live on every refresh.
+        // Refresh localized command presentation before caching the layout.
         foreach (string name in DownloadsHeaderCommandButtons)
             CommandBindings.Refresh(WorkspaceControl<Button>(name));
         var key = (ConfiguredWorkView, (object?)Texts.Languages, (object)ShortcutService.CurrentSection);
         if (!geometryChanged && _downloadsHeaderLayoutKey == key) return;
         _downloadsHeaderLayoutKey = key;
         DownloadsHeaderLayoutInvalidations++;
-        // Default menu placements stay in the results menu. Explicit toolbar preferences still take precedence.
+        // The results toolbar holds the search, columns, and inspector controls.
         ActionToolBar toolbar = WorkspaceListActions;
-        WorkViewPresenter.ApplyToolBar(toolbar, ConfiguredWorkView, menuOnly: true);
+        WorkViewPresenter.ApplyToolBar(toolbar, ConfiguredWorkView);
+        if (!ActionToolBar.GetOmitted(DownloadsColumnsButton))
+            Ursa.Controls.ToolBar.SetOverflowMode(DownloadsColumnsButton, Ursa.Controls.OverflowMode.Never);
         AutomationProperties.SetName(toolbar, Texts.T("toolbar.name.WorkspaceListActions"));
         toolbar.RefreshOverflowLabel();
         toolbar.InvalidateMeasure();
