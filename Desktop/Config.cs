@@ -2843,10 +2843,12 @@ namespace MeowChan
                 SystemNotifyDownloads = SystemNotifyDownloads,
                 SystemNotifyImports = SystemNotifyImports,
                 SystemNotifyExports = SystemNotifyExports,
+                SystemNotificationsOnlyWhenInBackground = SystemNotificationsOnlyWhenInBackground,
+                SystemNotificationDefaultsVersion = SystemNotificationDefaultsVersion,
                 SystemNotificationQuietHoursEnabled = SystemNotificationQuietHoursEnabled,
                 SystemNotificationQuietHoursStart = SystemNotificationQuietHoursStart,
                 SystemNotificationQuietHoursEnd = SystemNotificationQuietHoursEnd,
-                SystemNotificationsMaxPerMinute = SystemNotificationsMaxPerMinute,
+                SystemNotificationsMinIntervalMinutes = SystemNotificationsMinIntervalMinutes,
                 IncludePrereleaseUpdates = IncludePrereleaseUpdates,
                 UpdateIntervalHours = UpdateIntervalHours,
                 UpdateRetryMinutes = UpdateRetryMinutes,
@@ -4405,6 +4407,9 @@ namespace MeowChan
                     // A profile saved before the field existed predates the reduced work views: tell it once.
                     if (!document.RootElement.TryGetProperty(nameof(WorkViewNoticePending), out _))
                         config.WorkViewNoticePending = true;
+                    // Profiles saved before system notifications became opt-in carry the old default (on) rather than a choice.
+                    config.MigrateLoadedSystemNotificationDefaults(
+                        document.RootElement.TryGetProperty(nameof(SystemNotificationDefaultsVersion), out _));
                     // A profile saved before the field existed predates the What's new upgrade notice: offer it once.
                     if (!document.RootElement.TryGetProperty(nameof(WhatsNewSeenVersion), out _))
                         config.WhatsNewSeenVersion = string.Empty;

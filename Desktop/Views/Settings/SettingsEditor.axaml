@@ -3786,12 +3786,21 @@
                             <Border Classes="settings-divider">
                                 <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                        <TextBlock x:Name="SystemNotificationsMaxPerMinuteFieldLabel" Text="{Binding SystemNotificationsMaxPerMinuteLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding SystemNotificationsMaxPerMinuteHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="SystemNotificationsOnlyWhenInBackgroundFieldLabel" Text="{Binding SystemNotificationsOnlyWhenInBackgroundLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SystemNotificationsOnlyWhenInBackgroundHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="SystemNotificationsOnlyWhenInBackgroundInput" AutomationProperties.AutomationId="SystemNotificationsOnlyWhenInBackgroundInput" IsChecked="{Binding SystemNotificationsOnlyWhenInBackground, Mode=TwoWay}" AutomationProperties.Name="{Binding SystemNotificationsOnlyWhenInBackgroundLabel}" AutomationProperties.HelpText="{Binding SystemNotificationsOnlyWhenInBackgroundHint}" ToolTip.Tip="{Binding SystemNotificationsOnlyWhenInBackgroundHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotificationsOnlyWhenInBackgroundFieldLabel}" />
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SystemNotificationsMinIntervalMinutesFieldLabel" Text="{Binding SystemNotificationsMinIntervalMinutesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SystemNotificationsMinIntervalMinutesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                        <desktop:SettingsNumberInput x:Name="SystemNotificationsMaxPerMinuteInput" AutomationProperties.AutomationId="SystemNotificationsMaxPerMinuteInput" Value="{Binding SystemNotificationsMaxPerMinute, Mode=TwoWay}" Minimum="{Binding SystemNotificationsMaxPerMinuteMinimum}" Maximum="{Binding SystemNotificationsMaxPerMinuteMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotificationsMaxPerMinuteFieldLabel}" AutomationProperties.Name="{Binding SystemNotificationsMaxPerMinuteLabel}" AutomationProperties.HelpText="{Binding SystemNotificationsMaxPerMinuteHelp}" />
-                                        <TextBlock x:Name="SystemNotificationsMaxPerMinuteInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                        <desktop:SettingsNumberInput x:Name="SystemNotificationsMinIntervalMinutesInput" AutomationProperties.AutomationId="SystemNotificationsMinIntervalMinutesInput" Value="{Binding SystemNotificationsMinIntervalMinutes, Mode=TwoWay}" Minimum="{Binding SystemNotificationsMinIntervalMinutesMinimum}" Maximum="{Binding SystemNotificationsMinIntervalMinutesMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotificationsMinIntervalMinutesFieldLabel}" AutomationProperties.Name="{Binding SystemNotificationsMinIntervalMinutesLabel}" AutomationProperties.HelpText="{Binding SystemNotificationsMinIntervalMinutesHelp}" />
+                                        <TextBlock x:Name="SystemNotificationsMinIntervalMinutesInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                                     </StackPanel>
                                 </Grid>
                             </Border>

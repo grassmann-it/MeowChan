@@ -72,6 +72,7 @@
     <AvaloniaXaml Include="App.axaml;Desktop/**/*.axaml" SubType="Designer" />
     <AvaloniaResource Include="Assets/**" Exclude="Assets/branding/*-source.png;Assets/screenshots/**" />
     <None Update="Assets/meowchan.png" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Assets/meowchan-dark.png" CopyToPublishDirectory="PreserveNewest" />
     <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="docs/native-video-licenses.txt;docs/native-video-linux-sources.md;docs/native-video-sources.md;docs/native-video-source-manifest.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="docs/native-video-macos-sources.md;docs/native-video-macos-source-manifest.json;docs/native-video-macos-COPYING" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

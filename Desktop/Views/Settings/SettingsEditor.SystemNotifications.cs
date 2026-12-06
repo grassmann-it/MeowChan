@@ -7,16 +7,17 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-/// <summary>Draft bindings and validation for background system notifications (Downloads/Imports/Exports, quiet hours, rate limit).</summary>
+/// <summary>Draft bindings and validation for background system notifications (Downloads/Imports/Exports, foreground rule, quiet hours, minimum interval).</summary>
 public partial class SettingsEditor
 {
-    private bool _systemNotifyDownloads = true;
-    private bool _systemNotifyImports = true;
-    private bool _systemNotifyExports = true;
+    private bool _systemNotifyDownloads;
+    private bool _systemNotifyImports;
+    private bool _systemNotifyExports;
+    private bool _systemNotificationsOnlyWhenInBackground = true;
     private bool _systemNotificationQuietHoursEnabled;
     private string _systemNotificationQuietHoursStart = Config.SystemNotificationQuietHoursStartDefault;
     private string _systemNotificationQuietHoursEnd = Config.SystemNotificationQuietHoursEndDefault;
-    private decimal? _systemNotificationsMaxPerMinute = Config.SystemNotificationsMaxPerMinuteDefault;
+    private decimal? _systemNotificationsMinIntervalMinutes = Config.SystemNotificationsMinIntervalMinutesDefault;
 
     private static readonly string[] SystemNotificationQuietHoursDerivedProperties =
     [
@@ -36,15 +37,17 @@ public partial class SettingsEditor
     public string SystemNotifyImportsHint => Texts.T("settings.systemNotifications.importsHint");
     public string SystemNotifyExportsLabel => Texts.T("settings.systemNotifications.exports");
     public string SystemNotifyExportsHint => Texts.T("settings.systemNotifications.exportsHint");
-    public string SystemNotificationsMaxPerMinuteLabel => Texts.T("settings.systemNotifications.maxPerMinute");
-    public string SystemNotificationsMaxPerMinuteHint => Texts.T("settings.systemNotifications.maxPerMinuteHint",
-        Config.SystemNotificationsMaxPerMinuteDefault,
-        Config.SystemNotificationsMaxPerMinuteMinimum,
-        Config.SystemNotificationsMaxPerMinuteMaximum);
-    public string SystemNotificationsMaxPerMinuteHelp =>
-        FieldHelp(nameof(SystemNotificationsMaxPerMinuteInput), SystemNotificationsMaxPerMinuteHint);
-    public decimal SystemNotificationsMaxPerMinuteMinimum => Config.SystemNotificationsMaxPerMinuteMinimum;
-    public decimal SystemNotificationsMaxPerMinuteMaximum => Config.SystemNotificationsMaxPerMinuteMaximum;
+    public string SystemNotificationsOnlyWhenInBackgroundLabel => Texts.T("settings.systemNotifications.onlyBackground");
+    public string SystemNotificationsOnlyWhenInBackgroundHint => Texts.T("settings.systemNotifications.onlyBackgroundHint");
+    public string SystemNotificationsMinIntervalMinutesLabel => Texts.T("settings.systemNotifications.minInterval");
+    public string SystemNotificationsMinIntervalMinutesHint => Texts.T("settings.systemNotifications.minIntervalHint",
+        Config.SystemNotificationsMinIntervalMinutesDefault,
+        Config.SystemNotificationsMinIntervalMinutesMinimum,
+        Config.SystemNotificationsMinIntervalMinutesMaximum);
+    public string SystemNotificationsMinIntervalMinutesHelp =>
+        FieldHelp(nameof(SystemNotificationsMinIntervalMinutesInput), SystemNotificationsMinIntervalMinutesHint);
+    public decimal SystemNotificationsMinIntervalMinutesMinimum => Config.SystemNotificationsMinIntervalMinutesMinimum;
+    public decimal SystemNotificationsMinIntervalMinutesMaximum => Config.SystemNotificationsMinIntervalMinutesMaximum;
 
     public string SystemNotificationQuietHoursEnabledLabel => Texts.T("settings.systemNotifications.quietHours");
     public string SystemNotificationQuietHoursEnabledHint => Texts.T("settings.systemNotifications.quietHoursHint");
@@ -88,10 +91,16 @@ public partial class SettingsEditor
         set => SetField(ref _systemNotifyExports, value, nameof(SystemNotifyExports));
     }
 
-    public decimal? SystemNotificationsMaxPerMinute
+    public bool SystemNotificationsOnlyWhenInBackground
     {
-        get => _systemNotificationsMaxPerMinute;
-        set => SetField(ref _systemNotificationsMaxPerMinute, value, nameof(SystemNotificationsMaxPerMinute));
+        get => _systemNotificationsOnlyWhenInBackground;
+        set => SetField(ref _systemNotificationsOnlyWhenInBackground, value, nameof(SystemNotificationsOnlyWhenInBackground));
+    }
+
+    public decimal? SystemNotificationsMinIntervalMinutes
+    {
+        get => _systemNotificationsMinIntervalMinutes;
+        set => SetField(ref _systemNotificationsMinIntervalMinutes, value, nameof(SystemNotificationsMinIntervalMinutes));
     }
 
     public bool SystemNotificationQuietHoursEnabled
@@ -134,11 +143,12 @@ public partial class SettingsEditor
         SystemNotifyDownloads = config.SystemNotifyDownloads;
         SystemNotifyImports = config.SystemNotifyImports;
         SystemNotifyExports = config.SystemNotifyExports;
+        SystemNotificationsOnlyWhenInBackground = config.SystemNotificationsOnlyWhenInBackground;
         SystemNotificationQuietHoursEnabled = config.SystemNotificationQuietHoursEnabled;
         SystemNotificationQuietHoursStart = config.SystemNotificationQuietHoursStart;
         SystemNotificationQuietHoursEnd = config.SystemNotificationQuietHoursEnd;
-        SystemNotificationsMaxPerMinute = config.SystemNotificationsMaxPerMinute;
-        ResetNumber(SystemNotificationsMaxPerMinuteInput, config.SystemNotificationsMaxPerMinute);
+        SystemNotificationsMinIntervalMinutes = config.SystemNotificationsMinIntervalMinutes;
+        ResetNumber(SystemNotificationsMinIntervalMinutesInput, config.SystemNotificationsMinIntervalMinutes);
     }
 
     private void ApplySystemNotificationsDraft(Config candidate)
@@ -146,6 +156,7 @@ public partial class SettingsEditor
         candidate.SystemNotifyDownloads = SystemNotifyDownloads;
         candidate.SystemNotifyImports = SystemNotifyImports;
         candidate.SystemNotifyExports = SystemNotifyExports;
+        candidate.SystemNotificationsOnlyWhenInBackground = SystemNotificationsOnlyWhenInBackground;
         candidate.SystemNotificationQuietHoursEnabled = SystemNotificationQuietHoursEnabled;
         candidate.SystemNotificationQuietHoursStart = SystemNotificationSchedule.TryParseTime(SystemNotificationQuietHoursStart, out TimeOnly start)
             ? SystemNotificationSchedule.FormatTime(start)
@@ -153,10 +164,10 @@ public partial class SettingsEditor
         candidate.SystemNotificationQuietHoursEnd = SystemNotificationSchedule.TryParseTime(SystemNotificationQuietHoursEnd, out TimeOnly end)
             ? SystemNotificationSchedule.FormatTime(end)
             : SystemNotificationSchedule.NormalizeTime(_config.SystemNotificationQuietHoursEnd, Config.SystemNotificationQuietHoursEndDefault);
-        candidate.SystemNotificationsMaxPerMinute = GetInteger(SystemNotificationsMaxPerMinute,
-            SystemNotificationsMaxPerMinuteLabel,
-            Config.SystemNotificationsMaxPerMinuteMinimum,
-            Config.SystemNotificationsMaxPerMinuteMaximum);
+        candidate.SystemNotificationsMinIntervalMinutes = GetInteger(SystemNotificationsMinIntervalMinutes,
+            SystemNotificationsMinIntervalMinutesLabel,
+            Config.SystemNotificationsMinIntervalMinutesMinimum,
+            Config.SystemNotificationsMinIntervalMinutesMaximum);
     }
 
     private bool ValidateSystemNotificationsDraft(bool focusError = true)
@@ -176,14 +187,14 @@ public partial class SettingsEditor
 
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> SystemNotificationNumericFields()
     {
-        yield return (SystemNotificationsMaxPerMinuteInput, SystemNotificationsMaxPerMinute,
-            SystemNotificationsMaxPerMinuteLabel, Texts.T("settings.unitCount"),
-            Config.SystemNotificationsMaxPerMinuteMinimum, Config.SystemNotificationsMaxPerMinuteMaximum, true);
+        yield return (SystemNotificationsMinIntervalMinutesInput, SystemNotificationsMinIntervalMinutes,
+            SystemNotificationsMinIntervalMinutesLabel, Texts.T("settings.unitMinutes"),
+            Config.SystemNotificationsMinIntervalMinutesMinimum, Config.SystemNotificationsMinIntervalMinutesMaximum, true);
     }
 
     private static readonly string[] SystemNotificationHelpProperties =
     [
-        nameof(SystemNotificationsMaxPerMinuteHelp)
+        nameof(SystemNotificationsMinIntervalMinutesHelp)
     ];
 
     private void NotifySystemNotificationsHelpChanged() => Raise(SystemNotificationHelpProperties);
@@ -198,9 +209,11 @@ public partial class SettingsEditor
         nameof(SystemNotifyImportsHint),
         nameof(SystemNotifyExportsLabel),
         nameof(SystemNotifyExportsHint),
-        nameof(SystemNotificationsMaxPerMinuteLabel),
-        nameof(SystemNotificationsMaxPerMinuteHint),
-        nameof(SystemNotificationsMaxPerMinuteHelp),
+        nameof(SystemNotificationsOnlyWhenInBackgroundLabel),
+        nameof(SystemNotificationsOnlyWhenInBackgroundHint),
+        nameof(SystemNotificationsMinIntervalMinutesLabel),
+        nameof(SystemNotificationsMinIntervalMinutesHint),
+        nameof(SystemNotificationsMinIntervalMinutesHelp),
         nameof(SystemNotificationQuietHoursEnabledLabel),
         nameof(SystemNotificationQuietHoursEnabledHint),
         nameof(SystemNotificationQuietHoursStartLabel),

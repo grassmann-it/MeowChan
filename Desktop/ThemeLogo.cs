@@ -73,6 +73,11 @@ internal static class ThemeLogo
     private static MascotSlot OtherSlot(ThemeVariant? variant) =>
         Theming.ThemePreference.IsDark(variant) ? MascotSlot.Light : MascotSlot.Dark;
 
+    internal static string? CustomFileFor(ThemeVariant? variant) =>
+        (IsSepia(variant) ? MascotStore.TryCustomFile(MascotSlot.Sepia) : null)
+        ?? MascotStore.TryCustomFile(SlotFor(variant))
+        ?? MascotStore.TryCustomFile(OtherSlot(variant));
+
     /// <summary>
     /// The own picture for a variant, or null when the built-in cat applies. A tray slot wins over the window slot, a
     /// filled sepia slot wins in the sepia theme, and a package that fills only one variant serves both.

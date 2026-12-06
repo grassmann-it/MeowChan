@@ -174,6 +174,10 @@ public sealed class MascotStoreTests : IDisposable
         Assert.NotNull(MascotStore.TryBitmap(MascotSlot.Light));
         Assert.Null(MascotStore.TryBitmap(MascotSlot.Dark));
         Assert.True(MascotStore.HasOwnMascot);
+        Assert.Null(ThemeLogo.CustomFileFor(ThemeVariant.Light));
+        MascotStore.SetMode(Config.MascotModeCustom);
+        Assert.Equal(Path.Combine(root, reference), ThemeLogo.CustomFileFor(ThemeVariant.Light));
+        Assert.Equal(Path.Combine(root, reference), ThemeLogo.CustomFileFor(ThemeVariant.Dark));
 
         string unrelatedImage = Path.Combine(root, "dark.png");
         string notes = Path.Combine(root, "notes.txt");
@@ -183,6 +187,7 @@ public sealed class MascotStoreTests : IDisposable
         MascotStore.Reset();
         Assert.False(MascotStore.HasOwnMascot);
         Assert.Null(MascotStore.Active);
+        Assert.Null(ThemeLogo.CustomFileFor(ThemeVariant.Light));
         Assert.False(File.Exists(Path.Combine(root, reference)));
         Assert.False(File.Exists(Path.Combine(root, MascotStore.ManifestFileName)));
         Assert.Equal(source, File.ReadAllBytes(unrelatedImage));

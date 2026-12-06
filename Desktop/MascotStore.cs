@@ -227,6 +227,17 @@ internal static class MascotStore
         }
     }
 
+    /// <summary>The stored file for a custom slot, for callers that need a file path instead of a bitmap.</summary>
+    internal static string? TryCustomFile(MascotSlot slot)
+    {
+        lock (s_gate)
+        {
+            return s_mode == Config.MascotModeCustom && s_active is { } manifest
+                && manifest.Slots.TryGetValue(slot, out string? reference)
+                ? ResolveStoredPath(reference) : null;
+        }
+    }
+
     /// <summary>The decoded picture of a slot, or null when the package does not fill it.</summary>
     internal static Bitmap? TryBitmap(MascotSlot slot)
     {
