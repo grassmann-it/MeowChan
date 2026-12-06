@@ -380,6 +380,7 @@ public partial class MainWindow : Window
         // Status opens after a failed recovery too (its Diagnostics segment); its Statistics segment waits for the restore.
         StatusNavigationButton.IsEnabled = diagnosticsReady;
         WorkspaceStatisticsButton.IsEnabled = diagnosticsReady;
+        WorkspaceCounts.IsEnabled = diagnosticsReady;
         ToolsNavigationButton.IsEnabled = diagnosticsReady;
         SetMoreMenuItemEnabled("nav.status", diagnosticsReady);
         _statusPage?.SetStatisticsAvailable(StatisticsSegmentAvailable);

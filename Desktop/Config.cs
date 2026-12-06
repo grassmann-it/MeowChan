@@ -235,10 +235,17 @@ namespace MeowChan
         private string[] _footerPages = [];
         /// <summary>The footer layout of <see cref="FooterPages"/>.</summary>
         [JsonIgnore] internal Desktop.Commands.FooterLayout FooterLayout => Desktop.Commands.FooterLayout.FromStored(_footerPages);
-        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool ShowFooterNetwork { get; set; }
-        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool ShowFooterDisk { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowFooterNetwork { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool ShowFooterDisk { get; set; } = true;
+        private string _footerIoMode = nameof(FooterIoPlacement.Auto);
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string FooterIoMode
+        {
+            get => _footerIoMode;
+            set => _footerIoMode = FooterIoPlacementCatalog.Parse(value).ToString();
+        }
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShowFooterStatus { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
@@ -2820,6 +2827,7 @@ namespace MeowChan
                 FooterPages = (string[])FooterPages.Clone(),
                 ShowFooterNetwork = ShowFooterNetwork,
                 ShowFooterDisk = ShowFooterDisk,
+                FooterIoMode = FooterIoMode,
                 ShowFooterStatus = ShowFooterStatus,
                 FooterStatisticsDetailed = FooterStatisticsDetailed,
                 FooterIconsOnly = FooterIconsOnly,
@@ -3363,6 +3371,7 @@ namespace MeowChan
             FooterPages = (string[])source.FooterPages.Clone();
             ShowFooterNetwork = source.ShowFooterNetwork;
             ShowFooterDisk = source.ShowFooterDisk;
+            FooterIoMode = source.FooterIoMode;
             ShowFooterStatus = source.ShowFooterStatus;
             FooterStatisticsDetailed = source.FooterStatisticsDetailed;
             FooterIconsOnly = source.FooterIconsOnly;

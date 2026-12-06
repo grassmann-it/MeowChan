@@ -797,25 +797,23 @@
         </Grid>
         <Border x:Name="WorkspaceNavigation" Grid.Row="2" Classes="shell-bar footer-band" BorderThickness="0,1,0,0" Padding="12,0" Focusable="True">
             <!-- UIX-12 (Resolve-style single bottom band): status strip at the left, page navigation in the middle, work view selector at the right.
-                 UpdatePageNavigation reserves Config.FooterStatusMinWidth for the status strip before navigation compacts (FooterBandLayout) and
+                 UpdatePageNavigation reserves room for the status strip and its compact chips before navigation compacts (FooterBandLayout) and
                  switches the third column between Auto and Star so navigation is centered whenever both wings have room. -->
             <Grid x:Name="WorkspaceBandGrid" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
             <Border x:Name="WorkspaceStatusBar" Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Stretch" ClipToBounds="True">
                 <controls:ShrinkRowPanel x:Name="WorkspaceStatusRow" FillFirst="True" Spacing="{StaticResource Workspace.Space.12}" VerticalAlignment="Center">
-                    <Button x:Name="WorkspaceStatisticsButton" Classes="nav footer-statistics tip-above" Padding="4,2" MinWidth="0" MinHeight="0"
-                            HorizontalAlignment="Left" VerticalAlignment="Center" ToolTip.ShowOnDisabled="True" Click="OnFooterStatisticsClick">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.4}" IsHitTestVisible="False"
-                              AutomationProperties.AccessibilityView="Raw">
-                            <ContentControl x:Name="WorkspaceStatisticsIcon" VerticalAlignment="Center" />
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <controls:FooterStatisticsLine x:Name="WorkspaceOperation" IsVisible="False">
-                                    <TextBlock x:Name="WorkspaceStatusProgress" Classes="tnum" FontSize="{DynamicResource Workspace.Text.Meta}" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="WorkspaceStatus" FontSize="{DynamicResource Workspace.Text.Meta}" VerticalAlignment="Center" />
-                                </controls:FooterStatisticsLine>
-                                <controls:FooterStatisticsLine x:Name="WorkspaceCounts" IsVisible="False" />
-                            </StackPanel>
-                        </Grid>
-                    </Button>
+                    <Grid x:Name="WorkspaceStatisticsGroup" ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                        <Button x:Name="WorkspaceStatisticsButton" Classes="nav tip-above" Padding="4,2" MinWidth="0" MinHeight="0"
+                                VerticalAlignment="Center"
+                                ToolTip.ShowOnDisabled="True" Click="OnFooterStatisticsClick" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <controls:FooterStatisticsLine x:Name="WorkspaceOperation" Classes="tip-above" IsVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <TextBlock x:Name="WorkspaceStatusProgress" Classes="tnum" FontSize="{DynamicResource Workspace.Type.Caption.Size}" VerticalAlignment="Center" />
+                                <TextBlock x:Name="WorkspaceStatus" FontSize="{DynamicResource Workspace.Type.Caption.Size}" VerticalAlignment="Center" />
+                            </controls:FooterStatisticsLine>
+                            <controls:FooterStatisticsLine x:Name="WorkspaceCounts" IsVisible="False" />
+                        </StackPanel>
+                    </Grid>
                     <!-- Warns from 75 percent of the favorites, thread favorites and ratings limits and names the setting. -->
                     <!-- A link button (dead-affordance audit): a click opens the setting that raises the limit, Settings > Storage and limits. The text keeps its name. -->
                     <Button x:Name="WorkspaceStoreWarningButton" Classes="link tip-above" IsVisible="False" MaxWidth="560" Padding="0" MinHeight="0" VerticalAlignment="Center"

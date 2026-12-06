@@ -134,9 +134,8 @@ internal static class FooterBandLayout
     /// True when the single bottom band should center navigation symmetrically (<c>*,Auto,*</c>) instead of letting the left
     /// status column expand up to navigation (<c>*,Auto,Auto</c>). Centered, the two outer columns are equally wide, and each
     /// wing is judged by its own content: the right wing has to take the work view selector, the left wing the width the
-    /// setting reserves for the status strip (nothing while the strip is hidden). The two demands stand side by side and never
-    /// add up. Depends only on window width, planned navigation width, status visibility and the configured reserve — never
-    /// on live status text — so ticking counters and IO rates never jitter navigation.
+    /// status strip needs for its compact items or the width setting (nothing while the strip is hidden). The two demands
+    /// stand side by side. Live I/O rate strings do not affect either demand.
     /// </summary>
     internal static bool ShouldCenter(double bandInnerWidth, double navigationWidth, double modeWidth, double columnSpacing,
         bool statusVisible, double configuredStatusMinWidth)

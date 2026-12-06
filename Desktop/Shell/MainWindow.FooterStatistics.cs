@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -17,9 +18,9 @@ public partial class MainWindow
     private DesktopSessionProjection? _footerStatisticsProjection;
     private FooterActivity _footerActivity;
     private string? _footerOperationIcon;
-    private (GalleryToolbarActionContent Content, TextBlock Value, string LabelKey)[]? _footerMetrics;
+    private (Button Button, TextBlock Value, TextBlock Label, string LabelKey)[]? _footerMetrics;
 
-    private void RefreshFooterStatistics()
+    private void RefreshFooterStatistics(bool replan = true)
     {
         if (!_config.ShowFooterStatus)
         {
@@ -55,7 +56,7 @@ public partial class MainWindow
         string icon = checking ? "hard-drive" : string.IsNullOrWhiteSpace(startupError) ? "activity" : "x-circle";
         if (_footerOperationIcon != icon)
         {
-            WorkspaceStatisticsIcon.Content = CommandBindings.NamedIcon(icon);
+            WorkspaceStatisticsButton.Content = CommandBindings.NamedIcon(icon, (int)WorkspaceMetrics.IconCompact);
             _footerOperationIcon = icon;
         }
 
@@ -71,20 +72,23 @@ public partial class MainWindow
             showLimit ? concurrency.Effective : 0];
         _footerMetrics ??=
         [
-            CreateFooterMetric("x-circle", "footer.statistics.problems"),
-            CreateFooterMetric("download", "footer.statistics.active"),
-            CreateFooterMetric("list", "footer.statistics.queued"),
-            CreateFooterMetric("sliders", "footer.statistics.limit")
+            CreateFooterMetric("x-circle", "footer.statistics.problems", (_, _) => ShowStatus(StatusSegment.Diagnostics)),
+            CreateFooterMetric("download", "footer.statistics.active", OnDownloadsNavigationClick),
+            CreateFooterMetric("list", "footer.statistics.queued", OnDownloadsNavigationClick),
+            CreateFooterMetric("sliders", "footer.statistics.limit", (_, _) => ShowStatus(StatusSegment.Statistics))
         ];
         for (int index = 0; index < _footerMetrics.Length; index++)
         {
-            var (content, value, labelKey) = _footerMetrics[index];
+            var (button, value, shortLabel, labelKey) = _footerMetrics[index];
             long count = values[index];
-            content.IsVisible = count > 0;
+            button.IsVisible = count > 0;
             if (count <= 0) continue;
-            content.Text = Texts.T(labelKey);
-            content.AllowLabel = detailed;
+            shortLabel.Text = Texts.T(labelKey);
+            shortLabel.IsVisible = detailed;
             value.Text = count.ToString("N0", Texts.Culture);
+            string tip = Texts.Count(labelKey + ".count", count);
+            ToolTip.SetTip(button, tip);
+            AutomationProperties.SetName(button, tip);
         }
         WorkspaceCounts.IsVisible = WorkspaceCounts.Children.Any(child => child.IsVisible);
 
@@ -99,20 +103,46 @@ public partial class MainWindow
 
         string label = string.Join(Environment.NewLine, details);
         ToolTip.SetTip(WorkspaceStatisticsButton, label);
+        ToolTip.SetTip(WorkspaceOperation, label);
         AutomationProperties.SetName(WorkspaceStatisticsButton, Texts.T("footer.statistics.open", Texts.T("nav.status")) + Environment.NewLine + label);
+        if (replan) UpdateFooterStatusStrip();
     }
 
-    private (GalleryToolbarActionContent Content, TextBlock Value, string LabelKey) CreateFooterMetric(string icon, string labelKey)
+    private (Button Button, TextBlock Value, TextBlock Label, string LabelKey) CreateFooterMetric(string icon, string labelKey,
+        EventHandler<RoutedEventArgs> click)
     {
         var value = new TextBlock { Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center }.CaptionText();
+        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center }.CaptionText();
+        Control glyph = CommandBindings.NamedIcon(icon, (int)WorkspaceMetrics.IconCompact);
+        glyph.VerticalAlignment = VerticalAlignment.Center;
         StackPanel compact = new()
         {
-            Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
-            Children = { CommandBindings.NamedIcon(icon, 12), value }
+            Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.IconTextGapCompact,
+            Children = { glyph, value }
         };
-        var content = new GalleryToolbarActionContent(compact, string.Empty);
-        WorkspaceCounts.Children.Add(content);
-        return (content, value, labelKey);
+        FooterStatisticsLine content = new() { IsHitTestVisible = false, Children = { compact, label } };
+        AutomationProperties.SetAccessibilityView(content, AccessibilityView.Raw);
+        Button button = new()
+        {
+            Classes = { "nav", "tip-above" }, Padding = new Thickness(4, 2), MinHeight = 0, MinWidth = 0,
+            VerticalAlignment = VerticalAlignment.Center, Content = content
+        };
+        button.Click += click;
+        ToolTip.SetShowOnDisabled(button, true);
+        WorkspaceCounts.Children.Add(button);
+        return (button, value, label, labelKey);
+    }
+
+    private double FooterStatisticsMinimumWidth()
+    {
+        if (!WorkspaceStatisticsGroup.IsVisible) return 0;
+        WorkspaceCounts.Measure(Size.Infinity);
+        WorkspaceOperation.Measure(Size.Infinity);
+        double iconWidth = WorkspaceMetrics.IconCompact + WorkspaceStatisticsButton.Padding.Left + WorkspaceStatisticsButton.Padding.Right
+            + WorkspaceStatisticsButton.BorderThickness.Left + WorkspaceStatisticsButton.BorderThickness.Right;
+        double countsWidth = WorkspaceCounts.IsVisible ? WorkspaceCounts.CompactWidth : 0;
+        double stateWidth = WorkspaceOperation.IsVisible ? WorkspaceOperation.FirstItemWidth : 0;
+        return Math.Ceiling(iconWidth + WorkspaceStatisticsGroup.ColumnSpacing + Math.Max(countsWidth, stateWidth));
     }
 
     private void OnFooterStatisticsClick(object? sender, RoutedEventArgs e) =>

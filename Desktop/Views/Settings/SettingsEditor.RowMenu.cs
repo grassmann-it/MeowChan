@@ -189,6 +189,8 @@ public partial class SettingsEditor
                 _ => ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density)),
             Flag(ShowFooterNetworkInput, () => ShowFooterNetwork, value => ShowFooterNetwork = value, config => config.ShowFooterNetwork),
             Flag(ShowFooterDiskInput, () => ShowFooterDisk, value => ShowFooterDisk = value, config => config.ShowFooterDisk),
+            new(FooterIoInput.Name!, config => FooterIoSelection.ToString() == config.FooterIoMode,
+                config => SelectFooterIo(FooterIoPlacementCatalog.Parse(config.FooterIoMode))),
             new(FooterStatisticsInput.Name!, config => FooterStatisticsSelection == FooterDisplayPreferences.FromConfig(config).StatisticsMode,
                 config => SelectFooterStatistics(FooterDisplayPreferences.FromConfig(config).StatisticsMode)),
             Flag(FooterIconsOnlyInput, () => FooterIconsOnly, value => FooterIconsOnly = value, config => config.FooterIconsOnly),

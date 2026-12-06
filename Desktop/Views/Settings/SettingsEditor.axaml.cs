@@ -1587,7 +1587,7 @@ namespace MeowChan
             SelectedLanguage = LanguageChoices.First(item => string.Equals(item.Code, language, StringComparison.OrdinalIgnoreCase));
             RefreshStatsHeaderGraphChoices(statsHeaderGraph ?? _config.StatsHeaderGraph);
             RefreshHeaderTaglineChoices(headerTagline ?? _config.HeaderTagline, headerTaglineFixed ?? _config.HeaderTaglineFixedId);
-            RefreshFooterStatisticsChoices();
+            RefreshFooterDisplayChoices();
             RefreshViewerBackdropChoices(viewerBackdropMode ?? _config.ViewerBackdropMode);
             RefreshAccentEffectsChoices(accentColorMode ?? _config.AccentColorMode);
             RefreshReaderChoiceLabels();

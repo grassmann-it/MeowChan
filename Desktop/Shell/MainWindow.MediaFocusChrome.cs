@@ -146,7 +146,13 @@ public partial class MainWindow
         frame.ZIndex = floating ? 120 : 0;
         if (returnFocus) RestoreTitleBarReturnFocus();
         if (!_titleBarRevealed) _titleBarReturnFocus = null;
+        bool visibilityChanged = frame.IsVisible != visible;
         frame.IsVisible = frame.IsHitTestVisible = visible;
+        if (visibilityChanged)
+        {
+            RefreshFooterRatePlacement();
+            UpdateSpeedSamplingState();
+        }
         MediaFocusHeaderStrip.IsVisible = !visible && !GalleryPictureOnly;
     }
 

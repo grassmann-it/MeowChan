@@ -1,7 +1,6 @@
 using System;
 using System.Linq;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Input;
@@ -23,6 +22,7 @@ public partial class MainWindow
     private bool _footerDisplaySavePending;
     private FooterDisplayPreferences? _appliedFooterDisplays;
     private int _appliedFooterStatusMinWidth = -1;
+    private double _footerStatusReserve;
 
     internal bool UseMacFooterContextClick { get; set; } = OperatingSystem.IsMacOS();
 
@@ -42,7 +42,7 @@ public partial class MainWindow
             acceptSource: source => IsFooterMenuSource(source, WorkspaceStatusBar));
         WorkspaceNavigation.AddHandler(PointerReleasedEvent, OnFooterPointerReleased, RoutingStrategies.Bubble);
         WorkspaceStatusBar.AddHandler(PointerReleasedEvent, OnFooterPointerReleased, RoutingStrategies.Bubble);
-        WorkspaceStatisticsButton.AddHandler(PointerPressedEvent, OnStatisticsPointerPressed, RoutingStrategies.Tunnel);
+        WorkspaceStatisticsGroup.AddHandler(PointerPressedEvent, OnStatisticsPointerPressed, RoutingStrategies.Tunnel);
         GalleryHost.PropertyChanged += OnFooterCoverChanged;
         ReaderHost.PropertyChanged += OnFooterCoverChanged;
     }
@@ -53,7 +53,7 @@ public partial class MainWindow
         _footerStatusMenu?.Dispose();
         WorkspaceNavigation.RemoveHandler(PointerReleasedEvent, OnFooterPointerReleased);
         WorkspaceStatusBar.RemoveHandler(PointerReleasedEvent, OnFooterPointerReleased);
-        WorkspaceStatisticsButton.RemoveHandler(PointerPressedEvent, OnStatisticsPointerPressed);
+        WorkspaceStatisticsGroup.RemoveHandler(PointerPressedEvent, OnStatisticsPointerPressed);
         GalleryHost.PropertyChanged -= OnFooterCoverChanged;
         ReaderHost.PropertyChanged -= OnFooterCoverChanged;
     }
@@ -64,7 +64,7 @@ public partial class MainWindow
         foreach (Visual ancestor in visual.GetSelfAndVisualAncestors())
         {
             if (ancestor == surface) return true;
-            if (ancestor == WorkspaceStatisticsButton && surface == WorkspaceStatusBar) continue;
+            if (ancestor is Button && surface == WorkspaceStatusBar && IsInside(ancestor, WorkspaceStatisticsGroup)) continue;
             if (ancestor is Button or ComboBox or Control { ContextMenu: not null } or Control { ContextFlyout: not null })
                 return false;
         }
@@ -73,8 +73,9 @@ public partial class MainWindow
 
     private void OnStatisticsPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (UseMacFooterContextClick && CanChangeFooterDisplays)
-            ContextClick.RequestOnMacControlPress(e, WorkspaceStatisticsButton);
+        if (UseMacFooterContextClick && CanChangeFooterDisplays && e.Source is Visual visual
+            && visual.GetSelfAndVisualAncestors().OfType<Button>().FirstOrDefault() is { } button)
+            ContextClick.RequestOnMacControlPress(e, button);
     }
 
     // The native secondary click uses ContextRequested. Also accept a Ctrl+left
@@ -97,6 +98,11 @@ public partial class MainWindow
     {
         if (!CanChangeFooterDisplays) return null;
         bool network = _config.ShowFooterNetwork, disk = _config.ShowFooterDisk, status = _config.ShowFooterStatus, iconsOnly = _config.FooterIconsOnly;
+        FooterIoPlacement placement = FooterIoPlacementCatalog.Parse(_config.FooterIoMode);
+        var choices = new ContextMenuBuilder();
+        foreach (var (choice, icon) in new[] { (FooterIoPlacement.Auto, "repeat"), (FooterIoPlacement.Always, "eye"), (FooterIoPlacement.Off, "eye-off") })
+            choices.Radio("footer.io", "footer.io." + choice, FooterIoPlacementCatalog.Label(choice), choice == placement,
+                () => SaveFooterDisplay(config => config.FooterIoMode = choice.ToString()), icon: icon);
         return new ContextMenuBuilder().Named(Texts.T(FooterDisplaysKey))
             .Check("footer.network", IoStatsDisplay.NetworkTitle(), network,
                 () => SaveFooterDisplay(config => config.ShowFooterNetwork = !network), icon: "activity")
@@ -105,7 +111,8 @@ public partial class MainWindow
             .Check("footer.status", Texts.T("settings.footer.statistics"), status,
                 () => SaveFooterDisplay(config => config.ShowFooterStatus = !status), icon: "info")
             .Check("footer.iconsOnly", Texts.T("settings.footer.iconsOnly"), iconsOnly,
-                () => SaveFooterDisplay(config => config.FooterIconsOnly = !iconsOnly), icon: "grid");
+                () => SaveFooterDisplay(config => config.FooterIconsOnly = !iconsOnly), icon: "grid")
+            .Submenu("footer.io", Texts.T("settings.footer.io"), choices.ToModel(), icon: "monitor", tooltip: Texts.T("settings.footer.io.hint"));
     }
 
     private async void SaveFooterDisplay(Action<Config> change)
@@ -136,11 +143,11 @@ public partial class MainWindow
         if (_appliedFooterDisplays == displays && _appliedFooterStatusMinWidth == statusMinWidth) return;
         _appliedFooterDisplays = displays;
         _appliedFooterStatusMinWidth = statusMinWidth;
+        WorkspaceStatisticsGroup.IsVisible = displays.Status;
         WorkspaceStatisticsButton.IsVisible = displays.Status;
-        FooterNetworkRate.IsVisible = displays.Network;
-        FooterDiskRate.IsVisible = displays.Disk;
+        ApplyFooterRateVisibility(displays);
         WorkspaceStatusRow.FillFirst = displays.Status;
-        RefreshFooterStatistics();
+        RefreshFooterStatistics(replan: false);
         // Review of 6.12.2026 (UIX-12): the strip's visibility, the icons-only choice and the reserved width all feed one plan.
         // The strip only updates its visibility here; the next line plans once for the whole change (each plan measures the localized buttons).
         UpdateFooterStatusStrip(replan: false);
@@ -150,24 +157,49 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Shows the status strip while the navigation and any status display are visible, and replans the navigation when that
-    /// visibility changed (the strip shares the band's width with the navigation).
+    /// Shows the status strip beside navigation and replans when its visibility or width reserve changes.
     /// </summary>
     /// <param name="replan">False when the caller plans the navigation itself right after this call
     /// (<see cref="ApplyFooterDisplayPreferences"/>): the change is then planned once, by the caller.</param>
     private void UpdateFooterStatusStrip(bool replan = true)
     {
-        bool showStatus = WorkspaceStatisticsButton.IsVisible || FooterNetworkRate.IsVisible
-            || FooterDiskRate.IsVisible || FooterCpuUsage.IsVisible || WorkspaceStoreWarningButton.IsVisible || _updateNotice?.IsVisible == true;
+        int visibleItems = WorkspaceStatusRow.Children.Count(child => child.IsVisible);
+        bool showStatus = visibleItems > 0;
         if (!showStatus) _footerStatusMenu?.Close();
         // The status strip hides on its own when no status display is on; the navigation band keeps its row.
         bool show = WorkspaceNavigation.IsVisible && showStatus;
         bool changed = WorkspaceStatusBar.IsVisible != show;
         WorkspaceStatusBar.IsVisible = show;
+        double statisticsWidth = FooterStatisticsMinimumWidth();
+        WorkspaceStatisticsGroup.MinWidth = statisticsWidth;
+        // Keep the chips whole while leaving the other items a readable ellipsis and their tooltip.
+        double minimum = statisticsWidth > 0
+            ? statisticsWidth + (visibleItems - 1) * (WorkspaceStatusRow.Spacing + ShrinkRowPanel.MinimumShrunkWidth)
+            : 0;
+        double reserve = Math.Max(_config.FooterStatusMinWidth, minimum);
+        bool reserveChanged = reserve != _footerStatusReserve;
+        _footerStatusReserve = reserve;
         // UIX-12: the status strip lives inside the one footer band, so its visibility changes the width reserved next to the navigation.
         if (changed) UpdateWindowMaterial();
-        if (changed && replan && IsInitialized) UpdatePageNavigation();
+        if ((changed || show && reserveChanged) && replan && IsInitialized) UpdatePageNavigation();
         UpdateSpeedSamplingState();
+    }
+
+    private bool ApplyFooterRateVisibility(FooterDisplayPreferences displays)
+    {
+        bool show = displays.ShowRates(HeaderIoShown);
+        bool network = show && displays.Network, disk = show && displays.Disk;
+        bool changed = FooterNetworkRate.IsVisible != network || FooterDiskRate.IsVisible != disk;
+        FooterNetworkRate.IsVisible = network;
+        FooterDiskRate.IsVisible = disk;
+        return changed;
+    }
+
+    private void RefreshFooterRatePlacement()
+    {
+        if (!ApplyFooterRateVisibility(FooterDisplayPreferences.FromConfig(_config))) return;
+        UpdateFooterStatusStrip();
+        _ioUpdate?.RequestImmediate();
     }
 
     private void OnFooterCoverChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

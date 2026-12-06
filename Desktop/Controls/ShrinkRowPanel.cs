@@ -16,7 +16,7 @@ namespace MeowChan.Desktop.Controls;
 /// <remarks>
 /// A <see cref="Grid"/> with <c>*,Auto,Auto</c> measures its Auto columns without a limit: a long counter line took all the room, the star
 /// column fell to zero and the Auto texts ran past the window edge without an ellipsis. With <see cref="FillFirst"/> the room left over goes
-/// to the first item, so the others stand at the right edge (the shell status line: state left, counters right).
+/// to the first item, so the others stand at the right edge. The first item's minimum width is reserved before splitting the remaining space.
 /// </remarks>
 public sealed class ShrinkRowPanel : Panel
 {
@@ -51,13 +51,17 @@ public sealed class ShrinkRowPanel : Panel
     /// The widths the items get in <paramref name="available"/> dip: their natural widths when they fit, otherwise one common level for every
     /// item wider than it (the level that makes the row exactly as wide as the room), never below <paramref name="floor"/>. Pure, for tests.
     /// </summary>
-    internal static double[] Allocate(IReadOnlyList<double> natural, double available, double spacing, double floor = MinimumShrunkWidth)
+    internal static double[] Allocate(IReadOnlyList<double> natural, double available, double spacing, double floor = MinimumShrunkWidth,
+        double firstMinimum = 0)
     {
         ArgumentNullException.ThrowIfNull(natural);
         double[] widths = natural.Select(width => double.IsFinite(width) && width > 0 ? width : 0).ToArray();
         if (widths.Length == 0 || !double.IsFinite(available)) return widths;
         double room = Math.Max(0, available - Math.Max(0, spacing) * (widths.Length - 1));
         if (widths.Sum() <= room) return widths;
+        double reserved = Math.Min(widths[0], Math.Min(room, firstMinimum));
+        widths[0] -= reserved;
+        room -= reserved;
         // Water filling: the narrow items stay whole while the rest shares what is left equally.
         double[] ascending = widths.OrderBy(width => width).ToArray();
         double remaining = room, level = 0;
@@ -70,6 +74,7 @@ public sealed class ShrinkRowPanel : Panel
         }
         level = Math.Max(level, Math.Max(0, floor));
         for (int index = 0; index < widths.Length; index++) widths[index] = Math.Min(widths[index], level);
+        widths[0] += reserved;
         return widths;
     }
 
@@ -88,7 +93,7 @@ public sealed class ShrinkRowPanel : Panel
         Size open = new(double.PositiveInfinity, availableSize.Height);
         foreach (Control child in _row) child.Measure(open);
         _natural = _row.Select(child => child.DesiredSize.Width).ToArray();
-        double[] widths = Allocate(_natural, availableSize.Width, Spacing);
+        double[] widths = Allocate(_natural, availableSize.Width, Spacing, firstMinimum: FirstMinimum);
         double height = 0;
         for (int index = 0; index < _row.Count; index++)
         {
@@ -101,7 +106,7 @@ public sealed class ShrinkRowPanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        double[] widths = Allocate(_natural, finalSize.Width, Spacing);
+        double[] widths = Allocate(_natural, finalSize.Width, Spacing, firstMinimum: FirstMinimum);
         double used = widths.Sum() + Spacing * Math.Max(0, widths.Length - 1);
         double extra = FillFirst ? Math.Max(0, finalSize.Width - used) : 0;
         List<Control> shrunk = new();
@@ -119,6 +124,8 @@ public sealed class ShrinkRowPanel : Panel
         ShrunkItems = shrunk;
         return finalSize;
     }
+
+    private double FirstMinimum => FillFirst && _row.Count > 0 ? _row[0].MinWidth : 0;
 
     // The full text as tooltip while a text is cut, but never over a tooltip the code set itself (the counters' details, a startup error).
     private void UpdateTip(TextBlock text, bool cut)

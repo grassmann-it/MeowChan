@@ -736,7 +736,7 @@ public partial class MainWindow
             double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
             Grid layoutGrid = (Grid)panel.Parent!;
             // UIX-12: status strip (left), navigation (middle) and the work view selector (right) share one band. The selector is fixed and the
-            // status strip keeps its configured minimum (FooterStatusMinWidth) before the navigation compacts (FooterBandLayout).
+            // status strip keeps the configured minimum or the width required by its compact chips before the navigation compacts.
             double bandInner = width - footer.Padding.Left - footer.Padding.Right;
             bool statusVisible = WorkspaceStatusBar.IsVisible;
             modes.Measure(unconstrained);
@@ -756,13 +756,14 @@ public partial class MainWindow
             Func<bool[], int> separatorCount = flags => SeparatorFlags(flags).Count(flag => flag);
             double minimumNavigation = FooterBandLayout.MinimumNavigationWidth(panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
                 settingsFit, toolsFit, separatorCount);
+            double statusReserve = Math.Max(_config.FooterStatusMinWidth, _footerStatusReserve);
             double available = FooterBandLayout.AvailableNavigationWidth(bandInner, modeWidth, layoutGrid.ColumnSpacing, statusVisible,
-                _config.FooterStatusMinWidth, minimumNavigation);
+                statusReserve, minimumNavigation);
             FooterFitResult fit = FooterFitPlanner.Plan(available, panel.Spacing, separatorWidth, fitPages, "navigation.downloads",
                 settingsFit, toolsFit, separatorCount, _config.FooterIconsOnly);
             // Centered navigation (*,Auto,*) only while both wings have room; otherwise the status column takes what the navigation leaves.
             layoutGrid.ColumnDefinitions[2].Width = FooterBandLayout.ShouldCenter(bandInner, fit.RequiredWidth, modeWidth,
-                layoutGrid.ColumnSpacing, statusVisible, _config.FooterStatusMinWidth) ? GridLength.Star : GridLength.Auto;
+                layoutGrid.ColumnSpacing, statusVisible, statusReserve) ? GridLength.Star : GridLength.Auto;
             for (int index = 0; index < destinations.Length; index++)
                 if (fit.MovedToMore.Contains(destinations[index].Id)) direct[index] = false;
             foreach (var destination in destinations.Where(destination => !destination.IsDownloads))

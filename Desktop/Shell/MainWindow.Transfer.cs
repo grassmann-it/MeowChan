@@ -212,6 +212,7 @@ public partial class MainWindow
             && HeaderMonitorFitsMeasured();
         if (TransferSpeed.IsVisible == show) return;
         TransferSpeed.IsVisible = show;
+        RefreshFooterRatePlacement();
         UpdateSpeedSamplingState();
         if (show && SpeedSamplingWanted) _ioUpdate?.RequestImmediate(); // a graph that just appeared needs its history now
     }
@@ -306,6 +307,7 @@ public partial class MainWindow
     }
 
     private bool SpeedSamplingWanted => !_isClosing && IsVisible && WindowState != WindowState.Minimized;
+    private bool HeaderIoShown => TransferSpeed.IsVisible && WorkspaceTitleBarFrame.IsVisible;
 
     private void OnSpeedWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
@@ -320,7 +322,7 @@ public partial class MainWindow
     private void UpdateSpeedSamplingState()
     {
         if (_ioClaim == null || _ioStats == null) return;
-        IoStatsVisibility want = IoStatsDisplay.Claim(SpeedSamplingWanted, TransferSpeed.IsVisible || FooterRatesShown, StatisticsSegmentShown,
+        IoStatsVisibility want = IoStatsDisplay.Claim(SpeedSamplingWanted, HeaderIoShown || FooterRatesShown, StatisticsSegmentShown,
             keepHiddenHistory: !_isClosing && ShellHiddenNow);
         IoStatsVisibility previous = _ioClaim.Visibility;
         if (previous == want) return;
