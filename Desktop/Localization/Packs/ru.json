@@ -3334,7 +3334,7 @@
     "about.logoSimba": "Simba, рыжий кот",
     "about.logoMila": "Mila, серая кошка",
     "about.photoCreditFlickr": "{0} на Flickr",
-    "about.licenseSearch": "Поиск по компонентам, версиям, авторским правам и текстам лицензий…",
+    "about.licenseSearch": "Поиск компонентов и лицензий…",
     "about.licenseHint": "Полные локальные тексты и указатели исходников/замены из уведомлений комплекта. Выберите компонент для чтения без сети.",
     "about.licenseReadFailed": "Не удалось прочитать список лицензий из комплекта: {0}",
     "about.licenseIncompleteRuntimeRow": "Строка о среде выполнения .NET в файле THIRD-PARTY-NOTICES.md неполная.",

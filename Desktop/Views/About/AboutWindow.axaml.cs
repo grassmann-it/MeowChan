@@ -57,6 +57,8 @@ public partial class AboutWindow : Window
         _openBrowser = openBrowser ?? ExternalLauncher.OpenAsync;
         _loadLegal = loadLegal ?? (() => Task.Run(() => OfflineLegalCatalog.Load(AppContext.BaseDirectory)));
         InitializeComponent();
+        // The frame owns the dialog inset; only the gap below the tab strip belongs to the tabs.
+        AboutTabs.Padding = new Thickness(0, WorkspaceMetrics.Space12, 0, 0);
         WindowChrome.Apply(this);
         IconRuntime.Follow(this, UpdateIconPackCredit);
         // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize).
@@ -147,6 +149,7 @@ public partial class AboutWindow : Window
         string logLabel = Texts.T("diagnostics.openLogFolder");
         bool logAvailable = !string.IsNullOrWhiteSpace(_getLogDirectory());
         OpenLogFolderButton.Content = logLabel;
+        CommandBindings.EnsureIconBeforeText(OpenLogFolderButton, "folder");
         AutomationProperties.SetName(OpenLogFolderButton, logLabel);
         OpenLogFolderButton.IsEnabled = logAvailable;
         ToolTip.SetShowOnDisabled(OpenLogFolderButton, true);
@@ -326,9 +329,12 @@ public partial class AboutWindow : Window
         if (_stackLicenses == stack) return;
         _stackLicenses = stack;
         LicenseLayout.ColumnDefinitions = new ColumnDefinitions(stack ? "*" : "*,2*");
-        LicenseLayout.RowDefinitions = new RowDefinitions(stack ? "*,2*" : "*");
+        // Stacked content sizes to its readable minima and scrolls as a whole; the wide layout keeps sharing the available height.
+        LicenseLayout.RowDefinitions = new RowDefinitions(stack ? "Auto,Auto" : "*");
         Grid.SetColumn(LicenseDetail, stack ? 0 : 1);
         Grid.SetRow(LicenseDetail, stack ? 1 : 0);
+        LicenseList.MaxHeight = stack ? 144 : double.PositiveInfinity;
+        LicenseFullText.MaxHeight = stack ? 240 : double.PositiveInfinity;
     }
 
     private void UpdateLicenseSearch()

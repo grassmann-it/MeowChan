@@ -2738,7 +2738,7 @@
     "about.logoSimba": "Simba, gatto arancione",
     "about.logoMila": "Mila, gatta grigia",
     "about.photoCreditFlickr": "{0} su Flickr",
-    "about.licenseSearch": "Cerca componenti, versioni, copyright e testi delle licenze…",
+    "about.licenseSearch": "Cerca componenti o licenze…",
     "about.licenseHint": "Testi locali completi e riferimenti a sorgenti/sostituzioni dalle note incluse nel pacchetto. Seleziona un componente per leggerlo offline.",
     "about.licenseReadFailed": "Impossibile leggere l’inventario delle licenze incluso nel pacchetto: {0}",
     "about.licenseIncompleteRuntimeRow": "La riga relativa al runtime .NET in THIRD-PARTY-NOTICES.md è incompleta.",

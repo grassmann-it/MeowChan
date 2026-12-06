@@ -3314,7 +3314,7 @@
     "about.logoSimba": "Simba, chat orange",
     "about.logoMila": "Mila, chat gris",
     "about.photoCreditFlickr": "{0} sur Flickr",
-    "about.licenseSearch": "Rechercher des composants, versions, droits d’auteur et textes de licence…",
+    "about.licenseSearch": "Rechercher des composants ou licences…",
     "about.licenseHint": "Textes locaux complets et liens vers les sources ou leur remplacement, issus des notices fournies. Sélectionnez un composant pour le lire hors ligne.",
     "about.licenseReadFailed": "Impossible de lire l’inventaire des licences fourni : {0}",
     "about.licenseIncompleteRuntimeRow": "La ligne consacrée à l’environnement d’exécution .NET dans THIRD-PARTY-NOTICES.md est incomplète.",

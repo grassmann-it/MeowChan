@@ -440,8 +440,12 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
                 window.Show();
                 Dispatcher.UIThread.RunJobs();
 
-                Grid licensesGrid = Assert.IsType<Grid>(window.FindControl<TabItem>("LicensesTab")!.Content);
-                Assert.Equal(new Thickness(12), licensesGrid.Margin);
+                Assert.True(Avalonia.Application.Current!.TryGetResource("Workspace.Inset.DialogBody", window.ActualThemeVariant, out object? bodyInset));
+                Border bodyFrame = window.FindControl<Border>("DialogFrameBodyFrame")!;
+                Assert.Equal(Assert.IsType<Thickness>(bodyInset), bodyFrame.Padding);
+                ScrollViewer licenseScroll = Assert.IsType<ScrollViewer>(window.FindControl<TabItem>("LicensesTab")!.Content);
+                Grid licensesGrid = Assert.IsType<Grid>(licenseScroll.Content);
+                Assert.Equal(default, licensesGrid.Margin);
 
                 string[] linkNames =
                 [
