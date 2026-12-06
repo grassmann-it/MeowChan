@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Threading.Channels;
 using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -537,7 +538,7 @@ public sealed class DownloadWorkerTests
         Assert.False(execution.IsCompleted);
         clock.Advance(TimeSpan.FromMilliseconds(1));
 
-        await Assert.ThrowsAsync<TimeoutException>(() => execution.WaitAsync(TestWait.Timeout));
+        await Assert.ThrowsAsync<TimeoutException>(() => execution).WaitAsync(TestWait.Timeout);
         Assert.True(body.WasDisposed);
         Assert.False(item.Thread.IsMediaDownloaded(item.MediaIdentifier));
         Assert.Empty(Directory.GetFiles(directory.Path, "*", SearchOption.AllDirectories));
@@ -686,6 +687,33 @@ public sealed class DownloadWorkerTests
         Assert.Equal(Payload, await File.ReadAllBytesAsync(item.DestinationPath));
         Assert.True(item.Thread.IsMediaDownloaded(item.MediaIdentifier));
         Assert.Equal(0, clock.PendingTimers);
+    }
+
+    [Fact]
+    public async Task WorkerWithoutExplicitIdleTimeoutFollowsTheProfileBodyIdleDeadline()
+    {
+        using TempDirectory directory = new TempDirectory();
+        ManualWorkerTime clock = new ManualWorkerTime();
+        using StalledBodyStream body = new StalledBodyStream(ignoreCancellation: true, emitPrefix: true);
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }));
+        DownloadItem item = CreateItem(board, directory);
+        HttpDeadlineSettings previous = HttpDeadlineSettings.Current;
+        DownloadWorker worker;
+        try
+        {
+            HttpDeadlineSettings.Current = previous with { BodyIdle = TimeSpan.FromSeconds(45) };
+            worker = new DownloadWorker(item, new BandwidthLimiter(1L << 30), new MediaStore(), timeProvider: clock);
+        }
+        finally { HttpDeadlineSettings.Current = previous; }
+
+        Task execution = worker.ExecuteAsync(CancellationToken.None);
+        await body.Stalled.Task.WaitAsync(TestWait.Timeout);
+        clock.Advance(TimeSpan.FromSeconds(44));
+        Assert.False(execution.IsCompleted); // would already have failed at the 30-second default
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await Assert.ThrowsAsync<TimeoutException>(() => execution).WaitAsync(TestWait.Timeout);
+        Assert.True(body.WasDisposed);
     }
 
     [Fact]
