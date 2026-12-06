@@ -989,6 +989,7 @@
         <x:Double x:Key="Workspace.Text.Section">14</x:Double>
         <x:Double x:Key="Workspace.Text.Subtitle">15</x:Double>
         <x:Double x:Key="Workspace.Text.Title">18</x:Double>
+        <!-- UIX-15: the display role is reserved for empty states and first run. -->
         <x:Double x:Key="Workspace.Text.Display">24</x:Double>
         <!-- Typography pass (15.11.): the reading line height, 1.4 x the body size, for running text of several lines (help popovers).
              Not a Workspace.Text.* key: those are the type scale. Single-line labels and table cells keep the font's own line height. -->
@@ -1079,9 +1080,7 @@
         <Thickness x:Key="Workspace.Inset.EmptyState">28</Thickness>
         <!-- Typography pass: the reading width (400, about 60 to 65 characters) instead of 360, which left one-word last lines. -->
         <x:Double x:Key="Workspace.Size.EmptyStateWidth">400</x:Double>
-        <!-- UIX-15: the display role is reserved for empty states and first run; the mascot uses the shared 64 dip runtime size. -->
-        <x:Double x:Key="Workspace.Text.Display">24</x:Double>
-        <x:Double x:Key="Workspace.LineHeight.Display">32</x:Double>
+        <!-- The empty-state mascot uses the shared 64 dip runtime size. -->
         <x:Double x:Key="Workspace.Size.EmptyStateMascot">64</x:Double>
         <x:Double x:Key="Workspace.Size.EmptyStateCompactWidth">560</x:Double>
         <Thickness x:Key="Workspace.Inset.Footer">16,12</Thickness>
@@ -3651,11 +3650,11 @@
         <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.FocusGlow}" />
     </Style>
     <!-- Never apply BoxShadows to controls inside virtualised containers, gallery grids, tiles, or filmstrips. -->
-    <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow DataGridRow Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow DataGridRow ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow controls|GalleryFilmstrip Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow DataGridRow Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow DataGridRow ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow controls|GalleryFilmstrip Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>
 </Styles>

@@ -115,6 +115,7 @@ public sealed class PluginLifecycleStepsTests
         Assert.Equal(PluginNextAction.FixProblem, view.Next);
         Assert.False(view.ActiveNow);
 
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         using PluginsPage page = new();
         page.RenderLifecycle(entry, presentation);
         Border problem = Assert.IsType<Border>(page.FindControl<WrapPanel>("PluginStepChips")!.Children[2]);
@@ -158,6 +159,7 @@ public sealed class PluginLifecycleStepsTests
     [Fact]
     public void AFileJustAddedShowsItsNextStepAsInformationNotAsAnUnclassedWarning() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         using PluginsPage page = new();
         PluginCatalogEntry entry = new("new-file", null, "new-file", "/plugins/new.cs", null, null, null, []);
         var presentation = PluginEntryPresentation.Create(entry);

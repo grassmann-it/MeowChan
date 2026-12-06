@@ -13,12 +13,12 @@ using MeowChan.Desktop.Theming;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>Gives the existing vector presentations a role without changing their built-in layout or brush bindings.</summary>
-internal sealed class IconRole
+internal sealed class IconRole : AvaloniaObject
 {
-    internal static readonly AttachedProperty<string?> NameProperty =
+    public static readonly AttachedProperty<string?> NameProperty =
         AvaloniaProperty.RegisterAttached<IconRole, Control, string?>("Name");
 
-    internal static readonly AttachedProperty<string?> GlyphProperty =
+    public static readonly AttachedProperty<string?> GlyphProperty =
         AvaloniaProperty.RegisterAttached<IconRole, Path, string?>("Glyph");
     private static readonly ConditionalWeakTable<Dispatcher, Dictionary<string, Geometry>> InlineGeometry = new();
 
@@ -31,10 +31,10 @@ internal sealed class IconRole
         NameProperty.Changed.AddClassHandler<PathIcon>((icon, _) => Follow(icon, null));
     }
 
-    internal static string? GetName(Control control) => control.GetValue(NameProperty);
-    internal static void SetName(Control control, string? value) => control.SetValue(NameProperty, value);
-    internal static string? GetGlyph(Path path) => path.GetValue(GlyphProperty);
-    internal static void SetGlyph(Path path, string? value) => path.SetValue(GlyphProperty, value);
+    public static string? GetName(Control control) => control.GetValue(NameProperty);
+    public static void SetName(Control control, string? value) => control.SetValue(NameProperty, value);
+    public static string? GetGlyph(Path path) => path.GetValue(GlyphProperty);
+    public static void SetGlyph(Path path, string? value) => path.SetValue(GlyphProperty, value);
 
     internal static void FollowGlyph(Path path, string glyph)
     {

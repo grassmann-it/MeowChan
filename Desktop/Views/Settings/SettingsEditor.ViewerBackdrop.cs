@@ -14,7 +14,6 @@ public partial class SettingsEditor
     private double _viewerBackdropIntensityPercent = Config.ViewerBackdropIntensityPercentDefault;
     private decimal? _viewerBackdropCacheEntries = Config.ViewerBackdropCacheEntriesDefault;
 
-    public string EffectsHeadingLabel => Texts.T("settings.effects");
     public string ViewerBackdropModeLabel => Texts.T("settings.viewerBackdrop");
     public string ViewerBackdropModeHint => Texts.T("settings.viewerBackdrop.hint");
     public string ViewerBackdropIntensityPercentLabel => Texts.T("settings.viewerBackdropIntensity");
@@ -142,7 +141,6 @@ public partial class SettingsEditor
 
     private void RaiseViewerBackdropTextsChanged() => Raise(
     [
-        nameof(EffectsHeadingLabel),
         nameof(ViewerBackdropModeLabel),
         nameof(ViewerBackdropModeHint),
         nameof(ViewerBackdropIntensityPercentLabel),

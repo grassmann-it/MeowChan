@@ -5,7 +5,6 @@ internal static class EffectsMotionCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     [
-        ("settings.effects.title", "Effects", "Effekte"),
         ("settings.effects.motion", "Motion", "Bewegung"),
         ("settings.effects.motion.hint",
             "Controls composition transitions for thumbnails, tile hover, docks and image changes. \"Auto\" follows your operating system. \"Reduced\" keeps short fades without scaling or sliding. Progress bars and spinners always stay.",
