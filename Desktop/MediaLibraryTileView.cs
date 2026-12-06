@@ -162,6 +162,8 @@ internal sealed partial class MediaLibraryTileView : UserControl
     internal Func<bool>? CanToggleFavorite { get; set; }
     /// <summary>Set by the page: whether the shown occurrence is in the tagging queue (MP1). Null: no queue mark.</summary>
     internal Func<MediaLibraryEntry, bool>? InTagQueue { get; set; }
+    /// <summary>Set by the page: whether the shown occurrence is persistently marked for deletion (Q3-C, in-memory index, no file I/O). Null: no mark.</summary>
+    internal Func<MediaLibraryEntry, bool>? IsRejected { get; set; }
     /// <summary>The shared badge view over the shown picture (tests and smokes read its state and plan).</summary>
     internal MediaBadgeView Badges => _badges;
     /// <summary>The badge sentence in the tile's name (every fact of the medium, also the ones the Layout menu hides; empty when there is none).</summary>
@@ -385,7 +387,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private void UpdateBadges(MediaLibraryTileRow? row)
     {
         if (row == null) { Badges.Clear(); _sentence = string.Empty; return; }
-        MediaBadgeState full = MediaLibraryBadges.ForRow(row, InTagQueue?.Invoke(row.Entry) == true);
+        MediaBadgeState full = MediaLibraryBadges.ForRow(row, InTagQueue?.Invoke(row.Entry) == true, IsRejected?.Invoke(row.Entry) == true);
         _sentence = MediaBadgeSentences.Get(full, Badges.Options);
         _tile.ShowBadges(MediaLibraryBadges.Visible(full, _appearance));
     }
@@ -401,6 +403,11 @@ internal sealed partial class MediaLibraryTileView : UserControl
         UpdateBadges(row);
         if (!ReferenceEquals(before, _sentence)) UpdateName(row);
     }
+
+    /// <summary>
+    /// Q3-C: refreshes the deletion-mark badge and accessible name for the shown occurrence without rebuilding rows or reading files.
+    /// </summary>
+    internal void RefreshRejectBadge() => RefreshQueueBadge();
 
     /// <summary>Sets the favourite toggle (the badges are set by <see cref="UpdateBadges"/>).</summary>
     private void PresentCorners(MediaLibraryTileRow? row)

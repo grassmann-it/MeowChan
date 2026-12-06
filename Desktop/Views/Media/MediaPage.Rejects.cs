@@ -30,9 +30,13 @@ public sealed partial class MediaPage
         MinHeight = WorkspaceMetrics.InputHeight,
         Classes = { "bar-flat", "toolbar-toggle" }
     };
+    private static readonly MediaContentBoundary NonProviderRejectBoundary = new(null, null);
     private bool _rejectsOnly;
     private long? _knownRejectRevision;
     private int _rejectsLoadInFlight;
+
+    /// <summary>How many realized tiles had their deletion-mark badge refreshed on the last update (tests: only realized tiles are touched).</summary>
+    internal int RejectBadgeRefreshes { get; private set; }
 
     /// <summary>Current published revision of the deletion-mark store; null while unloaded or unreadable.</summary>
     internal Func<long?>? ReadMediaRejectRevision { get; set; }
@@ -84,6 +88,23 @@ public sealed partial class MediaPage
         FilterEdited();
     }
 
+    /// <summary>
+    /// Q3-C: reads whether <paramref name="entry"/> is persistently marked for deletion from the published in-memory index
+    /// without touching the disk. For Booru entries, uses the already-evaluated presentation boundary and fails closed while a
+    /// boundary refresh is pending so no file I/O runs on the UI thread.
+    /// </summary>
+    internal bool IsEntryRejected(MediaLibraryEntry entry)
+    {
+        if (_lifetime.IsCancellationRequested || !RejectsWired || ReadMediaRejectRevision!() == null
+            || MediaRejectStore.KeyOf(entry) == null)
+            return false;
+        bool isBooru = entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread);
+        MediaContentBoundary? boundary = isBooru
+            ? (_presentIndex is { Boundary: { } present, NeedsBoundaryRead: false } ? present : null)
+            : NonProviderRejectBoundary;
+        return boundary != null && IsMediaRejected!(entry, boundary);
+    }
+
     internal void RefreshMediaRejects(bool forceReload = false)
     {
         if (_lifetime.IsCancellationRequested) return;
@@ -93,8 +114,18 @@ public sealed partial class MediaPage
         SyncRejectControlsVisibility();
         if (!changed) return;
         InvalidateSharedMediaMenu();
+        RefreshRejectBadges();
         if (_rejectsOnly && _snapshot != null) Present(keepView: true);
         MediaRejectsRefreshed?.Invoke();
+    }
+
+    // Only the realized containers (visible window + panel overscan): a mark change never rebuilds the archive or walks all rows.
+    private void RefreshRejectBadges()
+    {
+        int touched = 0;
+        foreach (Control container in _grid.GetRealizedContainers())
+            if (container is ContentControl { Presenter.Child: MediaLibraryTileView tile }) { tile.RefreshRejectBadge(); touched++; }
+        RejectBadgeRefreshes = touched;
     }
 
     private void InitializeRejectsFilter()
@@ -155,6 +186,7 @@ public sealed partial class MediaPage
         AutomationProperties.SetHelpText(_rejectsFilterToggle, hint);
         ToolTip.SetTip(_rejectsFilterToggle, hint);
         SyncRejectControls();
+        RefreshRejectBadges();
     }
 
     private bool IsOnlyRejectsFilterActive() =>

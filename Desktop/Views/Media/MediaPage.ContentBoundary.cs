@@ -56,6 +56,7 @@ namespace MeowChan
             _selectionTag?.CloseForLifetime();
             _selectionTableDialog?.Close();
             _presentIndex = null;
+            RefreshRejectBadges();
             // Source and board choices carry provider identities; rebuild them for the new boundary before they are read.
             _optionsFor = null;
             if (_providerEntries > 0)
