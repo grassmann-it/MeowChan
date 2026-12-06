@@ -135,8 +135,6 @@ internal static class InlineTextCatalog
         ("budgets.galleryAnimationFrames", "Local animation frame limit", "Maximale Einzelbildzahl für lokale Animationen"),
         ("budgets.videoPreviewFileMiB", "Video source limit for posters and timeline previews (MiB)", "Dateigrenze für Videoposter und Zeitleistenvorschauen (MiB)"),
         ("budgets.mediaDecoderLimitHint", "Default: {0}. Range: {1}–{2}. Higher limits can increase resource use.", "Standard: {0}. Bereich: {1}–{2}. Höhere Grenzen können mehr Ressourcen benötigen."),
-        ("diagnostics.observed.proxyTunnel", "The HTTP proxy tunnel could not be established.", "Der HTTP-Proxy-Tunnel konnte nicht aufgebaut werden."),
-        ("failure.short.proxyTunnel", "Proxy tunnel failed", "Proxy-Tunnel fehlgeschlagen"),
         ("gallery.saving", "Saving…", "Wird gespeichert…"),
         ("gallery.overlay.showContext", "Show post context", "Post-Kontext anzeigen"),
         ("gallery.overlay.showControls", "Show gallery controls", "Galerie-Steuerung anzeigen"),
