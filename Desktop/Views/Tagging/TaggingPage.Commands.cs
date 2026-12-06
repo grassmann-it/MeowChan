@@ -516,8 +516,13 @@ public sealed partial class TaggingPage
             e.Handled = true;
             FocusContent(_panelRow?.Key);
             if (e.Key != Key.Escape && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control row)
-                row.RaiseEvent(new KeyEventArgs { RoutedEvent = KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers,
-                    PhysicalKey = e.PhysicalKey, KeyDeviceType = e.KeyDeviceType });
+                row.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = KeyDownEvent,
+                    Key = e.Key, KeyModifiers = e.KeyModifiers, PhysicalKey = e.PhysicalKey, KeyDeviceType = e.KeyDeviceType,
+                    KeySymbol = e.KeySymbol, KeyText = e.KeyText, AlternateKeyText = e.AlternateKeyText,
+                    ConsumedModifiers = e.ConsumedModifiers, PlatformKeyInfo = e.PlatformKeyInfo
+                });
             return;
         }
         if (e.Key == Key.Enter && ReferenceEquals(e.Source, panel.Frame))

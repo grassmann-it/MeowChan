@@ -604,7 +604,8 @@ internal static partial class BooruWorkbenchChecks
 
     private static async Task<BooruPage> OpenPageAsync(MainWindow owner, MenuItem menu)
     {
-        IClassicDesktopStyleApplicationLifetime lifetime = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        var lifetime = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
+            ?? throw new InvalidOperationException("Desktop smoke requires a classic desktop lifetime.");
         Window[] windowsBefore = lifetime.Windows.ToArray();
         MenuItem entry = Entry(menu);
         menu.IsSubMenuOpen = true;
