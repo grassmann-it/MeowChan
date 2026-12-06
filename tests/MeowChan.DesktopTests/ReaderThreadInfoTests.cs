@@ -104,7 +104,7 @@ public sealed class ReaderThreadInfoTests
     public void OverviewFallsBackToCapturedAttachmentsWithoutAnInventoryAndKnowsNoAuthorsWithoutTheField()
     {
         ReaderPostProjection projection = ReaderPostProjection.Identity(View(
-            new("100", 100, PostFieldPresence.PostedAt | PostFieldPresence.Attachments, Day, Attachments: [new(0, "a.png"), new(1, "b.mp4")])));
+            new CapturedPost("100", 100, PostFieldPresence.PostedAt | PostFieldPresence.Attachments, Day, Attachments: [new(0, "a.png"), new(1, "b.mp4")])));
 
         ReaderThreadOverview overview = ReaderThreadOverview.Create(projection, Create(projection), null, ReaderThreadStatus.Unknown,
             CancellationToken.None);

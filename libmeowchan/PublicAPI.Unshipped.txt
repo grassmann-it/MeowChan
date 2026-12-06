@@ -1,6 +1,8 @@
 #nullable enable
 MeowChan.FailureNetworkStage.ProxyTunnel = 3 -> MeowChan.FailureNetworkStage
 MeowChan.Archive.ArchiveReader.ReadThreadRevisionAsync(MeowChan.ResourceId! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long?>!
+MeowChan.Archive.ArchiveThreadPreview.OpeningText.get -> string!
+MeowChan.Archive.ArchiveThreadPreview.OpeningText.init -> void
 MeowChan.Archive.ThreadContentRuntime.DecisionBatchSize.get -> int
 MeowChan.Archive.ThreadContentRuntime.DecisionBatchSize.set -> void
 MeowChan.Downloader.DownloadQueue.DisposeAsync() -> System.Threading.Tasks.ValueTask

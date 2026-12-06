@@ -102,7 +102,7 @@ public partial class ArchivePage
             foreach (Control control in DialogFooter.Order(ReaderLinkOpen, new Control[] { ReaderLinkCancel })) actions.Children.Add(control);
             host.Children.RemoveAt(index);
             DockPanel row = new() { LastChildFill = true };
-            DockPanel.SetDock(ReaderLinkOpenBooru, Dock.Left);
+            DockPanel.SetDock(ReaderLinkOpenBooru, Avalonia.Controls.Dock.Left);
             row.Children.Add(ReaderLinkOpenBooru);
             row.Children.Add(actions);
             host.Children.Insert(index, row);

@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
@@ -426,30 +427,26 @@ internal static class MascotStore
         using SKCodec codec = ImageOrientation.OpenCodec(managed);
         if (codec.FrameCount > 1) throw new MascotException(MascotError.Animated);
         PixelSize target = TargetFor(shown, edge);
+        SKEncodedOrigin origin = codec.EncodedOrigin;
+        PixelSize encodedTarget = ImageOrientation.DisplaySize(target.Width, target.Height, origin);
         long maximumPixels = (long)sourceEdgePx * sourceEdgePx;
-        SKSizeI supported = codec.GetScaledDimensions(Math.Min((float)target.Width / codec.Info.Width, (float)target.Height / codec.Info.Height));
+        SKSizeI supported = codec.GetScaledDimensions(Math.Min((float)encodedTarget.Width / codec.Info.Width, (float)encodedTarget.Height / codec.Info.Height));
         if (supported.Width <= 0 || supported.Height <= 0 || (long)supported.Width * supported.Height > maximumPixels)
             throw new MascotException(MascotError.TooManyPixels);
         using SKBitmap decoded = SKBitmap.Decode(codec, new SKImageInfo(supported.Width, supported.Height, SKColorType.Bgra8888, SKAlphaType.Premul))
             ?? throw new MascotException(MascotError.Unreadable);
-        SKBitmap? resized = null;
-        SKBitmap? upright = null;
-        try
-        {
-            resized = decoded.Width == target.Width && decoded.Height == target.Height
-                ? decoded
-                : decoded.Resize(new SKImageInfo(target.Width, target.Height, SKColorType.Bgra8888, SKAlphaType.Premul), new SKSamplingOptions(SKCubicResampler.Mitchell))
-                    ?? throw new MascotException(MascotError.Unreadable);
-            upright = ImageOrientation.Apply(resized, codec.EncodedOrigin);
-            using SKImage image = SKImage.FromBitmap(upright);
-            using SKData png = image.Encode(SKEncodedImageFormat.Png, 100) ?? throw new MascotException(MascotError.Unreadable);
-            return png.ToArray();
-        }
-        finally
-        {
-            if (upright != null && !ReferenceEquals(upright, resized)) upright.Dispose();
-            if (resized != null && !ReferenceEquals(resized, decoded)) resized.Dispose();
-        }
+        using SKBitmap? resized = decoded.Width == encodedTarget.Width && decoded.Height == encodedTarget.Height
+            ? null
+            : decoded.Resize(new SKImageInfo(encodedTarget.Width, encodedTarget.Height, SKColorType.Bgra8888, SKAlphaType.Premul),
+                new SKSamplingOptions(SKCubicResampler.Mitchell)) ?? throw new MascotException(MascotError.Unreadable);
+        SKBitmap unrotated = resized ?? decoded;
+        using SKBitmap? upright = ImageOrientation.NeedsTransform(origin)
+            ? new SKBitmap(new SKImageInfo(target.Width, target.Height, unrotated.ColorType, unrotated.AlphaType))
+            : null;
+        if (upright != null) ImageOrientation.Apply(unrotated, upright, origin, maximumPixels);
+        using SKImage image = SKImage.FromBitmap(upright ?? unrotated);
+        using SKData png = image.Encode(SKEncodedImageFormat.Png, 100) ?? throw new MascotException(MascotError.Unreadable);
+        return png.ToArray();
     }
 
     /// <summary>The shown size scaled so its longest side is at most <paramref name="edge"/>; a smaller source is never enlarged.</summary>

@@ -254,8 +254,16 @@ public partial class SettingsEditor
             Choice(WindowBorderColorInput, () => SelectedWindowBorderColor?.Value, value => SelectedWindowBorderColor = Choice(WindowBorderColorChoices, value), config => config.WindowBorderColor),
             Flag(DisableEffectsOnBatteryOrRemoteDesktopInput, () => DisableEffectsOnBatteryOrRemoteDesktop, value => DisableEffectsOnBatteryOrRemoteDesktop = value, config => config.DisableEffectsOnBatteryOrRemoteDesktop),
             Choice(WindowMaterialInput, () => SelectedWindowMaterial?.Value, value => SelectWindowMaterial(WindowMaterialChoices.First(item => item.Value == value)), config => config.WindowMaterial),
-            new(WindowMaterialZonesInput.Name!, config => _windowMaterialZones == config.WindowMaterialZoneMask,
-                config => SetWindowMaterialZones(config.WindowMaterialZoneMask)),
+            Flag(WindowMaterialTitleBarInput, () => WindowMaterialTitleBar, value => WindowMaterialTitleBar = value,
+                config => (config.WindowMaterialZoneMask & WindowMaterialZones.TitleBar) != 0),
+            Flag(WindowMaterialNavigationInput, () => WindowMaterialNavigation, value => WindowMaterialNavigation = value,
+                config => (config.WindowMaterialZoneMask & WindowMaterialZones.Navigation) != 0),
+            Flag(WindowMaterialDocksInput, () => WindowMaterialDocks, value => WindowMaterialDocks = value,
+                config => (config.WindowMaterialZoneMask & WindowMaterialZones.Docks) != 0),
+            Flag(WindowMaterialPopupsInput, () => WindowMaterialPopups, value => WindowMaterialPopups = value,
+                config => (config.WindowMaterialZoneMask & WindowMaterialZones.Popups) != 0),
+            Flag(WindowMaterialSettingsAndAboutInput, () => WindowMaterialSettingsAndAbout, value => WindowMaterialSettingsAndAbout = value,
+                config => (config.WindowMaterialZoneMask & WindowMaterialZones.SettingsAndAbout) != 0),
             new(WindowMaterialOpacityInput.Name!, config => WindowMaterialOpacity == config.WindowMaterialOpacity, config => WindowMaterialOpacity = config.WindowMaterialOpacity),
             Flag(WindowMaterialGrainInput, () => WindowMaterialGrain, value => WindowMaterialGrain = value, config => config.WindowMaterialGrain),
             Choice(AnimationsInput, () => SelectedAnimations?.Value, value => SelectedAnimations = AnimationsChoices.FirstOrDefault(item => item.Value == value) ?? SelectedAnimations, config => config.Animations),
@@ -311,7 +319,6 @@ public partial class SettingsEditor
         yield return Flag(UseSystemFontInput, () => UseSystemFont, value => UseSystemFont = value, config => config.UseSystemFont);
         yield return Flag(ShrinkWindowForBarebonesInput, () => ShrinkWindowForBarebones, value => ShrinkWindowForBarebones = value, config => config.ShrinkWindowForBarebones);
         yield return Flag(ElevationAndFocusGlowInput, () => ElevationAndFocusGlow, value => ElevationAndFocusGlow = value, config => config.ElevationAndFocusGlow);
-        yield return Flag(DisableEffectsOnBatteryOrRdpInput, () => DisableEffectsOnBatteryOrRdp, value => DisableEffectsOnBatteryOrRdp = value, config => config.DisableEffectsOnBatteryOrRdp);
         yield return new(HeaderTaglineFixedIdInput.Name!,
             config => string.Equals(SelectedHeaderTaglineFixed?.Value, ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId)?.Value, StringComparison.Ordinal),
             config => SelectedHeaderTaglineFixed = ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId) ?? SelectedHeaderTaglineFixed);
