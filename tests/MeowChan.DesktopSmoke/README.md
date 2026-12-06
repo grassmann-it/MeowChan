@@ -310,3 +310,35 @@ python3 scripts/run-desktop-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/
 into the same `index.html`; `MEOWCHAN_UI_CATALOG_ENTRIES` is the machine-readable twin of the catalog document
 (`.claude/coordination/UI-KATALOG-1.1.0.md`: per entry id, area, name, how to open it and its capture keys, exact or `prefix*`) that
 groups the images by catalog area. Never confirms anything; no network and no real profile.
+
+## Theming scroll comparison
+
+The reference commit is UIX-14 (`68ae6235d`). Generate the measurement patch from the candidate checkout and apply it in an
+integration checkout at that reference commit. Build both DesktopSmoke apphosts in the same configuration. The patch adds the
+same measurement source and calls it from the existing Reader and gallery smoke fixtures.
+
+```bash
+python3 scripts/compare-theming-scroll.py prepare --output /path/to/ts70-baseline.patch
+git --no-pager -C /path/to/baseline-checkout apply /path/to/ts70-baseline.patch
+python3 scripts/compare-theming-scroll.py run \
+  --baseline /path/to/baseline/MeowChan.DesktopSmoke \
+  --candidate /path/to/candidate/MeowChan.DesktopSmoke \
+  --candidate-revision <commit> --scale 1.5 --repeats 5 --output /path/to/new-results
+```
+
+Use the same reference machine, native display session, DPI scale and refresh rate throughout. Each surface runs in a fresh
+process and temporary profile. The runner alternates baseline-first and candidate-first pairs. Reader traverses 4,320 DIP at
+900 × 640 DIP. The gallery filmstrip traverses 3,240 DIP at 1,280 × 900 DIP. Both warm up the same 90 steps before sampling.
+The runner verifies the actual window geometry, scale and scroll distance before comparing results.
+
+The raw logs include the 90 frame intervals and UI-thread allocations for each run. A frame sample ends at the background
+dispatcher callback posted by the animation-frame callback. This includes UI work through that render turn. GPU presentation
+timing and compositor-thread allocations are outside the measurement. `comparison.json` reports ranges, medians and paired
+deltas separately for p95 and bytes. A one-sided paired sign test flags consistent increases at p ≤ 0.05, with ties counted as
+non-increases. Standard is compared across revisions. Density, shape and Reader typography settings are also compared with
+the candidate’s standard run.
+
+For the 18 visual captures, start the candidate in the native 150% display session with
+`MEOWCHAN_TYPOGRAPHY_ONLY=1 MEOWCHAN_DENSITY_PERF=1` and `--reader-ux`. Inspect the `smoke-density-*.png` files for both
+variants, the imported v2 reference theme and the two shape/density settings at 860, 900 and 1,440 DIP. For the typography
+captures, run `MEOWCHAN_TYPOGRAPHY_ONLY=1` without `MEOWCHAN_DENSITY_PERF`.
