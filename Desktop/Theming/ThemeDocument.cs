@@ -34,7 +34,10 @@ internal sealed record ThemeTypographySection(
     ThemeFontReference? Reading = null,
     ThemeFontReference? Mono = null);
 
-internal sealed record ThemeFontReference(string Source, string? Family, IReadOnlyList<string> Fallback, string? Asset);
+internal sealed record ThemeFontFace(string Asset, string License);
+
+internal sealed record ThemeFontReference(string Source, string? Family, IReadOnlyList<string> Fallback, string? Asset,
+    string? License = null, IReadOnlyList<ThemeFontFace>? Faces = null);
 
 internal sealed record ThemeReaderSection(string? Mode, IReadOnlyDictionary<string, string> Colors);
 

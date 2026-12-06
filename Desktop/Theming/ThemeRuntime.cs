@@ -34,6 +34,9 @@ internal sealed class ThemeRuntimeHost
     private ResourceDictionary? _generated;
     private ResolvedDesignTokens? _darkTokens, _lightTokens;
     private ThemeTokenDocument? _document;
+    private ThemeFontCollection? _fonts;
+    internal ThemeFontCollection? InstalledFonts { get; set; }
+    internal ThemeFontSelection? InstalledFontSelection { get; set; }
     private PersonalDesignOverrides _personal = PersonalDesignOverrides.Empty;
     private SystemDesignSignals _system = SystemDesignSignals.None;
     private ThemeColorOverrides _legacy = ThemeColorOverrides.Empty;
@@ -67,15 +70,17 @@ internal sealed class ThemeRuntimeHost
     internal ResolvedDesignTokens? CurrentTokens(ThemeTokenTheme theme) => theme == ThemeTokenTheme.Dark ? _darkTokens : _lightTokens;
     internal bool PersonalMotionOff => _personal.MotionScale is 0;
 
-    internal bool NeedsApply(ThemeTokenDocument? document, ThemeColorOverrides overrides, PersonalDesignOverrides personal, SystemDesignSignals system) =>
-        _darkTokens == null || !ReferenceEquals(document, _document) || personal != _personal || system != _system
+    internal bool NeedsApply(ThemeTokenDocument? document, ThemeColorOverrides overrides, PersonalDesignOverrides personal,
+        SystemDesignSignals system, ThemeFontCollection? fonts = null) =>
+        _darkTokens == null || !ReferenceEquals(document, _document) || !ReferenceEquals(fonts, _fonts)
+        || personal != _personal || system != _system
         || (document == null && NeedsApply(overrides));
 
     internal bool TryApplyConfiguration(ThemeTokenDocument? document, ThemeColorOverrides overrides,
-        PersonalDesignOverrides personal, SystemDesignSignals system, out ThemeOverridesApplyResult? result)
+        PersonalDesignOverrides personal, SystemDesignSignals system, out ThemeOverridesApplyResult? result, ThemeFontCollection? fonts = null)
     {
         result = null;
-        if (!NeedsApply(document, overrides, personal, system)) return true;
+        if (!NeedsApply(document, overrides, personal, system, fonts)) return true;
 
         if (document == null)
         {
@@ -87,6 +92,7 @@ internal sealed class ThemeRuntimeHost
             }
             if (_document != null) _requested.Clear();
             _document = null;
+            _fonts = null;
             _personal = personal;
             _system = system;
             _legacy = overrides;
@@ -94,11 +100,12 @@ internal sealed class ThemeRuntimeHost
             return true;
         }
 
-        ThemeResolution resolution = ThemeResolver.Resolve(document, BaseOf, personal, system);
+        ThemeResolution resolution = ThemeResolver.Resolve(document, BaseOf, personal, system, fonts);
         if (resolution is not { Dark: { } dark, Light: { } light }) return false;
 
         _requested.Clear();
         _document = document;
+        _fonts = fonts;
         _personal = personal;
         _system = system;
         _darkTokens = dark.Tokens;
@@ -111,7 +118,7 @@ internal sealed class ThemeRuntimeHost
 
     internal void RefreshSystemSignals(SystemDesignSignals system)
     {
-        if (system != _system) TryApplyConfiguration(_document, _legacy, _personal, system, out _);
+        if (system != _system) TryApplyConfiguration(_document, _legacy, _personal, system, out _, _fonts);
     }
 
     internal bool RefreshLocaleFonts(string? language)
@@ -237,6 +244,16 @@ internal sealed class ThemeRuntimeHost
     }
 }
 
+internal sealed record ThemeFontSelection(string Profile, Guid Package, ThemePackageLimits Limits)
+{
+    internal static ThemeFontSelection? For(Config config) => config.ActiveUserTheme is { PackageId: { } id, Document: { } document }
+        && config.ProfileDirectory is { } profile && ThemeFontValidator.Slots(document).Any()
+        ? new(profile, id, config.ThemeLimits) : null;
+
+    internal ThemeFontCollection Open(ThemeTokenDocument document) => ThemeFontCollection.Open(document, Limits,
+        (name, ceiling) => ThemePackStore.ReadOptionalAsset(Profile, Package, name, ceiling), preview: false);
+}
+
 /// <summary>Reads the built-in palettes and publishes colours and typed tokens together, with separate fixed palettes for Sepia and Klassisch.</summary>
 internal static class ThemeRuntime
 {
@@ -323,28 +340,55 @@ internal static class ThemeRuntime
                         issue.Foreground + " on " + issue.Background + (issue.Ratio is { } ratio ? " " + ratio.ToString("0.00", CultureInfo.InvariantCulture) : ""))));
     }
 
-    internal static bool NeedsApply(Config config) => IconRuntime.NeedsApply(config) || (s_host?.NeedsApply(config.ActiveUserTheme?.Document,
-        config.EffectiveThemeOverrides, config.PersonalDesignTokens, ReadSystemSignals(config.Animations)) ?? false);
+    internal static bool NeedsApply(Config config) => IconRuntime.NeedsApply(config) || (s_host is { } host &&
+        (host.InstalledFontSelection != ThemeFontSelection.For(config) || host.NeedsApply(config.ActiveUserTheme?.Document,
+            config.EffectiveThemeOverrides, config.PersonalDesignTokens, ReadSystemSignals(config.Animations), host.InstalledFonts)));
 
     internal static bool TryApplyConfiguration(Config config, out ThemeOverridesApplyResult? result) =>
-        TryApplyConfiguration(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config, out result, applyIcons: true);
+        TryApplyConfiguration(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config, out result, applyInstalledAssets: true);
 
     internal static bool TryApplyConfiguration(ThemeTokenDocument? document, ThemeColorOverrides overrides,
-        Config config, out ThemeOverridesApplyResult? result, bool applyIcons = false)
+        Config config, out ThemeOverridesApplyResult? result, bool applyInstalledAssets = false, ThemeFontCollection? previewFonts = null)
     {
         result = null;
         if (s_host is not { } host)
         {
-            if (applyIcons) IconRuntime.Apply(config);
+            if (applyInstalledAssets) IconRuntime.Apply(config);
             return true;
         }
         ResourceDictionary? previous = host.Generated;
         bool motionOff = host.PersonalMotionOff;
-        if (!host.TryApplyConfiguration(document, overrides, config.PersonalDesignTokens,
-            ReadSystemSignals(config.Animations), out result)) return false;
+        ThemeFontSelection? selection = applyInstalledAssets ? ThemeFontSelection.For(config) : null;
+        bool replaceFonts = applyInstalledAssets && selection != host.InstalledFontSelection;
+        ThemeFontCollection? fonts = replaceFonts ? selection?.Open(document!) : applyInstalledAssets ? host.InstalledFonts : previewFonts;
+        bool accepted = false;
+        try
+        {
+            accepted = host.TryApplyConfiguration(document, overrides, config.PersonalDesignTokens,
+                ReadSystemSignals(config.Animations), out result, fonts);
+        }
+        finally
+        {
+            if (replaceFonts && !accepted) fonts?.Close();
+        }
+        if (!accepted) return false;
+        ThemeFontCollection? retired = null;
+        if (replaceFonts)
+        {
+            retired = host.InstalledFonts;
+            host.InstalledFonts = fonts;
+            host.InstalledFontSelection = selection;
+            if (fonts != null)
+                foreach (ThemeTokenDiagnostic diagnostic in fonts.Diagnostics(config.Language))
+                    Log.Warning("Theme font {Role}: {Diagnostic}.", diagnostic.TokenPath, diagnostic.Code);
+        }
         s_motionSetting = config.Animations;
-        if (applyIcons) IconRuntime.Apply(config);
-        if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
+        try
+        {
+            if (applyInstalledAssets) IconRuntime.Apply(config);
+            if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
+        }
+        finally { retired?.Close(); }
         if (host.PersonalMotionOff != motionOff) MotionPolicy.Refresh();
         if (result != null) LogRejected(result);
         return true;
@@ -352,6 +396,14 @@ internal static class ThemeRuntime
 
     internal static bool PersonalMotionOff => s_host?.PersonalMotionOff == true;
     internal static ResolvedDesignTokens? CurrentTokens(ThemeTokenTheme theme) => s_host?.CurrentTokens(theme);
+
+    internal static void ReleaseInstalledFonts()
+    {
+        if (s_host is not { } host) return;
+        host.InstalledFonts?.Close();
+        host.InstalledFonts = null;
+        host.InstalledFontSelection = null;
+    }
 
     internal static void RefreshLocaleFonts(string? language)
     {

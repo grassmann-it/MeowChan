@@ -23,13 +23,18 @@ internal readonly record struct ThemePackageLimits(int ManifestKiB, int TokenEnt
         private long _totalBytes, _fontBytes;
         private int _fontCount;
 
+        internal int RemainingPackBytes => (int)(ThemePackArchive.PackBytes(limits) - _totalBytes);
+
+        internal int NextFontBytes => _fontCount >= Math.Clamp(limits.FontFiles, FontFilesMinimum, FontFilesMaximum) ? 0
+            : (int)Math.Min(Math.Clamp(limits.FontFileKiB, FontFileMinimum, FontFileMaximum) * 1024L,
+                Math.Min(RemainingPackBytes,
+                    Math.Clamp(limits.FontsMiB, FontsMinimum, FontsMaximum) * 1024L * 1024 - _fontBytes));
+
         internal bool TryAdd(long bytes, bool font)
         {
-            if (bytes < 0 || bytes > Math.Clamp(limits.PackMiB, PackMinimum, PackMaximum) * 1024L * 1024 - _totalBytes)
+            if (bytes < 0 || bytes > RemainingPackBytes)
                 return false;
-            if (font && (bytes > Math.Clamp(limits.FontFileKiB, FontFileMinimum, FontFileMaximum) * 1024L
-                || bytes > Math.Clamp(limits.FontsMiB, FontsMinimum, FontsMaximum) * 1024L * 1024 - _fontBytes
-                || _fontCount >= Math.Clamp(limits.FontFiles, FontFilesMinimum, FontFilesMaximum)))
+            if (font && (bytes > NextFontBytes || _fontCount >= Math.Clamp(limits.FontFiles, FontFilesMinimum, FontFilesMaximum)))
                 return false;
 
             _totalBytes += bytes;

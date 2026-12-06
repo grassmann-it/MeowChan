@@ -423,7 +423,7 @@ public partial class SettingsEditor
                 ReaderHint: theme.Document?.Variants.Values.Any(layer => layer.Reader != null) == true);
             ThemeTokenTheme variant = UserThemeBase(theme);
             await ShowNamedThemeDialogAsync(owner, variant, theme.Overrides, edit,
-                (_, draft) => SaveEditedThemeAsync(theme, variant, draft), theme.Document);
+                (_, draft) => SaveEditedThemeAsync(theme, variant, draft), theme.Document, packageId: theme.PackageId);
             return;
         }
 
@@ -489,6 +489,11 @@ public partial class SettingsEditor
         IReadOnlyList<ThemeTokenDiagnostic> notices = file.Diagnostics;
         if (file.Document is { } document)
         {
+            if (file.Pack == null && ThemeFontValidator.Slots(document).Any())
+            {
+                ReportThemeError(UserThemeText + "fontRequiresPack");
+                return;
+            }
             ThemeResolution resolution = ThemeResolver.Resolve(document, BuiltInPalette);
             if (!resolution.Accepted)
             {
@@ -533,6 +538,7 @@ public partial class SettingsEditor
         catch (OperationCanceledException) { }
         catch (ThemeExportUnsafeTargetException) { ReportThemeError(UserThemeText + "exportNeedsSafeTarget"); }
         catch (ThemeFileException error) when (error.Reason == ThemeFileError.TooLarge) { ReportThemeError(UserThemeText + "exportPackSize"); }
+        catch (ThemeFileException error) when (error.Diagnostic is { } diagnostic) { ReportThemeDiagnostic(diagnostic); }
         catch (Exception) { ReportThemeError(UserThemeText + "exportFailed"); }
     }
 
@@ -613,7 +619,7 @@ public partial class SettingsEditor
             document?.Variants.Count == 2, document?.Variants.Values.Any(layer => layer.Reader != null) == true, diagnostics,
             pack?.Theme.Document?.Meta, pack?.HasReferencedAssets == true);
         return ShowNamedThemeDialogAsync(owner, baseTheme, colors, entry,
-            (draftName, draft) => SaveNewThemeAsync(draftName, baseTheme, draft, document, pack, packageId), document);
+            (draftName, draft) => SaveNewThemeAsync(draftName, baseTheme, draft, document, pack, packageId), document, pack, packageId);
     }
 
     private string? NameError(string? name) => _config.UserThemes.ValidateName(name) switch
@@ -623,21 +629,39 @@ public partial class SettingsEditor
         _ => null
     };
 
-    private Task ShowNamedThemeDialogAsync(Window owner, ThemeTokenTheme baseTheme, ThemeColorOverrides colors,
-        ThemeColorsDialog.NamedTheme named, Func<string?, ThemeColorOverrides, Task> save, ThemeTokenDocument? document = null)
+    private async Task ShowNamedThemeDialogAsync(Window owner, ThemeTokenTheme baseTheme, ThemeColorOverrides colors,
+        ThemeColorsDialog.NamedTheme named, Func<string?, ThemeColorOverrides, Task> save, ThemeTokenDocument? document = null,
+        ThemePack? pack = null, Guid? packageId = null)
     {
         ThemeConfiguratorModel model = new(colors, BuiltInPalette, baseTheme);
+        ThemeFontCollection? fonts = null;
+        if (document != null && ThemeFontValidator.Slots(document).Any())
+        {
+            if (pack != null)
+                fonts = ThemeFontCollection.Open(document, _config.ThemeLimits, (name, _) => pack.Files.GetValueOrDefault(name), preview: true);
+            else if (packageId is { } id && _config.ProfileDirectory is { } profile)
+                fonts = ThemeFontCollection.Open(document, _config.ThemeLimits,
+                    (name, ceiling) => ThemePackStore.ReadOptionalAsset(profile, id, name, ceiling), preview: true, fromStore: true);
+        }
         bool PreviewDocument(ThemeColorOverrides draft)
         {
             bool accepted = false;
             MotionPolicy.WhileThemeChanges(() => accepted = ThemeRuntime.TryApplyConfiguration(
-                document!.WithColors(baseTheme, draft), draft, _config, out _));
+                document!.WithColors(baseTheme, draft), draft, _config, out _, previewFonts: fonts));
             return accepted;
         }
         bool packagePreview = named.PackageMetadata != null;
-        ThemeColorsDialog dialog = new(model, baseTheme, save, named, packagePreview ? null : ApplyTrialOverrides,
-            packagePreview ? null : ApplyTrialVariant, document == null || packagePreview ? null : PreviewDocument);
-        return ShowThemeDialogAsync(owner, dialog);
+        TypographyTokens Typography(ThemeTokenTheme variant) =>
+            ThemeTokenResolver.Resolve(document, variant, _config.PersonalDesignTokens, fonts: fonts).Tokens?.Typography
+            ?? DesignTokenCatalog.BuiltIn(variant).Typography;
+        try
+        {
+            ThemeColorsDialog dialog = new(model, baseTheme, save, named, packagePreview ? null : ApplyTrialOverrides,
+                packagePreview ? null : ApplyTrialVariant, document == null || packagePreview ? null : PreviewDocument,
+                fonts, fonts == null ? null : Typography);
+            await ShowThemeDialogAsync(owner, dialog);
+        }
+        finally { fonts?.Close(); }
     }
 
     private async Task ShowThemeDialogAsync(Window owner, ThemeColorsDialog dialog)
@@ -730,7 +754,7 @@ public partial class SettingsEditor
         ErrorDetails = null;
         if (issue.Range is { } range)
             SetErrorMessage(UserThemeText + "tokenRange", issue.TokenPath, range.Value, range.Minimum, range.Maximum);
-        else SetErrorMessage(UserThemeText + "invalidToken", issue.TokenPath);
+        else SetErrorMessage(ThemeColorsCatalog.FontDiagnosticKey(issue.Code) ?? UserThemeText + "invalidToken", issue.TokenPath);
     }
 
     private void EnsureThemeCanBeSaved()

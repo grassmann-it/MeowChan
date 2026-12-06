@@ -58,7 +58,8 @@ internal static class ThemeTokenResolver
         ThemeTokenDocument? document,
         ThemeTokenTheme theme,
         PersonalDesignOverrides? personal = null,
-        SystemDesignSignals? system = null)
+        SystemDesignSignals? system = null,
+        ThemeFontCollection? fonts = null)
     {
         ResolvedDesignTokens builtIn = DesignTokenCatalog.BuiltIn(theme);
         ThemeVariantLayer? layer = document?.VariantOrNull(theme);
@@ -70,7 +71,7 @@ internal static class ThemeTokenResolver
         ElevationTokens elevation = ResolveElevation(builtIn.Elevation, layer?.Elevation, layer?.Surface, personal, system);
 
         // 2. Typography (theme and personal factors multiply up to 150%).
-        TypographyTokens typography = ResolveTypography(builtIn.Typography, layer?.Typography, personal);
+        TypographyTokens typography = ResolveTypography(builtIn.Typography, layer?.Typography, personal, fonts, theme);
 
         // 3. Motion (scale [0.00..1.50], hard 300 ms ceiling, exit ~30% shorter; ReducedMotion forces 0 ms).
         MotionTokens motion = ResolveMotion(builtIn.Motion, layer?.Motion, personal, system);
@@ -159,7 +160,7 @@ internal static class ThemeTokenResolver
     private static TypographyTokens ResolveTypography(
         TypographyTokens builtIn,
         ThemeTypographySection? themeSection,
-        PersonalDesignOverrides personal)
+        PersonalDesignOverrides personal, ThemeFontCollection? fonts, ThemeTokenTheme theme)
     {
         double themeScale = Math.Clamp(themeSection?.UiScale ?? builtIn.ThemeScale,
             DesignTokenBounds.TypeThemeScaleMin, DesignTokenBounds.TypeThemeScaleMax);
@@ -185,9 +186,9 @@ internal static class ThemeTokenResolver
             Subtitle = ScaleRole(builtIn.Subtitle),
             Title = ScaleRole(builtIn.Title),
             Display = ScaleRole(builtIn.Display),
-            UiFamilyHead = ReaderFonts.ResolveFamilyHead(personal.UiFontFamily, themeSection?.Ui, themeSection?.UiFontFamily, FontSlot.Ui),
-            ReadingFamilyHead = ReaderFonts.ResolveFamilyHead(personal.ReadingFontFamily, themeSection?.Reading, themeSection?.ReadingFontFamily, FontSlot.Reading),
-            MonoFamilyHead = ReaderFonts.ResolveFamilyHead(personal.MonoFontFamily, themeSection?.Mono, themeSection?.MonoFontFamily, FontSlot.Mono),
+            UiFamilyHead = ReaderFonts.ResolveFamilyHead(personal.UiFontFamily, themeSection?.Ui, themeSection?.UiFontFamily, FontSlot.Ui, fonts?.Head(theme, FontSlot.Ui)),
+            ReadingFamilyHead = ReaderFonts.ResolveFamilyHead(personal.ReadingFontFamily, themeSection?.Reading, themeSection?.ReadingFontFamily, FontSlot.Reading, fonts?.Head(theme, FontSlot.Reading)),
+            MonoFamilyHead = ReaderFonts.ResolveFamilyHead(personal.MonoFontFamily, themeSection?.Mono, themeSection?.MonoFontFamily, FontSlot.Mono, fonts?.Head(theme, FontSlot.Mono)),
         };
     }
 

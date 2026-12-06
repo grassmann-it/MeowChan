@@ -208,7 +208,7 @@ public sealed class UserThemeLibrary
             {
                 if (json.ValueKind != JsonValueKind.Object) return null;
                 ThemeTokenParseResult parsed = ThemeTokenDocumentFile.Parse(Encoding.UTF8.GetBytes(json.GetRawText()),
-                    DesignTokenBounds.ThemeTokenMaxEntriesMaximum, DesignTokenBounds.ThemeFileLimitKiBMaximum * 1024);
+                    DesignTokenBounds.ThemeTokenMaxEntriesMaximum, DesignTokenBounds.ThemeFileLimitKiBMaximum * 1024, savedTheme: true);
                 if (!parsed.Success || parsed.Document is not { SourceFormatVersion: DesignTokenContract.FormatVersionV2 } document ||
                     document.Meta.Name != name) return null;
                 Guid? packageId = null;

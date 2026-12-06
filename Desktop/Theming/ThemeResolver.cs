@@ -17,19 +17,19 @@ internal sealed record ThemeResolution(ResolvedThemeVariant? Dark, ResolvedTheme
 internal static class ThemeResolver
 {
     internal static ThemeResolution Resolve(ThemeTokenDocument document, Func<ThemeTokenTheme, ThemePaletteBase> builtIn,
-        PersonalDesignOverrides? personal = null, SystemDesignSignals? system = null)
+        PersonalDesignOverrides? personal = null, SystemDesignSignals? system = null, ThemeFontCollection? fonts = null)
     {
         var diagnostics = new List<ThemeTokenDiagnostic>();
-        ResolvedThemeVariant? dark = ResolveVariant(document, builtIn(ThemeTokenTheme.Dark), personal, system, diagnostics);
-        ResolvedThemeVariant? light = ResolveVariant(document, builtIn(ThemeTokenTheme.Light), personal, system, diagnostics);
+        ResolvedThemeVariant? dark = ResolveVariant(document, builtIn(ThemeTokenTheme.Dark), personal, system, fonts, diagnostics);
+        ResolvedThemeVariant? light = ResolveVariant(document, builtIn(ThemeTokenTheme.Light), personal, system, fonts, diagnostics);
         return new ThemeResolution(dark, light, diagnostics.AsReadOnly());
     }
 
     private static ResolvedThemeVariant? ResolveVariant(ThemeTokenDocument document, ThemePaletteBase builtIn,
-        PersonalDesignOverrides? personal, SystemDesignSignals? system, List<ThemeTokenDiagnostic> diagnostics)
+        PersonalDesignOverrides? personal, SystemDesignSignals? system, ThemeFontCollection? fonts, List<ThemeTokenDiagnostic> diagnostics)
     {
         ThemeTokenTheme theme = builtIn.Theme;
-        ThemeTokenResolutionResult design = ThemeTokenResolver.Resolve(document, theme, personal, system);
+        ThemeTokenResolutionResult design = ThemeTokenResolver.Resolve(document, theme, personal, system, fonts);
         ThemePreview preview = ThemeCustomization.Preview(builtIn, design.ColorOverrides.ColorsFor(theme));
         ThemePalette palette = preview.Palette;
         var issues = new List<ThemeTokenDiagnostic>(design.Diagnostics);

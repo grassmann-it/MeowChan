@@ -1,3 +1,5 @@
+using MeowChan.Desktop.Theming;
+
 namespace MeowChan.Desktop.Localization;
 
 // Texts of the colour dialog (TH3) and the accent presets (TH4): the "Customize colors…" row of Settings › Appearance, the dialog title, the
@@ -5,6 +7,17 @@ namespace MeowChan.Desktop.Localization;
 // and the preview card. Counts stand in labelled placeholders, so no language needs plural variants.
 internal static class ThemeColorsCatalog
 {
+    internal static string? FontDiagnosticKey(ThemeTokenDiagnosticCode code) => code switch
+    {
+        ThemeTokenDiagnosticCode.FontFormat => "settings.userThemes.fontFormat",
+        ThemeTokenDiagnosticCode.FontLicense => "settings.userThemes.fontLicense",
+        ThemeTokenDiagnosticCode.FontFamily => "settings.userThemes.fontFamily",
+        ThemeTokenDiagnosticCode.FontMissing => "settings.userThemes.fontMissing",
+        ThemeTokenDiagnosticCode.FontCoverage => "settings.userThemes.fontCoverage",
+        ThemeTokenDiagnosticCode.FontLoad => "settings.userThemes.fontLoad",
+        _ => null
+    };
+
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("settings.userThemes.invalidToken", "The theme has an invalid value at {0}.", "Das Theme enthält unter {0} einen ungültigen Wert."),
@@ -44,7 +57,14 @@ internal static class ThemeColorsCatalog
         ("settings.userThemes.packLicense", "Package license {0}.", "Paketlizenz {0}."),
         ("settings.userThemes.packAuthor", "Created by {0}.", "Erstellt von {0}."),
         ("settings.userThemes.packPreview", "Review the colors before applying. Applying installs and selects the package.", "Prüfe die Farben in der Vorschau. „Übernehmen“ installiert und aktiviert das Paket."),
-        ("settings.userThemes.packAssetsStored", "This version keeps the custom assets for export and displays the built-in assets.", "Diese Version bewahrt die eigenen Assets für den Export auf und zeigt die eingebauten Assets an."),
+        ("settings.userThemes.packAssetsStored", "This package includes custom assets.", "Dieses Paket enthält eigene Assets."),
+        ("settings.userThemes.fontRequiresPack", "Theme fonts must be imported in a .meowpack file.", "Theme-Schriften müssen in einer .meowpack-Datei importiert werden."),
+        ("settings.userThemes.fontFormat", "The font at {0} must be a valid TTF or OTF file under fonts/.", "Die Schrift unter {0} muss eine gültige TTF- oder OTF-Datei unter fonts/ sein."),
+        ("settings.userThemes.fontLicense", "The font at {0} needs a license identifier or a valid license file in the package.", "Für die Schrift unter {0} fehlt eine Lizenzkennung oder eine gültige Lizenzdatei im Paket."),
+        ("settings.userThemes.fontFamily", "The font at {0} has a different family name or belongs to a proprietary system family.", "Die Schrift unter {0} hat einen anderen Familiennamen oder gehört zu einer proprietären Systemschriftfamilie."),
+        ("settings.userThemes.fontLoad", "The font at {0} could not be loaded or has unusable metrics or basic characters.", "Die Schrift unter {0} konnte nicht geladen werden oder enthält unbrauchbare Schriftmetriken oder Grundzeichen."),
+        ("settings.userThemes.fontMissing", "The font file at {0} is missing. This role will use fallback fonts.", "Die Schriftdatei unter {0} fehlt. Für diese Rolle werden Ersatzschriften verwendet."),
+        ("settings.userThemes.fontCoverage", "The font at {0} does not cover all characters in this language sample ({1}). Missing characters use fallback fonts.", "Die Schrift unter {0} deckt diese Sprachprobe nicht vollständig ab ({1}). Für fehlende Zeichen werden Ersatzschriften verwendet."),
         ("settings.userThemes.remove", "Remove theme…", "Theme entfernen…"),
         ("settings.userThemes.fileType", "MeowChan theme", "MeowChan-Theme"),
         ("settings.userThemes.importFileType", "Theme files (.json, .colors, .yaml, .yml, .meowpack)", "Theme-Dateien (.json, .colors, .yaml, .yml, .meowpack)"),

@@ -54,17 +54,39 @@ Shape, density, font and reader choices of the user are stored in the profile (`
 sit above the selected theme variant, so switching from theme A to theme B keeps them; `null` means "the theme decides". Each of the four
 areas (shape, density, font, reader) resets on its own. Bounds: shape 0-150 %, density 80-125 %, reader size 11-24 DIP, reader line height
 115-185 %. `CompactDensity` and `ReadingFontSize` (Small/Normal/Large = 13/15/18 DIP) stay as they are and keep their meaning; a personal
-density scale or reader size outranks them. Font names are stored but only applied once the font runtime of a later package reads them.
+density scale or reader size outranks them. Personal font choices take precedence over the font for the same role in the theme.
 
 ## Theme-Pakete
 
 Ein `.meowpack` ist ein ZIP-Archiv mit `manifest.json` und `theme.json` auf der obersten Ebene. `manifest.json` enthält `{"format":"meowchan-theme-pack","version":1}`. `theme.json` enthält ein Theme der Formatversion 2 mit Pflichtfeld `meta.license`. `meta.author` nennt den Urheber. Beispielsweise kann eine Lizenzdatei unter `LICENSE.txt` oder `LICENSE.md` beigelegt werden.
 
-`pack:`-Referenzen beziehen sich auf Pfade ab der Wurzel des Archivs. Schriftreferenzen bezeichnen eine Datei, Symbol- und Maskottchenreferenzen eine Datei oder einen Ordner. `builtin:feather`, `builtin:mila` und `builtin:simba` bleiben im Export Referenzen auf die eingebauten Assets. Schrift-, Symbol- und Maskottchendateien bleiben im Paket für die jeweiligen Laufzeitpakete erhalten.
+`pack:`-Referenzen beziehen sich auf Pfade ab der Wurzel des Archivs. Schriftreferenzen bezeichnen eine Datei, Symbol- und Maskottchenreferenzen eine Datei oder einen Ordner. `builtin:feather`, `builtin:mila` und `builtin:simba` bleiben im Export Referenzen auf die eingebauten Assets.
 
 Zulässige Dateiendungen sind `.json`, `.png`, `.ttf`, `.otf`, `.txt` und `.md`. Das Archiv unterstützt gespeicherte und per Deflate komprimierte Einträge bis zu einem Verhältnis von 20:1 pro Eintrag. Relative Pfade verwenden ASCII-Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich und Schrägstrich. Verweise auf Elternordner, Links, kollidierende Pfade und unzulässige Dateitypen werden abgelehnt.
 
 Unter **Oberfläche → Eigene Themes** öffnet **Theme importieren…** die Vorschau. **Übernehmen** installiert das Paket und wählt es aus. Im Profil liegt der unveränderte Paketinhalt unter `distribution/themes/<Paket-ID>/` und verwendet die Pfade aus dem ZIP. Die Bibliothek führt die lokal bearbeitete Theme-Variante. **Theme-Paket exportieren…** kombiniert deren Dokument mit den installierten Dateien. Für ein bislang eigenständiges Theme ohne Lizenzangabe fragt der Paketexport nach einer Lizenz. Mit **Theme exportieren…** lassen sich eigenständige Themes weiterhin als JSON weitergeben.
+
+### Schriften in Theme-Paketen
+
+Die drei Rollen unter `type` heißen `ui`, `reading` und `mono`. Eine Rolle mit `source: "bundled"` gibt den Familiennamen aus der Schriftdatei, die Datei und ihre eigene Lizenz an. `faces` ergänzt weitere Schnitte derselben Familie. Die Paketlizenz in `meta.license` gilt unabhängig davon.
+
+```json
+{
+  "ui": {
+    "source": "bundled",
+    "family": "Example Sans",
+    "asset": "pack:fonts/ExampleSans-Regular.ttf",
+    "license": "fonts/OFL.txt",
+    "faces": [
+      {"asset": "pack:fonts/ExampleSans-SemiBold.ttf", "license": "fonts/OFL.txt"}
+    ]
+  }
+}
+```
+
+Jede Schriftdatei muss unter `fonts/` liegen und im Theme deklariert sein. Als Lizenz dient eine SPDX-Kennung oder der relative Pfad zu einer UTF-8-Lizenzdatei im Paket (`.txt` oder `.md`). Die Prüfung akzeptiert TrueType-SFNT (`.ttf`) und OpenType-CFF/CFF2 (`.otf`) mit passendem Familiennamen. Proprietäre Systemschriftfamilien werden als Paketdateien abgelehnt. Die App wählt die Schnitte für 400 und 600. Sie greift bei einem fehlenden Gewicht auf den nächstliegenden verfügbaren Schnitt zurück.
+
+Die Vorschau prüft die Schriftmetriken, Grundzeichen und eine Probe der Anzeigesprache. Bei einem fehlenden Glyphen verwendet MeowChan die Schrift-Fallbackkette und zeigt einen Hinweis. Fehlt eine Datei, verwendet die betroffene Rolle Ersatzschriften. Beschädigte Schriften werden bei der Paketvorschau abgewiesen. Wird eine installierte Datei später unlesbar oder überschreitet sie ein abgesenktes Limit, bleibt der Bibliothekseintrag erhalten und die betroffene Rolle verwendet eine verfügbare Alternative.
 
 ## Symbolpakete (TS-31)
 

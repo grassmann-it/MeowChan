@@ -16,7 +16,8 @@ namespace MeowChan.Desktop.Theming;
 /// <summary>A validated, detached package. Its file paths are also the paths in the installed staging layout.</summary>
 internal sealed record ThemePack(ThemeFileData Theme, IReadOnlyDictionary<string, byte[]> Files)
 {
-    internal bool HasReferencedAssets => Theme.Document is { } document && ThemePackArchive.AssetPaths(document).Any();
+    internal bool HasReferencedAssets => Theme.Document is { } document &&
+        (ThemePackArchive.AssetPaths(document).Any() || ThemeFontValidator.Slots(document).Any());
 }
 
 internal static class ThemePackArchive
@@ -76,6 +77,7 @@ internal static class ThemePackArchive
             byte[] content = Expand(entry);
             if (!entry.Directory) files.Add(entry.Name, content);
         }
+        ThemeFontValidator.ValidatePack(theme.Document!, files, token);
         ValidateIconPack(theme, files, limits, token);
         return new ThemePack(theme, files);
 
@@ -147,6 +149,7 @@ internal static class ThemePackArchive
             Admit(budget, limits, name, bytes.Length);
         }
         ThemeFileData theme = ValidateLayout(files, limits, files.Keys);
+        ThemeFontValidator.ValidatePack(theme.Document!, files, CancellationToken.None);
         ValidateIconPack(theme, files, limits, CancellationToken.None);
         return theme;
     }
@@ -202,12 +205,6 @@ internal static class ThemePackArchive
             yield return (icons[5..], true);
         if (document.Assets?.Mascot is { } mascot && mascot.StartsWith("pack:", StringComparison.Ordinal))
             yield return (mascot[5..], true);
-        foreach (ThemeVariantLayer layer in document.Variants.Values)
-        {
-            if (layer.Typography?.Ui?.Asset is { } ui) yield return (ui[5..], false);
-            if (layer.Typography?.Reading?.Asset is { } reading) yield return (reading[5..], false);
-            if (layer.Typography?.Mono?.Asset is { } mono) yield return (mono[5..], false);
-        }
     }
 
     internal static int PackBytes(ThemePackageLimits limits) =>
