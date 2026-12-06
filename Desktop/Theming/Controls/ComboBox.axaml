@@ -20,6 +20,8 @@
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="VerticalAlignment" Value="Top" />
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Active}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Body.Size}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="PlaceholderForeground" Value="{DynamicResource ComboBoxSelectorPlaceHolderForeground}" />
         <Setter Property="Template">
             <ControlTemplate TargetType="ComboBox">
@@ -88,7 +90,8 @@
                             Theme="{DynamicResource InnerPathIcon}"
                             Width="{DynamicResource ComboBoxIconWidth}"
                             Data="{DynamicResource ComboBoxIcon}"
-                            Foreground="{DynamicResource ComboBoxIconDefaultForeground}"
+                            Foreground="{DynamicResource Workspace.Muted}"
+                            RenderTransformOrigin="0.5,0.5"
                             IsHitTestVisible="False"
                             UseLayoutRounding="False" />
 
@@ -156,7 +159,7 @@
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPointeroverBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPointeroverBorderBrush}" />
             <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource ComboBoxIconPointeroverForeground}" />
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
             </Style>
         </Style>
 
@@ -165,7 +168,7 @@
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorFocusBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorFocusBorderBrush}" />
             <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource ComboBoxIconFocusForeground}" />
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
             </Style>
         </Style>
 
@@ -174,26 +177,33 @@
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPressedBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
             <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource ComboBoxIconPressedForeground}" />
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
             </Style>
         </Style>
 
         <Style Selector="^:dropdownopen">
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
+            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+                <Setter Property="RenderTransform" Value="rotate(180deg)" />
+            </Style>
         </Style>
 
         <!--  Disabled State  -->
         <Style Selector="^:disabled">
-            <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorDisabledBackground}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorDisabledBorderBrush}" />
+            <Setter Property="Cursor" Value="Arrow" />
+            <Setter Property="Opacity" Value="0.75" />
+            <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonDefaultDisabledBorderBrush}" />
             <Style Selector="^ /template/ ContentPresenter#ContentPresenter">
-                <Setter Property="Foreground" Value="{DynamicResource ComboBoxDisabledForeground}" />
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
             </Style>
             <Style Selector="^ /template/ TextBlock#PlaceholderTextBlock">
-                <Setter Property="Foreground" Value="{DynamicResource ComboBoxDisabledForeground}" />
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
             </Style>
             <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource ComboBoxIconDisabledForeground}" />
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+                <Setter Property="RenderTransform" Value="{x:Null}" />
             </Style>
         </Style>
         <!--  Error State  -->
@@ -238,18 +248,21 @@
                 <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorBorderedFocusBorderBrush}" />
             </Style>
             <Style Selector="^:disabled">
+                <Setter Property="Cursor" Value="Arrow" />
+                <Setter Property="Opacity" Value="0.75" />
                 <Style Selector="^ /template/ Border#Background">
-                    <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorDisabledBackground}" />
-                    <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorBorderBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource ButtonDefaultDisabledBorderBrush}" />
                 </Style>
                 <Style Selector="^ /template/ ContentPresenter#ContentPresenter">
-                    <Setter Property="Foreground" Value="{DynamicResource ComboBoxDisabledForeground}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
                 </Style>
                 <Style Selector="^ /template/ TextBlock#PlaceholderTextBlock">
-                    <Setter Property="Foreground" Value="{DynamicResource ComboBoxDisabledForeground}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
                 </Style>
                 <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                    <Setter Property="Foreground" Value="{DynamicResource ComboBoxIconDisabledForeground}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+                    <Setter Property="RenderTransform" Value="{x:Null}" />
                 </Style>
             </Style>
             <Style Selector="^:error">
