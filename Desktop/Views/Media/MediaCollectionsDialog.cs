@@ -80,7 +80,7 @@ internal sealed class MediaCollectionsDialog : Window
         }
         _editor.Children.Add(_prompt);
         _editor.Children.Add(_name);
-        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 8) };
         body.Children.Add(_list);
         _empty.IsVisible = false;
         body.Children.Add(_empty);
