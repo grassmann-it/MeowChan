@@ -31,4 +31,28 @@ internal static class ThemeColorsCommit
         }
         committed.ThemeOverrides = candidate.ThemeOverrides;
     }
+
+    /// <summary>
+    /// TS-40: the commit path of the studio's non-colour values (text size, density preset, depth, motion, reader scheme): the same route as
+    /// <see cref="CommitAsync"/> (a candidate copy, the window's settings path or a plain save). The caller commits only a changed set.
+    /// </summary>
+    internal static async Task CommitDimensionsAsync(Config committed, ThemeStudioDimensions dimensions, Func<Config, Task>? apply,
+        bool applyPublishesConfig = false)
+    {
+        ArgumentNullException.ThrowIfNull(committed);
+        ArgumentNullException.ThrowIfNull(dimensions);
+        Config candidate = committed.Clone();
+        dimensions.Normalized().WriteTo(candidate);
+        if (apply != null)
+        {
+            await apply(candidate);
+            if (applyPublishesConfig) return;
+        }
+        else
+        {
+            candidate.SaveConfig();
+            ThemeRuntime.TryApplyConfiguration(candidate, out _);
+        }
+        ThemeStudioDimensions.From(candidate).WriteTo(committed);
+    }
 }

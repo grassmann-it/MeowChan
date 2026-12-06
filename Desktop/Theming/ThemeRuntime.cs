@@ -106,6 +106,10 @@ internal sealed class ThemeRuntimeHost
         if (system != _system) TryApplyConfiguration(_document, _legacy, _personal, system, out _);
     }
 
+    /// <summary>TS-40: puts a new personal layer (studio trial or rollback) on the running theme; colours and the document stay as they are.</summary>
+    internal bool ApplyPersonal(PersonalDesignOverrides personal) =>
+        TryApplyConfiguration(_document, _legacy, personal, _system, out _);
+
     /// <summary>The built-in base of a theme as read at startup.</summary>
     internal ThemePaletteBase BaseOf(ThemeTokenTheme theme) => _bases[theme];
 
@@ -295,19 +299,33 @@ internal static class ThemeRuntime
     internal static bool TryApplyConfiguration(Config config, out ThemeOverridesApplyResult? result) =>
         TryApplyConfiguration(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config, out result);
 
+    /// <param name="personal">TS-40: the personal layer to use instead of the profile's (the studio's trial); null uses the profile's.</param>
     internal static bool TryApplyConfiguration(ThemeTokenDocument? document, ThemeColorOverrides overrides,
-        Config config, out ThemeOverridesApplyResult? result)
+        Config config, out ThemeOverridesApplyResult? result, PersonalDesignOverrides? personal = null)
     {
         result = null;
         if (s_host is not { } host) return true;
         ResourceDictionary? previous = host.Generated;
         bool motionOff = host.PersonalMotionOff;
-        if (!host.TryApplyConfiguration(document, overrides, config.PersonalDesignTokens,
+        if (!host.TryApplyConfiguration(document, overrides, personal ?? config.PersonalDesignTokens,
             ReadSystemSignals(config.Animations), out result)) return false;
         s_motionSetting = config.Animations;
         if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
         if (host.PersonalMotionOff != motionOff) MotionPolicy.Refresh();
         if (result != null) LogRejected(result);
+        return true;
+    }
+
+    /// <summary>TS-40: applies a personal layer live (see <see cref="ThemeRuntimeHost.ApplyPersonal"/>); false when not installed or refused. UI thread.</summary>
+    internal static bool ApplyPersonal(PersonalDesignOverrides personal)
+    {
+        ArgumentNullException.ThrowIfNull(personal);
+        if (s_host is not { } host) return false;
+        ResourceDictionary? previous = host.Generated;
+        bool motionOff = host.PersonalMotionOff;
+        if (!host.ApplyPersonal(personal)) return false;
+        if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
+        if (host.PersonalMotionOff != motionOff) MotionPolicy.Refresh();
         return true;
     }
 
