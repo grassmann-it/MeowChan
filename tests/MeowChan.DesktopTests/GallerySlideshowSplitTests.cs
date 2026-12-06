@@ -2,10 +2,16 @@ using System.Text.Json;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
@@ -220,6 +226,247 @@ public sealed class GallerySlideshowSplitTests : IDisposable
         Texts.SetLanguage("de");
         Assert.Equal("Diashow-Einstellungen", GalleryPlaybackCatalog.Get("viewer.playback.menu"));
     }
+
+    // ---- deferred open focus guard (r15-a-g2) ----
+
+    [Fact]
+    public void ClosingTheSlideshowMenuBeforeLoadedDoesNotMoveFocusIntoReturnedSettings() =>
+        WithSlideshowGallery(GalleryPlaybackMode.Slideshow, (viewer, host, outside) =>
+        {
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.True(viewer.IsSlideshowSettingsLent);
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Assert.False(viewer.IsSlideshowMenuOpen);
+            Assert.False(viewer.IsSlideshowSettingsLent);
+
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.Same(outside, host.FocusManager!.GetFocusedElement());
+
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(viewer.IsSlideshowMenuOpen);
+            Assert.False(viewer.IsSlideshowSettingsLent);
+            Assert.False(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+            Assert.Same(outside, host.FocusManager.GetFocusedElement());
+
+            // Also when the returned panel immediately becomes visible inside the "⋯" overflow menu before Loaded runs,
+            // the stale slideshow open callback must not move focus into the returned settings panel.
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Assert.False(viewer.IsSlideshowSettingsLent);
+
+            bool returnedSettingsFocused = false;
+            EventHandler<FocusChangedEventArgs> onGotFocus = (_, _) => returnedSettingsFocused = true;
+            viewer.SlideshowSettingsPanel.GotFocus += onGotFocus;
+            try
+            {
+                viewer.SetOverflowOpen(true);
+                host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.False(viewer.IsSlideshowMenuOpen);
+                Assert.False(viewer.IsSlideshowSettingsLent);
+                Assert.False(returnedSettingsFocused);
+                Assert.False(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+            }
+            finally
+            {
+                viewer.SlideshowSettingsPanel.GotFocus -= onGotFocus;
+                viewer.SetOverflowOpen(false);
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void ClosingAndReopeningTheSlideshowMenuBeforeLoadedInvalidatesTheStaleCallback() =>
+        WithSlideshowGallery(GalleryPlaybackMode.Slideshow, (viewer, host, outside) =>
+        {
+            // First open captures `outside` as focusAtOpen; closing and reopening under a new focus origin must
+            // invalidate the first callback by revision even when focus returns to `outside` before Loaded runs.
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.Same(outside, host.FocusManager!.GetFocusedElement());
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.Same(outside, host.FocusManager.GetFocusedElement());
+
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.True(viewer.IsSlideshowSettingsLent);
+            Assert.Same(outside, host.FocusManager.GetFocusedElement());
+            Assert.False(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+
+            // When reopened without an intervening focus move, only the newest open callback runs and focuses seconds.
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            NumericUpDown seconds = Assert.Single(
+                viewer.SlideshowSettingsPanel.GetVisualDescendants().OfType<NumericUpDown>(),
+                control => control.Name == "GallerySlideshowSecondsInput");
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.True(seconds.IsKeyboardFocusWithin);
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+        });
+
+    [Fact]
+    public void FocusingAnotherControlBeforeLoadedPreventsTheSlideshowMenuFromStealingFocus() =>
+        WithSlideshowGallery(GalleryPlaybackMode.Slideshow, (viewer, host, outside) =>
+        {
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+
+            Assert.True(outside.Focus(NavigationMethod.Tab));
+            Assert.Same(outside, host.FocusManager!.GetFocusedElement());
+
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.True(viewer.IsSlideshowSettingsLent);
+            Assert.Same(outside, host.FocusManager.GetFocusedElement());
+            Assert.False(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+
+            // Another control inside the gallery toolbar keeps focus as well.
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+
+            Assert.True(viewer.OverflowButton.Focus(NavigationMethod.Tab));
+            Assert.Same(viewer.OverflowButton, host.FocusManager.GetFocusedElement());
+
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.Same(viewer.OverflowButton, host.FocusManager.GetFocusedElement());
+            Assert.False(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+        });
+
+    [Fact]
+    public void RegularSlideshowMenuOpenFocusesSecondsInSlideshowModeAndFirstRowInManualMode()
+    {
+        WithSlideshowGallery(GalleryPlaybackMode.Slideshow, (viewer, host, _) =>
+        {
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            NumericUpDown seconds = Assert.Single(
+                viewer.SlideshowSettingsPanel.GetVisualDescendants().OfType<NumericUpDown>(),
+                control => control.Name == "GallerySlideshowSecondsInput");
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.True(viewer.IsSlideshowSettingsLent);
+            Assert.True(seconds.IsEffectivelyVisible);
+            Assert.True(seconds.IsKeyboardFocusWithin);
+            Assert.True(viewer.SlideshowSettingsPanel.IsKeyboardFocusWithin);
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+        });
+
+        WithSlideshowGallery(GalleryPlaybackMode.Manual, (viewer, host, _) =>
+        {
+            Assert.True(viewer.SlideshowMenuButton.Focus(NavigationMethod.Tab));
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            ToggleButton repeat = Assert.Single(
+                viewer.SlideshowSettingsPanel.GetVisualDescendants().OfType<ToggleButton>(),
+                control => control.Name == "GalleryVideoRepeatToggle");
+            Assert.True(viewer.IsSlideshowMenuOpen);
+            Assert.True(viewer.IsSlideshowSettingsLent);
+            Assert.True(repeat.IsEffectivelyVisible);
+            Assert.True(repeat.IsKeyboardFocusWithin);
+            Assert.Same(repeat, host.FocusManager!.GetFocusedElement());
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+        });
+    }
+
+    [Fact]
+    public void SlideshowMenuFocusGuardAllowsOriginAndFlyoutTreeButPreservesOtherControls() =>
+        WithSlideshowGallery(GalleryPlaybackMode.Slideshow, (viewer, host, outside) =>
+        {
+            Assert.True(viewer.SetSlideshowMenuOpen(true));
+            host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            ScrollViewer flyoutHost = Assert.IsType<ScrollViewer>(viewer.SlideshowSettingsPanel.FindAncestorOfType<ScrollViewer>());
+            IInputElement toggle = Assert.IsAssignableFrom<IInputElement>(viewer.SlideshowSplit.Children[0]);
+
+            Assert.True(viewer.ShouldFocusSlideshowMenu(viewer.SlideshowMenuButton, null));
+            Assert.True(viewer.ShouldFocusSlideshowMenu(outside, outside));
+            Assert.True(viewer.ShouldFocusSlideshowMenu(null, viewer.SlideshowMenuButton));
+            Assert.True(viewer.ShouldFocusSlideshowMenu(null, toggle));
+            Assert.True(viewer.ShouldFocusSlideshowMenu(null, flyoutHost));
+            Assert.True(viewer.ShouldFocusSlideshowMenu(null, viewer));
+            Assert.True(viewer.ShouldFocusSlideshowMenu(null, viewer.SlideshowSettingsPanel));
+            Assert.True(viewer.ShouldFocusSlideshowMenu(null, host));
+
+            Assert.False(viewer.ShouldFocusSlideshowMenu(viewer.SlideshowMenuButton, outside));
+            Assert.False(viewer.ShouldFocusSlideshowMenu(viewer.SlideshowMenuButton, viewer.OverflowButton));
+
+            Assert.True(viewer.SetSlideshowMenuOpen(false));
+            Dispatcher.UIThread.RunJobs();
+        });
+
+    private static void WithSlideshowGallery(GalleryPlaybackMode mode, Action<GalleryViewer, Window, Button> test) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruComponentDispatcher.Wait(ExerciseAsync());
+
+        async Task ExerciseAsync()
+        {
+            await using var viewer = new GalleryViewer();
+            viewer.ApplyWorkView(WorkView.Advanced);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(Mode: mode, OverlayControls: false));
+            viewer.SetPosition("1 of 8", true, true);
+            Button outside = new() { Name = "OutsideFocusTarget", Content = "Outside" };
+            Grid content = new() { RowDefinitions = new RowDefinitions("Auto,*") };
+            content.Children.Add(outside);
+            content.Children.Add(viewer);
+            Grid.SetRow(viewer, 1);
+            Window host = new() { Width = 1440, Height = 900, Content = content, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                host.Show();
+                host.PlatformImpl!.Activated?.Invoke();
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                test(viewer, host, outside);
+            }
+            finally
+            {
+                host.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        }
+    });
 
     private static string ReadSource(string path)
     {
