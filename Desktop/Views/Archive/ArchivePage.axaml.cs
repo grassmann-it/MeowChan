@@ -1077,7 +1077,8 @@ public partial class ArchivePage : UserControl
             }
         }
         using var decode = PerformanceDiagnostics.Measure("gallery.thumbnail.decode", request, asset: row.Asset.AssetId);
-        using SKManagedStream managed = new(stream, disposeManagedStream: false);
+        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(stream);
+        using SKManagedStream managed = new(metered ?? stream, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(managed);
         if (codec == null) throw new InvalidDataException(Texts.T("archive.invalidImage"));
         PixelSize shown = ImageOrientation.DisplaySize(codec); // as displayed: a rotated photo has its width and height exchanged

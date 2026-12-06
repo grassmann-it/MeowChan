@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Gallery;
+using MeowChan.Storage;
 using SkiaSharp;
 
 namespace MeowChan.Desktop;
@@ -86,7 +87,8 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
     /// Replaces the running preload with the immutable bounded window. The returned task ends when the work is done or cancelled
     /// and never throws.
     /// </summary>
-    internal Task Schedule(GalleryPreloadWindow window, GalleryDecodeRequest.Fit fit, Func<GalleryEntry, bool>? allowsMedia = null)
+    internal Task Schedule(GalleryPreloadWindow window, GalleryDecodeRequest.Fit fit, Func<GalleryEntry, bool>? allowsMedia = null,
+        Func<IntegrityReadMeter.Scope>? measureBackgroundReads = null)
     {
         ArgumentNullException.ThrowIfNull(window);
         Cancel();
@@ -97,7 +99,7 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
         // RunAsync may reach identity/stat/hash work before its first await when the delay is zero or an await completes inline.
         // Queue the whole runner explicitly: Task.Yield would resume on the caller's context, while this keeps every filesystem
         // operation below on the pool even for a completed delay/verification task.
-        return Task.Run(() => RunAsync(window, fit, source, allowsMedia), CancellationToken.None);
+        return Task.Run(() => RunAsync(window, fit, source, allowsMedia, measureBackgroundReads), CancellationToken.None);
     }
 
     /// <summary>
@@ -123,12 +125,13 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
     }
 
     private async Task RunAsync(GalleryPreloadWindow preloadWindow, GalleryDecodeRequest.Fit fit, CancellationTokenSource source,
-        Func<GalleryEntry, bool>? allowsMedia)
+        Func<GalleryEntry, bool>? allowsMedia, Func<IntegrityReadMeter.Scope>? measureBackgroundReads)
     {
         CancellationToken token = source.Token;
         try
         {
             if (_delay > TimeSpan.Zero) await Task.Delay(_delay, token).ConfigureAwait(false);
+            using IntegrityReadMeter.Scope? reads = measureBackgroundReads?.Invoke();
             long budget = _cache.BudgetBytes;
             // The memory of the window: the shown image plus what was kept or decoded for its neighbors. Upper bound of an image
             // not decoded yet: the whole viewport.

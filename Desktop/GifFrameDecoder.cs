@@ -7,7 +7,9 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using MeowChan.Downloader;
 using MeowChan.Gallery;
+using MeowChan.Storage;
 using SkiaSharp;
 
 namespace MeowChan.Desktop;
@@ -140,11 +142,22 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         return declared;
     }
 
-    private static async Task<bool> NeedsWebpFrameCountAsync(Stream source, CancellationToken token)
+    private static async Task<bool> NeedsWebpFrameCountAsync(Stream source, CancellationToken token, BandwidthLimiter? limit = null)
     {
         const int extendedHeaderLength = 30;
         byte[] header = new byte[(int)Math.Min(source.Length, extendedHeaderLength)];
-        await source.ReadExactlyAsync(header.AsMemory(), token).ConfigureAwait(false);
+        if (limit == null)
+            await source.ReadExactlyAsync(header.AsMemory(), token).ConfigureAwait(false);
+        else
+        {
+            int offset = 0;
+            while (offset < header.Length)
+            {
+                int read = await GalleryImageDecoder.ReadBudgetedAsync(source, header.AsMemory(offset), limit, token).ConfigureAwait(false);
+                if (read == 0) throw new EndOfStreamException();
+                offset += read;
+            }
+        }
         if (!HasWebpHeader(header)) return false;
         long declared = ValidateWebpLength(header, source.Length);
         ReadOnlySpan<byte> chunk = header.AsSpan(12);
@@ -210,13 +223,16 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         await using Stream raw = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
         using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
         Stream source = metered ?? raw;
-        if (!await NeedsWebpFrameCountAsync(source, token).ConfigureAwait(false)) return false;
+        BandwidthLimiter? limit = IntegrityReadMeter.ReadLimit;
+        if (!await NeedsWebpFrameCountAsync(source, token, limit).ConfigureAwait(false)) return false;
+        source.Position = 0;
+        using MemoryStream? buffered = limit == null ? null : new(
+            await GalleryImageDecoder.BufferBudgetedSourceAsync(source, entry.Asset.Length, limit, token).ConfigureAwait(false), writable: false);
         await GlobalGifGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             token.ThrowIfCancellationRequested();
-            source.Position = 0;
-            using SKManagedStream managed = new(source, disposeManagedStream: false);
+            using SKManagedStream managed = new(buffered ?? source, disposeManagedStream: false);
             using SKCodec? codec = SKCodec.Create(managed);
             bool animated = codec is { EncodedFormat: SKEncodedImageFormat.Webp, FrameCount: > 1 };
             token.ThrowIfCancellationRequested();

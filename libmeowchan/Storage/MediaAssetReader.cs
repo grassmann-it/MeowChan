@@ -270,6 +270,7 @@ public sealed class MediaAssetSnapshot
                 }
                 hash.AppendData(buffer, 0, read);
             }
+            token.ThrowIfCancellationRequested();
             byte[] digest = hash.GetHashAndReset();
             hashed?.Invoke(path);
             return digest;

@@ -1,8 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Diagnostics;
 using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Http;
@@ -14,8 +17,100 @@ using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Avalonia global state")]
 public sealed class MediaDiskReadMeteringTests
 {
+    [Fact]
+    public async Task GalleryPreloadBudgetsVerificationAndDecoderInputWithoutHoldingTheForegroundGate()
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        using TempDirectory temp = new();
+        byte[] png = EncodePng(40, 20);
+        Assert.InRange(png.Length, 1, 64 * 1024);
+        GalleryEntry shown = await CreateImageEntryAsync(temp.Path, "shown", png);
+        GalleryEntry neighbor = await CreateImageEntryAsync(temp.Path, "neighbor", png);
+        GalleryImageCache<Bitmap> cache = new(bitmap => bitmap.PixelSize);
+        GalleryPreloader<Bitmap> preloader = new(cache, GalleryImageDecoder.DecodeBackgroundAsync, TimeSpan.Zero);
+        GalleryPreloadWindow window = GalleryPreloadWindow.Capture([shown, neighbor], 0, ahead: 1, behind: 0);
+        GalleryDecodeRequest.Fit fit = new(40, 20);
+        CountingClock clock = new();
+        BandwidthLimiter limiter = new(1, clock);
+        Func<long>? counted = null;
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        Task preload = preloader.Schedule(window, fit, measureBackgroundReads: () =>
+        {
+            IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure(limiter);
+            counted = () => scope.Bytes;
+            return scope;
+        });
+
+        try
+        {
+            await AssertBudgetPauseAsync(1, png.LongLength); // full verification hash
+            await AssertBudgetPauseAsync(2, 2 * png.LongLength); // separately read the verified input for Skia
+            await preload.WaitAsync(timeout.Token);
+            Assert.Equal(1, preloader.Decoded);
+            Assert.Equal(2 * png.LongLength, counted!());
+        }
+        finally
+        {
+            preloader.Cancel();
+            await preload;
+            cache.Clear();
+        }
+
+        async Task AssertBudgetPauseAsync(int timerCount, long expectedBytes)
+        {
+            Task timer = clock.WaitForTimerCountAsync(timerCount, timeout.Token);
+            Assert.Same(timer, await Task.WhenAny(timer, preload));
+            await timer;
+            Assert.NotNull(counted);
+            Assert.Equal(expectedBytes, counted!());
+            Assert.Equal(0, preloader.Decoded);
+            (Bitmap image, _) = await GalleryImageDecoder.DecodeAsync(shown, fit, timeout.Token);
+            using (image) Assert.Equal(new PixelSize(40, 20), image.PixelSize);
+            Assert.False(preload.IsCompleted);
+            clock.Advance(TimeSpan.FromSeconds(png.Length + 1));
+        }
+    }
+
+    [Fact]
+    public async Task ThumbnailDiskCacheMissCountsOriginalReadsOnVerificationMemoHit()
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        using TempDirectory temp = new();
+        GalleryEntry entry = await CreateImageEntryAsync(temp.Path, "tile", EncodePng(40, 20));
+        VerifiedFileMemo memo = new();
+        await using (await entry.Manifest.OpenSessionVerifiedReadAsync(entry.Asset.AssetId, memo)) { }
+        // A Windows volume without a usable change journal never produces a memo hit.
+        if (OperatingSystem.IsWindows() && memo.Count == 0) return;
+        Assert.Equal(1, memo.Count);
+
+        int previousBudgetMiB = (int)(ImageTileDiskCache.BudgetBytes / (1024 * 1024));
+        ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault);
+        try
+        {
+            const int width = 240, height = 180;
+            string tilePath = Assert.IsType<string>(ImageTileDiskCache.PathFor(
+                ImageTileDiskCache.DirectoryFor(entry.Manifest), entry.Asset, width, height));
+            Assert.False(File.Exists(tilePath));
+
+            using var diagnostics = PerformanceDiagnostics.BeginRun("thumbnail-memo", "", "", countEveryEvent: true);
+            SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+            long before = Volatile.Read(ref local.DiskRead);
+            using Bitmap? bitmap = await ArchivePage.DecodeThumbnailAsync(new ArchiveAssetRow(entry.Manifest, entry.Asset),
+                CancellationToken.None, width, height, verifiedFiles: memo, persistTile: true);
+            Assert.NotNull(bitmap);
+            Assert.Equal(new PixelSize(40, 20), bitmap!.PixelSize);
+            Assert.True(File.Exists(tilePath));
+            Assert.Equal("remembered", Assert.Single(diagnostics.Snapshot().Events, item =>
+                item.Phase == "media.original.verify" && item.Asset == entry.Asset.AssetId
+                && item.Outcome is "remembered" or "verified").Outcome);
+            Assert.True(Volatile.Read(ref local.DiskRead) - before > 0);
+        }
+        finally { ImageTileDiskCache.Configure(previousBudgetMiB); }
+    }
+
     [Fact]
     public async Task ReaderPreviewHeaderProbeAndOrientationFilterCountAndThrottleDiskReads()
     {
@@ -177,7 +272,7 @@ public sealed class MediaDiskReadMeteringTests
     }
 
     [Fact]
-    public async Task GalleryInspectGifFrameDecoderAndSidecarImportCountDiskReads()
+    public async Task GalleryInspectAndGifFrameDecoderCountDiskReads()
     {
         using TempDirectory temp = new();
         SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
@@ -226,14 +321,20 @@ public sealed class MediaDiskReadMeteringTests
             Assert.Equal(2, decoder!.FrameCount);
         }
         Assert.True(Volatile.Read(ref local.DiskRead) - beforeGif >= gif.Length);
+    }
 
+    [Fact]
+    public async Task SidecarImportCountsExactlyOneReadOfThePayload()
+    {
+        using TempDirectory temp = new();
         string sidecarPath = Path.Combine(temp.Path, "tags.png.json");
         byte[] sidecarBytes = Encoding.UTF8.GetBytes("""{"metadata":{"tags":["landscape","night"]}}""");
         await File.WriteAllBytesAsync(sidecarPath, sidecarBytes);
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
         long beforeSidecar = Volatile.Read(ref local.DiskRead);
         MediaSidecarImport importedSidecar = await MediaSidecarImport.ReadAsync(sidecarPath, CancellationToken.None);
         Assert.Equal(new[] { "landscape", "night" }, importedSidecar.Tags);
-        Assert.True(Volatile.Read(ref local.DiskRead) - beforeSidecar >= sidecarBytes.Length);
+        Assert.Equal(sidecarBytes.LongLength, Volatile.Read(ref local.DiskRead) - beforeSidecar);
     }
 
     [Fact]
@@ -288,14 +389,16 @@ public sealed class MediaDiskReadMeteringTests
             Assert.Equal(0, raw.Position);
             Assert.True(File.Exists(copy.Path));
         }
-        Assert.True(Volatile.Read(ref local.DiskRead) - beforeRaw >= payload.Length);
+        Assert.Equal(payload.LongLength, Volatile.Read(ref local.DiskRead) - beforeRaw);
 
         // An already-metered stream (such as GalleryVideoPlayer's stream) must not be double-counted.
         SourceCounters isolated = new();
         await using FileStream second = File.OpenRead(path);
         await using GalleryDiskReadStream metered = new(second, isolated, leaveOpen: true);
+        long beforeMetered = Volatile.Read(ref local.DiskRead);
         using VerifiedVideoFile secondCopy = await VideoNativeInput.MaterializeAsync(metered, "clip.webm", CancellationToken.None);
-        Assert.Equal(payload.Length, Volatile.Read(ref isolated.DiskRead));
+        Assert.Equal(payload.LongLength, Volatile.Read(ref isolated.DiskRead));
+        Assert.Equal(0L, Volatile.Read(ref local.DiskRead) - beforeMetered);
         Assert.Equal(0, metered.Position);
     }
 
@@ -349,6 +452,33 @@ public sealed class MediaDiskReadMeteringTests
         for (int index = 0; index < frames; index++) bytes.Write(frame);
         bytes.WriteByte(59);
         return bytes.ToArray();
+    }
+
+    private static async Task<GalleryEntry> CreateImageEntryAsync(string profile, string name, byte[] png)
+    {
+        string directory = Directory.CreateDirectory(Path.Combine(profile, name)).FullName;
+        string file = name + ".png";
+        await File.WriteAllBytesAsync(Path.Combine(directory, file), png);
+        await File.WriteAllTextAsync(Path.Combine(directory, MediaStore.ManifestFileName), JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            Entries = new Dictionary<string, object>
+            {
+                [file] = new
+                {
+                    MediaIdentifier = name,
+                    SourceUrl = "https://offline.invalid/" + file,
+                    FileName = file,
+                    Length = png.Length,
+                    Sha256 = Convert.ToHexString(SHA256.HashData(png)),
+                    Md5 = Convert.ToBase64String(MD5.HashData(png))
+                }
+            }
+        }));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, profile, CancellationToken.None);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        return new(new GalleryAssetKey(new ResourceId("s", "b", "1"), directory, asset.AssetId),
+            manifest, asset, null, null, false, false);
     }
 
     private static byte[] EncodePng(int width, int height)
