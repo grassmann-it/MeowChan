@@ -27,6 +27,7 @@ public partial class MainWindow
         if (_isClosing || !IsSimilarEntryAllowed(source)) return;
         OpenSimilarPhotosWindow(
             sourceName: source.Name ?? source.MediaId ?? source.AssetId,
+            sourceIsVideo: source.Kind == SavedMediaKind.Video,
             searchAsync: token => _session.FindSimilarPhotosAsync(source, token));
     }
 
@@ -35,10 +36,11 @@ public partial class MainWindow
         if (_isClosing || !_session.AllowsLocalMediaThread(source.Key.Thread)) return;
         OpenSimilarPhotosWindow(
             sourceName: source.Asset.OriginalFileName ?? source.Asset.RequestedFileName ?? source.Asset.AssetId,
+            sourceIsVideo: source.Kind == SavedMediaKind.Video,
             searchAsync: token => _session.FindSimilarPhotosAsync(source, token));
     }
 
-    private void OpenSimilarPhotosWindow(string? sourceName, Func<CancellationToken, Task<PhotoHashSearchResult>> searchAsync)
+    private void OpenSimilarPhotosWindow(string? sourceName, bool sourceIsVideo, Func<CancellationToken, Task<PhotoHashSearchResult>> searchAsync)
     {
         if (_isClosing) return;
         CloseSimilarPhotosWindow();
@@ -52,8 +54,9 @@ public partial class MainWindow
             ReleaseThumbnail: MediaTileThumbnails.Release,
             OpenEntryAsync: OpenSimilarMatchInGalleryAsync,
             ShowInThreadAsync: ShowSimilarMatchInThreadAsync,
-            OpenSettings: OpenPhotoHashSettings,
-            SourceName: sourceName);
+            OpenSettings: () => OpenPhotoHashSettings(sourceIsVideo && _session.Config.PhotoHashEnabled),
+            SourceName: sourceName,
+            SourceIsVideo: sourceIsVideo);
 
         SimilarPhotosWindow? created = new(services);
         try
@@ -102,7 +105,7 @@ public partial class MainWindow
     private bool IsSimilarEntryAllowed(MediaLibraryEntry entry)
     {
         if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)) return true;
-        return _session.ReadLocalMediaBoundary().Allows(entry);
+        return entry.Kind == SavedMediaKind.Video ? _session.AllowsCurrentPhotoBooruOccurrence(entry) : _session.ReadLocalMediaBoundary().Allows(entry);
     }
 
     private BooruPreviewTreatment SimilarPreviewTreatment(MediaLibraryEntry entry)
@@ -295,11 +298,11 @@ public partial class MainWindow
         if (!_isClosing) Activate();
     }
 
-    private void OpenPhotoHashSettings()
+    private void OpenPhotoHashSettings(bool video)
     {
         if (_isClosing) return;
         if (_gallery != null) CloseGallery(restoreOrigin: false);
-        ShowSettingsAt(SettingsFieldId.PhotoHashEnabled);
+        ShowSettingsAt(video ? SettingsFieldId.PhotoHashVideoPostersEnabled : SettingsFieldId.PhotoHashEnabled);
         Activate();
     }
 

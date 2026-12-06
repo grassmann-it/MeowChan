@@ -64,6 +64,7 @@ internal sealed class VideoPosterAttemptDiagnostics
 
 internal static class VideoPosterCache
 {
+    internal const string DirectoryName = "video-posters-v1";
     internal const int MaximumPngBytes = 4 * 1024 * 1024;
     /// <summary>Default size of the cache (the limit is a setting, Settings, Storage and limits).</summary>
     internal const long DefaultCacheBytes = 512L * 1024 * 1024;
@@ -160,7 +161,7 @@ internal static class VideoPosterCache
         // Prefer the actual owner of this manifest, including an upgraded working copy or a folder session.
         cacheDirectory ??= Path.Combine(
             manifest.ProfileDirectory ?? ProfileUpgrade.WorkingDirectoryFor(Config.GetConfigDirectory()),
-            "cache", "video-posters-v1");
+            "cache", DirectoryName);
         string directory = Path.GetFullPath(cacheDirectory);
         string path = Path.Combine(directory, asset.Sha256.ToLowerInvariant() + ".png");
         // A failure belongs to one saved file: another occurrence of the same bytes may still verify and decode.

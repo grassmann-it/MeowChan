@@ -47,6 +47,9 @@ public partial class SettingsEditor
         AddCatalogToggleRow(nameof(Config.PhotoHashEnabled), "budgets.photoHashEnabled", defaultValue: false,
             config => config.PhotoHashEnabled, (config, value) => config.PhotoHashEnabled = value,
             host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogToggleRow(nameof(Config.PhotoHashVideoPostersEnabled), "budgets.photoHashVideoPostersEnabled", defaultValue: false,
+            config => config.PhotoHashVideoPostersEnabled, (config, value) => config.PhotoHashVideoPostersEnabled = value,
+            host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         AddCatalogLimitRow(nameof(Config.PhotoHashDistance), "budgets.photoHashDistance", 8, 0, 64,
             config => config.PhotoHashDistance, (config, value) => config.PhotoHashDistance = value,
             "settings.unitBits", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);

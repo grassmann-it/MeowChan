@@ -2776,6 +2776,7 @@ namespace MeowChan
                 FolderSourceHashParallelism = FolderSourceHashParallelism,
                 FolderSourceHashReadMiBPerMinute = FolderSourceHashReadMiBPerMinute,
                 PhotoHashEnabled = PhotoHashEnabled,
+                PhotoHashVideoPostersEnabled = PhotoHashVideoPostersEnabled,
                 PhotoHashDistance = PhotoHashDistance,
                 PhotoHashMaxResults = PhotoHashMaxResults,
                 PhotoHashCpuPercent = PhotoHashCpuPercent,

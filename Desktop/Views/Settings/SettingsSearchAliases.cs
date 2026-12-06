@@ -129,6 +129,7 @@ internal static class SettingsSearchAliases
         ["TaggingCardsDefault"] = "cards tinder karten kartenmodus card mode start default beginnen standard",
         ["FolderSourceHashReadMiBPerMinute"] = "folder phash perceptual hash similarity throughput read budget bandwidth mib min ordner foto ähnlichkeit durchsatz lesebudget",
         ["PhotoHashEnabled"] = "phash perceptual hash similar photos duplicate visual similarity index foto ähnlich ähnliche duplikat wahrnehmung",
+        ["PhotoHashVideoPostersEnabled"] = "phash video poster thumbnail similarity ähnlich vorschaubild standbild",
         ["PhotoHashDistance"] = "phash perceptual hash hamming distance bits threshold similar photos abstand schwelle bit ähnlich",
         ["PhotoHashMaxResults"] = "phash similar photos max results limit count treffer ergebnisse anzahl",
         ["PhotoHashCpuPercent"] = "phash similar photos cpu target background throttle prozent hintergrund drosseln",
