@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.VisualTree;
@@ -122,7 +123,7 @@ public sealed partial class TaggingPage
                 PerformersAvailable = TagServices?.Persons != null,
                 IsCurrent = () => !_queueWork.Ended && IsEffectivelyVisible && !decisionLifetime.IsCancellationRequested,
                 RestoreFocus = true,
-                FocusFallback = () => FocusListNow(focusAfterClose ?? lead.Key),
+                FocusFallback = method => FocusListNow(focusAfterClose ?? lead.Key, method),
                 Name = "TaggingTagPopover",
                 Decision = decision
             };
@@ -173,16 +174,16 @@ public sealed partial class TaggingPage
 
     // The count button can disappear after the first tag was saved. Return to the sidebar cursor
     // or the edited row, which can be outside the current selection.
-    private bool FocusListNow(TagQueueKey preferred)
+    private bool FocusListNow(TagQueueKey preferred, NavigationMethod method = NavigationMethod.Unspecified)
     {
         if (_queueWork.Ended || !ActiveList.IsEffectivelyVisible) return false;
         if (RowForPanel(preferred) is { } row)
         {
             ActiveList.ScrollIntoView(row);
-            if (ActiveList.ContainerFromItem(row) is Control target && target.Focus()) return true;
+            if (ActiveList.ContainerFromItem(row) is Control target && target.Focus(method)) return true;
         }
-        if (ActiveList.SelectedIndex >= 0 && ActiveList.ContainerFromIndex(ActiveList.SelectedIndex) is Control selected && selected.Focus()) return true;
-        return ActiveList.Focus();
+        if (ActiveList.SelectedIndex >= 0 && ActiveList.ContainerFromIndex(ActiveList.SelectedIndex) is Control selected && selected.Focus(method)) return true;
+        return ActiveList.Focus(method);
     }
 
     /// <summary>Adds or removes an own tag on the occurrences of the selection; the dialog lists them and tags all by default.</summary>

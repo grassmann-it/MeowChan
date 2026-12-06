@@ -19,7 +19,7 @@ internal sealed class PanelCloseButton : Button
         Width = Height = Size;
         MinWidth = MinHeight = 0;
         Padding = BorderThickness = default;
-        Path icon = WorkspaceIcons.Create(WorkspaceIcons.Close, inheritForeground: false);
+        Path icon = WorkspaceIcons.CreatePath(WorkspaceIcons.Close, inheritForeground: false);
         icon[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
         Content = icon;
         WorkspaceIcons.MakeSquare(this, WorkspaceIcons.Close, "", subtle: false);

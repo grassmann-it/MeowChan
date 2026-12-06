@@ -117,8 +117,10 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
     private void Park(Control item)
     {
         Control? successor = null;
+        NavigationMethod method = NavigationMethod.Unspecified;
         if (item.IsKeyboardFocusWithin)
         {
+            method = WorkspaceFocusInput.ForTransfer(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control);
             int index = Children.IndexOf(item);
             for (int next = index + 1; next < Children.Count && successor == null; next++)
                 successor = FindFocusableStanding(Children[next]);
@@ -133,7 +135,7 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
             object? current = topLevel?.FocusManager?.GetFocusedElement();
             if ((current == null || ReferenceEquals(current, item) || ReferenceEquals(current, topLevel))
                 && successor.IsEffectivelyVisible && successor.IsEffectivelyEnabled)
-                successor.Focus(NavigationMethod.Tab);
+                successor.Focus(method);
         }, DispatcherPriority.Loaded);
     }
 

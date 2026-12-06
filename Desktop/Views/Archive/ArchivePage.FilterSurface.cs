@@ -46,11 +46,11 @@ public partial class ArchivePage
         ArchiveFilterSurface.Margin = new Thickness(4, 4, 4, 0);
     }
 
-    private void RestoreArchiveFilterFocus() => Dispatcher.UIThread.Post(() =>
+    private void RestoreArchiveFilterFocus(NavigationMethod method) => Dispatcher.UIThread.Post(() =>
     {
         if (_ended || IsFilterSurfaceOpen) return;
         Control target = _threadTable ? ArchiveThreadTable : ItemOrList(ArchiveThreads, ArchiveLead);
-        if (!target.IsKeyboardFocusWithin && !target.Focus(NavigationMethod.Tab)) ArchiveScopedBox.Focus(NavigationMethod.Tab);
+        if (!target.IsKeyboardFocusWithin && !target.Focus(method)) ArchiveScopedBox.Focus(method);
     }, DispatcherPriority.Input);
 
     // The surface names itself and carries its cross (MD4 overlay header); both follow the language and the cross keeps its name.
@@ -66,10 +66,10 @@ public partial class ArchivePage
     internal void ToggleFilterSurfaceByShortcut()
     {
         if (_ended) return;
-        if (IsFilterSurfaceOpen) { CloseFilterSurface(restoreFocus: true); return; }
+        if (IsFilterSurfaceOpen) { _filterSurface.Close(restoreFocus: true, NavigationMethod.Tab); return; }
         ShowThreadListForListCommand();
         ArchiveFilters.IsChecked = true;
-        _filterSurface.FocusFirstField();
+        _filterSurface.FocusFirstField(NavigationMethod.Tab);
     }
 
     internal void CloseFilterSurface(bool restoreFocus) => _filterSurface.Close(restoreFocus);
@@ -80,9 +80,10 @@ public partial class ArchivePage
     // new request was actually applied, so invalid drafts stay visible for repair.
     private async void OnFilterApplyClick(object? sender, RoutedEventArgs e)
     {
+        NavigationMethod method = WorkspaceFocusInput.Current;
         var before = _appliedSearch;
         await ApplySearchAsync();
         if (!_ended && _invalidSearchEditor == null && !ReferenceEquals(before, _appliedSearch))
-            CloseFilterSurface(restoreFocus: true);
+            _filterSurface.Close(restoreFocus: true, method);
     }
 }

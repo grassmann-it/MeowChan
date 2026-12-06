@@ -152,7 +152,7 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
         InputElement[] candidates = slot.GetLogicalDescendants().OfType<InputElement>()
             .Where(element => element.Focusable && element.IsEffectivelyEnabled && element.IsEffectivelyVisible).ToArray();
         InputElement? target = candidates.FirstOrDefault(element => element is not SelectableTextBlock) ?? candidates.FirstOrDefault();
-        return target?.Focus(NavigationMethod.Tab) == true;
+        return target?.Focus() == true;
     }
 
     // ---- width ----

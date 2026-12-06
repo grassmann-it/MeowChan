@@ -9,6 +9,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 using MeowChan.Tags;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -70,7 +71,7 @@ public sealed class TaggingQueueRowLayoutTests
             TaggingQueueTileView tile = ById<TaggingQueueTileView>(tileItem, "TaggingQueueTile");
             Assert.Equal("#1", tile.NumberText.Text);
             TaggingQueueNextMarker tileMarker = Assert.Single(tile.GetVisualDescendants().OfType<TaggingQueueNextMarker>());
-            Assert.Same(chevron, MarkerMask(tileMarker));
+            Assert.Same(chevron, MarkerGeometry(tileMarker));
             Assert.Equal(Texts.T("tagging.page.next"), ToolTip.GetTip(tileMarker));
             Assert.StartsWith(tile.Row!.AccessibleName, AutomationProperties.GetName(tile));
             TextBlock groupLine = ById<TextBlock>(tile, "TaggingTileGroup");
@@ -138,7 +139,7 @@ public sealed class TaggingQueueRowLayoutTests
             Assert.Equal(row.Row!.AccessibleName, AutomationProperties.GetName(item));
             Assert.Equal(index == 0, marker.IsEffectivelyVisible);
             Assert.Equal(index == 0 ? Texts.T("tagging.page.next") : null, ToolTip.GetTip(marker));
-            return index == 0 ? MarkerMask(marker) : null;
+            return index == 0 ? MarkerGeometry(marker) : null;
         }
     });
 
@@ -148,6 +149,10 @@ public sealed class TaggingQueueRowLayoutTests
     private static T ById<T>(Visual root, string id) where T : Control =>
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
 
-    private static object? MarkerMask(TaggingQueueNextMarker marker) =>
-        Assert.IsType<ImageBrush>(Assert.IsType<Border>(marker.Child).OpacityMask).Source;
+    private static Geometry MarkerGeometry(TaggingQueueNextMarker marker)
+    {
+        IconGlyph glyph = Assert.IsType<IconGlyph>(marker.Child);
+        Assert.Equal(WorkspaceIcons.ChevronRight, glyph.Role);
+        return Assert.IsAssignableFrom<Geometry>(Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child).Data);
+    }
 }

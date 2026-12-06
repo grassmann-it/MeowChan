@@ -14,6 +14,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -115,7 +116,7 @@ public sealed class ReaderToolbarAppearanceTests
             var heart = Assert.IsType<Border>(favorite.Content);
             Assert.Equal(new Size(16, 16), heart.Bounds.Size);
             Assert.Equal(new Point(8, 8), heart.TranslatePoint(default, favorite));
-            var outline = Assert.IsType<Avalonia.Controls.Shapes.Path>(heart.Child);
+            var outline = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<IconGlyph>(heart.Child).Child);
             Assert.Null(outline.Fill);
             Assert.Equal(Token("Workspace.Text", theme), ColorOf(outline.Stroke));
             AssertChrome(Colors.Transparent, Colors.Transparent);
@@ -135,7 +136,7 @@ public sealed class ReaderToolbarAppearanceTests
 
             row.SetThreadFavorite(true, available: true, error: null);
             Settle(window);
-            var filled = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<Border>(favorite.Content).Child);
+            var filled = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<IconGlyph>(Assert.IsType<Border>(favorite.Content).Child).Child);
             Assert.Equal(Token("Workspace.Favorite", theme), ColorOf(filled.Fill));
             AssertChrome(Colors.Transparent, Colors.Transparent);
 

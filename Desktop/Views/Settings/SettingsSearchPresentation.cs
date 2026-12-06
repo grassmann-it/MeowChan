@@ -1,5 +1,6 @@
 using System;
 using Avalonia.Input;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
@@ -9,7 +10,7 @@ internal static class SettingsSearchChip
     /// <summary>The style class of the section chip in a result row (tests and smokes find it by it).</summary>
     internal const string ChipClass = "settings-search-section";
 
-    private const string Separator = " › ";
+    private const string Separator = Texts.BreadcrumbSeparator;
 
     /// <summary>The section of a hit and, when there is one, the group inside the section (null otherwise).</summary>
     internal static (string Section, string? Inner) Split(string? group)

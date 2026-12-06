@@ -324,7 +324,7 @@ public sealed partial class MenuIconLayoutTests
         WithWindow(viewer, _ =>
         {
             Button layout = viewer.LayoutButton;
-            var anchorIcon = Assert.IsType<Border>(Assert.IsType<StackPanel>(layout.Content).Children[0]);
+            var anchorIcon = Assert.IsType<Border>(Assert.IsType<GalleryToolbarActionContent>(layout.Content).Icon);
             AssertMask(layout, anchorIcon, CommandCatalog.Get(GalleryLayoutMenu.OpenCommandId).Icon);
             Assert.False(layout.Focusable);
             BooruResultActionsTests.Click(layout);

@@ -137,7 +137,7 @@
         <Setter Property="Template">
             <ControlTemplate TargetType="ComboBox">
                 <DataValidationErrors>
-                    <Grid ColumnDefinitions="*, Auto">
+                    <Grid Name="SelectorGrid" ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource Workspace.Layout.Space.IconText}">
                         <Border
                             Name="Background"
                             Grid.Column="0"
@@ -185,32 +185,19 @@
                             PlaceholderText="{TemplateBinding PlaceholderText}"
                             IsVisible="{TemplateBinding IsEditable}" />
 
-                        <Button
-                            Name="ClearButton"
-                            Grid.Column="1"
-                            Theme="{DynamicResource GlyphButton}"
-                            Width="{DynamicResource ComboBoxIconWidth}"
-                            Command="{ReflectionBinding $parent[ComboBox].Clear}"
-                            Content="{DynamicResource IconButtonClearData}"
-                            Focusable="False"
-                            IsVisible="False" />
-
-                        <PathIcon
-                            Name="DropDownGlyph"
-                            Grid.Column="1"
-                            Classes="menu-chevron-host"
-                            Width="{DynamicResource ComboBoxIconWidth}"
-                            VerticalAlignment="Center"
-                            Foreground="{DynamicResource Workspace.Muted}"
-                            RenderTransformOrigin="0.5,0.5"
-                            IsHitTestVisible="False"
-                            UseLayoutRounding="False">
-                            <PathIcon.Template>
-                                <ControlTemplate TargetType="PathIcon">
-                                    <Path controls:IconRole.Glyph="chevron-down" Stroke="{TemplateBinding Foreground}" />
-                                </ControlTemplate>
-                            </PathIcon.Template>
-                        </PathIcon>
+                        <Grid Grid.Column="1" ColumnDefinitions="Auto,Auto">
+                            <Border Name="GlyphSlotWidth" Width="{DynamicResource Workspace.Icon.Slot.Chevron}" />
+                            <Border Grid.Column="1" Width="{DynamicResource Workspace.Space.12}" />
+                            <controls:IconGlyph Name="DropDownGlyph" Role="chevron-down"
+                                                SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}"
+                                                Foreground="{DynamicResource Workspace.Muted}" />
+                            <Button Name="ClearButton" Grid.ColumnSpan="2"
+                                    Theme="{DynamicResource GlyphButton}" MinWidth="0" Padding="0"
+                                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                    Command="{ReflectionBinding $parent[ComboBox].Clear}"
+                                    Content="{DynamicResource IconButtonClearData}"
+                                    Focusable="False" IsVisible="False" />
+                        </Grid>
 
                         <Popup
                             Name="PART_Popup"
@@ -248,7 +235,7 @@
                 <Style Selector="^ /template/ Button#ClearButton">
                     <Setter Property="IsVisible" Value="{Binding $parent[ComboBox].SelectionBoxItem, Converter={x:Static ObjectConverters.IsNotNull}}" />
                 </Style>
-                <Style Selector="^ /template/ PathIcon#DropDownGlyph">
+                <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
                     <Setter Property="IsVisible" Value="{Binding $parent[ComboBox].SelectionBoxItem, Converter={x:Static ObjectConverters.IsNull}}" />
                 </Style>
             </Style>
@@ -262,6 +249,15 @@
         </Style>
         <Style Selector="^.Small">
             <Setter Property="MinHeight" Value="{DynamicResource ComboBoxSmallHeight}" />
+            <Style Selector="^ /template/ Grid#SelectorGrid">
+                <Setter Property="ColumnSpacing" Value="{DynamicResource Workspace.Layout.Space.IconText.Compact}" />
+            </Style>
+            <Style Selector="^ /template/ Border#GlyphSlotWidth">
+                <Setter Property="Width" Value="{DynamicResource Workspace.Icon.Slot.ChevronCompact}" />
+            </Style>
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
+                <Setter Property="SlotSize" Value="{DynamicResource Workspace.Icon.Slot.ChevronCompact}" />
+            </Style>
             <Style Selector="^ /template/ TextBox#PART_EditableTextBox">
                 <Setter Property="iri:ClassHelper.Classes" Value="Small" />
             </Style>
@@ -271,24 +267,34 @@
         <Style Selector="^:pointerover">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPointeroverBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPointeroverBorderBrush}" />
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+            </Style>
         </Style>
 
         <!--  Focus State  -->
-        <Style Selector="^:focus">
+        <Style Selector="^:focus-visible">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorFocusBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorFocusBorderBrush}" />
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+            </Style>
         </Style>
 
         <!--  Pressed State  -->
         <Style Selector="^:pressed">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPressedBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+            </Style>
         </Style>
 
         <Style Selector="^:dropdownopen">
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="RenderTransform" Value="rotate(180deg)" />
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+                <Setter Property="Role" Value="chevron-up" />
             </Style>
         </Style>
 
@@ -304,8 +310,9 @@
             <Style Selector="^ /template/ TextBlock#PlaceholderTextBlock">
                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
             </Style>
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="RenderTransform" Value="{x:Null}" />
+            <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
+                <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+                <Setter Property="Role" Value="chevron-down" />
             </Style>
         </Style>
         <!--  Error State  -->
@@ -321,7 +328,7 @@
                 <Setter Property="Background" Value="{DynamicResource DataValidationErrorsPressedBackground}" />
                 <Setter Property="BorderBrush" Value="Transparent" />
             </Style>
-            <Style Selector="^:focus /template/ Border#Background">
+            <Style Selector="^:focus-visible /template/ Border#Background">
                 <Setter Property="Background" Value="{DynamicResource DataValidationErrorsSelectedBackground}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource DataValidationErrorsSelectedBorderBrush}" />
             </Style>
@@ -345,7 +352,7 @@
                 <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorBorderedPressedBackground}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorBorderedPressedBorderBrush}" />
             </Style>
-            <Style Selector="^:focus /template/ Border#Background">
+            <Style Selector="^:focus-visible /template/ Border#Background">
                 <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorBorderedFocusBackground}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorBorderedFocusBorderBrush}" />
             </Style>
@@ -362,9 +369,9 @@
                 <Style Selector="^ /template/ TextBlock#PlaceholderTextBlock">
                     <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
                 </Style>
-                <Style Selector="^ /template/ PathIcon#DropDownGlyph">
+                <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
                     <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-                    <Setter Property="RenderTransform" Value="{x:Null}" />
+                    <Setter Property="Role" Value="chevron-down" />
                 </Style>
             </Style>
             <Style Selector="^:error">
@@ -380,7 +387,7 @@
                     <Setter Property="Background" Value="{DynamicResource DataValidationErrorsPressedBackground}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource DataValidationErrorsPressedBorderBrush}" />
                 </Style>
-                <Style Selector="^:focus /template/ Border#Background">
+                <Style Selector="^:focus-visible /template/ Border#Background">
                     <Setter Property="Background" Value="{DynamicResource DataValidationErrorsSelectedBackground}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource DataValidationErrorsSelectedBorderBrush}" />
                 </Style>

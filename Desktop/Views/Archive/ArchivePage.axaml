@@ -653,10 +653,12 @@
                                                                 <Button Grid.Column="1" Classes="link reader-reply-toggle" IsVisible="{Binding HasReplyToggle}"
                                                                         ToolTip.Tip="{Binding ReplyToggleLabel}" AutomationProperties.Name="{Binding ReplyToggleLabel}"
                                                                         Click="OnReplyToggleClick" VerticalAlignment="Center">
-                                                                    <StackPanel Orientation="Horizontal">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Layout.Space.IconText.Compact}">
                                                                         <TextBlock Text="{Binding BacklinkCountLabel}" Classes="reader-meta tnum" VerticalAlignment="Center" />
-                                                                        <Path Classes="reader-reply-chevron after-label" Classes.expanded="{Binding RepliesExpanded}"
-                                                                              controls:IconRole.Glyph="chevron-right" Stroke="{DynamicResource Reader.Muted}" />
+                                                                        <controls:IconGlyph Role="chevron-right" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}"
+                                                                                            IsVisible="{Binding !RepliesExpanded}" />
+                                                                        <controls:IconGlyph Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}"
+                                                                                            IsVisible="{Binding RepliesExpanded}" />
                                                                     </StackPanel>
                                                                 </Button>
                                                             </Grid>

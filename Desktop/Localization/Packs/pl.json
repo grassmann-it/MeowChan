@@ -531,6 +531,8 @@
     "media.sidebar.settings": "Ustawienia panelu bocznego",
     "media.sidebar.pin": "Pozostaw szczegóły rozwinięte",
     "media.sidebar.unpin": "Zwiń szczegóły",
+    "media.sidebar.expand": "Rozwiń",
+    "media.sidebar.collapse": "Zwiń",
     "budgets.boardArchiveCacheLimit": "Archiwa tablic w pamięci podręcznej",
     "budgets.boardArchiveCacheLimitHint": "Maksymalna liczba archiwów tablic przechowywanych w pamięci dla każdego źródła. Wartość domyślna: {0}. Zakres: {1}–{2}.",
     "budgets.pluginSourcesPerWorker": "Dołączone wtyczki źródłowe na proces roboczy",

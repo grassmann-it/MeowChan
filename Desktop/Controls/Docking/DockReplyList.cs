@@ -111,13 +111,13 @@ internal sealed class DockReplyList : Grid
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
-        Control chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
+        var chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
         SetColumn(chevron, 1);
 
         Grid row = new()
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = WorkspaceMetrics.Space8,
+            ColumnSpacing = WorkspaceMetrics.IconTextGap,
             Background = Brushes.Transparent,
             Cursor = PointerCursors.Hand,
             Children = { label, chevron }

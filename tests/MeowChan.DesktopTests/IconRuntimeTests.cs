@@ -81,9 +81,10 @@ public sealed class IconRuntimeTests
         IconRuntime.Apply(config);
         Border search = Assert.IsType<Border>(CommandBindings.NamedIcon("search"));
         Border unchanged = Assert.IsType<Border>(CommandBindings.NamedIcon("archive"));
-        ShapePath close = WorkspaceIcons.Create(WorkspaceIcons.Close);
-        ShapePath inline = new() { Stroke = Brushes.Black };
-        IconRole.SetGlyph(inline, WorkspaceIcons.ChevronDown);
+        IconGlyph closeIcon = WorkspaceIcons.Create(WorkspaceIcons.Close);
+        IconGlyph chevron = WorkspaceIcons.CreateChevron();
+        ShapePath close = Assert.IsType<ShapePath>(closeIcon.Child);
+        ShapePath chevronPath = Assert.IsType<ShapePath>(chevron.Child);
         NativeMenuItem nativeMenu = CommandBindings.CreateNativeMenuItem("navigation.booru", () => { });
         NativeMenuItem tray = new();
         string trayRole = TrayMenuModel.PauseIcon(paused: false);
@@ -96,7 +97,7 @@ public sealed class IconRuntimeTests
         Window window = new()
         {
             Width = 480, Height = 240,
-            Content = new StackPanel { Children = { menu, field, filter, unchanged, close, inline } }
+            Content = new StackPanel { Children = { menu, field, filter, unchanged, closeIcon, chevron } }
         };
         window.Show();
         try
@@ -115,7 +116,7 @@ public sealed class IconRuntimeTests
             var originalSearch = Assert.IsType<ImageBrush>(search.OpacityMask).Source;
             var originalArchive = Assert.IsType<ImageBrush>(unchanged.OpacityMask).Source;
             var originalClose = Assert.IsAssignableFrom<Geometry>(close.Data);
-            var originalInline = Assert.IsAssignableFrom<Geometry>(inline.Data);
+            var originalChevron = Assert.IsAssignableFrom<Geometry>(chevronPath.Data);
             Bitmap originalMenu = Assert.IsAssignableFrom<Bitmap>(nativeMenu.Icon);
             Bitmap originalTray = Assert.IsAssignableFrom<Bitmap>(tray.Icon);
             Guid id = Guid.NewGuid();
@@ -134,7 +135,7 @@ public sealed class IconRuntimeTests
             Assert.NotSame(originalSearch, Assert.IsType<ImageBrush>(search.OpacityMask).Source);
             Assert.Same(originalArchive, Assert.IsType<ImageBrush>(unchanged.OpacityMask).Source);
             Assert.IsType<ImageBrush>(close.OpacityMask);
-            Assert.IsType<ImageBrush>(inline.OpacityMask);
+            Assert.IsType<ImageBrush>(chevronPath.OpacityMask);
             Assert.NotSame(originalMenu, nativeMenu.Icon);
             Assert.NotSame(originalTray, tray.Icon);
             Assert.All(vectors, path => Assert.IsType<ImageBrush>(path.OpacityMask));
@@ -148,9 +149,9 @@ public sealed class IconRuntimeTests
             IconRuntime.Apply(config);
             Assert.Null(IconRuntime.ActivePack);
             Assert.Null(close.OpacityMask);
-            Assert.Null(inline.OpacityMask);
+            Assert.Null(chevronPath.OpacityMask);
             Assert.Same(originalClose, close.Data);
-            Assert.Same(originalInline, inline.Data);
+            Assert.Same(originalChevron, chevronPath.Data);
             Assert.Equal(originalVectors, vectors.Select(path => path.Data).ToArray());
             Assert.All(vectors, path => Assert.Null(path.OpacityMask));
             Assert.Same(originalArchive, Assert.IsType<ImageBrush>(unchanged.OpacityMask).Source);

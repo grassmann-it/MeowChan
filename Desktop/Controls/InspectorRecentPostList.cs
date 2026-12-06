@@ -663,7 +663,7 @@ internal sealed class InspectorRecentPostList : ListBox
         {
             Width = ThumbnailSize, Height = ThumbnailSize, Stretch = Stretch.UniformToFill, IsHitTestVisible = false
         };
-        private readonly Path _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
+        private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
         private readonly Panel _disclosure = new()
         {
             Name = "RecentPostDisclosure", VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
@@ -711,7 +711,7 @@ internal sealed class InspectorRecentPostList : ListBox
             var header = new Grid
             {
                 Name = "RecentPostSummary", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Background = Brushes.Transparent,
-                ColumnSpacing = WorkspaceMetrics.Space4, Cursor = PointerCursors.Hand,
+                ColumnSpacing = WorkspaceMetrics.IconTextGap, Cursor = PointerCursors.Hand,
                 Children = { _thumbnailFrame, summaryText, _disclosure }
             };
             SetColumn(summaryText, 1);
@@ -857,7 +857,7 @@ internal sealed class InspectorRecentPostList : ListBox
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             bool expanded = post != null && _owner._expandedPost == post.Id;
             _details.IsVisible = expanded;
-            WorkspaceIcons.SetChevronExpanded(_chevron, expanded);
+            _chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
             _disclosure.IsVisible = !_owner.SplitMode;
             _subject.IsVisible = expanded && !string.IsNullOrEmpty(_subject.Text);
             _disclosure.VerticalAlignment = expanded ? VerticalAlignment.Top : VerticalAlignment.Center;

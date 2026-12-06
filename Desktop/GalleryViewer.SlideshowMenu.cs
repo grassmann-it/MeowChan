@@ -95,7 +95,8 @@ internal sealed partial class GalleryViewer
             // The focus moves into the flyout so the keyboard continues there: the seconds when they apply, else the first usable row.
             long openRevision = _slideshowMenuOpenRevision;
             IInputElement? focusAtOpen = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-            Dispatcher.UIThread.Post(() => FocusSlideshowMenuOnLoad(openRevision, focusAtOpen), DispatcherPriority.Loaded);
+            NavigationMethod method = WorkspaceFocusInput.ForTransfer(focusAtOpen as Control);
+            Dispatcher.UIThread.Post(() => FocusSlideshowMenuOnLoad(openRevision, focusAtOpen, method), DispatcherPriority.Loaded);
         };
         _slideshowFlyout.Closed += (_, _) =>
         {
@@ -107,14 +108,14 @@ internal sealed partial class GalleryViewer
             if (!_slideshowMenuHadFocus || _terminalRetirement) return;
             _slideshowMenuHadFocus = false;
             // A keyboard user returns to where the flyout came from: the menu button, else (it left the bar) "⋯". A menu opened with the pointer hands the keys to the picture.
-            if (!_keyboardInteraction) { ReclaimGallerySurface(); return; }
+            if (!WorkspaceFocusInput.IsKeyboard(WorkspaceFocusInput.Current)) { ReclaimGallerySurface(); return; }
             Control target = _slideshowMenuButton.IsEffectivelyVisible ? _slideshowMenuButton : _overflowButton;
             if (target.IsEffectivelyVisible) target.Focus(NavigationMethod.Tab);
         };
         PresentSlideshowMenu();
     }
 
-    private void FocusSlideshowMenuOnLoad(long openRevision, IInputElement? focusAtOpen)
+    private void FocusSlideshowMenuOnLoad(long openRevision, IInputElement? focusAtOpen, NavigationMethod method)
     {
         if (openRevision != _slideshowMenuOpenRevision
             || !_slideshowFlyout.IsOpen
@@ -125,7 +126,7 @@ internal sealed partial class GalleryViewer
         IInputElement? currentFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
         if (!ShouldFocusSlideshowMenu(focusAtOpen, currentFocus)) return;
         Control[] rows = MenuFocusables(_slideshowHome).ToArray();
-        (rows.FirstOrDefault(row => ReferenceEquals(row, _slideshowSeconds)) ?? rows.FirstOrDefault())?.Focus(NavigationMethod.Tab);
+        (rows.FirstOrDefault(row => ReferenceEquals(row, _slideshowSeconds)) ?? rows.FirstOrDefault())?.Focus(method);
     }
 
     internal bool ShouldFocusSlideshowMenu(IInputElement? focusAtOpen, IInputElement? currentFocus)
@@ -141,14 +142,6 @@ internal sealed partial class GalleryViewer
             && (_slideshowFlyoutHost.IsVisualAncestorOf(v) || v.IsVisualAncestorOf(_slideshowFlyoutHost)))
             return true;
         return false;
-    }
-
-    private static Control CreateToolbarChevron(string direction)
-    {
-        var chevron = WorkspaceIcons.CreateChevron(direction);
-        chevron.Classes.Add("gallery-chevron");
-        chevron.Classes.Set("gallery-chevron-sideways", direction != WorkspaceIcons.ChevronDown);
-        return chevron;
     }
 
     private void ReturnSlideshowHome()

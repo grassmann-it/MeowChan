@@ -216,11 +216,13 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
     internal Task FlushAsync() => _applier.FlushAsync();
 
     /// <summary>Puts the keyboard focus into the first editor.</summary>
-    internal bool FocusFirst()
+    internal bool FocusFirst(NavigationMethod method)
     {
         Control? first = _focusOrder.FirstOrDefault(editor => editor.IsEffectivelyVisible && editor.IsEffectivelyEnabled);
-        return first?.Focus(NavigationMethod.Tab) == true;
+        return first?.Focus(method) == true;
     }
+
+    internal void BeginInteraction(NavigationMethod method) => _keyboard = WorkspaceFocusInput.IsKeyboard(method);
 
     /// <summary>Shows what the configuration holds now in every editor, without saving anything.</summary>
     internal void SyncFromConfig()
@@ -747,12 +749,12 @@ internal sealed class QuickSettingsPopover : IDisposable
 {
     private readonly Flyout _flyout = new() { Placement = PlacementMode.BottomEdgeAlignedLeft };
     private readonly QuickSettingsSurface _surface;
-    private readonly Action<Control>? _restoreContentFocus;
+    private readonly Action<Control, NavigationMethod>? _restoreContentFocus;
     private Control? _anchor;
     private bool _hadFocus, _restoreFocus = true, _disposed;
 
     internal QuickSettingsPopover(QuickSettingsSpec spec, QuickSettingsHost host, string name = "QuickSettings",
-        QuickSettingsSession? session = null, Action<Control>? restoreContentFocus = null)
+        QuickSettingsSession? session = null, Action<Control, NavigationMethod>? restoreContentFocus = null)
     {
         _surface = new QuickSettingsSurface(spec, host, name, session: session);
         _restoreContentFocus = restoreContentFocus;
@@ -772,7 +774,11 @@ internal sealed class QuickSettingsPopover : IDisposable
             host.ShowAllSettings?.Invoke(id);
         };
         _surface.GotFocus += (_, _) => _hadFocus = true;
-        _flyout.Opened += (_, _) => Dispatcher.UIThread.Post(() => { if (_flyout.IsOpen) _surface.FocusFirst(); }, DispatcherPriority.Loaded);
+        _flyout.Opened += (_, _) =>
+        {
+            NavigationMethod method = _surface.KeyboardInteraction ? NavigationMethod.Tab : NavigationMethod.Pointer;
+            Dispatcher.UIThread.Post(() => { if (_flyout.IsOpen) _surface.FocusFirst(method); }, DispatcherPriority.Loaded);
+        };
         _flyout.Closed += OnClosed;
     }
 
@@ -788,6 +794,7 @@ internal sealed class QuickSettingsPopover : IDisposable
         _anchor = anchor;
         _hadFocus = false;
         _restoreFocus = true;
+        _surface.BeginInteraction(WorkspaceFocusInput.ForTransfer(anchor));
         // A small window scrolls the rows instead of cutting the popover off.
         double room = TopLevel.GetTopLevel(anchor)?.ClientSize.Height ?? 0;
         _surface.Body.MaxHeight = room > 0 ? Math.Max(160, room - 160) : double.PositiveInfinity;
@@ -806,8 +813,10 @@ internal sealed class QuickSettingsPopover : IDisposable
         Control? anchor = _anchor;
         if (!_hadFocus || !_restoreFocus || _disposed || anchor is not { IsEffectivelyVisible: true }) return;
         _hadFocus = false;
-        if (_restoreContentFocus != null) _restoreContentFocus(anchor);
-        else anchor.Focus(_surface.KeyboardInteraction ? NavigationMethod.Tab : NavigationMethod.Pointer);
+        NavigationMethod method = _surface.KeyboardInteraction && WorkspaceFocusInput.Current != NavigationMethod.Pointer
+            ? NavigationMethod.Tab : NavigationMethod.Pointer;
+        if (_restoreContentFocus != null) _restoreContentFocus(anchor, method);
+        else anchor.Focus(method);
     }
 
     public void Dispose()

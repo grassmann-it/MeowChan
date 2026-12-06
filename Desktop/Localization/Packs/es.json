@@ -527,6 +527,8 @@
     "media.sidebar.settings": "Ajustes de la barra lateral",
     "media.sidebar.pin": "Mantener los detalles desplegados",
     "media.sidebar.unpin": "Contraer detalles",
+    "media.sidebar.expand": "Expandir",
+    "media.sidebar.collapse": "Contraer",
     "budgets.boardArchiveCacheLimit": "Archivos de tablones en caché",
     "budgets.boardArchiveCacheLimitHint": "Número máximo de archivos de tablones en memoria por origen. Valor predeterminado: {0}. Intervalo: {1}–{2}.",
     "budgets.pluginSourcesPerWorker": "Complementos de fuente incluidos por proceso worker",

@@ -155,7 +155,10 @@ internal sealed class ContextMenuHost : IDisposable
                 if (ReferenceEquals(origin.ContextMenu, menu)) origin.ContextMenu = null;
                 _menu = null;
             }
-            RestoreFocus(menu, previousFocus as Control, origin);
+            NavigationMethod method = WorkspaceFocusInput.Current;
+            if (method == NavigationMethod.Unspecified)
+                method = atPointer ? NavigationMethod.Pointer : NavigationMethod.Tab;
+            RestoreFocus(menu, previousFocus as Control, origin, method);
         };
         if (_toggle)
         {
@@ -188,7 +191,7 @@ internal sealed class ContextMenuHost : IDisposable
         if (ReferenceEquals(openOn.ContextMenu, previous)) openOn.ContextMenu = null;
     }
 
-    private void RestoreFocus(ContextMenu menu, Control? previous, Control origin)
+    private void RestoreFocus(ContextMenu menu, Control? previous, Control origin, NavigationMethod method)
     {
         Dispatcher.UIThread.Post(() =>
         {
@@ -200,8 +203,8 @@ internal sealed class ContextMenuHost : IDisposable
             // Focus held by something else that can take it (the page an entry opened) stays; focus left in the closed menu returns.
             object? focused = top?.FocusManager?.GetFocusedElement();
             if (focused is Control current && Usable(current) && !current.GetSelfAndVisualAncestors().OfType<ContextMenu>().Any()) return;
-            if (Usable(previous) && previous!.Focus()) return;
-            if (Usable(origin) && origin.Focus()) return;
+            if (Usable(previous) && previous!.Focus(method)) return;
+            if (Usable(origin) && origin.Focus(method)) return;
             _fallbackFocus?.Invoke();
         }, DispatcherPriority.Background);
     }

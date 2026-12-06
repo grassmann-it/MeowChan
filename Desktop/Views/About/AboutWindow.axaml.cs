@@ -154,7 +154,8 @@ public partial class AboutWindow : Window
         AutomationProperties.SetName(OpenLogFolderButton, logLabel);
         OpenLogFolderButton.IsEnabled = logAvailable;
         ToolTip.SetShowOnDisabled(OpenLogFolderButton, true);
-        ToolTip.SetTip(OpenLogFolderButton, logAvailable ? null : Texts.T("diagnostics.openLogFolder.unavailable"));
+        if (logAvailable) OpenLogFolderButton.ClearValue(ToolTip.TipProperty);
+        else ToolTip.SetTip(OpenLogFolderButton, Texts.T("diagnostics.openLogFolder.unavailable"));
         TaglineText.Text = Texts.T("shell.subtitle");
         DescriptionText.Text = Texts.T("about.description");
         AuthorText.Text = Texts.T("about.author");

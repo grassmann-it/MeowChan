@@ -184,7 +184,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly BooruLiveMirror<BooruNotice> _watcherMirror = new(ReferenceEqualityComparer.Instance);
     private string? _confirmingId;
     // A focused control that a running command disabled; focus returns to it once it is enabled again.
-    private (Panel Panel, string Name, int Card)? _pendingFocus;
+    private (Panel Panel, string Name, int Card, NavigationMethod Method)? _pendingFocus;
     private string? _watchersKey;
     private BooruWorkbenchModel.WatcherBinding? _checkReportBinding;
     private Dictionary<string, BooruWatcherCheckReportExpander> _watcherCheckReports = new(StringComparer.Ordinal);
@@ -772,7 +772,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         ViewportToolTip.OpenAbove(_resetCooldown);
         _watchersReload.Click += async (_, _) =>
         {
-            if (_watchersReload.IsFocused) _watchersTab.Focus(NavigationMethod.Tab);
+            if (_watchersReload.IsFocused) _watchersTab.Focus(WorkspaceFocusInput.ForTransfer(_watchersReload));
             await DisplayedWatchers.RefreshAsync();
         };
         _resetCooldown.Click += async (_, _) => await DisplayedWatchers.ResetProviderCooldownAsync();
@@ -1218,6 +1218,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         var focusManager = TopLevel.GetTopLevel(this)?.FocusManager;
         Visual? focused = preserveFocus ? focusManager?.GetFocusedElement() as Visual : null;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused as Control);
         int card = -1;
         if (focused is not null)
             for (int index = 0; index < panel.Children.Count; index++)
@@ -1229,7 +1230,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             _pendingFocus = null;
             // Focus that fell out of the window when its button was disabled comes back; focus the user moved elsewhere stays.
-            if (card < 0 && (focused is null || ReferenceEquals(focused, TopLevel.GetTopLevel(this)))) { card = pending.Card; focusedName = pending.Name; }
+            if (card < 0 && (focused is null || ReferenceEquals(focused, TopLevel.GetTopLevel(this))))
+            {
+                card = pending.Card;
+                focusedName = pending.Name;
+                method = pending.Method;
+            }
         }
         panel.Children.Clear();
         foreach (Control child in build()) panel.Children.Add(child);
@@ -1244,7 +1250,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             if (target is null && waitWhileDisabled && focusedName is not null
                 && panel.GetVisualDescendants().OfType<Control>().Any(control => control.Name == focusedName))
             {
-                _pendingFocus = (panel, focusedName, card);
+                _pendingFocus = (panel, focusedName, card, method);
                 return;
             }
             if (target is null && fallback is not null)
@@ -1255,7 +1261,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 target ??= fallback();
             }
             if (resultRevision != null) target?.BringIntoView();
-            target?.Focus(NavigationMethod.Tab);
+            target?.Focus(method);
         }, DispatcherPriority.Loaded);
     }
 

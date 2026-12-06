@@ -41,18 +41,20 @@ public partial class PluginsPage
     private Control? PluginDiscardFocusTarget()
     {
         Button discard = C<Button>("PluginDiscard");
-        if (discard.IsAttachedToVisualTree() && discard.IsEnabled && discard.IsEffectivelyVisible) return discard;
+        if (CanReturnPluginFocus(discard)) return discard;
         return _editors.Values.SelectMany(editor => editor.GetVisualDescendants().OfType<Control>())
-            .FirstOrDefault(c => c.Focusable && c.IsAttachedToVisualTree() && c.IsEnabled && c.IsEffectivelyVisible) ?? C<Button>("PluginsRefresh");
+            .Concat(new Control[] { C<Button>("PluginMoreActions"), C<Button>("PluginsMoreButton"), PluginList, C<ComboBox>("PluginCategory") })
+            .FirstOrDefault(CanReturnPluginFocus);
     }
     private async Task DiscardUnchangedDraftAsync(string key, PluginConfigurationDraft draft)
     {
+        var method = WorkspaceFocusInput.Current;
         long? completed = await DiscardSelectedDraftAsync(key, draft);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (!_ended && !_busy && IsEffectivelyVisible && completed == _operationGeneration && _selectedKey == key
                 && PluginDiscardFocusTarget() is { IsEnabled: true, IsEffectivelyVisible: true } target)
-            { target.BringIntoView(); target.Focus(); }
+            { target.BringIntoView(); target.Focus(method); }
         }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
     private async Task<long?> DiscardSelectedDraftAsync(string key, PluginConfigurationDraft draft)

@@ -96,7 +96,7 @@ public sealed class DetailsPanelAccessibilityTests : IDisposable
     });
 
     [Fact]
-    public void GridSplitterUsesSharedDoubleRingFocusAdorner()
+    public void GridSplitterUsesSharedKeyboardFocusAdorner()
     {
         XElement styles = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
         XElement style = Assert.Single(styles.Elements(A + "Style").Where(element =>
@@ -132,7 +132,7 @@ public sealed class DetailsPanelAccessibilityTests : IDisposable
     public void DetailsPanelDeclarativeAccessibilityAttributesAreWired()
     {
         XDocument window = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"));
-        foreach (string iconName in new[] { "InspectorUrlIcon", "InspectorDirectoryIcon", "AdmissionStatusIcon", "AdmissionStatusChevron", "DownloadsDisabledSourceIcon" })
+        foreach (string iconName in new[] { "InspectorUrlIcon", "InspectorDirectoryIcon", "AdmissionStatusIcon", "DownloadsDisabledSourceIcon" })
         {
             XElement icon = Assert.Single(window.Descendants(A + "ContentControl"), el => (string?)el.Attribute(X + "Name") == iconName);
             Assert.Equal("False", (string?)icon.Attribute("IsHitTestVisible"));
@@ -143,6 +143,11 @@ public sealed class DetailsPanelAccessibilityTests : IDisposable
         Assert.Contains("inspector-recent-posts", ((string?)posts.Attribute("Classes")) ?? string.Empty);
         Assert.Equal("Once", (string?)posts.Attribute("KeyboardNavigation.TabNavigation"));
         Assert.Equal("Auto", (string?)posts.Attribute("ScrollViewer.VerticalScrollBarVisibility"));
+        XElement chevron = Assert.Single(window.Descendants(), el => (string?)el.Attribute(X + "Name") == "AdmissionStatusChevron");
+        Assert.Equal("IconGlyph", chevron.Name.LocalName);
+        var glyph = WorkspaceIcons.CreateChevron(compact: true);
+        Assert.False(glyph.IsHitTestVisible);
+        Assert.Equal(AccessibilityView.Raw, AutomationProperties.GetAccessibilityView(glyph));
 
         XElement settingsButton = Assert.Single(window.Descendants(A + "Button"), el => (string?)el.Attribute(X + "Name") == "InspectorMediaSettings");
         XElement flyout = Assert.Single(settingsButton.Descendants(A + "Flyout"));

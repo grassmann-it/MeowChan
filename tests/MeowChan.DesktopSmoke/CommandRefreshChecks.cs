@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -18,7 +19,7 @@ internal static class CommandRefreshChecks
 
         CommandBindings.ApplyLabeled(button, "watch.copy-all-links", "Copy 2 URLs");
         Require(ReferenceEquals(content, button.Content), "A changed label rebuilt the icon subtree.");
-        Require(((StackPanel)button.Content!).Children.OfType<TextBlock>().Single().Text == "Copy 2 URLs"
+        Require(button.Content is IconLabel { Text: "Copy 2 URLs" }
             && AutomationProperties.GetName(button) == "Copy 2 URLs"
             && ToolTip.GetTip(button)?.ToString()?.StartsWith("Copy 2 URLs", StringComparison.Ordinal) == true,
             "Reused content retained a stale label, accessible name or tooltip.");

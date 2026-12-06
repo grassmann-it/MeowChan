@@ -89,9 +89,8 @@ internal sealed class GalleryFilmstrip : Border
         Padding = new Thickness(WorkspaceMetrics.Space4, 0);
         _thumbnails = CreateWindow();
         WorkspaceIcons.MakeSquare(_back, WorkspaceIcons.ChevronLeft, string.Empty);
-        WorkspaceIcons.MakeSquare(_forward, WorkspaceIcons.ChevronLeft, string.Empty);
+        WorkspaceIcons.MakeSquare(_forward, WorkspaceIcons.ChevronRight, string.Empty);
         // The forward arrow is the back arrow mirrored: one drawn shape, not a second icon in the shared table.
-        if (_forward.Content is Control chevron) { chevron.RenderTransformOrigin = RelativePoint.Center; chevron.RenderTransform = new ScaleTransform(-1, 1); }
         // GL5e: 32 dip squares centred on the band, drawn over the ends of the strip: they show only while there is somewhere to scroll
         // and the pointer is over the band or the keyboard is in it, so the strip keeps its width whether they show or not.
         foreach (Button button in new[] { _back, _forward })

@@ -68,7 +68,7 @@ public sealed class SidePanelDesignTests
         Rect Star(int index) => In(row.StarButtons[index], frame);
         Rect favorite = In(row.FavoriteButton, frame), clear = In(row.ClearButton, frame);
         Near(clear.Right + 8, favorite.Left);
-        Near(left, In((Control)row.StarButtons[0].Content!, frame).Left);
+        Near(Star(0).Center.X, In((Control)row.StarButtons[0].Content!, frame).Center.X);
         for (int i = 0; i < 5; ++i)
         {
             Near(glyph, ((Control)row.StarButtons[i].Content!).Bounds.Width);
@@ -89,19 +89,19 @@ public sealed class SidePanelDesignTests
         if (!popover && right - left >= 286) Assert.True(favorite.Width > 32);
         Control[] controls = [..row.StarButtons, row.ClearButton, row.FavoriteButton];
         Rect[] before = controls.Select(control => In(control, frame)).ToArray();
-        Matrix? StarTransform() => ((Control)row.StarButtons[0].Content!).RenderTransform?.Value;
-        Matrix? initialTransform = StarTransform();
+        object? StarTransform() => ((Control)row.StarButtons[0].Content!).RenderTransform;
+        Assert.Null(StarTransform());
         GalleryDecisionView original = row.View;
         foreach (GalleryDecisionCoverage coverage in Enum.GetValues<GalleryDecisionCoverage>())
         {
             row.Show(original with { Favorite = coverage });
-            Assert.Equal(initialTransform, StarTransform());
+            Assert.Null(StarTransform());
             row.FocusRating();
             row.Preview(4);
-            Assert.Equal(initialTransform, StarTransform());
+            Assert.Null(StarTransform());
             Settle(window);
             Assert.Equal(before, controls.Select(control => In(control, frame)));
-            Near(left, In((Control)row.StarButtons[0].Content!, frame).Left);
+            Near(Star(0).Center.X, In((Control)row.StarButtons[0].Content!, frame).Center.X);
         }
         row.Preview(null);
         row.Show(original);
@@ -193,12 +193,13 @@ public sealed class SidePanelDesignTests
             Near(32, button.Height);
             if (actions[i].GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Classes.Contains("panel-action-label")) is { } label)
             {
-                if (!label.IsEffectivelyVisible)
+                if (label.Opacity == 0)
                 {
                     Near(32, button.Width);
                     var icon = Assert.Single(actions[i].GetVisualDescendants().OfType<Border>(), b => b.OpacityMask is ImageBrush);
                     Assert.True(icon.IsEffectivelyVisible);
-                    Near(16, icon.Bounds.Width);
+                    IconLabel content = Assert.IsType<IconLabel>(label.Parent);
+                    Near(content.SlotWidth, content.Children[0].Bounds.Width);
                     Assert.Equal(label.Text, AutomationProperties.GetName(actions[i]));
                 }
                 else if (width >= 280)

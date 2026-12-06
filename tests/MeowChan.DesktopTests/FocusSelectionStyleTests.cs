@@ -9,7 +9,7 @@ using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
-// D4 (E7): the double focus ring and "selection is never the tint alone". Parsed WorkspaceStyles.axaml and SettingsEditor.axaml
+// Shared keyboard focus and selection styles. Parsed WorkspaceStyles.axaml and SettingsEditor.axaml
 // plus the static check-mark helpers; no Avalonia application. Contrast comes from the token values (WCAG 2.x), not from pixels.
 [Collection("Localization")]
 public sealed class FocusSelectionStyleTests
@@ -17,34 +17,37 @@ public sealed class FocusSelectionStyleTests
     private static readonly XNamespace A = "https://github.com/avaloniaui";
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
-    [Fact]
-    public void FocusAdornerHasTwoShellsAndKeepsTheFourDipOffset()
+    [Theory, InlineData("Workspace.FocusAdorner", "-1", "False"), InlineData("Workspace.InsetViewportFocusAdorner", null, "True")]
+    public void FocusAdornersUseOneThinStrokeWithTheCorrectViewportClip(string key, string? margin, string clip)
     {
-        XElement template = Assert.Single(Styles().Descendants(A + "Template").Where(element => (string?)element.Attribute(X + "Key") == "Workspace.FocusAdorner"));
-        XElement outer = Assert.Single(template.Elements(A + "Border"));
-        Assert.Equal("{DynamicResource Workspace.Accent}", (string?)outer.Attribute("BorderBrush"));
-        Assert.Equal("2", (string?)outer.Attribute("BorderThickness"));
-        Assert.Equal("-4", (string?)outer.Attribute("Margin"));
-        Assert.Equal("False", (string?)outer.Attribute("IsHitTestVisible"));
-        // The ring lies outside the control; the adorner layer's own clip would cut its right and bottom side by 8 dip.
-        Assert.Equal("False", (string?)outer.Attribute("AdornerLayer.IsClipEnabled"));
-        XElement inner = Assert.Single(outer.Elements(A + "Border"));
-        Assert.Equal("{DynamicResource Workspace.Background}", (string?)inner.Attribute("BorderBrush"));
-        Assert.Equal("1", (string?)inner.Attribute("BorderThickness"));
-        Assert.Equal("False", (string?)inner.Attribute("IsHitTestVisible"));
-        // Both shells draw rings only: neither fills, so nothing under the control is covered.
-        Assert.Null(outer.Attribute("Background"));
-        Assert.Null(inner.Attribute("Background"));
+        XElement ring = FocusRing(key);
+        Assert.Equal("WorkspaceFocusRing", ring.Name.LocalName);
+        Assert.Equal("{DynamicResource Workspace.Accent}", (string?)ring.Attribute("BorderBrush"));
+        Assert.Equal("1", (string?)ring.Attribute("BorderThickness"));
+        Assert.Equal(margin, (string?)ring.Attribute("Margin"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", (string?)ring.Attribute("CornerRadius"));
+        Assert.Equal("False", (string?)ring.Attribute("IsHitTestVisible"));
+        Assert.Equal(clip, (string?)ring.Attribute("AdornerLayer.IsClipEnabled"));
+        Assert.Empty(ring.Elements());
+        Assert.Null(ring.Attribute("Background"));
     }
 
     [Theory, InlineData("Dark"), InlineData("Light")]
-    public void BothFocusRingsReadOnEverySurfaceAndOnTheAccentFill(string theme)
+    public void TheRenderedFocusStrokeReadsOnWorkspaceSurfaces(string theme)
     {
-        // The accent ring must stand out from the surface a control sits on; the background ring from the solid accent button.
+        double opacity = double.Parse((string)FocusRing("Workspace.FocusAdorner").Attribute("Opacity")!, CultureInfo.InvariantCulture);
+        Assert.InRange(opacity, 0.01, 0.99);
         foreach (string surface in new[] { "Workspace.Background", "Workspace.Panel", "Workspace.Raised", "Workspace.Card", "Workspace.Overlay", "Workspace.AccentSurface" })
-            Assert.True(Contrast(theme, "Workspace.Accent", surface) >= 3.0, $"{theme}: accent ring on {surface} is {Contrast(theme, "Workspace.Accent", surface):0.00}:1");
-        Assert.True(Contrast(theme, "Workspace.Background", "Workspace.Accent") >= 3.0, $"{theme}: inner ring on the accent fill");
+        {
+            string background = Color(theme, surface);
+            double a = Luminance(Color(theme, "Workspace.Accent"), background, opacity), b = Luminance(background);
+            double contrast = (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+            Assert.True(contrast >= 3, $"{theme}: focus stroke on {surface} is {contrast:0.00}:1");
+        }
     }
+
+    private static XElement FocusRing(string key) =>
+        Assert.Single(Styles().Descendants(A + "Template").Single(element => (string?)element.Attribute(X + "Key") == key).Elements());
 
     [Fact]
     public void TheFocusAdornerReachesButtonsInputsListItemsAndSelectableText()
@@ -194,11 +197,13 @@ public sealed class FocusSelectionStyleTests
         return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
     }
 
-    private static double Luminance(string hex)
+    private static double Luminance(string hex, string? backdrop = null, double opacity = 1)
     {
         double Channel(int offset)
         {
-            double value = int.Parse(hex.AsSpan(1 + offset, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture) / 255d;
+            double Read(string color) => int.Parse(color.AsSpan(1 + offset, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture) / 255d;
+            double value = Read(hex);
+            if (backdrop != null) value = value * opacity + Read(backdrop) * (1 - opacity);
             return value <= 0.03928 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
         }
         return 0.2126 * Channel(0) + 0.7152 * Channel(2) + 0.0722 * Channel(4);

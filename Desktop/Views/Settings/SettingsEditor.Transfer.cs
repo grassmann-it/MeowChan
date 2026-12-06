@@ -40,6 +40,7 @@ public partial class SettingsEditor
         if (_isClosed || !IsEditable || !origin.IsEffectivelyVisible) return;
         if (PopupToggle.ConsumeActivation(origin)) return;
         Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        NavigationMethod openMethod = WorkspaceFocusInput.ForTransfer(previousFocus);
         CloseOpenMenus();
         bool invoked = false;
         // Separate exporting saved settings from importing into draft and the destructive draft reset action.
@@ -96,14 +97,15 @@ public partial class SettingsEditor
         {
             if (ReferenceEquals(_settingsMore, menu)) _settingsMore = null;
             if (invoked || _isClosed || !IsEffectivelyVisible || !IsEditable || IsKeyboardFocusWithin) return;
+            NavigationMethod method = WorkspaceFocusInput.Current;
             if (previousFocus is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true, Focusable: true }
-                && previousFocus.IsAttachedToVisualTree() && this.IsVisualAncestorOf(previousFocus) && previousFocus.Focus())
+                && previousFocus.IsAttachedToVisualTree() && this.IsVisualAncestorOf(previousFocus) && previousFocus.Focus(method))
                 return;
-            FocusSettingsContent();
+            if (!origin.Focus(method)) FocusSettingsContent(method);
         };
         PopupToggle.Track(origin, menu);
         menu.Open(origin);
-        Dispatcher.UIThread.Post(() => { if (menu.IsOpen) export.Focus(NavigationMethod.Tab); }, DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(() => { if (menu.IsOpen) export.Focus(openMethod); }, DispatcherPriority.Loaded);
     }
 
     private void CloseSettingsMoreMenu()

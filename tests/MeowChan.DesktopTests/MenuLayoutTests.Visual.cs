@@ -26,6 +26,37 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed partial class MenuIconLayoutTests
 {
+    [Fact]
+    public void TheMenuMaskUsesTheRowForegroundForNormalDangerAndDisabledActions() => OnUi(() =>
+    {
+        Button anchor = new() { Content = "Menu" };
+        WithWindow(anchor, window =>
+        {
+            ContextMenu menu = new ContextMenuBuilder()
+                .Item("normal", "Open collection", () => { }, icon: "folder")
+                .Item("danger", "Delete collection", () => { }, icon: "x-circle", dangerous: true)
+                .Item("disabled", "Delete locked collection", () => { }, available: false, icon: "x-circle", dangerous: true)
+                .Build()!;
+            menu.Open(anchor);
+            try
+            {
+                ContextGestures.Settle(window);
+                Verify("normal", "folder", "MenuItemForeground");
+                Verify("danger", "x-circle", "Workspace.Error");
+                Verify("disabled", "x-circle", "MenuItemDisabledForeground");
+            }
+            finally { menu.Close(); }
+
+            void Verify(string id, string key, string resource)
+            {
+                MenuItem item = Item(menu, id);
+                Border mask = Assert.IsType<Border>(IconSlot(item).Content);
+                AssertMask(item, mask, key);
+                Assert.Equal(ResourceBrush(item, resource), BrushColor(mask.Background));
+            }
+        });
+    });
+
     [Theory]
     [InlineData("de", "Bedienelemente beim Öffnen der Galerie über das aktuell ausgewählte Medium legen")]
     [InlineData("ja", "ギャラリーで現在選択しているメディアの上に操作ボタンを表示する")]

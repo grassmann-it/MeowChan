@@ -527,6 +527,8 @@
     "media.sidebar.settings": "Impostazioni della barra laterale",
     "media.sidebar.pin": "Mantieni espansi i dettagli",
     "media.sidebar.unpin": "Comprimi i dettagli",
+    "media.sidebar.expand": "Espandi",
+    "media.sidebar.collapse": "Comprimi",
     "budgets.boardArchiveCacheLimit": "Archivi delle bacheche in cache",
     "budgets.boardArchiveCacheLimitHint": "Numero massimo di archivi delle bacheche tenuti in memoria per fonte. Valore predefinito: {0}. Intervallo: {1}–{2}.",
     "budgets.pluginSourcesPerWorker": "Plugin di fonte inclusi per processo worker",

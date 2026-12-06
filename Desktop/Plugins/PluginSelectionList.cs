@@ -183,7 +183,7 @@ public sealed class PluginSelectionList : ListBox
 
     internal ListBoxItem? Realized(string? id) => FindIndex(id) is int index && index >= 0 ? ContainerFromIndex(index) as ListBoxItem : null;
 
-    internal bool FocusId(string? id, string? part = null)
+    internal bool FocusId(string? id, string? part = null, NavigationMethod? method = null)
     {
         int index = FindIndex(id);
         if (!IsEffectivelyVisible || index < 0) return false;
@@ -194,8 +194,8 @@ public sealed class PluginSelectionList : ListBox
             if (Realized(id) is not { IsEffectivelyVisible: true } item) return false;
             if (part != null && item.GetVisualDescendants().OfType<Control>()
                 .FirstOrDefault(child => AutomationProperties.GetAutomationId(child) == part && child.IsEffectivelyVisible) is { } child
-                && child.Focus()) return true;
-            return item.Focus(NavigationMethod.Directional);
+                && child.Focus(method ?? NavigationMethod.Unspecified)) return true;
+            return item.Focus(method ?? NavigationMethod.Directional);
         }
         if (!FocusContainer()) Dispatcher.UIThread.Post(() =>
         {
@@ -204,7 +204,8 @@ public sealed class PluginSelectionList : ListBox
         return true;
     }
 
-    internal bool FocusCursor() => FocusId(Current?.Id ?? _selectedId) || FocusId(_visible.FirstOrDefault()?.Id);
+    internal bool FocusCursor(NavigationMethod? method = null) =>
+        FocusId(Current?.Id ?? _selectedId, method: method) || FocusId(_visible.FirstOrDefault()?.Id, method: method);
 
     internal void AttachTypeAhead()
     {
@@ -280,6 +281,7 @@ public sealed class PluginSelectionList : ListBox
         private readonly CheckBox _mark = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 0, IsTabStop = false };
         private readonly ToggleSwitch _toggle = new() { OnContent = null, OffContent = null, [!WidthProperty] = new DynamicResourceExtension("Workspace.Size.SwitchTrack"), VerticalAlignment = VerticalAlignment.Center, IsTabStop = false };
         private readonly TrimTipTextBlock _groupName = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        private readonly IconGlyph _groupChevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight, compact: true);
         private readonly TextBlock _groupCount = new() { Classes = { "muted", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
 
         internal RowView(PluginSelectionList list)
@@ -304,8 +306,10 @@ public sealed class PluginSelectionList : ListBox
                 Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4),
                 Classes = { "plugin-list-row" }
             };
-            var groupGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { _groupName, _groupCount } };
-            Grid.SetColumn(_groupCount, 1);
+            var groupGrid = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.IconTextGapCompact,
+                Children = { _groupChevron, _groupName, _groupCount } };
+            Grid.SetColumn(_groupName, 1);
+            Grid.SetColumn(_groupCount, 2);
             var groupBody = new Border
             {
                 Child = groupGrid,
@@ -337,7 +341,8 @@ public sealed class PluginSelectionList : ListBox
                 rowBody.IsVisible = !row.IsGroup;
                 if (row.IsGroup)
                 {
-                    _groupName.Text = (row.Expanded ? "▾  " : "▸  ") + row.Name;
+                    _groupChevron.Role = row.Expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
+                    _groupName.Text = row.Name;
                     _groupCount.Text = row.GroupCount.ToString(Texts.Culture);
                     return;
                 }
@@ -374,7 +379,7 @@ public sealed class PluginSelectionList : ListBox
         {
             TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
         };
-        private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.Create(WorkspaceIcons.SeverityError, inheritForeground: false);
+        private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.CreatePath(WorkspaceIcons.SeverityError, inheritForeground: false);
 
         internal StatusLabel()
         {

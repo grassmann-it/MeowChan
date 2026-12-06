@@ -134,7 +134,7 @@ public partial class PluginsPage
         StackPanel iconHost = C<StackPanel>("PluginStatusIconHost");
         iconHost.Children.Clear();
         Control icon = needsAttention
-            ? WorkspaceIcons.Create(WorkspaceIcons.SeverityError, inheritForeground: false)
+            ? WorkspaceIcons.CreatePath(WorkspaceIcons.SeverityError, inheritForeground: false)
             : pendingChange ? CommandBindings.NamedIcon("download")
             : calmActive ? CommandBindings.NamedIcon("check")
             : CommandBindings.NamedIcon("info");

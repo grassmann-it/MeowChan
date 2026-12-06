@@ -38,32 +38,27 @@ internal sealed partial class GalleryViewer
         Classes = { "gallery-favorite-badge" },
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
         Focusable = true, IsVisible = false, ZIndex = 16,
-        // A drawn heart (outline: not saved, filled gold: saved) and, while a write is pending, a trailing "…" (P6: no font glyphs).
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, IsHitTestVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Children = { WorkspaceIcons.Create(WorkspaceIcons.Heart, inheritForeground: false), new TextBlock { Name = "GalleryFavoritePending", Text = "…",
-                Foreground = Brushes.White, IsVisible = false, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false }.SubtitleText() } }
+        Content = new IconLabel(new IconGlyph { Role = WorkspaceIcons.Heart, Foreground = Brushes.White },
+            new TextBlock { Name = "GalleryFavoritePending", Text = "…", Foreground = Brushes.White, IsVisible = false }.SubtitleText())
+            { IsHitTestVisible = false }
     }.ControlSized();
 
     /// <summary>The state a favourite badge shows: saved (filled heart) and pending (trailing "…"). Tests and the refresh read it back.</summary>
     internal static (bool Saved, bool Pending) FavoriteBadgeState(ToggleButton badge)
     {
-        StackPanel panel = (StackPanel)badge.Content!;
-        return (WorkspaceIcons.KeyOf(panel.Children[0]) == WorkspaceIcons.HeartFilled, panel.Children[1].IsVisible);
+        IconLabel content = (IconLabel)badge.Content!;
+        return (WorkspaceIcons.KeyOf(content.Icon) == WorkspaceIcons.HeartFilled, content.Label.IsVisible);
     }
 
     // The toggle's checked state is the saved state (a screen reader reads "Favorite, on / off"); the name adds " · saving" while a write is
     // pending. The enabled state stays on while pending so the focus is not lost under a keyboard user; the click is ignored then.
     private static void ShowFavoriteBadgeState(ToggleButton badge, bool saved, bool pending, string label, string tip)
     {
-        StackPanel panel = (StackPanel)badge.Content!;
-        Avalonia.Controls.Shapes.Path star = (Avalonia.Controls.Shapes.Path)panel.Children[0];
-        star.Tag = saved ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart;
-        // On the dark scrim of the viewer in both themes: the saved heart is the favourite colour of the tile badges (it was gold, the stars' colour).
-        IBrush ink = saved ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(VideoPlayMark.CurrentFavoriteColor) : Brushes.White;
-        star.Stroke = ink;
-        star.Fill = saved ? ink : Brushes.Transparent;
-        panel.Children[1].IsVisible = pending;
+        IconLabel content = (IconLabel)badge.Content!;
+        IconGlyph heart = (IconGlyph)content.Icon;
+        heart.Role = saved ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart;
+        heart.Foreground = saved ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(VideoPlayMark.CurrentFavoriteColor) : Brushes.White;
+        content.Label.IsVisible = pending;
         badge.IsChecked = saved;
         AutomationProperties.SetName(badge, label);
         AutomationProperties.SetHelpText(badge, tip);

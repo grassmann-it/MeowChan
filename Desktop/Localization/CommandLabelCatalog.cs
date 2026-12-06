@@ -305,6 +305,8 @@ internal static class CommandLabelCatalog
         ("media.sidebar.settings", "Sidebar settings", "Leisten-Einstellungen"),
         ("media.sidebar.pin", "Keep details expanded", "Details geöffnet halten"),
         ("media.sidebar.unpin", "Collapse details", "Details einklappen"),
+        ("media.sidebar.expand", "Expand", "Ausklappen"),
+        ("media.sidebar.collapse", "Collapse", "Einklappen"),
         ("command.navigation.downloads.tip", "Manage watched threads and downloads", "Beobachtete Threads und Downloads verwalten"),
         ("command.navigation.archive.tip", "Find archived threads and read their posts", "Archivierte Threads finden und Beiträge lesen"),
         ("command.navigation.media.tip", "Browse media saved from threads", "Gespeicherte Medien aus Threads durchstöbern"),

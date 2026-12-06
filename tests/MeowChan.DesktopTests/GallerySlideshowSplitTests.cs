@@ -144,7 +144,7 @@ public sealed class GallerySlideshowSplitTests : IDisposable
         const string Shared = "Button.split-main, ToggleButton.split-main, Button.split-menu";
         Assert.Equal("{DynamicResource Workspace.Size.Control}", Setting(Shared, "Height"));
         Assert.Equal("{DynamicResource Workspace.ControlBorder}", Setting(Shared, "BorderBrush"));
-        Assert.Equal("{DynamicResource Workspace.Size.Control}", Setting("Button.split-menu", "Width"));
+        Assert.Equal("{DynamicResource Workspace.Size.SplitMenu}", Setting("Button.split-menu", "Width"));
         Assert.Equal("-1,0,0,0", Setting("Button.split-menu", "Margin"));
         Assert.Equal("{DynamicResource Workspace.Radius.ControlStart}", Setting("Button.split-main, ToggleButton.split-main", "CornerRadius"));
         Assert.Equal("{DynamicResource Workspace.Radius.ControlEnd}", Setting("Button.split-menu", "CornerRadius"));
@@ -194,9 +194,8 @@ public sealed class GallerySlideshowSplitTests : IDisposable
     public void TheMenuButtonUsesTokensAndAnIconInsteadOfAGlyphCharacter()
     {
         string menu = ReadSource("Desktop/GalleryViewer.SlideshowMenu.cs");
-        Assert.Contains("_slideshowMenuButton.Content = CreateToolbarChevron(WorkspaceIcons.ChevronDown);", menu);
-        Assert.Contains("WorkspaceIcons.CreateChevron(direction)", menu);
-        Assert.Contains("Path icon = Create(direction);", ReadSource("Desktop/Controls/WorkspaceIcons.cs"));
+        Assert.Contains("WorkspaceIcons.CreateChevron()", ReadSource("Desktop/Controls/SplitMenuButton.cs"));
+        Assert.Contains("IconGlyph CreateChevron(string key = ChevronDown", ReadSource("Desktop/Controls/WorkspaceIcons.cs"));
         Assert.DoesNotContain("Brush.Parse", menu);
         Assert.DoesNotContain("Color.Parse", menu);
         Assert.DoesNotContain("Colors.", menu);

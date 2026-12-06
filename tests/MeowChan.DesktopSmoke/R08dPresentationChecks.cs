@@ -15,6 +15,7 @@ using MeowChan.Desktop.Updates;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -42,9 +43,7 @@ internal static class R08dPresentationChecks
         await SettingsSectionChecks.OpenAsync(settings, "settings.behavior");
         Button aboutButton = settings.FindControl<Button>("AboutSettingsButton")!;
         string aboutLabel = Texts.T("r08d.settings.about");
-        Require(aboutButton.Content is StackPanel panel && panel.Children.Count == 2
-            && panel.Children[0] is Control
-            && panel.Children[1] is TextBlock label && label.Text == aboutLabel
+        Require(aboutButton.Content is IconLabel { Icon: not null } content && content.Text == aboutLabel
             && Avalonia.Automation.AutomationProperties.GetName(aboutButton) == aboutLabel,
             "Settings About lost its icon, translated label, or accessibility name.");
         aboutButton.BringIntoView();

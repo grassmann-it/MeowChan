@@ -80,15 +80,8 @@ public sealed partial class MediaPage
     // Called once by the constructor, before the toolbar is built.
     private void InitializeLayoutButton()
     {
-        Control icon = CommandBindings.ButtonIcon(GalleryLayoutMenu.OpenCommandId, 16, _layoutLabel);
-        icon.Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0);
-        Control chevron = WorkspaceIcons.CreateChevron();
-        chevron.Margin = new Thickness(WorkspaceIcons.ChevronGap, 0, 0, 0);
-        _layoutButton.Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Children = { icon, _layoutLabel, chevron }
-        };
+        _layoutButton.Content = new IconLabel(CommandBindings.ButtonIcon(GalleryLayoutMenu.OpenCommandId, 16, _layoutLabel),
+            _layoutLabel, trailingIcon: WorkspaceIcons.CreateChevron());
         _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow);
         _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
         _layoutFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
@@ -106,18 +99,25 @@ public sealed partial class MediaPage
         _layoutPanel.GotFocus += (_, _) => _layoutMenuHadFocus = true;
         _layoutFlyout.Opening += (_, _) =>
         {
-            _layoutMenuHadFocus = _layoutMenuKeyboard = false;
+            _layoutMenuHadFocus = false;
+            _layoutMenuKeyboard = WorkspaceFocusInput.IsKeyboard(WorkspaceFocusInput.ForTransfer(_layoutButton));
             if (_layoutFlyout.Content is ScrollViewer scroller) scroller.MaxHeight = Math.Max(160, Bounds.Height - 72);
             _layoutPanel.Refresh(); // the rows show the layout as it is at this moment
         };
-        // The keyboard continues in the menu: the first usable row.
-        _layoutFlyout.Opened += (_, _) => Dispatcher.UIThread.Post(() => _layoutPanel.FocusFirst(), DispatcherPriority.Loaded);
+        _layoutPanel.AddHandler(PointerPressedEvent, (_, _) => _layoutMenuKeyboard = false,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        _layoutFlyout.Opened += (_, _) =>
+        {
+            NavigationMethod method = _layoutMenuKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer;
+            Dispatcher.UIThread.Post(() => { if (_layoutFlyout.IsOpen) _layoutPanel.FocusFirst(method); }, DispatcherPriority.Loaded);
+        };
         _layoutFlyout.Closed += (_, _) =>
         {
             if (!_layoutMenuHadFocus || _lifetime.IsCancellationRequested || !_layoutButton.IsEffectivelyVisible) return;
             _layoutMenuHadFocus = false;
             // The focus returns to the button the menu came from.
-            _layoutButton.Focus(_layoutMenuKeyboard ? NavigationMethod.Tab : NavigationMethod.Pointer);
+            _layoutButton.Focus(_layoutMenuKeyboard && WorkspaceFocusInput.Current != NavigationMethod.Pointer
+                ? NavigationMethod.Tab : NavigationMethod.Pointer);
         };
     }
 

@@ -8,12 +8,12 @@ using Avalonia.Controls.Shapes;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>
-/// The menu part of a split button (G2: the ▾ beside the slideshow toggle). It is a Button that opens its <see cref="Button.Flyout"/>, and it
+/// The menu part of a split button (beside the slideshow toggle). It is a Button that opens its <see cref="Button.Flyout"/>, and it
 /// tells a screen reader whether that flyout is open (expanded or collapsed), which a plain Button with a flyout does not do for sure.
 /// </summary>
 internal sealed class SplitMenuButton : Button
 {
-    private readonly Path _chevron = WorkspaceIcons.CreateChevron();
+    private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron();
 
     internal SplitMenuButton() => Content = _chevron;
 
@@ -23,7 +23,7 @@ internal sealed class SplitMenuButton : Button
     /// <summary>The flyout opened or closed: the screen reader hears the new state.</summary>
     internal void RaiseExpandedChanged(bool expanded)
     {
-        WorkspaceIcons.SetChevronExpanded(_chevron, expanded);
+        _chevron.Role = expanded ? WorkspaceIcons.ChevronUp : WorkspaceIcons.ChevronDown;
         (ControlAutomationPeer.FromElement(this) as Peer)?.Changed(expanded);
     }
 

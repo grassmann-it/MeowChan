@@ -384,7 +384,7 @@ internal static class ReaderToolbarChecks
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
         }
         bool LabelIs(string label) => OnBar(Bar(page), open)
-            && open.Content is StackPanel { Children: [Border, TextBlock text] } && text.Text == label
+            && open.Content is IconLabel { Icon: Border } content && content.Text == label
             && AutomationProperties.GetName(open) == label;
         bool OnReadingPost() => page.CurrentThread?.Summary.Id == thread && posts.SelectedItem is ArchivePostRow { Id: "1005" };
 
@@ -656,14 +656,14 @@ internal static class ReaderToolbarChecks
 
     private static void CheckReadIcon(ArchivePage page)
     {
-        Require(Named(page, "ArchiveReadPosts").Content is StackPanel { Children: [Border { OpacityMask: ImageBrush icon }, TextBlock] }
+        Require(Named(page, "ArchiveReadPosts").Content is IconLabel { Icon: Border { OpacityMask: ImageBrush icon }, Text.Length: > 0 }
             && ReferenceEquals(icon.Source, CommandBindings.IconMask("external-link")), "Large reader does not show its external-link icon before its text.");
         Require(IconButtons.KeyOf(Named(page, "ReaderSettingsOpen")) == "settings", "The gear does not carry the settings icon.");
         Require(IconButtons.KeyOf(Named(page, "ReaderTagsOpen")) == "tag", "Tags do not carry the tag icon: " + IconButtons.KeyOf(Named(page, "ReaderTagsOpen")));
         ActionToolBar bar = Bar(page);
         string[] twins = bar.Items.OfType<Button>().Where(button => IconButtons.KeyOf(button) == "external-link").Select(button => button.Name ?? "?").ToArray();
         Require(twins.Length == 0, "A reader bar button still carries the external-link of 'Open source in browser': " + string.Join(", ", twins));
-        Require(Named(page, "ArchiveOpenGallery").Content is StackPanel { Children: [Border { OpacityMask: ImageBrush gallery }, TextBlock] }
+        Require(Named(page, "ArchiveOpenGallery").Content is IconLabel { Icon: Border { OpacityMask: ImageBrush gallery }, Text.Length: > 0 }
             && !ReferenceEquals(gallery.Source, CommandBindings.IconMask("external-link")), "Read and Gallery carry the same icon.");
     }
 

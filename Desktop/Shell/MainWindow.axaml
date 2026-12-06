@@ -100,7 +100,7 @@
                             <ToggleButton x:Name="ContinueReadingHistoryButton" Classes="subtle header-icon surface-toggle" IsVisible="False"
                                     Width="{StaticResource Workspace.Size.ChromeUtility}" Height="{StaticResource Workspace.Size.ChromeUtility}" Padding="0"
                                     CornerRadius="{DynamicResource Workspace.Radius.ControlEnd}" BorderBrush="{DynamicResource Workspace.ControlBorder}">
-                                <Path x:Name="ContinueReadingHistoryIcon" Classes="header-icon" controls:IconRole.Glyph="chevron-down" Stroke="{DynamicResource Workspace.Muted}" />
+                                <controls:IconGlyph x:Name="ContinueReadingHistoryIcon" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" />
                             </ToggleButton>
                         </StackPanel>
                         <Button x:Name="PauseButton" Classes="subtle header-icon" Click="OnPauseClick">
@@ -225,11 +225,11 @@
                             <Button x:Name="AdmissionStatusButton" AutomationProperties.AutomationId="AdmissionStatusButton"
                                     wv:WorkViewElement.Id="downloads.results.repair" Classes="subtle intake-status"
                                     IsVisible="False" VerticalAlignment="Center" Click="OnAdmissionStatusClick">
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Layout.Space.IconText.Compact}">
                                     <ContentControl x:Name="AdmissionStatusIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                     <TextBlock x:Name="AdmissionStatusText" Grid.Column="1" Classes="workspace-meta"
                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    <ContentControl x:Name="AdmissionStatusChevron" Grid.Column="2" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+                                    <controls:IconGlyph x:Name="AdmissionStatusChevron" Grid.Column="2" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}" />
                                 </Grid>
                             </Button>
                         </TextBox.InnerRightContent>
@@ -277,9 +277,6 @@
                                     <desktop:ActionToolBar.Styles>
                                         <Style Selector="Button:not(:in-overflow)">
                                             <Setter Property="Padding" Value="12,4" />
-                                        </Style>
-                                        <Style Selector="StackPanel.command-icon-label">
-                                            <Setter Property="Spacing" Value="{StaticResource Workspace.Space.8}" />
                                         </Style>
                                     </desktop:ActionToolBar.Styles>
                                     <controls:DisclosureButton x:Name="DownloadSearchButton" AutomationProperties.AutomationId="DownloadSearchButton" wv:WorkViewElement.Id="downloads.toolbar.search" Classes="toolbar-toggle surface-toggle icon-square" Click="OnDownloadSearchClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />

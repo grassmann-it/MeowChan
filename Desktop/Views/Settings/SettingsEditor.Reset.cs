@@ -406,7 +406,8 @@ public partial class SettingsEditor
             if (!ReferenceEquals(_resetConfirmation, flyout)) return;
             _resetConfirmation = null;
             _resetConfirmationPopover = null;
-            if (IsEffectivelyVisible && !_isClosed && !anchor.Focus()) FocusSettingsContent();
+            NavigationMethod method = WorkspaceFocusInput.Current;
+            if (IsEffectivelyVisible && !_isClosed && !anchor.Focus(method)) FocusSettingsContent(method);
         };
         popover.Show(anchor);
     }

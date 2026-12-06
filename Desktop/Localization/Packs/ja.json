@@ -520,6 +520,8 @@
     "media.sidebar.settings": "サイドバーの設定",
     "media.sidebar.pin": "詳細を開いたままにする",
     "media.sidebar.unpin": "詳細を閉じる",
+    "media.sidebar.expand": "展開",
+    "media.sidebar.collapse": "折りたたむ",
     "budgets.boardArchiveCacheLimit": "板アーカイブのキャッシュ件数",
     "budgets.boardArchiveCacheLimitHint": "ソースごとにメモリに保持する板アーカイブの最大件数です。既定値は {0}、範囲は {1}～{2} です。",
     "budgets.pluginSourcesPerWorker": "ワーカープロセスあたりの同梱ソースプラグイン数",

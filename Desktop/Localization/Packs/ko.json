@@ -520,6 +520,8 @@
     "media.sidebar.settings": "사이드바 설정",
     "media.sidebar.pin": "세부 정보 펼친 상태로 유지",
     "media.sidebar.unpin": "세부 정보 접기",
+    "media.sidebar.expand": "펼치기",
+    "media.sidebar.collapse": "접기",
     "budgets.boardArchiveCacheLimit": "캐시할 게시판 아카이브",
     "budgets.boardArchiveCacheLimitHint": "소스마다 메모리에 보관할 게시판 아카이브의 최대 개수입니다. 기본값은 {0}이며 범위는 {1}~{2}입니다.",
     "budgets.pluginSourcesPerWorker": "워커 프로세스당 기본 제공 소스 플러그인 수",

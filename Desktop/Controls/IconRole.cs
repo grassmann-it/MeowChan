@@ -26,11 +26,7 @@ internal sealed class IconRole : AvaloniaObject
     {
         GlyphProperty.Changed.AddClassHandler<Path>((path, _) =>
         {
-            if (GetGlyph(path) is not { } glyph) return;
-            if (glyph is WorkspaceIcons.ChevronDown or WorkspaceIcons.ChevronRight)
-                WorkspaceIcons.AttachChevron(path, glyph);
-            else
-                FollowGlyph(path, glyph);
+            if (GetGlyph(path) is { } glyph) FollowGlyph(path, glyph);
         });
         NameProperty.Changed.AddClassHandler<PathIcon>((icon, _) => Follow(icon, null));
     }

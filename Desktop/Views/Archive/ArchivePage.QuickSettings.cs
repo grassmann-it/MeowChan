@@ -80,10 +80,10 @@ public partial class ArchivePage
         }
     }
 
-    private void RestoreReaderSettingsFocus(Control anchor) =>
+    private void RestoreReaderSettingsFocus(Control anchor, NavigationMethod method) =>
         ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, () =>
         {
-            if (!anchor.IsEffectivelyVisible || !anchor.Focus()) FocusSelectedPostOrList();
+            if (!anchor.IsEffectivelyVisible || !anchor.Focus(method)) FocusSelectedPostOrList(method);
         });
 
     internal Action CaptureReaderSettingsReturn(Func<bool> isShown)

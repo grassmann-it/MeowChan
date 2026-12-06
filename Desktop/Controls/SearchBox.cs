@@ -173,7 +173,7 @@ public class SearchBox : TextBox
         if (!e.Handled && _scopeChip is { IsEffectivelyEnabled: true } chip && SearchScopeChip.IsMenuShortcut(e))
         {
             e.Handled = true;
-            chip.ShowMenu();
+            chip.ShowMenu(NavigationMethod.Tab);
             return;
         }
         if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !IsComposing)

@@ -317,7 +317,7 @@ internal sealed class MediaTagSidebar : UserControl
 internal sealed class MediaTagListRowView : Border
 {
     private const string IncludeMark = "M6,2 L6,10 M2,6 L10,6";
-    private readonly Avalonia.Controls.Shapes.Path _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
+    private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
     private readonly Avalonia.Controls.Shapes.Path _mark = new()
     {
         Name = "MediaTagRowMark", Width = 12, Height = 12, Stretch = Stretch.None, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round,
@@ -353,7 +353,7 @@ internal sealed class MediaTagListRowView : Border
         _name.Classes.Set("link-text", row?.Kind == MediaTagListKind.More);
         _count.Text = row?.Kind == MediaTagListKind.Tag ? row.Count.ToString("N0", Texts.Culture) : null;
         _chevron.IsVisible = row?.Kind == MediaTagListKind.Header;
-        WorkspaceIcons.SetChevronExpanded(_chevron, row is { Kind: MediaTagListKind.Header, Collapsed: false });
+        _chevron.Role = row is { Kind: MediaTagListKind.Header, Collapsed: false } ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
         _geometry = row switch
         {
             { Kind: MediaTagListKind.Tag, Polarity: > 0 } => IncludeMark,

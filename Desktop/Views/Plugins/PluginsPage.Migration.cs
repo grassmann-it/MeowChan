@@ -38,8 +38,7 @@ public partial class PluginsPage
     }
 
     private async void OnReviewBundledRepairsClick(object? sender, RoutedEventArgs e) =>
-        await OpenActions.RunAsync(() => ReviewBundledBuildsCoreAsync((sender as Button)?.Tag as BundledChangeOffer),
-            "plugins.bundled.review");
+        await RunRepairReviewAsync((sender as Button)?.Tag as BundledChangeOffer, C<Button>("PluginsReviewRepairs"));
 
     /// <summary>
     /// Why the review dialog cannot open right now, as a text key, or null. Visibility and routing are the caller's
@@ -57,13 +56,14 @@ public partial class PluginsPage
     /// <returns>True when the review dialog was shown (and has closed again).</returns>
     internal Task<bool> ReviewBundledBuildsAsync() => ReviewBundledBuildsCoreAsync(null);
 
-    private async Task<bool> ReviewBundledBuildsCoreAsync(BundledChangeOffer? offer)
+    private async Task<bool> ReviewBundledBuildsCoreAsync(BundledChangeOffer? offer, Button? origin = null)
     {
         if (_ended || _busy || _migrationWindow is not null || _services is null || !IsEffectivelyVisible ||
             !CommandRouter.IsRoutingContextActive(this, this) || TopLevel.GetTopLevel(this) is not Window owner) return false;
         if (_drafts.Values.Any(draft => draft.HasDiscardableChanges))
         { ErrorLocalized("plugins.repair.finishDraft"); return false; }
         bool shown = false;
+        NavigationMethod returnMethod = WorkspaceFocusInput.ForTransfer(origin);
         var services = _services;
         long catalogEpoch = Interlocked.Read(ref _migrationCatalogEpoch);
         string language = Texts.Language;
@@ -531,9 +531,10 @@ public partial class PluginsPage
             DialogWindow.Frame(window, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(issue)), modal: true);
             // Escape closes like ×; a save in flight turns it into a stop request (the Closing guard), never a hard close.
             DialogEscape.Attach(window);
-            window.Opened += (_, _) => cancel.Focus();
+            window.Opened += (_, _) => cancel.Focus(returnMethod);
             shown = true;
             await window.ShowDialog<object?>(owner);
+            returnMethod = WorkspaceFocusInput.Current;
             if (approval.InFlight is { } inFlight) await inFlight;
             _migrationWindow = null; _migrationApproval = null;
             if (Current(generation)) await RefreshAsync(); // Never refresh page selection under the open modal.
@@ -544,10 +545,25 @@ public partial class PluginsPage
         {
             CloseBundledRepairPreview(); _migrationWindow = null; _migrationApproval = null;
             FinishOperation(generation);
-            if (!_ended && IsEffectivelyVisible && generation == _operationGeneration) C<Button>("PluginsReviewRepairs").Focus();
+            if (shown && !_ended && IsEffectivelyVisible && generation == _operationGeneration)
+                RestoreRepairReviewFocus(origin, returnMethod);
         }
         return shown;
     }
+
+    private void RestoreRepairReviewFocus(Button? origin, NavigationMethod method)
+    {
+        Button preferred = origin ?? C<Button>("PluginsReviewRepairs");
+        if (CanReturnPluginFocus(preferred) && preferred.Focus(method)) return;
+        Button more = C<Button>(ReferenceEquals(preferred, C<Button>("PluginReviewRepair"))
+            ? "PluginMoreActions" : "PluginsMoreButton");
+        if (CanReturnPluginFocus(more) && more.Focus(method)) return;
+        if (CanReturnPluginFocus(PluginList) && PluginList.FocusCursor(method)) return;
+        FocusListOrFilter();
+    }
+
+    private static bool CanReturnPluginFocus(Control control) =>
+        control.Focusable && control.IsAttachedToVisualTree() && control.IsEffectivelyVisible && control.IsEffectivelyEnabled;
 
     private static BundledRepairPermissions? ReadBundledRepairPermissions(BundledCandidateRepair row)
     {

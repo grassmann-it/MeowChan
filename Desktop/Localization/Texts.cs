@@ -160,6 +160,8 @@ public static class Texts
         };
     }
 
+    internal const string BreadcrumbSeparator = " › ";
+
     /// <summary>
     /// The text of <paramref name="key"/> in the active language only, or null when that language's catalog does not have it
     /// (<see cref="T"/> would show English then). Used where an untranslated English text must not appear in a translated surface.

@@ -13,6 +13,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Storage;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
 
@@ -306,14 +307,14 @@ public sealed class GalleryFavoriteStateTests
         Assert.NotNull(badge.GetBindingObservable(Layoutable.HeightProperty));
         Assert.NotNull(badge.GetBindingObservable(Layoutable.MinWidthProperty));
         Assert.Equal(16, badge.ZIndex);
-        StackPanel glyph = Assert.IsType<StackPanel>(badge.Content);
+        IconLabel glyph = Assert.IsType<IconLabel>(badge.Content);
         Assert.False(glyph.IsHitTestVisible);
         Assert.False(glyph.Focusable);
         // A drawn heart (not a font glyph; Tom, 25.11.2026: the favourite is a heart everywhere) and a pending "…" that starts hidden.
-        Avalonia.Controls.Shapes.Path star = Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Children[0]);
-        Assert.Equal(MeowChan.Desktop.Controls.WorkspaceIcons.Heart, MeowChan.Desktop.Controls.WorkspaceIcons.KeyOf(star));
+        Avalonia.Controls.Shapes.Path star = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<IconGlyph>(glyph.Icon).Child);
+        Assert.Equal(MeowChan.Desktop.Controls.WorkspaceIcons.Heart, MeowChan.Desktop.Controls.WorkspaceIcons.KeyOf(glyph.Icon));
         Assert.False(star.IsHitTestVisible);
-        TextBlock pending = Assert.IsType<TextBlock>(glyph.Children[1]);
+        TextBlock pending = glyph.Label;
         // The size is the Subtitle design token (16), bound dynamically, so it resolves only once the badge is in the tree.
         Assert.NotNull(pending.GetBindingObservable(Avalonia.Controls.Documents.TextElement.FontSizeProperty));
         Assert.False(pending.IsVisible);
@@ -481,9 +482,9 @@ public sealed class GalleryFavoriteStateTests
     {
         foreach (ToggleButton badge in new[] { h.Managed, h.Native })
         {
-            StackPanel glyph = Assert.IsType<StackPanel>(badge.Content);
+            IconLabel glyph = Assert.IsType<IconLabel>(badge.Content);
             Assert.Equal((saved, pending), GalleryViewer.FavoriteBadgeState(badge));
-            Avalonia.Controls.Shapes.Path star = Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Children[0]);
+            Avalonia.Controls.Shapes.Path star = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<IconGlyph>(glyph.Icon).Child);
             // Tom, 26.11.2026: "Herzen standardmäßig ROT, Sterne GOLD" - the saved heart on the viewer's scrim is the badge red.
             Assert.Equal(saved ? MeowChan.Desktop.VideoPlayMark.FavoriteColor : Colors.White,
                 Assert.IsAssignableFrom<ISolidColorBrush>(star.Stroke).Color);

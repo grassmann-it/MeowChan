@@ -34,8 +34,10 @@ internal static class WorkspaceIcons
     internal const string ChevronRight = "chevron-right";
     internal const string ChevronUp = "chevron-up";
     internal const string ChevronDown = "chevron-down";
-    internal const int ChevronSize = 12;
-    internal const int ChevronGap = 6;
+    internal const string ChevronsLeft = "chevrons-left";
+    internal const string ChevronsRight = "chevrons-right";
+    internal const string ChevronsUp = "chevrons-up";
+    internal const string ChevronsDown = "chevrons-down";
     internal const string ArrowDown = "arrow-down";
     internal const string ArrowUp = "arrow-up";
     internal const string Refresh = "refresh";
@@ -63,51 +65,57 @@ internal static class WorkspaceIcons
     /// <summary>The icon keys, for tests and the lint of the style file.</summary>
     internal static IReadOnlyCollection<string> Keys => IconCatalog.GlyphRoles;
 
-    internal static string DataOf(string key) => IconCatalog.Glyph(key).Data;
+    internal static string DataOf(string key) => IconCatalog.Glyph(SingleChevron(key)).Data;
 
     internal static Geometry GeometryOf(string key)
     {
         Dictionary<string, Geometry> icons = Built.GetOrCreateValue(Dispatcher.CurrentDispatcher);
-        if (!icons.TryGetValue(key, out Geometry? geometry)) icons.Add(key, geometry = Geometry.Parse(DataOf(key)));
+        if (icons.TryGetValue(key, out Geometry? geometry)) return geometry;
+        string single = SingleChevron(key);
+        geometry = key == single ? Geometry.Parse(DataOf(key)) : RepeatChevron(GeometryOf(single), key);
+        icons.Add(key, geometry);
         return geometry;
     }
 
-    internal static Path CreateChevron(string direction = ChevronDown)
+    internal static bool IsChevron(string? key) => key is ChevronDown or ChevronUp or ChevronLeft or ChevronRight
+        or ChevronsDown or ChevronsUp or ChevronsLeft or ChevronsRight;
+
+    private static string SingleChevron(string key) => key switch
     {
-        Path icon = new();
-        AttachChevron(icon, direction);
-        icon[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
-        return icon;
+        ChevronsLeft => ChevronLeft,
+        ChevronsRight => ChevronRight,
+        ChevronsUp => ChevronUp,
+        ChevronsDown => ChevronDown,
+        _ => key
+    };
+
+    private static GeometryGroup RepeatChevron(Geometry direction, string key)
+    {
+        // The two strokes of a fast-navigation glyph are spaced equally about the same raster centre.
+        bool horizontal = key is ChevronsLeft or ChevronsRight;
+        double x = horizontal ? 3 : 0;
+        double y = horizontal ? 0 : 3;
+        Geometry leading = direction.Clone(), trailing = direction.Clone();
+        leading.Transform = new TranslateTransform(-x, -y);
+        trailing.Transform = new TranslateTransform(x, y);
+        return new GeometryGroup { Children = { leading, trailing } };
     }
 
-    internal static void AttachChevron(Path path, string key)
+    internal static IconGlyph CreateChevron(string key = ChevronDown, bool compact = false) =>
+        new() { Role = key, SlotSize = compact ? WorkspaceMetrics.ChevronCompact : WorkspaceMetrics.ChevronNormal };
+
+    internal static IconGlyph Create(string key) => IsChevron(key) ? CreateChevron(key) : new()
     {
-        Attach(path, key, inheritForeground: false);
-        path.Width = path.Height = ChevronSize;
-        path.HorizontalAlignment = HorizontalAlignment.Center;
-        path.VerticalAlignment = VerticalAlignment.Center;
-        path.RenderTransformOrigin = RelativePoint.Center;
-        path.UseLayoutRounding = false;
-        path.Stretch = Stretch.None;
-        path.StrokeThickness = 1.5;
-        path.StrokeLineCap = PenLineCap.Round;
-        path.StrokeJoin = PenLineJoin.Round;
-        path.Classes.Add("affordance-chevron");
-        if (key == ChevronDown) path.Classes.Add("menu-chevron");
-    }
-
-    private static readonly TransformOperations HalfTurn = TransformOperations.Parse("rotate(180deg)");
-    private static readonly TransformOperations QuarterTurn = TransformOperations.Parse("rotate(90deg)");
-
-    internal static void SetChevronExpanded(Path chevron, bool expanded) =>
-        chevron.RenderTransform = !expanded ? null : KeyOf(chevron) == ChevronRight ? QuarterTurn : HalfTurn;
+        Role = key,
+        SlotSize = key == CloseSmall ? WorkspaceMetrics.IconSmall : WorkspaceMetrics.IconNormal
+    };
 
     /// <summary>
     /// A new icon. Its stroke follows the foreground of the control that holds it (also while that control is disabled), unless
     /// <paramref name="inheritForeground"/> is false and the caller sets Stroke itself. <see cref="Path.Tag"/> carries the key,
     /// so a test or a refresh can tell which icon a button shows without comparing geometry.
     /// </summary>
-    internal static Path Create(string key, bool inheritForeground = true)
+    internal static Path CreatePath(string key, bool inheritForeground = true)
     {
         Path path = new();
         Attach(path, key, inheritForeground);
@@ -117,7 +125,7 @@ internal static class WorkspaceIcons
     /// <summary>Turns an existing <see cref="Path"/> (declared in XAML or built by the caller) into the icon <paramref name="key"/>.</summary>
     internal static void Attach(Path path, string key, bool inheritForeground = true)
     {
-        IconCatalog.Definition definition = IconCatalog.Glyph(key);
+        IconCatalog.Definition definition = IconCatalog.Glyph(SingleChevron(key));
         path.Tag = key;
         path.IsHitTestVisible = false; // The style says so too; a control that holds the icon owns the input.
         if (!path.Classes.Contains(StyleClass)) path.Classes.Add(StyleClass);
@@ -133,7 +141,12 @@ internal static class WorkspaceIcons
     }
 
     /// <summary>The key of the icon a button or content shows, or null when it shows something else.</summary>
-    internal static string? KeyOf(object? content) => (content as Path)?.Tag as string;
+    internal static string? KeyOf(object? content) => content switch
+    {
+        IconGlyph icon => icon.Tag as string,
+        Path path => path.Tag as string,
+        _ => null
+    };
 
     internal static string? FeatherKeyOf(object? content) => KeyOf(content) switch
     {

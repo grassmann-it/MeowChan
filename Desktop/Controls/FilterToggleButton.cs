@@ -23,7 +23,7 @@ public sealed class FilterToggleButton : ToggleButton
     private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
     private readonly TextBlock _badgeText = new() { Classes = { "chip-label" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _badge;
-    private readonly StackPanel _content = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+    private readonly IconLabel _content;
     private Control? _icon;
 
     public FilterToggleButton()
@@ -32,8 +32,7 @@ public sealed class FilterToggleButton : ToggleButton
         Classes.Add("toolbar-toggle");
         _badge = new Border { Classes = { "chip-badge", "chip-compact" }, Child = _badgeText, VerticalAlignment = VerticalAlignment.Center, IsVisible = false, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(_badge, AccessibilityView.Raw);
-        _content.Children.Add(_label);
-        _content.Children.Add(_badge);
+        _content = new IconLabel(new Border(), _label, trailingIcon: _badge);
         Content = _content;
         VerticalAlignment = VerticalAlignment.Center;
         HorizontalContentAlignment = HorizontalAlignment.Left;
@@ -81,6 +80,6 @@ public sealed class FilterToggleButton : ToggleButton
         _icon = CommandBindings.NamedIcon("filter");
         _icon.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAccessibilityView(_icon, AccessibilityView.Raw);
-        _content.Children.Insert(0, _icon);
+        _content.Icon = _icon;
     }
 }

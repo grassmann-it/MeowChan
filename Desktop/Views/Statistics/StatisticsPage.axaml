@@ -253,8 +253,8 @@
                         </DataGrid.Columns>
                     </controls:RowFocusDataGrid>
                     <StackPanel x:Name="CompactSources" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
-                        <!-- Left edge aligns with ExpanderHeaderMargin/Padding (0); right 24 dip matches Semi's chevron column (ExpanderIconMargin 8 + InnerPathIcon 16). -->
-                        <Grid ColumnDefinitions="*,90,90,64" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="0,0,24,0">
+                        <Grid ColumnDefinitions="*,90,90,64" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                              Margin="{StaticResource Workspace.Inset.ExpanderChevronColumn}">
                             <TextBlock x:Name="CompactSourceHeader" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock x:Name="CompactRateHeader" Grid.Column="1" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />
                             <TextBlock x:Name="CompactSessionHeader" Grid.Column="2" Classes="workspace-meta" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Right" />

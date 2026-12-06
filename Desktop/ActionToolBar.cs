@@ -182,6 +182,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         bool ownedFocus = focused != null && _generatedItems.Any(item =>
             ReferenceEquals(item, focused) || item.IsKeyboardFocusWithin);
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused);
         if (DirectHost is { } direct && OverflowHost is { } popup)
         {
             // PanelContainerGenerator removes/moves by Items index. Leaving the
@@ -207,7 +208,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         }
         DirectHost?.RefreshOverflow();
         InvalidateLabelWidths();
-        if (ownedFocus) QueueAvailableActionFocus(focused);
+        if (ownedFocus) QueueAvailableActionFocus(focused, method);
     }
 
     private void OnActionGotFocus(object? sender, FocusChangedEventArgs e)
@@ -239,10 +240,10 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (e.Property == IsEffectivelyEnabledProperty && sender is Control control
             && !control.IsEffectivelyEnabled && ReferenceEquals(control, _lastOverflowFocus)
             && More?.IsChecked == true)
-            QueueAvailableActionFocus(control);
+            QueueAvailableActionFocus(control, WorkspaceFocusInput.Current);
     }
 
-    private void QueueAvailableActionFocus(Control? previous)
+    private void QueueAvailableActionFocus(Control? previous, NavigationMethod method)
     {
         int revision = ++_focusRepairRevision;
         Dispatcher.UIThread.Post(() =>
@@ -256,7 +257,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             Control? target = previous != null && _generatedItems.Contains(previous) && Usable(previous) ? previous
                 : More?.IsChecked == true ? OverflowHost?.Children.FirstOrDefault(Usable) : null;
             target ??= More is { } more && Usable(more) ? more : _generatedItems.FirstOrDefault(Usable);
-            target?.Focus(NavigationMethod.Tab);
+            target?.Focus(method);
         }, DispatcherPriority.Loaded);
     }
 
@@ -456,7 +457,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (leavingMore)
         {
             more!.IsChecked = false;
-            QueueAvailableActionFocus(focusTarget ?? more);
+            QueueAvailableActionFocus(focusTarget ?? more, WorkspaceFocusInput.ForTransfer(more));
         }
     }
 
@@ -464,6 +465,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
     {
         if (!control.IsKeyboardFocusWithin) return;
         Control focused = TopLevel.GetTopLevel(control)?.FocusManager?.GetFocusedElement() as Control ?? control;
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(focused);
         _lastOverflowFocus = control;
         // Closing the old popup before reparenting prevents a still-open Always
         // overflow from retaining focus in a different popup root. Other actions
@@ -480,16 +482,19 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             // Reparenting may clear focus or return it to More. An explicit focus
             // move to any other control wins over this queued layout repair.
             if (current != null && !ReferenceEquals(current, focused) && !ReferenceEquals(current, More)) return;
-            target.Focus(NavigationMethod.Tab);
+            target.Focus(method);
         }, DispatcherPriority.Loaded);
     }
 
-    private void OnPopupOpened(object? sender, EventArgs e) =>
+    private void OnPopupOpened(object? sender, EventArgs e)
+    {
+        NavigationMethod method = WorkspaceFocusInput.ForTransfer(More);
         Dispatcher.UIThread.Post(() =>
         {
-            if (More?.IsChecked == true)
-                OverflowHost?.Children.FirstOrDefault(c => c.IsVisible && c.IsEffectivelyEnabled && c.Focusable)?.Focus(NavigationMethod.Tab);
+            if (More?.IsChecked == true && OverflowHost is { IsKeyboardFocusWithin: false } host)
+                host.Children.FirstOrDefault(c => c.IsVisible && c.IsEffectivelyEnabled && c.Focusable)?.Focus(method);
         }, DispatcherPriority.Loaded);
+    }
     private void OnOverflowActionClick(object? sender, RoutedEventArgs e)
     {
         // A columns action opens a nested ContextMenu; keep its parent popup.
@@ -507,7 +512,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         if (e.Handled) return;
         if (e.Key == Key.Escape)
         {
-            if (More != null) { More.IsChecked = false; More.Focus(); }
+            if (More != null) { More.IsChecked = false; More.Focus(NavigationMethod.Tab); }
             e.Handled = true; return;
         }
         if (e.Key is not (Key.Up or Key.Down or Key.Home or Key.End)) return;
@@ -516,7 +521,7 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
         int current = Array.FindIndex(items, c => c.IsKeyboardFocusWithin);
         int next = e.Key switch { Key.Home => 0, Key.End => items.Length - 1,
             Key.Up => (current - 1 + items.Length) % items.Length, _ => (current + 1) % items.Length };
-        items[next].Focus(); e.Handled = true;
+        items[next].Focus(NavigationMethod.Directional); e.Handled = true;
     }
 }
 

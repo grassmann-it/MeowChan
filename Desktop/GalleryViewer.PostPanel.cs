@@ -162,36 +162,37 @@ internal sealed partial class GalleryViewer
     internal void RequestRateAndTag()
     {
         if (_entry == null || _terminalRetirement) return;
+        NavigationMethod method = WorkspaceFocusInput.Current;
         // Neither the stars nor the tags can open (ratings unreadable or a write pending, no tags): the reason the menu entry shows, never silence.
         if (!CanRateAndTag) { ExplainBlocked(_tagsUnavailableReason ?? MeowChan.Desktop.MediaActions.MediaMenuReasons.Unavailable); return; }
         if (!_tagPanelOpen && CanOpenTagPanel) RequestTags(); // the owner opens the tag panel into the Tags slot (ShowTagPanel), synchronously
-        if (_tagPanelOpen && _tagSurface != null) { _tagSurface.FocusField(); return; }
-        if (FocusRatingStars()) return;
+        if (_tagPanelOpen && _tagSurface != null) { _tagSurface.FocusField(method); return; }
+        if (FocusRatingStars(method)) return;
         // Neither the stars nor the field took the keyboard: once more after the panel that just opened was laid out, then say why instead of a key that
         // did nothing (audit 16.11.2026).
         GalleryEntry? asked = _entry;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (_terminalRetirement || _entry == null || !ReferenceEquals(_entry, asked)) return;
-            if (_tagPanelOpen && _tagSurface != null) { _tagSurface.FocusField(); return; }
-            if (FocusRatingStars()) return;
+            if (_tagPanelOpen && _tagSurface != null) { _tagSurface.FocusField(method); return; }
+            if (FocusRatingStars(method)) return;
             ExplainBlocked(_tagsUnavailableReason ?? MeowChan.Desktop.MediaActions.MediaMenuReasons.Unavailable);
         }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>
-    /// Moves the focus to the checked star (star 1 while unrated) of the panel, as a Tab would. Panel closed: the Post segment opens first.
+    /// Moves the focus to the checked star (star 1 while unrated) of the panel. Panel closed: the Post segment opens first.
     /// The Tags segment open: it stays and its row's stars take the focus (switching would drop the marked-media context). False when no
     /// panel can take the focus.
     /// </summary>
-    internal bool FocusRatingStars()
+    internal bool FocusRatingStars(NavigationMethod method = NavigationMethod.Unspecified)
     {
         if (_entry == null || _terminalRetirement || !_ratingAvailable) return false;
-        if (_tagPanelOpen && _decisionRow is { } tagsRow) return _contextOpen && tagsRow.FocusRating();
+        if (_tagPanelOpen && _decisionRow is { } tagsRow) return _contextOpen && tagsRow.FocusRating(method);
         if (!_contextOpen) SetContextOpen(true); // notify: R is an explicit open, the saved panel-open preference follows like the Post toggle
         if (!_contextOpen || _tagPanelOpen) return false;
         EnsureContextCurrent();
-        return _postDecision is { } row && row.FocusRating();
+        return _postDecision is { } row && row.FocusRating(method);
     }
 
     // Keys of a focused star: Left/Right/Home/End rove along the group (never read as "previous / next medium"), Esc returns the focus to

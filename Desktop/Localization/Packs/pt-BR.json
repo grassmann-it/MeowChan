@@ -527,6 +527,8 @@
     "media.sidebar.settings": "Configurações da barra lateral",
     "media.sidebar.pin": "Manter os detalhes expandidos",
     "media.sidebar.unpin": "Recolher detalhes",
+    "media.sidebar.expand": "Expandir",
+    "media.sidebar.collapse": "Recolher",
     "budgets.boardArchiveCacheLimit": "Arquivos de fóruns em cache",
     "budgets.boardArchiveCacheLimitHint": "Número máximo de arquivos de fóruns mantidos em memória por fonte. Padrão: {0}. Intervalo: {1}–{2}.",
     "budgets.pluginSourcesPerWorker": "Plugins de fonte incluídos por processo worker",

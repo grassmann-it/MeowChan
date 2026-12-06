@@ -5,6 +5,7 @@
     <commands:MenuShortcutText x:Key="Workspace.MenuKeyGestureConverter" />
 
     <ControlTheme x:Key="{x:Type controls:MenuStateChip}" TargetType="controls:MenuStateChip">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="Template">
             <ControlTemplate>
                 <Border>
@@ -24,6 +25,9 @@
                 </Border>
             </ControlTemplate>
         </Setter>
+        <Style Selector="^:disabled">
+            <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        </Style>
     </ControlTheme>
 
     <!-- Adapted from Semi.Avalonia 12.1.0.2 (MIT, Copyright (c) 2022 IRIHI Technology).
@@ -52,7 +56,7 @@
                                 </Grid.ColumnDefinitions>
                                 <controls:MenuStateChip Name="PART_IconPresenter" Margin="{DynamicResource Workspace.Inset.MenuIconGap}"
                                                         Content="{TemplateBinding Icon}" ToggleType="{TemplateBinding ToggleType}"
-                                                        IsChecked="{TemplateBinding IsChecked}" />
+                                                        IsChecked="{TemplateBinding IsChecked}" Foreground="{TemplateBinding Foreground}" />
                                 <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="1" VerticalAlignment="Center"
                                                   RecognizesAccessKey="True" Content="{TemplateBinding Header}"
                                                   ContentTemplate="{TemplateBinding HeaderTemplate}" />
@@ -69,10 +73,10 @@
                                         </MultiBinding>
                                     </TextBlock.Text>
                                 </TextBlock>
-                                <PathIcon Name="PART_ExpandIcon" Grid.Column="3" Theme="{DynamicResource InnerPathIcon}"
-                                          VerticalAlignment="Center" Margin="{DynamicResource MenuItemExpandIconMargin}"
-                                          controls:IconRole.Name="chevron-right" Data="{DynamicResource MenuItemExpandIconGlyph}"
-                                          Foreground="{DynamicResource Workspace.Muted}" />
+                                <controls:IconGlyph Name="PART_ExpandIcon" Grid.Column="3" Role="chevron-right"
+                                                    SlotSize="{DynamicResource Workspace.Icon.Slot.Chevron}"
+                                                    Margin="{DynamicResource Workspace.Inset.ChevronBefore}"
+                                                    Foreground="{DynamicResource Workspace.Muted}" />
                             </Grid>
                         </Border>
                         <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"
@@ -96,7 +100,7 @@
         <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
             <Setter Property="Background" Value="{DynamicResource MenuItemPointeroverBackground}" />
         </Style>
-        <Style Selector="^:selected /template/ PathIcon#PART_ExpandIcon">
+        <Style Selector="^:selected /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         </Style>
         <Style Selector="^:pressed /template/ Border#PART_LayoutRoot:pointerover">
@@ -117,11 +121,11 @@
             <Setter Property="Foreground" Value="{DynamicResource MenuItemDisabledInputGestureTextForeground}" />
             <Setter Property="Opacity" Value="0.75" />
         </Style>
-        <Style Selector="^:disabled /template/ PathIcon#PART_ExpandIcon">
+        <Style Selector="^:disabled /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
             <Setter Property="Opacity" Value="0.75" />
         </Style>
-        <Style Selector="^:empty /template/ PathIcon#PART_ExpandIcon">
+        <Style Selector="^:empty /template/ controls|IconGlyph#PART_ExpandIcon">
             <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="^:separator">

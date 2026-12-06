@@ -189,11 +189,11 @@ internal sealed partial class GalleryViewer
             Focusable = true, FocusAdorner = null, IsVisible = false, ZIndex = 15,
             // Own the complete template: theme hover/pressed presenters must never
             // introduce a filled rectangle or white border around these hints.
-            // The chevron is a drawn icon (P6), not the font's "‹" / "⌃"; the 44 dip button around it stays the target.
+            // The 44 DIP button around the chevron stays the pointer target.
             Template = new FuncControlTemplate<Button>((button, _) =>
             {
-                Avalonia.Controls.Shapes.Path chevron = MeowChan.Desktop.Controls.WorkspaceIcons.Create(
-                    post ? MeowChan.Desktop.Controls.WorkspaceIcons.ChevronLeft : MeowChan.Desktop.Controls.WorkspaceIcons.ChevronUp, inheritForeground: false);
+                IconGlyph chevron = MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron(
+                    post ? MeowChan.Desktop.Controls.WorkspaceIcons.ChevronLeft : MeowChan.Desktop.Controls.WorkspaceIcons.ChevronUp);
                 chevron.Opacity = 0;
                 // The composed root keeps the complete transparent handle in the native hit-test map (a bare Path only owns its
                 // stroked pixels, so the centre could fall through to the gallery surface) and draws the keyboard focus disc and ring (AX-03).
@@ -363,7 +363,7 @@ internal sealed partial class GalleryViewer
     private void SetEdgeIndicatorArtwork(Button indicator, bool shown)
     {
         indicator.ApplyTemplate();
-        if (indicator.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().FirstOrDefault() is not { } chevron) return;
+        if (indicator.GetVisualDescendants().OfType<IconGlyph>().FirstOrDefault() is not { } chevron) return;
         chevron.Opacity = shown ? 1 : 0;
         if (ReferenceEquals(indicator, _controlsEdgeIndicator) && chevron.GetVisualParent() is Border face)
             face.Opacity = chevron.Opacity;
@@ -628,6 +628,12 @@ internal sealed partial class GalleryViewer
         Control target = _nativeOverlayActive ? _nativeVideoOverlay : this;
         if (target.IsEffectivelyVisible && TopLevel.GetTopLevel(target) is Window { IsActive: true, IsEnabled: true })
             target.Focus(NavigationMethod.Pointer);
+    }
+
+    private void RestoreGallerySurfaceFocus()
+    {
+        if (WorkspaceFocusInput.IsKeyboard(WorkspaceFocusInput.Current)) FocusGallerySurface();
+        else ReclaimGallerySurface();
     }
 
     private void RevealOverlayControls()

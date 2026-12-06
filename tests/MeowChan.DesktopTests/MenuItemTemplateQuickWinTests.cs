@@ -100,7 +100,7 @@ public sealed class MenuItemTemplateQuickWinTests
             Assert.Equal(1d, enabledGesture.Opacity);
 
             // Submenu chevron uses Workspace.Muted at rest and Workspace.Text when selected.
-            PathIcon enabledChevron = Part<PathIcon>(enabledSub, "PART_ExpandIcon");
+            IconGlyph enabledChevron = Part<IconGlyph>(enabledSub, "PART_ExpandIcon");
             Assert.True(enabledChevron.IsEffectivelyVisible);
             Assert.Equal(ResourceColor(enabledSub, "Workspace.Muted"), ColorOf(enabledChevron.Foreground));
 
@@ -116,7 +116,7 @@ public sealed class MenuItemTemplateQuickWinTests
             MenuStateChip disabledIcon = Part<MenuStateChip>(disabledWithIcon, "PART_IconPresenter");
             ContentPresenter disabledHeader = Part<ContentPresenter>(disabledWithIcon, "PART_HeaderPresenter");
             TextBlock disabledGesture = Part<TextBlock>(disabledWithIcon, "PART_InputGestureText");
-            PathIcon disabledChevron = Part<PathIcon>(disabledWithIcon, "PART_ExpandIcon");
+            IconGlyph disabledChevron = Part<IconGlyph>(disabledWithIcon, "PART_ExpandIcon");
 
             Assert.Equal(0.75, disabledIcon.Opacity);
             Assert.Equal(ResourceColor(disabledWithIcon, "MenuItemDisabledForeground"), ColorOf(disabledIcon.Foreground));

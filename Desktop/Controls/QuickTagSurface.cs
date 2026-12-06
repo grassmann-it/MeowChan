@@ -877,7 +877,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal void LoadSourceTags() => _sourceTags.Load();
 
     /// <summary>Puts the focus into the tag field (opening the surface, after a medium switch).</summary>
-    internal void FocusField() => _input.Focus();
+    internal void FocusField() => FocusField(NavigationMethod.Unspecified);
+    internal void FocusField(NavigationMethod method) => _input.Focus(method);
 
     internal void FocusFieldWithoutScrolling()
     {
@@ -1071,11 +1072,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         return item;
     }
 
-    // Drops the chips beyond the fit; a focused one hands the focus to the last chip that stays (or "More…").
+    // Drops the chips beyond the fit; a focused one hands the focus to the last chip that stays or to the field.
     private void TrimItems(int count)
     {
         if (_stripItems.Count <= count) return;
         bool focused = _stripItems.Skip(count).Any(item => item.Chip.Button.IsKeyboardFocusWithin);
+        NavigationMethod method = WorkspaceFocusInput.Current;
         for (int index = _stripItems.Count - 1; index >= count; index--)
         {
             _stripItems[index].Chip.Button.Click -= OnSuggestionClick;
@@ -1083,7 +1085,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             _suggestionChips.RemoveAt(index);
             _strip.Children.RemoveAt(index);
         }
-        if (focused) (count > 0 ? _stripItems[count - 1].Chip.Button : _more).Focus(NavigationMethod.Directional);
+        if (focused) (count > 0 ? (Control)_stripItems[count - 1].Chip.Button : _input).Focus(method);
     }
 
     // Only viewport changes affect capacity, never the growing assigned block. The first fit is immediate; later resizes are debounced.
@@ -1716,18 +1718,19 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         int? pending = _pendingAssignedFocus;
         _pendingAssignedFocus = null;
         if (!_attached || zone is QuickTagFocus.Field or QuickTagFocus.Other) return;
+        NavigationMethod method = WorkspaceFocusInput.Current;
         if (zone == QuickTagFocus.Suggestions)
         {
             if (FocusedSuggestion() != null && _suggestionChips.Any(chip => chip.Button.IsKeyboardFocusWithin && chip.Suggestion.Name.Key == key)) return;
             SuggestionChip? same = _suggestionChips.FirstOrDefault(chip => chip.Suggestion.Name.Key == key);
             Button? target = same?.Button ?? (_suggestionChips.Count == 0 ? null : _suggestionChips[Math.Clamp(index, 0, _suggestionChips.Count - 1)].Button);
-            if (target != null) target.Focus(NavigationMethod.Directional); else _input.Focus();
+            ((Control?)target ?? _input).Focus(method);
             return;
         }
         AssignedChip? kept = pending == null ? _assignedChips.FirstOrDefault(chip => chip.Tag == tag) : null;
         int at = pending ?? index;
         Button? next = kept?.Button ?? (_assignedChips.Count == 0 ? null : _assignedChips[Math.Clamp(at, 0, _assignedChips.Count - 1)].Button);
-        if (next != null) next.Focus(NavigationMethod.Directional); else _input.Focus();
+        ((Control?)next ?? _input).Focus(method);
     }
 
     // Letter keys are shown only while the strip has the keyboard focus; the numbers always (they also name Alt+n).

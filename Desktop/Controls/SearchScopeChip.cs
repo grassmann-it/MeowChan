@@ -4,7 +4,6 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -36,7 +35,7 @@ public sealed record SearchCarryAction(string Name, string Label, bool IsEnabled
 }
 
 /// <summary>
-/// The scope chip in front of a <see cref="SearchBox"/>: shows the current scope ("Text ▾") and opens a menu with
+/// The scope chip in front of a <see cref="SearchBox"/>: shows the current scope ("Text") and opens a menu with
 /// the scopes as radio entries (none when there is only one) and the carry-over entries. It sits inside the field
 /// (SearchBox.ScopeChip); a click, or Alt+Down / F4 in the field, opens the menu; the accessible name says
 /// "Search scope: Text". The owner swaps the field behind it and decides what Enter does.
@@ -49,7 +48,7 @@ public sealed class SearchScopeChip : Button
     private SearchScope[] _scopes = AllScopes;
 
     private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
-    private readonly Path _chevron = WorkspaceIcons.CreateChevron();
+    private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(compact: true);
     private SearchScope _scope = SearchScope.Text;
 
     public SearchScopeChip()
@@ -65,8 +64,11 @@ public sealed class SearchScopeChip : Button
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong")
         };
         AutomationProperties.SetAccessibilityView(divider, AccessibilityView.Raw);
-        _chevron.Margin = new Thickness(WorkspaceIcons.ChevronGap, 0, 0, 0);
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { _label, _chevron, divider } };
+        Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Children = { _label, _chevron, divider },
+            [!StackPanel.SpacingProperty] = new DynamicResourceExtension(WorkspaceTokens.IconTextGapCompact)
+        };
         HorizontalContentAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
         // Inside the SearchBox (InnerLeftContent): no own frame or Tab stop; the field opens the menu with Alt+Down / F4.
@@ -163,7 +165,8 @@ public sealed class SearchScopeChip : Button
         bool open = enabled && OpenMenu?.IsOpen == true;
         string brush = open ? "Workspace.Accent" : enabled && (IsPointerOver || IsPressed) ? "Workspace.Text" : "Workspace.Muted";
         _label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(brush);
-        WorkspaceIcons.SetChevronExpanded(_chevron, open);
+        _chevron[!IconGlyph.ForegroundProperty] = new DynamicResourceExtension(brush);
+        _chevron.Role = open ? WorkspaceIcons.ChevronUp : WorkspaceIcons.ChevronDown;
         Opacity = enabled ? 1 : 0.75;
     }
 
@@ -172,7 +175,7 @@ public sealed class SearchScopeChip : Button
         if (!e.Handled && IsMenuShortcut(e))
         {
             e.Handled = true;
-            ShowMenu();
+            ShowMenu(NavigationMethod.Tab);
             return;
         }
         base.OnKeyDown(e);
@@ -182,7 +185,9 @@ public sealed class SearchScopeChip : Button
         && (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt || e.Key == Key.F4 && e.KeyModifiers == KeyModifiers.None);
 
     /// <summary>Toggles the scope menu, focusing the current scope when opened.</summary>
-    public void ShowMenu()
+    public void ShowMenu() => ShowMenu(WorkspaceFocusInput.Current);
+
+    internal void ShowMenu(NavigationMethod method)
     {
         if (PopupToggle.ConsumeActivation(this) || !IsEffectivelyEnabled) return;
         ContextMenuBuilder builder = new ContextMenuBuilder();
@@ -190,7 +195,12 @@ public sealed class SearchScopeChip : Button
         {
             SearchScope frozen = scope;
             builder.Radio("search-scope", "search.scope." + scope, Label(scope), scope == _scope,
-                () => { Scope = frozen; Dispatcher.UIThread.Post(() => Owner?.Focus(NavigationMethod.Tab)); });
+                () =>
+                {
+                    NavigationMethod selectionMethod = WorkspaceFocusInput.Current;
+                    Scope = frozen;
+                    Dispatcher.UIThread.Post(() => Owner?.Focus(selectionMethod));
+                });
         }
         SearchCarryAction[] carry = CarryActions?.Invoke().ToArray() ?? Array.Empty<SearchCarryAction>();
         if (carry.Length > 0 && _scopes.Length > 1) builder.Section();
@@ -219,6 +229,12 @@ public sealed class SearchScopeChip : Button
         PopupToggle.Track(this, menu);
         menu.AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+            {
+                e.Handled = PopupToggle.Close(this);
+                if (e.Handled) Owner?.Focus(NavigationMethod.Tab);
+                return;
+            }
             if (!PopupToggle.CanToggleMenuFromKey(menu, e) || !IsMenuShortcut(e)) return;
             e.Handled = PopupToggle.Close(this);
             if (e.Handled) Owner?.Focus(NavigationMethod.Tab);
@@ -235,7 +251,7 @@ public sealed class SearchScopeChip : Button
         // A work view may have taken the chip off the field (it is hidden while the scope is Text): the menu then opens at the field.
         menu.Open(IsEffectivelyVisible || Owner == null ? this : Owner);
         UpdateVisualState();
-        if (current != null) Dispatcher.UIThread.Post(() => { if (menu.IsOpen) current.Focus(NavigationMethod.Tab); });
+        if (current != null) Dispatcher.UIThread.Post(() => { if (menu.IsOpen) current.Focus(method); });
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

@@ -74,8 +74,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         try
         {
             Button opener = Find<Button>(window, id);
-            VerifyPopup(window, opener, () => MenuFor(window, opener) != null, focusable: id != "SettingsMoreButton");
-            if (id == "SettingsMoreButton") return;
+            VerifyPopup(window, opener, () => MenuFor(window, opener) != null, focusable: true);
 
             Assert.True(opener.IsTabStop && opener.Focus(NavigationMethod.Tab));
             PressAtFocus(window, Key.Space);
@@ -103,6 +102,10 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
                     item => Assert.Equal("diagnostics.retry-filtered", CommandBindings.ActionId(item)));
                 // There is no selected diagnostic or retryable target in this fixture.
                 Assert.All(actions, item => Assert.False(item.IsEffectivelyEnabled));
+            }
+            else if (id == "SettingsMoreButton")
+            {
+                Assert.True(Find<MenuItem>(menu, "settings.transfer.export").IsFocused);
             }
             else
             {
@@ -229,7 +232,16 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         try
         {
             Button opener = Find<Button>(window, "SettingsMoreButton");
-            Assert.False(opener.Focusable);
+            Assert.True(opener.Focusable && opener.IsTabStop);
+            editor.FocusSearch();
+            for (int step = 0; step < 4 && !opener.IsFocused; step++) PressAtFocus(window, Key.Tab);
+            Assert.True(opener.IsFocused);
+            PressAtFocus(window, Key.Enter);
+            ContextMenu tabMenu = Assert.IsType<ContextMenu>(MenuFor(window, opener));
+            Assert.Contains(":focus-visible", Find<MenuItem>(tabMenu, "settings.transfer.export").Classes);
+            PressAtFocus(window, Key.Escape);
+            Assert.False(tabMenu.IsOpen);
+            Assert.True(opener.IsFocused);
             editor.FocusSearch();
             PressCommand(window, SettingsEditor.MoreActionsCommandId);
             ContextMenu menu = Assert.IsType<ContextMenu>(MenuFor(window, opener));
@@ -254,7 +266,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             PressAtFocus(window, Key.Enter);
             Assert.False(cancel.IsEffectivelyVisible);
             Assert.True(editor.IsKeyboardFocusWithin);
-            Assert.False(opener.IsKeyboardFocusWithin);
+            Assert.True(opener.IsFocused);
         }
         finally { window.Close(); editor.EndLifetime(); }
         return Task.CompletedTask;
@@ -791,7 +803,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             // "Show in Plugins" of a plugin with two sources opens the source chooser.
             Button watches = Find<Button>(window, "PluginWatches");
             Assert.True(watches.IsEffectivelyVisible && watches.IsEffectivelyEnabled, "PluginWatches is offered: " + State());
-            VerifyThreeClicks(watches, () => Assert.Equal(2, plugins.PluginActionMenu!.Items.OfType<MenuItem>().Count()), focusable: false);
+            VerifyThreeClicks(watches, () => Assert.Equal(2, plugins.PluginActionMenu!.Items.OfType<MenuItem>().Count()));
 
             PressCommand(window, "plugins.watches");
             Assert.False(MenuOpen(), State());
@@ -811,6 +823,14 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(MenuOpen() && ReferenceEquals(plugins.PluginActionMenu!.PlacementTarget, more), State());
             PressAtFocus(window, Key.Escape);
             Assert.False(MenuOpen(), State());
+            Assert.True(more.Focus(NavigationMethod.Tab));
+            PressAtFocus(window, Key.Tab, RawInputModifiers.Shift);
+            Assert.True(watches.IsFocused);
+            PressAtFocus(window, Key.Enter);
+            Assert.Same(watches, plugins.PluginActionMenu!.PlacementTarget);
+            PressAtFocus(window, Key.Escape);
+            Assert.False(MenuOpen(), State());
+            Assert.True(watches.IsFocused);
             Assert.True(more.IsFocused, State());
 
             void VerifyThreeClicks(Button opener, Action? verifyMenu = null, bool focusable = true)
@@ -955,7 +975,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.False(replacement.IsOpen);
 
             Button watches = Find<Button>(window, "PluginWatches");
-            Assert.False(watches.Focusable);
+            Assert.True(watches.Focusable && watches.IsTabStop);
             List<string> opened = [];
             plugins.OpenSourceWatches = opened.Add;
             TextBlock heading = Assert.IsType<TextBlock>(plugins.FindControl<TextBlock>("PluginHeading"));
@@ -1523,6 +1543,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         TransientPopupPolicy.Install();
+        WorkspaceFocusInput.Install();
         BooruComponentDispatcher.Wait(test());
     });
 

@@ -42,7 +42,8 @@ internal sealed class DraftDiscardConfirmation
             if (e.Property != PopConfirm.IsDropdownOpenProperty) return;
             if (IsOpen)
             {
-                Dispatcher.UIThread.Post(PrepareButtons, DispatcherPriority.Loaded);
+                NavigationMethod openMethod = WorkspaceFocusInput.ForTransfer(_trigger);
+                Dispatcher.UIThread.Post(() => PrepareButtons(openMethod), DispatcherPriority.Loaded);
                 return;
             }
             Closed?.Invoke();
@@ -50,11 +51,12 @@ internal sealed class DraftDiscardConfirmation
             // Ursa closes the popup in Button.Click, before Avalonia executes the button's command.
             // Let that command finish the same input event before treating the close as a dismissal.
             long generation = _generation;
+            NavigationMethod method = WorkspaceFocusInput.Current;
             Dispatcher.UIThread.Post(() =>
             {
                 if (generation != _generation || IsOpen || _confirm == null) return;
                 _confirm = null;
-                ReturnFocus(_trigger, _context, ++_generation);
+                ReturnFocus(_trigger, _context, ++_generation, method);
             }, DispatcherPriority.Loaded);
         };
         _surface.AddHandler(InputElement.KeyDownEvent, (_, e) =>
@@ -83,37 +85,38 @@ internal sealed class DraftDiscardConfirmation
     }
     private string _actionLabel = string.Empty;
     private string _cancelLabel = string.Empty;
-    private void PrepareButtons()
+    private void PrepareButtons(NavigationMethod method)
     {
         if (!IsOpen) return;
         Button? cancel = _surface.CancelButton;
         Button? confirm = _surface.ConfirmButton;
-        if (cancel != null) { cancel.Content = _cancelLabel; AutomationProperties.SetName(cancel, _cancelLabel); cancel.Focus(); }
+        if (cancel != null) { cancel.Content = _cancelLabel; AutomationProperties.SetName(cancel, _cancelLabel); cancel.Focus(method); }
         if (confirm != null) { confirm.Content = _actionLabel; confirm.Classes.Add("danger"); AutomationProperties.SetName(confirm, _actionLabel); }
     }
     private async Task ConfirmAsync()
     {
         Func<Task>? action = _confirm; if (action == null) return;
         Func<bool>? context = _context; Func<Control?>? completedFocus = _completedFocus; long generation = _generation;
+        NavigationMethod method = WorkspaceFocusInput.Current;
         _confirm = null; _surface.IsDropdownOpen = false;
         // The callback owns error display. Wait for its entire operation and final UI publication.
         await action();
         if (generation == _generation && context?.Invoke() != false)
-            ReturnFocus(completedFocus?.Invoke() ?? _trigger, context, generation);
+            ReturnFocus(completedFocus?.Invoke() ?? _trigger, context, generation, method);
     }
     internal void Close(bool focus = false)
     {
         if (_confirm != null || IsOpen) ++_generation;
         _confirm = null; _surface.IsDropdownOpen = false;
-        if (focus) ReturnFocus(_trigger, _context, _generation);
+        if (focus) ReturnFocus(_trigger, _context, _generation, WorkspaceFocusInput.Current);
     }
-    private void ReturnFocus(Control? target, Func<bool>? context, long generation)
+    private void ReturnFocus(Control? target, Func<bool>? context, long generation, NavigationMethod method)
     {
         Dispatcher.UIThread.Post(() =>
         {
             if (generation != _generation || context?.Invoke() == false || target == null || !target.IsAttachedToVisualTree()
-                || !target.IsEffectivelyVisible || !target.IsEnabled) return;
-            target.BringIntoView(); target.Focus();
+                || !target.IsEffectivelyVisible || !target.IsEffectivelyEnabled || !target.Focusable) return;
+            target.BringIntoView(); target.Focus(method);
         }, DispatcherPriority.Loaded);
     }
     private sealed class DraftPopConfirm : PopConfirm

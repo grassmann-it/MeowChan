@@ -458,8 +458,9 @@ public partial class ArchivePage
             content[!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.2");
             if (daysButton)
             {
-                Control chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
-                Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+                var chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
+                number.VerticalAlignment = VerticalAlignment.Center;
+                Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.IconTextGap };
                 header.Children.Add(number);
                 Grid.SetColumn(chevron, 1);
                 header.Children.Add(chevron);

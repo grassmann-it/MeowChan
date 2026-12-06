@@ -1016,7 +1016,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (name is "GalleryPrevious" or "GalleryNext")
         {
-            button.Content ??= CreateToolbarChevron(name == "GalleryPrevious" ? WorkspaceIcons.ChevronLeft : WorkspaceIcons.ChevronRight);
+            button.Content ??= WorkspaceIcons.CreateChevron(name == "GalleryPrevious" ? WorkspaceIcons.ChevronLeft : WorkspaceIcons.ChevronRight);
             button.Classes.Set("command-icon", true);
             button.Classes.Set("icon-only", true);
             CommandBindings.BindExisting(button, id);
@@ -1823,7 +1823,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 Control? replacement = _context.GetVisualDescendants().OfType<Control>().Where(value =>
                     value.GetType() == focused.GetType() && value.Name == focused.Name && Equals(value.Tag, focused.Tag))
                     .Skip(Math.Max(0, focusPosition)).FirstOrDefault();
-                (replacement ?? _context.GetVisualDescendants().OfType<Button>().FirstOrDefault())?.Focus(NavigationMethod.Tab);
+                (replacement ?? _context.GetVisualDescendants().OfType<Button>().FirstOrDefault())?.Focus();
             }
         }
     }

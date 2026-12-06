@@ -189,7 +189,7 @@ internal sealed partial class GalleryViewer
             Suggestions = new GalleryTagPanelSuggestions(_tagOwner?.ContextOptions) { Context = context, Recent = _tagOwner?.Recent is { } recent ? recent.Snapshot : null },
             IsCurrent = () => !_terminalRetirement && !_sessionCancellation.IsCancellationRequested && _tagPanelOpen && !writeToken.IsCancellationRequested,
             AdvancedAvailable = false,
-            FocusFallback = () => origin.Focus()
+            FocusFallback = method => origin.Focus(method)
         });
         if (popover.Surface is { } surface)
         {

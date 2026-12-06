@@ -10,6 +10,9 @@ namespace MeowChan.Desktop.Theming;
 internal static class IconCatalog
 {
     internal const int Version = 1;
+    private const string HeartPath =
+        "M13.89,3.57 A3.67,3.67 0 0 0 8.7,3.57 L8,4.28 L7.29,3.57 A3.67,3.67 0 0 0 2.1,8.76 L2.81,9.47 L8,14.66 L13.19,9.47 L13.9,8.76 A3.67,3.67 0 0 0 13.89,3.57 Z";
+
     private static readonly FrozenSet<string> FeatherRoles = new string[]
     {
         "activity", "archive", "arrow-down", "arrow-left", "arrow-right", "arrow-up", "book-open", "calendar", "check",
@@ -37,13 +40,13 @@ internal static class IconCatalog
         [More] = new("M3.5,8 L3.6,8 M8,8 L8.1,8 M12.4,8 L12.5,8", HeavyClass),
         [Star] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z"),
         [StarFilled] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z"),
-        // Feather's heart scaled from its 24 grid to the 16 grid (two thirds), outline and filled share the path like the star pair.
-        [Heart] = new("M13.89,3.07 A3.67,3.67 0 0 0 8.7,3.07 L8,3.78 L7.29,3.07 A3.67,3.67 0 0 0 2.1,8.26 L2.81,8.97 L8,14.16 L13.19,8.97 L13.9,8.26 A3.67,3.67 0 0 0 13.89,3.07 Z"),
-        [HeartFilled] = new("M13.89,3.07 A3.67,3.67 0 0 0 8.7,3.07 L8,3.78 L7.29,3.07 A3.67,3.67 0 0 0 2.1,8.26 L2.81,8.97 L8,14.16 L13.19,8.97 L13.9,8.26 A3.67,3.67 0 0 0 13.89,3.07 Z"),
+        // Feather's heart on the 16 DIP grid, lowered by half a DIP to centre its optical weight.
+        [Heart] = new(HeartPath),
+        [HeartFilled] = new(HeartPath),
         [StarClear] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z M2.5,2.5 L13.5,13.5"),
         [Check] = new("M3,8.5 L6.5,12 L13,4.5"),
-        [ChevronLeft] = new("M10,3.5 L5.5,8 L10,12.5"),
-        [ChevronRight] = new("M6,3.5 L10.5,8 L6,12.5"),
+        [ChevronLeft] = new("M10.25,3.5 L5.75,8 L10.25,12.5"),
+        [ChevronRight] = new("M5.75,3.5 L10.25,8 L5.75,12.5"),
         [ChevronUp] = new("M3.5,10.25 L8,5.75 L12.5,10.25"),
         [ChevronDown] = new("M2,4 L6,8 L10,4", "chevron-glyph"),
         [ChevronRight] = new("M4,2 L8,6 L4,10", "chevron-glyph"),
@@ -84,8 +87,10 @@ internal static class IconCatalog
         Inline.TryGetValue(key, out var glyph) ? glyph : (key, Glyph(key).Data);
 
     internal static IReadOnlyCollection<string> GlyphRoles => Glyphs.Keys;
-    internal static IEnumerable<string> Roles => FeatherRoles.Concat(Glyphs.Keys.Where(role => !FeatherRoles.Contains(role)));
-    internal static bool Contains(string role) => FeatherRoles.Contains(role) || Glyphs.ContainsKey(role);
+    internal static IEnumerable<string> Roles => FeatherRoles.Concat(Glyphs.Keys.Where(role => !FeatherRoles.Contains(role)))
+        .Append(ChevronsLeft).Append(ChevronsRight);
+    internal static bool Contains(string role) => FeatherRoles.Contains(role) || Glyphs.ContainsKey(role)
+        || role is ChevronsLeft or ChevronsRight;
     internal static bool HasFeatherMask(string role) => FeatherRoles.Contains(role);
     internal static Definition Glyph(string role) => Glyphs.TryGetValue(role, out Definition? definition)
         ? definition : throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown icon role.");

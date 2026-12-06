@@ -138,7 +138,7 @@ public sealed class DockReplyListPolishTests : IDisposable
             Assert.Equal(TextTrimming.CharacterEllipsis, label.TextTrimming);
             Assert.Equal(VerticalAlignment.Center, label.VerticalAlignment);
 
-            Border chevron = Assert.IsType<Border>(row0.Children[1]);
+            IconGlyph chevron = Assert.IsType<IconGlyph>(row0.Children[1]);
             Assert.Equal(14, chevron.Width);
             Assert.Equal(14, chevron.Height);
             Assert.False(chevron.IsHitTestVisible);
@@ -146,14 +146,14 @@ public sealed class DockReplyListPolishTests : IDisposable
             Assert.Equal(1, Grid.GetColumn(chevron));
 
             Color lightMuted = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(window.ActualThemeVariant, "Workspace.Muted")).Color;
-            Assert.Equal(lightMuted, Assert.IsAssignableFrom<ISolidColorBrush>(chevron.Background).Color);
+            Assert.Equal(lightMuted, Assert.IsAssignableFrom<ISolidColorBrush>(chevron.Foreground).Color);
 
             window.RequestedThemeVariant = ThemeVariant.Dark;
             window.UpdateLayout();
 
             Color darkMuted = Assert.IsAssignableFrom<ISolidColorBrush>(window.FindResource(window.ActualThemeVariant, "Workspace.Muted")).Color;
             Assert.NotEqual(lightMuted, darkMuted);
-            Assert.Equal(darkMuted, Assert.IsAssignableFrom<ISolidColorBrush>(chevron.Background).Color);
+            Assert.Equal(darkMuted, Assert.IsAssignableFrom<ISolidColorBrush>(chevron.Foreground).Color);
             Assert.Equal(default(Thickness), list.BorderThickness);
             Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(list.Background).Color);
 

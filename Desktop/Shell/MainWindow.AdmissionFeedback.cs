@@ -103,7 +103,6 @@ public partial class MainWindow
         _copyAdmissionReport.Classes.Add("subtle");
         _copyAdmissionReport.HorizontalAlignment = HorizontalAlignment.Left;
         _copyAdmissionReport.Click += async (_, _) => await CopyUrlsAsync([_admissionReport?.Text ?? string.Empty]);
-        AdmissionStatusChevron.Content = WorkspaceIcons.CreateChevron();
     }
 
     /// <summary>

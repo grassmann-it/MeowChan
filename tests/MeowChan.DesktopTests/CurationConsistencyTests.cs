@@ -45,7 +45,7 @@ public sealed class CurationConsistencyTests
         {
             Border marked = FavoriteStar.Create(true, 16, tinted: false);
             Assert.True(FavoriteStar.MarkOf(marked));
-            var star = Assert.IsType<Avalonia.Controls.Shapes.Path>(marked.Child);
+            var star = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<IconGlyph>(marked.Child).Child);
             var foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Colors.White);
             _ = new ContentControl { Foreground = foreground, Content = marked }; // the star inherits the host's foreground
             Assert.Same(foreground, star.Stroke);

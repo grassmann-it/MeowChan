@@ -174,7 +174,7 @@ public sealed class MediaPanelColorLabelTests
             StackPanel content = Assert.IsType<StackPanel>(editor.Content);
             Ellipse swatch = Assert.Single(content.Children.OfType<Ellipse>());
             Assert.Equal((WorkspaceMetrics.Space8, WorkspaceMetrics.Space8), (swatch.Width, swatch.Height));
-            Assert.Equal(WorkspaceIcons.ChevronDown, Assert.Single(content.Children.OfType<Avalonia.Controls.Shapes.Path>()).Tag);
+            Assert.Equal(WorkspaceIcons.ChevronDown, Assert.Single(content.Children.OfType<IconGlyph>()).Tag);
 
             // A swatch for every colour; the entry that clears the label keeps the catalog icon.
             MenuFlyout menu = Assert.IsType<MenuFlyout>(editor.Flyout);

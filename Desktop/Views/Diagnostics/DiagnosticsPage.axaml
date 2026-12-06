@@ -13,9 +13,9 @@
                 <ControlTemplate x:DataType="collections:DataGridCollectionViewGroup">
                     <Button Classes="diagnostic-group-toggle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                             AutomationProperties.Name="{Binding Key}" Click="OnDiagnosticGroupClick">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                            <PathIcon Classes="diagnostic-group-chevron" Width="{StaticResource Workspace.Size.Icon}" Height="{StaticResource Workspace.Size.Icon}" />
-                            <TextBlock Grid.Column="1" Text="{Binding Key}" TextWrapping="Wrap" />
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Workspace.Layout.Space.IconText}">
+                            <controls:IconGlyph Classes="diagnostic-group-chevron" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Key}" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </Grid>
                     </Button>
                 </ControlTemplate>
@@ -29,9 +29,9 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
         </Style>
-        <Style Selector="PathIcon.diagnostic-group-chevron"><Setter Property="Data" Value="M 0,0 L 4,4 L 0,8 Z" /></Style>
-        <Style Selector="DataGridRowGroupHeader:expanded /template/ PathIcon.diagnostic-group-chevron">
-            <Setter Property="Data" Value="M 0,0 L 8,0 L 4,4 Z" />
+        <Style Selector="controls|IconGlyph.diagnostic-group-chevron"><Setter Property="Role" Value="chevron-right" /></Style>
+        <Style Selector="DataGridRowGroupHeader:expanded /template/ controls|IconGlyph.diagnostic-group-chevron">
+            <Setter Property="Role" Value="chevron-down" />
         </Style>
     </UserControl.Styles>
     <!-- Hosted by the Status page: no page header, hint or summary of its own (the Status head carries them). The page inset is

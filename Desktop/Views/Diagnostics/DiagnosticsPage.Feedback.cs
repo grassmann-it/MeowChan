@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
@@ -35,12 +36,13 @@ public partial class DiagnosticsPage
         section.Header = DiagnosticGroupHeading(Texts.T("feedback.title"), entries.Length);
         // "Clear" empties the list and the section leaves with the focused button: hand focus to the diagnostics list (or "Check now").
         bool focusLeaves = entries.Length == 0 && section.IsVisible && section.IsKeyboardFocusWithin;
+        NavigationMethod method = WorkspaceFocusInput.Current;
         section.IsVisible = entries.Length > 0;
         if (focusLeaves)
         {
             Control diagnostics = this.FindControl<Control>("DiagnosticsGrid")!;
-            if (!(diagnostics.IsEffectivelyVisible && diagnostics.Focus(NavigationMethod.Tab)))
-                this.FindControl<Button>("RetryDiagnosticButton")!.Focus(NavigationMethod.Tab);
+            if (!(diagnostics.IsEffectivelyVisible && diagnostics.Focus(method)))
+                this.FindControl<Button>("RetryDiagnosticButton")!.Focus(method);
         }
         this.FindControl<TextBlock>("SessionFeedbackEmpty")!.Text = Texts.T("feedback.empty");
         this.FindControl<TextBlock>("SessionFeedbackEmpty")!.IsVisible = entries.Length == 0;
@@ -66,17 +68,10 @@ public partial class DiagnosticsPage
     private static void SetIconLabel(Button button, string icon, string label)
     {
         button.Classes.Set("command-icon", true);
-        if (button.Content is StackPanel { Tag: string current, Children: [_, TextBlock text] } && current == icon)
-        { if (text.Text != label) text.Text = label; }
+        if (button.Content is IconLabel { Tag: string current } content && current == icon)
+            content.Text = label;
         else
-            button.Content = new StackPanel
-            {
-                Orientation = Avalonia.Layout.Orientation.Horizontal,
-                Spacing = 8,
-                Tag = icon,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                Children = { CommandBindings.NamedIcon(icon), new TextBlock { Text = label, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center } }
-            };
+            button.Content = new IconLabel(CommandBindings.NamedIcon(icon), new TextBlock { Text = label }) { Tag = icon };
         AutomationProperties.SetName(button, label);
     }
 

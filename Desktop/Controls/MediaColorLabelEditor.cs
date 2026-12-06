@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -52,16 +51,15 @@ internal sealed class MediaColorLabelEditor : Button
         Focusable = IsTabStop = true;
         Padding = new Thickness(WorkspaceMetrics.Space8, 0);
         var chevron = WorkspaceIcons.CreateChevron();
-        chevron.Margin = new Thickness(WorkspaceIcons.ChevronGap, 0, 0, 0);
-        _swatch.Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0);
         Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
+            Spacing = WorkspaceMetrics.IconTextGap,
             Children = { _swatch, _caption, chevron }
         };
         Flyout = _menu;
-        _menu.Opened += (_, _) => WorkspaceIcons.SetChevronExpanded(chevron, true);
-        _menu.Closed += (_, _) => WorkspaceIcons.SetChevronExpanded(chevron, false);
+        _menu.Opened += (_, _) => chevron.Role = WorkspaceIcons.ChevronUp;
+        _menu.Closed += (_, _) => chevron.Role = WorkspaceIcons.ChevronDown;
         ToolTip.SetShowOnDisabled(this, true);
         foreach (string color in MediaLabelColors.All) AddChoice(color, char.ToUpperInvariant(color[0]) + color[1..]);
         AddChoice(null, "Clear");

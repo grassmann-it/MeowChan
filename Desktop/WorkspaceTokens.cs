@@ -29,6 +29,8 @@ internal static class WorkspaceTokens
     internal const string InsetPage = "Workspace.Inset.Page";
     internal const string InsetPageHeader = "Workspace.Inset.PageHeader";
     internal const string InsetPageHeading = "Workspace.Inset.PageHeading";
+    internal const string IconTextGap = DesignTokenKeys.LayoutSpaceIconText;
+    internal const string IconTextGapCompact = "Workspace.Layout.Space.IconText.Compact";
 
     internal static double Space(int dip) =>
         Application.Current?.TryGetResource("Workspace.Space." + dip, null, out object? value) == true && value is double spacing

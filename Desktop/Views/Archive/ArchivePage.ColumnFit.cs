@@ -92,7 +92,7 @@ public partial class ArchivePage
             case PinnedColumnKey:
                 if (column.Header is not Border border)
                 {
-                    Avalonia.Controls.Shapes.Path star = WorkspaceIcons.Create(WorkspaceIcons.Heart);
+                    Avalonia.Controls.Shapes.Path star = WorkspaceIcons.CreatePath(WorkspaceIcons.Heart);
                     star.Stretch = Stretch.Uniform; star.Width = 14; star.Height = 14;
                     border = new Border
                     {

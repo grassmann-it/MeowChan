@@ -548,12 +548,12 @@ public partial class SettingsEditor
     }
 
     // Leaving the field with Escape (it is already empty): the first editor of the open group takes the focus.
-    private void FocusSettingsContent()
+    private void FocusSettingsContent(NavigationMethod method = NavigationMethod.Tab)
     {
         Control? page = CategoryPages().FirstOrDefault(item => item.Id == _selectedCategoryId).Page;
         Control? input = page?.GetSelfAndLogicalDescendants().OfType<Control>()
             .FirstOrDefault(control => IsSettingInput(control) && control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
-        if (input != null) input.Focus(NavigationMethod.Tab);
+        if (input != null) input.Focus(method);
         else OpenSectionNavigation();
     }
 
@@ -692,7 +692,7 @@ public partial class SettingsEditor
                 if (string.IsNullOrWhiteSpace(text)) continue;
                 bool pageHeading = firstHeading;
                 firstHeading = false;
-                if (!pageHeading) group = pageTitle + " › " + text;
+                if (!pageHeading) group = pageTitle + Texts.BreadcrumbSeparator + text;
                 last = new SearchEntryBuilder { Element = heading, CategoryId = categoryId, Expanders = expanders, Label = text,
                     Group = pageHeading ? SettingsTitle : pageTitle, Key = heading.Name == "LimitsFolderSourcesHeading" ? "FolderSourceLimits" : null };
                 output.Add(last);
@@ -710,7 +710,7 @@ public partial class SettingsEditor
                         Expanders = expanders };
                     output.Add(expanderEntry);
                 }
-                string innerGroup = namedExpander ? pageTitle + " › " + header : group;
+                string innerGroup = namedExpander ? pageTitle + Texts.BreadcrumbSeparator + header : group;
                 ScanFlow(inner.Children, categoryId, pageTitle, innerGroup, expanders.Append(expander).ToArray(), output, pageRoot: false, expanderEntry);
                 last = null;
                 continue;

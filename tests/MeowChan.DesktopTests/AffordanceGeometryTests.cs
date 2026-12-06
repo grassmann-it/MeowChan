@@ -7,7 +7,6 @@ using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 using SkiaSharp;
-using GlyphPath = Avalonia.Controls.Shapes.Path;
 
 namespace MeowChan.DesktopTests;
 
@@ -24,8 +23,8 @@ public sealed class AffordanceGeometryTests
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             TextBlock menuLabel = new() { Text = "Thread", VerticalAlignment = VerticalAlignment.Center };
             TextBlock rowLabel = new() { Text = "References", VerticalAlignment = VerticalAlignment.Center };
-            GlyphPath menu = WorkspaceIcons.CreateChevron();
-            GlyphPath row = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
+            IconGlyph menu = WorkspaceIcons.CreateChevron(compact: true);
+            IconGlyph row = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight, compact: true);
             StackPanel surface = new()
             {
                 Width = width,
@@ -43,8 +42,8 @@ public sealed class AffordanceGeometryTests
                 window.Show();
                 foreach (bool open in new[] { false, true })
                 {
-                    WorkspaceIcons.SetChevronExpanded(menu, open);
-                    WorkspaceIcons.SetChevronExpanded(row, open);
+                    menu.Role = open ? WorkspaceIcons.ChevronUp : WorkspaceIcons.ChevronDown;
+                    row.Role = open ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
                     Dispatcher.UIThread.RunJobs();
                     window.UpdateLayout();
 
@@ -56,16 +55,16 @@ public sealed class AffordanceGeometryTests
                     using SKBitmap pixels = SKBitmap.Decode(stream);
                     AssertCentered(menuLabel, menu, pixels);
                     AssertCentered(rowLabel, row, pixels);
-                    Assert.InRange((Direction(menu) - (open ? new Point(-1, 0) : new Point(1, 0))).Length, 0, 0.00001);
-                    Assert.InRange((Direction(row) - (open ? new Point(0, 1) : new Point(1, 0))).Length, 0, 0.00001);
+                    Assert.Equal(open ? WorkspaceIcons.ChevronUp : WorkspaceIcons.ChevronDown, menu.Role);
+                    Assert.Equal(open ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight, row.Role);
                 }
             }
             finally { window.Close(); }
 
-            void AssertCentered(TextBlock label, GlyphPath chevron, SKBitmap pixels)
+            void AssertCentered(TextBlock label, IconGlyph chevron, SKBitmap pixels)
             {
                 Assert.Equal(new Size(12, 12), chevron.Bounds.Size);
-                Assert.Equal(1.5, chevron.StrokeThickness);
+                Assert.Equal(1.5, Assert.IsType<Avalonia.Controls.Shapes.Path>(chevron.Child).StrokeThickness);
                 Point center = chevron.TranslatePoint(new Point(6, 6), surface)!.Value;
                 Point labelEdge = label.TranslatePoint(new Point(label.Bounds.Width, label.Bounds.Height / 2), surface)!.Value;
                 Assert.Equal(6, center.X - 6 - labelEdge.X, 0.5);
@@ -85,13 +84,11 @@ public sealed class AffordanceGeometryTests
             }
         });
 
-    private static StackPanel Line(TextBlock label, GlyphPath glyph)
+    private static StackPanel Line(TextBlock label, IconGlyph glyph)
     {
-        glyph.Margin = new Thickness(WorkspaceIcons.ChevronGap, 0, 0, 0);
-        glyph.Stroke = Brushes.Black;
+        glyph.Margin = new Thickness(WorkspaceMetrics.IconTextGap, 0, 0, 0);
+        glyph.Foreground = Brushes.Black;
         return new StackPanel { Height = 28, Orientation = Orientation.Horizontal, Children = { label, glyph } };
     }
 
-    private static Point Direction(GlyphPath glyph) =>
-        (glyph.RenderTransform?.Value ?? Matrix.Identity).Transform(new Point(1, 0));
 }

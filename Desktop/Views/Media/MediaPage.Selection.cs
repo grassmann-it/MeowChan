@@ -758,7 +758,7 @@ public sealed partial class MediaPage
                 IsCurrent = colorLabelCurrent ?? singleCurrent ?? MatchQueryCurrent,
                 // The keyboard goes back at once (↑/↓ and R right after Esc); the page places it again below once its tiles were rebuilt.
                 RestoreFocus = true,
-                FocusFallback = () => FocusGridNow(),
+                FocusFallback = FocusGridNow,
                 TooltipKeyContext = "media",
                 ConfirmStamp = !matches ? null : () =>
                 {

@@ -520,6 +520,8 @@
     "media.sidebar.settings": "侧栏设置",
     "media.sidebar.pin": "保持详情展开",
     "media.sidebar.unpin": "收起详情",
+    "media.sidebar.expand": "展开",
+    "media.sidebar.collapse": "收起",
     "budgets.boardArchiveCacheLimit": "缓存的版面存档",
     "budgets.boardArchiveCacheLimitHint": "每个来源在内存中缓存的版面存档数量上限。默认值为 {0}，范围为 {1}–{2}。",
     "budgets.pluginSourcesPerWorker": "每个工作进程可共享的内置来源插件数",
