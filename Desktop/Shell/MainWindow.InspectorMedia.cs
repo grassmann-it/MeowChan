@@ -64,7 +64,7 @@ public partial class MainWindow
         InitializeDownloadsDock();
         InspectorMediaGrid.FitSquareCellsToViewport();
         InspectorMediaGrid.UseDecodeGate(gate);
-        InspectorMediaGrid.PreviewAllowed = entry => !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread);
+        InspectorMediaGrid.PreviewAllowed = entry => DockPostFiltersReady && !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread);
         InspectorOpeningMedia.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
         InspectorRecentList.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
         InspectorMediaGrid.OpenRequested += OpenInspectorMediaTile;
