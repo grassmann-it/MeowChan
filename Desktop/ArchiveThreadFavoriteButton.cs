@@ -28,7 +28,7 @@ public sealed class ArchiveThreadFavoriteButton : Button
         Height = MinHeight = 32;
         Padding = new Thickness(4);
         HorizontalAlignment = HorizontalAlignment.Left;
-        VerticalAlignment = VerticalAlignment.Top;
+        VerticalAlignment = VerticalAlignment.Center;
         DataContextChanged += (_, _) => SetRow();
         AttachedToVisualTree += (_, _) => { _attached = true; SetRow(); };
         DetachedFromVisualTree += (_, _) =>

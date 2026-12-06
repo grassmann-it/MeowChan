@@ -31,7 +31,7 @@ public partial class ArchivePage
         ("ArchiveEditRatingButton", CommandCatalog.Get("media.rating.edit").Icon),
         ("ArchiveManageRatingsButton", CommandCatalog.Get("media.rating.manage").Icon),
         ("PreviewArchiveMediaButton", CommandCatalog.Get("gallery.open").Icon),
-        ("ReaderThreadInfoOpen", "info"),
+        ("ReaderThreadInfoOpen", CommandCatalog.Get("reader.thread-info").Icon),
         ("ReaderThreadDayOpen", "list"),
         ("ReaderFindListToggle", "list"),
         ("ReaderFindShowHit", "corner-up-right"),

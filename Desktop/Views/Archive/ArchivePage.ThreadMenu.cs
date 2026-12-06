@@ -107,7 +107,9 @@ public partial class ArchivePage
                 : ReaderThreadActionsReason ?? Texts.T("archive.command.busy"),
             icon: CommandCatalog.Get("navigation.reading-history").Icon);
         // QW-A #7: the thread's media on the Media page (the thread: chip).
-        Add("thread.show-in-media", () => { if (id != null) ShowThreadInMediaRequested?.Invoke(id, summary?.Title); }, () => ShowThreadInMediaRequested != null && id?.Thread != null);
+        // Alt+M acts in the reader (TryRouteReaderThreadKey), so the menu names it; the keys that only act in the lists stay unnamed here.
+        Add("thread.show-in-media", () => { if (id != null) ShowThreadInMediaRequested?.Invoke(id, summary?.Title); }, () => ShowThreadInMediaRequested != null && id?.Thread != null,
+            showShortcut: true);
         builder.Section();
         Add("location.open-folder", () => { if (row != null) RunArchiveLeadAction(row, "folder"); },
             () => SelectionLeadAction != null && !string.IsNullOrWhiteSpace(summary?.MediaDirectory), () => Texts.T("archive.command.noFolder"));
@@ -166,6 +168,14 @@ public partial class ArchivePage
         {
             e.Handled = true;
             OnReaderThreadMenuClick(ReaderThreadOpen, e);
+            return true;
+        }
+        // The overview has no default key; a user shortcut (or the command palette's route through it) opens it like the toolbar button does.
+        if (CommandBindings.Matches(e, "reader.thread-info") && ReaderThreadInfoOpen.IsEffectivelyEnabled
+            && CommandRouter.IsRoutingContextActive(ArchiveReaderPane, e.Source))
+        {
+            e.Handled = true;
+            OpenReaderThreadInfo(ReaderThreadInfoOpen, ThreadInfoPage.Overview);
             return true;
         }
         if (CommandBindings.Matches(e, "thread.show-in-media"))

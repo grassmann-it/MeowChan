@@ -28,7 +28,8 @@ public partial class ArchivePage
             more.Click += (_, _) =>
             {
                 if (PopupToggle.ConsumeActivation(more)
-                    || ReferenceEquals(_readerQuickSettings?.Flyout.Target, more) && DismissReaderQuickSettings())
+                    || ReferenceEquals(_readerQuickSettings?.Flyout.Target, more) && DismissReaderQuickSettings()
+                    || ReferenceEquals(_readerThreadInfo?.Target, more) && DismissReaderThreadInfo())
                     more.IsChecked = false;
             };
         };
