@@ -3514,7 +3514,7 @@
     "readerFind.invalid": "Use no máximo 512 unidades de código UTF-16; NUL não é aceito.",
     "readerFind.searching": "Pesquisando postagens salvas…",
     "readerFind.count": "Selecionada {0} · {1} ocorrências",
-    "readerFind.truncated": "Limite de pesquisa atingido; os resultados estão incompletos",
+    "readerFind.truncated": "Limite de pesquisa atingido; os resultados estão incompletos. Aumente os limites de pesquisa do leitor em Configurações → Armazenamento e limites.",
     "readerFind.body": "texto",
     "readerFind.subject": "assunto",
     "readerFind.list": "Lista de ocorrências",
@@ -7219,6 +7219,14 @@
     "budgets.photoHashDecodeMiB": "Semelhança de fotos: limite de buffer do decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memória nativa estimada máxima de buffer do decodificador reservada entre as tarefas ativas de semelhança de fotos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Semelhança de fotos: limite do cache do índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "budgets.archivePageSize": "Lista do arquivo: tópicos por página",
+    "budgets.archivePageSizeHint": "Número de tópicos carregados por página na lista de resultados do arquivo. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.readerFindMaxPosts": "Pesquisa do leitor: máximo de postagens verificadas",
+    "budgets.readerFindMaxPostsHint": "Número máximo de postagens visíveis verificadas por «Localizar no tópico» antes de parar. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.readerFindMaxHits": "Pesquisa do leitor: máximo de ocorrências",
+    "budgets.readerFindMaxHitsHint": "Número máximo de ocorrências coletadas por «Localizar no tópico» antes de parar. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.readerFindMaxTextMiB": "Pesquisa do leitor: máximo de texto verificado (MiB)",
+    "budgets.readerFindMaxTextMiBHint": "Orçamento máximo de texto UTF-16 analisado por «Localizar no tópico» em cada pesquisa. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
   }
 }

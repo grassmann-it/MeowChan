@@ -137,6 +137,10 @@ internal static class SettingsSearchAliases
         ["PhotoHashMegapixels"] = "phash similar photos max resolution megapixels mp pixel auflösung",
         ["PhotoHashDecodeMiB"] = "phash similar photos decoder buffer memory ram mib puffer speicher",
         ["PhotoHashCacheMiB"] = "phash similar photos index cache database disk size mib datenbank speicher",
+        ["ArchivePageSize"] = "archive list page size threads per page pagination pager results archiv archivliste seitengröße seite threads pro seite blättern",
+        ["ReaderFindMaxPosts"] = "reader find search in thread max posts limit scanned truncated suche im thread maximale posts geprüfte suchgrenze",
+        ["ReaderFindMaxHits"] = "reader find search in thread max hits matches results limit truncated suche im thread maximale treffer ergebnisse suchgrenze",
+        ["ReaderFindMaxTextMiB"] = "reader find search in thread max text budget size mib megabytes truncated suche im thread textbudget textmenge größe suchgrenze",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)

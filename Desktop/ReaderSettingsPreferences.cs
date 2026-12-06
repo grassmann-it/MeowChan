@@ -31,5 +31,7 @@ internal static class ReaderSettingsPreferences
         reader.ReaderMediaSidebarFit = Gallery(config);
         ReaderPreviewAspectMemo.Shared.Capacity = config.ReaderPreviewSizeMemory;
         reader.ReaderPreviewPrefetchPosts = config.ReaderPreviewPrefetchPosts;
+        reader.ArchivePageSizePreference = config.ArchivePageSize;
+        reader.ReaderFindLimitsPreference = config.GetArchiveLimitsOptions().Clamped().ToReaderFindLimits();
     }
 }

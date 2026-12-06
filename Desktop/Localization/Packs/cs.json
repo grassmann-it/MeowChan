@@ -3539,7 +3539,7 @@
     "readerFind.invalid": "Použijte nejvýše 512 kódových jednotek UTF-16; znak NUL není podporován.",
     "readerFind.searching": "Prohledávají se uložené příspěvky…",
     "readerFind.count": "Vybráno {0} · nálezů: {1}",
-    "readerFind.truncated": "Dosažen limit hledání; výsledky jsou neúplné",
+    "readerFind.truncated": "Dosažen limit hledání; výsledky jsou neúplné. Limity hledání ve čtečce lze zvýšit v Nastavení → Úložiště a limity.",
     "readerFind.body": "text",
     "readerFind.subject": "předmět",
     "readerFind.list": "Seznam výsledků",
@@ -7285,6 +7285,14 @@
     "budgets.photoHashDecodeMiB": "Podobnost fotografií: limit vyrovnávací paměti dekodéru (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maximální odhadovaná nativní vyrovnávací paměť dekodéru vyhrazená napříč běžícími úlohami podobnosti fotografií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobnost fotografií: limit mezipaměti indexu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "budgets.archivePageSize": "Seznam archivu: vlákna na stránku",
+    "budgets.archivePageSizeHint": "Počet vláken načtených na jednu stránku v seznamu výsledků archivu. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.readerFindMaxPosts": "Hledání ve čtečce: maximum prohledaných příspěvků",
+    "budgets.readerFindMaxPostsHint": "Maximální počet viditelných příspěvků, které „Hledat ve vlákně“ projde, než se hledání zastaví. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.readerFindMaxHits": "Hledání ve čtečce: maximum shod",
+    "budgets.readerFindMaxHitsHint": "Maximální počet shod shromážděných funkcí „Hledat ve vlákně“, než se hledání zastaví. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.readerFindMaxTextMiB": "Hledání ve čtečce: maximum prohledaného textu (MiB)",
+    "budgets.readerFindMaxTextMiBHint": "Maximální rozpočet textu UTF-16 prohledaný funkcí „Hledat ve vlákně“ při jednom hledání. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
   }
 }

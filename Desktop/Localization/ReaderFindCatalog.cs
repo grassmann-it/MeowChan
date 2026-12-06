@@ -17,7 +17,7 @@ internal static class ReaderFindCatalog
         ("readerFind.invalid", "Use at most 512 UTF-16 code units; NUL is not supported.", "Höchstens 512 UTF-16-Codeeinheiten verwenden; NUL wird nicht unterstützt."),
         ("readerFind.searching", "Searching saved posts…", "Gespeicherte Posts werden durchsucht…"),
         ("readerFind.count", "Selected {0} · {1} hits", "Ausgewählt {0} · {1} Treffer"),
-        ("readerFind.truncated", "Search limit reached; results are incomplete", "Suchgrenze erreicht; Ergebnisse sind unvollständig"),
+        ("readerFind.truncated", "Search limit reached; results are incomplete. Raise the reader find limits under Settings → Storage and limits.", "Suchgrenze erreicht; Ergebnisse sind unvollständig. Die Reader-Suchgrenzen lassen sich unter Einstellungen → Speicher und Grenzen erhöhen."),
         ("readerFind.body", "body", "Post-Text"),
         ("readerFind.subject", "subject", "Betreff"),
         ("readerFind.location", "Post {0} · {1} · UTF-16 position {2}, length {3}. Navigation selects the post; exact hit shown below.", "Post {0} · {1} · UTF-16-Position {2}, Länge {3}. Navigation wählt den Post; genaue Fundstelle unten."),

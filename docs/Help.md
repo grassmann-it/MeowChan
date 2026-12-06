@@ -2345,6 +2345,10 @@ Galerie und manuelle Ordneranfragen lesen mit voller Geschwindigkeit, und
 Downloads, Reparaturen und Wiederholungen begrenzen sie nicht.
 Alle Größen sind binär: 1 KiB = 1024 Byte, 1 MiB = 1024 KiB.
 
+**English (archive list and reader find limits):** Under **Settings → Storage and limits**, **Archive list: threads per page** sets how many threads the archive results list loads per page (default 50, range 25 to 200; backlink lists keep their fixed 50-entry page size). Changing it aligns the current page and keeps the shown or selected thread reachable across paging, reveal and resume. Three settings bound **Find in thread** in the Reader: **Reader find: maximum posts scanned** (default 10000, range 1 to 100000), **Reader find: maximum hits** (default 10000, range 1 to 100000) and **Reader find: maximum text scanned (MiB)** (default 16 MiB, range 1 to 64 MiB). When a thread exceeds one of these limits, Reader find warns that results are incomplete and points to these settings.
+
+**Deutsch (Archivliste und Reader-Suchgrenzen):** Unter **Einstellungen → Speicher und Grenzen** legt **Archivliste: Threads pro Seite** fest, wie viele Threads die Archiv-Ergebnisliste pro Seite lädt (Standard 50, Bereich 25 bis 200; Backlink-Listen behalten ihre feste Seitengröße von 50). Beim Ändern bleibt die aktuelle Seite sauber ausgerichtet und der gewählte Thread über Pager, Thread-Reveal und Wiederaufnahme erreichbar. Drei Einstellungen begrenzen **Im Thread suchen** im Reader: **Reader-Suche: maximale geprüfte Posts** (Standard 10000, Bereich 1 bis 100000), **Reader-Suche: maximale Treffer** (Standard 10000, Bereich 1 bis 100000) und **Reader-Suche: maximale Textmenge (MiB)** (Standard 16 MiB, Bereich 1 bis 64 MiB). Greift eine Grenze, weist die Reader-Suche auf unvollständige Ergebnisse und diese Einstellungen hin.
+
 The last seven rows form the **Quick tagging** group (German: **Schnell-Taggen**).
 They size the [gallery tag panel](#gallery-tag-panel): chips, remembered recent
 tags, undo steps, the neighbouring media and file name words used to rank

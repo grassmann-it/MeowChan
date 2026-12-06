@@ -1165,7 +1165,7 @@ public partial class ArchivePage
         if (!previous && !ShortcutService.Current.Matches(e, "pagination.next")) return false;
         bool readReady = CanRead && !_busy && !_ended && !IsFilenameSearchOpen && _referenceCancellation == null;
         if (!ReaderPaging.CanPageReferences(previous, readReady, _thread != null, _backlinkPost != null,
-            _referenceOffset, _referenceTotal, PageSize)) return false;
+            _referenceOffset, _referenceTotal, BacklinksPageSize)) return false;
         e.Handled = true;
         RoutedEventArgs click = new(Button.ClickEvent);
         if (previous) OnPreviousReferences(this, click); else OnNextReferences(this, click);

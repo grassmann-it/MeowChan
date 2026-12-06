@@ -3514,7 +3514,7 @@
     "readerFind.invalid": "Usa al massimo 512 unità di codice UTF-16; NUL non è supportato.",
     "readerFind.searching": "Ricerca nei post salvati…",
     "readerFind.count": "Selezionato {0} · {1} risultati",
-    "readerFind.truncated": "Limite di ricerca raggiunto; risultati incompleti",
+    "readerFind.truncated": "Limite di ricerca raggiunto; risultati incompleti. Puoi aumentare i limiti di ricerca del lettore in Impostazioni → Archiviazione e limiti.",
     "readerFind.body": "testo",
     "readerFind.subject": "oggetto",
     "readerFind.list": "Elenco dei risultati",
@@ -7219,6 +7219,14 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.archivePageSize": "Elenco archivio: thread per pagina",
+    "budgets.archivePageSizeHint": "Numero di thread caricati per pagina nell’elenco dei risultati dell’archivio. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.readerFindMaxPosts": "Ricerca nel lettore: numero massimo di post esaminati",
+    "budgets.readerFindMaxPostsHint": "Numero massimo di post visibili esaminati da «Cerca nel thread» prima di fermarsi. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.readerFindMaxHits": "Ricerca nel lettore: numero massimo di corrispondenze",
+    "budgets.readerFindMaxHitsHint": "Numero massimo di corrispondenze raccolte da «Cerca nel thread» prima di fermarsi. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.readerFindMaxTextMiB": "Ricerca nel lettore: testo massimo analizzato (MiB)",
+    "budgets.readerFindMaxTextMiBHint": "Budget massimo di testo UTF-16 analizzato da «Cerca nel thread» per ciascuna ricerca. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
   }
 }
