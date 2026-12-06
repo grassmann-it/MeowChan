@@ -183,19 +183,19 @@ public sealed class SettingsDialogsUx13Tests : IDisposable
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
-            var report = new ThemeImportReport(ThemeImportOrigin.Base24,
+            var report = new ThemeImportReport(ThemeImportOrigin.Kde,
             [
-                new ThemeImportEntry(ThemeImportOutcome.Direct, "Workspace.Background", "base00"),
+                new ThemeImportEntry(ThemeImportOutcome.Direct, "Workspace.Background", "Colors:View/BackgroundNormal"),
                 new ThemeImportEntry(ThemeImportOutcome.Derived, "Workspace.OnAccent", null),
-                new ThemeImportEntry(ThemeImportOutcome.AdjustedForContrast, "Workspace.Muted", "base04", "#112233", "#AABBCC"),
-                new ThemeImportEntry(ThemeImportOutcome.Omitted, null, "base06"),
+                new ThemeImportEntry(ThemeImportOutcome.AdjustedForContrast, "Workspace.Muted", "Colors:View/ForegroundInactive", "#112233", "#AABBCC"),
+                new ThemeImportEntry(ThemeImportOutcome.Omitted, null, "WM"),
             ]);
             ThemeColorsDialog dialog = new(
                 new ThemeConfiguratorModel(ThemeColorOverrides.Empty, ThemePaletteTests.Base),
                 ThemeTokenTheme.Dark,
                 (_, _) => Task.CompletedTask,
                 new ThemeColorsDialog.NamedTheme("settings.userThemes.importTitle", "Fixture", null,
-                    ThemeImportOrigin.Base24, AdjustedForContrast: true, ImportReport: report, ReaderPaletteName: "Yotsuba"),
+                    ThemeImportOrigin.Kde, AdjustedForContrast: true, ImportReport: report, ReaderPaletteName: "Yotsuba"),
                 null,
                 null);
             dialog.Show();
@@ -206,8 +206,8 @@ public sealed class SettingsDialogsUx13Tests : IDisposable
                 Assert.Equal(ThemeColorsText.ImportReportSummary(report), dialog.ImportReportSummaryText.Text);
                 string details = Assert.IsType<string>(dialog.ImportReportDetailsText.Text);
                 Assert.Contains("#112233 → #AABBCC", details);
-                Assert.Contains("base06", details);
-                Assert.Contains(Texts.T(ThemeColorsText.ImportOriginNoticeKey(ThemeImportOrigin.Base24)!), dialog.IntroText.Text!);
+                Assert.Contains("WM", details);
+                Assert.Contains(Texts.T(ThemeColorsText.ImportOriginNoticeKey(ThemeImportOrigin.Kde)!), dialog.IntroText.Text!);
                 Assert.True(dialog.ReaderNoticeText.IsVisible);
                 Assert.Contains("Yotsuba", dialog.ReaderNoticeText.Text!);
             }
