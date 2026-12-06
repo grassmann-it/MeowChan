@@ -26,7 +26,7 @@ public sealed class ArchiveMediaTileView : UserControl
     private bool _missing;
     private ArchiveTileAppearance _appearance;
     private readonly TextBlock _rating = new TextBlock().CaptionText();
-    private readonly TextBlock _status = new TextBlock { MaxLines = 2, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis }.CaptionText();
+    private readonly TextBlock _status = new TextBlock { MaxLines = 2, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Classes = { "tnum" } }.CaptionText();
     private readonly TextBlock _message = new TextBlock { MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap }.CaptionText();
     private Bitmap? _bitmap;
     private CancellationTokenSource? _loading;
@@ -123,7 +123,7 @@ public sealed class ArchiveMediaTileView : UserControl
         MediaBadgeView badges = new() { Name = "ArchiveMediaBadges", Options = MediaBadgeOptions.ArchiveTile, IsTabStop = false };
         MediaTileView grid = _tile = new(_message, _favorite, badges, "ArchiveMediaSelected")
         {
-            Margin = new Thickness(8), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = 4
+            Margin = new Thickness(WorkspaceMetrics.Space8), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = WorkspaceMetrics.Space4
         };
         grid.Children.Add(_rating); Grid.SetRow(_rating, 2);
         WireRatingCaption();
@@ -226,6 +226,16 @@ public sealed class ArchiveMediaTileView : UserControl
         try { caption.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand); }
         catch (InvalidOperationException) { }
         AutomationProperties.SetControlTypeOverride(caption, Avalonia.Automation.Peers.AutomationControlType.Button);
+        caption.PointerEntered += (_, _) =>
+        {
+            caption.TextDecorations = TextDecorations.Underline;
+            caption[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Accent");
+        };
+        caption.PointerExited += (_, _) =>
+        {
+            caption.TextDecorations = null;
+            caption.ClearValue(TextBlock.ForegroundProperty);
+        };
         caption.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(caption).Properties.IsLeftButtonPressed || DataContext is not ArchiveAssetRow) return;

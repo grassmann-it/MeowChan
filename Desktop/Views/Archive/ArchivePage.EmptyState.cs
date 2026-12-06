@@ -32,12 +32,15 @@ public partial class ArchivePage
         Button reset = ArchiveResetFilters;
         reset.Content = Texts.T("archive.resetFilters");
         reset.IsVisible = constrained;
+        reset.Classes.Set("primary", constrained);
         // An archive that has nothing yet is filled from Downloads; a filter that matches nothing is reset instead.
         ArchiveGoDownloads.IsVisible = !constrained;
+        ArchiveGoDownloads.Classes.Set("primary", !constrained);
         // AP2/A6: a text search that finds nothing here can be tried in Media in one step.
         string text = _query.Text ?? string.Empty;
         Button media = ArchiveEmptySearchInMedia;
         media.IsVisible = constrained && text.Length > 0 && SearchInMediaRequested != null;
+        media.Classes.Set("subtle", true);
         if (media.IsVisible)
         {
             media.Content = Texts.T("search.carry.toMedia", text);
