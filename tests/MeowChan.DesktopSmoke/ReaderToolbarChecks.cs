@@ -540,7 +540,8 @@ internal static class ReaderToolbarChecks
                 Require(OnBar(bar, find) && OnBar(bar, thread) && (OnBar(bar, gallery) || bar.LabelTier == 4 && UnderMore(bar, gallery)),
                     "A core action is missing at " + Describe());
                 Require(thread.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
-                    .Any(chevron => chevron.IsEffectivelyVisible && chevron.Width == 10 && chevron.Bounds.Width > 0),
+                    .Any(chevron => chevron.IsEffectivelyVisible && WorkspaceIcons.KeyOf(chevron) == WorkspaceIcons.ChevronDown
+                        && chevron.Bounds.Size == new Size(12, 12)),
                     "The Thread menu lost its chevron at " + Describe());
                 Require(moved.All(name => ActionToolBar.GetOmitted(Named(page, name)) && !UnderMore(bar, Named(page, name))),
                     "A grouped action still competes with the Thread menu at " + Describe());
@@ -827,6 +828,8 @@ internal static class ReaderToolbarChecks
                 string expected = show ? open! : closed;
                 Require(initial != expected && states.SequenceEqual(new[] { initial, expected }),
                     $"Media panel toggle {toggle + 1} produced {string.Join(" -> ", states)}.");
+                if (toggle < 2)
+                    Program.CaptureWindow(window, $"smoke-aff-01-reader-1280-media-{(show ? "open" : "closed")}.png");
             }
             Console.WriteLine("SMOKE reader toolbar: 20 media panel open/close cycles, one transition per toggle across three frames.");
         }

@@ -100,7 +100,7 @@
                             <ToggleButton x:Name="ContinueReadingHistoryButton" Classes="subtle header-icon surface-toggle" IsVisible="False"
                                     Width="{StaticResource Workspace.Size.ChromeUtility}" Height="{StaticResource Workspace.Size.ChromeUtility}" Padding="0"
                                     CornerRadius="{DynamicResource Workspace.Radius.ControlEnd}" BorderBrush="{DynamicResource Workspace.ControlBorder}">
-                                <Path x:Name="ContinueReadingHistoryIcon" Classes="header-icon" controls:IconRole.Glyph="history-chevron" />
+                                <Path x:Name="ContinueReadingHistoryIcon" Classes="header-icon" controls:IconRole.Glyph="chevron-down" Stroke="{DynamicResource Workspace.Muted}" />
                             </ToggleButton>
                         </StackPanel>
                         <Button x:Name="PauseButton" Classes="subtle header-icon" Click="OnPauseClick">

@@ -51,15 +51,17 @@ internal sealed class MediaColorLabelEditor : Button
         HorizontalAlignment = HorizontalAlignment.Left;
         Focusable = IsTabStop = true;
         Padding = new Thickness(WorkspaceMetrics.Space8, 0);
-        Control chevron = WorkspaceIcons.CreateChevron();
-        chevron.VerticalAlignment = VerticalAlignment.Center;
+        var chevron = WorkspaceIcons.CreateChevron();
+        chevron.Margin = new Thickness(WorkspaceIcons.ChevronGap, 0, 0, 0);
+        _swatch.Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0);
         Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = WorkspaceMetrics.Space8,
             Children = { _swatch, _caption, chevron }
         };
         Flyout = _menu;
+        _menu.Opened += (_, _) => WorkspaceIcons.SetChevronExpanded(chevron, true);
+        _menu.Closed += (_, _) => WorkspaceIcons.SetChevronExpanded(chevron, false);
         ToolTip.SetShowOnDisabled(this, true);
         foreach (string color in MediaLabelColors.All) AddChoice(color, char.ToUpperInvariant(color[0]) + color[1..]);
         AddChoice(null, "Clear");

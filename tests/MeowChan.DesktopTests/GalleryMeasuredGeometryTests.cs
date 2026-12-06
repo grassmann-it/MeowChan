@@ -200,7 +200,7 @@ public sealed class GalleryMeasuredGeometryTests
         panel.UpdateLayout();
 
         Assert.False(panel.Position.IsVisible);
-        Assert.Equal(32, panel.CloseButton.Bounds.Width);
+        Assert.Equal(28, panel.CloseButton.Bounds.Width);
         panel.Width = 164;
         panel.UpdateLayout();
         AssertHeaderRow(panel);

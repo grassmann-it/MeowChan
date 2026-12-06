@@ -39,7 +39,6 @@ public partial class ArchivePage
         ("ReaderFindFilterMedia", "image"), ("ReaderFindFilterReplies", "message-square"), ("ReaderFindFilterOwnTags", "tag"),
         ("ReaderShowNewPosts", CommandCatalog.Get("reader.show-new-posts").Icon),
         ("ReaderReferenceToggle", "columns"),
-        ("ReaderReferenceClose", "x"),
         ("ReaderReplyDraftCopy", "copy"),
         ("ReaderReplyDraftHide", "eye-off"),
         ("ReaderFindSearch", CommandCatalog.Get("reader.find").Icon), ("ReaderFindRetry", "refresh-cw"),

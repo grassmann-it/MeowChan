@@ -43,20 +43,21 @@ public sealed class ReaderThreadFindUiTests
     }
 
     [Fact]
-    public void FindAndTagsAreToggleButtonsWithActiveStateAndAnEmbeddedClose()
+    public void FindAndTagsKeepTheirToggleIconsAndEachSurfaceOwnsItsCloseButton()
     {
         string xaml = Source("Desktop/Views/Archive/ArchivePage.axaml");
         Assert.Contains("<ToggleButton x:Name=\"ReaderFindOpen\"", xaml);
         Assert.Contains("<ToggleButton x:Name=\"ReaderTagsOpen\"", xaml);
-        Assert.DoesNotContain("ReaderToolsClose", xaml);
+        Assert.Contains("<controls:PanelCloseButton x:Name=\"ReaderFindClose\"", xaml);
+        Assert.Contains("<controls:PanelCloseButton x:Name=\"ReaderTagClose\"", xaml);
         string find = Source("Desktop/Views/Archive/ArchivePage.ThreadFind.cs");
         Assert.Contains("ReaderFindOpen.IsChecked = find;", find);
         Assert.Contains("ReaderTagsOpen.IsChecked = tags;", find);
         Assert.Contains("readerTool.stateOpen", find);
         Assert.Contains("OnThreadFindToggleClick", xaml);
         string page = Source("Desktop/Views/Archive/ArchivePage.axaml.cs");
-        Assert.Contains("ReaderFindOpen, CommandCatalog.Get(\"reader.find\").Icon, closeWhenChecked: true", page);
-        Assert.Contains("ReaderTagsOpen, CommandCatalog.Get(\"thread.tags\").Icon, closeWhenChecked: true", page);
+        Assert.Contains("ReaderFindOpen, CommandCatalog.Get(\"reader.find\").Icon);", page);
+        Assert.Contains("ReaderTagsOpen, CommandCatalog.Get(\"thread.tags\").Icon);", page);
         string empty = Source("Desktop/Views/Archive/ArchivePage.EmptyState.cs");
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(empty, "readerTool\\.closeHint").Count);
         // Export opens a card, not the shared row: it keeps its plain button.
@@ -124,7 +125,7 @@ public sealed class ReaderThreadFindUiTests
     {
         string find = Source("Desktop/Views/Archive/ArchivePage.ThreadFind.cs");
         Assert.Contains("case \"ReaderFindPrevious\": MoveThreadFind(false)", find);
-        // F17: Find and Tags are toggles in the toolbar (active state, x inside); Escape on either closes every open group.
+        // Escape on either toolbar toggle closes the open groups.
         Assert.Contains("CloseThreadTools()", find);
         Assert.DoesNotContain("ReaderToolsClose", find);
         Assert.Contains("case \"ReaderFindRetry\"", find);

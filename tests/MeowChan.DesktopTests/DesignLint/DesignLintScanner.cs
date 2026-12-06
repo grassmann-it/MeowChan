@@ -28,6 +28,8 @@ internal static class DesignRules
     public const string SpacingOffGrid = "spacing-off-grid";
     /// <summary>A symbol or arrow character used as the icon of a button or label instead of a catalog path.</summary>
     public const string GlyphIcon = "glyph-icon";
+    /// <summary>A hand-drawn chevron outside IconCatalog.</summary>
+    public const string ChevronGeometry = "chevron-geometry";
     /// <summary>RowHeight as a literal instead of WorkspaceMetrics.</summary>
     public const string RowHeightLiteral = "row-height-literal";
     /// <summary>Height/MinHeight literal on a button or input control instead of a Workspace.Size token.</summary>
@@ -42,7 +44,7 @@ internal static class DesignRules
 
     public static readonly string[] All =
     {
-        FontSizeLiteral, FontSizeOffScale, ColorHex, ColorCode, SpacingOffGrid, GlyphIcon, RowHeightLiteral, ControlHeightLiteral, PageInset, PanelTextStyle, RadiusLiteral, StaticStructuralToken
+        FontSizeLiteral, FontSizeOffScale, ColorHex, ColorCode, SpacingOffGrid, GlyphIcon, ChevronGeometry, RowHeightLiteral, ControlHeightLiteral, PageInset, PanelTextStyle, RadiusLiteral, StaticStructuralToken
     };
 }
 
@@ -58,7 +60,7 @@ internal sealed record DesignLayoutContract(string Rule, string File, string Sig
 /// <summary>
 /// Text-level lint of Desktop/**/*.axaml and Desktop/**/*.cs against the design system (UX-DESIGNSYSTEM-2026-11-13 P9).
 /// Needs no Avalonia application: it reads the sources, strips comments and runs regular expressions (XAML: XDocument for the
-/// element-aware rules). WorkspaceStyles.axaml is the token definition and is never scanned for style rules.
+/// element-aware rules). WorkspaceStyles.axaml is scanned for rules that apply to the token definitions themselves.
 /// </summary>
 internal static class DesignLintScanner
 {
@@ -210,7 +212,9 @@ internal static class DesignLintScanner
             // The token file is exempt from the style rules, but its own styles must not freeze live tokens either.
             string styles = StripXamlComments(content);
             List<DesignViolation> frozen = new();
-            ScanStaticStructuralTokens(relativePath, styles, new LineIndex(styles), frozen);
+            LineIndex styleLines = new(styles);
+            ScanStaticStructuralTokens(relativePath, styles, styleLines, frozen);
+            ScanChevronGeometry(relativePath, styles, styleLines, frozen);
             return frozen;
         }
         typeScale ??= FallbackTypeScale;
@@ -222,6 +226,7 @@ internal static class DesignLintScanner
         ScanColors(relativePath, text, xaml, lines, found);
         ScanSpacing(relativePath, text, xaml, lines, found);
         ScanGlyphs(relativePath, text, xaml, lines, found);
+        ScanChevronGeometry(relativePath, text, lines, found);
         ScanHeights(relativePath, text, xaml, lines, found);
         ScanRadiusLiterals(relativePath, text, xaml, lines, found);
         if (xaml) ScanStaticStructuralTokens(relativePath, text, lines, found);
@@ -232,6 +237,69 @@ internal static class DesignLintScanner
         if (!xaml) ApplyLayoutContracts(relativePath, text, lines, found, contracts);
 
         return found.Where(v => !IsException(v)).OrderBy(v => v.Line).ToList();
+    }
+
+    // Both XAML geometry values (including resource bodies) and C# path strings share the same mini-language.
+    private static readonly Regex GeometryLiteral = new(
+        """(?<=[">])\s*(?<path>[Mm]\s*[-+.\d][MmLlZz\d\s.,+\-]*)\s*(?=["<])""", RegexOptions.Compiled);
+    private static readonly Regex GeometryToken = new(
+        @"[MmLlZz]|[-+]?(?:\d+(?:\.\d*)?|\.\d+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static void ScanChevronGeometry(string file, string text, LineIndex lines, List<DesignViolation> found)
+    {
+        if (file == "Desktop/Theming/IconCatalog.cs") return;
+        foreach (Match literal in GeometryLiteral.Matches(text))
+        {
+            Group path = literal.Groups["path"];
+            if (IsChevronGeometry(path.Value))
+                found.Add(new(DesignRules.ChevronGeometry, file, lines.LineOf(path.Index), path.Value.Trim()));
+        }
+    }
+
+    private static bool IsChevronGeometry(string data)
+    {
+        MatchCollection tokens = GeometryToken.Matches(data);
+        List<(double X, double Y)> points = [];
+        (double X, double Y) previous = default;
+        bool closed = false;
+        char command = 'M';
+        for (int i = 0; i < tokens.Count;)
+        {
+            string value = tokens[i].Value;
+            if (value is "z" or "Z")
+            {
+                if (i != tokens.Count - 1) return false;
+                closed = true;
+                break;
+            }
+            if (value is "m" or "M" or "l" or "L")
+            {
+                command = value[0];
+                if (points.Count > 0 && command is 'm' or 'M') return false;
+                i++;
+            }
+            if (i + 1 >= tokens.Count
+                || !double.TryParse(tokens[i++].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double x)
+                || !double.TryParse(tokens[i++].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double y))
+                return false;
+            if (char.IsLower(command)) { x += previous.X; y += previous.Y; }
+            previous = (x, y);
+            points.Add(previous);
+        }
+
+        if (!closed) return points.Count == 3 && IsChevron(points[0], points[1], points[2]);
+        // A filled outline has two parallel chevrons around its perimeter.
+        return points.Count == 6 && Enumerable.Range(0, 3).Any(start =>
+            IsChevron(points[start], points[start + 1], points[start + 2])
+            && IsChevron(points[start + 3], points[(start + 4) % 6], points[(start + 5) % 6]));
+    }
+
+    private static bool IsChevron((double X, double Y) start, (double X, double Y) tip, (double X, double Y) end)
+    {
+        static bool Same(double a, double b) => Math.Abs(a - b) < 0.00001;
+        static bool Between(double a, double b, double c) => b > Math.Min(a, c) && b < Math.Max(a, c);
+        return Same(start.Y, end.Y) && !Same(start.Y, tip.Y) && Between(start.X, tip.X, end.X)
+            || Same(start.X, end.X) && !Same(start.X, tip.X) && Between(start.Y, tip.Y, end.Y);
     }
 
     private static readonly Regex StaticResourceKey = new(@"\{\s*StaticResource\s+(?<k>[^\s}]+)\s*\}", RegexOptions.Compiled);

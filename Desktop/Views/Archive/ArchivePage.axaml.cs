@@ -1354,8 +1354,8 @@ public partial class ArchivePage : UserControl
     // get theirs from CommandBindings in Localize.
     private void InitializeReaderToolbarIcons()
     {
-        CommandBindings.ShowIconBeforeText(ReaderTagsOpen, CommandCatalog.Get("thread.tags").Icon, closeWhenChecked: true);
-        CommandBindings.ShowIconBeforeText(ReaderFindOpen, CommandCatalog.Get("reader.find").Icon, closeWhenChecked: true);
+        CommandBindings.ShowIconBeforeText(ReaderTagsOpen, CommandCatalog.Get("thread.tags").Icon);
+        CommandBindings.ShowIconBeforeText(ReaderFindOpen, CommandCatalog.Get("reader.find").Icon);
         // RL1: "Thread" is file-text (it is "in the thread" everywhere), the gear has the accent dot for an active view filter; the eye is Read's.
         CommandBindings.ShowIconBeforeText(ReaderThreadOpen, "file-text");
         AddReaderMenuChevron(ReaderThreadOpen);
@@ -1367,16 +1367,14 @@ public partial class ArchivePage : UserControl
     }
 
     // R15: "Thread" opens a menu, not an action; the small chevron after its label says so (the settings gear opens a popover and has none).
-    private static void AddReaderMenuChevron(Button button)
+    internal static void AddReaderMenuChevron(Button button)
     {
         Avalonia.Controls.Templates.IDataTemplate? labelled = button.ContentTemplate;
         if (labelled == null) return;
         button.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
         {
             Avalonia.Controls.Shapes.Path chevron = MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron();
-            chevron.Width = chevron.Height = 10;
-            chevron.Margin = new Thickness(4, 0, 0, 0);
-            chevron.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+            chevron.Margin = new Thickness(MeowChan.Desktop.Controls.WorkspaceIcons.ChevronGap, 0, 0, 0);
             StackPanel panel = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
             if (labelled.Build(content) is { } label) panel.Children.Add(label);
             panel.Children.Add(chevron);
@@ -1387,6 +1385,8 @@ public partial class ArchivePage : UserControl
     private void Localize()
     {
         DismissReaderThreadInfo();
+        string unpin = Texts.T("reader.reference.unpin");
+        ReaderReferenceClose.Localize(unpin, unpin);
         foreach (Control control in this.GetLogicalDescendants().Concat(ArchiveReaderPane.GetLogicalDescendants()).OfType<Control>().Distinct())
         {
             if (control.Tag is not string key || !control.Classes.Contains("localized")

@@ -105,7 +105,7 @@ public sealed class IconButtonConversionTests
             "ArchiveMediaSelectionSimilar", "ArchiveMediaSelectionStamp", "ArchiveMediaSelectionTag", "ArchiveMediaStampUndo", "ArchiveResetFilters", "ArchiveRetrySearch", "ArchiveRetrySuggestions", "ArchiveTagManage",
             "ArchiveThreadMediaMenuButton", "ArchiveUseDeviceZone", "PreviewArchiveMediaButton",
             "ReaderFindFilterMedia", "ReaderFindFilterOwnTags", "ReaderFindFilterReplies", "ReaderFindListToggle", "ReaderFindRetry", "ReaderFindSearch",
-            "ReaderReferenceClose", "ReaderReferenceToggle", "ReaderReplyDraftCopy", "ReaderReplyDraftHide",
+            "ReaderReferenceToggle", "ReaderReplyDraftCopy", "ReaderReplyDraftHide",
             "ReaderShowNewPosts", "ReaderTagAdd", "ReaderTagManage", "ReaderThreadDayOpen", "ReaderThreadInfoOpen" },
             ArchivePage.ToolButtonIcons.Select(entry => entry.Name).Order(StringComparer.Ordinal).ToArray());
         Assert.Contains("InitializeToolButtonIcons();", ReadSource("Desktop/Views/Archive/ArchivePage.axaml.cs"));

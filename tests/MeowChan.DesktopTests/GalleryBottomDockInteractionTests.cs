@@ -48,8 +48,8 @@ public sealed class GalleryBottomDockInteractionTests
         {
             Assert.True(dock.Plan.IsRail);
 
-            // Rail -> Half via expand button.
-            Click(Find<Button>(dock, "BottomDockExpand"));
+            // Rail -> Half via the Media tab.
+            Click(Find<Button>(dock, "BottomDockTab_media"));
             Settle(main);
             Assert.True(dock.Plan.IsPinned);
 
@@ -63,14 +63,18 @@ public sealed class GalleryBottomDockInteractionTests
             Settle(main);
             Assert.True(dock.Plan.IsPinned);
 
-            // Half -> Rail via Rail button.
-            Click(Find<Button>(dock, "BottomDockRail"));
+            // Half -> Rail via the close button.
+            Click(Find<Button>(dock, "BottomDockClose"));
             Settle(main);
             Assert.True(dock.Plan.IsRail);
 
-            // Reopen then Close -> Hidden.
-            Click(Find<Button>(dock, "BottomDockExpand"));
+            // The tab reopens it after closing, and the same close button can then hide the rail.
+            Click(Find<Button>(dock, "BottomDockTab_media"));
             Settle(main);
+            Assert.True(dock.Plan.IsPinned);
+            Click(Find<Button>(dock, "BottomDockClose"));
+            Settle(main);
+            Assert.True(dock.Plan.IsRail);
             Click(Find<Button>(dock, "BottomDockClose"));
             Settle(main);
             Assert.Equal(DockMode.Hidden, dock.Plan.Placement.Mode);

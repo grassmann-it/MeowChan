@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -107,14 +106,15 @@ public sealed class InspectorRecentPostPolishTests
             ListBoxItem row = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0));
             Panel disclosure = row.GetVisualDescendants().OfType<Panel>().Single(panel => panel.Name == "RecentPostDisclosure");
             Assert.Equal(VerticalAlignment.Center, disclosure.VerticalAlignment);
+            var chevron = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.Single(disclosure.Children));
 
             Assert.True(window.TryFindResource("Workspace.Muted", ThemeVariant.Light, out object? lightMuted));
-            Assert.Equal(lightMuted, disclosure.GetValue(TextElement.ForegroundProperty));
+            Assert.Equal(lightMuted, chevron.Stroke);
             window.RequestedThemeVariant = ThemeVariant.Dark;
             Dispatcher.UIThread.RunJobs();
             Assert.True(window.TryFindResource("Workspace.Muted", ThemeVariant.Dark, out object? darkMuted));
             Assert.NotEqual(lightMuted, darkMuted);
-            Assert.Equal(darkMuted, disclosure.GetValue(TextElement.ForegroundProperty));
+            Assert.Equal(darkMuted, chevron.Stroke);
             window.RequestedThemeVariant = ThemeVariant.Light;
             Dispatcher.UIThread.RunJobs();
 

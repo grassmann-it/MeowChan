@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
+using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -578,12 +578,10 @@ internal sealed class InspectorRecentPostList : ListBox
         {
             Width = ThumbnailSize, Height = ThumbnailSize, Stretch = Stretch.UniformToFill, IsHitTestVisible = false
         };
-        private readonly Control _expand = CommandBindings.NamedIcon("chevron-right", 14);
-        private readonly Control _collapse = CommandBindings.NamedIcon("chevron-down", 14);
+        private readonly Path _chevron = WorkspaceIcons.CreateChevron(pointsRight: true);
         private readonly Panel _disclosure = new()
         {
-            Name = "RecentPostDisclosure", VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
-            [!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted")
+            Name = "RecentPostDisclosure", VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
         };
         // The text of an opened reply is the reader's own block: quotes are links, spoilers follow the display setting.
         // It never scrolls inside the row (the list scrolls), so an opened post is complete.
@@ -617,8 +615,7 @@ internal sealed class InspectorRecentPostList : ListBox
             _owner = owner;
             RowDefinitions = new RowDefinitions("Auto,Auto");
             var summaryText = new StackPanel { Children = { _metadata, _excerpt } };
-            _disclosure.Children.Add(_expand);
-            _disclosure.Children.Add(_collapse);
+            _disclosure.Children.Add(_chevron);
             _thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
             _thumbnailFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             _thumbnailFrame.Child = _thumbnail;
@@ -767,8 +764,8 @@ internal sealed class InspectorRecentPostList : ListBox
         {
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             bool expanded = post != null && _owner._expandedPost == post.Id;
-            _details.IsVisible = _collapse.IsVisible = expanded;
-            _expand.IsVisible = !expanded;
+            _details.IsVisible = expanded;
+            WorkspaceIcons.SetChevronExpanded(_chevron, expanded);
             _disclosure.VerticalAlignment = expanded ? VerticalAlignment.Top : VerticalAlignment.Center;
             _excerpt.IsVisible = !expanded && post?.Excerpt.Length > 0;
             bool hasText = expanded && post!.ExpandedText.Length > 0;

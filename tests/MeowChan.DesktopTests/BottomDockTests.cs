@@ -275,7 +275,7 @@ public sealed class BottomDockTests
             Press(window, Key.B, PhysicalKey.B, RawInputModifiers.Meta | RawInputModifiers.Shift);
             Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
             Assert.True(host.IsFocusWithinDock);
-            Assert.EndsWith("⇧⌘B", AutomationProperties.GetHelpText(Find<Button>(host, "BottomDockRail")));
+            Assert.EndsWith("⇧⌘B", AutomationProperties.GetHelpText(Find<Button>(host, "BottomDockClose")));
         }, macOS: true);
     }
 
@@ -287,17 +287,20 @@ public sealed class BottomDockTests
             var original = ShortcutService.CurrentSection;
             try
             {
-                var expand = Find<Button>(host, "BottomDockExpand");
+                var close = Find<Button>(host, "BottomDockClose");
                 var full = Find<Button>(host, "BottomDockFull");
                 Assert.Empty(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(BottomDockHost.ToggleFullCommandId)));
                 ShortcutService.Publish(new ShortcutBindingsSection()
                     .Set(BottomDockHost.ToggleCommandId, [ShortcutGesture.Parse("Primary+Shift+F8")])
                     .Set(BottomDockHost.ToggleFullCommandId, [ShortcutGesture.Parse("Primary+Shift+F9")]));
-                Assert.Equal(Texts.T("bottomDock.expand") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleCommandId, false),
-                    ToolTip.GetTip(expand));
+                Assert.Equal(Texts.T("bottomDock.close"), ToolTip.GetTip(close));
+                host.Open();
+                Assert.Equal(Texts.T("bottomDock.rail") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleCommandId, false),
+                    ToolTip.GetTip(close));
                 Assert.Equal(Texts.T("bottomDock.full") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleFullCommandId, false),
                     AutomationProperties.GetHelpText(full));
 
+                host.CollapseToRail();
                 const RawInputModifiers modifiers = RawInputModifiers.Control | RawInputModifiers.Shift;
                 Press(window, Key.B, PhysicalKey.B, modifiers);
                 Assert.Equal(DockMode.Rail, host.Plan.Placement.Mode);
@@ -313,7 +316,7 @@ public sealed class BottomDockTests
 
                 host.CollapseToRail();
                 ShortcutService.Publish(new ShortcutBindingsSection().Set(BottomDockHost.ToggleCommandId, []));
-                Assert.Equal(Texts.T("bottomDock.expand"), ToolTip.GetTip(expand));
+                Assert.Equal(Texts.T("bottomDock.close"), ToolTip.GetTip(close));
                 Press(window, Key.B, PhysicalKey.B, modifiers);
                 Press(window, Key.F8, PhysicalKey.F8, modifiers);
                 Assert.True(host.Plan.IsRail);
@@ -596,7 +599,7 @@ public sealed class BottomDockTests
                 foreach (string key in keys)
                     Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{code}: {key}");
                 Assert.Equal(Texts.Own("bottomDock.name"), AutomationProperties.GetName(host.TabStrip));
-                Assert.Equal(Texts.Own("bottomDock.expand"), AutomationProperties.GetName(Find<Button>(host, "BottomDockExpand")));
+                Assert.Equal(Texts.Own("bottomDock.rail"), AutomationProperties.GetName(Find<Button>(host, "BottomDockClose")));
             }
         });
     }

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -57,7 +58,8 @@ public sealed class ToolbarLabelTiersTests
     public void TheReaderLabelsAndContinuationTooltipExistInEveryPackAndKeepTheirMacShortcuts()
     {
         string[] keys = ["command.reader.expand.compact", "archive.reader.continue", "archive.threadList.compact",
-            "reader.sidebar.compact", "reader.sidebar.collapsed", "reader.sidebar.discover", "command.window.fullscreen"];
+            "reader.sidebar.compact", "reader.sidebar.collapsed", "reader.sidebar.discover", "command.window.fullscreen",
+            "reader.thread.menu", "readerFind.closeSearch", "tags.closeBar", "reader.reference.unpin", "bottomDock.rail", "bottomDock.close"];
         string previousLanguage = Texts.Language;
         Texts.Initialize();
         try
@@ -76,6 +78,7 @@ public sealed class ToolbarLabelTiersTests
         Assert.Equal("⌥⌘↩", CommandCatalog.ShortcutTooltipDisplay("reader.expand", macOS: true, "reader", mac));
         Assert.Equal("⌃⌘F / F11 (Fn)", CommandCatalog.ShortcutTooltipDisplay("window.fullscreen", macOS: true, "reader", mac));
         Assert.Equal("⇧⌘M", CommandCatalog.ShortcutTooltipDisplay("reader.sidebar.toggle", macOS: true, "reader", mac));
+        Assert.Equal("⎋", new ShortcutGesture("Escape", []).Display(ShortcutPlatform.MacOS));
     }
 
     [Theory]
@@ -91,6 +94,9 @@ public sealed class ToolbarLabelTiersTests
         ActionToolBar bar = new() { PrioritizedOverflow = true };
         Button reader = Tool("reader.expand", "read"), gallery = Tool("gallery.open", "gallery"), display = Tool("reader.quick-settings", "settings");
         Button find = Tool("reader.find"), thread = Tool("reader.thread-menu"), full = Tool("window.fullscreen");
+        thread.Content = Texts.T("reader.thread.menu");
+        CommandBindings.ShowIconBeforeText(thread, "file-text");
+        ArchivePage.AddReaderMenuChevron(thread);
         Button historyBack = Tool("reader.history-back", "history-back"), historyForward = Tool("reader.history-forward", "history-forward");
         full.Classes.Add("bar-flat");
         full.Classes.Add("icon-square");
@@ -111,6 +117,7 @@ public sealed class ToolbarLabelTiersTests
             window.Show();
             ArrangeAt(1600);
             Assert.Equal(0, bar.LabelTier);
+            AssertThreadChevron(hasLabel: true);
             var needs = bar.LabelNeeds.ToArray();
             Assert.All(needs.Zip(needs.Skip(1)), pair => Assert.True(pair.First > pair.Second));
             Assert.Equal(Texts.T("command.reader.expand.compact"), Assert.IsType<TextBlock>(((StackPanel)reader.Content!).Children[1]).Text);
@@ -160,6 +167,7 @@ public sealed class ToolbarLabelTiersTests
             Assert.Equal(3, bar.LabelTier);
             Assert.False(sidebars.ShowLabels);
             Assert.Contains(ToolbarBarPresenter.IconsOnlyClass, thread.Classes);
+            AssertThreadChevron(hasLabel: false);
         }
         finally
         {
@@ -189,6 +197,18 @@ public sealed class ToolbarLabelTiersTests
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
+        }
+
+        void AssertThreadChevron(bool hasLabel)
+        {
+            var chevron = Assert.Single(thread.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>(),
+                path => WorkspaceIcons.KeyOf(path) == WorkspaceIcons.ChevronDown && path.IsEffectivelyVisible);
+            Assert.Equal(new Size(12, 12), chevron.Bounds.Size);
+            var label = Assert.Single(thread.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("reader.thread.menu"));
+            Assert.Equal(hasLabel, label.IsEffectivelyVisible);
+            if (hasLabel)
+                Assert.Equal(6, chevron.TranslatePoint(default, thread)!.Value.X
+                    - label.TranslatePoint(new Point(label.Bounds.Width, 0), thread)!.Value.X, 0.5);
         }
 
         (int Tier, bool More, string Overflow) State() => (bar.LabelTier, bar.More!.IsVisible,

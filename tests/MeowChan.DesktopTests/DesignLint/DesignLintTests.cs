@@ -63,6 +63,21 @@ public sealed class DesignLintTests
         Assert.Equal(new double[] { 10, 11, 12, 13, 14, 16, 20 }, DesignLintScanner.ReadTypeScale(Path.Combine(RepositoryRoot(), DesignLintScanner.StylesFile)));
     }
 
+    [Theory]
+    [InlineData("Desktop/Other.cs", """var path = Geometry.Parse("M2,4 L6,8 L10,4");""")]
+    [InlineData("Desktop/Other.axaml", """<Path Data="m4,2 l4,4 -4,4" />""")]
+    [InlineData(DesignLintScanner.StylesFile, "<StreamGeometry>M3.5,5.75 L4.6,4.65 L8,8.05 L11.4,4.65 L12.5,5.75 L8,10.25 Z</StreamGeometry>")]
+    public void LiteralChevronsBelongInTheIconCatalog(string file, string content) =>
+        Assert.Single(DesignLintScanner.ScanFile(file, content), v => v.Rule == DesignRules.ChevronGeometry);
+
+    [Theory]
+    [InlineData("Desktop/Theming/IconCatalog.cs", """var path = "M2,4 L6,8 L10,4";""")]
+    [InlineData("Desktop/Other.axaml", """<Path Data="M2,2 L6,8 L10,2 Z" />""")]
+    [InlineData("Desktop/Other.axaml", """<!-- <Path Data="M2,4 L6,8 L10,4" /> -->""")]
+    [InlineData("Desktop/Other.cs", """var path = Geometry.Parse("M3,8.5 L6.5,12 L13,4.5");""")]
+    public void CatalogGeometryAndOtherShapesPass(string file, string content) =>
+        Assert.DoesNotContain(DesignLintScanner.ScanFile(file, content), v => v.Rule == DesignRules.ChevronGeometry);
+
     [Fact]
     public void ScanIsFast()
     {

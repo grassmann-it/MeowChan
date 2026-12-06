@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:iri="https://irihi.tech/shared">
+                    xmlns:iri="https://irihi.tech/shared"
+                    xmlns:controls="using:MeowChan.Desktop.Controls">
     <!-- Adapted from Semi.Avalonia 12.1.0.2 (MIT, Copyright (c) 2022 IRIHI Technology).
          https://github.com/irihitech/Semi.Avalonia/blob/b9b91a69778afb2ea152a8a9da45a83c4f63fc66/src/Semi.Avalonia/Controls/ComboBox.axaml
          See THIRD-PARTY-NOTICES.md for the MIT notice. -->
@@ -87,13 +88,19 @@
                         <PathIcon
                             Name="DropDownGlyph"
                             Grid.Column="1"
-                            Theme="{DynamicResource InnerPathIcon}"
+                            Classes="menu-chevron-host"
                             Width="{DynamicResource ComboBoxIconWidth}"
-                            Data="{DynamicResource ComboBoxIcon}"
+                            VerticalAlignment="Center"
                             Foreground="{DynamicResource Workspace.Muted}"
                             RenderTransformOrigin="0.5,0.5"
                             IsHitTestVisible="False"
-                            UseLayoutRounding="False" />
+                            UseLayoutRounding="False">
+                            <PathIcon.Template>
+                                <ControlTemplate TargetType="PathIcon">
+                                    <Path controls:IconRole.Glyph="chevron-down" Stroke="{TemplateBinding Foreground}" />
+                                </ControlTemplate>
+                            </PathIcon.Template>
+                        </PathIcon>
 
                         <Popup
                             Name="PART_Popup"
@@ -158,33 +165,23 @@
         <Style Selector="^:pointerover">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPointeroverBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPointeroverBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-            </Style>
         </Style>
 
         <!--  Focus State  -->
         <Style Selector="^:focus">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorFocusBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorFocusBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
-            </Style>
         </Style>
 
         <!--  Pressed State  -->
         <Style Selector="^:pressed">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPressedBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
-            </Style>
         </Style>
 
         <Style Selector="^:dropdownopen">
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
             <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
                 <Setter Property="RenderTransform" Value="rotate(180deg)" />
             </Style>
         </Style>
@@ -202,7 +199,6 @@
                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
             </Style>
             <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
                 <Setter Property="RenderTransform" Value="{x:Null}" />
             </Style>
         </Style>

@@ -100,9 +100,9 @@ internal static class DownloadsBottomDockScaleChecks
         Require(grid.ItemCount == 0, "Media loaded before the cold open.");
         Compositor compositor = ElementComposition.GetElementVisual(window)?.Compositor
             ?? throw new InvalidOperationException("The native smoke window has no compositor.");
-        var expand = dock.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "BottomDockExpand");
+        var mediaTab = dock.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "BottomDockTab_media");
         long opened = Stopwatch.GetTimestamp();
-        WorkViewCaptures.Click(expand);
+        WorkViewCaptures.Click(mediaTab);
         long firstFrame = await WaitForFirstImageAsync(compositor, grid, opened);
         double openMs = Stopwatch.GetElapsedTime(opened, firstFrame).TotalMilliseconds;
         Console.WriteLine($"BD-07 {PostCount} posts, {MediaCount} files: cold open to rendered image {openMs:F1} ms");

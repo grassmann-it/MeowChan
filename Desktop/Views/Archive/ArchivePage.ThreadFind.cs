@@ -62,7 +62,7 @@ public partial class ArchivePage
         LocalizeThreadFind();
     }
 
-    // F02: Find and Tags share one row; it shows while either group is open, its single x closes every open group.
+    // Find and Tags share a host. Each surface owns its close button.
     private void WireThreadToolsRow()
     {
         WorkViewMoreSurface.PrepareKeyboardToggle(ReaderFindOpen);
@@ -86,8 +86,7 @@ public partial class ArchivePage
         ReaderToolsRow.IsVisible = find || tags;
         ReaderFindDetails.IsVisible = find;
         ReaderTagDetails.IsVisible = tags;
-        // F17: the toolbar buttons are the toggles. Active while their group is open (highlighted, with an x inside); the state is also
-        // named in the accessible name and the tip, and the toggle's own click closes the group again.
+        // The toolbar toggles tint the active button and keep its icon. The accessible name and tip also report the open state.
         ReaderFindOpen.IsChecked = find;
         ReaderTagsOpen.IsChecked = tags;
         PopupToggle.Present(ReaderFindOpen, find);
@@ -108,7 +107,7 @@ public partial class ArchivePage
         if (tags) CloseTagBar(restoreFocus: true);
     }
 
-    // Escape on the shared x closes the row like it does inside either group; Enter keeps the button's native activation.
+    // Escape on either toolbar toggle closes the open groups.
     private void OnThreadToolsCloseKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || _ended || ShortcutService.IsCapturing || IsReaderDialogOpen
@@ -119,8 +118,7 @@ public partial class ArchivePage
     }
 
     internal bool IsThreadFindSource(object? source) => source is Avalonia.Visual visual
-        && visual.GetSelfAndVisualAncestors().Any(ancestor => ReferenceEquals(ancestor, ReaderFindBar)
-            || ReferenceEquals(ancestor, ReaderFindDetails));
+        && visual.GetSelfAndVisualAncestors().Contains(ReaderFindSurface);
 
     internal static bool ReaderInputIsComposing(object? source) => source is Avalonia.Visual visual
         && visual.GetSelfAndVisualAncestors().OfType<TextBox>().FirstOrDefault() is { } editor

@@ -87,11 +87,13 @@ internal sealed class BottomDockHost : Decorator
 
         _tabStrip = new BottomDockTabStrip();
         _tabStrip.TabActivated += OnTabStripActivated;
-        _tabStrip.ExpandRequested += () => Open(focusDock: true);
-        _tabStrip.RailRequested += () => CollapseToRail(restoreFocus: true);
         _tabStrip.HalfRequested += RequestHalf;
         _tabStrip.FullRequested += RequestFull;
-        _tabStrip.CloseRequested += () => Close(restoreFocus: true);
+        _tabStrip.CloseRequested += () =>
+        {
+            if (Plan.IsBodyOpen) CollapseToRail(restoreFocus: true);
+            else Close(restoreFocus: true);
+        };
 
         _headerRule = new Border
         {

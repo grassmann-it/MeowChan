@@ -53,11 +53,14 @@ internal sealed class MediaCompactHeader : Grid
         foreach (Button? button in new Button?[] { favorite, info, open, settings, close })
         {
             if (button == null) continue;
-            button.Width = button.Height = WorkspaceMetrics.InputHeight;
+            if (button != close)
+            {
+                button.Width = button.Height = WorkspaceMetrics.InputHeight;
+                button.Classes.Add("media-header-action");
+            }
             button.MinWidth = 0;
             button.Padding = default;
             button.Classes.Add(WorkspaceIcons.SquareClass);
-            button.Classes.Add("media-header-action");
             button.Focusable = button.IsTabStop = keyboardActions;
             _actions.Children.Add(button);
         }
@@ -85,7 +88,7 @@ internal sealed class MediaCompactHeader : Grid
     internal void ReserveCloseSpace(PanelCloseButton close)
     {
         _actions.Children.Remove(close);
-        _actions.Children.Add(new Border { Width = WorkspaceMetrics.InputHeight });
+        _actions.Children.Add(new Border { Width = PanelCloseButton.Size });
     }
 
     internal void Describe(string file, string detail, bool hasPostTitle)
@@ -103,9 +106,13 @@ internal sealed class MediaCompactHeader : Grid
     {
         double width = availableSize.Width;
         int actionCount = 0;
+        double icons = 0;
         foreach (Control action in _actions.Children)
-            if (action.IsVisible) actionCount++;
-        double icons = actionCount * WorkspaceMetrics.InputHeight + (actionCount - 1) * _actions.Spacing;
+        {
+            if (!action.IsVisible) continue;
+            icons += action is PanelCloseButton or Border ? PanelCloseButton.Size : WorkspaceMetrics.InputHeight;
+            if (actionCount++ > 0) icons += _actions.Spacing;
+        }
         string prefix = _pill.Bare ?? "";
         string Line(string file) => ReaderMediaSidebarRules.HeaderText("", file, _detail);
         Position.Text = prefix;

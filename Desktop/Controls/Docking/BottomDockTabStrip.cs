@@ -71,21 +71,16 @@ internal sealed class BottomDockTab
 }
 
 /// <summary>
-/// The 32 DIP tab bar and state controls of the bottom dock. Functions both as the collapsed rail
-/// (tabs plus expand trigger) and as the header of the half, full and overlay states (tabs, optional
-/// inline hint, rail/half/full/close actions).
+/// The collapsed tab rail and the header of the half, full and overlay dock states.
 /// </summary>
 internal sealed class BottomDockTabStrip : Border
 {
-    private const string RailIconData = "M3,12.5 L13,12.5";
     private const string HalfIconData = "M2.5,3 L13.5,3 L13.5,13 L2.5,13 Z M2.5,8.5 L13.5,8.5";
     private const string FullIconData = "M2.5,3 L13.5,3 L13.5,13 L2.5,13 Z M5.5,7.5 L8,5 L10.5,7.5 M8,5 L8,11";
     private static readonly ConditionalWeakTable<Dispatcher, Dictionary<string, Geometry>> ParsedIcons = new();
 
     private readonly StackPanel _tabsPanel;
     private readonly TextBlock _hint;
-    private readonly Button _expandButton;
-    private readonly Button _railButton;
     private readonly Button _halfButton;
     private readonly Button _fullButton;
     private readonly Button _closeButton;
@@ -123,16 +118,12 @@ internal sealed class BottomDockTabStrip : Border
             IsVisible = false
         };
 
-        _expandButton = CreateActionButton("BottomDockExpand", WorkspaceIcons.Create(WorkspaceIcons.ChevronUp),
-            () => ExpandRequested?.Invoke());
-        _railButton = CreateActionButton("BottomDockRail", CreateDrawnIcon("bottom-dock-rail", RailIconData),
-            () => RailRequested?.Invoke());
         _halfButton = CreateActionButton("BottomDockHalf", CreateDrawnIcon("bottom-dock-half", HalfIconData),
             () => HalfRequested?.Invoke());
         _fullButton = CreateActionButton("BottomDockFull", CreateDrawnIcon("bottom-dock-full", FullIconData),
             () => FullRequested?.Invoke());
-        _closeButton = CreateActionButton("BottomDockClose", WorkspaceIcons.Create(WorkspaceIcons.Close),
-            () => CloseRequested?.Invoke());
+        _closeButton = new PanelCloseButton("BottomDockClose") { Classes = { "tip-above" }, VerticalAlignment = VerticalAlignment.Center };
+        _closeButton.Click += (_, _) => CloseRequested?.Invoke();
 
         StackPanel actions = new()
         {
@@ -140,7 +131,7 @@ internal sealed class BottomDockTabStrip : Border
             Orientation = Orientation.Horizontal,
             Spacing = WorkspaceMetrics.Space4,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _expandButton, _railButton, _halfButton, _fullButton, _closeButton }
+            Children = { _halfButton, _fullButton, _closeButton }
         };
 
         Grid row = new()
@@ -160,8 +151,6 @@ internal sealed class BottomDockTabStrip : Border
     }
 
     internal event Action<string>? TabActivated;
-    internal event Action? ExpandRequested;
-    internal event Action? RailRequested;
     internal event Action? HalfRequested;
     internal event Action? FullRequested;
     internal event Action? CloseRequested;
@@ -258,11 +247,9 @@ internal sealed class BottomDockTabStrip : Border
         string? toggleShortcut = CommandCatalog.ShortcutTooltipDisplay(BottomDockHost.ToggleCommandId, BottomDockPlatform.IsMacOS, ShortcutContext);
         string? heightShortcut = CommandCatalog.ShortcutTooltipDisplay(BottomDockHost.ToggleFullCommandId, BottomDockPlatform.IsMacOS, ShortcutContext);
         bool isFull = _effectiveMode == DockMode.Full;
-        LocalizeAction(_expandButton, Texts.T("bottomDock.expand"), toggleShortcut);
-        LocalizeAction(_railButton, Texts.T("bottomDock.rail"), toggleShortcut);
         LocalizeAction(_halfButton, Texts.T("bottomDock.half"), isFull ? heightShortcut : null);
         LocalizeAction(_fullButton, Texts.T("bottomDock.full"), isFull ? null : heightShortcut);
-        LocalizeAction(_closeButton, Texts.T("bottomDock.close"), shortcut: null);
+        LocalizeAction(_closeButton, Texts.T(IsBodyOpen ? "bottomDock.rail" : "bottomDock.close"), IsBodyOpen ? toggleShortcut : null);
     }
 
     internal bool FocusActiveTab()
@@ -273,7 +260,7 @@ internal sealed class BottomDockTabStrip : Border
 
     internal bool FocusFirstAction()
     {
-        foreach (Button button in new[] { _expandButton, _railButton, _halfButton, _fullButton, _closeButton })
+        foreach (Button button in new[] { _halfButton, _fullButton, _closeButton })
             if (button.IsVisible && button.IsEffectivelyVisible && button.Focus()) return true;
         return false;
     }
@@ -284,11 +271,8 @@ internal sealed class BottomDockTabStrip : Border
         bool isHalf = _effectiveMode is DockMode.Pinned or DockMode.AutoHide;
         bool isFull = _effectiveMode == DockMode.Full;
 
-        _expandButton.IsVisible = !open;
-        _railButton.IsVisible = open;
         _halfButton.IsVisible = open;
         _fullButton.IsVisible = open || ShowRailActions;
-        _closeButton.IsVisible = open || ShowRailActions;
 
         SetActiveAction(_halfButton, isHalf);
         SetActiveAction(_fullButton, isFull);

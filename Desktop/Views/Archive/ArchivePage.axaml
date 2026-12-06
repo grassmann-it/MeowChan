@@ -666,12 +666,10 @@
                                                                 <Button Grid.Column="1" Classes="link reader-reply-toggle" IsVisible="{Binding HasReplyToggle}"
                                                                         ToolTip.Tip="{Binding ReplyToggleLabel}" AutomationProperties.Name="{Binding ReplyToggleLabel}"
                                                                         Click="OnReplyToggleClick" VerticalAlignment="Center">
-                                                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
+                                                                    <StackPanel Orientation="Horizontal">
                                                                         <TextBlock Text="{Binding BacklinkCountLabel}" Classes="reader-meta tnum" VerticalAlignment="Center" />
-                                                                        <Path Classes="reader-reply-chevron" controls:IconRole.Glyph="replies-expand" Stroke="{DynamicResource Reader.Muted}" StrokeThickness="1.5"
-                                                                              IsVisible="{Binding !RepliesExpanded}" VerticalAlignment="Center" />
-                                                                        <Path Classes="reader-reply-chevron" controls:IconRole.Glyph="replies-collapse" Stroke="{DynamicResource Reader.Muted}" StrokeThickness="1.5"
-                                                                              IsVisible="{Binding RepliesExpanded}" VerticalAlignment="Center" />
+                                                                        <Path Classes="reader-reply-chevron after-label" Classes.expanded="{Binding RepliesExpanded}"
+                                                                              controls:IconRole.Glyph="chevron-right" Stroke="{DynamicResource Reader.Muted}" />
                                                                     </StackPanel>
                                                                 </Button>
                                                             </Grid>
@@ -750,7 +748,7 @@
                                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                         <TextBlock x:Name="ReaderReferenceTitle" Classes="section-title"
                                                                    TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                        <Button x:Name="ReaderReferenceClose" Grid.Column="1" Classes="localized" Tag="reader.reference.unpin"
+                                                        <controls:PanelCloseButton x:Name="ReaderReferenceClose" Grid.Column="1" VerticalAlignment="Top"
                                                                 AutomationProperties.AutomationId="ReaderReferenceClose" Click="OnReaderReferenceClose" />
                                                     </Grid>
                                                     <ScrollViewer x:Name="ReaderReferenceScroll" Grid.Row="1" Focusable="True" HorizontalScrollBarVisibility="Disabled">
@@ -920,9 +918,9 @@
                     <Button x:Name="ReaderSkipUnavailableGroupMember" wv:WorkViewElement.Id="reader.toolbar.skip-unavailable" IsVisible="False" Click="OnSkipUnavailableGroupMember" />
                     <Button x:Name="ArchiveReadPosts" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.toolbar.read" Click="OnReadPostsClick" />
                     <Button x:Name="ArchiveOpenGallery" AutomationProperties.AutomationId="ArchiveOpenGallery" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.toolbar.gallery" Tag="gallery.open" Classes="localized" Click="OnCurrentGalleryClick" />
-                    <ToggleButton x:Name="ReaderFindOpen" AutomationProperties.AutomationId="ReaderFindOpen" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.toolbar.find" Click="OnThreadFindToggleClick" />
+                    <ToggleButton x:Name="ReaderFindOpen" AutomationProperties.AutomationId="ReaderFindOpen" Classes="toolbar-toggle surface-toggle reader-tool-toggle" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.toolbar.find" Click="OnThreadFindToggleClick" />
                     <Button x:Name="ReaderThreadDayOpen" AutomationProperties.AutomationId="ReaderThreadDayOpen" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.toolbar.thread-day" Tag="readerThreadInfo.openDay" Classes="localized" Click="OnReaderThreadInfoClick" />
-                    <ToggleButton x:Name="ReaderTagsOpen" AutomationProperties.AutomationId="ReaderTagsOpen" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="reader.toolbar.tags" Click="OnOpenThreadTags" />
+                    <ToggleButton x:Name="ReaderTagsOpen" AutomationProperties.AutomationId="ReaderTagsOpen" Classes="toolbar-toggle surface-toggle reader-tool-toggle" desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="reader.toolbar.tags" Click="OnOpenThreadTags" />
                     <Button x:Name="ExportArchiveButton" AutomationProperties.AutomationId="ExportArchiveButton" desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="reader.toolbar.export" Tag="archive.export" Classes="localized" Click="OnExportClick" />
                     <!-- R15: the overview of the thread leads the thread group (overview, Thread menu, gear) instead of hopping beside Find. -->
                     <Button x:Name="ReaderThreadInfoOpen" AutomationProperties.AutomationId="ReaderThreadInfoOpen" desktop:ActionToolBar.Group="3" wv:WorkViewElement.Id="reader.toolbar.thread-info" Tag="readerThreadInfo.open" Classes="localized" Click="OnReaderThreadInfoClick" />
@@ -969,96 +967,102 @@
                                 <Setter Property="FontWeight" Value="SemiBold" />
                             </Style>
                         </Border.Styles>
-                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                            <StackPanel x:Name="ReaderFindBar" AutomationProperties.AutomationId="ReaderFindBar" IsVisible="False" Spacing="{StaticResource Workspace.Space.8}">
-                                <!-- AP2: the same scope chip as the archive field; File name and SHA-256 open their result dialogs on Enter or Search,
-                                     Text finds in the open thread. -->
-                                <WrapPanel x:Name="ReaderFindMainRow" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" ItemsAlignment="StretchAll">
-                                    <Grid x:Name="ReaderFindInputGroup" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" MinWidth="180" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Panel>
-                                            <controls:SearchBox x:Name="ReaderFindQuery" AutomationProperties.AutomationId="ReaderFindQuery" MinWidth="180">
-                                                <controls:SearchBox.ScopeChip><controls:SearchScopeChip x:Name="ReaderFindScope" /></controls:SearchBox.ScopeChip>
-                                            </controls:SearchBox>
-                                            <controls:SearchBox x:Name="ReaderFilenameQuery" MinWidth="180" MaxLength="512" IsVisible="False" />
-                                            <controls:SearchBox x:Name="ReaderHashQuery" MinWidth="180" MaxLength="256" IsVisible="False" />
-                                        </Panel>
-                                        <Button x:Name="ReaderFindHistoryButton" Grid.Column="1" AutomationProperties.AutomationId="ReaderFindHistoryButton" />
-                                        <StackPanel x:Name="ReaderFindOptionToggles" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.2}">
-                                            <ToggleButton x:Name="ReaderFindMatchCase" Classes="find-option" AutomationProperties.AutomationId="ReaderFindMatchCase" Content="Aa" />
-                                            <ToggleButton x:Name="ReaderFindWholeWord" Classes="find-option" AutomationProperties.AutomationId="ReaderFindWholeWord" Content="ab" />
-                                            <ToggleButton x:Name="ReaderFindRegex" Classes="find-option" AutomationProperties.AutomationId="ReaderFindRegex" Content=".*" />
-                                        </StackPanel>
-                                    </Grid>
-                                    <StackPanel x:Name="ReaderFindActions" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <Button x:Name="ReaderFindSearch" IsVisible="False" Click="OnReaderScopeSearchClick" />
-                                        <Grid x:Name="ReaderFindNavigation" ColumnDefinitions="Auto,*,Auto"
-                                              ColumnSpacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                            <Button x:Name="ReaderFindPrevious" Click="OnPreviousThreadFind" />
-                                            <controls:TrimTipTextBlock x:Name="ReaderFindPosition" Grid.Column="1" VerticalAlignment="Center" FontFeatures="tnum"
-                                                                       AutomationProperties.LiveSetting="Polite" />
-                                            <Button x:Name="ReaderFindNext" Grid.Column="2" Click="OnNextThreadFind" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                <StackPanel x:Name="ReaderFindBar" AutomationProperties.AutomationId="ReaderFindBar" IsVisible="False" Spacing="{StaticResource Workspace.Space.8}">
+                                    <!-- AP2: the same scope chip as the archive field; File name and SHA-256 open their result dialogs on Enter or Search,
+                                         Text finds in the open thread. -->
+                                    <WrapPanel x:Name="ReaderFindMainRow" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" ItemsAlignment="StretchAll">
+                                        <Grid x:Name="ReaderFindInputGroup" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" MinWidth="180" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Panel>
+                                                <controls:SearchBox x:Name="ReaderFindQuery" AutomationProperties.AutomationId="ReaderFindQuery" MinWidth="180">
+                                                    <controls:SearchBox.ScopeChip><controls:SearchScopeChip x:Name="ReaderFindScope" /></controls:SearchBox.ScopeChip>
+                                                </controls:SearchBox>
+                                                <controls:SearchBox x:Name="ReaderFilenameQuery" MinWidth="180" MaxLength="512" IsVisible="False" />
+                                                <controls:SearchBox x:Name="ReaderHashQuery" MinWidth="180" MaxLength="256" IsVisible="False" />
+                                            </Panel>
+                                            <Button x:Name="ReaderFindHistoryButton" Grid.Column="1" AutomationProperties.AutomationId="ReaderFindHistoryButton" />
+                                            <StackPanel x:Name="ReaderFindOptionToggles" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.2}">
+                                                <ToggleButton x:Name="ReaderFindMatchCase" Classes="find-option" AutomationProperties.AutomationId="ReaderFindMatchCase" Content="Aa" />
+                                                <ToggleButton x:Name="ReaderFindWholeWord" Classes="find-option" AutomationProperties.AutomationId="ReaderFindWholeWord" Content="ab" />
+                                                <ToggleButton x:Name="ReaderFindRegex" Classes="find-option" AutomationProperties.AutomationId="ReaderFindRegex" Content=".*" />
+                                            </StackPanel>
                                         </Grid>
-                                        <ToggleButton x:Name="ReaderFindListToggle" Classes="find-pill" FontFeatures="tnum" VerticalAlignment="Center"
-                                                      AutomationProperties.AutomationId="ReaderFindListToggle" IsVisible="False"
-                                                      Click="OnThreadFindListToggleClick" />
-                                        <Button x:Name="ReaderFindRetry" Click="OnRetryThreadFind" IsVisible="False" />
-                                        <Button x:Name="ReaderFindClose" AutomationProperties.AutomationId="ReaderFindClose" Click="OnThreadFindCloseClick" />
-                                    </StackPanel>
-                                </WrapPanel>
-                                <WrapPanel x:Name="ReaderFindFilters" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
-                                    <ToggleButton x:Name="ReaderFindFilterMedia" Classes="find-pill" AutomationProperties.AutomationId="ReaderFindFilterMedia" />
-                                    <ToggleButton x:Name="ReaderFindFilterReplies" Classes="find-pill" AutomationProperties.AutomationId="ReaderFindFilterReplies" />
-                                    <ToggleButton x:Name="ReaderFindFilterOwnTags" Classes="find-pill" AutomationProperties.AutomationId="ReaderFindFilterOwnTags" />
-                                    <TextBox x:Name="ReaderFindAuthor" AutomationProperties.AutomationId="ReaderFindAuthor" MinWidth="130" MaxWidth="200" MaxLength="64" VerticalAlignment="Center" />
-                                    <Button x:Name="ReaderFindFilterReset" Classes="link" AutomationProperties.AutomationId="ReaderFindFilterReset" IsVisible="False" Click="OnThreadFindResetFilters" VerticalAlignment="Center" />
-                                </WrapPanel>
+                                        <StackPanel x:Name="ReaderFindActions" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Button x:Name="ReaderFindSearch" IsVisible="False" Click="OnReaderScopeSearchClick" />
+                                            <Grid x:Name="ReaderFindNavigation" ColumnDefinitions="Auto,*,Auto"
+                                                  ColumnSpacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                                <Button x:Name="ReaderFindPrevious" Click="OnPreviousThreadFind" />
+                                                <controls:TrimTipTextBlock x:Name="ReaderFindPosition" Grid.Column="1" VerticalAlignment="Center" FontFeatures="tnum"
+                                                                           AutomationProperties.LiveSetting="Polite" />
+                                                <Button x:Name="ReaderFindNext" Grid.Column="2" Click="OnNextThreadFind" />
+                                            </Grid>
+                                            <ToggleButton x:Name="ReaderFindListToggle" Classes="find-pill" FontFeatures="tnum" VerticalAlignment="Center"
+                                                          AutomationProperties.AutomationId="ReaderFindListToggle" IsVisible="False"
+                                                          Click="OnThreadFindListToggleClick" />
+                                            <Button x:Name="ReaderFindRetry" Click="OnRetryThreadFind" IsVisible="False" />
+                                        </StackPanel>
+                                    </WrapPanel>
+                                    <WrapPanel x:Name="ReaderFindFilters" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                        <ToggleButton x:Name="ReaderFindFilterMedia" Classes="find-pill" AutomationProperties.AutomationId="ReaderFindFilterMedia" />
+                                        <ToggleButton x:Name="ReaderFindFilterReplies" Classes="find-pill" AutomationProperties.AutomationId="ReaderFindFilterReplies" />
+                                        <ToggleButton x:Name="ReaderFindFilterOwnTags" Classes="find-pill" AutomationProperties.AutomationId="ReaderFindFilterOwnTags" />
+                                        <TextBox x:Name="ReaderFindAuthor" AutomationProperties.AutomationId="ReaderFindAuthor" MinWidth="130" MaxWidth="200" MaxLength="64" VerticalAlignment="Center" />
+                                        <Button x:Name="ReaderFindFilterReset" Classes="link" AutomationProperties.AutomationId="ReaderFindFilterReset" IsVisible="False" Click="OnThreadFindResetFilters" VerticalAlignment="Center" />
+                                    </WrapPanel>
+                                </StackPanel>
+                                <StackPanel x:Name="ReaderFindDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
+                                    <TextBlock x:Name="ReaderFindStatus" Classes="workspace-meta" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                    <controls:SearchCarryOffer x:Name="ReaderFindCarryOffer" />
+                                    <ListBox x:Name="ReaderFindResults" AutomationProperties.AutomationId="ReaderFindResults"
+                                             MaxHeight="180" IsVisible="False" Focusable="True" IsTabStop="False"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                                    <TextBlock x:Name="ReaderFindExcerpt" TextWrapping="Wrap" />
+                                </StackPanel>
                             </StackPanel>
-                            <StackPanel x:Name="ReaderFindDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
-                                <TextBlock x:Name="ReaderFindStatus" Classes="workspace-meta" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                <controls:SearchCarryOffer x:Name="ReaderFindCarryOffer" />
-                                <ListBox x:Name="ReaderFindResults" AutomationProperties.AutomationId="ReaderFindResults"
-                                         MaxHeight="180" IsVisible="False" Focusable="True" IsTabStop="False"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-                                <TextBlock x:Name="ReaderFindExcerpt" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </StackPanel>
+                            <controls:PanelCloseButton x:Name="ReaderFindClose" Grid.Column="1" VerticalAlignment="Top"
+                                                       AutomationProperties.AutomationId="ReaderFindClose" Click="OnThreadFindCloseClick" />
+                        </Grid>
                     </Border>
                     <!-- Own thread tags (r15 v2): the same calm raised surface as reader find. The input row wraps like the find row: the input grows to the
-                         line (180 dip up) and the kind picker, Add, Manage tags and the close cross take a second line at narrow width; below it the assigned
+                         line (180 dip up) and the kind picker, Add and Manage tags take a second line at narrow width; below it the assigned
                          chips (joined pill: text filters, the cross removes, with an inline undo), the quick suggestions and the status. -->
                     <Border x:Name="ReaderTagSurface" IsVisible="{Binding #ReaderTagBar.IsVisible}" Padding="12,8" BorderThickness="1"
                             Background="{DynamicResource Workspace.Card}" BorderBrush="{DynamicResource Workspace.Border}"
                             CornerRadius="{DynamicResource Workspace.Shape.Radius.Card}">
-                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                            <StackPanel x:Name="ReaderTagBar" AutomationProperties.AutomationId="ReaderTagBar" IsVisible="False">
-                                <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" ItemsAlignment="StretchAll">
-                                    <desktop:IdentitySuggestionBox x:Name="ReaderTagInput" MinWidth="180" />
-                                    <WrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <ComboBox x:Name="ReaderTagKindBox" AutomationProperties.AutomationId="ReaderTagKind" MinWidth="120" SelectedIndex="0" />
-                                        <Button x:Name="ReaderTagAdd" Click="OnAddThreadTag" />
-                                        <Button x:Name="ReaderTagManage" Classes="subtle" Click="OnManageTags" />
-                                        <Button x:Name="ReaderTagClose" AutomationProperties.AutomationId="ReaderTagClose" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                <StackPanel x:Name="ReaderTagBar" AutomationProperties.AutomationId="ReaderTagBar" IsVisible="False">
+                                    <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" ItemsAlignment="StretchAll">
+                                        <desktop:IdentitySuggestionBox x:Name="ReaderTagInput" MinWidth="180" />
+                                        <WrapPanel ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <ComboBox x:Name="ReaderTagKindBox" AutomationProperties.AutomationId="ReaderTagKind" MinWidth="120" SelectedIndex="0" />
+                                            <Button x:Name="ReaderTagAdd" Click="OnAddThreadTag" />
+                                            <Button x:Name="ReaderTagManage" Classes="subtle" Click="OnManageTags" />
+                                        </WrapPanel>
                                     </WrapPanel>
-                                </WrapPanel>
+                                </StackPanel>
+                                <StackPanel x:Name="ReaderTagDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.8}">
+                                    <WrapPanel x:Name="ReaderTagChips" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" />
+                                    <Border x:Name="ReaderTagUndoBar" IsVisible="False" Padding="8,4" HorizontalAlignment="Left"
+                                            Background="{DynamicResource Workspace.Hover}" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}">
+                                        <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
+                                            <TextBlock x:Name="ReaderTagUndoText" Classes="workspace-meta" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                            <Button x:Name="ReaderTagUndo" Classes="link" AutomationProperties.AutomationId="ReaderTagUndo" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                    <WrapPanel x:Name="ReaderTagSuggestions" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False" />
+                                    <TextBlock x:Name="ReaderTagStatus" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
+                                </StackPanel>
                             </StackPanel>
-                            <StackPanel x:Name="ReaderTagDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.8}">
-                                <WrapPanel x:Name="ReaderTagChips" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" />
-                                <Border x:Name="ReaderTagUndoBar" IsVisible="False" Padding="8,4" HorizontalAlignment="Left"
-                                        Background="{DynamicResource Workspace.Hover}" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}">
-                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
-                                        <TextBlock x:Name="ReaderTagUndoText" Classes="workspace-meta" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-                                        <Button x:Name="ReaderTagUndo" Classes="link" AutomationProperties.AutomationId="ReaderTagUndo" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Border>
-                                <WrapPanel x:Name="ReaderTagSuggestions" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False" />
-                                <TextBlock x:Name="ReaderTagStatus" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
-                            </StackPanel>
-                        </StackPanel>
+                            <controls:PanelCloseButton x:Name="ReaderTagClose" Grid.Column="1" VerticalAlignment="Top"
+                                                       AutomationProperties.AutomationId="ReaderTagClose" />
+                        </Grid>
                     </Border>
                     </StackPanel>
                 </StackPanel>
