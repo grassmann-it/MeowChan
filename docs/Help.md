@@ -2726,9 +2726,17 @@ not save, discard or change that draft. The JSON includes `SchemaVersion` and
 `ExportedBy` but omits window geometry, first-run/notice state, integrity consent,
 session pause, the last export/frame directories and last-used Status segment.
 Download paths and shortcut bindings are included: review the file before sharing
-it. This is not an archive, plugin, credential or whole-profile backup, and there
-is no settings-import UI yet. Canceling the picker leaves the draft alone; an
-export error is shown on the settings page without saving the draft.
+it. This is not an archive, plugin, credential or whole-profile backup. Canceling
+the picker leaves the draft alone; an export error is shown on the settings page
+without saving the draft.
+
+To load a portable settings file, choose **Import settings into draft…** under
+**More settings actions** and pick a JSON export. Import validates the schema
+(schema version 1) and value ranges, ignores profile-local state, and loads
+portable settings (including download path and shortcut bindings) into the unsaved
+draft only. You still need **Save** to apply them; **Discard draft** returns to
+your saved settings. Canceling the picker or selecting an invalid or unsupported
+file leaves your existing draft unchanged and shows an error on the settings page.
 
 **Deutsch:** Nutze **Abschnitt zurücksetzen…** neben einer der sieben bearbeitbaren
 Abschnittsüberschriften (Oberfläche, Lesen & Medien, Downloads, Speicher und Grenzen,
@@ -2750,9 +2758,18 @@ Ersteinrichtungs-/Hinweiszustände, Integritätserlaubnisse, Sitzungspause, zule
 benutzten Export-/Einzelbildordner oder zuletzt geöffneten Status-Bereich.
 Downloadpfade und Tastenkürzel sind enthalten: Prüfe die Datei vor dem Weitergeben.
 Sie ersetzt keine Archiv-, Plugin-, Zugangsdaten- oder vollständige Profilsicherung.
-Eine Oberfläche zum Importieren von Einstellungen gibt es noch nicht. Brichst du
-die Dateiauswahl ab oder schlägt der Export fehl, bleibt dein Entwurf unverändert;
-ein Exportfehler wird auf der Einstellungsseite angezeigt.
+Brichst du die Dateiauswahl ab oder schlägt der Export fehl, bleibt dein Entwurf
+unverändert; ein Exportfehler wird auf der Einstellungsseite angezeigt.
+
+Um eine portable Einstellungsdatei zu laden, wähle unter **Weitere
+Einstellungsaktionen** den Eintrag **Einstellungen in Entwurf importieren…** und
+eine JSON-Exportdatei. Der Import prüft Schema (Schemaversion 1) und Wertebereiche,
+ignoriert profil-lokale Zustände und lädt portable Einstellungen (einschließlich
+Downloadpfad und Tastenkürzeln) ausschließlich in den ungespeicherten Entwurf.
+Erst **Speichern** übernimmt sie; **Entwurf verwerfen** stellt wieder deine
+gespeicherten Einstellungen her. Brichst du die Auswahl ab oder ist die Datei
+ungültig beziehungsweise hat ein fremdes Schema, bleibt dein bisheriger Entwurf
+unverändert und ein Fehler wird auf der Einstellungsseite angezeigt.
 
 ### Work-view overview and switch notice
 

@@ -1556,7 +1556,7 @@ public sealed class HelpDocumentationTests
             Assert.Contains(entry.English, text, StringComparison.Ordinal);
             Assert.Contains(entry.German, text, StringComparison.Ordinal);
         }
-        foreach (string key in new[] { "settings.transfer.more", "settings.transfer.export" })
+        foreach (string key in new[] { "settings.transfer.more", "settings.transfer.export", "settings.transfer.import" })
         {
             var entry = Assert.Single(SettingsTransferUiCatalog.Entries, candidate => candidate.Key == key);
             Assert.Contains(entry.English, text, StringComparison.Ordinal);
@@ -1566,11 +1566,14 @@ public sealed class HelpDocumentationTests
         {
             "Reset changes only the unsaved draft", "You still need Save", "Shortcut bindings have their own reset",
             "export uses the saved settings", "invalid or unsaved draft", "does not save, discard or change that draft",
-            "Download paths and shortcut bindings are included", "no settings-import UI yet",
+            "Download paths and shortcut bindings are included",
+            "Import validates the schema (schema version 1) and value ranges", "into the unsaved draft only",
+            "Discard draft returns to your saved settings",
             "Zurücksetzen ändert nur den ungespeicherten Entwurf", "Erst Speichern",
             "Tastenkürzel setzt du separat", "Exportiert werden die gespeicherten Einstellungen",
             "Entwurf wird weder gespeichert noch verworfen oder verändert", "Downloadpfade und Tastenkürzel sind enthalten",
-            "Eine Oberfläche zum Importieren von Einstellungen gibt es noch nicht"
+            "Der Import prüft Schema (Schemaversion 1) und Wertebereiche", "ausschließlich in den ungespeicherten Entwurf",
+            "Entwurf verwerfen stellt wieder deine gespeicherten Einstellungen her"
         }) Assert.Contains(phrase, text, StringComparison.Ordinal);
 
         foreach (string key in new[] { "settings.interface", "r08d.settings.readingMedia", "settings.downloads", "settings.storageLimits",

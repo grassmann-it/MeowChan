@@ -1,15 +1,44 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
+using MeowChan.Desktop.Commands;
 
 namespace MeowChan.Desktop;
 
-/// <summary>Builds the portable, non-destructive settings export. File I/O belongs to the UI caller.</summary>
+/// <summary>Path-free failure reason returned by <see cref="SettingsTransfer.TryImport(ReadOnlySpan{byte})"/>.</summary>
+public enum SettingsImportError
+{
+    None,
+    TooLarge,
+    InvalidJson,
+    UnsupportedSchema,
+    OutOfRange
+}
+
+/// <summary>Outcome of parsing, validating and migrating a portable settings document.</summary>
+public sealed record SettingsImportResult(Config? Settings, SettingsImportError Error)
+{
+    public bool IsSuccess => Error == SettingsImportError.None && Settings != null;
+}
+
+/// <summary>Builds and validates portable, non-destructive settings exports and imports. File I/O belongs to the UI caller.</summary>
 public static class SettingsTransfer
 {
     private const string ExportedByPrefix = "MeowChan ";
+    private const int SupportedSchemaVersion = 1;
+
+    /// <summary>Fixed byte limit for imported settings documents (4 MiB, aligned with <see cref="Config"/> read bounds).</summary>
+    public const int MaxImportBytes = 4 * 1024 * 1024;
+
+    private static readonly string[] ForeignSchemaMarkers = ["$schema", "apiVersion", "kind"];
+    private static readonly Lazy<HashSet<string>> KnownPortableSettingKeys = new(BuildKnownPortableSettingKeys);
+    private static readonly Lazy<Dictionary<string, JsonPropertyInfo>> ConfigPropertiesByName = new(BuildConfigPropertiesByName);
 
     /// <summary>
     /// Returns the current settings in the same JSON shape as <see cref="Config"/> serialization, with
@@ -37,6 +66,181 @@ public static class SettingsTransfer
         // SchemaVersion remains the Config schema marker so the document can be read by the existing settings serializer.
         document["ExportedBy"] = ExportedByPrefix + version;
         return document;
+    }
+
+    /// <summary>
+    /// Strictly parses, validates and migrates a portable settings JSON string into a detached <see cref="Config"/>
+    /// snapshot without reading or mutating any profile file.
+    /// </summary>
+    public static SettingsImportResult TryImport(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        if (Encoding.UTF8.GetByteCount(json) > MaxImportBytes)
+            return new(null, SettingsImportError.TooLarge);
+        return TryImport(Encoding.UTF8.GetBytes(json));
+    }
+
+    /// <summary>
+    /// Strictly parses, validates and migrates a UTF-8 portable settings JSON document into a detached <see cref="Config"/>
+    /// snapshot. Profile-local keys from <see cref="ExcludedKeys"/> are discarded; invalid schemas, wrong JSON types,
+    /// invalid shortcut schemas and out-of-range values are rejected with path-free error codes.
+    /// </summary>
+    public static SettingsImportResult TryImport(ReadOnlySpan<byte> utf8Json)
+    {
+        if (utf8Json.Length > MaxImportBytes)
+            return new(null, SettingsImportError.TooLarge);
+
+        // Strip a leading UTF-8 BOM if present while keeping the raw byte limit above authoritative.
+        if (utf8Json.Length >= 3 && utf8Json[0] == 0xEF && utf8Json[1] == 0xBB && utf8Json[2] == 0xBF)
+            utf8Json = utf8Json[3..];
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(utf8Json.ToArray(), new JsonDocumentOptions { AllowDuplicateProperties = false });
+        }
+        catch (JsonException)
+        {
+            return new(null, SettingsImportError.InvalidJson);
+        }
+
+        using (document)
+        {
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return new(null, SettingsImportError.InvalidJson);
+
+            if (root.TryGetProperty(nameof(Config.SchemaVersion), out JsonElement schemaElement))
+            {
+                if (schemaElement.ValueKind != JsonValueKind.Number)
+                    return new(null, SettingsImportError.InvalidJson);
+                if (!schemaElement.TryGetInt32(out int schemaVersion) || schemaVersion != SupportedSchemaVersion)
+                    return new(null, SettingsImportError.UnsupportedSchema);
+            }
+
+            foreach (string marker in ForeignSchemaMarkers)
+            {
+                if (root.TryGetProperty(marker, out _))
+                    return new(null, SettingsImportError.UnsupportedSchema);
+            }
+
+            bool isPre110Export = false;
+            if (root.TryGetProperty("ExportedBy", out JsonElement exportedByElement))
+            {
+                if (exportedByElement.ValueKind != JsonValueKind.String)
+                    return new(null, SettingsImportError.UnsupportedSchema);
+                string producer = exportedByElement.GetString()!;
+                if (!producer.StartsWith(ExportedByPrefix, StringComparison.Ordinal))
+                    return new(null, SettingsImportError.UnsupportedSchema);
+                string versionPart = producer[ExportedByPrefix.Length..].Split(new[] { '-', '+' }, 2)[0].Trim();
+                if (Version.TryParse(versionPart, out Version? parsedVersion) && parsedVersion < new Version(1, 1, 0))
+                    isPre110Export = true;
+            }
+
+            HashSet<string> knownKeys = KnownPortableSettingKeys.Value;
+            Dictionary<string, JsonPropertyInfo> properties = ConfigPropertiesByName.Value;
+            bool hasKnownPortableKey = false;
+            bool hasMinimizeToTray = false;
+            bool hasCloseToTray = false;
+
+            foreach (JsonProperty entry in root.EnumerateObject())
+            {
+                if (string.Equals(entry.Name, "ExportedBy", StringComparison.Ordinal) || ExcludedKeySet.Contains(entry.Name))
+                    continue;
+                if (knownKeys.Contains(entry.Name))
+                    hasKnownPortableKey = true;
+                if (string.Equals(entry.Name, nameof(Config.MinimizeToTray), StringComparison.Ordinal))
+                    hasMinimizeToTray = true;
+                else if (string.Equals(entry.Name, nameof(Config.CloseToTray), StringComparison.Ordinal))
+                    hasCloseToTray = true;
+
+                if (properties.TryGetValue(entry.Name, out JsonPropertyInfo? property))
+                {
+                    SettingsImportError valueError = ValidateJsonPropertyValue(property, entry.Value);
+                    if (valueError != SettingsImportError.None)
+                        return new(null, valueError);
+                }
+            }
+
+            if (!hasKnownPortableKey)
+                return new(null, SettingsImportError.UnsupportedSchema);
+
+            JsonObject? cleaned = JsonObject.Create(root);
+            if (cleaned == null)
+                return new(null, SettingsImportError.InvalidJson);
+
+            foreach (string key in ExcludedKeys)
+                cleaned.Remove(key);
+            cleaned.Remove("ExportedBy");
+
+            bool hasCustomDownloadPath = false;
+            if (root.TryGetProperty(nameof(Config.DownloadPath), out JsonElement downloadPathElement))
+            {
+                if (downloadPathElement.ValueKind == JsonValueKind.Null
+                    || (downloadPathElement.ValueKind == JsonValueKind.String
+                        && string.IsNullOrWhiteSpace(downloadPathElement.GetString())))
+                {
+                    cleaned.Remove(nameof(Config.DownloadPath));
+                }
+                else
+                {
+                    hasCustomDownloadPath = true;
+                }
+            }
+
+            Config? candidate;
+            try
+            {
+                candidate = cleaned.Deserialize(ConfigJsonContext.Default.Config);
+            }
+            catch (Exception error) when (error is JsonException or NotSupportedException)
+            {
+                return new(null, SettingsImportError.InvalidJson);
+            }
+
+            if (candidate == null)
+                return new(null, SettingsImportError.InvalidJson);
+
+            // Documented 1.x migration: old profiles stored CloseToTray in MinimizeToTray.
+            if (!hasCloseToTray && hasMinimizeToTray)
+            {
+                candidate.CloseToTray = candidate.MinimizeToTray;
+                candidate.MinimizeToTray = false;
+            }
+
+            // Documented pre-1.1.0 migration: only exports explicitly authored before 1.1.0 had uncapped maxima for these three limits.
+            if (isPre110Export)
+            {
+                if (candidate.MaxParallelDownloads > Config.MaxParallelDownloadsMaximum)
+                    candidate.MaxParallelDownloads = Config.MaxParallelDownloadsMaximum;
+                if (candidate.BandwidthLimiter > Config.BandwidthLimiterMaximumBytes)
+                    candidate.BandwidthLimiter = Config.BandwidthLimiterMaximumBytes;
+                if (candidate.MinimumFreeSpaceGiB > Config.MinimumFreeSpaceGiBMaximum)
+                    candidate.MinimumFreeSpaceGiB = Config.MinimumFreeSpaceGiBMaximum;
+            }
+
+            if (hasCustomDownloadPath && (candidate.DownloadPath.Any(char.IsControl) || !HasRootedDownloadPath(candidate.DownloadPath)))
+                return new(null, SettingsImportError.OutOfRange);
+
+            SettingsImportError shortcutError = ValidateImportedShortcuts(candidate.ShortcutBindings);
+            if (shortcutError != SettingsImportError.None)
+                return new(null, shortcutError);
+
+            try
+            {
+                candidate.Validate();
+            }
+            catch (ArgumentException)
+            {
+                return new(null, SettingsImportError.OutOfRange);
+            }
+            catch (InvalidDataException)
+            {
+                return new(null, SettingsImportError.UnsupportedSchema);
+            }
+
+            return new(CreatePortableSnapshot(candidate), SettingsImportError.None);
+        }
     }
 
     private static readonly string[] ExcludedKeys =
@@ -68,6 +272,8 @@ public static class SettingsTransfer
         // What each view remembers about its bottom dock (state, height, active tab): view state of this window and profile.
         nameof(Config.BottomDockViews),
     ];
+
+    private static readonly HashSet<string> ExcludedKeySet = new(ExcludedKeys, StringComparer.Ordinal);
 
     private static JsonObject SerializeSnapshot(Config snapshot)
     {
@@ -504,5 +710,166 @@ public static class SettingsTransfer
                 !(char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_')))
             throw new ArgumentException("A non-empty product version without control characters is required.", nameof(productVersion));
         return version;
+    }
+
+    private static HashSet<string> BuildKnownPortableSettingKeys()
+    {
+        JsonObject template = Export(new Config(), "1.2.0");
+        HashSet<string> keys = new(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, JsonNode?> pair in template)
+            keys.Add(pair.Key);
+        keys.Remove(nameof(Config.SchemaVersion));
+        keys.Remove("ExportedBy");
+        keys.Add(nameof(Config.MinimizeToTray));
+        return keys;
+    }
+
+    private static Dictionary<string, JsonPropertyInfo> BuildConfigPropertiesByName()
+    {
+        Dictionary<string, JsonPropertyInfo> map = new(StringComparer.Ordinal);
+        foreach (JsonPropertyInfo property in ConfigJsonContext.Default.Config.Properties)
+            map[property.Name] = property;
+        return map;
+    }
+
+    private static SettingsImportError ValidateJsonPropertyValue(JsonPropertyInfo property, JsonElement value)
+    {
+        Type type = property.PropertyType;
+        if (type == typeof(bool))
+            return value.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? SettingsImportError.None
+                : SettingsImportError.InvalidJson;
+
+        if (type == typeof(int))
+        {
+            if (value.ValueKind != JsonValueKind.Number)
+                return SettingsImportError.InvalidJson;
+            if (!value.TryGetInt32(out int intValue))
+                return IsIntegerLiteral(value.GetRawText()) ? SettingsImportError.OutOfRange : SettingsImportError.InvalidJson;
+            return ValidateCustomConverterIntRange(property.Name, intValue);
+        }
+
+        if (type == typeof(long))
+        {
+            if (value.ValueKind != JsonValueKind.Number)
+                return SettingsImportError.InvalidJson;
+            if (!value.TryGetInt64(out _))
+                return IsIntegerLiteral(value.GetRawText()) ? SettingsImportError.OutOfRange : SettingsImportError.InvalidJson;
+            return SettingsImportError.None;
+        }
+
+        if (type == typeof(double))
+        {
+            if (value.ValueKind != JsonValueKind.Number)
+                return SettingsImportError.InvalidJson;
+            return value.TryGetDouble(out double number) && double.IsFinite(number)
+                ? SettingsImportError.None
+                : SettingsImportError.OutOfRange;
+        }
+
+        if (type == typeof(double?))
+        {
+            if (value.ValueKind == JsonValueKind.Null)
+                return SettingsImportError.None;
+            if (value.ValueKind != JsonValueKind.Number)
+                return SettingsImportError.InvalidJson;
+            return value.TryGetDouble(out double number) && double.IsFinite(number)
+                ? SettingsImportError.None
+                : SettingsImportError.OutOfRange;
+        }
+
+        if (type == typeof(string))
+        {
+            if (value.ValueKind == JsonValueKind.Null)
+                return SettingsImportError.None;
+            if (value.ValueKind != JsonValueKind.String)
+                return SettingsImportError.InvalidJson;
+            if (string.Equals(property.Name, nameof(Config.ExportFilenameTemplate), StringComparison.Ordinal)
+                && !MeowChan.Interop.ExportFilenameTemplate.Check(value.GetString()!).Ok)
+                return SettingsImportError.OutOfRange;
+            return SettingsImportError.None;
+        }
+
+        if (type == typeof(string[]))
+        {
+            if (value.ValueKind == JsonValueKind.Null)
+                return SettingsImportError.None;
+            if (value.ValueKind != JsonValueKind.Array)
+                return SettingsImportError.InvalidJson;
+            foreach (JsonElement item in value.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String)
+                    return SettingsImportError.InvalidJson;
+            }
+            return SettingsImportError.None;
+        }
+
+        return SettingsImportError.None;
+    }
+
+    // Config's preference converters clamp stored profile values on startup; strict import rejects out-of-range inputs instead.
+    private static SettingsImportError ValidateCustomConverterIntRange(string propertyName, int rawValue) => propertyName switch
+    {
+        nameof(Config.VideoVolume) => rawValue is >= 0 and <= 100 ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.GallerySlideshowSeconds) => rawValue is >= 1 and <= 300 ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.GallerySlideshowVideoSeconds) => rawValue is >= Config.GallerySlideshowVideoSecondsMinimum and <= Config.GallerySlideshowVideoSecondsMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.GallerySlideshowVideoRepeats) => rawValue is >= Config.GallerySlideshowVideoRepeatsMinimum and <= Config.GallerySlideshowVideoRepeatsMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.TaggingCardCount) => rawValue is >= Config.TaggingCardCountMinimum and <= Config.TaggingCardCountMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.HeaderTaglineIntervalMinutes) => rawValue is >= Config.HeaderTaglineIntervalMinutesMinimum and <= Config.HeaderTaglineIntervalMinutesMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.ControlsIdleHideMs) => rawValue is >= Config.ControlsIdleHideMsMinimum and <= Config.ControlsIdleHideMsMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.GalleryStatusDwellMs) => rawValue is >= Config.GalleryStatusDwellMsMinimum and <= Config.GalleryStatusDwellMsMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.GalleryPostTagChipLimit) => rawValue is >= Config.GalleryPostTagChipLimitMinimum and <= Config.GalleryPostTagChipLimitMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.GalleryFilmstripTileGap) => rawValue is >= Config.GalleryFilmstripTileGapMinimum and <= Config.GalleryFilmstripTileGapMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        // BooruSearchTabCapacityConverter persists the count of additional tabs (total - 1).
+        nameof(Config.BooruSearchTabs) => rawValue is >= Config.BooruSearchTabsMinimum - 1 and <= Config.BooruSearchTabsMaximum - 1
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        _ => SettingsImportError.None
+    };
+
+    private static SettingsImportError ValidateImportedShortcuts(ShortcutBindingsSection? shortcuts)
+    {
+        if (shortcuts == null || !shortcuts.IsEditable)
+            return SettingsImportError.UnsupportedSchema;
+        if (shortcuts.Raw.TryGetProperty("Overrides", out JsonElement overridesElement)
+            && overridesElement.ValueKind != JsonValueKind.Object)
+            return SettingsImportError.UnsupportedSchema;
+        if (shortcuts.Raw.TryGetProperty("SingleKeyShortcuts", out JsonElement singleKeysElement)
+            && singleKeysElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            return SettingsImportError.InvalidJson;
+
+        EffectiveShortcutBindings effective = EffectiveShortcutBindings.Build(shortcuts);
+        foreach (ShortcutIssue issue in effective.Issues)
+        {
+            // Conflicts between two otherwise valid actions remain reviewable in the draft; schema/gesture format errors are rejected.
+            if (!issue.BlocksSave || issue.OtherCommandId != null)
+                continue;
+            return issue.Reason?.Code is null or "invalidMode"
+                ? SettingsImportError.UnsupportedSchema
+                : SettingsImportError.OutOfRange;
+        }
+
+        return SettingsImportError.None;
+    }
+
+    private static bool HasRootedDownloadPath(string path) =>
+        Path.IsPathRooted(path)
+        || (path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/');
+
+    private static bool IsIntegerLiteral(string rawText)
+    {
+        if (rawText.Length == 0) return false;
+        int start = rawText[0] == '-' ? 1 : 0;
+        if (start == rawText.Length) return false;
+        for (int index = start; index < rawText.Length; index++)
+            if (rawText[index] is < '0' or > '9') return false;
+        return true;
     }
 }

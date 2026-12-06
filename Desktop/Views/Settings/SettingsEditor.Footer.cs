@@ -125,12 +125,13 @@ public partial class SettingsEditor
         QueueGroupSweep();
     }
 
-    private void ResetFooterDraft()
+    private void ResetFooterDraft(Config? source = null)
     {
-        FooterEditor.Load(FooterLayout.Default);
-        Config defaults = new();
-        ShowBooruActions = defaults.ShowBooruTools;
-        LoadFooterDisplayDraft(FooterDisplayPreferences.FromConfig(defaults));
+        Config values = source ?? new Config();
+        FooterEditor.SetNumberingContext(WorkViewSetting.Parse(SelectedWorkspaceMode?.Value ?? values.WorkspaceMode), values.ShowBooruTools);
+        FooterEditor.Load(values.FooterLayout);
+        ShowBooruActions = values.ShowBooruTools;
+        LoadFooterDisplayDraft(FooterDisplayPreferences.FromConfig(values));
         _resetFooterDisplaysRequested = true;
     }
 
