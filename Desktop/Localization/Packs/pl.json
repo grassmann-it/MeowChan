@@ -7663,6 +7663,10 @@
     "diagnostics.openLogFolder": "Otwórz folder dzienników",
     "diagnostics.openLogFolder.unavailable": "Dla tej sesji nie jest aktywny żaden folder dzienników.",
     "startup.openProfileFolder": "Otwórz folder profilu",
-    "startup.openFolderFailed": "Nie można otworzyć folderu."
+    "startup.openFolderFailed": "Nie można otworzyć folderu.",
+    "crashLog.notice.title": "Poprzednia sesja zakończyła się nieoczekiwanie",
+    "crashLog.notice.message": "MeowChan zamknął się nieoczekiwanie podczas poprzedniego uruchomienia. Szczegóły zapisano w pliku dziennika.",
+    "crashLog.action.openFolder": "Otwórz folder dzienników",
+    "crashLog.retention.restartHint": "Poziom dziennika ({0}) i przechowywanie ({1} MiB, {2} plików, {3} dni; limity: 1–128 MiB, 1–100 plików, 1–365 dni) ustawia się zmiennymi środowiskowymi i zaczynają obowiązywać po ponownym uruchomieniu."
   }
 }

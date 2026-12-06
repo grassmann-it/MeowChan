@@ -7595,6 +7595,10 @@
     "diagnostics.openLogFolder": "Apri cartella dei log",
     "diagnostics.openLogFolder.unavailable": "Nessuna cartella dei log è attiva per questa sessione.",
     "startup.openProfileFolder": "Apri cartella del profilo",
-    "startup.openFolderFailed": "Impossibile aprire la cartella."
+    "startup.openFolderFailed": "Impossibile aprire la cartella.",
+    "crashLog.notice.title": "La sessione precedente è terminata in modo imprevisto",
+    "crashLog.notice.message": "MeowChan si è chiuso in modo imprevisto durante l’esecuzione precedente. I dettagli sono stati scritti nel file di log.",
+    "crashLog.action.openFolder": "Apri la cartella dei log",
+    "crashLog.retention.restartHint": "Il livello di log ({0}) e la conservazione ({1} MiB, {2} file, {3} giorni; limiti: 1–128 MiB, 1–100 file, 1–365 giorni) si impostano tramite variabili d’ambiente e hanno effetto dopo il riavvio."
   }
 }

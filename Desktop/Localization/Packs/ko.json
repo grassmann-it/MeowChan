@@ -7452,6 +7452,10 @@
     "diagnostics.openLogFolder": "로그 폴더 열기",
     "diagnostics.openLogFolder.unavailable": "이 세션에는 활성화된 로그 폴더가 없습니다.",
     "startup.openProfileFolder": "프로필 폴더 열기",
-    "startup.openFolderFailed": "폴더를 열 수 없습니다."
+    "startup.openFolderFailed": "폴더를 열 수 없습니다.",
+    "crashLog.notice.title": "이전 세션이 예기치 않게 종료되었습니다",
+    "crashLog.notice.message": "이전 실행 중 MeowChan이 예기치 않게 종료되었습니다. 자세한 내용은 로그 파일에 기록되었습니다.",
+    "crashLog.action.openFolder": "로그 폴더 열기",
+    "crashLog.retention.restartHint": "로그 수준({0})과 보관 설정({1}MiB, 파일 {2}개, {3}일, 허용 범위: 1–128MiB, 파일 1–100개, 1–365일)은 환경 변수로 지정하며 다시 시작한 후에 적용됩니다."
   }
 }

@@ -7589,6 +7589,10 @@
     "diagnostics.openLogFolder": "Ouvrir le dossier des journaux",
     "diagnostics.openLogFolder.unavailable": "Aucun dossier de journaux n'est actif pour cette session.",
     "startup.openProfileFolder": "Ouvrir le dossier du profil",
-    "startup.openFolderFailed": "Impossible d'ouvrir le dossier."
+    "startup.openFolderFailed": "Impossible d'ouvrir le dossier.",
+    "crashLog.notice.title": "La session précédente s’est terminée de façon inattendue",
+    "crashLog.notice.message": "MeowChan s’est fermé de façon inattendue lors de l’exécution précédente. Les détails ont été écrits dans le fichier journal.",
+    "crashLog.action.openFolder": "Ouvrir le dossier des journaux",
+    "crashLog.retention.restartHint": "Le niveau de journal ({0}) et la conservation ({1} Mio, {2} fichiers, {3} jours ; limites : 1–128 Mio, 1–100 fichiers, 1–365 jours) se définissent par variables d’environnement et prennent effet après un redémarrage."
   }
 }

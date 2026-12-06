@@ -246,6 +246,17 @@ public partial class MainWindow : Window
         if (_session.VideoDecoding.TakeRecoveryNotice())
             ShowNotification(Texts.T("settings.videoDecoding.label"), Texts.T("video.decoding.recovered"),
                 NotificationType.Warning, operation: "video.decoding.recovery");
+        // The marker is consumed here, so the previous crash is reported exactly once.
+        if (StartupCrashMarker.TryConsume(DesktopLog.Directory))
+        {
+            string? logDir = DesktopLog.Directory;
+            FeedbackToastAction[] crashActions = string.IsNullOrWhiteSpace(logDir)
+                ? Array.Empty<FeedbackToastAction>()
+                : [new FeedbackToastAction(Texts.T("crashLog.action.openFolder"),
+                    () => OpenActions.RunAsync(() => OpenLogDirectoryForCrashNoticeAsync(logDir), "shell.crashNotice.openLogFolder"))];
+            ShowActionNotification(Texts.T("crashLog.notice.title"), Texts.T("crashLog.notice.message"),
+                NotificationType.Warning, crashActions, operation: "app.crashRecovery");
+        }
         NotifyThemeContrastFallback(_startupThemeColors);
         _startupThemeColors = null;
 
@@ -272,6 +283,17 @@ public partial class MainWindow : Window
         while (_startupNotifications.TryDequeue(out PendingFeedback? notification))
         {
             RenderNotification(notification);
+        }
+    }
+
+    private async Task OpenLogDirectoryForCrashNoticeAsync(string logDirectory)
+    {
+        try { await ExternalLauncher.OpenAsync(logDirectory); }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Log.Warning(error, "Could not open the log folder from the crash notice.");
+            ShowNotification(Texts.T("notification.error"), Texts.T("location.openFailed"), NotificationType.Error,
+                operation: "app.crashRecovery.openFolder");
         }
     }
 

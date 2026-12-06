@@ -7452,6 +7452,10 @@
     "diagnostics.openLogFolder": "打开日志文件夹",
     "diagnostics.openLogFolder.unavailable": "此会话没有活动的日志文件夹。",
     "startup.openProfileFolder": "打开配置文件文件夹",
-    "startup.openFolderFailed": "无法打开该文件夹。"
+    "startup.openFolderFailed": "无法打开该文件夹。",
+    "crashLog.notice.title": "上一次会话意外结束",
+    "crashLog.notice.message": "MeowChan 在上一次运行期间意外关闭。详细信息已写入日志文件。",
+    "crashLog.action.openFolder": "打开日志文件夹",
+    "crashLog.retention.restartHint": "日志级别（{0}）和保留设置（{1} MiB、{2} 个文件、{3} 天；范围：1–128 MiB、1–100 个文件、1–365 天）通过环境变量设置，重启后生效。"
   }
 }

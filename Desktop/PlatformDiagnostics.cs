@@ -14,6 +14,7 @@ internal static class PlatformDiagnostics
 {
     internal const string MotionKey = "platform:motion-signal";
     internal const string SummaryKey = "platform:summary";
+    internal const string LogConfigurationKey = "platform:log-configuration";
 
     internal static IReadOnlyList<DiagnosticEntry> Entries()
     {
@@ -30,6 +31,14 @@ internal static class PlatformDiagnostics
         entries.Add(
             new DiagnosticEntry(MotionKey, Texts.T("diagnostics.platform"), "MeowChan", summary, details, null)
             { Kind = DiagnosticKind.Information });
+        // Level and limits only: the log folder path is deliberately not part of this line.
+        DesktopLog.LogRetentionOptions retention = DesktopLog.ActiveRetention;
+        string logLine = Texts.T("crashLog.retention.restartHint", DesktopLog.ActiveMinimumLevel,
+            retention.FileSizeLimitBytes / (1024 * 1024), retention.RetainedFileCount, (int)retention.RetainedFileAge.TotalDays);
+        entries.Add(new DiagnosticEntry(LogConfigurationKey, Texts.T("diagnostics.platform"), "Log", logLine,
+            logLine + Environment.NewLine + DesktopLog.LogLevelEnvironmentVariable + ", " + DesktopLog.FileSizeMiBEnvironmentVariable + ", "
+            + DesktopLog.RetainedFilesEnvironmentVariable + ", " + DesktopLog.RetainedDaysEnvironmentVariable, null)
+        { Kind = DiagnosticKind.Information });
         return entries;
     }
 

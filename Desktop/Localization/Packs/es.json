@@ -7589,6 +7589,10 @@
     "diagnostics.openLogFolder": "Abrir carpeta de registros",
     "diagnostics.openLogFolder.unavailable": "No hay ninguna carpeta de registros activa en esta sesión.",
     "startup.openProfileFolder": "Abrir carpeta del perfil",
-    "startup.openFolderFailed": "No se pudo abrir la carpeta."
+    "startup.openFolderFailed": "No se pudo abrir la carpeta.",
+    "crashLog.notice.title": "La sesión anterior terminó de forma inesperada",
+    "crashLog.notice.message": "MeowChan se cerró de forma inesperada durante la ejecución anterior. Los detalles se escribieron en el archivo de registro.",
+    "crashLog.action.openFolder": "Abrir carpeta de registros",
+    "crashLog.retention.restartHint": "El nivel de registro ({0}) y la conservación ({1} MiB, {2} archivos, {3} días; límites: 1–128 MiB, 1–100 archivos, 1–365 días) se definen mediante variables de entorno y surten efecto tras reiniciar."
   }
 }

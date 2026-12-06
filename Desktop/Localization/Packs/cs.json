@@ -7663,6 +7663,10 @@
     "diagnostics.openLogFolder": "Otevřít složku protokolů",
     "diagnostics.openLogFolder.unavailable": "Pro tuto relaci není aktivní žádná složka protokolů.",
     "startup.openProfileFolder": "Otevřít složku profilu",
-    "startup.openFolderFailed": "Složku se nepodařilo otevřít."
+    "startup.openFolderFailed": "Složku se nepodařilo otevřít.",
+    "crashLog.notice.title": "Předchozí relace skončila neočekávaně",
+    "crashLog.notice.message": "MeowChan se během předchozího spuštění neočekávaně ukončil. Podrobnosti byly zapsány do souboru protokolu.",
+    "crashLog.action.openFolder": "Otevřít složku protokolů",
+    "crashLog.retention.restartHint": "Úroveň protokolu ({0}) a uchovávání ({1} MiB, {2} souborů, {3} dnů; meze: 1–128 MiB, 1–100 souborů, 1–365 dnů) se nastavují proměnnými prostředí a projeví se po restartu."
   }
 }

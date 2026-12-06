@@ -7452,6 +7452,10 @@
     "diagnostics.openLogFolder": "ログフォルダーを開く",
     "diagnostics.openLogFolder.unavailable": "このセッションで有効なログフォルダーはありません。",
     "startup.openProfileFolder": "プロファイルフォルダーを開く",
-    "startup.openFolderFailed": "フォルダーを開けませんでした。"
+    "startup.openFolderFailed": "フォルダーを開けませんでした。",
+    "crashLog.notice.title": "前回のセッションは予期せず終了しました",
+    "crashLog.notice.message": "前回の実行中に MeowChan が予期せず終了しました。詳細はログファイルに書き込まれています。",
+    "crashLog.action.openFolder": "ログフォルダーを開く",
+    "crashLog.retention.restartHint": "ログレベル ({0}) と保持設定 ({1} MiB、{2} ファイル、{3} 日。上限と下限: 1～128 MiB、1～100 ファイル、1～365 日) は環境変数で指定し、再起動後に反映されます。"
   }
 }

@@ -7595,6 +7595,10 @@
     "diagnostics.openLogFolder": "Abrir pasta de logs",
     "diagnostics.openLogFolder.unavailable": "Nenhuma pasta de logs está ativa nesta sessão.",
     "startup.openProfileFolder": "Abrir pasta do perfil",
-    "startup.openFolderFailed": "Não foi possível abrir a pasta."
+    "startup.openFolderFailed": "Não foi possível abrir a pasta.",
+    "crashLog.notice.title": "A sessão anterior terminou inesperadamente",
+    "crashLog.notice.message": "O MeowChan foi encerrado inesperadamente na execução anterior. Os detalhes foram gravados no arquivo de log.",
+    "crashLog.action.openFolder": "Abrir pasta de logs",
+    "crashLog.retention.restartHint": "O nível de log ({0}) e a retenção ({1} MiB, {2} arquivos, {3} dias; limites: 1–128 MiB, 1–100 arquivos, 1–365 dias) são definidos por variáveis de ambiente e passam a valer após reiniciar."
   }
 }

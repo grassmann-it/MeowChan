@@ -7641,6 +7641,10 @@
     "diagnostics.openLogFolder": "Открыть папку журналов",
     "diagnostics.openLogFolder.unavailable": "Для этого сеанса нет активной папки журналов.",
     "startup.openProfileFolder": "Открыть папку профиля",
-    "startup.openFolderFailed": "Не удалось открыть папку."
+    "startup.openFolderFailed": "Не удалось открыть папку.",
+    "crashLog.notice.title": "Предыдущий сеанс завершился неожиданно",
+    "crashLog.notice.message": "MeowChan неожиданно закрылся во время предыдущего запуска. Подробности записаны в файл журнала.",
+    "crashLog.action.openFolder": "Открыть папку журналов",
+    "crashLog.retention.restartHint": "Уровень журнала ({0}) и хранение ({1} МиБ, файлов: {2}, дней: {3}; пределы: 1–128 МиБ, 1–100 файлов, 1–365 дней) задаются переменными среды и вступают в силу после перезапуска."
   }
 }
