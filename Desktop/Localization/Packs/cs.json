@@ -7285,6 +7285,12 @@
     "budgets.photoHashDecodeMiB": "Podobnost fotografií: limit vyrovnávací paměti dekodéru (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maximální odhadovaná nativní vyrovnávací paměť dekodéru vyhrazená napříč běžícími úlohami podobnosti fotografií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobnost fotografií: limit mezipaměti indexu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "command.gallery.delete-mark.toggle": "Označit / zrušit označení ke smazání",
+    "gallery.deleteMark.badge": "Označeno ke smazání",
+    "gallery.deleteMark.action.mark": "Označit ke smazání",
+    "gallery.deleteMark.action.unmark": "Zrušit označení ke smazání",
+    "gallery.deleteMark.filter.only": "Pouze označené",
+    "gallery.deleteMark.noneMarked": "Žádná média nejsou označena ke smazání."
   }
 }

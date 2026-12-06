@@ -7080,6 +7080,12 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "command.gallery.delete-mark.toggle": "삭제 예정 표시 / 해제",
+    "gallery.deleteMark.badge": "삭제 예정",
+    "gallery.deleteMark.action.mark": "삭제 예정으로 표시",
+    "gallery.deleteMark.action.unmark": "삭제 예정 표시 해제",
+    "gallery.deleteMark.filter.only": "삭제 예정만",
+    "gallery.deleteMark.noneMarked": "삭제 예정으로 표시된 미디어가 없습니다."
   }
 }
