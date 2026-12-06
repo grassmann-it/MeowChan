@@ -56,7 +56,11 @@
   posts on the left and large media on the right. Resize or collapse the preview,
   adjust the post-list share and set the excerpt length in **Preview settings**.
   The details column ranges from 288 to 1200 px as space permits. Double-click
-  its edge to cycle through 320, 560 and 880 px.
+  its edge to cycle through 320, 560 and 880 px. Automatic placement puts the
+  preview below Downloads under 1120 px of window width. Choose Right or Bottom
+  in **Preview settings**. The bottom dock remembers its height and has a
+  **Details** tab. The split plays saved videos inline and shows file details
+  and tags. Enter in the media grid jumps to the file’s post when the split fits.
 - Reader find has options for case, whole word and regular expressions,
   post filters (with media, with replies, own tags, author or post ID), F3 and
   Shift+F3, a result list and a search history (**Find history size**, default
