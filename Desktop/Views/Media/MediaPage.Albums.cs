@@ -20,7 +20,8 @@ public sealed partial class MediaPage
 {
     private readonly Button _albums = new() { Name = "MediaAlbumsOverflow", IsVisible = false };
     private readonly Button _selAddToAlbum = new() { Name = "MediaSelectionAddToAlbum", IsVisible = false };
-    private readonly Button _albumScope = new() { Name = "MediaAlbumScope", IsVisible = false };
+    private readonly Button _albumScope = WorkspaceChips.MarkRowItem(WorkspaceChips.MarkFilter(
+        new Button { Name = "MediaAlbumScope", IsVisible = false }));
     private SavedMediaAlbum? _scopedAlbum;
     private int _unavailableAlbumMembers;
     private MediaAlbumStore? _albumStore;
@@ -42,8 +43,7 @@ public sealed partial class MediaPage
         _albumScope.IsVisible = _scopedAlbum is not null;
         _sort.IsEnabled = _scopedAlbum is null;
         if (_scopedAlbum is not { } album) return;
-        _albumScope.Content = Texts.T("media.albums.scope", album.Name);
-        IconButtons.WithText(_albumScope, "x");
+        _albumScope.Content = WorkspaceChips.RemovableContent(Texts.T("media.albums.scope", album.Name));
         AutomationProperties.SetName(_albumScope, Texts.T("media.albums.clearScope", album.Name));
         ToolTip.SetTip(_albumScope, Texts.T("media.albums.clearScope", album.Name));
     }

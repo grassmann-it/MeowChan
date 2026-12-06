@@ -462,6 +462,24 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Empty(LayoutMenuBuilder.ToContextMenu(own, _ => { }).ToModel().Entries.Where(entry => entry.Group == "preset" && entry.Checked));
     }
 
+    [Fact]
+    public void TheCaptionsSectionUsesDistinctIconsAndMatchesTheQueueBadgeIcon()
+    {
+        LayoutMenuModel rows = MediaLayoutMenu.Rows(MediaPageLayout.Standard);
+        string[] captionIds =
+        [
+            MediaLayoutMenu.CaptionNameId,
+            MediaLayoutMenu.CaptionTagsId,
+            MediaLayoutMenu.CaptionQueueId,
+            MediaLayoutMenu.CaptionSourceId,
+            MediaLayoutMenu.CaptionDetailsId
+        ];
+        string?[] icons = captionIds.Select(id => rows.Find(id)?.IconKey).ToArray();
+        Assert.All(icons, icon => Assert.False(string.IsNullOrWhiteSpace(icon)));
+        Assert.Equal(captionIds.Length, icons.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(MediaBadgeIcons.Queued, rows.Find(MediaLayoutMenu.CaptionQueueId)?.IconKey);
+    }
+
     // ---- The page's wiring (source contracts; the page needs the asset loader, its behaviour is the media-page smoke's) ----
 
     [Fact]
@@ -717,5 +735,22 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Equal("Raster + Medienleiste", Texts.T("media.layout.preset.gridSidebar"));
         // The old keys are gone from every pack and the catalog.
         Assert.Equal("media.booruMode", Texts.T("media.booruMode"));
+    }
+
+    [Fact]
+    public void EveryLanguageFormatsTheAlbumScopeWithoutALiteralCross()
+    {
+        string[] languages = new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).ToArray();
+        Assert.Equal(12, languages.Length);
+        foreach (string code in languages)
+        {
+            Texts.SetLanguage(code);
+            string raw = Texts.T("media.albums.scope");
+            Assert.DoesNotContain("×", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("✕", raw, StringComparison.Ordinal);
+            string formatted = Texts.T("media.albums.scope", "TestAlbum");
+            Assert.Contains("TestAlbum", formatted, StringComparison.Ordinal);
+            Assert.DoesNotContain("×", formatted, StringComparison.Ordinal);
+        }
     }
 }
