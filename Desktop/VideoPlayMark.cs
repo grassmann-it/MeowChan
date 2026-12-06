@@ -5,6 +5,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop;
 
@@ -108,7 +109,7 @@ internal sealed class VideoPlayMarkView : Border
         BorderBrush = new SolidColorBrush(VideoPlayMark.RingColor);
         _glyph.Fill = VideoPlayMark.GlyphBrush;
         // Parsed on first use from the UI path: Geometry.Parse needs the render platform, never a static initializer.
-        _glyph.AttachedToVisualTree += (_, _) => _glyph.Data ??= Geometry.Parse("M 0,0 L 0,18 L 14,9 Z");
+        IconRole.FollowGlyph(_glyph, "video-play");
         Child = _glyph;
         Diameter = VideoPlayMark.MaximumDiameter;
     }

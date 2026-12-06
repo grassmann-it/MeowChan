@@ -63,7 +63,6 @@ public partial class MainWindow : Window
     private string _trayUpdateKey = string.Empty;
     private bool? _trayPauseIconPaused;
     private IPlatformSettings? _trayPlatformSettings;
-    private readonly Dictionary<string, Bitmap> _trayMenuIcons = new Dictionary<string, Bitmap>();
     private readonly List<AdmissionFeedback> _admissionResults = new List<AdmissionFeedback>();
 
     private sealed record AdmissionFeedback(string Url, AdmissionStatus? Status, string? Error, bool Skipped = false, long? WatchId = null);
@@ -1137,9 +1136,6 @@ public partial class MainWindow : Window
             Log.Warning(exception, "Could not dispose the tray icon.");
         }
         _applicationTrayIcons = null;
-        foreach (Bitmap icon in _trayMenuIcons.Values)
-            icon.Dispose();
-        _trayMenuIcons.Clear();
     }
 
     internal static string? TrayShortcut(string command) =>
@@ -1158,32 +1154,9 @@ public partial class MainWindow : Window
         // The header names a shortcut only when it works from the whole window (shell): "Open folder" of the tray opens the download
         // folder, while Ctrl/Cmd+O opens the selected thread's folder, and the clipboard import key acts in the Downloads list only.
         if (icon == null) CommandBindings.Apply(item, command, shortcut: () => TrayShortcut(command), applyIcon: false);
-        // Native menu exporters require actual tinted pixels, rather than an Avalonia mask.
-        // The icon cache may share one instance between several native menu items.
-        // CommandBindings updates labels/shortcuts only: this tray owns its icons,
-        // never the shared native-menu cache. Cached tray icons are released
-        // together with the tray in DisposeTrayIcon().
-        if (item.Icon is Bitmap previous && !_trayMenuIcons.Values.Any(cached => ReferenceEquals(cached, previous)))
-            previous.Dispose();
-        icon ??= CommandCatalog.Get(command).Icon;
-        bool dark = OperatingSystem.IsWindows() ? MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant)
-            : _trayPlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark;
-        string cacheKey = icon + (dark ? ":light" : ":dark");
-        if (!_trayMenuIcons.TryGetValue(cacheKey, out Bitmap? bitmap))
-        {
-            using Stream source = AssetLoader.Open(new Uri(CommandBindings.IconUri(icon)));
-            using SkiaSharp.SKBitmap mask = SkiaSharp.SKBitmap.Decode(source);
-            byte tone = dark ? (byte)240 : (byte)30;
-            for (int y = 0; y < mask.Height; y++)
-                for (int x = 0; x < mask.Width; x++)
-                    mask.SetPixel(x, y, new SkiaSharp.SKColor(tone, tone, tone, mask.GetPixel(x, y).Alpha));
-            using SkiaSharp.SKImage image = SkiaSharp.SKImage.FromBitmap(mask);
-            using SkiaSharp.SKData png = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-            using Stream stream = png.AsStream();
-            bitmap = new Bitmap(stream);
-            _trayMenuIcons.Add(cacheKey, bitmap);
-        }
-        item.Icon = bitmap;
+        string role = icon ?? CommandCatalog.Get(command).Icon;
+        IconRuntime.FollowNative(item, role, () => OperatingSystem.IsWindows() ? ThemePreference.IsDark(ActualThemeVariant)
+            : _trayPlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark);
     }
 
     private void OnTrayColorValuesChanged(object? sender, PlatformColorValues values)

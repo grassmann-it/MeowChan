@@ -697,9 +697,9 @@
                                                                         Click="OnReplyToggleClick" VerticalAlignment="Center">
                                                                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
                                                                         <TextBlock Text="{Binding BacklinkCountLabel}" Classes="reader-meta" VerticalAlignment="Center" />
-                                                                        <Path Classes="reader-reply-chevron" Data="M 0,0 L 3.5,3.5 L 7,0" Stroke="{DynamicResource Reader.Muted}" StrokeThickness="1.5"
+                                                                        <Path Classes="reader-reply-chevron" controls:IconRole.Glyph="replies-expand" Stroke="{DynamicResource Reader.Muted}" StrokeThickness="1.5"
                                                                               IsVisible="{Binding !RepliesExpanded}" VerticalAlignment="Center" />
-                                                                        <Path Classes="reader-reply-chevron" Data="M 0,3.5 L 3.5,0 L 7,3.5" Stroke="{DynamicResource Reader.Muted}" StrokeThickness="1.5"
+                                                                        <Path Classes="reader-reply-chevron" controls:IconRole.Glyph="replies-collapse" Stroke="{DynamicResource Reader.Muted}" StrokeThickness="1.5"
                                                                               IsVisible="{Binding RepliesExpanded}" VerticalAlignment="Center" />
                                                                     </StackPanel>
                                                                 </Button>

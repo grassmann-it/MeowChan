@@ -65,6 +65,32 @@ public partial class SettingsEditor
     public bool CanPackageStandaloneTheme => SelectedUserTheme is { PackageId: null };
     public string RemoveThemeLabel => Texts.T(UserThemeText + "remove");
 
+    private SettingsChoice? _selectedIconPack;
+    public string IconPackLabel => Texts.T("settings.icons.label");
+    public IReadOnlyList<SettingsChoice> IconPackChoices { get; private set; } = [];
+    public SettingsChoice? SelectedIconPack
+    {
+        get => _selectedIconPack;
+        set
+        {
+            if (value != null) SetField(ref _selectedIconPack, value, nameof(SelectedIconPack));
+        }
+    }
+
+    private void RefreshIconPackChoices(string preference)
+    {
+        List<SettingsChoice> choices =
+        [
+            new(IconRuntime.UseTheme, Texts.T("settings.icons.theme")),
+            new(IconRuntime.Feather, Texts.T("settings.icons.feather"))
+        ];
+        choices.AddRange(_config.UserThemes.Themes.Where(IconRuntime.HasPack)
+            .DistinctBy(theme => theme.PackageId).Select(theme => new SettingsChoice(theme.PackageId!.Value.ToString("N"), theme.Name)));
+        IconPackChoices = choices.AsReadOnly();
+        Raise([nameof(IconPackChoices), nameof(IconPackLabel)]);
+        SelectedIconPack = IconPackChoices.FirstOrDefault(choice => choice.Value == preference) ?? IconPackChoices[0];
+    }
+
     internal ThemeColorsDialog? ThemeColorsWindow => _themeColorsDialog;
     internal Flyout? AccentColorFlyout => _accentFlyout;
     internal ThemeColorPicker? AccentColorPicker => _accentPicker;
@@ -86,6 +112,7 @@ public partial class SettingsEditor
         ThemeChoices = choices.AsReadOnly();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThemeChoices)));
         SelectedTheme = ThemeChoices.FirstOrDefault(choice => choice.Value == preference) ?? ThemeChoices[0];
+        RefreshIconPackChoices(SelectedIconPack?.Value ?? _config.IconPreference);
         RefreshAccentColorDisplay();
     }
 

@@ -145,6 +145,18 @@
                             </ComboBox>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <TextBlock x:Name="IconPackFieldLabel" Classes="workspace-field-label settings-label"
+                                       VerticalAlignment="Center" Text="{Binding IconPackLabel}" TextWrapping="Wrap" />
+                            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=IconPackFieldLabel}"
+                                      AutomationProperties.Name="{Binding IconPackLabel}" IsEnabled="{Binding IsEditable}"
+                                      ItemsSource="{Binding IconPackChoices}" SelectedItem="{Binding SelectedIconPack, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
                     <Border Classes="settings-divider" x:Name="AccentColor">
                         <Grid Classes="settings-row theme-actions-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">

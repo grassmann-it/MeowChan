@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Threading;
 using Avalonia;
 using Avalonia.Automation;
@@ -14,7 +13,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
-using SkiaSharp;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -543,37 +542,6 @@ internal static class MediaBadgeSentences
 }
 
 /// <summary>
-/// The coloured copies of the badge masks the view draws with (white; the heart red, the rating's star gold), made once per icon and colour from
-/// the catalog's masks (black with an alpha channel) and kept for the life of the process: a drawn bitmap is much cheaper than a mask layer on
-/// every tile. Needs the platform; the view calls it while it draws.
-/// </summary>
-internal static class MediaBadgeIconBitmaps
-{
-    private static readonly Dictionary<(string Icon, uint Color), Bitmap> Cache = new();
-
-    internal static Bitmap Get(string icon) => Get(icon, VideoPlayMark.GlyphColor);
-
-    internal static Bitmap Get(string icon, Color color)
-    {
-        lock (Cache)
-        {
-            if (Cache.TryGetValue((icon, color.ToUInt32()), out Bitmap? bitmap)) return bitmap;
-            using Stream source = AssetLoader.Open(new Uri(CommandBindings.IconUri(icon)));
-            using SKBitmap mask = SKBitmap.Decode(source);
-            for (int y = 0; y < mask.Height; y++)
-                for (int x = 0; x < mask.Width; x++)
-                    mask.SetPixel(x, y, new SKColor(color.R, color.G, color.B, mask.GetPixel(x, y).Alpha));
-            using SKImage image = SKImage.FromBitmap(mask);
-            using SKData png = image.Encode(SKEncodedImageFormat.Png, 100);
-            using Stream output = png.AsStream();
-            bitmap = new Bitmap(output);
-            Cache.Add((icon, color.ToUInt32()), bitmap);
-            return bitmap;
-        }
-    }
-}
-
-/// <summary>
 /// The badges of one thumbnail: a single control that draws its <see cref="MediaBadgePlan"/> (a dark disc or pill with a white ring, a white icon
 /// and text), so a grid of tens of thousands of virtualized tiles holds no child control per badge. It lies over the shown picture: the owner
 /// gives it the picture's size with <see cref="Apply(in MediaBadgeState, Size)"/> and its place with alignment and margin (centred on the slot by
@@ -611,7 +579,8 @@ internal sealed partial class MediaBadgeView : Control
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
         _limitsChanged = OnLimitsChanged;
         // Heart and star are drawn in the favourite and rating colour in use: a new palette (preset, own colour) repaints them.
-        Theming.ThemeRuntime.FollowApplied(this, InvalidateVisual);
+        ThemeRuntime.FollowApplied(this, InvalidateVisual);
+        IconRuntime.Follow(this, InvalidateVisual);
         InitializeHitZones();
     }
 
@@ -741,7 +710,7 @@ internal sealed partial class MediaBadgeView : Control
                 context.DrawEllipse(new SolidColorBrush(MeowChan.Desktop.MediaLabelText.Of(this, badge.Icon[MediaBadgeIcons.LabelPrefix.Length..])), null, target.Center, target.Width / 2, target.Height / 2);
             else
             {
-                Bitmap mask = MediaBadgeIconBitmaps.Get(badge.Icon, MediaBadgeLayout.CurrentIconColor(badge.Id));
+                Bitmap mask = IconRuntime.Badge(badge.Icon, MediaBadgeLayout.CurrentIconColor(badge.Id));
                 using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality }))
                     context.DrawImage(mask, new Rect(mask.Size), target);
             }
@@ -754,12 +723,19 @@ internal sealed partial class MediaBadgeView : Control
     {
         context.DrawEllipse(VideoPlayMark.DiscBrush, Ring, circle.Center, circle.Width / 2, circle.Height / 2);
         Size glyph = VideoPlayMark.GlyphSize(circle.Width);
+        if (IconRuntime.ActivePack?.Masks.ContainsKey(MediaBadgeIcons.Play) == true)
+        {
+            Bitmap mask = IconRuntime.Badge(MediaBadgeIcons.Play, VideoPlayMark.GlyphColor);
+            context.DrawImage(mask, new Rect(mask.Size), new Rect(circle.Center.X - glyph.Height / 2,
+                circle.Center.Y - glyph.Height / 2, glyph.Height, glyph.Height));
+            return;
+        }
         // The triangle is made once, in the unit of the 44 dip mark (14 x 18), and scaled and nudged like VideoPlayMarkView does.
-        s_triangle ??= Geometry.Parse("M 0,0 L 0,18 L 14,9 Z");
+        Geometry triangle = s_triangle ??= IconRole.GeometryFor("video-play");
         double scale = glyph.Width / 14;
         Matrix place = Matrix.CreateScale(scale, scale)
             * Matrix.CreateTranslation(circle.Center.X - glyph.Width / 2 + VideoPlayMark.GlyphOffset(circle.Width), circle.Center.Y - glyph.Height / 2);
-        using (context.PushTransform(place)) context.DrawGeometry(VideoPlayMark.GlyphBrush, null, s_triangle);
+        using (context.PushTransform(place)) context.DrawGeometry(VideoPlayMark.GlyphBrush, null, triangle);
     }
 
     private static void DrawUntagged(DrawingContext context, Rect target)

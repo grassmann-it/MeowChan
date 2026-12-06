@@ -100,11 +100,11 @@
                             <ToggleButton x:Name="ContinueReadingHistoryButton" Classes="subtle header-icon surface-toggle" IsVisible="False"
                                     Width="{StaticResource Workspace.Size.ChromeUtility}" Height="{StaticResource Workspace.Size.ChromeUtility}" Padding="0"
                                     CornerRadius="{DynamicResource Workspace.Radius.ControlEnd}" BorderBrush="{DynamicResource Workspace.ControlBorder}">
-                                <Path x:Name="ContinueReadingHistoryIcon" Classes="header-icon" Data="M 4,6 L 8,10 L 12,6" />
+                                <Path x:Name="ContinueReadingHistoryIcon" Classes="header-icon" controls:IconRole.Glyph="history-chevron" />
                             </ToggleButton>
                         </StackPanel>
                         <Button x:Name="PauseButton" Classes="subtle header-icon" Click="OnPauseClick">
-                            <Path x:Name="PauseIcon" Classes="header-icon" Data="M 5,3 L 5,13 M 11,3 L 11,13" />
+                            <Path x:Name="PauseIcon" Classes="header-icon" controls:IconRole.Glyph="pause" />
                         </Button>
                         <Button x:Name="FullscreenButton" Classes="subtle header-icon" />
                         <Button x:Name="ThemeToggleButton" Classes="subtle header-icon">
@@ -326,7 +326,7 @@
                                                      The button has its own automation peer, so the accessible name is the row description plus the action. -->
                                                 <Button Classes="subtle row-action" Padding="2" MinWidth="0" MinHeight="0" BorderThickness="0" IsVisible="{Binding IsHighPriority}" VerticalAlignment="Center"
                                                         ToolTip.Tip="{Binding PriorityActionDescription}" AutomationProperties.Name="{Binding PriorityActionDescription}" Click="OnPriorityArrowClick">
-                                                    <Path Classes="glyph-icon" Data="M8,13 L8,3 M4,7 L8,3 L12,7" Stroke="{DynamicResource Workspace.Text}" />
+                                                    <Path Classes="glyph-icon" controls:IconRole.Glyph="move-up" Stroke="{DynamicResource Workspace.Text}" />
                                                 </Button>
                                                 <TextBlock Text="{Binding ThreadId, StringFormat='#{0}'}" VerticalAlignment="Center" Classes="muted inline-thread-id" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                             </StackPanel>
@@ -757,7 +757,7 @@
                     <StackPanel x:Name="WorkspaceNavigationButtons" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
                         <Button x:Name="DownloadsNavigationButton" Classes="nav selected" Click="OnDownloadsNavigationClick">
                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
-                                <Path Data="M 9,1 L 9,12 M 5,8 L 9,12 L 13,8 M 2,13 L 2,17 L 16,17 L 16,13" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
+                                <Path controls:IconRole.Glyph="downloads" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
                                 <TextBlock Tag="nav.downloads" Classes="localized" Text="Downloads" />
                             </StackPanel>
                         </Button>
@@ -774,7 +774,7 @@
                         <!-- Status opens the segment used last (Statistics | Diagnostics); the icon is the former Diagnostics one. -->
                         <Button x:Name="StatusNavigationButton" Classes="nav" Click="OnStatusNavigationClick">
                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
-                                <Path Data="M 1,10 L 4,10 L 7,3 L 10,16 L 13,10 L 17,10" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
+                                <Path controls:IconRole.Glyph="status" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
                                 <TextBlock Tag="nav.status" Classes="localized" Text="Status" />
                             </StackPanel>
                         </Button>
@@ -796,7 +796,7 @@
                         </Button>
                         <Button x:Name="SettingsNavigationButton" AutomationProperties.AutomationId="SettingsNavigationButton" Classes="nav" Click="OnSettingsNavigationClick">
                             <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
-                                <Path Data="M 2,4 L 16,4 M 2,9 L 16,9 M 2,14 L 16,14 M 5,2 L 5,6 M 11,7 L 11,11 M 7,12 L 7,16" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
+                                <Path controls:IconRole.Glyph="settings" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
                                 <TextBlock Tag="nav.settings" Classes="localized" Text="Settings" />
                             </StackPanel>
                         </Button>

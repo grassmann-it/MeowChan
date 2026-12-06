@@ -83,6 +83,22 @@ internal static class ThemePackStore
         }
     }
 
+    internal static byte[] ReadAsset(string profile, Guid id, string name, int maximumBytes)
+    {
+        new ThemePackArchive.EntryPaths().Add(name, directory: false);
+        string directory = Path.Combine(Root(profile, create: false), id.ToString("N"));
+        EnsureDirectory(directory, create: false);
+        string[] parts = name.Split('/');
+        for (int i = 0; i < parts.Length - 1; i++)
+        {
+            directory = Path.Combine(directory, parts[i]);
+            EnsureDirectory(directory, create: false);
+        }
+
+        return RegularProfileFile.ReadBoundedBytes(Path.Combine(directory, parts[^1]), maximumBytes)
+            ?? throw ThemePackArchive.Invalid();
+    }
+
     internal static void Retire(string profile, Guid id)
     {
         try { TryDelete(Path.Combine(Root(profile, create: false), id.ToString("N"))); }

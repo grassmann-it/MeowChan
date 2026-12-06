@@ -65,3 +65,27 @@ Ein `.meowpack` ist ein ZIP-Archiv mit `manifest.json` und `theme.json` auf der 
 Zulässige Dateiendungen sind `.json`, `.png`, `.ttf`, `.otf`, `.txt` und `.md`. Das Archiv unterstützt gespeicherte und per Deflate komprimierte Einträge bis zu einem Verhältnis von 20:1 pro Eintrag. Relative Pfade verwenden ASCII-Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich und Schrägstrich. Verweise auf Elternordner, Links, kollidierende Pfade und unzulässige Dateitypen werden abgelehnt.
 
 Unter **Oberfläche → Eigene Themes** öffnet **Theme importieren…** die Vorschau. **Übernehmen** installiert das Paket und wählt es aus. Im Profil liegt der unveränderte Paketinhalt unter `distribution/themes/<Paket-ID>/` und verwendet die Pfade aus dem ZIP. Die Bibliothek führt die lokal bearbeitete Theme-Variante. **Theme-Paket exportieren…** kombiniert deren Dokument mit den installierten Dateien. Für ein bislang eigenständiges Theme ohne Lizenzangabe fragt der Paketexport nach einer Lizenz. Mit **Theme exportieren…** lassen sich eigenständige Themes weiterhin als JSON weitergeben.
+
+## Symbolpakete (TS-31)
+
+Ein Theme-Paket kann unter `assets.icons` mit `pack:icons` auf den Ordner `icons/` oder mit `pack:icons/icons.json` direkt auf dessen Manifest zeigen. In **Oberfläche → Symbolsatz** lässt sich der Satz des aktuellen Themes, das integrierte Feather oder ein bereits installiertes Symbolpaket wählen. Die persönliche Wahl gilt auch nach einem Themewechsel. Änderungen greifen in geöffneten Fenstern und in den nativen Menüs einschließlich des Tray-Menüs. Unter **Über → Mitwirkende** stehen Name, Urheber und Lizenz des aktiven Pakets.
+
+Beispiel für `icons/icons.json`:
+
+```json
+{
+  "format": "meowchan-icon-pack",
+  "version": 1,
+  "meta": {"id": "paper", "name": "Paper", "author": "Example", "license": "CC0-1.0"},
+  "icons": {
+    "search": {"file": "masks/search.png"},
+    "check": {"path": "M3,8.5 L6.5,12 L13,4.5", "viewBox": 16, "strokeWidth": 1.5}
+  }
+}
+```
+
+- Stabile Rollen stehen im [Symbolkatalog](../../Desktop/Theming/IconCatalog.cs). Beispiele sind `search`, `check`, `chevron-down`, `heart-filled` und `star-half`. Die vorhandenen Namen `close`, `refresh` und `more` sind Aliase für `x`, `refresh-cw` und `more-horizontal`. Fehlende Rollen verwenden die integrierte Darstellung.
+- PNG-Dateien liegen relativ zum Manifest und enthalten eine statische Graustufenmaske mit Transparenz. Die Oberfläche färbt die Deckkraftmaske mit dem jeweiligen Vordergrund ein. Der Laufzeitcache nutzt eine normierte Größe von 48 × 48 px, native Menübilder 24 × 24 px.
+- Pfade unterstützen explizite absolute Befehle `M`, `L`, `Q`, `C` und `Z`. Der quadratische `viewBox` liegt zwischen 1 und 256, die Koordinaten darin. Eine positive Strichbreite bis zu einem Viertel der Kantenlänge zeichnet einen Strich mit runden Kappen und Verbindungen. Ohne Strichbreite wird die Fläche gefüllt. Pro Rolle sind bis zu 2.048 Pfadzeichen zulässig.
+- Die Prüfung berücksichtigt die Silhouetten und Füllzustände der Herzen für Favoriten und der Sterne für Bewertungen. Dateipfade, doppelte Rollen, ungültige Masken und unzulässige Pfade werden beim Import vor der Installation abgewiesen.
+- Unter **Speicher und Grenzen** begrenzt die maximale Kantenlänge die PNG-Quelle (Standard 128 px, Bereich 32–256 px). Der Symbolcache ist auf standardmäßig 8 MiB begrenzt (Bereich 2–32 MiB). Die bestehenden Manifest- und Paketgrenzen gelten auch für eingebettete Symbolpakete.

@@ -2971,7 +2971,10 @@ namespace MeowChan
                 ThemeFontsMiB = ThemeFontsMiB,
                 ThemeFontFileKiB = ThemeFontFileKiB,
                 ThemeFontFiles = ThemeFontFiles,
-                SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides),
+                IconMaskMaxDimensionPx = IconMaskMaxDimensionPx,
+                IconCacheBudgetMiB = IconCacheBudgetMiB,
+                IconPreference = IconPreference,
+                SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides) { IconPreference = IconPreference },
                 Animations = Animations,
                 UiTextPercent = UiTextPercent,
                 MotionDurationPercent = MotionDurationPercent,
@@ -3382,6 +3385,9 @@ namespace MeowChan
             ThemeFontsMiB = source.ThemeFontsMiB;
             ThemeFontFileKiB = source.ThemeFontFileKiB;
             ThemeFontFiles = source.ThemeFontFiles;
+            IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx;
+            IconCacheBudgetMiB = source.IconCacheBudgetMiB;
+            IconPreference = source.IconPreference;
             Animations = source.Animations;
             UiTextPercent = source.UiTextPercent;
             MotionDurationPercent = source.MotionDurationPercent;
@@ -3762,6 +3768,9 @@ namespace MeowChan
             ThemeFontsMiB = source.ThemeFontsMiB;
             ThemeFontFileKiB = source.ThemeFontFileKiB;
             ThemeFontFiles = source.ThemeFontFiles;
+            IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx;
+            IconCacheBudgetMiB = source.IconCacheBudgetMiB;
+            IconPreference = source.IconPreference;
             Animations = source.Animations;
             UiTextPercent = source.UiTextPercent;
             MotionDurationPercent = source.MotionDurationPercent;

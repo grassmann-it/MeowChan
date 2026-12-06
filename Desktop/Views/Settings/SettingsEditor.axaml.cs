@@ -994,6 +994,7 @@ namespace MeowChan
             LoadWindowMaterialDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
+            if (SelectedIconPack?.Value != _config.IconPreference) RefreshIconPackChoices(_config.IconPreference);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
@@ -1429,6 +1430,7 @@ namespace MeowChan
                 candidate.MinimizeToTray = MinimizeToTray;
                 candidate.CloseToTray = CloseToTray;
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
+                candidate.IconPreference = SelectedIconPack?.Value ?? _config.IconPreference;
                 candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
@@ -1647,6 +1649,7 @@ namespace MeowChan
             LoadWindowMaterialDraft(_config);
             LoadViewerBackdropInterfaceDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
+            if (SelectedIconPack?.Value != _config.IconPreference) RefreshIconPackChoices(_config.IconPreference);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
@@ -1723,7 +1726,7 @@ namespace MeowChan
             {
                 field = value;
                 bool rebindingChoice = _refreshingLanguageLabels && propertyName is
-                    nameof(SelectedTheme) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedOverlayDepth) or nameof(SelectedMotionEasing) or nameof(SelectedUiFont) or nameof(SelectedReadingFont) or nameof(SelectedMonoFont) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
+                    nameof(SelectedTheme) or nameof(SelectedIconPack) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedOverlayDepth) or nameof(SelectedMotionEasing) or nameof(SelectedUiFont) or nameof(SelectedReadingFont) or nameof(SelectedMonoFont) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
                     nameof(SelectedReadingFontSize) or nameof(SelectedReaderPostWidth) or nameof(SelectedGalleryPlaybackMode) or nameof(SelectedStatsHeaderGraph) or nameof(SelectedHeaderTagline) or nameof(SelectedHeaderTaglineFixed) or nameof(SelectedReaderDateStyle) or nameof(SelectedReaderColorScheme) or nameof(SelectedReaderSpoilers) or nameof(SelectedGalleryFitUpscale)
                     or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode) or nameof(SelectedViewerBackdropMode)
                     or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5);

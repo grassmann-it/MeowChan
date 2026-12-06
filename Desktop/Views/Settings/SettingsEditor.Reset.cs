@@ -297,6 +297,7 @@ public partial class SettingsEditor
     {
         Config defaults = ResetDefaults.Values;
         SelectedTheme = Choice(ThemeChoices, defaults.Theme);
+        SelectedIconPack = Choice(IconPackChoices, defaults.IconPreference);
         LoadEffectsDraft(defaults);
         LoadWindowMaterialDraft(defaults);
         SelectedAnimations = Choice(AnimationsChoices, defaults.Animations);

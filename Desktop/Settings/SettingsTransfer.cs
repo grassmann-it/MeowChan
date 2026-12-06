@@ -3,6 +3,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
 
@@ -420,6 +421,9 @@ public static class SettingsTransfer
             ThemeFontsMiB = source.ThemeFontsMiB,
             ThemeFontFileKiB = source.ThemeFontFileKiB,
             ThemeFontFiles = source.ThemeFontFiles,
+            IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx,
+            IconCacheBudgetMiB = source.IconCacheBudgetMiB,
+            IconPreference = source.IconPreference == IconRuntime.Feather ? IconRuntime.Feather : IconRuntime.UseTheme,
             Animations = source.Animations,
             UiTextPercent = source.UiTextPercent,
             MotionDurationPercent = source.MotionDurationPercent,

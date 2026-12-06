@@ -76,6 +76,7 @@ internal static class ThemePackArchive
             byte[] content = Expand(entry);
             if (!entry.Directory) files.Add(entry.Name, content);
         }
+        ValidateIconPack(theme, files, limits, token);
         return new ThemePack(theme, files);
 
         byte[] Expand(ZipEntry entry)
@@ -145,7 +146,16 @@ internal static class ThemePackArchive
             paths.Add(name, directory: false);
             Admit(budget, limits, name, bytes.Length);
         }
-        return ValidateLayout(files, limits, files.Keys);
+        ThemeFileData theme = ValidateLayout(files, limits, files.Keys);
+        ValidateIconPack(theme, files, limits, CancellationToken.None);
+        return theme;
+    }
+
+    private static void ValidateIconPack(ThemeFileData theme, IReadOnlyDictionary<string, byte[]> files,
+        ThemePackageLimits limits, CancellationToken token)
+    {
+        _ = IconPack.Read(theme.Document?.Assets?.Icons, limits, (name, _) =>
+            files.TryGetValue(name, out byte[]? bytes) ? bytes : throw Invalid(), token);
     }
 
     internal static void Admit(ThemePackageLimits.Budget budget, ThemePackageLimits limits, string name, long length)

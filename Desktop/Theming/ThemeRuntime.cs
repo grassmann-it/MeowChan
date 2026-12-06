@@ -323,22 +323,27 @@ internal static class ThemeRuntime
                         issue.Foreground + " on " + issue.Background + (issue.Ratio is { } ratio ? " " + ratio.ToString("0.00", CultureInfo.InvariantCulture) : ""))));
     }
 
-    internal static bool NeedsApply(Config config) => s_host?.NeedsApply(config.ActiveUserTheme?.Document,
-        config.EffectiveThemeOverrides, config.PersonalDesignTokens, ReadSystemSignals(config.Animations)) ?? false;
+    internal static bool NeedsApply(Config config) => IconRuntime.NeedsApply(config) || (s_host?.NeedsApply(config.ActiveUserTheme?.Document,
+        config.EffectiveThemeOverrides, config.PersonalDesignTokens, ReadSystemSignals(config.Animations)) ?? false);
 
     internal static bool TryApplyConfiguration(Config config, out ThemeOverridesApplyResult? result) =>
-        TryApplyConfiguration(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config, out result);
+        TryApplyConfiguration(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config, out result, applyIcons: true);
 
     internal static bool TryApplyConfiguration(ThemeTokenDocument? document, ThemeColorOverrides overrides,
-        Config config, out ThemeOverridesApplyResult? result)
+        Config config, out ThemeOverridesApplyResult? result, bool applyIcons = false)
     {
         result = null;
-        if (s_host is not { } host) return true;
+        if (s_host is not { } host)
+        {
+            if (applyIcons) IconRuntime.Apply(config);
+            return true;
+        }
         ResourceDictionary? previous = host.Generated;
         bool motionOff = host.PersonalMotionOff;
         if (!host.TryApplyConfiguration(document, overrides, config.PersonalDesignTokens,
             ReadSystemSignals(config.Animations), out result)) return false;
         s_motionSetting = config.Animations;
+        if (applyIcons) IconRuntime.Apply(config);
         if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
         if (host.PersonalMotionOff != motionOff) MotionPolicy.Refresh();
         if (result != null) LogRejected(result);

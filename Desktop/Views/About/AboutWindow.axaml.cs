@@ -11,6 +11,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Legal;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Updates;
+using MeowChan.Desktop.Theming;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Localization;
@@ -53,6 +54,7 @@ public partial class AboutWindow : Window
         _loadLegal = loadLegal ?? (() => Task.Run(() => OfflineLegalCatalog.Load(AppContext.BaseDirectory)));
         InitializeComponent();
         WindowChrome.Apply(this);
+        IconRuntime.Follow(this, UpdateIconPackCredit);
         // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize).
         MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true);
         AppCaption.Kind = MeowChan.Desktop.Controls.DialogWindow.KindFor(modal: true);
@@ -154,6 +156,7 @@ public partial class AboutWindow : Window
         VideoCreditsText.Text = Texts.T("about.videoCredits");
         UICreditsText.Text = Texts.T("about.uiCredits");
         IconsText.Text = Texts.T("about.featherCredits");
+        UpdateIconPackCredit();
         PhotoCreditText.Text = Texts.T("about.photoCredit", PhotoCreditName);
         PhotoCreditLink.Content = PhotoCreditName;
         AutomationProperties.SetName(PhotoCreditFlickrLink, Texts.T("about.photoCreditFlickr", PhotoCreditName));
@@ -172,6 +175,13 @@ public partial class AboutWindow : Window
         LinkErrorText.Text = _actionError?.Render() ?? string.Empty;
         UpdateSelection();
         RefreshUpdates();
+    }
+
+    private void UpdateIconPackCredit()
+    {
+        IconPack? pack = IconRuntime.ActivePack;
+        IconPackCreditText.IsVisible = pack != null;
+        IconPackCreditText.Text = pack != null ? Texts.T("about.iconPackCredit", pack.Name, pack.Author, pack.License) : string.Empty;
     }
 
     private void OnTextsChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>

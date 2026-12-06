@@ -17,7 +17,7 @@
                         </Viewbox>
                         <Border Name="PART_CheckBar" Width="{DynamicResource Workspace.Size.Icon}" Height="{DynamicResource Workspace.Size.Icon}"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{TemplateBinding ShowCheck}">
-                            <Path Data="M 2,8 L 6,12 L 14,4" Stroke="{TemplateBinding Foreground}"
+                            <Path controls:IconRole.Glyph="menu-check" Stroke="{TemplateBinding Foreground}"
                                   StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" />
                         </Border>
                     </Panel>
@@ -68,7 +68,7 @@
                                 </TextBlock>
                                 <PathIcon Name="PART_ExpandIcon" Grid.Column="3" Theme="{DynamicResource InnerPathIcon}"
                                           VerticalAlignment="Center" Margin="{DynamicResource MenuItemExpandIconMargin}"
-                                          Data="{DynamicResource MenuItemExpandIconGlyph}"
+                                          controls:IconRole.Name="chevron-right" Data="{DynamicResource MenuItemExpandIconGlyph}"
                                           Foreground="{DynamicResource MenuItemExpandIconForeground}" />
                             </Grid>
                         </Border>

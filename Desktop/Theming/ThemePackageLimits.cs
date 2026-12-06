@@ -4,12 +4,15 @@ namespace MeowChan.Desktop.Theming;
 
 /// <summary>Limits shared by the theme manifest reader and package/asset admission.</summary>
 internal readonly record struct ThemePackageLimits(int ManifestKiB, int TokenEntries, int PackMiB,
-    int FontsMiB, int FontFileKiB, int FontFiles)
+    int FontsMiB, int FontFileKiB, int FontFiles, int IconMaskMaxDimensionPx = 128, int IconCacheBudgetMiB = 8)
 {
     internal const int PackDefault = 8, PackMinimum = 1, PackMaximum = 32;
     internal const int FontsDefault = 4, FontsMinimum = 1, FontsMaximum = 32;
     internal const int FontFileDefault = 1024, FontFileMinimum = 128, FontFileMaximum = 8192;
     internal const int FontFilesDefault = 12, FontFilesMinimum = 1, FontFilesMaximum = 12;
+
+    internal const int IconMaskDefault = 128, IconMaskMinimum = 32, IconMaskMaximum = 256;
+    internal const int IconCacheDefault = 8, IconCacheMinimum = 2, IconCacheMaximum = 32;
 
     internal static ThemePackageLimits Default { get; } = new(DesignTokenBounds.ThemeFileLimitKiBDefault,
         DesignTokenBounds.ThemeTokenMaxEntriesDefault, PackDefault, FontsDefault, FontFileDefault, FontFilesDefault);
