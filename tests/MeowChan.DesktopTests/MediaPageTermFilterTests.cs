@@ -93,6 +93,53 @@ public sealed class MediaPageTermFilterTests : IDisposable
             MediaPageTermFilter.From([MediaFilterTerm.SourceTag("solo")])!.Apply(all, null, null)).TextKey);
     }
 
+    // TA-01: the same name once as Artist, once as General: the category term hits only the first, booru: still both.
+    [Fact]
+    public void ASourceCategoryTermHitsOnlyThePostWhereTheProviderReportedThatCategoryAndBooruStillHitsBoth()
+    {
+        MediaLibraryEntry chan = Entry(1), asArtist = Entry(2, "10"), asGeneral = Entry(3, "11"), both = Entry(4, "12"), hidden = Entry(5, "99"), unknown = Entry(6, "13");
+        MediaSourceTagIndex tags = MediaSourceTagIndex.Of(new Dictionary<string, (string Name, BooruPostClaimTagCategory Category)[]>
+        {
+            ["10"] = [("Mika", BooruPostClaimTagCategory.Artist)],
+            ["11"] = [("mika", BooruPostClaimTagCategory.General)],
+            ["12"] = [("mika", BooruPostClaimTagCategory.General), ("mika", BooruPostClaimTagCategory.Artist)],
+            ["13"] = [("mika", BooruPostClaimTagCategory.Unknown)]
+            // "99" is a hidden post: the catalog's content rule kept it out of the index.
+        });
+        MediaLibraryEntry[] all = [chan, asArtist, asGeneral, both, hidden, unknown];
+        MediaFilterTerm artist = MediaFilterTerm.SourceCategory(BooruPostClaimTagCategory.Artist, "Mika");
+        Assert.Equal([asArtist, both], MediaPageTermFilter.From([artist])!.Apply(all, null, tags));
+        Assert.Equal([asArtist, asGeneral, both, unknown], MediaPageTermFilter.From([MediaFilterTerm.SourceTag("mika")])!.Apply(all, null, tags));
+        // Excluded: every provider post without it as an artist, the chan file too; the hidden post is neither a hit nor a miss.
+        Assert.Equal([chan, asGeneral, unknown],
+            MediaPageTermFilter.From([MediaFilterTerm.SourceCategory(BooruPostClaimTagCategory.Artist, "mika", exclude: true)])!.Apply(all, null, tags));
+        Assert.Equal([asGeneral, both], MediaPageTermFilter.From([MediaFilterTerm.SourceCategory(BooruPostClaimTagCategory.General, "mika")])!.Apply(all, null, tags));
+        Assert.Equal([both], MediaPageTermFilter.From([artist, MediaFilterTerm.SourceCategory(BooruPostClaimTagCategory.General, "mika")])!.Apply(all, null, tags));
+        Assert.Throws<ArgumentOutOfRangeException>(() => MediaFilterTerm.SourceCategory(BooruPostClaimTagCategory.Unknown, "mika"));
+        Assert.True(MediaPageTermFilter.From([artist])!.NeedsSourceTags);
+        Assert.Equal("media.filter.error.sourceTags", Assert.Throws<MediaPageTermException>(() => MediaPageTermFilter.From([artist])!.Apply(all, null, null)).TextKey);
+    }
+
+    [Fact]
+    public void TheCategoryQueryTokenParsesCopiesAndPastesBackAndLeavesBooruAlone()
+    {
+        MediaFilterTerm artist = MediaFilterTerm.SourceCategory(BooruPostClaimTagCategory.Artist, "mika"), notMeta = MediaFilterTerm.SourceCategory(BooruPostClaimTagCategory.Meta, "tagme", exclude: true);
+        MediaFilterQueryResult parsed = MediaFilterQuery.Parse("booru-artist:Mika -booru-meta:tagme booru:mika");
+        Assert.Equal([artist, notMeta, MediaFilterTerm.SourceTag("mika")], parsed.Terms);
+        Assert.Empty(parsed.Problems);
+        string copied = MediaFilterQuery.Serialize(parsed.Terms);
+        Assert.Equal("booru-artist:mika -booru-meta:tagme booru:mika", copied);
+        Assert.Equal(parsed.Terms, MediaFilterQuery.Parse(copied).Terms);
+        Assert.True(MediaFilterTerms.IsPageTerm(artist) && MediaFilterTerm.CanExclude(MediaFilterField.SourceCategory));
+        Assert.True(MediaFilterTerms.ToFilter([artist, notMeta]).IsEmpty);
+        // Unknown category and missing name are problems, never silently text.
+        Assert.Single(MediaFilterQuery.Parse("booru-unknown:x").Problems);
+        Assert.Single(MediaFilterQuery.Parse("booru-artist:").Problems);
+        // A saved collection keeps the category (its scope) and reads it back.
+        MediaCollectionDefinition saved = MediaCollectionDefinition.Capture([artist, MediaFilterTerm.SourceTag("mika")], ArchiveTagMatch.All);
+        Assert.Equal([artist, MediaFilterTerm.SourceTag("mika")], saved.FilterTerms());
+    }
+
     [Fact]
     public async Task TheSourceTagIndexReadsTheProvidersTagsOfOneSnapshotOnce()
     {

@@ -259,8 +259,10 @@ public sealed partial class MediaPage
     // Source tags share the configured tags-per-list limit of the own tags (Settings, "Tags per filter list").
     private string? SourceTagRefusal(MediaFilterTerm term, IReadOnlyList<MediaFilterTerm>? terms = null)
     {
-        if (term.Field != MediaFilterField.SourceTag) return null;
-        int same = (terms ?? _terms).Count(other => other.Field == MediaFilterField.SourceTag && other.Exclude == term.Exclude && other.Value != term.Value);
+        if (term.Field is not (MediaFilterField.SourceTag or MediaFilterField.SourceCategory)) return null;
+        // TA-01: category terms share the list of the plain source tags (one limit for what the page-side filter has to carry).
+        int same = (terms ?? _terms).Count(other => other.Field is MediaFilterField.SourceTag or MediaFilterField.SourceCategory && other.Exclude == term.Exclude
+            && MediaFilterTermSet.Identity(other) != MediaFilterTermSet.Identity(term));
         return same >= ArchiveTagFilterTagsPerListPreference ? Texts.T("coreLimits.tags.tooMany", ArchiveTagFilterTagsPerListPreference) : null;
     }
 

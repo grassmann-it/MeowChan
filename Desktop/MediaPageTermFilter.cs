@@ -37,10 +37,14 @@ internal sealed class MediaSourceTagIndex
     private readonly string[] _tagTable;
     private readonly ushort[]? _indices16;
     private readonly int[]? _indices32;
+    // TA-01: one byte per arena slot, a bit set of the categories the provider reported for that tag on that post (bit = CategoryBit).
+    // Filled in the same single pass as the names (no second pass, no per-tile or per-keystroke work); null when no tag was reported with a category.
+    private readonly byte[]? _categories;
 
     private MediaSourceTagIndex(BooruCatalogSnapshot? catalog, Dictionary<BooruPostKey, TagSlice> byPost,
-        string[] tagTable, ushort[]? indices16, int[]? indices32)
+        string[] tagTable, ushort[]? indices16, int[]? indices32, byte[]? categories = null)
     {
+        _categories = categories;
         _catalog = catalog is null ? null : new WeakReference<BooruCatalogSnapshot>(catalog);
         _byPost = byPost;
         _tagTable = tagTable;
@@ -58,6 +62,10 @@ internal sealed class MediaSourceTagIndex
     internal bool IsFor(BooruCatalogSnapshot catalog) =>
         _catalog is not null && _catalog.TryGetTarget(out BooruCatalogSnapshot? target) && ReferenceEquals(target, catalog);
 
+    /// <summary>The bit of a reported category in the arena (Unknown has none: it never matches a category term).</summary>
+    private static byte CategoryBit(BooruPostClaimTagCategory category) =>
+        MediaFilterTerm.SourceCategoryKey(category) == null ? (byte)0 : (byte)(1 << (int)category);
+
     internal int PostCount => _byPost.Count;
     internal int UniqueTagCount => _tagTable.Length;
 
@@ -69,14 +77,15 @@ internal sealed class MediaSourceTagIndex
         Dictionary<string, int> rawToNormalizedId = new(StringComparer.Ordinal);
         List<string> tagTable = new();
         List<int> flatIndices = new();
-        HashSet<int> postSeen = new();
+        List<byte> flatCategories = new();
+        Dictionary<int, int> postSlot = new();
 
         // Keep a single foreach pass over catalog.Posts (CountingPosts contract).
         foreach (BooruPostRecord record in catalog.Posts)
         {
             if (!catalog.CheckContent(record.Post).IsAllowed) continue;
             int start = flatIndices.Count;
-            postSeen.Clear();
+            postSlot.Clear();
             IReadOnlyList<BooruPostClaimTag> tags = record.Post.Tags;
             for (int i = 0; i < tags.Count; i++)
             {
@@ -97,28 +106,41 @@ internal sealed class MediaSourceTagIndex
                     }
                     rawToNormalizedId.Add(raw, tagId);
                 }
-                if (tagId >= 0 && postSeen.Add(tagId)) flatIndices.Add(tagId);
+                if (tagId < 0) continue;
+                byte bit = CategoryBit(tags[i].Category);
+                if (postSlot.TryGetValue(tagId, out int slot)) flatCategories[slot] |= bit; // the same name in two categories keeps both
+                else
+                {
+                    postSlot.Add(tagId, flatIndices.Count);
+                    flatIndices.Add(tagId);
+                    flatCategories.Add(bit);
+                }
             }
             byPost[record.Identity] = new TagSlice(start, flatIndices.Count - start);
         }
 
-        return Pack(catalog, byPost, tagTable, flatIndices);
+        return Pack(catalog, byPost, tagTable, flatIndices, flatCategories);
     }
 
     /// <summary>Test seam: an index over fixed post tags.</summary>
-    internal static MediaSourceTagIndex Of(IReadOnlyDictionary<string, string[]> posts)
+    internal static MediaSourceTagIndex Of(IReadOnlyDictionary<string, string[]> posts) =>
+        Of(posts.ToDictionary(pair => pair.Key, pair => pair.Value.Select(name => (name, BooruPostClaimTagCategory.Unknown)).ToArray()));
+
+    /// <summary>Test seam: an index over fixed post tags with the categories the provider reported.</summary>
+    internal static MediaSourceTagIndex Of(IReadOnlyDictionary<string, (string Name, BooruPostClaimTagCategory Category)[]> posts)
     {
         Dictionary<BooruPostKey, TagSlice> byPost = new(posts.Count);
         Dictionary<string, int> normalizedIds = new(StringComparer.Ordinal);
         List<string> tagTable = new();
         List<int> flatIndices = new();
-        HashSet<int> postSeen = new();
+        List<byte> flatCategories = new();
+        Dictionary<int, int> postSlot = new();
 
         foreach (var pair in posts)
         {
             int start = flatIndices.Count;
-            postSeen.Clear();
-            foreach (string raw in pair.Value)
+            postSlot.Clear();
+            foreach ((string raw, BooruPostClaimTagCategory category) in pair.Value)
             {
                 string lower = MediaFilterTerm.SourceTagValue(raw);
                 if (!normalizedIds.TryGetValue(lower, out int tagId))
@@ -127,27 +149,35 @@ internal sealed class MediaSourceTagIndex
                     tagTable.Add(lower);
                     normalizedIds.Add(lower, tagId);
                 }
-                if (postSeen.Add(tagId)) flatIndices.Add(tagId);
+                byte bit = CategoryBit(category);
+                if (postSlot.TryGetValue(tagId, out int slot)) flatCategories[slot] |= bit;
+                else
+                {
+                    postSlot.Add(tagId, flatIndices.Count);
+                    flatIndices.Add(tagId);
+                    flatCategories.Add(bit);
+                }
             }
             byPost[BooruPostKey.FromLegacy(BooruMediaIdentity.Source, pair.Key)] = new TagSlice(start, flatIndices.Count - start);
         }
 
-        return Pack(null, byPost, tagTable, flatIndices);
+        return Pack(null, byPost, tagTable, flatIndices, flatCategories);
     }
 
     private static MediaSourceTagIndex Pack(BooruCatalogSnapshot? catalog, Dictionary<BooruPostKey, TagSlice> byPost,
-        List<string> tagTable, List<int> flatIndices)
+        List<string> tagTable, List<int> flatIndices, List<byte> flatCategories)
     {
         if (flatIndices.Count == 0)
             return new MediaSourceTagIndex(catalog, byPost, Array.Empty<string>(), null, null);
+        byte[]? categories = flatCategories.Any(bits => bits != 0) ? flatCategories.ToArray() : null;
         string[] table = tagTable.ToArray();
         if (table.Length <= ushort.MaxValue + 1)
         {
             ushort[] indices16 = new ushort[flatIndices.Count];
             for (int i = 0; i < indices16.Length; i++) indices16[i] = (ushort)flatIndices[i];
-            return new MediaSourceTagIndex(catalog, byPost, table, indices16, null);
+            return new MediaSourceTagIndex(catalog, byPost, table, indices16, null, categories);
         }
-        return new MediaSourceTagIndex(catalog, byPost, table, null, flatIndices.ToArray());
+        return new MediaSourceTagIndex(catalog, byPost, table, null, flatIndices.ToArray(), categories);
     }
 
     private string TagAt(int arenaIndex) =>
@@ -168,6 +198,32 @@ internal sealed class MediaSourceTagIndex
         for (int i = 0; i < include.Length; i++)
             if (!SliceContains(slice, include[i])) return false;
         return true;
+    }
+
+    /// <summary>
+    /// TA-01: whether the occurrence carries every included (category, name) and none of the excluded ones, <b>as that category</b>. A hidden
+    /// provider post (the catalog's content rule kept it out of the index) never matches, included or excluded: it is no result and no count.
+    /// A medium that is no provider medium carries nothing, so it passes an exclude-only list like it does for <c>-booru:</c>.
+    /// </summary>
+    internal bool MatchesSourceCategories(MediaLibraryEntry entry, (string Category, string Name)[] include, (string Category, string Name)[] exclude)
+    {
+        if (entry.BooruIdentity is not { } post) return include.Length == 0;
+        if (!_byPost.TryGetValue(post, out TagSlice slice)) return false;
+        for (int i = 0; i < exclude.Length; i++)
+            if (SliceHasCategory(slice, exclude[i])) return false;
+        for (int i = 0; i < include.Length; i++)
+            if (!SliceHasCategory(slice, include[i])) return false;
+        return true;
+    }
+
+    private bool SliceHasCategory(TagSlice slice, (string Category, string Name) wanted)
+    {
+        if (_categories is null || MediaFilterTerm.SourceCategoryOf(wanted.Category) is not { } category) return false;
+        byte bit = CategoryBit(category);
+        int end = slice.Offset + slice.Count;
+        for (int i = slice.Offset; i < end; i++)
+            if ((_categories[i] & bit) != 0 && string.Equals(TagAt(i), wanted.Name, StringComparison.Ordinal)) return true;
+        return false;
     }
 
     private bool SliceContains(TagSlice slice, string tag)
@@ -250,9 +306,14 @@ internal sealed class MediaPageTermFilter
     private readonly bool? _inQueue;
     private readonly string[] _include;
     private readonly string[] _exclude;
+    private readonly (string Category, string Name)[] _includeCategory;
+    private readonly (string Category, string Name)[] _excludeCategory;
 
-    private MediaPageTermFilter(bool? inQueue, string[] include, string[] exclude)
+    private MediaPageTermFilter(bool? inQueue, string[] include, string[] exclude,
+        (string Category, string Name)[] includeCategory, (string Category, string Name)[] excludeCategory)
     {
+        _includeCategory = includeCategory;
+        _excludeCategory = excludeCategory;
         _inQueue = inQueue;
         _include = include;
         _exclude = exclude;
@@ -264,18 +325,23 @@ internal sealed class MediaPageTermFilter
         ArgumentNullException.ThrowIfNull(terms);
         bool? inQueue = null;
         List<string> include = [], exclude = [];
+        List<(string, string)> includeCategory = [], excludeCategory = [];
         foreach (MediaFilterTerm term in terms)
             switch (term.Field)
             {
                 case MediaFilterField.Queue: inQueue = !term.Exclude; break;
                 case MediaFilterField.SourceTag: (term.Exclude ? exclude : include).Add(MediaFilterTerm.SourceTagValue(term.Value)); break;
+                case MediaFilterField.SourceCategory:
+                    (term.Exclude ? excludeCategory : includeCategory).Add((term.Scope ?? string.Empty, MediaFilterTerm.SourceTagValue(term.Value)));
+                    break;
             }
-        return inQueue == null && include.Count == 0 && exclude.Count == 0 ? null
-            : new MediaPageTermFilter(inQueue, include.Distinct(StringComparer.Ordinal).ToArray(), exclude.Distinct(StringComparer.Ordinal).ToArray());
+        return inQueue == null && include.Count == 0 && exclude.Count == 0 && includeCategory.Count == 0 && excludeCategory.Count == 0 ? null
+            : new MediaPageTermFilter(inQueue, include.Distinct(StringComparer.Ordinal).ToArray(), exclude.Distinct(StringComparer.Ordinal).ToArray(),
+                includeCategory.Distinct().ToArray(), excludeCategory.Distinct().ToArray());
     }
 
     internal bool NeedsQueue => _inQueue != null;
-    internal bool NeedsSourceTags => _include.Length > 0 || _exclude.Length > 0;
+    internal bool NeedsSourceTags => _include.Length > 0 || _exclude.Length > 0 || _includeCategory.Length > 0 || _excludeCategory.Length > 0;
 
     /// <summary>
     /// The entries of <paramref name="passing"/> (in order) the page-side terms keep. <paramref name="queue"/> null with a queue term, or
@@ -296,6 +362,11 @@ internal sealed class MediaPageTermFilter
     {
         if (_inQueue is bool wanted && (TagQueueKeys.Of(entry) is { } key && queue!.Contains(key)) != wanted) return false;
         if (!NeedsSourceTags) return true;
+        if (_includeCategory.Length > 0 || _excludeCategory.Length > 0)
+        {
+            if (!sourceTags!.MatchesSourceCategories(entry, _includeCategory, _excludeCategory)) return false;
+            if (_include.Length == 0 && _exclude.Length == 0) return true;
+        }
         return sourceTags!.MatchesSourceTags(entry, _include, _exclude);
     }
 }

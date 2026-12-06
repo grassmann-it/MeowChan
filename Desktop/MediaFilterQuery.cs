@@ -74,7 +74,7 @@ internal sealed class MediaFilterQueryVocabulary
     internal static IReadOnlyDictionary<string, MediaFilterField> AliasesFrom(Func<string, string?> text)
     {
         Dictionary<string, MediaFilterField> aliases = new(StringComparer.Ordinal);
-        foreach (MediaFilterField field in Enum.GetValues<MediaFilterField>().Where(MediaFilterTerm.HasQueryText))
+        foreach (MediaFilterField field in Enum.GetValues<MediaFilterField>().Where(MediaFilterTerm.HasAliasWords))
             foreach (string word in (text("media.query.alias." + MediaFilterTerm.KeyOf(field)) ?? string.Empty)
                 .Split([' ', ',', ';', '、'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
@@ -253,6 +253,15 @@ internal static class MediaFilterQuery
             return decoded.StartsWith('-') ? Problem(raw.Text, MediaFilterQueryProblem.CannotExclude) : Term(raw.Text, MediaFilterTerm.Flag(flag));
         }
         if (key.StartsWith('-')) { exclude = true; key = key[1..]; }
+        // TA-01: "booru-artist:name" - the provider's tag name, only where the provider reported this category (see MediaFilterTerm.SourceCategoryKeys).
+        if (key.StartsWith("booru-", StringComparison.OrdinalIgnoreCase) && IsFieldWord(key[6..]) && !raw.Quoted)
+        {
+            if (MediaFilterTerm.SourceCategoryOf(key[6..]) is not { } category) return Problem(raw.Text, MediaFilterQueryProblem.UnknownField);
+            string categoryName = value.Trim();
+            if (categoryName.Length == 0) return Problem(raw.Text, MediaFilterQueryProblem.NeedsValue);
+            return MediaFilterTerm.IsSourceTagName(categoryName) ? Term(raw.Text, MediaFilterTerm.SourceCategory(category, categoryName, exclude))
+                : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+        }
         if (!IsFieldWord(key)) return Plain(raw, vocabulary, nested); // "12:30", "http://x", "--tag:x": ordinary text
         if (vocabulary.FieldOf(key) is not { } field) return Problem(raw.Text, MediaFilterQueryProblem.UnknownField);
         // A thread set is handed over by another page and has no query text: "threadset:x" is ordinary text.
@@ -468,6 +477,9 @@ internal static class MediaFilterQuery
                     break;
                 case MediaFilterField.SourceTag:
                     parts.Add(minus + key + ":" + Quote(term.Value));
+                    break;
+                case MediaFilterField.SourceCategory:
+                    parts.Add(minus + "booru-" + term.Scope + ":" + Quote(term.Value));
                     break;
                 case MediaFilterField.Name:
                     name = name == null ? term.Value : name + " " + term.Value;
