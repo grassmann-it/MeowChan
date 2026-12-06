@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -30,7 +31,13 @@ internal sealed class TagManagerDialog : Window
     private readonly TagManagerSession _session;
     private readonly TextBlock _intro = new() { TextWrapping = TextWrapping.Wrap };
     private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("TagManagerEmpty", string.Empty, sentenceName: "TagManagerEmptyText");
-    private readonly StackPanel _populated = new() { Name = "TagManagerPopulated", Spacing = 8 };
+    private readonly Grid _populated = new() { Name = "TagManagerPopulated" };
+    private readonly ScrollViewer _detailScroll = new()
+    {
+        Name = "TagManagerDetailScroll",
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+    };
     private readonly SearchBox _search = new() { Name = "TagManagerSearch" };
     private readonly Button _clearSearch = new() { Name = "TagManagerClearSearch", HorizontalAlignment = HorizontalAlignment.Center };
     private readonly WorkspaceEmptyState _filteredEmpty;
@@ -39,7 +46,7 @@ internal sealed class TagManagerDialog : Window
     private readonly ComboBox _sort = TagSortChoice.Create("TagManagerSort", TagListSort.Uses);
     private readonly TextBox _name = new() { Name = "TagManagerName" };
     private readonly Button _rename = new() { Name = "TagManagerRename" };
-    private readonly Button _delete = new() { Name = "TagManagerDelete" };
+    private readonly Button _delete = new() { Name = "TagManagerDelete", Classes = { "danger" } };
     private readonly StackPanel _confirm = new() { Name = "TagManagerConfirm", Spacing = 8, IsVisible = false };
     private readonly TextBlock _confirmText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _confirmDelete = new() { Name = "TagManagerConfirmDelete", Classes = { "danger" } };
@@ -49,32 +56,37 @@ internal sealed class TagManagerDialog : Window
     private readonly Button _close = new() { Name = "TagManagerClose" };
     // Orphaned local media tag assignments: shown and removable explicitly, never retargeted.
     private readonly StackPanel _orphans = new() { Name = "TagManagerOrphans", Spacing = 8 };
-    private readonly TextBlock _orphanText = new() { Name = "TagManagerOrphanText", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _orphanText = new() { Name = "TagManagerOrphanText", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
     private readonly Button _orphanCheck = new() { Name = "TagManagerOrphanCheck" };
     private readonly Button _orphanRemove = new() { Name = "TagManagerOrphanRemove" };
     // Merge: the question with target, preview and the safe Cancel as default; Undo merge after it.
     private readonly Button _merge = new() { Name = "TagManagerMerge" };
     private readonly StackPanel _mergePanel = new() { Name = "TagManagerMergePanel", Spacing = 8, IsVisible = false };
-    private readonly TextBlock _mergeTargetLabel = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly ComboBox _mergeTarget = new() { Name = "TagManagerMergeTarget", MinWidth = 160 };
+    private readonly TextBlock _mergeTargetLabel = new() { Classes = { "workspace-field-label" } };
+    private readonly ComboBox _mergeTarget = new() { Name = "TagManagerMergeTarget", MinWidth = 160, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _mergeTargetName = new() { Name = "TagManagerMergeTargetName", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
     private readonly TextBlock _mergePreview = new() { Name = "TagManagerMergePreview", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _mergeNote = new() { Name = "TagManagerMergeNote", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
-    private readonly Button _mergeConfirm = new() { Name = "TagManagerMergeConfirm" };
+    private readonly Button _mergeConfirm = new() { Name = "TagManagerMergeConfirm", Classes = { "primary" } };
     private readonly Button _mergeCancel = new() { Name = "TagManagerMergeCancel" };
     private readonly Button _undoMerge = new() { Name = "TagManagerUndoMerge", IsVisible = false };
     // Other names of the one selected tag.
     private readonly StackPanel _aliases = new() { Name = "TagManagerAliases", Spacing = 8 };
-    private readonly TextBlock _aliasTitle = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _aliasTitle = new() { TextWrapping = TextWrapping.Wrap, Classes = { "section-title" } };
     private readonly ListBox _aliasList = new() { Name = "TagManagerAliasList", MaxHeight = 120 };
     private readonly TextBox _aliasName = new() { Name = "TagManagerAliasName" };
     private readonly Button _aliasAdd = new() { Name = "TagManagerAliasAdd" };
     private readonly Button _aliasRemove = new() { Name = "TagManagerAliasRemove" };
     // Probable duplicates: suggestions only.
     private readonly StackPanel _duplicates = new() { Name = "TagManagerDuplicates", Spacing = 8 };
-    private readonly TextBlock _duplicateTitle = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _duplicateTitle = new() { TextWrapping = TextWrapping.Wrap, Classes = { "section-title" } };
     private readonly ListBox _duplicateList = new() { Name = "TagManagerDuplicateList", MaxHeight = 160 };
     private readonly Button _duplicateMerge = new() { Name = "TagManagerDuplicateMerge" };
+    private readonly Control _confirmCard;
+    private readonly Control _mergeCard;
+    private readonly Control _aliasCard;
+    private readonly Control _duplicateCard;
+    private readonly Control _orphanCard;
     private readonly HashSet<TagId> _selectedIds = new();
     private PrivateTagStoreSnapshot? _prunedSnapshot;
     private string? _duplicateLanguage;
@@ -122,77 +134,110 @@ internal sealed class TagManagerDialog : Window
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         Name = "TagManagerDialog";
-        // Modals plan MD2: a modal form-step dialog; the title stands in the title bar only (the intro stays as the header).
-        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        // R15 modal pass: L-step master-detail layout with fillBody so the virtualized tag list grows with the window.
+        DialogWindow.Configure(this, DialogSize.L, modal: true);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetAutomationId(_confirmText, "tags.manage.delete.message");
+        AutomationProperties.SetHeadingLevel(_aliasTitle, 2);
+        AutomationProperties.SetHeadingLevel(_duplicateTitle, 2);
 
+        ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetHorizontalScrollBarVisibility(_aliasList, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetHorizontalScrollBarVisibility(_duplicateList, ScrollBarVisibility.Disabled);
         _list.ItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TextBlock
         {
             Text = row == null ? "" : Texts.T("tags.manage.row", row.Name, row.Threads, row.Media),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4)
         });
-        var edit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        var edit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         edit.Children.Add(_name); edit.Children.Add(_rename); Grid.SetColumn(_rename, 1);
+        var actions = new WrapPanel { Classes = { "workspace-tool-group" } };
+        actions.Children.Add(_delete); actions.Children.Add(_merge); actions.Children.Add(_undoMerge);
+        var selectedCard = DialogSections.Section(null, new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { edit, actions } });
+
         var confirmActions = new WrapPanel { Classes = { "workspace-tool-group" } };
-        confirmActions.Children.Add(_keep); confirmActions.Children.Add(_confirmDelete);
+        foreach (Control action in DialogFooter.Order(_confirmDelete, [_keep])) confirmActions.Children.Add(action);
         _confirm.Children.Add(_confirmText); _confirm.Children.Add(confirmActions);
+        _confirmCard = DialogSections.WarningCard(_confirm);
+        _confirmCard.IsVisible = false;
+
         // Two targets can share a long prefix: the opened list wraps each name in full, the closed field shortens it at the dialog's
         // minimum width (its tooltip carries the whole name), and the chosen name stands in full below before anything is confirmed.
         _mergeTarget.ItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TextBlock { Text = row?.Name ?? string.Empty, TextWrapping = TextWrapping.Wrap });
         _mergeTarget.SelectionBoxItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TrimTipTextBlock { Text = row?.Name ?? string.Empty });
+        AutomationProperties.SetLabeledBy(_mergeTarget, _mergeTargetLabel);
         AutomationProperties.SetLabeledBy(_mergeTargetName, _mergeTargetLabel);
-        var mergeTargetRow = new WrapPanel { Classes = { "workspace-tool-group" } };
-        mergeTargetRow.Children.Add(_mergeTargetLabel); mergeTargetRow.Children.Add(_mergeTarget);
+        var mergeTargetField = new StackPanel { Classes = { "workspace-field" }, Children = { _mergeTargetLabel, _mergeTarget } };
         var mergeActions = new WrapPanel { Classes = { "workspace-tool-group" } };
-        mergeActions.Children.Add(_mergeCancel); mergeActions.Children.Add(_mergeConfirm);
-        _mergePanel.Children.Add(mergeTargetRow); _mergePanel.Children.Add(_mergeTargetName); _mergePanel.Children.Add(_mergePreview);
+        foreach (Control action in DialogFooter.Order(_mergeConfirm, [_mergeCancel])) mergeActions.Children.Add(action);
+        _mergePanel.Children.Add(mergeTargetField); _mergePanel.Children.Add(_mergeTargetName); _mergePanel.Children.Add(_mergePreview);
         _mergePanel.Children.Add(_mergeNote); _mergePanel.Children.Add(mergeActions);
+        _mergeCard = DialogSections.Section(null, _mergePanel);
+        _mergeCard.IsVisible = false;
+
         _aliasList.ItemTemplate = new FuncDataTemplate<PrivateTagAlias>((alias, _) => new TextBlock
         {
             Text = alias?.Name.Display ?? string.Empty, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4)
         });
-        var aliasEdit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        var aliasEdit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         aliasEdit.Children.Add(_aliasName); aliasEdit.Children.Add(_aliasAdd); Grid.SetColumn(_aliasAdd, 1);
         _aliasRemove.HorizontalAlignment = HorizontalAlignment.Left;
         _aliases.Children.Add(_aliasTitle); _aliases.Children.Add(_aliasList); _aliases.Children.Add(aliasEdit); _aliases.Children.Add(_aliasRemove);
+        _aliasCard = DialogSections.Section(null, _aliases);
+        _aliasCard.IsVisible = false;
+
         _duplicateList.ItemTemplate = new FuncDataTemplate<TagDuplicateGroup>((group, _) => new TextBlock
         {
             Text = group == null ? string.Empty : DuplicateText(group), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4)
         });
         _duplicateMerge.HorizontalAlignment = HorizontalAlignment.Left;
         _duplicates.Children.Add(_duplicateTitle); _duplicates.Children.Add(_duplicateList); _duplicates.Children.Add(_duplicateMerge);
-        // UX103 P7 frame: intro on top, failures in the local strip, list and editing (or centered empty state) in the scrolling
-        // body, outcome status and Close in the fixed footer.
-        _filteredEmpty = WorkspaceEmptyState.Create("TagManagerFilteredEmpty", string.Empty, _clearSearch, sentenceName: "TagManagerFilteredEmptyText");
-        _filteredEmpty.IsVisible = false;
-        AutomationProperties.SetLiveSetting(_filteredEmpty.Sentence!, AutomationLiveSetting.Polite);
-        _list.MinHeight = 120; _list.MaxHeight = 280;
-        var body = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 16, 8) };
-        _empty.IsVisible = false;
-        body.Children.Add(_empty);
-        var filterRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        _search.VerticalAlignment = VerticalAlignment.Center;
-        filterRow.Children.Add(_search);
-        filterRow.Children.Add(_sort); Grid.SetColumn(_sort, 1);
-        _populated.Children.Add(filterRow);
-        var listArea = new Grid { MinHeight = 120 };
-        listArea.Children.Add(_list);
-        listArea.Children.Add(_filteredEmpty);
-        var actions = new WrapPanel { Classes = { "workspace-tool-group" } };
-        actions.Children.Add(_delete); actions.Children.Add(_merge); actions.Children.Add(_undoMerge);
-        _populated.Children.Add(listArea); _populated.Children.Add(_selectHint); _populated.Children.Add(edit); _populated.Children.Add(actions);
-        _populated.Children.Add(_confirm); _populated.Children.Add(_mergePanel);
-        _populated.Children.Add(_aliases); _populated.Children.Add(_duplicates);
-        body.Children.Add(_populated);
+        _duplicateCard = DialogSections.Section(null, _duplicates);
+        _duplicateCard.IsVisible = false;
+
         var orphanActions = new WrapPanel { Classes = { "workspace-tool-group" } };
         orphanActions.Children.Add(_orphanCheck); orphanActions.Children.Add(_orphanRemove);
         _orphans.Children.Add(_orphanText); _orphans.Children.Add(orphanActions);
-        body.Children.Add(_orphans);
+        _orphanCard = DialogSections.Section(null, _orphans);
+        _orphanCard.IsVisible = false;
+
+        _filteredEmpty = WorkspaceEmptyState.Create("TagManagerFilteredEmpty", string.Empty, _clearSearch, sentenceName: "TagManagerFilteredEmptyText");
+        _filteredEmpty.IsVisible = false;
+        AutomationProperties.SetLiveSetting(_filteredEmpty.Sentence!, AutomationLiveSetting.Polite);
+
+        var filterRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        _search.VerticalAlignment = VerticalAlignment.Center;
+        filterRow.Children.Add(_search);
+        filterRow.Children.Add(_sort); Grid.SetColumn(_sort, 1);
+        var listArea = new Grid();
+        listArea.Children.Add(_list);
+        listArea.Children.Add(_filteredEmpty);
+        var leftPane = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
+        leftPane.Children.Add(filterRow);
+        leftPane.Children.Add(listArea); Grid.SetRow(listArea, 1);
+        leftPane.Children.Add(_selectHint); Grid.SetRow(_selectHint, 2);
+
+        var detail = new StackPanel { Classes = { "workspace-dialog-content" } };
+        detail.Children.Add(selectedCard);
+        detail.Children.Add(_confirmCard);
+        detail.Children.Add(_mergeCard);
+        detail.Children.Add(_aliasCard);
+        detail.Children.Add(_duplicateCard);
+        detail.Children.Add(_orphanCard);
+        _detailScroll.Content = detail;
+
+        _populated.Children.Add(leftPane);
+        _populated.Children.Add(_detailScroll);
+
+        var body = new Grid();
+        _empty.IsVisible = false;
+        body.Children.Add(_empty);
+        body.Children.Add(_populated);
         var footer = DialogFooter.Build(_close, status: _status, statusAbove: true);
-        DialogWindow.Frame(this, DialogFrame.Build(_intro, body, footer, DialogFrame.ErrorStrip(_error)), modal: true, captionName: "TagManagerChrome");
+        DialogWindow.Frame(this, DialogFrame.Build(DialogSections.Subtitle(_intro), DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error), fillBody: true),
+            modal: true, captionName: "TagManagerChrome");
 
         _search.QueryChanged += OnSearchQueryChanged;
         _clearSearch.Click += OnClearSearch;
@@ -234,9 +279,24 @@ internal sealed class TagManagerDialog : Window
             if (_confirming == null) return false;
             OnKeep(this, new RoutedEventArgs()); return true;
         });
-        Opened += OnOpened; Closed += OnClosed;
+        Opened += OnOpened; Closed += OnClosed; SizeChanged += OnSizeChanged;
         _session.Updated += OnSessionUpdated; Texts.Changed += OnLanguageChanged;
+        ArrangeLayout();
         Refresh();
+    }
+
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs e) => ArrangeLayout();
+
+    private void ArrangeLayout()
+    {
+        double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
+        bool stacked = width < 580;
+        _populated.ColumnDefinitions = new ColumnDefinitions(stacked ? "*" : "1.1*,*");
+        _populated.RowDefinitions = new RowDefinitions(stacked ? "*,*" : "*");
+        _populated.ColumnSpacing = stacked ? 0 : WorkspaceMetrics.Space16;
+        _populated.RowSpacing = stacked ? WorkspaceMetrics.Space12 : 0;
+        Grid.SetColumn(_detailScroll, stacked ? 0 : 1);
+        Grid.SetRow(_detailScroll, stacked ? 1 : 0);
     }
 
     /// <summary>The one selected tag; null when none or several are selected (rename, delete and aliases need exactly one).</summary>
@@ -563,6 +623,7 @@ internal sealed class TagManagerDialog : Window
         if (focusLeavesList) _search.Focus(NavigationMethod.Tab);
 
         _confirm.IsVisible = _confirming != null && current != null;
+        _confirmCard.IsVisible = _confirm.IsVisible;
         if (_confirm.IsVisible)
         {
             string message = Texts.T("tags.manage.confirm", current!.Name, current.Threads, current.Media);
@@ -575,22 +636,26 @@ internal sealed class TagManagerDialog : Window
         _selectHint.IsVisible = _session.CanMerge;
         (string Preview, string Note)? merge = MergeTexts();
         _mergePanel.IsVisible = merge != null;
+        _mergeCard.IsVisible = _mergePanel.IsVisible;
         if (merge is { } texts) { _mergePreview.Text = texts.Preview; _mergeNote.Text = texts.Note; }
         _mergeConfirm.IsEnabled = ready && merge != null;
         _mergeCancel.IsEnabled = ready;
         _undoMerge.IsVisible = _session.CanUndoMerge;
         _undoMerge.IsEnabled = ready && !asking;
         _aliases.IsVisible = _session.CanMerge && current != null;
+        _aliasCard.IsVisible = _aliases.IsVisible;
         if (current != null)
             _aliasTitle.Text = Texts.T(_aliasList.ItemCount == 0 ? "tags.alias.titleNone" : "tags.alias.title", current.Name);
         _aliasList.IsVisible = _aliasList.ItemCount > 0;
         _aliasRemove.IsVisible = _aliasList.ItemCount > 0;
         _duplicates.IsVisible = _session.CanMerge && _duplicateList.ItemCount > 0;
+        _duplicateCard.IsVisible = _duplicates.IsVisible;
         UpdateActionStates();
         LocalMediaTagInspection? inspection = _session.Inspection;
         // Only profiles that tag loose files see the orphan check; everyone else keeps the plain manager.
         _orphans.IsVisible = _session.CanInspectOrphans
             && (_session.Snapshot?.LocalAssignments.Count > 0 || inspection != null || _session.Inspecting);
+        _orphanCard.IsVisible = _orphans.IsVisible;
         _orphanText.Text = _session.Inspecting ? Texts.T("tags.manage.orphansChecking")
             : inspection == null ? Texts.T("tags.manage.orphansIntro")
             : string.Join(" ", new[]
@@ -706,6 +771,6 @@ internal sealed class TagManagerDialog : Window
         _aliasList.SelectionChanged -= OnAliasSelection; _duplicateList.SelectionChanged -= OnDuplicateSelection;
         _aliasName.RemoveHandler(KeyDownEvent, OnAliasKey);
         _name.RemoveHandler(KeyDownEvent, OnNameKey);
-        Opened -= OnOpened; Closed -= OnClosed;
+        Opened -= OnOpened; Closed -= OnClosed; SizeChanged -= OnSizeChanged;
     }
 }
