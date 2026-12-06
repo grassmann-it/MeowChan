@@ -7448,6 +7448,10 @@
     "booru.bulk.pageShort": "페이지 다운로드",
     "booru.bulk.pageHint": "새 검색 요청을 보내지 않고 현재 페이지에 불러온 게시물을 대기열에 추가합니다.",
     "booru.bulk.pageRunning": "“{1}”의 {0}페이지 대기열에 추가 중: 확인한 게시물 {2}, 대기열 {3}.",
-    "booru.bulk.pageResult": "“{1}”의 {0}페이지 다운로드: 게시물 {2}, 대기열 {3}, 이미 대기열에 있음 {4}, 이미 저장됨 {5}, 원본 없음 {6}, 실패 {7}."
+    "booru.bulk.pageResult": "“{1}”의 {0}페이지 다운로드: 게시물 {2}, 대기열 {3}, 이미 대기열에 있음 {4}, 이미 저장됨 {5}, 원본 없음 {6}, 실패 {7}.",
+    "diagnostics.openLogFolder": "로그 폴더 열기",
+    "diagnostics.openLogFolder.unavailable": "이 세션에는 활성화된 로그 폴더가 없습니다.",
+    "startup.openProfileFolder": "프로필 폴더 열기",
+    "startup.openFolderFailed": "폴더를 열 수 없습니다."
   }
 }

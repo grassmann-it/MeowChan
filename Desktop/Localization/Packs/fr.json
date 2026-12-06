@@ -7585,6 +7585,10 @@
     "booru.bulk.pageShort": "Télécharger la page",
     "booru.bulk.pageHint": "Met en file les publications chargées de la page actuelle sans envoyer de nouvelle requête de recherche.",
     "booru.bulk.pageRunning": "Mise en file de la page {0} de « {1} » : publications vérifiées {2}, en file {3}.",
-    "booru.bulk.pageResult": "Téléchargement de la page {0} de « {1} » : publications {2}, en file {3}, déjà en file {4}, déjà enregistrées {5}, sans original proposé {6}, échecs {7}."
+    "booru.bulk.pageResult": "Téléchargement de la page {0} de « {1} » : publications {2}, en file {3}, déjà en file {4}, déjà enregistrées {5}, sans original proposé {6}, échecs {7}.",
+    "diagnostics.openLogFolder": "Ouvrir le dossier des journaux",
+    "diagnostics.openLogFolder.unavailable": "Aucun dossier de journaux n'est actif pour cette session.",
+    "startup.openProfileFolder": "Ouvrir le dossier du profil",
+    "startup.openFolderFailed": "Impossible d'ouvrir le dossier."
   }
 }

@@ -7448,6 +7448,10 @@
     "booru.bulk.pageShort": "ページをダウンロード",
     "booru.bulk.pageHint": "新しい検索リクエストを送らず、現在のページに読み込まれた投稿をキューに追加します。",
     "booru.bulk.pageRunning": "「{1}」のページ {0} をキューに追加中: 確認した投稿 {2}、キュー済み {3}。",
-    "booru.bulk.pageResult": "「{1}」のページ {0} をダウンロード: 投稿 {2}、キュー済み {3}、すでにキュー内 {4}、保存済み {5}、オリジナルなし {6}、失敗 {7}。"
+    "booru.bulk.pageResult": "「{1}」のページ {0} をダウンロード: 投稿 {2}、キュー済み {3}、すでにキュー内 {4}、保存済み {5}、オリジナルなし {6}、失敗 {7}。",
+    "diagnostics.openLogFolder": "ログフォルダーを開く",
+    "diagnostics.openLogFolder.unavailable": "このセッションで有効なログフォルダーはありません。",
+    "startup.openProfileFolder": "プロファイルフォルダーを開く",
+    "startup.openFolderFailed": "フォルダーを開けませんでした。"
   }
 }

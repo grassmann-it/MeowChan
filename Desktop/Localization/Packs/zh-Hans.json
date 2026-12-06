@@ -7448,6 +7448,10 @@
     "booru.bulk.pageShort": "下载本页",
     "booru.bulk.pageHint": "将当前页面已加载的帖子加入队列，不发送新的搜索请求。",
     "booru.bulk.pageRunning": "正在将“{1}”第 {0} 页加入队列：已检查帖子 {2}，已入队 {3}。",
-    "booru.bulk.pageResult": "下载“{1}”第 {0} 页：帖子 {2}，已入队 {3}，已在队列 {4}，已保存 {5}，无原图 {6}，失败 {7}。"
+    "booru.bulk.pageResult": "下载“{1}”第 {0} 页：帖子 {2}，已入队 {3}，已在队列 {4}，已保存 {5}，无原图 {6}，失败 {7}。",
+    "diagnostics.openLogFolder": "打开日志文件夹",
+    "diagnostics.openLogFolder.unavailable": "此会话没有活动的日志文件夹。",
+    "startup.openProfileFolder": "打开配置文件文件夹",
+    "startup.openFolderFailed": "无法打开该文件夹。"
   }
 }

@@ -2918,6 +2918,32 @@ vom Proxy.
 -->
 <!-- RELEASE-GALLERY-1.2.0:END -->
 
+### Log files / Protokolldateien
+
+**Open log folder** opens the folder with MeowChan's log files in your file manager. You find it under
+**Status → Diagnostics**, in **About** and in the start-error window (together with **Open profile folder**
+when the profile settings need recovery). The action is disabled when the session writes no log files.
+Log files stay on your computer and are never sent anywhere.
+
+| Platform | Log folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\MeowChan\Logs` |
+| macOS | `~/Library/Logs/MeowChan` |
+| Linux | `$XDG_STATE_HOME/MeowChan/logs` (fallback `~/.local/state/MeowChan/logs`) |
+
+Each file (`meowchan-*.log`) holds up to **8 MiB**; MeowChan keeps up to **10** files and removes files older
+than **14** days. Folder sessions (`folderSession`) write no log files.
+
+**Protokollordner öffnen** öffnet den Ordner mit den Protokolldateien von MeowChan im Dateimanager. Die Aktion
+steht unter **Status → Diagnose**, in **Über** und im Startfehlerfenster (dort zusammen mit **Profilordner öffnen**,
+wenn die Profileinstellungen wiederhergestellt werden müssen). Schreibt die Sitzung keine Protokolldateien, ist sie
+deaktiviert. Die Dateien bleiben auf Ihrem Rechner und werden nirgends hingeschickt.
+
+Pfade: Windows `%LOCALAPPDATA%\MeowChan\Logs`, macOS `~/Library/Logs/MeowChan`, Linux
+`$XDG_STATE_HOME/MeowChan/logs` (Ersatz `~/.local/state/MeowChan/logs`). Jede Datei (`meowchan-*.log`) umfasst bis
+zu **8 MiB**; MeowChan behält bis zu **10** Dateien und löscht Dateien nach **14** Tagen. Ordner-Sitzungen
+(`folderSession`) schreiben keine Protokolldateien.
+
 ### Statistics and disk traffic
 
 Open **Status → Statistics** from the **Status** button (in **More** when the footer has no

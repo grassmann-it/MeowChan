@@ -7591,6 +7591,10 @@
     "booru.bulk.pageShort": "Scarica pagina",
     "booru.bulk.pageHint": "Mette in coda i post caricati nella pagina corrente senza inviare una nuova richiesta di ricerca.",
     "booru.bulk.pageRunning": "Accodamento della pagina {0} di «{1}»: post controllati {2}, in coda {3}.",
-    "booru.bulk.pageResult": "Scarica pagina {0} di «{1}»: post {2}, in coda {3}, già in coda {4}, già salvati {5}, senza originale offerto {6}, falliti {7}."
+    "booru.bulk.pageResult": "Scarica pagina {0} di «{1}»: post {2}, in coda {3}, già in coda {4}, già salvati {5}, senza originale offerto {6}, falliti {7}.",
+    "diagnostics.openLogFolder": "Apri cartella dei log",
+    "diagnostics.openLogFolder.unavailable": "Nessuna cartella dei log è attiva per questa sessione.",
+    "startup.openProfileFolder": "Apri cartella del profilo",
+    "startup.openFolderFailed": "Impossibile aprire la cartella."
   }
 }

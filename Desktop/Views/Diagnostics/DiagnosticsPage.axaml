@@ -58,6 +58,7 @@
                 <Button x:Name="RetryDiagnosticFilteredButton" wv:WorkViewElement.Id="diagnostics.toolbar.retry-filtered" Click="OnRetryDiagnosticFiltered" />
                 <Button x:Name="CopyDiagnosticButton" wv:WorkViewElement.Id="diagnostics.toolbar.copy" Tag="diagnostics.copy" Classes="localized bar-flat" Click="OnCopyClick" ToolTip.ShowOnDisabled="True" />
                 <Button x:Name="OpenDiagnosticWatchButton" wv:WorkViewElement.Id="diagnostics.toolbar.show-in-downloads" Tag="diagnostics.openWatch" Classes="localized bar-flat" Click="OnOpenWatchClick" ToolTip.ShowOnDisabled="True" />
+                <Button x:Name="OpenLogFolderButton" Classes="bar-flat" Click="OnOpenLogFolderClick" ToolTip.ShowOnDisabled="True" />
                 <Button x:Name="DiagnosticMoreButton" Classes="bar-flat" wv:WorkViewElement.Id="diagnostics.toolbar.more" IsVisible="False" Click="OnDiagnosticMoreClick" />
             </WrapPanel>
         </StackPanel>

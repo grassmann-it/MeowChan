@@ -235,7 +235,8 @@ public partial class App : Application
             _ => startupLanguage
         };
         Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(language, CultureInfo.CurrentUICulture));
-        ShowStartupFailure(desktop, new(StartupFailureMessage(error)));
+        string? profileDirectory = error is SettingsRecoveryRequiredException recovery ? recovery.ProfileDirectory : null;
+        ShowStartupFailure(desktop, new StartupErrorWindow(StartupFailureMessage(error), null, profileDirectory, DesktopLog.Directory));
     }
 
     internal static string StartupFailureMessage(Exception error) => error switch
@@ -460,7 +461,7 @@ public partial class App : Application
         // Video preflight runs before the profile opens, so only bundled languages and the OS culture are available.
         Texts.Initialize();
         Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(null, CultureInfo.CurrentUICulture));
-        return new(Texts.T(video.MessageKey));
+        return new StartupErrorWindow(Texts.T(video.MessageKey), null, null, DesktopLog.Directory);
     }
 
     private static void ShowStartupFailure(IClassicDesktopStyleApplicationLifetime desktop, StartupErrorWindow error)

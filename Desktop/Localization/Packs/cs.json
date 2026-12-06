@@ -7659,6 +7659,10 @@
     "booru.bulk.pageShort": "Stáhnout stránku",
     "booru.bulk.pageHint": "Zařadí do fronty načtené příspěvky z aktuální stránky bez odeslání nového dotazu hledání.",
     "booru.bulk.pageRunning": "Řadí se do fronty stránka {0} z „{1}“: zkontrolované příspěvky {2}, ve frontě {3}.",
-    "booru.bulk.pageResult": "Stažení stránky {0} z „{1}“: příspěvky {2}, ve frontě {3}, už ve frontě {4}, už uloženo {5}, bez nabízeného originálu {6}, selhalo {7}."
+    "booru.bulk.pageResult": "Stažení stránky {0} z „{1}“: příspěvky {2}, ve frontě {3}, už ve frontě {4}, už uloženo {5}, bez nabízeného originálu {6}, selhalo {7}.",
+    "diagnostics.openLogFolder": "Otevřít složku protokolů",
+    "diagnostics.openLogFolder.unavailable": "Pro tuto relaci není aktivní žádná složka protokolů.",
+    "startup.openProfileFolder": "Otevřít složku profilu",
+    "startup.openFolderFailed": "Složku se nepodařilo otevřít."
   }
 }

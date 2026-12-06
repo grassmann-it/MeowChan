@@ -7591,6 +7591,10 @@
     "booru.bulk.pageShort": "Baixar página",
     "booru.bulk.pageHint": "Coloca na fila os posts carregados da página atual sem enviar uma nova solicitação de pesquisa.",
     "booru.bulk.pageRunning": "Colocando na fila a página {0} de “{1}”: posts verificados {2}, na fila {3}.",
-    "booru.bulk.pageResult": "Baixar página {0} de “{1}”: posts {2}, na fila {3}, já na fila {4}, já salvos {5}, sem original oferecido {6}, com falha {7}."
+    "booru.bulk.pageResult": "Baixar página {0} de “{1}”: posts {2}, na fila {3}, já na fila {4}, já salvos {5}, sem original oferecido {6}, com falha {7}.",
+    "diagnostics.openLogFolder": "Abrir pasta de logs",
+    "diagnostics.openLogFolder.unavailable": "Nenhuma pasta de logs está ativa nesta sessão.",
+    "startup.openProfileFolder": "Abrir pasta do perfil",
+    "startup.openFolderFailed": "Não foi possível abrir a pasta."
   }
 }

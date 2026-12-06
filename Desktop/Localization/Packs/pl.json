@@ -7659,6 +7659,10 @@
     "booru.bulk.pageShort": "Pobierz stronę",
     "booru.bulk.pageHint": "Dodaje do kolejki wczytane posty z bieżącej strony bez wysyłania nowego zapytania wyszukiwania.",
     "booru.bulk.pageRunning": "Kolejkowanie strony {0} z „{1}”: sprawdzone posty {2}, w kolejce {3}.",
-    "booru.bulk.pageResult": "Pobieranie strony {0} z „{1}”: posty {2}, w kolejce {3}, już w kolejce {4}, już zapisane {5}, bez oferowanego oryginału {6}, nieudane {7}."
+    "booru.bulk.pageResult": "Pobieranie strony {0} z „{1}”: posty {2}, w kolejce {3}, już w kolejce {4}, już zapisane {5}, bez oferowanego oryginału {6}, nieudane {7}.",
+    "diagnostics.openLogFolder": "Otwórz folder dzienników",
+    "diagnostics.openLogFolder.unavailable": "Dla tej sesji nie jest aktywny żaden folder dzienników.",
+    "startup.openProfileFolder": "Otwórz folder profilu",
+    "startup.openFolderFailed": "Nie można otworzyć folderu."
   }
 }

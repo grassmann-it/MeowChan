@@ -7585,6 +7585,10 @@
     "booru.bulk.pageShort": "Descargar página",
     "booru.bulk.pageHint": "Pone en cola las publicaciones cargadas de la página actual sin enviar una nueva solicitud de búsqueda.",
     "booru.bulk.pageRunning": "Poniendo en cola la página {0} de «{1}»: publicaciones comprobadas {2}, en cola {3}.",
-    "booru.bulk.pageResult": "Descargar página {0} de «{1}»: publicaciones {2}, en cola {3}, ya en cola {4}, ya guardadas {5}, sin original ofrecido {6}, fallidas {7}."
+    "booru.bulk.pageResult": "Descargar página {0} de «{1}»: publicaciones {2}, en cola {3}, ya en cola {4}, ya guardadas {5}, sin original ofrecido {6}, fallidas {7}.",
+    "diagnostics.openLogFolder": "Abrir carpeta de registros",
+    "diagnostics.openLogFolder.unavailable": "No hay ninguna carpeta de registros activa en esta sesión.",
+    "startup.openProfileFolder": "Abrir carpeta del perfil",
+    "startup.openFolderFailed": "No se pudo abrir la carpeta."
   }
 }
