@@ -170,12 +170,18 @@ public partial class RulesPage
         RuleWizardBackButton.IsVisible = open && step != RuleWizardStep.Scope;
         RuleWizardNextButton.IsVisible = open && step == RuleWizardStep.Settings;
         OpenNewRuleScopeButton.IsVisible = open && step == RuleWizardStep.Scope;
-        // Discard and Save belong to the chosen scope's draft: steps 2 and 3. In step 1 nothing is drafted yet.
+        // A-RU (Aktions-Audit 1.2.0): Weiter/Speichern nur im passenden Schritt. Step 1 continues with "Next" (opens the chosen
+        // scope), step 2 with "Review" (shows step 3); only the review step concludes with Save, next to its field-by-field
+        // preview. Discard belongs to the chosen scope's draft: steps 2 and 3 (in step 1 nothing is drafted yet). The step's
+        // forward action carries the one emphasis (sketch: [Zurück] [Verwerfen] [*Weiter]), so no two entries compete.
         bool draftSteps = open && step != RuleWizardStep.Scope;
         DiscardRuleButton.IsVisible = draftSteps;
-        SaveRuleButton.IsVisible = draftSteps;
+        SaveRuleButton.IsVisible = open && step == RuleWizardStep.Review;
         RuleWizardBackButton.IsEnabled = IsEditable;
         RuleWizardNextButton.IsEnabled = IsEditable;
+        OpenNewRuleScopeButton.Classes.Set("primary", open && step == RuleWizardStep.Scope);
+        RuleWizardNextButton.Classes.Set("primary", open && step == RuleWizardStep.Settings);
+        SaveRuleButton.Classes.Set("primary", open && step == RuleWizardStep.Review);
         foreach ((Button chip, RuleWizardStep value) in new[]
         {
             (RuleWizardStepScope, RuleWizardStep.Scope), (RuleWizardStepSettings, RuleWizardStep.Settings), (RuleWizardStepReview, RuleWizardStep.Review)
