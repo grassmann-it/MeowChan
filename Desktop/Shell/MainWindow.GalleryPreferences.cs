@@ -51,6 +51,9 @@ public partial class MainWindow
         _gallery?.ConfigureBackground(_config.GalleryBackground);
         if (_gallery != null) _gallery.ControlsIdleHideMs = _config.ControlsIdleHideMs;
         if (_gallery != null) _gallery.VideoSeekStepSeconds = _config.GalleryVideoSeekStepSeconds;
+        if (_gallery != null) _gallery.VideoSeekShortSeconds = _config.GalleryVideoSeekShortSeconds;
+        if (_gallery != null) _gallery.VideoSeekFarSeconds = _config.GalleryVideoSeekFarSeconds;
+        if (_gallery != null) _gallery.VideoVolumeWheelStep = _config.GalleryVideoVolumeWheelStep;
         if (_gallery != null) _gallery.StatusDwellMs = _config.GalleryStatusDwellMs;
         if (_gallery != null) _gallery.PostTagChipLimit = _config.GalleryPostTagChipLimit;
         if (_gallery != null) _gallery.PanelWidth = GalleryPanelWidthPreference();

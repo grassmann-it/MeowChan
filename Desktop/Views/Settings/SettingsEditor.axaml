@@ -907,6 +907,42 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="GalleryVideoSeekShortSecondsFieldLabel" Text="{Binding GalleryVideoSeekShortSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding GalleryVideoSeekShortSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                            <desktop:SettingsNumberInput x:Name="GalleryVideoSeekShortSecondsInput" Value="{Binding GalleryVideoSeekShortSeconds, Mode=TwoWay}" Minimum="1" Maximum="60" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=GalleryVideoSeekShortSecondsFieldLabel}" AutomationProperties.Name="{Binding GalleryVideoSeekShortSecondsLabel}" AutomationProperties.HelpText="{Binding GalleryVideoSeekShortSecondsHelp}" />
+                            <TextBlock x:Name="GalleryVideoSeekShortSecondsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                        </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="GalleryVideoSeekFarSecondsFieldLabel" Text="{Binding GalleryVideoSeekFarSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding GalleryVideoSeekFarSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                            <desktop:SettingsNumberInput x:Name="GalleryVideoSeekFarSecondsInput" Value="{Binding GalleryVideoSeekFarSeconds, Mode=TwoWay}" Minimum="5" Maximum="300" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=GalleryVideoSeekFarSecondsFieldLabel}" AutomationProperties.Name="{Binding GalleryVideoSeekFarSecondsLabel}" AutomationProperties.HelpText="{Binding GalleryVideoSeekFarSecondsHelp}" />
+                            <TextBlock x:Name="GalleryVideoSeekFarSecondsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                        </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="GalleryVideoVolumeWheelStepFieldLabel" Text="{Binding GalleryVideoVolumeWheelStepLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding GalleryVideoVolumeWheelStepHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                            <desktop:SettingsNumberInput x:Name="GalleryVideoVolumeWheelStepInput" Value="{Binding GalleryVideoVolumeWheelStep, Mode=TwoWay}" Minimum="1" Maximum="25" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=GalleryVideoVolumeWheelStepFieldLabel}" AutomationProperties.Name="{Binding GalleryVideoVolumeWheelStepLabel}" AutomationProperties.HelpText="{Binding GalleryVideoVolumeWheelStepHelp}" />
+                            <TextBlock x:Name="GalleryVideoVolumeWheelStepInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                        </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="GalleryMediaFocusFieldLabel" Text="{Binding GalleryMediaFocusLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch x:Name="GalleryMediaFocusInput" IsChecked="{Binding GalleryMediaFocus, Mode=TwoWay}" AutomationProperties.Name="{Binding GalleryMediaFocusLabel}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=GalleryMediaFocusFieldLabel}" />

@@ -58,6 +58,9 @@ public partial class SettingsEditor
     private decimal? _galleryFilmstripHeight = Config.GalleryFilmstripHeightDefault;
     private decimal? _galleryFilmstripPreload = Config.GalleryFilmstripPreloadDefault;
     private decimal? _galleryVideoSeekStepSeconds = Config.GalleryVideoSeekStepSecondsDefault;
+    private decimal? _galleryVideoSeekShortSeconds = Config.GalleryVideoSeekShortSecondsDefault;
+    private decimal? _galleryVideoSeekFarSeconds = Config.GalleryVideoSeekFarSecondsDefault;
+    private decimal? _galleryVideoVolumeWheelStep = Config.GalleryVideoVolumeWheelStepDefault;
     private decimal? _mediaBadgeCollapseBelow = Config.MediaBadgeCollapseBelowDefault;
     private decimal? _mediaBadgeHideBelow = Config.MediaBadgeHideBelowDefault;
     private decimal? _mediaBadgeMaxPerCorner = Config.MediaBadgeMaxPerCornerDefault;
@@ -101,6 +104,9 @@ public partial class SettingsEditor
     public bool MediaFocusHidesHeader { get => _mediaFocusHidesHeader; set => SetField(ref _mediaFocusHidesHeader, value, nameof(MediaFocusHidesHeader)); }
     public decimal? GalleryFilmstripHeight { get => _galleryFilmstripHeight; set => SetField(ref _galleryFilmstripHeight, value, nameof(GalleryFilmstripHeight)); }
     public decimal? GalleryFilmstripPreload { get => _galleryFilmstripPreload; set => SetField(ref _galleryFilmstripPreload, value, nameof(GalleryFilmstripPreload)); }
+    public decimal? GalleryVideoSeekShortSeconds { get => _galleryVideoSeekShortSeconds; set => SetField(ref _galleryVideoSeekShortSeconds, value, nameof(GalleryVideoSeekShortSeconds)); }
+    public decimal? GalleryVideoSeekFarSeconds { get => _galleryVideoSeekFarSeconds; set => SetField(ref _galleryVideoSeekFarSeconds, value, nameof(GalleryVideoSeekFarSeconds)); }
+    public decimal? GalleryVideoVolumeWheelStep { get => _galleryVideoVolumeWheelStep; set => SetField(ref _galleryVideoVolumeWheelStep, value, nameof(GalleryVideoVolumeWheelStep)); }
     public decimal? GalleryVideoSeekStepSeconds { get => _galleryVideoSeekStepSeconds; set => SetField(ref _galleryVideoSeekStepSeconds, value, nameof(GalleryVideoSeekStepSeconds)); }
     public decimal? MediaBadgeCollapseBelow { get => _mediaBadgeCollapseBelow; set => SetField(ref _mediaBadgeCollapseBelow, value, nameof(MediaBadgeCollapseBelow)); }
     public decimal? MediaBadgeHideBelow { get => _mediaBadgeHideBelow; set => SetField(ref _mediaBadgeHideBelow, value, nameof(MediaBadgeHideBelow)); }
@@ -175,6 +181,15 @@ public partial class SettingsEditor
     public string GalleryVideoSeekStepSecondsLabel => Texts.T("settings.galleryVideoSeekStep");
     public string GalleryVideoSeekStepSecondsHint => Texts.T("settings.galleryVideoSeekStepHint",
         Config.GalleryVideoSeekStepSecondsDefault, Config.GalleryVideoSeekStepSecondsMinimum, Config.GalleryVideoSeekStepSecondsMaximum);
+    public string GalleryVideoSeekShortSecondsLabel => Texts.T("settings.videoSeekShortSeconds");
+    public string GalleryVideoSeekShortSecondsHint => Texts.T("settings.videoSeekShortSecondsHint",
+        Config.GalleryVideoSeekShortSecondsDefault, Config.GalleryVideoSeekShortSecondsMinimum, Config.GalleryVideoSeekShortSecondsMaximum);
+    public string GalleryVideoSeekFarSecondsLabel => Texts.T("settings.videoSeekFarSeconds");
+    public string GalleryVideoSeekFarSecondsHint => Texts.T("settings.videoSeekFarSecondsHint",
+        Config.GalleryVideoSeekFarSecondsDefault, Config.GalleryVideoSeekFarSecondsMinimum, Config.GalleryVideoSeekFarSecondsMaximum);
+    public string GalleryVideoVolumeWheelStepLabel => Texts.T("settings.videoVolumeWheelStep");
+    public string GalleryVideoVolumeWheelStepHint => Texts.T("settings.videoVolumeWheelStepHint",
+        Config.GalleryVideoVolumeWheelStepDefault, Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum);
     public string MediaBadgeCollapseBelowLabel => Texts.T("settings.mediaBadgeCollapseBelow");
     public string MediaBadgeCollapseBelowHint => Texts.T("settings.mediaBadgeCollapseBelowHint",
         Config.MediaBadgeCollapseBelowDefault, Config.MediaBadgeCollapseBelowMinimum, Config.MediaBadgeCollapseBelowMaximum);
@@ -205,6 +220,9 @@ public partial class SettingsEditor
     public string GalleryFilmstripHeightHelp => FieldHelp(nameof(GalleryFilmstripHeightInput), Texts.T("settings.unitDip") + ". " + GalleryFilmstripHeightHint);
     public string GalleryFilmstripPreloadHelp => FieldHelp(nameof(GalleryFilmstripPreloadInput), Texts.T("settings.unitCount") + ". " + GalleryFilmstripPreloadHint);
     public string GalleryVideoSeekStepSecondsHelp => FieldHelp(nameof(GalleryVideoSeekStepSecondsInput), Texts.T("settings.unitSeconds") + ". " + GalleryVideoSeekStepSecondsHint);
+    public string GalleryVideoSeekShortSecondsHelp => FieldHelp(nameof(GalleryVideoSeekShortSecondsInput), Texts.T("settings.unitSeconds") + ". " + GalleryVideoSeekShortSecondsHint);
+    public string GalleryVideoSeekFarSecondsHelp => FieldHelp(nameof(GalleryVideoSeekFarSecondsInput), Texts.T("settings.unitSeconds") + ". " + GalleryVideoSeekFarSecondsHint);
+    public string GalleryVideoVolumeWheelStepHelp => FieldHelp(nameof(GalleryVideoVolumeWheelStepInput), GalleryVideoVolumeWheelStepHint);
     public string MediaBadgeCollapseBelowHelp => FieldHelp(nameof(MediaBadgeCollapseBelowInput), Texts.T("settings.unitDip") + ". " + MediaBadgeCollapseBelowHint);
     public string MediaBadgeHideBelowHelp => FieldHelp(nameof(MediaBadgeHideBelowInput), Texts.T("settings.unitDip") + ". " + MediaBadgeHideBelowHint);
     public string MediaBadgeMaxPerCornerHelp => FieldHelp(nameof(MediaBadgeMaxPerCornerInput), Texts.T("settings.unitCount") + ". " + MediaBadgeMaxPerCornerHint);
@@ -217,6 +235,7 @@ public partial class SettingsEditor
     {
         nameof(GallerySlideshowVideoSecondsHelp), nameof(GallerySlideshowVideoRepeatsHelp), nameof(ControlsIdleHideMsHelp),
         nameof(GalleryFilmstripHeightHelp), nameof(GalleryFilmstripPreloadHelp), nameof(GalleryVideoSeekStepSecondsHelp),
+        nameof(GalleryVideoSeekShortSecondsHelp), nameof(GalleryVideoSeekFarSecondsHelp), nameof(GalleryVideoVolumeWheelStepHelp),
         nameof(MediaBadgeCollapseBelowHelp), nameof(MediaBadgeHideBelowHelp), nameof(MediaBadgeMaxPerCornerHelp), nameof(GalleryStatusDwellMsHelp),
         nameof(GalleryFilmstripTileGapHelp), nameof(GalleryPostTagChipLimitHelp), nameof(HeaderTaglineIntervalMinutesHelp)
     };
@@ -231,6 +250,8 @@ public partial class SettingsEditor
         nameof(TileHoverPreviewLabel), nameof(TileHoverPreviewHint),
         nameof(GalleryFilmstripPreloadLabel), nameof(GalleryFilmstripPreloadHint), nameof(MediaFocusHidesHeaderLabel), nameof(MediaFocusHidesHeaderHint),
         nameof(GalleryLayoutResetLabel), nameof(GalleryLayoutResetHint), nameof(GalleryVideoSeekStepSecondsLabel), nameof(GalleryVideoSeekStepSecondsHint),
+        nameof(GalleryVideoSeekShortSecondsLabel), nameof(GalleryVideoSeekShortSecondsHint), nameof(GalleryVideoSeekFarSecondsLabel), nameof(GalleryVideoSeekFarSecondsHint),
+        nameof(GalleryVideoVolumeWheelStepLabel), nameof(GalleryVideoVolumeWheelStepHint),
         nameof(MediaBadgeCollapseBelowLabel), nameof(MediaBadgeCollapseBelowHint), nameof(MediaBadgeHideBelowLabel), nameof(MediaBadgeHideBelowHint),
         nameof(MediaBadgeMaxPerCornerLabel), nameof(MediaBadgeMaxPerCornerHint), nameof(GalleryStatusDwellMsLabel), nameof(GalleryStatusDwellMsHint),
         nameof(GalleryFilmstripTileGapLabel), nameof(GalleryFilmstripTileGapHint), nameof(GalleryPostTagChipLimitLabel), nameof(GalleryPostTagChipLimitHint),
@@ -337,6 +358,12 @@ public partial class SettingsEditor
         ResetNumber(GalleryFilmstripPreloadInput, config.GalleryFilmstripPreload);
         GalleryVideoSeekStepSeconds = config.GalleryVideoSeekStepSeconds;
         ResetNumber(GalleryVideoSeekStepSecondsInput, config.GalleryVideoSeekStepSeconds);
+        GalleryVideoSeekShortSeconds = config.GalleryVideoSeekShortSeconds;
+        ResetNumber(GalleryVideoSeekShortSecondsInput, config.GalleryVideoSeekShortSeconds);
+        GalleryVideoSeekFarSeconds = config.GalleryVideoSeekFarSeconds;
+        ResetNumber(GalleryVideoSeekFarSecondsInput, config.GalleryVideoSeekFarSeconds);
+        GalleryVideoVolumeWheelStep = config.GalleryVideoVolumeWheelStep;
+        ResetNumber(GalleryVideoVolumeWheelStepInput, config.GalleryVideoVolumeWheelStep);
         MediaBadgeCollapseBelow = config.MediaBadgeCollapseBelow;
         ResetNumber(MediaBadgeCollapseBelowInput, config.MediaBadgeCollapseBelow);
         MediaBadgeHideBelow = config.MediaBadgeHideBelow;
@@ -373,6 +400,9 @@ public partial class SettingsEditor
         candidate.GalleryPostTagChipLimit = GetInteger(GalleryPostTagChipLimit, GalleryPostTagChipLimitLabel, Config.GalleryPostTagChipLimitMinimum, Config.GalleryPostTagChipLimitMaximum);
         candidate.GalleryFilmstripPreload = GetInteger(GalleryFilmstripPreload, GalleryFilmstripPreloadLabel, Config.GalleryFilmstripPreloadMinimum, Config.GalleryFilmstripPreloadMaximum);
         candidate.GalleryVideoSeekStepSeconds = GetInteger(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsLabel, Config.GalleryVideoSeekStepSecondsMinimum, Config.GalleryVideoSeekStepSecondsMaximum);
+        candidate.GalleryVideoSeekShortSeconds = GetInteger(GalleryVideoSeekShortSeconds, GalleryVideoSeekShortSecondsLabel, Config.GalleryVideoSeekShortSecondsMinimum, Config.GalleryVideoSeekShortSecondsMaximum);
+        candidate.GalleryVideoSeekFarSeconds = GetInteger(GalleryVideoSeekFarSeconds, GalleryVideoSeekFarSecondsLabel, Config.GalleryVideoSeekFarSecondsMinimum, Config.GalleryVideoSeekFarSecondsMaximum);
+        candidate.GalleryVideoVolumeWheelStep = GetInteger(GalleryVideoVolumeWheelStep, GalleryVideoVolumeWheelStepLabel, Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum);
         candidate.MediaBadgeCollapseBelow = GetInteger(MediaBadgeCollapseBelow, MediaBadgeCollapseBelowLabel, Config.MediaBadgeCollapseBelowMinimum, Config.MediaBadgeCollapseBelowMaximum);
         candidate.MediaBadgeHideBelow = GetInteger(MediaBadgeHideBelow, MediaBadgeHideBelowLabel, Config.MediaBadgeHideBelowMinimum, Config.MediaBadgeHideBelowMaximum);
         candidate.MediaBadgeMaxPerCorner = GetInteger(MediaBadgeMaxPerCorner, MediaBadgeMaxPerCornerLabel, Config.MediaBadgeMaxPerCornerMinimum, Config.MediaBadgeMaxPerCornerMaximum);
@@ -400,6 +430,12 @@ public partial class SettingsEditor
             Config.GalleryFilmstripPreloadMinimum, Config.GalleryFilmstripPreloadMaximum, true);
         yield return (GalleryVideoSeekStepSecondsInput, GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsLabel, Texts.T("settings.unitSeconds"),
             Config.GalleryVideoSeekStepSecondsMinimum, Config.GalleryVideoSeekStepSecondsMaximum, true);
+        yield return (GalleryVideoSeekShortSecondsInput, GalleryVideoSeekShortSeconds, GalleryVideoSeekShortSecondsLabel, Texts.T("settings.unitSeconds"),
+            Config.GalleryVideoSeekShortSecondsMinimum, Config.GalleryVideoSeekShortSecondsMaximum, true);
+        yield return (GalleryVideoSeekFarSecondsInput, GalleryVideoSeekFarSeconds, GalleryVideoSeekFarSecondsLabel, Texts.T("settings.unitSeconds"),
+            Config.GalleryVideoSeekFarSecondsMinimum, Config.GalleryVideoSeekFarSecondsMaximum, true);
+        yield return (GalleryVideoVolumeWheelStepInput, GalleryVideoVolumeWheelStep, GalleryVideoVolumeWheelStepLabel, Texts.T("settings.unitPercent"),
+            Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum, true);
         yield return (MediaBadgeCollapseBelowInput, MediaBadgeCollapseBelow, MediaBadgeCollapseBelowLabel, Texts.T("settings.unitDip"),
             Config.MediaBadgeCollapseBelowMinimum, Config.MediaBadgeCollapseBelowMaximum, true);
         yield return (MediaBadgeHideBelowInput, MediaBadgeHideBelow, MediaBadgeHideBelowLabel, Texts.T("settings.unitDip"),

@@ -30,6 +30,14 @@ internal sealed partial class GalleryVideoPlayer
     internal const int VolumePopupCloseDelayMs = 400;
     /// <summary>One mouse-wheel notch over the speaker changes the volume by this much (documented fixed step).</summary>
     internal const int VolumeWheelStep = 5;
+    private int _volumeWheelStep = VolumeWheelStep;
+
+    /// <summary>The volume change of one wheel notch actually used (the setting, clamped; the fixed <see cref="VolumeWheelStep"/> until configured).</summary>
+    internal int EffectiveVolumeWheelStep => _volumeWheelStep;
+
+    /// <summary>Sets the percent one mouse-wheel notch over the speaker changes the volume by (clamped to the setting's range).</summary>
+    internal void ConfigureVolumeWheelStep(int step) =>
+        _volumeWheelStep = Math.Clamp(step, Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum);
     // Next frame: the backend reports no time change for a paused step, so the time is read back after it.
     private const int FrameReadbackDelayMs = 60;
     private const string AbLoopLabel = "A·B";
@@ -164,7 +172,7 @@ internal sealed partial class GalleryVideoPlayer
         _volumeHost.AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
             if (!CanAdjustVolume || e.Delta.Y == 0) return;
-            AdjustVolumeBy(Math.Sign(e.Delta.Y) * VolumeWheelStep);
+            AdjustVolumeBy(Math.Sign(e.Delta.Y) * _volumeWheelStep);
             e.Handled = true;
         }, RoutingStrategies.Bubble);
         _volume.AddHandler(PointerPressedEvent, (_, _) => _volumeDragging = true, RoutingStrategies.Tunnel, handledEventsToo: true);

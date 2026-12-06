@@ -1440,6 +1440,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 _video.ConfigureVideoMarks(FileMetadata);
                 _video.ConfigureScrubPreview(_scrubPreviewCache);
                 _video.ConfigureSeekStep(_videoSeekStepSeconds);
+                _video.ConfigureVolumeWheelStep(_videoVolumeWheelStep);
                 _video.CleanupDiagnostic += message =>
                 {
                     if (!_viewerInteractionStopped && !_sessionCancellation.IsCancellationRequested && _videoDiagnosticEntry != null)
@@ -1910,8 +1911,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // actual owned transport sliders may opt into these four effective commands.
         if (_entry?.Kind == SavedMediaKind.Video && _video?.IsTransportInput(e.Source) == true)
         {
-            foreach (var (id, seconds) in SeekCommands)
-                if (_video.MatchesTransportShortcut(e, id)) { SeekVideo(seconds); e.Handled = true; return; }
+            foreach (string id in SeekCommandIds)
+                if (_video.MatchesTransportShortcut(e, id)) { SeekVideo(SeekSecondsForCommand(id)); e.Handled = true; return; }
             if (_video.MatchesTransportShortcut(e, "gallery.previous")) { Move(-1); e.Handled = true; return; }
             if (_video.MatchesTransportShortcut(e, "gallery.next")) { Move(1); e.Handled = true; return; }
             if (_video.MatchesTransportShortcut(e, "video.volume-up")) { AdjustVideoVolume(1); e.Handled = true; return; }
@@ -1948,8 +1949,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (CommandBindings.Matches(e, "video.volume-up")) { AdjustVideoVolume(1); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.volume-down")) { AdjustVideoVolume(-1); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.mute")) { _ = _video.ToggleMuteAsync(); e.Handled = true; return; }
-            foreach (var (id, seconds) in SeekCommands)
-                if (CommandBindings.Matches(e, id)) { SeekVideo(seconds); e.Handled = true; return; }
+            foreach (string id in SeekCommandIds)
+                if (CommandBindings.Matches(e, id)) { SeekVideo(SeekSecondsForCommand(id)); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.step-back")) { SeekVideoByStep(forward: false); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.step-forward")) { SeekVideoByStep(forward: true); e.Handled = true; return; }
             if (CommandBindings.Matches(e, "video.speed-down")) { _video.StepRate(-1); e.Handled = true; return; }
@@ -1996,9 +1997,16 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         e.Handled = true;
     }
 
-    private static readonly (string Id, int Seconds)[] SeekCommands =
+    private static readonly string[] SeekCommandIds = ["video.seek-back", "video.seek-forward", "video.seek-back-far", "video.seek-forward-far"];
+
+    /// <summary>The signed seconds one of the four seek commands jumps (the short and long jump settings); 0 for any other id.</summary>
+    internal int SeekSecondsForCommand(string id) => id switch
     {
-        ("video.seek-back", -5), ("video.seek-forward", 5), ("video.seek-back-far", -30), ("video.seek-forward-far", 30)
+        "video.seek-back" => -_videoSeekShortSeconds,
+        "video.seek-forward" => _videoSeekShortSeconds,
+        "video.seek-back-far" => -_videoSeekFarSeconds,
+        "video.seek-forward-far" => _videoSeekFarSeconds,
+        _ => 0
     };
 
     private bool CanUseVideoTransport => _interactionAvailable && !_viewerInteractionStopped && !_videoSuspended && !_mediaFailed

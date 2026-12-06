@@ -53,6 +53,7 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
         // An inline player is created to play: the activation is the user's Play (or the opted-in muted autoplay).
         Player.Configure(autoplay: true, startMuted, options.Volume);
         Player.ConfigureSeekStep(options.SeekStepSeconds);
+        Player.ConfigureVolumeWheelStep(options.VolumeWheelStep);
         // The timeline's hover preview is the gallery's (its component, cache and budget); the bar's timeline is the very slider it listens to.
         Player.ConfigureScrubPreview(scrubCache);
         // The loop switch of its place (the gallery's "Repeat video" for a video in a post, the sidebar's own for the viewer): a silent
