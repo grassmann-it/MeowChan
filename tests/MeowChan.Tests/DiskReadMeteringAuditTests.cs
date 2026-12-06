@@ -253,6 +253,62 @@ public sealed class DiskReadMeteringAuditTests
     }
 
     [Fact]
+    public async Task PreloadProofUsesAStableHandleMemoWithoutReadingAndRejectsSameLengthReplacement()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        byte[] payload = new byte[140 * 1024 + 17];
+        new Random(42).NextBytes(payload);
+        using (MemoryStream source = new(payload))
+            await new MediaStore().CommitAsync(CreateItem(board, directory.Path, "preload", payload), source, CancellationToken.None);
+        MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory.Path);
+        MediaAssetReference asset = Assert.Single(snapshot.GetPage());
+        bool supportsMemo;
+        using (FileStream opened = RegularProfileFile.OpenRead(asset.Path))
+            supportsMemo = OperatingSystem.IsWindows()
+                ? RegularProfileFile.TryGetStableWindowsHandleIdentity(opened, deniesWriters: true) != null
+                : RegularProfileFile.TryGetIdentity(opened) != null;
+        VerifiedFileMemo memo = new();
+
+        using (IntegrityReadMeter.Scope reads = IntegrityReadMeter.Measure(new BandwidthLimiter(long.MaxValue)))
+        {
+            var first = await snapshot.OpenPreloadVerifiedReadAsync(asset.AssetId, payload.Length, memo,
+                requireBuffered: true, CancellationToken.None);
+            using Stream source = first.Source;
+            Assert.True(first.IsBuffered);
+            byte[] copy = new byte[payload.Length];
+            source.ReadExactly(copy);
+            Assert.Equal(payload, copy);
+            Assert.Equal(payload.Length, reads.Bytes);
+        }
+
+        // A foreground decode can remember the same occurrence from its path. That weaker observation must not
+        // discard the stable handle proof and make the next preload read the original again.
+        memo.Remember(asset.Path, RegularProfileFile.TryGetIdentity(asset.Path), asset.Sha256);
+        using (IntegrityReadMeter.Scope reads = IntegrityReadMeter.Measure(new BandwidthLimiter(long.MaxValue)))
+        {
+            var warm = await snapshot.OpenPreloadVerifiedReadAsync(asset.AssetId, payload.Length, memo,
+                requireBuffered: false, CancellationToken.None);
+            using Stream source = warm.Source;
+            Assert.Equal(!supportsMemo, warm.IsBuffered);
+            if (supportsMemo) Assert.IsType<FileStream>(source);
+            Assert.Equal(supportsMemo ? 0L : payload.LongLength, reads.Bytes);
+        }
+
+        string replacement = asset.Path + ".replacement";
+        payload[^1] ^= 1;
+        await File.WriteAllBytesAsync(replacement, payload);
+        File.SetLastWriteTimeUtc(replacement, File.GetLastWriteTimeUtc(asset.Path));
+        File.Move(replacement, asset.Path, overwrite: true);
+        using (IntegrityReadMeter.Scope reads = IntegrityReadMeter.Measure(new BandwidthLimiter(long.MaxValue)))
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => snapshot.OpenPreloadVerifiedReadAsync(asset.AssetId,
+                payload.Length, memo, requireBuffered: false, CancellationToken.None));
+            Assert.Equal(payload.LongLength, reads.Bytes);
+        }
+    }
+
+    [Fact]
     public async Task BudgetedVerificationAndDecodeCountEachFilePassOnce()
     {
         using TempDirectory directory = new();

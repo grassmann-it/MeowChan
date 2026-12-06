@@ -201,14 +201,55 @@ public sealed class MediaAssetSnapshot
         }
     }
 
+    internal readonly record struct PreloadVerifiedRead(Stream Source, bool IsBuffered);
+
+    /// <summary>
+    /// Opens a preload source under the same verification fence as a normal read. A remembered stable handle is enough when the caller only
+    /// needs to reuse a decoded cache entry; otherwise the exact bytes are buffered once, without hashing again on a remembered handle.
+    /// </summary>
+    internal async Task<PreloadVerifiedRead> OpenPreloadVerifiedReadAsync(string assetId, long maximumBytes,
+        VerifiedFileMemo memo, bool requireBuffered, CancellationToken token)
+    {
+        var buffered = new PooledMediaSource();
+        FileStream? opened = null;
+        try
+        {
+            var proof = await OpenVerifiedReadCoreWithProofAsync(assetId, memo, token, buffered: buffered,
+                maximumBytes: maximumBytes, allowRememberedHandle: !requireBuffered).ConfigureAwait(false);
+            opened = proof.Stream;
+            if (proof.Remembered && !requireBuffered)
+            {
+                buffered.Dispose();
+                return new(opened, IsBuffered: false);
+            }
+            await opened.DisposeAsync().ConfigureAwait(false);
+            opened = null;
+            return new(buffered, IsBuffered: true);
+        }
+        catch
+        {
+            buffered.Dispose();
+            opened?.Dispose();
+            throw;
+        }
+    }
+
     private async Task<Stream> OpenVerifiedReadCoreAsync(string assetId, VerifiedFileMemo? memo,
         CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null, Action<string>? hashed = null,
         Func<int, CancellationToken, Task>? reserveRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null,
-        PooledMediaSource? buffered = null, long maximumBytes = 0, Func<bool>? allowsOpen = null)
+        PooledMediaSource? buffered = null, long maximumBytes = 0, Func<bool>? allowsOpen = null) =>
+        (await OpenVerifiedReadCoreWithProofAsync(assetId, memo, cancellationToken, directoryIdentity, hashed,
+            reserveRead, guardedOpen, buffered, maximumBytes, allowsOpen: allowsOpen).ConfigureAwait(false)).Stream;
+
+    private async Task<(FileStream Stream, bool Remembered)> OpenVerifiedReadCoreWithProofAsync(string assetId, VerifiedFileMemo? memo,
+        CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null, Action<string>? hashed = null,
+        Func<int, CancellationToken, Task>? reserveRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null,
+        PooledMediaSource? buffered = null, long maximumBytes = 0, bool allowRememberedHandle = false, Func<bool>? allowsOpen = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         FileStream? ownedStream = null;
         FileStream verifiedStream;
+        bool remembered = false;
         try
         {
             using (Diagnostics.PerformanceDiagnostics.Measure("media.original.verify", asset: assetId))
@@ -226,7 +267,8 @@ public sealed class MediaAssetSnapshot
 #pragma warning disable CA2000 // The finally closes the handle until successful verification transfers it to the caller.
                 ownedStream = OpenAssetForVerification(asset.Path, directoryIdentity, reserveRead != null, buffered != null, guardedOpen);
 #pragma warning restore CA2000
-                await VerifyOpenAssetAsync(asset, ownedStream, memo, directoryIdentity, reserveRead, buffered, hashed, cancellationToken)
+                remembered = await VerifyOpenAssetAsync(asset, ownedStream, memo, directoryIdentity, reserveRead, buffered, hashed,
+                    allowRememberedHandle, cancellationToken)
                     .ConfigureAwait(false);
                 verifiedStream = ownedStream;
             }
@@ -236,7 +278,7 @@ public sealed class MediaAssetSnapshot
         {
             ownedStream?.Dispose();
         }
-        return verifiedStream;
+        return (verifiedStream, remembered);
     }
 
     private FileStream OpenAssetForVerification(string path, ProfileDirectoryIdentity? directoryIdentity, bool relative,
@@ -256,9 +298,9 @@ public sealed class MediaAssetSnapshot
 #pragma warning restore CA2000
     }
 
-    private async Task VerifyOpenAssetAsync(MediaAssetReference asset, FileStream stream, VerifiedFileMemo? memo,
+    private async Task<bool> VerifyOpenAssetAsync(MediaAssetReference asset, FileStream stream, VerifiedFileMemo? memo,
         ProfileDirectoryIdentity? directoryIdentity, Func<int, CancellationToken, Task>? reserveRead,
-        PooledMediaSource? buffered, Action<string>? hashed, CancellationToken cancellationToken)
+        PooledMediaSource? buffered, Action<string>? hashed, bool allowRememberedHandle, CancellationToken cancellationToken)
     {
         // The identity is read before the bytes and again after them: a file that changes while it is hashed is not remembered, and a file
         // whose identity cannot be read (null) never counts as verified. On Windows a path identity is not a safe cache fence for rapid
@@ -280,9 +322,11 @@ public sealed class MediaAssetSnapshot
         if (stream.Length != asset.Length)
             throw new InvalidDataException("The recorded media asset has changed length.");
         // The identity is confirmed once more after the open, so a file swapped in between is hashed like any other.
-        if (useIdentityMemo && memo!.IsVerified(asset.Path, identity, asset.Sha256, changeSequence) && RegularProfileFile.TryGetIdentity(asset.Path) == identity)
+        bool remembered = useIdentityMemo && memo!.IsVerified(asset.Path, identity, asset.Sha256, changeSequence)
+            && RegularProfileFile.TryGetIdentity(asset.Path) == identity;
+        if (remembered)
         {
-            if (buffered != null)
+            if (buffered != null && !allowRememberedHandle)
             {
                 await buffered.LoadAsync(stream, asset.Length, cancellationToken).ConfigureAwait(false);
                 if (RegularProfileFile.TryGetIdentity(stream) != identity || RegularProfileFile.TryGetIdentity(asset.Path) != identity)
@@ -311,6 +355,7 @@ public sealed class MediaAssetSnapshot
         if (ProfileDirectory != null && RegularProfileFile.TryGetIdentity(stream) is { } opened
             && RegularProfileFile.TryGetIdentity(asset.Path) != opened)
             throw new IOException("The recorded media file changed while it was being opened.");
+        return remembered;
     }
 
     internal static async Task<byte[]> HashAssetAsync(string path, Stream stream, CancellationToken token, Action<string>? hashed)

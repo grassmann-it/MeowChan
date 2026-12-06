@@ -236,6 +236,43 @@ public sealed class GalleryCacheIntegrityTests
     }
 
     [Fact]
+    public async Task ARepeatedWarmPreloadCacheHitReadsNoOriginalBytes()
+    {
+        using TempDirectory temp = new();
+        byte[] bytes = new byte[128 * 1024 + 17];
+        new Random(42).NextBytes(bytes);
+        GalleryEntry shown = await EntryAsync(Path.Combine(temp.Path, "shown"), "image.png", "shown image"u8.ToArray());
+        GalleryEntry neighbor = await EntryAsync(Path.Combine(temp.Path, "neighbor"), "image.png", bytes);
+        GalleryImageCache<Img> cache = new(image => image.Size, Budget);
+        int decodes = 0;
+        GalleryPreloader<Img> preloader = new(cache, (_, source, _, _) =>
+        {
+            decodes++;
+            byte[] copy = new byte[bytes.Length];
+            source.ReadExactly(copy);
+            Assert.Equal(bytes, copy);
+            return Task.FromResult((new Img(100, 100), Info));
+        }, TimeSpan.Zero);
+        GalleryPreloadWindow window = GalleryPreloadWindow.Capture([shown, neighbor], 0, ahead: 1, behind: 0);
+        IntegrityReadMeter.Scope? coldReads = null;
+        IntegrityReadMeter.Scope? warmReads = null;
+        try
+        {
+            await preloader.Schedule(window, Fit, measureBackgroundReads: () =>
+                coldReads = IntegrityReadMeter.Measure(new BandwidthLimiter(long.MaxValue)));
+            Assert.Equal(1, decodes);
+            Assert.Equal(bytes.Length, Assert.IsType<IntegrityReadMeter.Scope>(coldReads).Bytes);
+
+            await preloader.Schedule(window, Fit, measureBackgroundReads: () =>
+                warmReads = IntegrityReadMeter.Measure(new BandwidthLimiter(long.MaxValue)));
+            Assert.Equal(1, decodes);
+            Assert.Equal(0L, Assert.IsType<IntegrityReadMeter.Scope>(warmReads).Bytes);
+            Assert.Equal(1, cache.Count);
+        }
+        finally { cache.Clear(); }
+    }
+
+    [Fact]
     public Task ZeroDelayPreloadWithCompletedWarmVerificationRunsFileChecksOffTheCallerContext() => OnUiContextAsync(async ui =>
     {
         using TempDirectory temp = new();

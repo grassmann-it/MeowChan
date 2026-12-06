@@ -158,25 +158,26 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
                 bool hasCandidate = _cache.HasCandidate(key, fit);
                 GalleryImageCache.FileValidity? validity = GalleryImageCache.Capture(entry, _cache.IdentityOf); // before the decode reads the file
                 if (validity == null) { _cache.InvalidateSource(key, entry.Asset.Path); continue; }
-                if (hasCandidate && !OperatingSystem.IsWindows() && validity.IsRemembered(_cache.VerifiedFiles))
-                {
-                    long kept = _cache.Touch(key, fit, validity);
-                    if (kept >= 0) { window += kept; continue; }
-                }
                 (T bitmap, GalleryImageInfo info) decoded;
                 try
                 {
-                    using Stream verified = await entry.Manifest.OpenBufferedVerifiedReadAsync(entry.Asset.AssetId,
-                        Config.MediaDecoderOptions.Current.ImageBytes, token).ConfigureAwait(false);
+                    // A kept bitmap needs only the stable handle proof. A cold decode still receives one buffered,
+                    // verified snapshot; a remembered handle is loaded without a second hash in that case.
+                    MediaAssetSnapshot.PreloadVerifiedRead read = await entry.Manifest.OpenPreloadVerifiedReadAsync(
+                        entry.Asset.AssetId, Config.MediaDecoderOptions.Current.ImageBytes, _cache.VerifiedFiles, requireBuffered: !hasCandidate,
+                        token).ConfigureAwait(false);
+                    using Stream verified = read.Source;
                     // The candidate can become invalid or be evicted while verifying. A fallback decode
                     // uses the same verified bytes, not a second pass over the original.
                     if (!validity.IsCurrent()) continue;
                     if (hasCandidate)
                     {
-                        GalleryImageCache.RememberVerified(_cache, validity);
                         long kept = _cache.Touch(key, fit, validity);
                         if (kept >= 0) { window += kept; continue; }
                     }
+                    // A remembered handle carried no bytes. If its candidate disappeared meanwhile, leave the
+                    // decode to the next preload instead of reading the original a second time.
+                    if (!read.IsBuffered) continue;
                     // No I/O or budget waits on the codec gate. The RIFF probe and Skia only seek in memory.
                     if (GifFrameDecoder.IsAnimatedWebp(verified, token)) continue;
                     decoded = await _decode(entry, verified, fit, token).ConfigureAwait(false);
@@ -194,7 +195,8 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
                 }
                 // A replacement during decode is not a cacheable proof. The decoder's result is not shown by the preloader.
                 if (decoded.info.StillFrame || !validity.IsCurrent()) { decoded.bitmap.Dispose(); continue; }
-                GalleryImageCache.RememberVerified(_cache, validity);
+                // The manifest reader already remembered the exact verified handle. Do not replace that stable
+                // proof with the weaker path identity captured before the open.
                 // Keep it (the lease of Add is not needed: nobody shows it yet) and let go of it.
                 T stored = _cache.Add(key, decoded.bitmap, decoded.info, validity);
                 window += _cache.BytesOf(stored);

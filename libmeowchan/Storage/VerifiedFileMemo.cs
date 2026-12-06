@@ -49,6 +49,11 @@ internal sealed class VerifiedFileMemo
         if (identity is not { } current) return;
         lock (_gate)
         {
+            // A Windows handle proof includes the filesystem change sequence. A later path-only observation of the
+            // same occurrence must not downgrade it and force the next preload to hash the original again.
+            if (changeSequence is null && _files.TryGetValue(path, out Stamp existing)
+                && existing.ChangeSequence is not null && existing.Identity == current
+                && string.Equals(existing.Sha256, sha256, StringComparison.OrdinalIgnoreCase)) return;
             if (!_files.ContainsKey(path)) _order.Enqueue(path);
             _files[path] = new Stamp(current, sha256, changeSequence);
             Trim();
