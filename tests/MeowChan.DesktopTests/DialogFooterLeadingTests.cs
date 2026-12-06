@@ -6,6 +6,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 
@@ -60,6 +61,45 @@ public sealed class DialogFooterLeadingTests
                 window.KeyRelease(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, null);
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal("Close", FocusedName(window));
+            }
+            finally { window.Close(); }
+        });
+
+    // R15: on Windows and KDE the primary action stands left of Cancel; the managing actions and the status stay at the left edge,
+    // and Tab still walks left to right.
+    [Fact]
+    public void WithThePrimaryActionLeftTheManagingActionsStillStandFirstAndTabFollowsTheVisualOrder() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Button rename = new() { Name = "Rename", Content = "Rename…" };
+            Button close = new() { Name = "Close", Content = "Close" };
+            Button save = new() { Name = "Save", Content = "Save", Classes = { "primary" } };
+            TextBlock status = new() { Text = "Saved." };
+            Border footer = DialogFooter.Build(save, [close], status, leading: [rename], order: DialogButtonOrder.PrimaryLeft);
+            Grid frame = DialogFrame.Build(null, new TextBox { Name = "Body", Text = "Body" }, footer);
+            Window window = new() { Width = 760, Height = 300, Content = frame, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                double X(Control control) => control.TranslatePoint(default, window)!.Value.X;
+                Assert.True(X(rename) < X(status) && X(status) < X(save) && X(save) < X(close),
+                    $"order {X(rename)} {X(status)} {X(save)} {X(close)}");
+                Assert.Equal(X(footer) + footer.Bounds.Width - footer.Padding.Right, X(close) + close.Bounds.Width, 1);
+
+                TextBox body = Assert.Single(frame.GetVisualDescendants().OfType<TextBox>());
+                body.Focus();
+                Dispatcher.UIThread.RunJobs();
+                List<string?> visited = new() { FocusedName(window) };
+                for (int step = 0; step < 3; step++)
+                {
+                    window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                    window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                    Dispatcher.UIThread.RunJobs();
+                    visited.Add(FocusedName(window));
+                }
+                Assert.Equal(new string?[] { "Body", "Rename", "Save", "Close" }, visited);
             }
             finally { window.Close(); }
         });
