@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -9,8 +10,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -19,18 +18,18 @@ using MeowChan.Persistence;
 
 namespace MeowChan;
 
+[SuppressMessage("Design", "CA1001", Justification = "Closed disposes the row menu at the end of the window lifetime.")]
 internal sealed class MediaCollectionsDialog : Window
 {
     private enum Edit { None, Save, Rename, Replace, Delete }
 
     private readonly MediaCollectionStore _store;
     private readonly MediaCollectionDefinition? _currentFilters;
+    private readonly string? _saveDisabledReason;
     private readonly CancellationToken _lifetime;
     private readonly Func<MediaCollectionDefinition, string> _describe;
-    private readonly ListBox _list = new()
-    {
-        ItemTemplate = new FuncDataTemplate<SavedMediaCollection>((item, _) => new TextBlock { Text = item?.Name, TextWrapping = TextWrapping.Wrap })
-    };
+    private readonly ListBox _list = new();
+    private readonly ContextMenuHost _rowMenu;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaCollectionsEmpty", Texts.T("media.collections.empty"),
         sentenceName: "MediaCollectionsEmptyText");
@@ -43,7 +42,7 @@ internal sealed class MediaCollectionsDialog : Window
     private readonly ScrollViewer _comparison = new() { IsVisible = false, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly Button _replace = IconButtons.WithText(Action("Replace", "media.collections.replace"), "refresh-cw");
     private readonly Button _delete = IconButtons.WithText(Action("Delete", "media.collections.delete"), "x-circle");
-    private readonly Button _close = Action("Close", "savedSearch.close");
+    private readonly Button _close = Action("Close", "action.close");
     private readonly Button _cancel = Action("Cancel", "savedSearch.cancel");
     private readonly Button _confirm = Action("Confirm", "settings.save");
     private MediaCollectionSnapshot? _snapshot;
@@ -55,12 +54,13 @@ internal sealed class MediaCollectionsDialog : Window
     internal MediaCollectionsDialog(MediaCollectionStore store, MediaCollectionDefinition? currentFilters, string? saveDisabledReason,
         CancellationToken lifetime, Func<MediaCollectionDefinition, string> describe)
     {
-        (_store, _currentFilters, _lifetime) = (store, currentFilters, lifetime);
-        _describe = describe;
+        (_store, _currentFilters, _saveDisabledReason, _lifetime, _describe) = (store, currentFilters, saveDisabledReason, lifetime, describe);
         Title = Texts.T("media.collections.title");
         Identify(this, "Dialog", Title);
         DialogWindow.Configure(this, DialogSize.M, modal: true);
         Identify(_list, "List", Title);
+        _list.ItemTemplate = new FuncDataTemplate<SavedMediaCollection>((item, _) => BuildCollectionRow(item));
+        ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         Identify(_editor, "Editor", Title);
         Identify(_status, "Status", Title);
         Identify(_prompt, "Prompt", Title);
@@ -105,19 +105,65 @@ internal sealed class MediaCollectionsDialog : Window
         _confirm.Click += async (_, _) => await CommitAsync();
         _list.SelectionChanged += (_, _) => RefreshActions();
         _name.TextChanged += (_, _) => RefreshActions();
-        _list.AddHandler(InputElement.KeyDownEvent, OnOpenCollectionKeyDown, RoutingStrategies.Tunnel);
+        ListRowActions.OnActivate(_list, OpenSelected);
+        _rowMenu = ListRowActions.AttachMenu(_list, ComposeRowMenu);
         Opened += async (_, _) => await ReadAsync();
-        Closed += (_, _) => _closed = true;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _rowMenu.Dispose();
+        };
         SetStatus(Texts.T("savedSearch.working"));
         RefreshActions();
     }
 
-    private void OnOpenCollectionKeyDown(object? sender, KeyEventArgs e)
+    internal ContextMenuHost RowMenuHost => _rowMenu;
+
+    internal ContextMenuBuilder? ComposeRowMenu()
     {
-        if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_open.IsEnabled) return;
-        e.Handled = true;
-        OpenSelected();
+        if (_closed || _busy || _edit != Edit.None || _snapshot is null || Selected is null || _lifetime.IsCancellationRequested)
+            return null;
+        return new ContextMenuBuilder()
+            .Named(Title ?? string.Empty)
+            .Item("media.collections.open", Texts.T("media.collections.open"), OpenSelected,
+                available: _open.IsEnabled, icon: "search")
+            .Section()
+            .Item("media.collections.rename", Texts.T("media.collections.rename"), () => BeginEdit(Edit.Rename),
+                available: _rename.IsEnabled, icon: "edit-2")
+            .Item("media.collections.replace", Texts.T("media.collections.replace"), () => BeginEdit(Edit.Replace),
+                available: _replace.IsEnabled, reason: _replace.IsEnabled ? null : _saveDisabledReason, icon: "refresh-cw")
+            .Section()
+            .Item("media.collections.delete", Texts.T("media.collections.delete"), () => BeginEdit(Edit.Delete),
+                available: _delete.IsEnabled, icon: "x-circle", dangerous: true);
     }
+
+    private Control BuildCollectionRow(SavedMediaCollection? item)
+    {
+        string name = item?.Name ?? string.Empty;
+        string detail = item is null ? string.Empty : _describe(item.Definition) ?? string.Empty;
+        string preview = FormatCollectionPreview(detail);
+        TextBlock title = new() { Text = name, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+        StackPanel panel = new() { Spacing = 2, Margin = new Thickness(0, 2), Children = { title } };
+        if (preview.Length > 0)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Name = "MediaCollectionsItemDescription",
+                Text = preview,
+                Classes = { "workspace-meta" },
+                TextWrapping = TextWrapping.Wrap,
+                MaxLines = 2,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+        }
+        AutomationProperties.SetName(panel, preview.Length > 0 ? name + ". " + preview : name);
+        ToolTip.SetTip(panel, detail.Length > 0 ? name + "\n" + detail : name);
+        return panel;
+    }
+
+    private static string FormatCollectionPreview(string detail) => string.IsNullOrWhiteSpace(detail)
+        ? string.Empty
+        : string.Join(" · ", detail.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
     private static Button Action(string suffix, string key)
     {
