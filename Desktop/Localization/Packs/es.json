@@ -7788,6 +7788,10 @@
     "effects.linux.recipe.wayfire": "Wayfire: elige Transparent y activa el complemento blur en wayfire.ini; las ventanas translúcidas con WM_CLASS «{0}» se desenfocan automáticamente.",
     "effects.linux.recipe.picom": "picom (X11): elige Transparent y activa blur-method = \"dual_kawase\" (con class_g = '{0}' si es necesario).",
     "effects.linux.recipe.gnome": "GNOME: sin desenfoque en X11/XWayland. Mantén el material de ventana desactivado salvo que uses una extensión de Wayland como Blur my Shell.",
-    "effects.linux.recipe.unknown": "Consulta la guía de usuario para ver las recetas de KWin, Hyprland, SwayFX, niri, Wayfire y picom con WM_CLASS «{0}»."
+    "effects.linux.recipe.unknown": "Consulta la guía de usuario para ver las recetas de KWin, Hyprland, SwayFX, niri, Wayfire y picom con WM_CLASS «{0}».",
+    "settings.elevationFocusGlow": "Sombras de elevación y brillo de foco",
+    "settings.elevationFocusGlow.hint": "Añade sombras de elevación sutiles a paneles acoplados, ventanas emergentes y diálogos, y un brillo de acento en los controles enfocados o bajo el puntero. Las miniaturas de la galería permanecen planas.",
+    "settings.effectsBatteryRdp": "Desactivar efectos con batería o Escritorio remoto",
+    "settings.effectsBatteryRdp.hint": "Desactiva automáticamente los efectos visuales al usar batería o en una sesión de Escritorio remoto para ahorrar energía y ancho de banda."
   }
 }

@@ -7840,6 +7840,10 @@
     "effects.linux.recipe.wayfire": "Wayfire: выберите Transparent и включите модуль blur в wayfire.ini; полупрозрачные окна с WM_CLASS «{0}» размываются автоматически.",
     "effects.linux.recipe.picom": "picom (X11): выберите Transparent и включите blur-method = \"dual_kawase\" (при необходимости с class_g = '{0}').",
     "effects.linux.recipe.gnome": "GNOME: в X11/XWayland размытие отсутствует. Оставьте материал окна выключенным, если не используете расширение Wayland вроде Blur my Shell.",
-    "effects.linux.recipe.unknown": "Смотрите руководство пользователя для рецептов KWin, Hyprland, SwayFX, niri, Wayfire и picom с WM_CLASS «{0}»."
+    "effects.linux.recipe.unknown": "Смотрите руководство пользователя для рецептов KWin, Hyprland, SwayFX, niri, Wayfire и picom с WM_CLASS «{0}».",
+    "settings.elevationFocusGlow": "Тени уровней высоты и свечение фокуса",
+    "settings.elevationFocusGlow.hint": "Добавляет лёгкие тени высоты для доков, всплывающих окон и диалогов, а также акцентное свечение при фокусе или наведении на элементы управления. Плитки галереи остаются плоскими.",
+    "settings.effectsBatteryRdp": "Отключать эффекты от батареи или по RDP",
+    "settings.effectsBatteryRdp.hint": "Автоматически отключает визуальные эффекты при питании от батареи или в сеансе удалённого рабочего стола для экономии заряда и трафика."
   }
 }

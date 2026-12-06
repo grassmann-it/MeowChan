@@ -7788,6 +7788,10 @@
     "effects.linux.recipe.wayfire": "Wayfire : choisissez Transparent et activez le greffon blur dans wayfire.ini ; les fenêtres translucides avec WM_CLASS « {0} » sont floutées automatiquement.",
     "effects.linux.recipe.picom": "picom (X11) : choisissez Transparent et activez blur-method = \"dual_kawase\" (avec class_g = '{0}' si besoin).",
     "effects.linux.recipe.gnome": "GNOME : aucun flou sous X11/XWayland. Laissez le matériau de fenêtre désactivé sauf si vous utilisez une extension Wayland telle que Blur my Shell.",
-    "effects.linux.recipe.unknown": "Consultez le guide d’utilisation pour les recettes KWin, Hyprland, SwayFX, niri, Wayfire et picom utilisant WM_CLASS « {0} »."
+    "effects.linux.recipe.unknown": "Consultez le guide d’utilisation pour les recettes KWin, Hyprland, SwayFX, niri, Wayfire et picom utilisant WM_CLASS « {0} ».",
+    "settings.elevationFocusGlow": "Ombres d’élévation et lueur de focus",
+    "settings.elevationFocusGlow.hint": "Ajoute de légères ombres d’élévation aux docks, fenêtres contextuelles et boîtes de dialogue, ainsi qu’une lueur d’accentuation sur les contrôles focalisés ou survolés. Les vignettes de la galerie restent plates.",
+    "settings.effectsBatteryRdp": "Désactiver les effets sur batterie ou Bureau à distance",
+    "settings.effectsBatteryRdp.hint": "Désactive automatiquement les effets visuels sur batterie ou lors d’une session Bureau à distance afin d’économiser l’énergie et la bande passante."
   }
 }

@@ -287,6 +287,7 @@ public partial class SettingsEditor
             config => SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, config.Language, StringComparison.OrdinalIgnoreCase)) ?? SelectedLanguage);
         yield return Flag(ShowBooruActionsInput, () => ShowBooruActions, value => ShowBooruActions = value, config => config.ShowBooruTools);
         yield return Flag(ShrinkWindowForBarebonesInput, () => ShrinkWindowForBarebones, value => ShrinkWindowForBarebones = value, config => config.ShrinkWindowForBarebones);
+        yield return Flag(ElevationAndFocusGlowInput, () => ElevationAndFocusGlow, value => ElevationAndFocusGlow = value, config => config.ElevationAndFocusGlow);
         yield return Flag(DisableEffectsOnBatteryOrRdpInput, () => DisableEffectsOnBatteryOrRdp, value => DisableEffectsOnBatteryOrRdp = value, config => config.DisableEffectsOnBatteryOrRdp);
         yield return new(HeaderTaglineFixedIdInput.Name!,
             config => string.Equals(SelectedHeaderTaglineFixed?.Value, ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId)?.Value, StringComparison.Ordinal),

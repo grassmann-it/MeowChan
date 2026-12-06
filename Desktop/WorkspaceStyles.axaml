@@ -187,6 +187,12 @@
                     <BoxShadows x:Key="ComboBoxPopupBoxShadow">0 4 16 0 #66000000</BoxShadows>
                     <BoxShadows x:Key="AutoCompleteBoxPopupBoxShadow">0 4 16 0 #66000000</BoxShadows>
                     <BoxShadows x:Key="NotificationCardBoxShadows">0 4 16 0 #66000000</BoxShadows>
+                    <!-- FX-11: three elevation levels (Dock < Popup < Dialog) and focus/hover glow as theme tokens. -->
+                    <BoxShadows x:Key="Workspace.Shadow.Dock">0 2 8 0 #4D000000</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.Popup">0 4 16 0 #66000000</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.Dialog">0 8 24 0 #80000000</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.FocusGlow">0 0 6 2 #4D82B3FF</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.HoverGlow">0 0 4 1 #3382B3FF</BoxShadows>
                     <SolidColorBrush x:Key="Workspace.Scrim">#66000000</SolidColorBrush>
                     <!-- The reader uses Card over Background and AccentSurface with the accent edge for the active card. -->
                     <!-- Greentext ('>' lines) is used in post bodies. -->
@@ -473,6 +479,12 @@
                     <BoxShadows x:Key="ComboBoxPopupBoxShadow">0 4 16 0 #26000000</BoxShadows>
                     <BoxShadows x:Key="AutoCompleteBoxPopupBoxShadow">0 4 16 0 #26000000</BoxShadows>
                     <BoxShadows x:Key="NotificationCardBoxShadows">0 4 16 0 #26000000</BoxShadows>
+                    <!-- FX-11: three elevation levels (Dock < Popup < Dialog) and focus/hover glow as theme tokens. -->
+                    <BoxShadows x:Key="Workspace.Shadow.Dock">0 2 8 0 #1A000000</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.Popup">0 4 16 0 #26000000</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.Dialog">0 8 24 0 #33000000</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.FocusGlow">0 0 6 2 #40803B06</BoxShadows>
+                    <BoxShadows x:Key="Workspace.Shadow.HoverGlow">0 0 4 1 #26803B06</BoxShadows>
                     <SolidColorBrush x:Key="Workspace.Scrim">#66000000</SolidColorBrush>
                     <!-- Reader post cards are workspace cards (D3): warm near-white Card on the Background page. Edge = ControlBorder
                          (= CardEdge), 4.12:1 against the page; card 1.24:1 above it. Active card: AccentSurface + accent edge. -->
@@ -953,7 +965,7 @@
              they touch by at least 3:1 in Light and Dark). The outer border keeps Margin -4 (the 4-dip offset); the adorner layer must not clip it, or the right and bottom of the ring are
              cut by 8 dip (the clip rectangle is the control's own, measured from the ring's shifted origin). -->
         <Template x:Key="Workspace.FocusAdorner">
-            <Border BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
+            <Border Classes="workspace-focus-ring" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
                     CornerRadius="{StaticResource Workspace.Radius.Control}" Margin="-4"
                     AdornerLayer.IsClipEnabled="False" IsHitTestVisible="False">
                 <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
@@ -1466,6 +1478,7 @@
     <Style Selector="ListBox.inspector-media-grid > ListBoxItem">
         <Setter Property="Padding" Value="0,0,4,4" /><Setter Property="Margin" Value="0" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
     </Style>
     <!-- A uniform selection outline keeps the thumbnail frame square. -->
     <Style Selector="ListBox.inspector-media-grid > ListBoxItem:selected">
@@ -3323,4 +3336,42 @@
         <Setter Property="Padding" Value="0" />
         <Setter Property="MinWidth" Value="0" />
     </Style>
+
+    <!-- FX-11: Elevation levels (Dock, Popup, Dialog) and Focus-/Hover-Glow as theme tokens.
+         All rules below are opt-in and apply ONLY under a TopLevel carrying .effects-elevation-glow
+         (DesignEffectsPolicy: off by default, suppressed on battery/RDP when configured, in high contrast,
+         and in fullscreen). Zero perf cost when off. Gallery items, cards, tiles, and in-window overlays
+         never receive BoxShadow. -->
+    <Style Selector=":is(TopLevel).effects-elevation-glow Border.shell-bar, :is(TopLevel).effects-elevation-glow Border.workspace-media-tools, :is(TopLevel).effects-elevation-glow Border.workspace-elevation-dock">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Dock}" />
+    </Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Border.workspace-elevation-popup">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Popup}" />
+    </Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Border.workspace-elevation-dialog">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Dialog}" />
+    </Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Border.workspace-focus-ring">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.FocusGlow}" />
+    </Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Button:not(.window-caption):not(.link):not(.video-activator):not(.tile-favorite):not(.gallery-overflow-item):not(.filmstrip-chevron):pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.HoverGlow}" />
+    </Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow ToggleButton:not(.tile-favorite):not(.gallery-overflow-item):pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.HoverGlow}" />
+    </Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Button:not(.window-caption):not(.link):not(.video-activator):not(.tile-favorite):not(.gallery-overflow-item):not(.filmstrip-chevron):focus-visible:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.FocusGlow}" />
+    </Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow ToggleButton:not(.tile-favorite):not(.gallery-overflow-item):focus-visible:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.FocusGlow}" />
+    </Style>
+    <!-- Never apply BoxShadows to controls inside virtualised containers, gallery grids, tiles, or filmstrips. -->
+    <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow DataGridRow Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow DataGridRow ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow Border.booru-tile ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
+    <Style Selector=":is(TopLevel).effects-elevation-glow controls|GalleryFilmstrip Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow"><BoxShadows /></Setter></Style>
 </Styles>

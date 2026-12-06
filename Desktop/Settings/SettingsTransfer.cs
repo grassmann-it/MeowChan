@@ -659,6 +659,7 @@ public static class SettingsTransfer
             AccentColorMode = source.AccentColorMode,
             MediaAccentTransitionMs = source.MediaAccentTransitionMs,
             MediaAccentCacheEntries = source.MediaAccentCacheEntries,
+            ElevationAndFocusGlow = source.ElevationAndFocusGlow,
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp,
             Language = source.Language,
             WorkspaceMode = source.WorkspaceMode,

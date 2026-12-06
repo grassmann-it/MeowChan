@@ -19,6 +19,11 @@ internal static class WorkspaceTokens
     internal const string RadiusBadge = "Workspace.Radius.Badge";
     internal const string RadiusControl = "Workspace.Radius.Control";
     internal const string SizeControl = "Workspace.Size.Control";
+    internal const string ShadowDock = "Workspace.Shadow.Dock";
+    internal const string ShadowPopup = "Workspace.Shadow.Popup";
+    internal const string ShadowDialog = "Workspace.Shadow.Dialog";
+    internal const string ShadowFocusGlow = "Workspace.Shadow.FocusGlow";
+    internal const string ShadowHoverGlow = "Workspace.Shadow.HoverGlow";
 
     internal static double Space(int dip) =>
         Application.Current?.TryGetResource("Workspace.Space." + dip, null, out object? value) == true && value is double spacing

@@ -7651,6 +7651,10 @@
     "effects.linux.recipe.wayfire": "Wayfire: Transparent를 선택하고 wayfire.ini에서 blur 플러그인을 켜세요. WM_CLASS “{0}” 반투명 창이 자동으로 흐려집니다.",
     "effects.linux.recipe.picom": "picom (X11): Transparent를 선택하고 blur-method = \"dual_kawase\"를 활성화하세요(필요 시 class_g = '{0}' 지정).",
     "effects.linux.recipe.gnome": "GNOME: X11/XWayland에서는 흐림을 지원하지 않습니다. Blur my Shell 같은 Wayland 확장을 쓰지 않는 한 창 재질을 끄기로 두세요.",
-    "effects.linux.recipe.unknown": "WM_CLASS “{0}”을 사용하는 KWin, Hyprland, SwayFX, niri, Wayfire, picom 설정 안내는 사용자 가이드를 확인하세요."
+    "effects.linux.recipe.unknown": "WM_CLASS “{0}”을 사용하는 KWin, Hyprland, SwayFX, niri, Wayfire, picom 설정 안내는 사용자 가이드를 확인하세요.",
+    "settings.elevationFocusGlow": "높이 그림자 및 포커스 글로우",
+    "settings.elevationFocusGlow.hint": "도크, 팝업 및 대화 상자에 은은한 높이 그림자를 추가하고 포커스되거나 마우스를 올린 컨트롤에 강조 글로우를 표시합니다. 갤러리 타일은 평면으로 유지됩니다.",
+    "settings.effectsBatteryRdp": "배터리 사용 또는 원격 데스크톱에서 효과 끄기",
+    "settings.effectsBatteryRdp.hint": "배터리로 실행 중이거나 원격 데스크톱(RDP) 세션 중일 때 전력과 대역폭을 절약하기 위해 시각 효과를 자동으로 끕니다."
   }
 }

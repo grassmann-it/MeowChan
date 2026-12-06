@@ -7794,6 +7794,10 @@
     "effects.linux.recipe.wayfire": "Wayfire: scegli Transparent e attiva il plugin blur in wayfire.ini; le finestre traslucide con WM_CLASS «{0}» vengono sfocate automaticamente.",
     "effects.linux.recipe.picom": "picom (X11): scegli Transparent e attiva blur-method = \"dual_kawase\" (usando class_g = '{0}' se necessario).",
     "effects.linux.recipe.gnome": "GNOME: nessuna sfocatura su X11/XWayland. Lascia il materiale della finestra disattivato a meno che non usi un’estensione Wayland come Blur my Shell.",
-    "effects.linux.recipe.unknown": "Consulta la guida utente per le ricette di KWin, Hyprland, SwayFX, niri, Wayfire e picom con WM_CLASS «{0}»."
+    "effects.linux.recipe.unknown": "Consulta la guida utente per le ricette di KWin, Hyprland, SwayFX, niri, Wayfire e picom con WM_CLASS «{0}».",
+    "settings.elevationFocusGlow": "Ombre di elevazione e bagliore di focus",
+    "settings.elevationFocusGlow.hint": "Aggiunge ombre di elevazione discrete a dock, popup e finestre di dialogo, oltre a un bagliore d’accento sui controlli con focus o al passaggio del puntatore. I riquadri della galleria restano piatti.",
+    "settings.effectsBatteryRdp": "Disattiva effetti a batteria o in Desktop remoto",
+    "settings.effectsBatteryRdp.hint": "Disattiva automaticamente gli effetti visivi durante l’uso a batteria o in una sessione Desktop remoto per risparmiare energia e banda."
   }
 }

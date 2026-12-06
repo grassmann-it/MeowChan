@@ -283,6 +283,7 @@ public partial class SettingsEditor
         SelectedTheme = Choice(ThemeChoices, defaults.Theme) ?? ThemeChoices.FirstOrDefault();
         LoadEffectsDraft(defaults);
         LoadWindowMaterialDraft(defaults);
+        LoadDesignEffectsDraft(defaults);
         SelectedAnimations = Choice(AnimationsChoices, defaults.Animations) ?? AnimationsChoices.FirstOrDefault();
         LanguageInfo? selectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, defaults.Language, StringComparison.OrdinalIgnoreCase));
         if (selectedLanguage == null && source != null && !string.IsNullOrWhiteSpace(defaults.Language))

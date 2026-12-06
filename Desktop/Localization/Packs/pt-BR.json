@@ -7794,6 +7794,10 @@
     "effects.linux.recipe.wayfire": "Wayfire: escolha Transparent e ative o plugin blur no wayfire.ini; janelas translúcidas com WM_CLASS “{0}” recebem desfoque automaticamente.",
     "effects.linux.recipe.picom": "picom (X11): escolha Transparent e ative blur-method = \"dual_kawase\" (usando class_g = '{0}' se necessário).",
     "effects.linux.recipe.gnome": "GNOME: sem desfoque no X11/XWayland. Mantenha o material da janela desativado, a menos que use uma extensão Wayland como o Blur my Shell.",
-    "effects.linux.recipe.unknown": "Consulte o guia do usuário para obter as receitas do KWin, Hyprland, SwayFX, niri, Wayfire e picom usando WM_CLASS “{0}”."
+    "effects.linux.recipe.unknown": "Consulte o guia do usuário para obter as receitas do KWin, Hyprland, SwayFX, niri, Wayfire e picom usando WM_CLASS “{0}”.",
+    "settings.elevationFocusGlow": "Sombras de elevação e brilho de foco",
+    "settings.elevationFocusGlow.hint": "Adiciona sombras de elevação sutis a docks, pop-ups e caixas de diálogo, e um brilho de destaque nos controles em foco ou sob o ponteiro. Os blocos da galeria permanecem planos.",
+    "settings.effectsBatteryRdp": "Desativar efeitos na bateria ou Área de Trabalho Remota",
+    "settings.effectsBatteryRdp.hint": "Desativa automaticamente os efeitos visuais ao usar a bateria ou em uma sessão de Área de Trabalho Remota para economizar energia e largura de banda."
   }
 }

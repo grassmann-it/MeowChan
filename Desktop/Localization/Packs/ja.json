@@ -7651,6 +7651,10 @@
     "effects.linux.recipe.wayfire": "Wayfire: Transparent を選択し、wayfire.ini で blur プラグインを有効にしてください。WM_CLASS「{0}」の半透明ウィンドウは自動でぼかされます。",
     "effects.linux.recipe.picom": "picom (X11): Transparent を選択し、blur-method = \"dual_kawase\" を有効にしてください（必要に応じて class_g = '{0}' を指定）。",
     "effects.linux.recipe.gnome": "GNOME: X11/XWayland ではぼかしを利用できません。Blur my Shell などの Wayland 拡張を使わない限り、ウィンドウ素材はオフのままにしてください。",
-    "effects.linux.recipe.unknown": "WM_CLASS「{0}」を使った KWin、Hyprland、SwayFX、niri、Wayfire、picom の設定例はユーザーガイドを参照してください。"
+    "effects.linux.recipe.unknown": "WM_CLASS「{0}」を使った KWin、Hyprland、SwayFX、niri、Wayfire、picom の設定例はユーザーガイドを参照してください。",
+    "settings.elevationFocusGlow": "階層シャドウとフォーカスグロー",
+    "settings.elevationFocusGlow.hint": "ドック、ポップアップ、ダイアログに控えめな階層シャドウを追加し、フォーカス時またはホバー時の操作要素にアクセントグローを表示します。ギャラリーのタイルはフラットのままです。",
+    "settings.effectsBatteryRdp": "バッテリー駆動時やRDP接続時は効果をオフ",
+    "settings.effectsBatteryRdp.hint": "バッテリー駆動中またはリモートデスクトップ（RDP）セッション中は、省電力と帯域節約のため視覚効果を自動的に無効にします。"
   }
 }

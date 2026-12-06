@@ -1388,6 +1388,18 @@ namespace MeowChan
             set => _animations = Desktop.Motion.MotionPolicy.NormalizeSetting(value);
         }
 
+        /// <summary>
+        /// FX-11: opt-in elevation shadows (Dock, Popup, Dialog) and focus/hover accent glow. Default off in 1.2.0.
+        /// </summary>
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool ElevationAndFocusGlow { get; set; }
+
+        /// <summary>
+        /// FX-11 / Abschnitt 5: automatically turns off decorative visual effects while running on battery power or in an RDP session.
+        /// </summary>
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool DisableEffectsOnBatteryOrRdp { get; set; } = true;
+
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string Language
         {
@@ -3094,6 +3106,7 @@ namespace MeowChan
                 AccentColorMode = AccentColorMode,
                 MediaAccentTransitionMs = MediaAccentTransitionMs,
                 MediaAccentCacheEntries = MediaAccentCacheEntries,
+                ElevationAndFocusGlow = ElevationAndFocusGlow,
                 DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
@@ -3519,6 +3532,8 @@ namespace MeowChan
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
             CopyAccentEffectsFrom(source);
+            ElevationAndFocusGlow = source.ElevationAndFocusGlow;
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             Language = source.Language;
             WorkspaceMode = source.WorkspaceMode;
             CompactDensity = source.CompactDensity;
@@ -3909,6 +3924,7 @@ namespace MeowChan
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
             CopyAccentEffectsFrom(source);
+            ElevationAndFocusGlow = source.ElevationAndFocusGlow;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             Language = source.Language;
             foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })

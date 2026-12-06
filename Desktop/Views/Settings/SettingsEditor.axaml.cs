@@ -96,7 +96,6 @@ namespace MeowChan
         }
         private SettingsChoice? _selectedTheme;
         private SettingsChoice? _selectedAnimations;
-        private bool _disableEffectsOnBatteryOrRdp = true;
         private SettingsChoice? _selectedWorkspaceMode;
         private LanguageInfo? _selectedLanguage;
         private bool _compactDensity;
@@ -333,6 +332,7 @@ namespace MeowChan
             LoadViewerDraft(config);
             LoadExportFilenameTemplateDraft(config);
             LoadQuickTagDraft(config);
+            LoadDesignEffectsDraft(config);
             LoadLimitsDraft(config);
             LoadWorkViewSwitchNoticeDraft(config);
             LoadSystemNotificationsDraft(config);
@@ -1010,6 +1010,7 @@ namespace MeowChan
             LoadViewerDraft(_config);
             LoadExportFilenameTemplateDraft(_config);
             LoadQuickTagDraft(_config);
+            LoadDesignEffectsDraft(_config);
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadSystemNotificationsDraft(_config);
@@ -1199,6 +1200,7 @@ namespace MeowChan
                 RaiseViewerBackdropTextsChanged();
                 RaiseBottomDockTextsChanged();
                 RaiseAccentEffectsTextsChanged();
+                RaiseDesignEffectsTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
                 RefreshWorkViewOverviewTexts();
@@ -1477,7 +1479,7 @@ namespace MeowChan
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
-                candidate.DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp;
+                ApplyDesignEffectsDraft(candidate);
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;
                 candidate.HeaderTagline = SelectedHeaderTagline?.Value ?? _config.HeaderTagline;
                 candidate.HeaderTaglineFixedId = HeaderTaglineFixedEnabled ? SelectedHeaderTaglineFixed?.Value ?? _config.HeaderTaglineFixedId : _config.HeaderTaglineFixedId;
@@ -1686,6 +1688,7 @@ namespace MeowChan
             LoadViewerDraft(_config);
             LoadExportFilenameTemplateDraft(_config);
             LoadQuickTagDraft(_config);
+            LoadDesignEffectsDraft(_config);
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadSystemNotificationsDraft(_config);

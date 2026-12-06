@@ -7651,6 +7651,10 @@
     "effects.linux.recipe.wayfire": "Wayfire：选择 Transparent，并在 wayfire.ini 中启用 blur 插件；带有 WM_CLASS“{0}”的半透明窗口会自动获得模糊效果。",
     "effects.linux.recipe.picom": "picom (X11)：选择 Transparent 并启用 blur-method = \"dual_kawase\"（需要时可配合 class_g = '{0}'）。",
     "effects.linux.recipe.gnome": "GNOME：X11/XWayland 下无背景模糊。除非使用 Blur my Shell 等 Wayland 扩展，否则请将窗口材质保持关闭。",
-    "effects.linux.recipe.unknown": "请参阅用户指南中针对 KWin、Hyprland、SwayFX、niri、Wayfire 与 picom（使用 WM_CLASS“{0}”）的配置示例。"
+    "effects.linux.recipe.unknown": "请参阅用户指南中针对 KWin、Hyprland、SwayFX、niri、Wayfire 与 picom（使用 WM_CLASS“{0}”）的配置示例。",
+    "settings.elevationFocusGlow": "层级阴影与焦点辉光",
+    "settings.elevationFocusGlow.hint": "为停靠栏、弹出层和对话框添加柔和的层级阴影，并在获得焦点或悬停的控件上显示强调色辉光。图库缩略图卡片保持扁平。",
+    "settings.effectsBatteryRdp": "使用电池或远程桌面时关闭效果",
+    "settings.effectsBatteryRdp.hint": "在使用电池供电或处于远程桌面（RDP）会话时自动关闭视觉效果，以节省电量和带宽。"
   }
 }

@@ -7862,6 +7862,10 @@
     "effects.linux.recipe.wayfire": "Wayfire: zvolte Transparent a zapněte plugin blur v wayfire.ini; průsvitná okna s WM_CLASS „{0}“ se rozmažou automaticky.",
     "effects.linux.recipe.picom": "picom (X11): zvolte Transparent a zapněte blur-method = \"dual_kawase\" (případně s class_g = '{0}').",
     "effects.linux.recipe.gnome": "GNOME: v X11/XWayland bez rozmazání. Ponechte materiál okna vypnutý, pokud nepoužíváte rozšíření Waylandu jako Blur my Shell.",
-    "effects.linux.recipe.unknown": "Postupy pro KWin, Hyprland, SwayFX, niri, Wayfire a picom s WM_CLASS „{0}“ najdete v uživatelské příručce."
+    "effects.linux.recipe.unknown": "Postupy pro KWin, Hyprland, SwayFX, niri, Wayfire a picom s WM_CLASS „{0}“ najdete v uživatelské příručce.",
+    "settings.elevationFocusGlow": "Stíny výškových úrovní a záře zaměření",
+    "settings.elevationFocusGlow.hint": "Přidá jemné výškové stíny dokům, vyskakovacím oknům a dialogům a zvýrazňující záři zaměřeným nebo najetým ovládacím prvkům. Dlaždice galerie zůstávají ploché.",
+    "settings.effectsBatteryRdp": "Vypnout efekty při napájení z baterie nebo přes RDP",
+    "settings.effectsBatteryRdp.hint": "Automaticky vypne vizuální efekty při běhu na baterii nebo v relaci Vzdálené plochy pro úsporu energie a šířky pásma."
   }
 }
