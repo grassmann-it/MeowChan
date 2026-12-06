@@ -22,6 +22,8 @@ internal sealed partial class DesktopSessionHost
     private readonly object _photoSync = new();
     private readonly object _photoWrites = new();
     private readonly VerifiedFileMemo _photoVerified = new(capacity: 131_072);
+    // Keep outstanding leases charged to the same budget when photo settings change.
+    private readonly PixelDecodeAdmission _photoPixels = new(1);
     private readonly VerifiedFileMemo _posterVerified = new(capacity: global::MeowChan.Config.PosterCacheFileLimitMaximum);
     private readonly HashSet<CancellationTokenSource> _photoSearchTokens = [];
     private readonly HashSet<Task<PhotoHashSearchResult>> _photoSearches = [];
@@ -105,7 +107,11 @@ internal sealed partial class DesktopSessionHost
             Config.PhotoHashOptions options = config.GetPhotoHashOptions();
             changed = _photoOptions != options;
             _photoOptions = options;
-            if (changed) RevokePhotoHashLocked();
+            if (changed)
+            {
+                RevokePhotoHashLocked();
+                _photoPixels.BudgetBytes = options.DecodeBytes;
+            }
         }
         if (changed) SignalPhotoHashRevoked();
         StartPhotoHash();
@@ -276,7 +282,6 @@ internal sealed partial class DesktopSessionHost
         bool photosDone = ReferenceEquals(_photoCompleted, frame.Snapshot);
         if (photosDone && !options.VideoPostersEnabled) return;
         bool complete = frame.Snapshot.Complete;
-        var pixelBudget = new PixelDecodeAdmission(options.DecodeBytes);
         // Posters may appear or be evicted without an archive generation change.
         // Candidate pages, not an unbounded job queue. A failed/replaced occurrence doesn't
         // disqualify alternatives: only a verified key or a confirmed unsupported decode does.
@@ -293,7 +298,7 @@ internal sealed partial class DesktopSessionHost
                 await WaitForPhotoBackgroundAsync(cpu, options.CpuPercent, cancel).ConfigureAwait(false);
                 foreach (MediaLibraryEntry occurrence in pair.Value.Entries)
                 {
-                    if (await VerifyPhotoAsync(frame, occurrence, pair.Key, options, store, pixelBudget,
+                    if (await VerifyPhotoAsync(frame, occurrence, pair.Key, options, store,
                         decode: true, background: true, generation, cancel).ConfigureAwait(false))
                     {
                         if (HasHashOrSkip(pair.Key)) return;
@@ -554,8 +559,7 @@ internal sealed partial class DesktopSessionHost
             bool decode = before is not { } existing || !store.Hashes.ContainsKey(existing);
             if (store.Full && decode && (!video || before != null))
                 return PhotoStatus(PhotoHashSearchStatus.IndexUnavailable, generation);
-            var pixelBudget = new PixelDecodeAdmission(options.DecodeBytes);
-            if (!await VerifyPhotoAsync(frame, origin, input, options, store, pixelBudget,
+            if (!await VerifyPhotoAsync(frame, origin, input, options, store,
                 decode, background: false, generation, token).ConfigureAwait(false))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
             if (FindPhotoKey(input) is not { } key || !store.Hashes.TryGetValue(key, out ulong hash))
@@ -593,7 +597,7 @@ internal sealed partial class DesktopSessionHost
                 // before discarding it; an unchanged, memoized original needs no byte reads.
                 foreach (MediaLibraryEntry occurrence in groups[candidate].Entries)
                 {
-                    if (!await VerifyPhotoAsync(frame, occurrence, candidate, options, store, pixelBudget,
+                    if (!await VerifyPhotoAsync(frame, occurrence, candidate, options, store,
                         decode: false, background: false, generation, token).ConfigureAwait(false)) continue;
                     matches.Add(match with { Entry = occurrence });
                     break;
@@ -663,7 +667,7 @@ internal sealed partial class DesktopSessionHost
     }
 
     private async Task<bool> VerifyPhotoAsync(PhotoFrame frame, MediaLibraryEntry entry, PhotoInput input, Config.PhotoHashOptions options,
-        PerceptualHashStore store, PixelDecodeAdmission pixels, bool decode, bool background, long generation, CancellationToken token)
+        PerceptualHashStore store, bool decode, bool background, long generation, CancellationToken token)
     {
         PhotoHashKey key = input.Original;
         bool booru = IsPhotoBooruOccurrence(entry);
@@ -720,7 +724,7 @@ internal sealed partial class DesktopSessionHost
                 if (decode && input.Poster == null)
                 {
                     using BudgetedMediaReadStream image = new(verified, reserve, token, nativeCallbacks: true);
-                    hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, pixels.AcquireAsync, token,
+                    hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, _photoPixels.AcquireAsync, token,
                         background ? AfterBackgroundPhotoPixelAdmissionForTests : null)
                         .ConfigureAwait(false);
                     image.CheckRead();
@@ -749,7 +753,7 @@ internal sealed partial class DesktopSessionHost
                             // The immutable bytes have already been charged once at the file read.
                             using MemoryStream memory = new(png, writable: false);
                             using BudgetedMediaReadStream image = new(memory, static (_, _) => Task.CompletedTask, token, nativeCallbacks: true);
-                            hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, pixels.AcquireAsync, token,
+                            hash = await PhotoHashDecoder.DecodeAsync(image, options.MaxPixels, options.DecodeBytes, _photoPixels.AcquireAsync, token,
                                 background ? AfterBackgroundPhotoPixelAdmissionForTests : null).ConfigureAwait(false);
                             image.CheckRead();
                         }
