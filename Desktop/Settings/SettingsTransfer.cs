@@ -380,6 +380,13 @@ public static class SettingsTransfer
             Language = source.Language,
             WorkspaceMode = source.WorkspaceMode,
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds,
+            SystemNotifyDownloads = source.SystemNotifyDownloads,
+            SystemNotifyImports = source.SystemNotifyImports,
+            SystemNotifyExports = source.SystemNotifyExports,
+            SystemNotificationQuietHoursEnabled = source.SystemNotificationQuietHoursEnabled,
+            SystemNotificationQuietHoursStart = source.SystemNotificationQuietHoursStart,
+            SystemNotificationQuietHoursEnd = source.SystemNotificationQuietHoursEnd,
+            SystemNotificationsMaxPerMinute = source.SystemNotificationsMaxPerMinute,
             ShowBooruTools = source.ShowBooruTools,
             FooterPages = (string[])source.FooterPages.Clone(), // F1: the footer layout of the profile
             ShowFooterNetwork = source.ShowFooterNetwork,

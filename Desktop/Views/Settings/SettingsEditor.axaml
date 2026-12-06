@@ -2970,6 +2970,84 @@
                         </StackPanel>
                         </Grid>
                     </Border>
+                    <Expander x:Name="SettingsSystemNotificationsGroup" wv:WorkViewElement.Id="settings.group.system-notifications" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,8,0,0">
+                        <StackPanel x:Name="SettingsSystemNotificationsBody" Spacing="0" Margin="0,8,0,0">
+                            <TextBlock x:Name="SettingsSystemNotificationsHeading" Text="{Binding SystemNotificationsHeading}" Classes="section-title" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SystemNotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SystemNotifyDownloadsFieldLabel" Text="{Binding SystemNotifyDownloadsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SystemNotifyDownloadsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="SystemNotifyDownloadsInput" AutomationProperties.AutomationId="SystemNotifyDownloadsInput" IsChecked="{Binding SystemNotifyDownloads, Mode=TwoWay}" AutomationProperties.Name="{Binding SystemNotifyDownloadsLabel}" AutomationProperties.HelpText="{Binding SystemNotifyDownloadsHint}" ToolTip.Tip="{Binding SystemNotifyDownloadsHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotifyDownloadsFieldLabel}" />
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SystemNotifyImportsFieldLabel" Text="{Binding SystemNotifyImportsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SystemNotifyImportsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="SystemNotifyImportsInput" AutomationProperties.AutomationId="SystemNotifyImportsInput" IsChecked="{Binding SystemNotifyImports, Mode=TwoWay}" AutomationProperties.Name="{Binding SystemNotifyImportsLabel}" AutomationProperties.HelpText="{Binding SystemNotifyImportsHint}" ToolTip.Tip="{Binding SystemNotifyImportsHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotifyImportsFieldLabel}" />
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SystemNotifyExportsFieldLabel" Text="{Binding SystemNotifyExportsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SystemNotifyExportsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="SystemNotifyExportsInput" AutomationProperties.AutomationId="SystemNotifyExportsInput" IsChecked="{Binding SystemNotifyExports, Mode=TwoWay}" AutomationProperties.Name="{Binding SystemNotifyExportsLabel}" AutomationProperties.HelpText="{Binding SystemNotifyExportsHint}" ToolTip.Tip="{Binding SystemNotifyExportsHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotifyExportsFieldLabel}" />
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SystemNotificationsMaxPerMinuteFieldLabel" Text="{Binding SystemNotificationsMaxPerMinuteLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SystemNotificationsMaxPerMinuteHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <desktop:SettingsNumberInput x:Name="SystemNotificationsMaxPerMinuteInput" AutomationProperties.AutomationId="SystemNotificationsMaxPerMinuteInput" Value="{Binding SystemNotificationsMaxPerMinute, Mode=TwoWay}" Minimum="{Binding SystemNotificationsMaxPerMinuteMinimum}" Maximum="{Binding SystemNotificationsMaxPerMinuteMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotificationsMaxPerMinuteFieldLabel}" AutomationProperties.Name="{Binding SystemNotificationsMaxPerMinuteLabel}" AutomationProperties.HelpText="{Binding SystemNotificationsMaxPerMinuteHelp}" />
+                                        <TextBlock x:Name="SystemNotificationsMaxPerMinuteInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SystemNotificationQuietHoursEnabledFieldLabel" Text="{Binding SystemNotificationQuietHoursEnabledLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SystemNotificationQuietHoursEnabledHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="SystemNotificationQuietHoursEnabledInput" AutomationProperties.AutomationId="SystemNotificationQuietHoursEnabledInput" IsChecked="{Binding SystemNotificationQuietHoursEnabled, Mode=TwoWay}" AutomationProperties.Name="{Binding SystemNotificationQuietHoursEnabledLabel}" AutomationProperties.HelpText="{Binding SystemNotificationQuietHoursEnabledHint}" ToolTip.Tip="{Binding SystemNotificationQuietHoursEnabledHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotificationQuietHoursEnabledFieldLabel}" />
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding SystemNotificationQuietHoursEnabled}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}" IsEnabled="{Binding SystemNotificationQuietHoursEnabled}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SystemNotificationQuietHoursStartFieldLabel" Text="{Binding SystemNotificationQuietHoursStartLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SystemNotificationQuietHoursStartHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBox x:Name="SystemNotificationQuietHoursStartInput" AutomationProperties.AutomationId="SystemNotificationQuietHoursStartInput" Text="{Binding SystemNotificationQuietHoursStart, Mode=TwoWay}" PlaceholderText="22:00" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotificationQuietHoursStartFieldLabel}" AutomationProperties.Name="{Binding SystemNotificationQuietHoursStartLabel}" AutomationProperties.HelpText="{Binding SystemNotificationQuietHoursStartHelp}" />
+                                        <TextBlock x:Name="SystemNotificationQuietHoursStartInputError" Text="{Binding SystemNotificationQuietHoursStartError}" IsVisible="{Binding HasSystemNotificationQuietHoursStartError}" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding SystemNotificationQuietHoursEnabled}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}" IsEnabled="{Binding SystemNotificationQuietHoursEnabled}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SystemNotificationQuietHoursEndFieldLabel" Text="{Binding SystemNotificationQuietHoursEndLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding SystemNotificationQuietHoursEndHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBox x:Name="SystemNotificationQuietHoursEndInput" AutomationProperties.AutomationId="SystemNotificationQuietHoursEndInput" Text="{Binding SystemNotificationQuietHoursEnd, Mode=TwoWay}" PlaceholderText="07:00" AutomationProperties.LabeledBy="{Binding ElementName=SystemNotificationQuietHoursEndFieldLabel}" AutomationProperties.Name="{Binding SystemNotificationQuietHoursEndLabel}" AutomationProperties.HelpText="{Binding SystemNotificationQuietHoursEndHelp}" />
+                                        <TextBlock x:Name="SystemNotificationQuietHoursEndInputError" Text="{Binding SystemNotificationQuietHoursEndError}" IsVisible="{Binding HasSystemNotificationQuietHoursEndError}" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Expander>
                     </StackPanel>
                 <StackPanel x:Name="SettingsBehaviorPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
                     <Grid Classes="settings-section-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">

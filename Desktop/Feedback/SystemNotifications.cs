@@ -77,6 +77,19 @@ internal readonly record struct SystemNotificationSettings(
         QuietHoursEnd: DefaultQuietHoursEnd,
         MaxPerMinute: DefaultMaxPerMinute);
 
+    internal static SystemNotificationSettings From(Config config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return new(
+            NotifyDownloads: config.SystemNotifyDownloads,
+            NotifyImports: config.SystemNotifyImports,
+            NotifyExports: config.SystemNotifyExports,
+            QuietHoursEnabled: config.SystemNotificationQuietHoursEnabled,
+            QuietHoursStart: SystemNotificationSchedule.NormalizeTime(config.SystemNotificationQuietHoursStart, DefaultQuietHoursStart),
+            QuietHoursEnd: SystemNotificationSchedule.NormalizeTime(config.SystemNotificationQuietHoursEnd, DefaultQuietHoursEnd),
+            MaxPerMinute: Math.Clamp(config.SystemNotificationsMaxPerMinute, MinMaxPerMinute, MaxMaxPerMinute));
+    }
+
     internal bool IsEnabled(SystemNotificationKind kind) => kind switch
     {
         SystemNotificationKind.Download => NotifyDownloads,

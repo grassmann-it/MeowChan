@@ -597,6 +597,7 @@ public partial class SettingsEditor
         ShowErrorNotifications = defaults.ShowErrorNotifications;
         WorkViewSwitchNoticeSeconds = defaults.WorkViewSwitchNoticeSeconds;
         ResetNumber(WorkViewSwitchNoticeSecondsInput, defaults.WorkViewSwitchNoticeSeconds);
+        LoadSystemNotificationsDraft(defaults);
     }
 
     private void ResetBehaviorDraft()
