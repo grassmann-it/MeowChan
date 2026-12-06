@@ -51,6 +51,7 @@ internal sealed partial class GalleryViewer
     private ViewerBlurredBackdropCache<Bitmap>? _blurredBackdropOwner;
     private Bitmap? _blurredBackdropBitmap;
     private string? _blurredBackdropKey;
+    private string? _blurredBackdropMode;
     // The async backdrop worker owns its CancellationTokenSource; the viewer keeps only its cancel callback.
     private Action? _cancelBackdropLoad;
     private int _backdropGeneration;
@@ -162,6 +163,14 @@ internal sealed partial class GalleryViewer
         return _effectsEnvironment;
     }
 
+    private void ApplyBackdropPresentation(ViewerBackdropDecision decision)
+    {
+        _blurredBackdropImage.Stretch = decision.IsAmbient ? Stretch.Fill : Stretch.UniformToFill;
+        _blurredBackdropHost.Opacity = decision.BackdropOpacity;
+        _blurredBackdropScrim.Opacity = decision.ScrimOpacity;
+        _blurredBackdropScrim.IsVisible = decision.ScrimOpacity > 0;
+    }
+
     private void UpdateBlurredBackdropAppearance()
     {
         if (!ViewerBackdropPolicy.IsConfiguredEnabled(_viewerBackdropSettings)) return;
@@ -174,9 +183,11 @@ internal sealed partial class GalleryViewer
             ClearBlurredBackdrop();
             return;
         }
-        _blurredBackdropHost.Opacity = decision.BackdropOpacity;
-        _blurredBackdropScrim.Opacity = decision.ScrimOpacity;
-        if (_blurredBackdropBitmap != null) _blurredBackdropHost.IsVisible = true;
+        if (_blurredBackdropBitmap != null && string.Equals(_blurredBackdropMode, decision.Mode, StringComparison.Ordinal))
+        {
+            ApplyBackdropPresentation(decision);
+            _blurredBackdropHost.IsVisible = true;
+        }
     }
 
     private bool IsCurrentEntryBackdropEligible() =>
@@ -218,14 +229,16 @@ internal sealed partial class GalleryViewer
             return;
         }
 
-        _blurredBackdropHost.Opacity = decision.BackdropOpacity;
-        _blurredBackdropScrim.Opacity = decision.ScrimOpacity;
-
+        string mode = decision.Mode;
         int rotation = _rotation;
         bool flipped = _flipped;
-        string? key = ViewerBlurredBackdropCache.KeyFor(entry.Asset, rotation, flipped);
-        if (key != null && string.Equals(key, _blurredBackdropKey, StringComparison.Ordinal) && _blurredBackdropBitmap != null)
+        string? key = ViewerBlurredBackdropCache.KeyFor(entry.Asset, rotation, flipped, mode);
+        if (key != null
+            && string.Equals(key, _blurredBackdropKey, StringComparison.Ordinal)
+            && string.Equals(mode, _blurredBackdropMode, StringComparison.Ordinal)
+            && _blurredBackdropBitmap != null)
         {
+            ApplyBackdropPresentation(decision);
             _blurredBackdropHost.IsVisible = true;
             return;
         }
@@ -233,9 +246,12 @@ internal sealed partial class GalleryViewer
         CancelBlurredBackdropLoad();
         if (key != null && _backdropCache.TryAcquire(key) is { } cached)
         {
-            AdoptBlurredBackdropBitmap(cached, key, _backdropCache);
+            AdoptBlurredBackdropBitmap(cached, key, mode, decision, _backdropCache);
             return;
         }
+
+        if (_blurredBackdropMode != null && !string.Equals(_blurredBackdropMode, mode, StringComparison.Ordinal))
+            ClearBlurredBackdrop();
 
         GalleryFramePixels? tiny;
         try
@@ -245,7 +261,7 @@ internal sealed partial class GalleryViewer
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            Log.Debug(error, "Could not snapshot image pixels for blurred viewer backdrop {AssetId}", entry.Asset.AssetId);
+            Log.Debug(error, "Could not snapshot image pixels for viewer backdrop {AssetId}", entry.Asset.AssetId);
             ClearBlurredBackdrop();
             return;
         }
@@ -259,7 +275,7 @@ internal sealed partial class GalleryViewer
         int generation = ++_backdropGeneration;
         ViewerBlurredBackdropCache<Bitmap> cache = _backdropCache;
         _pendingBackdropWork = OpenActions.StartObserved(
-            () => GenerateImageBlurredBackdropAsync(entry, tiny, rotation, flipped, key, requestId, generation, cache),
+            () => GenerateImageBlurredBackdropAsync(entry, tiny, rotation, flipped, mode, key, requestId, generation, cache),
             "gallery.viewer-backdrop.image");
     }
 
@@ -283,14 +299,16 @@ internal sealed partial class GalleryViewer
             return;
         }
 
-        _blurredBackdropHost.Opacity = decision.BackdropOpacity;
-        _blurredBackdropScrim.Opacity = decision.ScrimOpacity;
-
+        string mode = decision.Mode;
         int rotation = _rotation;
         bool flipped = _flipped;
-        string? key = ViewerBlurredBackdropCache.KeyFor(entry.Asset, rotation, flipped);
-        if (key != null && string.Equals(key, _blurredBackdropKey, StringComparison.Ordinal) && _blurredBackdropBitmap != null)
+        string? key = ViewerBlurredBackdropCache.KeyFor(entry.Asset, rotation, flipped, mode);
+        if (key != null
+            && string.Equals(key, _blurredBackdropKey, StringComparison.Ordinal)
+            && string.Equals(mode, _blurredBackdropMode, StringComparison.Ordinal)
+            && _blurredBackdropBitmap != null)
         {
+            ApplyBackdropPresentation(decision);
             _blurredBackdropHost.IsVisible = true;
             return;
         }
@@ -298,9 +316,12 @@ internal sealed partial class GalleryViewer
         CancelBlurredBackdropLoad();
         if (key != null && _backdropCache.TryAcquire(key) is { } cached)
         {
-            AdoptBlurredBackdropBitmap(cached, key, _backdropCache);
+            AdoptBlurredBackdropBitmap(cached, key, mode, decision, _backdropCache);
             return;
         }
+
+        if (_blurredBackdropMode != null && !string.Equals(_blurredBackdropMode, mode, StringComparison.Ordinal))
+            ClearBlurredBackdrop();
 
         BlurredBackdropWorkStartedForTests?.Invoke();
         int requestId = _request;
@@ -309,15 +330,26 @@ internal sealed partial class GalleryViewer
         string? posterDirectory = PosterCacheDirectory ?? _filmstrip.PosterCacheDirectory;
         Func<GalleryEntry, CancellationToken, Task<byte[]?>>? customPosterLoader = LoadVideoBackdropPosterPngAsync;
         _pendingBackdropWork = OpenActions.StartObserved(
-            () => GenerateVideoBlurredBackdropAsync(entry, posterDirectory, customPosterLoader, rotation, flipped, key, requestId, generation, cache),
+            () => GenerateVideoBlurredBackdropAsync(entry, posterDirectory, customPosterLoader, rotation, flipped, mode, key, requestId, generation, cache),
             "gallery.viewer-backdrop.video");
     }
+
+    private static Bitmap? RenderBackdropPixels(string mode, GalleryFramePixels tinyPixels, int rotation, bool flipped) =>
+        string.Equals(mode, Config.ViewerBackdropModeAmbient, StringComparison.Ordinal)
+            ? ViewerAmbientGlowRenderer.RenderPixels(tinyPixels, rotation, flipped)
+            : ViewerBlurredBackdropRenderer.BlurPixels(tinyPixels, rotation, flipped);
+
+    private static Bitmap? RenderBackdropEncoded(string mode, byte[] encodedBytes, int rotation, bool flipped) =>
+        string.Equals(mode, Config.ViewerBackdropModeAmbient, StringComparison.Ordinal)
+            ? ViewerAmbientGlowRenderer.RenderEncodedImage(encodedBytes, rotation, flipped)
+            : ViewerBlurredBackdropRenderer.BlurEncodedImage(encodedBytes, rotation, flipped);
 
     private async Task GenerateImageBlurredBackdropAsync(
         GalleryEntry entry,
         GalleryFramePixels tinyPixels,
         int rotation,
         bool flipped,
+        string mode,
         string? key,
         int requestId,
         int generation,
@@ -331,12 +363,13 @@ internal sealed partial class GalleryViewer
             && !linked.IsCancellationRequested && requestId == _request && generation == _backdropGeneration
             && ReferenceEquals(_entry, entry) && !_mediaFailed
             && AllowsMedia?.Invoke(entry) != false
+            && string.Equals(Config.NormalizeViewerBackdropMode(_viewerBackdropSettings.Mode), mode, StringComparison.Ordinal)
             && ViewerBackdropPolicy.WantsBackdrop(_viewerBackdropSettings, CurrentEffectsEnvironment());
 
         try
         {
-            Bitmap? blurred = await Task.Run(() => ViewerBlurredBackdropRenderer.BlurPixels(tinyPixels, rotation, flipped), linked.Token);
-            if (blurred == null)
+            Bitmap? rendered = await Task.Run(() => RenderBackdropPixels(mode, tinyPixels, rotation, flipped), linked.Token);
+            if (rendered == null)
             {
                 if (IsStillCurrent()) ClearBlurredBackdrop();
                 return;
@@ -345,22 +378,26 @@ internal sealed partial class GalleryViewer
             try
             {
                 if (!IsStillCurrent()) return;
-                leased = key != null ? cache.Add(key, blurred) : blurred;
-                blurred = null;
+                leased = key != null ? cache.Add(key, rendered) : rendered;
+                rendered = null;
                 if (!IsStillCurrent()) return;
-                AdoptBlurredBackdropBitmap(leased, key, cache);
+                ViewerBackdropDecision liveDecision = ViewerBackdropPolicy.Evaluate(
+                    _viewerBackdropSettings, CurrentEffectsEnvironment(), IsLightBackdropTheme, IsCurrentEntryBackdropEligible());
+                if (!liveDecision.Active || !string.Equals(liveDecision.Mode, mode, StringComparison.Ordinal))
+                    return;
+                AdoptBlurredBackdropBitmap(leased, key, mode, liveDecision, cache);
                 leased = null;
             }
             finally
             {
-                blurred?.Dispose();
+                rendered?.Dispose();
                 if (leased != null) cache.Release(leased);
             }
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            Log.Debug(error, "Could not generate blurred viewer backdrop for image {AssetId}", entry.Asset.AssetId);
+            Log.Debug(error, "Could not generate viewer backdrop ({Mode}) for image {AssetId}", mode, entry.Asset.AssetId);
         }
         finally
         {
@@ -374,6 +411,7 @@ internal sealed partial class GalleryViewer
         Func<GalleryEntry, CancellationToken, Task<byte[]?>>? customPosterLoader,
         int rotation,
         bool flipped,
+        string mode,
         string? key,
         int requestId,
         int generation,
@@ -387,6 +425,7 @@ internal sealed partial class GalleryViewer
             && !linked.IsCancellationRequested && requestId == _request && generation == _backdropGeneration
             && ReferenceEquals(_entry, entry) && !_mediaFailed
             && AllowsMedia?.Invoke(entry) != false
+            && string.Equals(Config.NormalizeViewerBackdropMode(_viewerBackdropSettings.Mode), mode, StringComparison.Ordinal)
             && ViewerBackdropPolicy.WantsBackdrop(_viewerBackdropSettings, CurrentEffectsEnvironment());
 
         try
@@ -401,8 +440,8 @@ internal sealed partial class GalleryViewer
                 return;
             }
             if (!IsStillCurrent()) return;
-            Bitmap? blurred = await Task.Run(() => ViewerBlurredBackdropRenderer.BlurEncodedImage(posterPng, rotation, flipped), linked.Token);
-            if (blurred == null)
+            Bitmap? rendered = await Task.Run(() => RenderBackdropEncoded(mode, posterPng, rotation, flipped), linked.Token);
+            if (rendered == null)
             {
                 if (IsStillCurrent()) ClearBlurredBackdrop();
                 return;
@@ -411,22 +450,26 @@ internal sealed partial class GalleryViewer
             try
             {
                 if (!IsStillCurrent()) return;
-                leased = key != null ? cache.Add(key, blurred) : blurred;
-                blurred = null;
+                leased = key != null ? cache.Add(key, rendered) : rendered;
+                rendered = null;
                 if (!IsStillCurrent()) return;
-                AdoptBlurredBackdropBitmap(leased, key, cache);
+                ViewerBackdropDecision liveDecision = ViewerBackdropPolicy.Evaluate(
+                    _viewerBackdropSettings, CurrentEffectsEnvironment(), IsLightBackdropTheme, IsCurrentEntryBackdropEligible());
+                if (!liveDecision.Active || !string.Equals(liveDecision.Mode, mode, StringComparison.Ordinal))
+                    return;
+                AdoptBlurredBackdropBitmap(leased, key, mode, liveDecision, cache);
                 leased = null;
             }
             finally
             {
-                blurred?.Dispose();
+                rendered?.Dispose();
                 if (leased != null) cache.Release(leased);
             }
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            Log.Debug(error, "Could not generate blurred viewer backdrop for video {AssetId}", entry.Asset.AssetId);
+            Log.Debug(error, "Could not generate viewer backdrop ({Mode}) for video {AssetId}", mode, entry.Asset.AssetId);
         }
         finally
         {
@@ -434,14 +477,22 @@ internal sealed partial class GalleryViewer
         }
     }
 
-    private void AdoptBlurredBackdropBitmap(Bitmap bitmap, string? key, ViewerBlurredBackdropCache<Bitmap> owner)
+    private void AdoptBlurredBackdropBitmap(
+        Bitmap bitmap,
+        string? key,
+        string mode,
+        ViewerBackdropDecision decision,
+        ViewerBlurredBackdropCache<Bitmap> owner)
     {
         Bitmap? previous = _blurredBackdropBitmap;
         ViewerBlurredBackdropCache<Bitmap>? previousOwner = _blurredBackdropOwner;
         _blurredBackdropBitmap = bitmap;
         _blurredBackdropOwner = owner;
         _blurredBackdropKey = key;
+        _blurredBackdropMode = mode;
         _blurredBackdropImage.Source = bitmap;
+        CurrentBlurredBackdropDecision = decision;
+        ApplyBackdropPresentation(decision);
         _blurredBackdropHost.IsVisible = true;
         if (previous != null)
             (previousOwner ?? _backdropCache).Release(previous);
@@ -457,16 +508,19 @@ internal sealed partial class GalleryViewer
 
     private void ClearBlurredBackdrop()
     {
-        if (_cancelBackdropLoad == null && _blurredBackdropBitmap == null && _blurredBackdropKey == null && !_blurredBackdropHost.IsVisible)
+        if (_cancelBackdropLoad == null && _blurredBackdropBitmap == null && _blurredBackdropKey == null && _blurredBackdropMode == null && !_blurredBackdropHost.IsVisible)
             return;
         CancelBlurredBackdropLoad();
         _blurredBackdropHost.IsVisible = false;
         _blurredBackdropImage.Source = null;
+        _blurredBackdropScrim.Opacity = 0;
+        _blurredBackdropScrim.IsVisible = false;
         Bitmap? previous = _blurredBackdropBitmap;
         ViewerBlurredBackdropCache<Bitmap>? previousOwner = _blurredBackdropOwner;
         _blurredBackdropBitmap = null;
         _blurredBackdropOwner = null;
         _blurredBackdropKey = null;
+        _blurredBackdropMode = null;
         if (previous != null) (previousOwner ?? _backdropCache).Release(previous);
     }
 
