@@ -35,9 +35,9 @@ internal static class ThemeFilePicker
                 cancellationToken.ThrowIfCancellationRequested();
                 if (files.Count != 1) throw new ThemeFileException(ThemeFileError.Invalid);
                 await using Stream stream = await files[0].OpenReadAsync().ConfigureAwait(false);
-                ThemePackageLimits limits = themeLimits ?? ThemePackageLimits.Default;
                 return await ThemeFile.ReadAsync(stream, files[0].Name, cancellationToken, foreignLimitKiB, selectScheme,
-                    gtkCssLimitKiB, limits.ManifestKiB, limits.TokenEntries).ConfigureAwait(false);
+                    gtkCssLimitKiB, themeLimits?.ManifestKiB ?? DesignTokenBounds.ThemeFileLimitKiBDefault,
+                    themeLimits?.TokenEntries ?? DesignTokenBounds.ThemeTokenMaxEntriesDefault).ConfigureAwait(false);
             }
             finally
             {
