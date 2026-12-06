@@ -294,7 +294,9 @@ public partial class MainWindow
         TextBlock summary = DownloadSearchSummary;
         Grid.SetColumn(summary, _downloadSearchOpen ? 1 : 0);
         Grid.SetColumnSpan(summary, _downloadSearchOpen ? 1 : 2);
-        summary.MaxWidth = _downloadSearchOpen ? 120 : double.PositiveInfinity;
+        summary.MaxWidth = _downloadSearchOpen ? 220 : double.PositiveInfinity;
+        summary.Classes.Set("workspace-meta", true);
+        summary.Classes.Set("tnum", true);
         bool current = DownloadResultsCurrent;
         string pending = current ? string.Empty : DownloadResultsPendingText;
         if (!current)
@@ -322,9 +324,9 @@ public partial class MainWindow
         ThreadsEmptyPanel.Title = current && threadsEmpty && !watchers && !boards
             ? Texts.T(active ? "emptyState.downloads.searchTitle" : "emptyState.downloads.title") : null;
         BoardsEmptyPanel.Title = current && boardsEmpty && !watchers && boards
-            ? Texts.T(active ? "emptyState.downloads.searchTitle" : "emptyState.downloads.title") : null;
+            ? Texts.T(active ? "emptyState.downloads.searchTitle" : UrlList.Count == 0 ? "emptyState.downloads.title" : "downloads.boards") : null;
         ThreadsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "emptyState.downloads.description") : pending;
-        BoardsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "emptyState.downloads.description") : pending;
+        BoardsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "downloads.boardsEmpty") : pending;
         ThreadsEmptyPanel.RefreshAutomation();
         BoardsEmptyPanel.RefreshAutomation();
         ThreadsEmptyState.IsVisible = threadsEmpty;
