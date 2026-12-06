@@ -56,7 +56,11 @@ public sealed partial class MediaPage : UserControl
     // The saved ratings live with the media: the dialog that lists and removes them opens from here (it used to sit on Diagnostics).
     private readonly Button _manageRatings = new() { Name = "MediaManageRatings" };
     private readonly TextBlock _status = new() { Name = "MediaStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly ListBox _grid = new() { Name = "MediaGrid", SelectionMode = SelectionMode.Multiple, Classes = { "media-tile-grid" } };
+    private readonly ListBox _grid = new()
+    {
+        Name = "MediaGrid", SelectionMode = SelectionMode.Multiple, Classes = { "media-tile-grid" },
+        Padding = new Thickness(WorkspaceMetrics.Space4)
+    };
     private readonly TextBlock _empty = new() { Name = "MediaEmpty", IsVisible = false };
     // An empty library points back to where media comes from; a filter that matches nothing offers its reset (MediaPage.FilterChips.cs).
     private readonly Button _goDownloads = new() { Name = "MediaGoDownloads" };
@@ -64,7 +68,7 @@ public sealed partial class MediaPage : UserControl
     private readonly Button _importFiles = new() { Name = "MediaImportFiles", Classes = { "primary" } };
     private readonly Button _linkFolder = new() { Name = "MediaLinkFolder" };
     private readonly TextBlock _emptyHelp = new() { Name = "MediaEmptyHelp", TextWrapping = Avalonia.Media.TextWrapping.Wrap, TextAlignment = Avalonia.Media.TextAlignment.Center, MaxWidth = 520 };
-    private readonly WrapPanel _emptyActions = new() { Name = "MediaEmptyActions", ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly WrapPanel _emptyActions = new() { Name = "MediaEmptyActions", ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8, HorizontalAlignment = HorizontalAlignment.Center };
     // The shared empty state (centered, one sentence, one primary action); its sentence and actions are added in the constructor.
     private readonly WorkspaceEmptyState _emptyState = new() { Name = "MediaEmptyState", IsVisible = false };
     // Everything under the title: it is hidden while the library is empty, so the empty page shows the sentence and its action only.
@@ -240,15 +244,15 @@ public sealed partial class MediaPage : UserControl
             CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null, InTagQueue = IsInTagQueue, IsRejected = IsEntryRejected, Appearance = _tileAppearance,
             StretchToCell = true, EditTags = EditTagsOfTile, OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null });
         ScrollViewer.SetHorizontalScrollBarVisibility(_grid, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-        // UI-H7: the theme's list-row inset would push a tile off its selection card's start edge, and the card would run into the surface frame.
-        // The tile brings its own inset (MediaLibraryTileView.TileInset) and the card keeps one inset on every side: no container inset, and the
-        // grid sits WorkspaceMetrics.Space8 inside the surface on the sides where the card margin does not already do it.
+        // UIX-13: each ListBoxItem fills its cell flush (no container padding or margin) so the tile's own symmetric
+        // TileGap / 2 margin produces equal horizontal and vertical gaps between tiles, while _grid.Padding (Space4)
+        // combines with the default 4 DIP tile margin into a uniform Space8 outer inset against MediaGridSurface.
         _grid.Styles.Add(new Avalonia.Styling.Style(selector => selector.OfType<ListBoxItem>())
         {
             Setters =
             {
                 new Avalonia.Styling.Setter(Avalonia.Controls.Primitives.TemplatedControl.PaddingProperty, new Thickness(0)),
-                new Avalonia.Styling.Setter(Layoutable.MarginProperty, new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, 0)),
+                new Avalonia.Styling.Setter(Layoutable.MarginProperty, new Thickness(0)),
                 new Avalonia.Styling.Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
                 new Avalonia.Styling.Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Stretch)
             }
@@ -260,7 +264,7 @@ public sealed partial class MediaPage : UserControl
         _emptyState.Children.Add(_empty); _emptyState.Children.Add(_emptyHelp); _emptyState.Children.Add(_emptyActions);
         body.Children.Add(_grid); body.Children.Add(_emptyState);
         InstallFocus(body); // M4: the rows the focus mode hides are grouped, its row takes their place (MediaPage.Focus.cs)
-        Border surface = new() { Name = "MediaGridSurface", Child = body, Margin = new Thickness(12, 0, 12, 8), Classes = { "workspace-section-flush" } };
+        Border surface = new() { Name = "MediaGridSurface", Child = body, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), Classes = { "workspace-section-flush" } };
         Control bodyRow = WrapWithTagSidebar(surface); // MP4: the tag list of the Booru mode left of the grid (MediaPage.BooruMode.cs)
         ThemeRuntime.FollowApplied(this, ApplyBodyDensity);
         ActualThemeVariantChanged += (_, _) => ApplyBodyDensity();
@@ -952,6 +956,11 @@ public sealed partial class MediaPage : UserControl
             : Texts.T(_filterActive ? "media.filter.noMatch" : "media.empty");
         // A refused filter explains itself above the grid; the grid stays empty.
         bool showEmpty = _snapshot != null && _shown.Count == 0 && _building == null && !_filterFailed && !_presentPending;
+        _emptyState.Title = !showEmpty ? null
+            : boundaryEmpty ? Texts.T("media.title")
+            : _filterActive ? Texts.T("media.filters")
+            : Texts.T("emptyState.archive.noMediaTitle");
+        _emptyState.RefreshAutomation();
         _empty.IsVisible = showEmpty;
         _emptyState.IsVisible = showEmpty;
         // An empty library points to Downloads and Archive; a filter that matches nothing offers to reset it (C3).
