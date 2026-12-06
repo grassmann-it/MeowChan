@@ -156,21 +156,9 @@ public partial class ArchivePage
         foreach (Button button in new[] { ArchiveOpenGallery, ArchiveReadPosts, ExportArchiveButton }) ToolTip.SetShowOnDisabled(button, true);
     }
 
-    private bool _readerExpandShowsContinuation;
-
-    private void ApplyReaderExpandCommand()
-    {
-        bool continueReading = IsThreadListHiddenBySwitch;
-        if (continueReading)
-        {
-            // Keep the inline label and explain the destination in the tooltip.
-            CommandBindings.ApplyLabeled(ArchiveReadPosts, "reader.expand", Texts.T("command.reader.expand.compact"),
-                _ => CommandBindings.Tooltip("reader.expand", NoThreadSelectedReason(), Texts.T("archive.reader.continue"), "reader"),
-                keyContext: "reader");
-        }
-        else CommandBindings.Apply(ArchiveReadPosts, "reader.expand", NoThreadSelectedReason, iconWithLabel: true);
-        _readerExpandShowsContinuation = continueReading;
-    }
+    private void ApplyReaderExpandCommand() =>
+        CommandBindings.ApplyLabeled(ArchiveReadPosts, "reader.expand", Texts.T("command.reader.expand.compact"),
+            _ => CommandBindings.Tooltip("reader.expand", NoThreadSelectedReason(), Texts.T("archive.reader.continue"), "reader"));
 
     private static void SetReaderActionTip(Button button, string tip)
     {

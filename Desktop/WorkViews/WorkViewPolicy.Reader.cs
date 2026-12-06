@@ -8,21 +8,19 @@ namespace MeowChan.Desktop.WorkViews;
 // active filters, the reading mark and the capture/live state are never reduced; shortcuts keep working (WV0 fallback route).
 public static partial class WorkViewPolicy
 {
-    /// <summary>
-    /// The reader toolbar keeps the lowest OverflowOrder on the bar longest.
-    /// In T4, history yields before Display, Reader and Gallery.
-    /// </summary>
-    public static IReadOnlyList<string> ReaderToolbarKeepVisibleOrder => ReaderKeepVisible();
-
-    // A method, not a static field: partial files have no defined field initialization order.
-    private static string[] ReaderKeepVisible() =>
+    private static readonly string[] ReaderKeepVisibleOrder =
     [
+        // T4 removes from the end: Forward, Back, Display, Reader, Gallery.
         "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.settings",
         "reader.toolbar.history-back", "reader.toolbar.history-forward",
+        // These actions default to the Thread menu. The ranks also cover saved toolbar placements.
         "reader.toolbar.tags", "reader.toolbar.thread-favorite", "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.export"
     ];
 
-    private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisible(), id) + 1);
+    /// <summary>The reader toolbar keeps the lowest OverflowOrder on the bar longest.</summary>
+    public static IReadOnlyList<string> ReaderToolbarKeepVisibleOrder { get; } = System.Array.AsReadOnly(ReaderKeepVisibleOrder);
+
+    private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisibleOrder, id) + 1);
 
     private static WorkViewEntry ReaderTool(string id, Presence barebones, Presence simple, Presence advanced, string? commandId) =>
         new(id, WorkViewPage.Reader, WorkViewKind.Action, barebones, simple, advanced, commandId, OverflowOrder: ReaderOrder(id));

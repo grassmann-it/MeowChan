@@ -1032,7 +1032,7 @@ internal static class ReaderUxChecks
             "ArchiveReaderFullscreen", "ExportArchiveButton", "ArchiveHistoryBack",
             "ReaderPreviousThread", "ReaderPreviousPost", "ReaderNextPost", "ReaderNextThread"
         };
-        string[] labeled = { "ArchiveCloseReader", "ArchiveOpenGallery", "ArchiveReaderFullscreen", "ExportArchiveButton", "ArchiveHistoryBack" };
+        string[] labeled = { "ArchiveCloseReader", "ArchiveOpenGallery", "ExportArchiveButton", "ArchiveHistoryBack" };
         try
         {
             foreach (string language in new[] { "de", "en" })
@@ -1049,6 +1049,10 @@ internal static class ReaderUxChecks
                     if (labeled.Contains(name))
                         Require(icon is StackPanel panel && panel.Children.OfType<TextBlock>().Any(text => !string.IsNullOrWhiteSpace(text.Text)),
                             name + " lost its visible action label.");
+                    if (name == "ArchiveReaderFullscreen")
+                        Require(icon is Border { OpacityMask: Avalonia.Media.ImageBrush }
+                            && Avalonia.Automation.AutomationProperties.GetName(button) == MeowChan.Desktop.Commands.CommandCatalog.Label("window.fullscreen"),
+                            "Full screen lost its icon or localized accessible name.");
                     if (name == "ArchiveHistoryBack")
                     {
                         string label = MeowChan.Desktop.Commands.CommandCatalog.Label("reader.history-back");

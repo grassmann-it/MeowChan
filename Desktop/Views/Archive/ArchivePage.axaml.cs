@@ -1314,7 +1314,6 @@ public partial class ArchivePage : UserControl
         ArchiveLayoutTable.IsChecked = _archiveLayout == "Table";
         ArchiveBackButton.IsVisible = narrow && !_largeReader;
         RefreshThreadListToggle();
-        if (listOff != _readerExpandShowsContinuation) ApplyReaderExpandCommand();
         RefreshArchiveResultActions();
     }
     private void OnLanguageChanged(object? sender, EventArgs e)

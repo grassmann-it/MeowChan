@@ -195,9 +195,8 @@ public sealed class DefaultsRevision19Tests : IDisposable
         string gallery = Source("Desktop/GalleryViewer.cs");
         Assert.Contains("CommandBindings.Matches(e, \"media.copy-path\")", gallery, StringComparison.Ordinal);
         Assert.Contains("CommandBindings.Matches(e, \"media.open-external\")", gallery, StringComparison.Ordinal);
-        // Both presentations of the same button retain routing through reader.expand.
+        // The reader button retains its catalog command in every list state.
         string archiveActions = Source("Desktop/Views/Archive/ArchivePage.EmptyState.cs");
-        Assert.Contains("CommandBindings.Apply(ArchiveReadPosts, \"reader.expand\"", archiveActions, StringComparison.Ordinal);
         Assert.Contains("CommandBindings.ApplyLabeled(ArchiveReadPosts, \"reader.expand\"", archiveActions, StringComparison.Ordinal);
     }
 

@@ -329,6 +329,7 @@ internal static class ReaderToolbarChecks
         Control list = page.FindControl<Control>("ArchiveListPane")!;
         ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
         Button open = Named(page, "ArchiveReadPosts"), close = Named(page, "ArchiveCloseReader"), back = Named(page, "ArchiveBackButton");
+        ActionToolBar bar = Bar(page);
         string language = Texts.Language;
         bool hidden = page.ArchiveThreadListHiddenPreference;
         async Task ResizeAsync(double width)
@@ -357,7 +358,31 @@ internal static class ReaderToolbarChecks
             await Program.WaitUntilAsync(() => OnReadingPost() && LabelIs("Reader"),
                 () => "The shown list did not retain the compact reader action and selected post.");
 
-            page.ArchiveThreadListHiddenPreference = true;
+            double originalBarWidth = bar.Width;
+            try
+            {
+                // Keep the post-column budget constant to isolate the switch from responsive tier changes.
+                bar.Width = bar.LabelDecisionWidth;
+                window.UpdateLayout();
+                int tier = bar.LabelTier;
+                Button toggle = Named(page, "ArchiveThreadListToggle");
+                var widths = bar.DirectHost!.Children
+                    .SelectMany(item => item is SidebarToggleGroup group ? group.Children.AsEnumerable() : new[] { item })
+                    .OfType<Button>().Where(button => button != toggle && OnBar(bar, button))
+                    .ToDictionary(button => button, button => button.Bounds.Width);
+                string tip = CommandBindings.Tooltip("reader.expand", visibleLabel: "Continue in the large reader", keyContext: "reader");
+                Require(widths.ContainsKey(open) && Equals(ToolTip.GetTip(open), tip), "The shown list lost the Reader label or continuation tooltip.");
+                foreach (bool hide in new[] { true, false, true })
+                {
+                    page.ArchiveThreadListHiddenPreference = hide;
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    Require(page.IsThreadListHiddenBySwitch == hide && bar.LabelTier == tier && LabelIs("Reader")
+                        && Equals(ToolTip.GetTip(open), tip)
+                        && widths.All(item => OnBar(bar, item.Key) && Math.Abs(item.Key.Bounds.Width - item.Value) <= 0.5),
+                        "Threads changed an action's width or the Reader presentation at a fixed toolbar width.");
+                }
+            }
+            finally { bar.Width = originalBarWidth; }
             foreach ((string code, string continuation) in new[] { ("en", "Continue in the large reader"), ("de", "Im großen Reader weiterlesen") })
             {
                 Texts.SetLanguage(code);
@@ -467,6 +492,13 @@ internal static class ReaderToolbarChecks
         Button fullscreen = Named(page, "ArchiveReaderFullscreen");
         Button media = Named(page, "ReaderMediaSidebarToggle");
         Require(OnBar(bar, fullscreen) && OnBar(bar, media), $"Full screen and Media must both be on the toolbar at {context}.");
+        string tip = CommandBindings.Tooltip("window.fullscreen");
+        Require(fullscreen.Content is Border { OpacityMask: ImageBrush icon }
+            && ReferenceEquals(icon.Source, CommandBindings.IconMask("maximize"))
+            && Math.Abs(fullscreen.Bounds.Width - fullscreen.Bounds.Height) <= 0.5
+            && AutomationProperties.GetName(fullscreen) == CommandCatalog.Label("window.fullscreen")
+            && Equals(ToolTip.GetTip(fullscreen), tip) && AutomationProperties.GetHelpText(fullscreen) == tip,
+            $"Full screen must stay square and retain its icon, accessible name and shortcut at {context}.");
         ActionToolBarPanel panel = PanelOf(bar, fullscreen);
         double rightEdge = bar.More is { IsEffectivelyVisible: true } more
             ? more.TranslatePoint(default, bar)!.Value.X - more.Margin.Left
@@ -495,6 +527,9 @@ internal static class ReaderToolbarChecks
                 string Describe() => $"{view} at {width} DIP, toolbar {bar.Bounds.Width:0.##} DIP";
                 Require(OnBar(bar, find) && OnBar(bar, thread) && (OnBar(bar, gallery) || bar.LabelTier == 4 && UnderMore(bar, gallery)),
                     "A core action is missing at " + Describe());
+                Require(thread.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
+                    .Any(chevron => chevron.IsEffectivelyVisible && chevron.Width == 10 && chevron.Bounds.Width > 0),
+                    "The Thread menu lost its chevron at " + Describe());
                 Require(moved.All(name => ActionToolBar.GetOmitted(Named(page, name)) && !UnderMore(bar, Named(page, name))),
                     "A grouped action still competes with the Thread menu at " + Describe());
                 Control[] offered = bar.Items.OfType<Control>().Where(item => item.IsVisible && !ActionToolBar.GetOmitted(item)).ToArray();
@@ -659,10 +694,15 @@ internal static class ReaderToolbarChecks
         try
         {
             // Supply a saved layout with one thread tool pinned on the bar and one display tool always in More.
-            ToolbarLayout layout = new(ToolbarLabels.Icons, [],
+            ToolbarLayout layout = new(ToolbarLabels.Icons, ["reader.toolbar.history-forward", "reader.toolbar.history-back"],
                 [new("reader.toolbar.tags", ToolbarPlacement.Bar, true), new("reader.toolbar.settings", ToolbarPlacement.Menu, false)]);
             ToolbarCustomization.Load(original.With(key, layout).Format());
             page.ApplyToolbarLayouts();
+            Button back = Named(page, "ArchiveHistoryBack"), forward = Named(page, "ArchiveHistoryForward");
+            Require(bar.Items.IndexOf(forward) < bar.Items.IndexOf(back)
+                && ActionToolBar.GetOverflowPriority(forward) > ActionToolBar.GetOverflowPriority(back)
+                && ActionToolBar.GetOverflowPriority(tags) < ActionToolBar.GetOverflowPriority(back),
+                "A visual reorder changed history overflow priority or removed an explicit pin.");
             foreach (double width in new[] { 800d, 1280d, 1920d, 800d })
             {
                 await SizeAsync(page, window, "Barebones", width);

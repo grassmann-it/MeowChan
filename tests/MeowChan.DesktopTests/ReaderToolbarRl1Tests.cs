@@ -83,7 +83,8 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         string source = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs"));
         Assert.Contains("CommandBindings.ShowIconBeforeText(ReaderThreadOpen, \"file-text\");", source);
         string actions = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.EmptyState.cs"));
-        Assert.Contains("CommandBindings.Apply(ArchiveReadPosts, \"reader.expand\", NoThreadSelectedReason, iconWithLabel: true);", actions);
+        Assert.Contains("CommandBindings.ApplyLabeled(ArchiveReadPosts, \"reader.expand\", Texts.T(\"command.reader.expand.compact\")", actions);
+        Assert.Contains("CommandBindings.Tooltip(\"reader.expand\", NoThreadSelectedReason(), Texts.T(\"archive.reader.continue\"), \"reader\")", actions);
         Assert.Contains("const string icon = \"settings\";", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.QuickSettings.cs")));
         // "file-text" means Thread everywhere; the eye stays the list's "Read posts".
         string[] eye = CommandCatalog.All.Where(entry => entry.Icon == "eye").Select(entry => entry.Id).ToArray();
@@ -166,9 +167,14 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"],
             WorkViewPolicy.ReaderToolbarKeepVisibleOrder.Where(id => WorkViewPolicy.Get(id).Advanced == Presence.Direct));
         // Every bar item of the XAML has its row (the id registry is checked against the page by the work-view tests).
-        string[] ids = ToolbarItems().Where(item => item.Name.LocalName != "SidebarToggleGroup").Select(item => item.Attributes().Single(attribute => attribute.Name.LocalName == "WorkViewElement.Id").Value).ToArray();
+        XElement[] items = ToolbarItems();
+        string[] ids = items.Where(item => item.Name.LocalName != "SidebarToggleGroup").Select(item => item.Attributes().Single(attribute => attribute.Name.LocalName == "WorkViewElement.Id").Value).ToArray();
         Assert.Contains("reader.toolbar.settings", ids);
         Assert.DoesNotContain("reader.toolbar.view", ids);
+        XElement fullscreen = items.Single(item => Name(item) == "ArchiveReaderFullscreen");
+        Assert.Contains("icon-square", ((string)fullscreen.Attribute("Classes")!).Split(' '));
+        Assert.Contains("CommandBindings.Apply(ArchiveReaderFullscreen, \"window.fullscreen\", iconOnly: true);",
+            File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs")));
     }
 
     // ---- the popover ----------------------------------------------------------------------------------------------------------

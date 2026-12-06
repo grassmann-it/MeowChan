@@ -251,19 +251,13 @@ internal static class R08dPresentationChecks
                 await Program.WaitUntilAsync(() => fixture.CurrentThread?.Summary.Id == id);
                 Button full = fixture.FindControl<Button>("ArchiveReaderFullscreen")!;
                 ActionToolBar readerBar = fixture.FindControl<ActionToolBar>("ReaderToolbar")!;
-                // Review 15.11.: full screen ends the reader bar while it fits and is the first action to move under More; the action
-                // is checked where the user finds it, on the bar or in the opened More popup.
-                bool fullUnderMore = readerBar.OverflowHost?.Children.Contains(full) == true;
-                if (fullUnderMore) readerBar.More!.IsChecked = true;
                 await Program.WaitUntilAsync(() => { window.UpdateLayout(); return full.IsAttachedToVisualTree() && full.Bounds.Width > 0; },
-                    () => "Full screen is shown neither on the reader bar nor in the opened More popup.");
-                Require(full.IsEnabled && full.Bounds.Width > 0
-                    && full.Content is StackPanel fullPanel && fullPanel.Children.Count == 2
-                    && fullPanel.Children[0] is Control
-                    && fullPanel.Children[1] is TextBlock fullLabel && !string.IsNullOrWhiteSpace(fullLabel.Text)
+                    () => "Full screen is missing from the reader bar.");
+                Require(full.IsEnabled && FitsWindow(window, full) && readerBar.DirectHost?.Children.Contains(full) == true
+                    && Math.Abs(full.Bounds.Width - full.Bounds.Height) <= 0.5
+                    && full.Content is Border { OpacityMask: ImageBrush }
                     && !string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(full)),
-                    "The reader's visible OS full-screen action is missing.");
-                if (fullUnderMore) readerBar.More!.IsChecked = false;
+                    "The reader's inline OS full-screen icon or its accessible name is missing.");
                 await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window,
                     wide.Client.Width, wide.Client.Height));
                 Button back = fixture.FindControl<Button>("ArchiveBackButton")!;

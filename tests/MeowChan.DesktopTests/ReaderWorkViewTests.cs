@@ -167,13 +167,13 @@ public sealed class ReaderWorkViewTests
         Assert.Equal(ReaderRows().Select(entry => entry.Id).Order(StringComparer.Ordinal), ids.Order(StringComparer.Ordinal));
     }
 
-    // Owner defaults: way back, the thread star, the reading-mark return, state returns, status line, errors and tabs are never reduced.
+    // Owner defaults keep navigation, reading state, errors and tabs on the surface.
     [Fact]
     public void WayBackStateErrorsAndDataAreNeverReduced()
     {
         string[] required =
         [
-            "reader.header.back", "reader.toolbar.close", "reader.toolbar.thread-favorite", "reader.toolbar.unread-return",
+            "reader.header.back", "reader.toolbar.close", "reader.toolbar.thread", "reader.toolbar.unread-return",
             "reader.toolbar.gallery-return", "reader.toolbar.media-return", "reader.toolbar.skip-unavailable",
             "reader.status.capture", "reader.status.follow-live", "reader.status.new-posts", "reader.status.show-new-posts",
             "reader.status.group-availability", "reader.media.rating-error"
@@ -199,6 +199,7 @@ public sealed class ReaderWorkViewTests
             ("reader.toolbar.thread-list", Presence.Required, Presence.Required, Presence.Required),
             ("reader.toolbar.find", Presence.Required, Presence.Required, Presence.Required),
             ("reader.toolbar.tags", Presence.Overflow, Presence.Overflow, Presence.Overflow),
+            ("reader.toolbar.thread-favorite", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.thread-info", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.thread-day", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.settings", Presence.Direct, Presence.Direct, Presence.Direct),
@@ -267,7 +268,9 @@ public sealed class ReaderWorkViewTests
         ("ReaderThreadInfoOpen", "reader.toolbar.thread-info", 140), ("ReaderThreadDayOpen", "reader.toolbar.thread-day", 104),
         ("ReaderTagsOpen", "reader.toolbar.tags", 92), ("ExportArchiveButton", "reader.toolbar.export", 172),
         ("ReaderThreadOpen", "reader.toolbar.thread", 104), ("ReaderSettingsOpen", "reader.toolbar.settings", 130),
-        ("ArchiveHistoryBack", "reader.toolbar.history-back", 56), ("ArchiveReaderFullscreen", "reader.toolbar.fullscreen", 128)
+        ("ArchiveHistoryBack", "reader.toolbar.history-back", 56), ("ArchiveHistoryForward", "reader.toolbar.history-forward", 56),
+        ("ArchiveReaderFullscreen", "reader.toolbar.fullscreen", 32), ("ArchiveThreadListToggle", "reader.toolbar.thread-list", 32),
+        ("ReaderMediaSidebarToggle", "reader.toolbar.media-sidebar", 32)
     ];
 
     private static string[] MovedAt(double available, WorkView view = WorkView.Advanced)
@@ -280,28 +283,32 @@ public sealed class ReaderWorkViewTests
     }
 
     [Fact]
-    public void FindThreadAndFullscreenRemainInlineEvenWhenEveryWidthDependentActionOverflows()
+    public void RequiredControlsRemainInlineEvenWhenEveryWidthDependentActionOverflows()
     {
         Assert.DoesNotContain("ReaderFindOpen", MovedAt(900, WorkView.Barebones));
         string[] moved = MovedAt(330, WorkView.Barebones);
         Assert.DoesNotContain("ReaderFindOpen", moved);
         Assert.DoesNotContain("ReaderThreadOpen", moved);
         Assert.DoesNotContain("ArchiveReaderFullscreen", moved);
+        Assert.DoesNotContain("ArchiveThreadListToggle", moved);
+        Assert.DoesNotContain("ReaderMediaSidebarToggle", moved);
         Assert.Contains("ArchiveOpenGallery", moved);
         Assert.Contains("ArchiveReadPosts", moved);
         Assert.Equal("Primary+F", CommandCatalog.Get("reader.find").Shortcut);
     }
 
     [Theory]
-    [InlineData(850, 1)]
-    [InlineData(790, 2)]
-    [InlineData(660, 3)]
-    [InlineData(500, 4)]
+    [InlineData(900, 0)]
+    [InlineData(880, 1)]
+    [InlineData(820, 2)]
+    [InlineData(760, 3)]
+    [InlineData(630, 4)]
+    [InlineData(480, 5)]
     public void WidthDependentActionsOverflowInTheDeclaredOrder(double available, int count)
     {
         string[] moved = MovedAt(available);
         Assert.Contains("ExportArchiveButton", moved);
-        string[] responsive = ["ArchiveHistoryBack", "ReaderSettingsOpen", "ArchiveReadPosts", "ArchiveOpenGallery"];
+        string[] responsive = ["ArchiveHistoryForward", "ArchiveHistoryBack", "ReaderSettingsOpen", "ArchiveReadPosts", "ArchiveOpenGallery"];
         Assert.Equal(responsive.Take(count), responsive.Where(moved.Contains));
     }
 

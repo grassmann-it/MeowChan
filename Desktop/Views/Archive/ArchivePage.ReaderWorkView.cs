@@ -30,7 +30,7 @@ public partial class ArchivePage
                 Texts.Language))) return;
         CloseReaderThreadMenu();
         LocalizeReaderFindOptions();
-        WorkViewPresenter.ApplyToolBar(ReaderToolbar, view, menuOnly: true);
+        WorkViewPresenter.ApplyToolBar(ReaderToolbar, view, menuOnly: true, usePolicyOrder: true);
         foreach (Button button in new Button[] { ReaderThreadInfoOpen, ReaderThreadDayOpen, ReaderTagsOpen, ArchiveCurrentThreadFavorite, ExportArchiveButton })
             ActionToolBar.SetOmitted(button, InReaderThreadMenu(button));
         ReaderToolbar.InvalidateLabelWidths();

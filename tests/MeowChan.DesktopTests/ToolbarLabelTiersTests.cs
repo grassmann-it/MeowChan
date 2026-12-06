@@ -88,9 +88,11 @@ public sealed class ToolbarLabelTiersTests
         Texts.Initialize();
         Texts.SetLanguage(language);
         ActionToolBar bar = new() { PrioritizedOverflow = true };
-        Button reader = Tool("reader.expand", 20), gallery = Tool("gallery.open", 10), display = Tool("reader.quick-settings", 30);
+        Button reader = Tool("reader.expand", "read"), gallery = Tool("gallery.open", "gallery"), display = Tool("reader.quick-settings", "settings");
         Button find = Tool("reader.find"), thread = Tool("reader.thread-menu"), full = Tool("window.fullscreen");
-        Button history = Tool("reader.history-back", 40);
+        Button historyBack = Tool("reader.history-back", "history-back"), historyForward = Tool("reader.history-forward", "history-forward");
+        full.Classes.Add("bar-flat");
+        full.Classes.Add("icon-square");
         SidebarToggleGroup sidebars = new();
         foreach (string key in new[] { "archive.threadList.compact", "reader.sidebar.compact" })
         {
@@ -99,7 +101,7 @@ public sealed class ToolbarLabelTiersTests
             sidebars.Children.Add(toggle);
         }
         ToolBar.SetOverflowMode(sidebars, OverflowMode.Never);
-        foreach (Control item in new Control[] { reader, gallery, find, thread, display, history, full, sidebars })
+        foreach (Control item in new Control[] { reader, gallery, find, thread, display, historyBack, historyForward, full, sidebars })
             bar.Items.Add(item);
         bar.UseLabelTiers((reader, 1), (gallery, 1), (display, 1), (sidebars, 2), (find, 3), (thread, 3));
         Window window = new() { Width = 1650, Height = 160, Content = bar };
@@ -114,14 +116,14 @@ public sealed class ToolbarLabelTiersTests
 
             ArrangeAt(needs[3] - 1);
             Assert.Equal(4, bar.LabelTier);
-            Assert.Same(history, Assert.Single(bar.OverflowHost!.Children));
+            Assert.Same(historyForward, Assert.Single(bar.OverflowHost!.Children));
             ArrangeAt(needs[3] + 7);
-            Assert.Same(history, Assert.Single(bar.OverflowHost.Children));
+            Assert.Same(historyForward, Assert.Single(bar.OverflowHost.Children));
             ArrangeAt(needs[3] + 8);
             Assert.Empty(bar.OverflowHost.Children);
             Assert.Equal(4, bar.LabelTier);
 
-            Button[] overflowOrder = [history, display, reader, gallery];
+            Button[] overflowOrder = [historyForward, historyBack, display, reader, gallery];
             foreach (IEnumerable<int> sweep in new[] { Enumerable.Range(400, 1201), Enumerable.Range(400, 1201).Reverse() })
             {
                 ArrangeAt(sweep.First());
@@ -145,6 +147,9 @@ public sealed class ToolbarLabelTiersTests
                     Assert.Equal(overflowOrder.Take(overflow.Count), overflowOrder.Where(overflow.Contains));
                     foreach (Button button in new[] { find, thread, full })
                         Assert.Contains(button, bar.DirectHost.Children);
+                    Assert.Contains(sidebars, bar.DirectHost.Children);
+                    Assert.IsType<Border>(full.Content);
+                    Assert.Equal(full.Bounds.Height, full.Bounds.Width, precision: 1);
                     previous = bar.LabelTier;
                 }
             }
@@ -161,13 +166,19 @@ public sealed class ToolbarLabelTiersTests
             Texts.SetLanguage(previousLanguage);
         }
 
-        static Button Tool(string command, int? priority = null)
+        static Button Tool(string command, string? policyTool = null)
         {
-            double minimum = command is "reader.history-back" or "window.fullscreen" ? 110 : 40;
+            double minimum = command switch
+            {
+                "reader.history-back" or "reader.history-forward" => 110,
+                "window.fullscreen" => 0,
+                _ => 40
+            };
             Button button = new() { Name = command.Replace('.', '_'), MinWidth = minimum };
             CommandBindings.Apply(button, command, iconOnly: command == "window.fullscreen", iconWithLabel: command != "window.fullscreen");
-            ToolBar.SetOverflowMode(button, priority.HasValue ? OverflowMode.AsNeeded : OverflowMode.Never);
-            if (priority is int rank) ActionToolBar.SetOverflowPriority(button, rank);
+            ToolBar.SetOverflowMode(button, policyTool != null ? OverflowMode.AsNeeded : OverflowMode.Never);
+            if (policyTool != null)
+                ActionToolBar.SetOverflowPriority(button, WorkViewPolicy.Get("reader.toolbar." + policyTool).OverflowOrder);
             return button;
         }
 
