@@ -33,6 +33,15 @@ public sealed class DroppedLinksTests
     }
 
     [Fact]
+    public void NativeFileOfferWithoutReadableItemsIsNotReportedAsALinkDrop()
+    {
+        using DataTransfer transfer = Transfer(DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null));
+        DroppedContent result = DroppedLinks.Read(transfer, maximumFileRoots: 2);
+        Assert.Equal(DroppedContentKind.Files, result.Kind);
+        Assert.False(result.HasCompleteFilePaths);
+    }
+
+    [Fact]
     public void FileUriTextCannotBypassTheLimitButOrdinaryLinksAreUnaffected()
     {
         using DataTransfer files = Transfer(DataTransferItem.CreateText("file:///first.png\nfile:///second.png"));

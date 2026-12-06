@@ -14,7 +14,10 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private readonly Button _albumDrop = new() { Name = "MediaAlbumDrop", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly Button _albumDrop = new()
+    {
+        Name = "MediaAlbumDrop", IsVisible = false, Focusable = false, IsTabStop = false, HorizontalAlignment = HorizontalAlignment.Left
+    };
     private sealed record AlbumDrag(MediaPage Page, MediaAlbumMemberKey[] Members);
     private sealed record TagDrag(MediaPage Page, TagId Tag);
 

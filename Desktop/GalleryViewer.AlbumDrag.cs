@@ -23,7 +23,7 @@ internal sealed partial class GalleryViewer
     private Control BuildAlbumDragControls()
     {
         Button source = new() { Name = "GalleryAlbumDrag" };
-        Button target = new() { Name = "GalleryAlbumDrop", IsVisible = false, Focusable = false };
+        Button target = new() { Name = "GalleryAlbumDrop", IsVisible = false, Focusable = false, IsTabStop = false };
         _albumDragControls.Children.Add(source);
         _albumDragControls.Children.Add(target);
         void Localize()
