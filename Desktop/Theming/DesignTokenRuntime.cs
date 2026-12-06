@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan.Desktop.Effects;
+using MeowChan.Desktop.Motion;
 
 namespace MeowChan.Desktop.Theming;
 
@@ -29,9 +30,20 @@ internal sealed class DesignTokenRuntime(IResourceDictionary target)
         s_application = runtime;
         if (application.PlatformSettings is { } platform)
             platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(runtime.RefreshSystemSignals);
+        MotionPolicy.Changed += runtime.OnMotionPolicyChanged;
     }
 
-    private static SystemDesignSignals ReadSystemSignals() => new(HighContrast: EffectsEnvironment.ReadHighContrast());
+    internal static void ResetForTests()
+    {
+        if (s_application is not { } runtime) return;
+        MotionPolicy.Changed -= runtime.OnMotionPolicyChanged;
+        s_application = null;
+    }
+
+    private void OnMotionPolicyChanged(object? sender, EventArgs args) => Dispatcher.UIThread.Post(RefreshSystemSignals);
+
+    private static SystemDesignSignals ReadSystemSignals() =>
+        new(ReducedMotion: MotionPolicy.OsReduced, HighContrast: EffectsEnvironment.ReadHighContrast());
 
     private void RefreshSystemSignals() => TryApply(_document, _personal, ReadSystemSignals());
 
