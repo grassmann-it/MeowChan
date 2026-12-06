@@ -20,6 +20,7 @@ namespace MeowChan;
 
 public partial class AboutWindow : Window
 {
+    private static readonly TimeSpan CopyFeedbackDuration = TimeSpan.FromSeconds(2);
     private readonly UpdateSession? _updates;
     private readonly Func<string, Task> _openBrowser;
     private readonly Func<Task<OfflineLegalCatalog>> _loadLegal;
@@ -33,6 +34,8 @@ public partial class AboutWindow : Window
     private bool _stackLicenses;
     private bool _closed;
     private AboutActionError? _actionError;
+    private DispatcherTimer? _copyFeedbackTimer;
+    private bool _versionCopied;
     // The photographer's and the business name are proper names: never translated.
     internal const string PhotoCreditName = "Alexander Huxel · Webentwicklung Huxel";
 
@@ -73,12 +76,22 @@ public partial class AboutWindow : Window
         AutomationProperties.SetAutomationId(VersionText, "about.version");
         AutomationProperties.SetAutomationId(CopyVersionButton, "about.copy-version");
         MeowChan.Desktop.Commands.CommandBindings.BindExisting(LicenseList, "about.open-license");
+        foreach (Button link in new[] { ProjectLink, AuthorLink, DonationLink })
+        {
+            CommandBindings.BindExisting(link, "about.open-link", preserveHelp: true);
+            CommandBindings.ObservePresentation(link, () => ApplyLinkTooltip(link, "about.open-link"));
+        }
         ApplyTexts();
         Texts.Changed += OnTextsChanged;
         if (_updates != null) _updates.Changed += OnUpdatesChanged;
         Closed += (_, _) =>
         {
             _closed = true;
+            if (_copyFeedbackTimer != null)
+            {
+                _copyFeedbackTimer.Stop();
+                _copyFeedbackTimer.Tick -= OnCopyFeedbackTimerTick;
+            }
             Texts.Changed -= OnTextsChanged;
             if (_updates != null) _updates.Changed -= OnUpdatesChanged;
         };
@@ -99,8 +112,7 @@ public partial class AboutWindow : Window
         AutomationProperties.SetName(CatLogoDark, Texts.T("about.logoMila"));
         ToolTip.SetTip(CatLogoDark, Texts.T("about.logoMila"));
         VersionText.Text = Texts.T("shell.version", _version);
-        CopyVersionButton.Content = Texts.T("about.copyVersion");
-        CommandBindings.EnsureIconBeforeText(CopyVersionButton, CommandCatalog.Get("about.copy-version").Icon);
+        UpdateCopyVersionPresentation();
         TaglineText.Text = Texts.T("shell.subtitle");
         DescriptionText.Text = Texts.T("about.description");
         AuthorText.Text = Texts.T("about.author");
@@ -127,6 +139,7 @@ public partial class AboutWindow : Window
         PhotoCreditText.Text = Texts.T("about.photoCredit", PhotoCreditName);
         PhotoCreditLink.Content = PhotoCreditName;
         AutomationProperties.SetName(PhotoCreditFlickrLink, Texts.T("about.photoCreditFlickr", PhotoCreditName));
+        ApplyLinkTooltips();
         LicenseText.Text = Texts.T("about.license");
         LicenseSearchBox.PlaceholderText = Texts.T("about.licenseSearch");
         // The placeholder vanishes while typing and the list and text box have no label of their own.
@@ -284,14 +297,83 @@ public partial class AboutWindow : Window
             if (_closed) return;
             _actionError = null;
             LinkErrorText.Text = string.Empty;
+            ShowCopyVersionFeedback();
         }
         catch (Exception exception)
         {
             Log.Warning(exception, "Could not copy application version.");
             if (_closed) return;
+            ClearCopyVersionFeedback();
             _actionError = new(null, exception.Message);
             LinkErrorText.Text = _actionError.Render();
         }
+    }
+
+    private void UpdateCopyVersionPresentation()
+    {
+        string icon = _versionCopied ? "check" : CommandCatalog.Get("about.copy-version").Icon;
+        if (MeowChan.Desktop.Controls.IconButtons.KeyOf(CopyVersionButton) != icon)
+            CommandBindings.ShowIconBeforeText(CopyVersionButton, icon);
+        CopyVersionButton.Content = _versionCopied ? Texts.T("archive.columns.workDone") : Texts.T("about.copyVersion");
+    }
+
+    private void ShowCopyVersionFeedback()
+    {
+        _versionCopied = true;
+        UpdateCopyVersionPresentation();
+        if (_copyFeedbackTimer == null)
+        {
+            _copyFeedbackTimer = new DispatcherTimer { Interval = CopyFeedbackDuration };
+            _copyFeedbackTimer.Tick += OnCopyFeedbackTimerTick;
+        }
+        _copyFeedbackTimer.Stop();
+        _copyFeedbackTimer.Start();
+    }
+
+    private void ClearCopyVersionFeedback()
+    {
+        _copyFeedbackTimer?.Stop();
+        if (!_versionCopied) return;
+        _versionCopied = false;
+        UpdateCopyVersionPresentation();
+    }
+
+    private void OnCopyFeedbackTimerTick(object? sender, EventArgs e)
+    {
+        _copyFeedbackTimer?.Stop();
+        if (_closed) return;
+        _versionCopied = false;
+        UpdateCopyVersionPresentation();
+    }
+
+    private void ApplyLinkTooltips()
+    {
+        ApplyLinkTooltip(ProjectLink, "about.open-link");
+        ApplyLinkTooltip(UserGuideLink);
+        ApplyLinkTooltip(AuthorLink, "about.open-link");
+        ApplyLinkTooltip(DonationLink, "about.open-link");
+        ApplyLinkTooltip(ContributeLink);
+        ApplyLinkTooltip(ReportIssueLink);
+        ApplyLinkTooltip(TranslationLink);
+        ApplyLinkTooltip(YChanLink);
+        ApplyLinkTooltip(GChanLink);
+        ApplyLinkTooltip(PhotoCreditLink);
+        ApplyLinkTooltip(PhotoCreditFlickrLink);
+    }
+
+    private static void ApplyLinkTooltip(Button button, string? commandId = null)
+    {
+        string? uri = button.Tag as string;
+        if (string.IsNullOrWhiteSpace(uri))
+        {
+            ToolTip.SetTip(button, null);
+            AutomationProperties.SetHelpText(button, string.Empty);
+            return;
+        }
+        string tip = commandId != null && CommandCatalog.ShortcutTooltipDisplay(commandId) is string shortcut
+            ? uri + " · " + shortcut : uri;
+        ToolTip.SetTip(button, tip);
+        AutomationProperties.SetHelpText(button, tip);
     }
 
     private async void OnLinkClick(object? sender, RoutedEventArgs e)
@@ -322,8 +404,12 @@ public partial class AboutWindow : Window
         if (_updates == null) return;
         UpdateView view = _updates.View;
         UpdatesTitle.Text = Texts.T("updates.title");
+        Func<string, string>? describeCheck = null;
+        if (view.EnvironmentDisabled) describeCheck = _ => UpdatePresentation.Status(view);
         CommandBindings.ApplyLabeled(CheckUpdatesButton, "updates.check",
-            Texts.T(view.IsChecking ? "updates.checking" : "updates.check"));
+            Texts.T(view.IsChecking ? "updates.checking" : "updates.check"),
+            describe: describeCheck);
+        ToolTip.SetShowOnDisabled(CheckUpdatesButton, true);
         CheckUpdatesButton.IsEnabled = !view.IsChecking && !view.EnvironmentDisabled;
         UpdateStatusText.Text = UpdatePresentation.Status(view);
         UpdateStatusText.IsVisible = !string.IsNullOrEmpty(UpdateStatusText.Text);
@@ -334,10 +420,16 @@ public partial class AboutWindow : Window
         AvailableUpdateText.IsVisible = UpdateActions.IsVisible;
         AvailableUpdateText.Text = view.Update is { } available ? Texts.T("updates.available", available.Version) : string.Empty;
         UpdateActions.IsEnabled = !view.IsChecking;
+        string? releaseUri = view.Update?.ReleaseUri.AbsoluteUri;
+        string? downloadUri = view.Update?.DownloadUri.AbsoluteUri;
         UpdateReleaseButton.Content = Texts.T("updates.releaseNotes");
         CommandBindings.EnsureIconBeforeText(UpdateReleaseButton, "file-text");
+        ToolTip.SetTip(UpdateReleaseButton, releaseUri);
+        AutomationProperties.SetHelpText(UpdateReleaseButton, releaseUri ?? string.Empty);
         UpdateDownloadButton.Content = Texts.T("updates.download");
         CommandBindings.EnsureIconBeforeText(UpdateDownloadButton, "download");
+        ToolTip.SetTip(UpdateDownloadButton, downloadUri);
+        AutomationProperties.SetHelpText(UpdateDownloadButton, downloadUri ?? string.Empty);
         SkipUpdateButton.Content = Texts.T("updates.skip");
         CommandBindings.EnsureIconBeforeText(SkipUpdateButton, "skip-forward");
         UpdateBrowserHint.Text = Texts.T("updates.browserOnly");
