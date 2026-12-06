@@ -35,6 +35,9 @@ internal sealed partial class DesktopSessionHost
     private bool _photoDropViews;
     private bool _photoStopped;
     private Task? _photoWorker;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "Detached and disposed in StopPhotoHashAsync.")]
+    private FileSystemWatcher? _photoLibraryWatcher;
+    private RegularProfileFileIdentity? _watchedPhotoProfile;
     // The loop creates and disposes each pass' token; this reference is only for preemption.
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "Non-owning reference to the using scope of the running pass.")]
     private CancellationTokenSource? _photoPass;
@@ -55,6 +58,42 @@ internal sealed partial class DesktopSessionHost
 
     /// <summary>Invalidation on an arbitrary thread; never grants permission to display or open an occurrence.</summary>
     internal event Action? PhotoHashContentChanged;
+
+    internal readonly record struct PhotoPreviewContent(long Generation, RegularProfileFileIdentity Profile,
+        RegularProfileFileIdentity Catalog, RegularProfileFileIdentity? Pending, long RatingRevision, long ObservationRevision);
+
+    internal PhotoPreviewContent? ReadPhotoPreviewContent()
+    {
+        long generation = PhotoHashContentGeneration;
+        if (!PhotoHashReady || Volatile.Read(ref _photoLibraryWatcher) == null
+            || LocalMediaCatalog is not { HasObservationsInProgress: false } catalog) return null;
+        if (PhotoPreviewIdentity(BooruContentProfileStore.FileName) is not { } profile
+            || PhotoPreviewIdentity(BooruCatalogStore.FileName) is not { } catalogFile) return null;
+        var pending = PhotoPreviewIdentity(BooruPendingContentStore.FileName);
+        if (pending == null && !PhotoManifestViews.IsMissing(Path.Combine(ProfileDirectory, BooruPendingContentStore.FileName)))
+            return null;
+        return new(generation, profile, catalogFile, pending, catalog.LocalRatingRevision, catalog.ObservationsInProgressRevision);
+    }
+
+    private RegularProfileFileIdentity? PhotoPreviewIdentity(string name)
+    {
+        string path = Path.Combine(ProfileDirectory, name);
+        var identity = PhotoManifestViews.Probe(path);
+        if (!OperatingSystem.IsWindows() || identity == null) return identity;
+
+        // Windows change times can lag while a writer has the file open. Refuse an
+        // active writer and require a usable identity on the same regular-file handle.
+        try
+        {
+            using FileStream file = RegularProfileFile.OpenRead(path);
+            return RegularProfileFile.TryGetIdentity(file) is { } opened
+                && RegularProfileFile.IsStableWindowsHandleIdentity(opened) && opened == identity ? opened : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return null;
+        }
+    }
 
     internal Func<MediaLibraryEntry, CancellationToken, Task>? BeforePhotoOriginalForTests { get; set; }
     internal Action<MediaLibraryEntry>? PhotoOriginalOpenedForTests { get; set; }
@@ -140,7 +179,9 @@ internal sealed partial class DesktopSessionHost
             if (_photoContent == null)
             {
                 _photoContent = content;
-                _photoContent.Changed += InvalidatePhotoHashContent;
+                _photoContent.Changed += OnPhotoContentProfileChanged;
+                _watchedPhotoProfile = PhotoPreviewIdentity(BooruContentProfileStore.FileName);
+                _photoLibraryWatcher = WatchPhotoLibraryInputs();
                 _photoCatalog = catalog;
                 if (_photoCatalog is not null)
                 {
@@ -158,7 +199,22 @@ internal sealed partial class DesktopSessionHost
 
     private void InvalidatePhotoHashContent()
     {
-        lock (_photoSync) RevokePhotoHashLocked();
+        lock (_photoSync)
+        {
+            if (_photoStopped) return;
+            RevokePhotoHashLocked();
+        }
+        SignalPhotoHashRevoked();
+    }
+
+    private void OnPhotoContentProfileChanged()
+    {
+        lock (_photoSync)
+        {
+            if (_photoStopped) return;
+            _watchedPhotoProfile = PhotoPreviewIdentity(BooruContentProfileStore.FileName);
+            RevokePhotoHashLocked();
+        }
         SignalPhotoHashRevoked();
     }
 
@@ -220,10 +276,13 @@ internal sealed partial class DesktopSessionHost
     private async Task StopPhotoHashAsync()
     {
         Task[] pending;
+        FileSystemWatcher? watcher;
         lock (_photoSync)
         {
             _photoStopped = true;
-            if (_photoContent != null) _photoContent.Changed -= InvalidatePhotoHashContent;
+            watcher = _photoLibraryWatcher;
+            _photoLibraryWatcher = null;
+            if (_photoContent != null) _photoContent.Changed -= OnPhotoContentProfileChanged;
             if (_photoCatalog != null)
             {
                 _photoCatalog.LocalRatingChanged -= InvalidatePhotoHashContent;
@@ -235,6 +294,7 @@ internal sealed partial class DesktopSessionHost
             RevokePhotoHashLocked();
             pending = [.. _photoSearches, _photoWorker ?? Task.CompletedTask];
         }
+        watcher?.Dispose();
         SignalPhotoHashRevoked();
         await Task.WhenAll(pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         _photoWork.Dispose();
@@ -292,7 +352,6 @@ internal sealed partial class DesktopSessionHost
     {
         try
         {
-            using var changes = WatchPhotoLibraryInputs();
             using Process process = Process.GetCurrentProcess();
             PhotoCpuGovernor cpu = new(process);
             long attempted = -1;
@@ -555,14 +614,15 @@ internal sealed partial class DesktopSessionHost
         {
             watcher = new(ProfileDirectory) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
             foreach (string name in PhotoLibraryInputs) watcher.Filters.Add(name);
-            watcher.Changed += (_, _) => WakePhotoLibrary();
-            watcher.Created += (_, _) => WakePhotoLibrary();
-            watcher.Deleted += (_, _) => WakePhotoLibrary();
-            watcher.Renamed += (_, _) => WakePhotoLibrary();
+            watcher.Changed += (_, change) => OnPhotoLibraryInputChanged(change.Name);
+            watcher.Created += (_, change) => OnPhotoLibraryInputChanged(change.Name);
+            watcher.Deleted += (_, change) => OnPhotoLibraryInputChanged(change.Name);
+            watcher.Renamed += (_, change) => OnPhotoLibraryInputChanged(
+                IsPhotoContentProfile(change.OldName) ? change.OldName : change.Name);
             watcher.Error += (_, error) =>
             {
                 _logger.Debug(error.GetException(), "A photo library change notification was lost.");
-                WakePhotoLibrary();
+                InvalidatePhotoHashContent();
             };
             watcher.EnableRaisingEvents = true;
             return watcher;
@@ -573,6 +633,27 @@ internal sealed partial class DesktopSessionHost
             _logger.Debug(error, "Could not watch the photo library inputs; on-demand searches still validate the library.");
             return null;
         }
+    }
+
+    private static bool IsPhotoContentProfile(string? name) =>
+        string.Equals(name, BooruContentProfileStore.FileName, StringComparison.OrdinalIgnoreCase);
+
+    private void OnPhotoLibraryInputChanged(string? name)
+    {
+        if (!IsPhotoContentProfile(name))
+        {
+            WakePhotoLibrary();
+            return;
+        }
+        lock (_photoSync)
+        {
+            if (_photoStopped) return;
+            var identity = PhotoPreviewIdentity(BooruContentProfileStore.FileName);
+            if (identity == _watchedPhotoProfile) return;
+            _watchedPhotoProfile = identity;
+            RevokePhotoHashLocked();
+        }
+        SignalPhotoHashRevoked();
     }
 
     private RegularProfileFileIdentity?[]? ReadPhotoLibraryInputs()

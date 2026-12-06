@@ -22,6 +22,7 @@ public partial class MainWindow
     private SimilarPhotosWindow? _similarPhotosWindow;
 
     internal SimilarPhotosWindow? SimilarPhotosWindowForTests => _similarPhotosWindow;
+    internal Func<MediaLibraryEntry, CancellationToken, Task>? AfterSimilarPhotoManifestForTests { get; set; }
 
     private void OpenSimilarPhotos(MediaLibraryEntry source)
     {
@@ -108,23 +109,35 @@ public partial class MainWindow
         return _session.ReadLocalMediaBoundary().Allows(entry);
     }
 
-    private Func<MediaLibraryEntry, BooruPreviewTreatment?> CreateSimilarPresentationPolicy()
+    private SimilarPhotoPresentationPolicy CreateSimilarPresentationPolicy()
     {
-        var catalog = new Lazy<BooruCatalogSnapshot?>(_session.ReadBooruCatalog);
-        var boundary = new Lazy<MediaContentBoundary>(() => new(_session.ReadLocalMediaContentProfile().Filter, () => catalog.Value));
-        var preview = new Lazy<LocalBooruPreviewPolicy>(() =>
-            new(_session.LocalMediaContent, () => catalog.Value, _session.LocalMediaCatalog));
-        return entry =>
+        var inputs = new Lazy<(DesktopSessionHost.PhotoPreviewContent? Content, BooruContentProfileSnapshot? Profile, BooruCatalogSnapshot? Catalog)>(() =>
         {
-            if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)) return BooruPreviewTreatment.Show;
-            // Capture the preview revision before the lazy catalog read. A rating/profile
-            // change during the read then fails closed, including during original opens.
-            var policy = preview.Value;
-            if (!boundary.Value.Allows(entry)) return null;
-            BooruPostKey? identity = entry.BooruIdentity;
-            if (identity == null && BooruMediaIdentity.TryGetPostKey(entry.Thread, out BooruPostKey key)) identity = key;
-            return identity == null ? BooruPreviewTreatment.Hide : policy.For(identity);
-        };
+            if (_session.ReadPhotoPreviewContent() is not { } content) return default;
+            var profile = _session.ReadLocalMediaContentProfile();
+            if (profile.State != BooruContentProfileState.Ready) return default;
+            var catalog = _session.ReadBooruCatalog();
+            return catalog != null && _session.ReadPhotoPreviewContent() == content ? (content, profile, catalog) : default;
+        });
+
+        bool IsCurrent() => inputs.IsValueCreated && inputs.Value.Content is { } content
+            && _session.ReadPhotoPreviewContent() == content;
+
+        BooruPreviewTreatment? ReadTreatment(MediaLibraryEntry entry)
+        {
+            if (!SimilarPhotoPresentationPolicy.IsBooru(entry)) return BooruPreviewTreatment.Show;
+            var (_, profile, catalog) = inputs.Value;
+            if (entry.BooruIdentity is not { } identity || profile == null || catalog?.TryGetPost(identity) is not { } post
+                || post.LocalAssetId != entry.AssetId || BooruMediaProjection.DirectoryOf(post) != entry.Directory
+                || !catalog.CheckContent(post.Post, profile.Filter).IsAllowed) return null;
+
+            BooruPreviewTreatment treatment = post.Post.Rating == BooruPostClaimRating.General
+                ? BooruPreviewTreatment.Show : profile.Settings.SensitivePreviewTreatment;
+            return _session.LocalMediaContent.PreviewPrivacyEnabled && treatment == BooruPreviewTreatment.Show
+                ? BooruPreviewTreatment.Blur : treatment;
+        }
+
+        return new(ReadTreatment, IsCurrent);
     }
 
     private Task<Bitmap?> DecodeSimilarPhotoThumbnailAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token) => Task.Run(async () =>
@@ -134,8 +147,8 @@ public partial class MainWindow
         var policy = CreateSimilarPresentationPolicy();
         bool Permitted() => !token.IsCancellationRequested && !_isClosing
             && _session.PhotoHashContentGeneration == expectedGeneration
-            && policy(entry) is BooruPreviewTreatment.Show or BooruPreviewTreatment.Blur;
-        if (!Permitted()) return null;
+            && (!SimilarPhotoPresentationPolicy.IsBooru(entry) || policy.IsCurrent?.Invoke() == true);
+        if (policy.ReadTreatment(entry) is not (BooruPreviewTreatment.Show or BooruPreviewTreatment.Blur) || !Permitted()) return null;
 
         Bitmap? bitmap = null;
         try
@@ -144,11 +157,10 @@ public partial class MainWindow
                 entry,
                 async (directory, innerToken) =>
                 {
-                    innerToken.ThrowIfCancellationRequested();
-                    if (!Permitted()) throw new OperationCanceledException(innerToken);
                     MediaAssetSnapshot snapshot = await _session.OpenMediaManifestAsync(directory, innerToken).ConfigureAwait(false);
+                    if (AfterSimilarPhotoManifestForTests is { } afterManifest)
+                        await afterManifest(entry, innerToken).ConfigureAwait(false);
                     innerToken.ThrowIfCancellationRequested();
-                    if (!Permitted()) throw new OperationCanceledException(innerToken);
                     return snapshot;
                 },
                 Permitted,
