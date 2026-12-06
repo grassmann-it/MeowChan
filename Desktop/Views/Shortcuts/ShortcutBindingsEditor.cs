@@ -953,9 +953,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         string? invalidTip = invalidReason != null ? ShortcutIssueCatalog.Render(invalidReason) : null;
         if (_applyRecording != null)
         {
-            // Keep Apply enabled when an invalid gesture is pending so the rejected-Apply flow
-            // (stopping capture while retaining the localized explanation; ShortcutIssueLanguageRefreshChecks) stays reachable.
-            _applyRecording.IsEnabled = _pending != null;
+            _applyRecording.IsEnabled = _pending != null && invalidReason == null;
             ToolTip.SetTip(_applyRecording, invalidTip);
         }
         if (_takeOver != null)

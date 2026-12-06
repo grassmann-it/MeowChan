@@ -58,22 +58,48 @@ public sealed class ShortcutBindingsEditorUxTests : IDisposable
         Assert.Null(ToolTip.GetTip(apply));
         Assert.Null(ToolTip.GetTip(takeOver));
 
-        // Invalid gesture (Alt+F4): Take over stays disabled with the localized reason;
-        // Apply keeps the reason tooltip and stays reachable for the rejected-Apply smoke flow.
+        // Invalid gesture (Alt+F4): both Apply and Take over are disabled with the localized reason,
+        // the draft stays untouched, and live language changes refresh both disabled tooltips.
+        string draftBefore = editor.Draft.Raw.GetRawText();
         capture.Gesture = new KeyGesture(Key.F4, KeyModifiers.Alt);
-        string reservedTip = Texts.T("shortcuts.issue.reservedSystem");
-        Assert.True(apply.IsEnabled);
-        Assert.Equal(reservedTip, ToolTip.GetTip(apply));
+        string reservedEn = Texts.T("shortcuts.issue.reservedSystem");
+        Assert.False(apply.IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(apply));
+        Assert.Equal(reservedEn, ToolTip.GetTip(apply));
         Assert.False(takeOver.IsEnabled);
         Assert.True(ToolTip.GetShowOnDisabled(takeOver));
-        Assert.Equal(reservedTip, ToolTip.GetTip(takeOver));
+        Assert.Equal(reservedEn, ToolTip.GetTip(takeOver));
         Assert.True(cancel.IsEnabled);
+        Assert.Equal(draftBefore, editor.Draft.Raw.GetRawText());
+        Assert.False(editor.IsDirty);
+
+        Texts.SetLanguage("de");
+        typeof(ShortcutBindingsEditor).GetMethod("OnLanguageChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(editor, [null, EventArgs.Empty]);
+        string reservedDe = Texts.T("shortcuts.issue.reservedSystem");
+        Assert.NotEqual(reservedEn, reservedDe);
+        Assert.False(apply.IsEnabled);
+        Assert.Equal(reservedDe, ToolTip.GetTip(apply));
+        Assert.False(takeOver.IsEnabled);
+        Assert.Equal(reservedDe, ToolTip.GetTip(takeOver));
+        Assert.True(cancel.IsEnabled);
+        Assert.Equal(draftBefore, editor.Draft.Raw.GetRawText());
+
+        // Replacing the invalid gesture with a valid one re-enables both commit buttons and clears tooltips.
+        capture.Gesture = new KeyGesture(Key.F9, KeyModifiers.Shift);
+        Assert.True(apply.IsEnabled);
+        Assert.True(takeOver.IsEnabled);
+        Assert.Null(ToolTip.GetTip(apply));
+        Assert.Null(ToolTip.GetTip(takeOver));
 
         ClickKey(editor, "settings.shortcutsEditor.cancelRecording");
         Assert.False(editor.IsRecording);
         Assert.False(apply.IsEnabled);
         Assert.False(takeOver.IsEnabled);
         Assert.False(cancel.IsEnabled);
+        Assert.Null(ToolTip.GetTip(apply));
+        Assert.Null(ToolTip.GetTip(takeOver));
+        Assert.Equal(draftBefore, editor.Draft.Raw.GetRawText());
     }
 
     [Fact]
