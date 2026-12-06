@@ -7416,15 +7416,15 @@
     "systemNotify.export.linksBody": "リンク一覧のエクスポート完了 · リンク: {0}",
     "settings.effects": "エフェクト",
     "settings.viewerBackdrop": "ビューアーの背景",
-    "settings.viewerBackdrop.hint": "ギャラリービューアーの余白を単色のままにするか、現在のメディアをぼかして暗くした画像で埋めるかを選択します。ビューアーと動画は常に不透明のままです。",
+    "settings.viewerBackdrop.hint": "ギャラリービューアーの余白を単色のままにするか、現在のメディアをぼかした背景で埋めるか、端から広がるアンビエントグローを表示するかを選択します。ビューアーと動画は常に不透明のままです。",
     "settings.viewerBackdrop.solid": "単色",
     "settings.viewerBackdrop.blurredMedia": "ぼかしたメディア",
-    "settings.viewerBackdropIntensity": "ぼかし強度",
-    "settings.viewerBackdropIntensity.hint": "ビューアー余白部分のぼかし背景の強さです（既定 {0} %、{1}〜{2} %、0 % で効果を非表示）。",
+    "settings.viewerBackdropIntensity": "強度（ぼかし／アンビエント）",
+    "settings.viewerBackdropIntensity.hint": "ビューアー余白部分のぼかし背景またはアンビエントグローの強さです（既定 {0} %、{1}〜{2} %、0 % で効果を非表示、ライトテーマではアンビエントグローを抑えます）。",
     "settings.effects.disableOnBatteryOrRdp": "バッテリー駆動時やリモートデスクトップ時にエフェクトを無効化",
     "settings.effects.disableOnBatteryOrRdp.hint": "バッテリー駆動時、省電力モード中、またはリモートデスクトップ（RDP）セッション中に視覚効果を自動的にオフにします。",
-    "budgets.viewerBackdropCacheEntries": "ぼかしビューアー背景キャッシュ",
-    "budgets.viewerBackdropCacheEntriesHint": "素早い切り替えのためにメモリ上に保持するぼかし背景の最大数です（既定 {0}、{1}〜{2}、0 でキャッシュを無効化）。",
+    "budgets.viewerBackdropCacheEntries": "ビューアー背景キャッシュ",
+    "budgets.viewerBackdropCacheEntriesHint": "素早い切り替えのためにメモリ上に保持するぼかし・アンビエント背景の最大数です（既定 {0}、{1}〜{2}、0 でキャッシュを無効化）。",
     "budgets.deletionMarkLimit": "削除予定マーク",
     "budgets.deletionMarkLimitHint": "削除予定にできるメディアの最大数です。下げても既存のマークは保持され、新規のマークだけが止まります。マークの解除は常に可能です。既定値: {0}。範囲: {1}–{2}。",
     "budgets.deletionMarkFileLimitMiB": "削除予定マークファイルのサイズ (MiB)",
@@ -7622,6 +7622,7 @@
     "settings.effects.accentTransitionMs.label": "メディアアクセントの切り替え時間 (ms)",
     "settings.effects.accentTransitionMs.hint": "ギャラリーでメディアを切り替える際のアクセント色の変化時間です。0 で即時適用されます。モーション軽減が有効な場合は即時反映されます。既定: {0} ms（範囲: {1}〜{2}）。",
     "settings.effects.accentCacheEntries.label": "メディアアクセント色キャッシュ",
-    "settings.effects.accentCacheEntries.hint": "抽出したメディアのアクセント色をメモリ上に保持する件数です。再表示時に再計算せず即時適用できます。既定: {0}（範囲: {1}〜{2}）。"
+    "settings.effects.accentCacheEntries.hint": "抽出したメディアのアクセント色をメモリ上に保持する件数です。再表示時に再計算せず即時適用できます。既定: {0}（範囲: {1}〜{2}）。",
+    "settings.viewerBackdrop.ambient": "アンビエントグロー"
   }
 }

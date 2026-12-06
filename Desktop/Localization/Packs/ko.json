@@ -7416,15 +7416,15 @@
     "systemNotify.export.linksBody": "링크 목록 내보내기 완료 · 링크: {0}",
     "settings.effects": "효과",
     "settings.viewerBackdrop": "뷰어 배경",
-    "settings.viewerBackdrop.hint": "갤러리 뷰어의 여백을 단색으로 유지할지, 현재 미디어를 흐리고 어둡게 처리한 사본으로 채울지 선택합니다. 뷰어와 동영상은 항상 불투명하게 유지됩니다.",
+    "settings.viewerBackdrop.hint": "갤러리 뷰어의 여백을 단색으로 유지할지, 현재 미디어를 흐린 배경으로 채울지, 미디어 가장자리 밖으로 퍼지는 앰비언트 글로우를 표시할지 선택합니다. 뷰어와 동영상은 항상 불투명하게 유지됩니다.",
     "settings.viewerBackdrop.solid": "단색",
     "settings.viewerBackdrop.blurredMedia": "흐린 미디어",
-    "settings.viewerBackdropIntensity": "흐림 강도",
-    "settings.viewerBackdropIntensity.hint": "뷰어 여백 영역의 흐린 배경 강도입니다(기본값 {0} %, {1}–{2} %, 0 %는 효과를 숨김).",
+    "settings.viewerBackdropIntensity": "강도 (흐림 / 앰비언트)",
+    "settings.viewerBackdropIntensity.hint": "뷰어 여백 영역의 흐린 배경 또는 앰비언트 글로우 강도입니다(기본값 {0} %, {1}–{2} %, 0 %는 효과를 숨김, 밝은 테마에서는 앰비언트 글로우가 완화됨).",
     "settings.effects.disableOnBatteryOrRdp": "배터리 사용 또는 원격 데스크톱에서 효과 끄기",
     "settings.effects.disableOnBatteryOrRdp.hint": "배터리 전원 사용 중, 절전 모드 또는 원격 데스크톱(RDP) 세션 중에 시각 효과를 자동으로 끕니다.",
-    "budgets.viewerBackdropCacheEntries": "흐린 뷰어 배경 캐시",
-    "budgets.viewerBackdropCacheEntriesHint": "빠른 전환을 위해 메모리에 유지할 최대 흐린 배경 수입니다(기본값 {0}, {1}–{2}, 0은 캐시를 비활성화).",
+    "budgets.viewerBackdropCacheEntries": "뷰어 배경 캐시",
+    "budgets.viewerBackdropCacheEntriesHint": "빠른 전환을 위해 메모리에 유지할 최대 흐린·앰비언트 배경 수입니다(기본값 {0}, {1}–{2}, 0은 캐시를 비활성화).",
     "budgets.deletionMarkLimit": "삭제 예정 표시",
     "budgets.deletionMarkLimitHint": "삭제 예정으로 표시할 수 있는 미디어의 최대 개수입니다. 낮춰도 기존 표시는 유지되고 새 표시만 중지됩니다. 표시 해제는 항상 가능합니다. 기본값: {0}. 범위: {1}–{2}.",
     "budgets.deletionMarkFileLimitMiB": "삭제 예정 표시 파일 크기(MiB)",
@@ -7622,6 +7622,7 @@
     "settings.effects.accentTransitionMs.label": "미디어 강조 색상 전환 시간 (ms)",
     "settings.effects.accentTransitionMs.hint": "갤러리에서 미디어를 전환할 때 강조 색상이 부드럽게 바뀌는 시간입니다. 0이면 즉시 적용됩니다. 동작 줄이기가 켜져 있으면 즉시 전환됩니다. 기본값: {0} ms(허용: {1}–{2}).",
     "settings.effects.accentCacheEntries.label": "미디어 강조 색상 캐시",
-    "settings.effects.accentCacheEntries.hint": "이미지나 동영상을 다시 볼 때 재계산 없이 바로 적용할 수 있도록 메모리에 보관할 추출 강조 색상 수입니다. 기본값: {0}(허용: {1}–{2})."
+    "settings.effects.accentCacheEntries.hint": "이미지나 동영상을 다시 볼 때 재계산 없이 바로 적용할 수 있도록 메모리에 보관할 추출 강조 색상 수입니다. 기본값: {0}(허용: {1}–{2}).",
+    "settings.viewerBackdrop.ambient": "앰비언트 글로우"
   }
 }

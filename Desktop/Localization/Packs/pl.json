@@ -7623,15 +7623,15 @@
     "systemNotify.export.linksBody": "Eksport listy linków zakończony · Linki: {0}",
     "settings.effects": "Efekty",
     "settings.viewerBackdrop": "Tło przeglądarki mediów",
-    "settings.viewerBackdrop.hint": "Wybiera, czy przeglądarka galerii zachowuje jednolite tło marginesów, czy wypełnia je rozmytym i przyciemnionym obrazem bieżącego pliku. Przeglądarka i wideo zawsze pozostają nieprzezroczyste.",
+    "settings.viewerBackdrop.hint": "Wybiera, czy przeglądarka galerii zachowuje jednolite marginesy, wypełnia je rozmytym obrazem, czy roztacza kolorową poświatę otoczenia poza krawędzie pliku. Przeglądarka i wideo zawsze pozostają nieprzezroczyste.",
     "settings.viewerBackdrop.solid": "Jednolite",
     "settings.viewerBackdrop.blurredMedia": "Rozmyte medium",
-    "settings.viewerBackdropIntensity": "Intensywność rozmycia",
-    "settings.viewerBackdropIntensity.hint": "Natężenie rozmytego tła w obszarze marginesów przeglądarki (domyślnie {0} %, {1}–{2} %; 0 % ukrywa efekt).",
+    "settings.viewerBackdropIntensity": "Intensywność (rozmycie / poświata)",
+    "settings.viewerBackdropIntensity.hint": "Natężenie rozmytego tła lub poświaty otoczenia w obszarze marginesów przeglądarki (domyślnie {0} %, {1}–{2} %; 0 % ukrywa efekt; w jasnym motywie poświata jest stonowana).",
     "settings.effects.disableOnBatteryOrRdp": "Wyłącz efekty na baterii lub pulpicie zdalnym",
     "settings.effects.disableOnBatteryOrRdp.hint": "Automatycznie wyłącza efekty wizualne podczas pracy na baterii, w trybie oszczędzania energii lub w sesjach pulpitu zdalnego (RDP).",
-    "budgets.viewerBackdropCacheEntries": "Pamięć podręczna rozmytego tła przeglądarki",
-    "budgets.viewerBackdropCacheEntriesHint": "Maksymalna liczba rozmytych teł przechowywanych w pamięci do szybkiego przełączania (domyślnie {0}, {1}–{2}; 0 wyłącza pamięć podręczną).",
+    "budgets.viewerBackdropCacheEntries": "Pamięć podręczna tła przeglądarki",
+    "budgets.viewerBackdropCacheEntriesHint": "Maksymalna liczba rozmytych i ambientowych teł przeglądarki przechowywanych w pamięci do szybkiego przełączania (domyślnie {0}, {1}–{2}; 0 wyłącza pamięć podręczną).",
     "budgets.deletionMarkLimit": "Oznaczenia do usunięcia",
     "budgets.deletionMarkLimitHint": "Maksymalna liczba multimediów oznaczonych do usunięcia. Niższa wartość zachowuje istniejące oznaczenia i blokuje tylko nowe; cofnięcie oznaczenia zawsze działa. Domyślnie: {0}. Zakres: {1}–{2}.",
     "budgets.deletionMarkFileLimitMiB": "Rozmiar pliku oznaczeń do usunięcia (MiB)",
@@ -7833,6 +7833,7 @@
     "settings.effects.accentTransitionMs.label": "Czas przejścia akcentu z medium (ms)",
     "settings.effects.accentTransitionMs.hint": "Jak długo kolor akcentu płynnie przechodzi przy zmianie medium w przeglądarce; 0 stosuje zmianę natychmiast. Pomijane, gdy włączone jest ograniczenie ruchu. Domyślnie: {0} ms (dozwolone: {1}–{2}).",
     "settings.effects.accentCacheEntries.label": "Pamięć podręczna kolorów akcentu mediów",
-    "settings.effects.accentCacheEntries.hint": "Ile wyodrębnionych kolorów akcentu mediów pozostaje w pamięci, aby ponowne otwarcie obrazu lub wideo działało od razu bez ponownego próbkowania. Domyślnie: {0} (dozwolone: {1}–{2})."
+    "settings.effects.accentCacheEntries.hint": "Ile wyodrębnionych kolorów akcentu mediów pozostaje w pamięci, aby ponowne otwarcie obrazu lub wideo działało od razu bez ponownego próbkowania. Domyślnie: {0} (dozwolone: {1}–{2}).",
+    "settings.viewerBackdrop.ambient": "Poświata otoczenia"
   }
 }

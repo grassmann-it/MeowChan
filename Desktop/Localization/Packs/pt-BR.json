@@ -7557,15 +7557,15 @@
     "systemNotify.export.linksBody": "Exportação da lista de links concluída · Links: {0}",
     "settings.effects": "Efeitos",
     "settings.viewerBackdrop": "Fundo do visualizador",
-    "settings.viewerBackdrop.hint": "Escolhe se o visualizador da galeria mantém faixas em cor sólida ou as preenche com uma cópia desfocada e escurecida da mídia atual. O visualizador e o vídeo permanecem sempre opacos.",
+    "settings.viewerBackdrop.hint": "Escolhe se o visualizador da galeria mantém faixas em cor sólida, as preenche com uma cópia desfocada ou irradia um brilho ambiente além das bordas da mídia. O visualizador e o vídeo permanecem sempre opacos.",
     "settings.viewerBackdrop.solid": "Cor sólida",
     "settings.viewerBackdrop.blurredMedia": "Mídia desfocada",
-    "settings.viewerBackdropIntensity": "Intensidade do desfoque",
-    "settings.viewerBackdropIntensity.hint": "Intensidade do fundo desfocado nas faixas do visualizador (padrão {0} %, {1}–{2} %; 0 % oculta o efeito).",
+    "settings.viewerBackdropIntensity": "Intensidade (desfoque / ambiente)",
+    "settings.viewerBackdropIntensity.hint": "Intensidade do fundo desfocado ou do brilho ambiente nas faixas do visualizador (padrão {0} %, {1}–{2} %; 0 % oculta o efeito; em temas claros o brilho ambiente é suavizado).",
     "settings.effects.disableOnBatteryOrRdp": "Desativar efeitos na bateria ou na área de trabalho remota",
     "settings.effects.disableOnBatteryOrRdp.hint": "Desativa automaticamente os efeitos visuais na bateria, no modo de economia de energia ou durante sessões de área de trabalho remota (RDP).",
-    "budgets.viewerBackdropCacheEntries": "Cache do fundo desfocado do visualizador",
-    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fundos desfocados mantidos na memória para troca rápida (padrão {0}, {1}–{2}; 0 desativa o cache).",
+    "budgets.viewerBackdropCacheEntries": "Cache do fundo do visualizador",
+    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fundos desfocados ou ambiente do visualizador mantidos na memória para troca rápida (padrão {0}, {1}–{2}; 0 desativa o cache).",
     "budgets.deletionMarkLimit": "Marcações de exclusão",
     "budgets.deletionMarkLimitHint": "Número máximo de mídias marcadas para exclusão. Um valor menor mantém as marcações existentes e só impede novas; remover uma marcação sempre funciona. Padrão: {0}. Intervalo: {1}–{2}.",
     "budgets.deletionMarkFileLimitMiB": "Tamanho do arquivo de marcações de exclusão (MiB)",
@@ -7765,6 +7765,7 @@
     "settings.effects.accentTransitionMs.label": "Duração da transição do destaque da mídia (ms)",
     "settings.effects.accentTransitionMs.hint": "Quanto tempo a cor de destaque leva para transitar ao trocar de mídia na galeria; 0 aplica imediatamente. Ignorada quando o movimento reduzido está ativo. Padrão: {0} ms (permitido: {1} a {2}).",
     "settings.effects.accentCacheEntries.label": "Cache de cores de destaque da mídia",
-    "settings.effects.accentCacheEntries.hint": "Quantas cores de destaque extraídas de mídias ficam em memória para que revisitar uma imagem ou vídeo aplique imediatamente sem reamostragem. Padrão: {0} (permitido: {1} a {2})."
+    "settings.effects.accentCacheEntries.hint": "Quantas cores de destaque extraídas de mídias ficam em memória para que revisitar uma imagem ou vídeo aplique imediatamente sem reamostragem. Padrão: {0} (permitido: {1} a {2}).",
+    "settings.viewerBackdrop.ambient": "Brilho ambiente"
   }
 }

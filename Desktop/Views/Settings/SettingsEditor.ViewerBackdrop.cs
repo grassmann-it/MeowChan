@@ -7,7 +7,7 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-/// <summary>FX-05 viewer blurred backdrop, battery/RDP effects guard, and backdrop cache bound in SettingsEditor.</summary>
+/// <summary>FX-05/FX-07 viewer blurred/ambient backdrop, battery/RDP effects guard, and backdrop cache bound in SettingsEditor.</summary>
 public partial class SettingsEditor
 {
     private SettingsChoice? _selectedViewerBackdropMode;
@@ -76,6 +76,7 @@ public partial class SettingsEditor
         [
             new SettingsChoice(Config.ViewerBackdropModeSolid, Texts.T("settings.viewerBackdrop.solid")),
             new SettingsChoice(Config.ViewerBackdropModeBlurredMedia, Texts.T("settings.viewerBackdrop.blurredMedia")),
+            new SettingsChoice(Config.ViewerBackdropModeAmbient, Texts.T("settings.viewerBackdrop.ambient")),
         ];
         Raise(new[] { nameof(ViewerBackdropModeChoices) });
         SettingsChoice selected = ViewerBackdropModeChoices.FirstOrDefault(item => item.Value == normalized) ?? ViewerBackdropModeChoices[0];

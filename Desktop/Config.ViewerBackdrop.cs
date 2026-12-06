@@ -12,9 +12,10 @@ public partial class Config
 
     internal const string ViewerBackdropModeSolid = "Solid";
     internal const string ViewerBackdropModeBlurredMedia = "BlurredMedia";
+    internal const string ViewerBackdropModeAmbient = "Ambient";
 
     internal static readonly IReadOnlyList<string> ViewerBackdropModes =
-        Array.AsReadOnly(new[] { ViewerBackdropModeSolid, ViewerBackdropModeBlurredMedia });
+        Array.AsReadOnly(new[] { ViewerBackdropModeSolid, ViewerBackdropModeBlurredMedia, ViewerBackdropModeAmbient });
 
     internal const int ViewerBackdropIntensityPercentDefault = 40;
     internal const int ViewerBackdropIntensityPercentMinimum = 0;
@@ -27,7 +28,7 @@ public partial class Config
     internal const int ViewerBackdropCacheEntriesMaximum = 512;
 
     /// <summary>
-    /// FX-05: viewer letterbox backdrop effect ("Solid" default in 1.2.0, or opt-in "BlurredMedia").
+    /// FX-05/FX-07: viewer letterbox backdrop effect ("Solid" default in 1.2.0, opt-in "BlurredMedia" or "Ambient").
     /// Viewer and video surfaces remain opaque in every mode.
     /// </summary>
     [JsonConverter(typeof(DesktopPreferenceStringConverter))]
@@ -44,7 +45,7 @@ public partial class Config
             ?? ViewerBackdropModeSolid;
     }
 
-    /// <summary>FX-05: intensity of the blurred viewer backdrop in percent (default 40 %, range 0–100 %).</summary>
+    /// <summary>FX-05/FX-07: intensity of the blurred viewer backdrop or ambient glow in percent (default 40 %, range 0–100 %).</summary>
     [JsonConverter(typeof(DesktopPreferenceViewerBackdropIntensityPercentConverter))]
     public int ViewerBackdropIntensityPercent { get; set; } = ViewerBackdropIntensityPercentDefault;
 
@@ -52,7 +53,7 @@ public partial class Config
     [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
     public bool DisableEffectsOnBatteryOrRdp { get; set; } = DisableEffectsOnBatteryOrRdpDefault;
 
-    /// <summary>FX-05: maximum in-memory blurred viewer backdrop entries (default 64, range 0–512; 0 disables caching).</summary>
+    /// <summary>FX-05/FX-07: maximum in-memory blurred/ambient viewer backdrop entries (default 64, range 0–512; 0 disables caching).</summary>
     [JsonConverter(typeof(DesktopPreferenceViewerBackdropCacheEntriesConverter))]
     public int ViewerBackdropCacheEntries { get; set; } = ViewerBackdropCacheEntriesDefault;
 

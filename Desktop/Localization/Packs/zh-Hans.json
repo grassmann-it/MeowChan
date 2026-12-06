@@ -7416,15 +7416,15 @@
     "systemNotify.export.linksBody": "链接列表导出已完成 · 链接：{0}",
     "settings.effects": "效果",
     "settings.viewerBackdrop": "查看器背景",
-    "settings.viewerBackdrop.hint": "选择画廊查看器是保留纯色留白，还是用当前媒体的模糊变暗副本填充。查看器和视频始终保持不透明。",
+    "settings.viewerBackdrop.hint": "选择画廊查看器是保留纯色留白、用当前媒体的模糊副本填充，还是在媒体边缘外散发环境光晕。查看器和视频始终保持不透明。",
     "settings.viewerBackdrop.solid": "纯色",
     "settings.viewerBackdrop.blurredMedia": "模糊媒体",
-    "settings.viewerBackdropIntensity": "模糊强度",
-    "settings.viewerBackdropIntensity.hint": "查看器留白区域模糊背景的强度（默认 {0} %，{1}–{2} %；0 % 隐藏该效果）。",
+    "settings.viewerBackdropIntensity": "强度（模糊／环境光晕）",
+    "settings.viewerBackdropIntensity.hint": "查看器留白区域模糊背景或环境光晕的强度（默认 {0} %，{1}–{2} %；0 % 隐藏该效果；浅色主题下环境光晕会减弱）。",
     "settings.effects.disableOnBatteryOrRdp": "在使用电池或远程桌面时关闭效果",
     "settings.effects.disableOnBatteryOrRdp.hint": "在使用电池供电、节能模式或远程桌面（RDP）会话期间自动关闭视觉效果。",
-    "budgets.viewerBackdropCacheEntries": "查看器模糊背景缓存",
-    "budgets.viewerBackdropCacheEntriesHint": "为快速切换而在内存中保留的最大模糊背景数量（默认 {0}，{1}–{2}；0 表示禁用缓存）。",
+    "budgets.viewerBackdropCacheEntries": "查看器背景缓存",
+    "budgets.viewerBackdropCacheEntriesHint": "为快速切换而在内存中保留的最大模糊或环境光晕背景数量（默认 {0}，{1}–{2}；0 表示禁用缓存）。",
     "budgets.deletionMarkLimit": "删除标记",
     "budgets.deletionMarkLimitHint": "可标记为待删除的媒体数量上限。调低后会保留现有标记，只阻止新增标记；取消标记始终可用。默认值：{0}。范围：{1}–{2}。",
     "budgets.deletionMarkFileLimitMiB": "删除标记文件大小（MiB）",
@@ -7622,6 +7622,7 @@
     "settings.effects.accentTransitionMs.label": "媒体强调色过渡时长（毫秒）",
     "settings.effects.accentTransitionMs.hint": "在图库中切换媒体时强调色的平滑过渡时长；设为 0 则立即生效。开启减少动态效果时将立即切换。默认：{0} ms（允许：{1} 至 {2}）。",
     "settings.effects.accentCacheEntries.label": "媒体强调色缓存数量",
-    "settings.effects.accentCacheEntries.hint": "在内存中保留的已提取媒体强调色数量，再次查看图片或视频时可立即应用而无需重新采样。默认：{0}（允许：{1} 至 {2}）。"
+    "settings.effects.accentCacheEntries.hint": "在内存中保留的已提取媒体强调色数量，再次查看图片或视频时可立即应用而无需重新采样。默认：{0}（允许：{1} 至 {2}）。",
+    "settings.viewerBackdrop.ambient": "环境光晕"
   }
 }

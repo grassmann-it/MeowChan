@@ -7551,15 +7551,15 @@
     "systemNotify.export.linksBody": "Exportación de lista de enlaces finalizada · Enlaces: {0}",
     "settings.effects": "Efectos",
     "settings.viewerBackdrop": "Fondo del visor",
-    "settings.viewerBackdrop.hint": "Elige si el visor de la galería mantiene franjas de color sólido o las rellena con una copia desenfocada y oscurecida del medio actual. El visor y el vídeo permanecen siempre opacos.",
+    "settings.viewerBackdrop.hint": "Elige si el visor de la galería mantiene franjas de color sólido, las rellena con una copia desenfocada o irradia un resplandor ambiental desde los bordes del medio. El visor y el vídeo permanecen siempre opacos.",
     "settings.viewerBackdrop.solid": "Color sólido",
     "settings.viewerBackdrop.blurredMedia": "Medio desenfocado",
-    "settings.viewerBackdropIntensity": "Intensidad del desenfoque",
-    "settings.viewerBackdropIntensity.hint": "Intensidad del fondo desenfocado del visor en la zona de franjas (predeterminado {0} %, {1}–{2} %; 0 % oculta el efecto).",
+    "settings.viewerBackdropIntensity": "Intensidad (desenfoque / ambiental)",
+    "settings.viewerBackdropIntensity.hint": "Intensidad del fondo desenfocado o del resplandor ambiental en la zona de franjas del visor (predeterminado {0} %, {1}–{2} %; 0 % oculta el efecto; en temas claros el resplandor ambiental se atenúa).",
     "settings.effects.disableOnBatteryOrRdp": "Desactivar efectos con batería o escritorio remoto",
     "settings.effects.disableOnBatteryOrRdp.hint": "Desactiva automáticamente los efectos visuales con batería, en modo de ahorro de energía o durante sesiones de escritorio remoto (RDP).",
-    "budgets.viewerBackdropCacheEntries": "Caché del fondo desenfocado del visor",
-    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fondos desenfocados mantenidos en memoria para cambiar rápido de imagen (predeterminado {0}, {1}–{2}; 0 desactiva la caché).",
+    "budgets.viewerBackdropCacheEntries": "Caché del fondo del visor",
+    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fondos desenfocados o ambientales del visor mantenidos en memoria para cambiar rápido de imagen (predeterminado {0}, {1}–{2}; 0 desactiva la caché).",
     "budgets.deletionMarkLimit": "Marcas de eliminación",
     "budgets.deletionMarkLimitHint": "Número máximo de medios marcados para eliminar. Un valor menor conserva las marcas existentes y solo detiene las nuevas; quitar una marca siempre funciona. Predeterminado: {0}. Rango: {1}–{2}.",
     "budgets.deletionMarkFileLimitMiB": "Tamaño del archivo de marcas de eliminación (MiB)",
@@ -7759,6 +7759,7 @@
     "settings.effects.accentTransitionMs.label": "Duración de transición del acento del medio (ms)",
     "settings.effects.accentTransitionMs.hint": "Cuánto tarda en fundirse el acento al cambiar de medio en la galería; 0 se aplica de inmediato. Se omite si el movimiento reducido está activo. Predeterminado: {0} ms (permitido: de {1} a {2}).",
     "settings.effects.accentCacheEntries.label": "Caché de colores de acento del medio",
-    "settings.effects.accentCacheEntries.hint": "Cuántos colores de acento extraídos de medios se guardan en memoria para que volver a ver una imagen o vídeo se aplique al instante sin remuestrear. Predeterminado: {0} (permitido: de {1} a {2})."
+    "settings.effects.accentCacheEntries.hint": "Cuántos colores de acento extraídos de medios se guardan en memoria para que volver a ver una imagen o vídeo se aplique al instante sin remuestrear. Predeterminado: {0} (permitido: de {1} a {2}).",
+    "settings.viewerBackdrop.ambient": "Resplandor ambiental"
   }
 }

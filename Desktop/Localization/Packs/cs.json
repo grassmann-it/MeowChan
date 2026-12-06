@@ -7623,15 +7623,15 @@
     "systemNotify.export.linksBody": "Export seznamu odkazů dokončen · Odkazy: {0}",
     "settings.effects": "Efekty",
     "settings.viewerBackdrop": "Pozadí prohlížeče",
-    "settings.viewerBackdrop.hint": "Určuje, zda prohlížeč galerie ponechá jednobarevné okraje, nebo je vyplní rozmazanou a ztmavenou kopií aktuálního média. Prohlížeč i video zůstávají vždy neprůhledné.",
+    "settings.viewerBackdrop.hint": "Určuje, zda prohlížeč galerie ponechá jednobarevné okraje, vyplní je rozmazanou kopií, nebo kolem okrajů média rozptýlí okolní barevnou záři. Prohlížeč i video zůstávají vždy neprůhledné.",
     "settings.viewerBackdrop.solid": "Jednobarevné",
     "settings.viewerBackdrop.blurredMedia": "Rozmazané médium",
-    "settings.viewerBackdropIntensity": "Intenzita rozmazání",
-    "settings.viewerBackdropIntensity.hint": "Síla rozmazaného pozadí prohlížeče v oblasti okrajů (výchozí {0} %, {1}–{2} %; 0 % efekt skryje).",
+    "settings.viewerBackdropIntensity": "Intenzita (rozmazání / okolní záře)",
+    "settings.viewerBackdropIntensity.hint": "Síla rozmazaného pozadí nebo okolní záře v oblasti okrajů prohlížeče (výchozí {0} %, {1}–{2} %; 0 % efekt skryje; ve světlém motivu je okolní záře ztlumená).",
     "settings.effects.disableOnBatteryOrRdp": "Vypnout efekty při napájení z baterie nebo přes RDP",
     "settings.effects.disableOnBatteryOrRdp.hint": "Automaticky vypne vizuální efekty při napájení z baterie, v úsporném režimu nebo během relací vzdálené plochy (RDP).",
-    "budgets.viewerBackdropCacheEntries": "Mezipaměť rozmazaného pozadí prohlížeče",
-    "budgets.viewerBackdropCacheEntriesHint": "Maximální počet rozmazaných pozadí uchovávaných v paměti pro rychlé přepínání (výchozí {0}, {1}–{2}; 0 vypne mezipaměť).",
+    "budgets.viewerBackdropCacheEntries": "Mezipaměť pozadí prohlížeče",
+    "budgets.viewerBackdropCacheEntriesHint": "Maximální počet rozmazaných nebo ambientních pozadí prohlížeče uchovávaných v paměti pro rychlé přepínání (výchozí {0}, {1}–{2}; 0 vypne mezipaměť).",
     "budgets.deletionMarkLimit": "Značky ke smazání",
     "budgets.deletionMarkLimitHint": "Nejvyšší počet médií označených ke smazání. Nižší hodnota zachová stávající značky a jen zastaví nové; zrušení značky funguje vždy. Výchozí: {0}. Rozsah: {1}–{2}.",
     "budgets.deletionMarkFileLimitMiB": "Velikost souboru značek ke smazání (MiB)",
@@ -7833,6 +7833,7 @@
     "settings.effects.accentTransitionMs.label": "Doba přechodu barvy zvýraznění z média (ms)",
     "settings.effects.accentTransitionMs.hint": "Jak dlouho se barva zvýraznění prolíná při přepnutí média v prohlížeči; 0 se použije okamžitě. Při omezení pohybu se přepne ihned. Výchozí: {0} ms (povoleno: {1} až {2}).",
     "settings.effects.accentCacheEntries.label": "Mezipaměť barev zvýraznění z médií",
-    "settings.effects.accentCacheEntries.hint": "Kolik určených barev zvýraznění z médií se uchovává v paměti, aby se při návratu k obrázku nebo videu použily okamžitě bez nového vzorkování. Výchozí: {0} (povoleno: {1} až {2})."
+    "settings.effects.accentCacheEntries.hint": "Kolik určených barev zvýraznění z médií se uchovává v paměti, aby se při návratu k obrázku nebo videu použily okamžitě bez nového vzorkování. Výchozí: {0} (povoleno: {1} až {2}).",
+    "settings.viewerBackdrop.ambient": "Okolní záře"
   }
 }

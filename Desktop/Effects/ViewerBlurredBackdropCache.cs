@@ -191,14 +191,17 @@ internal static class ViewerBlurredBackdropCache
 
     internal static void Configure(int maxEntries) => Shared.Capacity = maxEntries;
 
-    internal static string? KeyFor(MediaAssetReference asset, int rotationDegrees, bool flipped)
+    internal static string? KeyFor(MediaAssetReference asset, int rotationDegrees, bool flipped, string? mode = null)
     {
         ArgumentNullException.ThrowIfNull(asset);
         if (string.IsNullOrEmpty(asset.Sha256)) return null;
         string identity = asset.Sha256.ToLowerInvariant() + ":" + asset.Length;
         int normalized = GalleryRotation.Normalize(rotationDegrees);
-        return normalized == 0 && !flipped
+        string oriented = normalized == 0 && !flipped
             ? identity
             : identity + ":r" + normalized + (flipped ? "f" : string.Empty);
+        return string.Equals(Config.NormalizeViewerBackdropMode(mode), Config.ViewerBackdropModeAmbient, StringComparison.Ordinal)
+            ? "ambient:" + oriented
+            : oriented;
     }
 }
