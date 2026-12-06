@@ -18,6 +18,17 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
     internal DataGrid Threads => Find<DataGrid>("ThreadsDataGrid");
     internal T Find<T>(string name) where T : Control => Window.FindControl<T>(name)!;
 
+    internal MenuFlyout OpenInspectorMenu()
+    {
+        Button more = Find<Button>("InspectorMoreActions");
+        Assert.True(more.IsEffectivelyVisible);
+        MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
+        menu.ShowAt(more);
+        Layout();
+        Assert.True(menu.IsOpen);
+        return menu;
+    }
+
     internal static void Run(Func<DownloadWindowFixture, Task> exercise, Action? preparePlatform = null,
         string workspaceMode = "Advanced", string language = "en") =>
         BooruComponentDispatcher.Run(() =>

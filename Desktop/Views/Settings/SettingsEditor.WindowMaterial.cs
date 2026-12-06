@@ -27,6 +27,8 @@ public partial class SettingsEditor
     // Real containers also prevent closed-picker keyboard/wheel selection of disabled entries.
     public sealed class WindowMaterialChoice : ComboBoxItem
     {
+        protected override Type StyleKeyOverride => typeof(ComboBoxItem);
+
         public string Value { get; }
 
         internal WindowMaterialChoice(WindowMaterialMode mode, WindowMaterialUnavailable unavailable)

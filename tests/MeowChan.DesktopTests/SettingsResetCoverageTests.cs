@@ -846,6 +846,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         SettingsEditor.SettingsResetScope.LimitsCatalogs,
         SettingsEditor.SettingsResetScope.LimitsLists,
         SettingsEditor.SettingsResetScope.LimitsPreviews,
+        SettingsEditor.SettingsResetScope.LimitsMascot,
         SettingsEditor.SettingsResetScope.LimitsImport,
         SettingsEditor.SettingsResetScope.LimitsFolderSources,
         SettingsEditor.SettingsResetScope.LimitsArchiveIndex,

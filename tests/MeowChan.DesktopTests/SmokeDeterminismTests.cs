@@ -100,8 +100,9 @@ public sealed class SmokeDeterminismTests
         {
             "thread.favorite-toggle", "thread.read", "gallery.open", "thread.details", "post-bookmarks.open-manager", "export.open-html-dialog",
             "selection.copy-links", "location.open-folder", "location.open-source", "watch.check", "watch.retry-media",
-            "rules.edit-scope", "watch.remove", "archive.delete-permanently"
+            "rules.edit-scope", "watch.remove"
         }, batch);
+        Assert.DoesNotContain(entries, call => CommandId(call) == "archive.delete-permanently");
         AssertSingleThread(Assert.Single(entries, call => CommandId(call) == "export.open-urltext-dialog"));
         AssertSingleThread(Assert.Single(entries, call => CommandId(call) == "thread.tags"));
         AssertSingleThread(Assert.Single(body.Calls("AddThreadMediaCommands")));

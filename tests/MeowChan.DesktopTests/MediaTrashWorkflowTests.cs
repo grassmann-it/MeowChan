@@ -5,9 +5,11 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -23,6 +25,8 @@ public sealed class MediaTrashWorkflowTests
     [Theory]
     [InlineData("selection")]
     [InlineData("keyboard")]
+    [InlineData("rebound keyboard")]
+    [InlineData("toolbar keyboard")]
     [InlineData("context")]
     public void LibraryMovesTheFrozenSelectionAndUndoRestoresIt(string surface) => BooruComponentDispatcher.Run(async () =>
     {
@@ -46,17 +50,25 @@ public sealed class MediaTrashWorkflowTests
         else
         {
             Control tile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
-            if (surface == "keyboard")
+            if (surface is "keyboard" or "rebound keyboard" or "toolbar keyboard")
             {
-                var key = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete };
-                tile.RaiseEvent(key);
-                Assert.True(key.Handled);
+                ShortcutBindingsSection previous = ShortcutService.CurrentSection;
+                try
+                {
+                    if (surface is "rebound keyboard" or "toolbar keyboard")
+                        ShortcutService.Publish(previous.Set(CommandCatalog.MoveMediaToTrash, [ShortcutGesture.Parse("Primary+Shift+F12")]));
+                    KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(CommandCatalog.MoveMediaToTrash));
+                    var key = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };
+                    (surface == "toolbar keyboard" ? direct : tile).RaiseEvent(key);
+                    Assert.True(key.Handled);
+                }
+                finally { ShortcutService.Publish(previous); }
             }
             else
             {
                 ContextGestures.MenuKey(tile);
                 await BooruTestSupport.WaitAsync(() => page.MediaMenu is { IsOpen: true }, "library context menu");
-                MenuItem item = Assert.Single(page.MediaMenu!.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.trash.move"));
+                MenuItem item = Assert.Single(page.MediaMenu!.Items.OfType<MenuItem>(), item => Equals(item.Tag, CommandCatalog.MoveMediaToTrash));
                 Assert.True(item.IsEnabled);
                 Assert.Equal(Texts.T("existingMediaTrash.action"), item.Header);
                 item.Command!.Execute(null);
@@ -97,8 +109,10 @@ public sealed class MediaTrashWorkflowTests
             .FirstOrDefault(candidate => candidate.ActionButton is { } button && AutomationProperties.GetName(button) == Texts.T("mediaTrash.undo"));
     });
 
-    [Fact]
-    public void GalleryMenuMovesTheDisplayedFileAndLeavesTheOtherOneAlone() => BooruComponentDispatcher.Run(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GalleryMovesTheDisplayedFileAndLeavesTheOtherOneAlone(bool keyboard) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
@@ -111,13 +125,35 @@ public sealed class MediaTrashWorkflowTests
         ContentControl galleryHost = window.FindControl<ContentControl>("GalleryHost")!;
         var viewer = Assert.IsType<GalleryViewer>(galleryHost.Content);
         Assert.Equal(target.EntryKey, viewer.CurrentEntry?.EntryKey);
-        Assert.Contains(viewer.GetGalleryVisualDescendants().OfType<Button>(), button => button.Name == "GalleryTrashCurrent" && button.IsVisible);
+        viewer.ApplyWorkView(WorkView.Barebones);
+        Assert.Contains(viewer.GetGalleryVisualDescendants().OfType<Button>(), button =>
+            button.Name == "GalleryMoveToTrash" && button.IsEffectivelyVisible
+            && AutomationProperties.GetAutomationId(button) == CommandCatalog.MoveMediaToTrash);
 
-        viewer.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
-        await BooruTestSupport.WaitAsync(() => viewer.MediaMenu is { IsOpen: true }, "gallery context menu");
-        var item = Assert.Single(viewer.MediaMenu!.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.trash.move"));
-        item.Command!.Execute(null);
-        viewer.MediaMenu.Close();
+        if (keyboard)
+        {
+            ShortcutBindingsSection previous = ShortcutService.CurrentSection;
+            try
+            {
+                ShortcutService.Publish(previous.Set(CommandCatalog.MoveMediaToTrash, [ShortcutGesture.Parse("Primary+Shift+F12")]));
+                KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(CommandCatalog.MoveMediaToTrash));
+                var key = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Source = viewer, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers
+                };
+                viewer.RaiseEvent(key);
+                Assert.True(key.Handled);
+            }
+            finally { ShortcutService.Publish(previous); }
+        }
+        else
+        {
+            viewer.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            await BooruTestSupport.WaitAsync(() => viewer.MediaMenu is { IsOpen: true }, "gallery context menu");
+            var item = Assert.Single(viewer.MediaMenu!.Items.OfType<MenuItem>(), item => Equals(item.Tag, CommandCatalog.MoveMediaToTrash));
+            item.Command!.Execute(null);
+            viewer.MediaMenu.Close();
+        }
         var prompt = await DialogAsync(window, "ExistingMediaTrashConfirm");
         Assert.Contains(target.Asset.Path, Find<TextBlock>(prompt, "ExistingMediaTrashConfirm.message").Text);
         Click(Find<Button>(prompt, "ExistingMediaTrashConfirm.accept"));

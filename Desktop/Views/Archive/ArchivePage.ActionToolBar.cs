@@ -205,10 +205,10 @@ public partial class ArchivePage
         builder.Section();
         if (InPageMenu("archive.header.refresh"))
             AddPageCommand(builder, "archive.refresh", () => CanRead && !_busy && !_ended && !IsFilenameSearchOpen,
-                () => OpenActions.Start(() => ActivateAsync(), "archive.refresh"));
+                () => OpenActions.Start(() => ActivateAsync(), "archive.activate"));
         if (InPageMenu("archive.header.cleanup"))
             AddPageCommand(builder, "archive.cleanup", CanOpenArchiveCleanup,
-                () => OpenActions.Start(() => OpenArchiveCleanupAsync(), "archive.cleanup"));
+                () => OpenActions.Start(() => OpenArchiveCleanupAsync(), "archive.cleanup.open"));
         return builder.Build();
     }
 
@@ -238,7 +238,7 @@ public partial class ArchivePage
                 () => OpenActions.Start(() => OpenResultsGalleryAsync(ArchiveResultsMenu), "archive.results.gallery"));
         if (InResultsMenu("archive.results.open-in-media"))
             AddResultsCommand(builder, "archive.open-results-in-media", () => CanOpenResultsInMedia,
-                () => OpenActions.Start(() => OpenResultsInMediaAsync(), "archive.results.open-in-media"));
+                () => OpenActions.Start(() => OpenResultsInMediaAsync(), "archive.results.media"));
         if (InResultsMenu("archive.results.export"))
             AddResultsCommand(builder, "export.open-all-results-html-dialog", () => CanExportResults,
                 () => OpenActions.Start(() => OpenExportForAllResultsAsync(ArchiveResultsMenu), "archive.results.export"),
@@ -266,7 +266,7 @@ public partial class ArchivePage
                     () => { if (!IsFilenameSearchOpen) OpenPostBookmarks?.Invoke(); });
             if (InResultsMenu("archive.results.favorites"))
                 AddResultsCommand(builder, "favorites.open", () => ResultActionsReady,
-                    () => OpenActions.Start(() => OpenFavoritesOverviewAsync(), "archive.favorites.overview"));
+                    () => OpenActions.Start(() => OpenFavoritesOverviewAsync(), "archive.favorites.open"));
         }
         if (_archiveLayout == "Table" && CanShowArchivePreviewBesideList && InResultsMenu("archive.results.columns"))
         {

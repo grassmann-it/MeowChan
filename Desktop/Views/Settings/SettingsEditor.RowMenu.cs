@@ -4,7 +4,6 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -29,20 +28,6 @@ public partial class SettingsEditor
 
     /// <summary>One setting that can be reset: its input's name, whether the draft already holds the default, and how to write it.</summary>
     private sealed record DefaultSetting(string Input, Func<Config, bool> IsAtDefault, Action<Config> Apply);
-
-    private void InitializeRowMenu()
-    {
-        _rowTarget = new ContextMenuTarget(SettingsScrollViewer);
-        ContextMenuHost host = _rowMenu = new ContextMenuHost(SettingsScrollViewer, ComposeRowMenu, fallbackFocus: () => FocusSettingsContent());
-        // A number field and a combo box keep the key for their own menu elsewhere; on this page the row menu is the more useful one, so it
-        // opens from them too. A free-text field (the download folder) keeps its text menu.
-        SettingsScrollViewer.AddHandler(KeyDownEvent, (_, e) =>
-        {
-            if (e.Handled || _isClosed || !IsContextGesture(e) || e.Source is not Visual source) return;
-            if (source.GetSelfAndVisualAncestors().Any(node => node is NumericUpDown or ComboBox) && !source.GetSelfAndVisualAncestors().Any(node => node is ComboBox { IsDropDownOpen: true }))
-            { e.Handled = true; host.Show(atPointer: false); }
-        }, RoutingStrategies.Tunnel);
-    }
 
     private static bool IsContextGesture(KeyEventArgs e) =>
         e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None || e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift
@@ -71,7 +56,8 @@ public partial class SettingsEditor
                 setting.Apply(defaults);
                 ShowDraftResetStatus();
             },
-            copyId: () => _ = CopySettingIdAsync(row.Key ?? string.Empty));
+            copyId: () => _ = CopySettingIdAsync(row.Key ?? string.Empty),
+            canReset: IsEditable);
     }
 
     private async System.Threading.Tasks.Task CopySettingIdAsync(string id)
@@ -255,7 +241,6 @@ public partial class SettingsEditor
             Choice(MediaSidebarInfoInput, () => SelectedMediaSidebarInfo?.Value, value => SelectedMediaSidebarInfo = MediaSidebarInfoChoices.First(item => item.Value == value), config => config.SidebarFactsVisible ? "Always" : "Off"),
             Choice(ThemeInput, () => SelectedTheme?.Value, value => SelectedTheme = ThemeChoices.FirstOrDefault(item => item.Value == value) ?? SelectedTheme, config => config.Theme),
             Choice(WindowBorderColorInput, () => SelectedWindowBorderColor?.Value, value => SelectedWindowBorderColor = Choice(WindowBorderColorChoices, value), config => config.WindowBorderColor),
-            Flag(DisableEffectsOnBatteryOrRemoteDesktopInput, () => DisableEffectsOnBatteryOrRemoteDesktop, value => DisableEffectsOnBatteryOrRemoteDesktop = value, config => config.DisableEffectsOnBatteryOrRemoteDesktop),
             Choice(WindowMaterialInput, () => SelectedWindowMaterial?.Value, value => SelectWindowMaterial(WindowMaterialChoices.First(item => item.Value == value)), config => config.WindowMaterial),
             Flag(WindowMaterialTitleBarInput, () => WindowMaterialTitleBar, value => WindowMaterialTitleBar = value,
                 config => (config.WindowMaterialZoneMask & WindowMaterialZones.TitleBar) != 0),

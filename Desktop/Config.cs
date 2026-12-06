@@ -3194,7 +3194,6 @@ namespace MeowChan
                 Theme = Theme,
                 FollowSystemAccent = FollowSystemAccent,
                 WindowBorderColor = WindowBorderColor,
-                DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop,
                 UserThemes = UserThemes,
                 ThemeOverrides = ThemeOverrides,
                 PersonalAppearance = PersonalAppearance,
@@ -3226,6 +3225,7 @@ namespace MeowChan
                 CompactDensity = CompactDensity,
                 SettingsBaselineCompactDensity = CompactDensity,
                 SettingsBaselineReadingFontSize = ReadingFontSize,
+                SettingsBaselinePersonalAppearance = SettingsBaselinePersonalAppearance ?? PersonalAppearance,
                 SettingsBaselineReaderColorScheme = ReaderColorScheme,
                 SettingsBaselineWorkspaceMode = WorkspaceMode,
                 SettingsBaselineVideoVolume = VideoVolume,
@@ -3349,6 +3349,7 @@ namespace MeowChan
             ShowFooterStatus = source.ShowFooterStatus;
             FooterIconsOnly = source.FooterIconsOnly;
             FooterStatusMinWidth = source.FooterStatusMinWidth;
+            PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
@@ -3662,7 +3663,6 @@ namespace MeowChan
             Theme = source.Theme;
             FollowSystemAccent = source.FollowSystemAccent;
             WindowBorderColor = source.WindowBorderColor;
-            DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             ThemeManifestKiB = source.ThemeManifestKiB;
@@ -3766,6 +3766,7 @@ namespace MeowChan
             FooterPages = (string[])source.FooterPages.Clone();
             FooterDisplayPreferences.FromConfig(source).ApplyChangesTo(this, source.SettingsBaselineFooterDisplays);
             FooterStatusMinWidth = source.FooterStatusMinWidth;
+            PageHeaderTitleMinWidth = source.PageHeaderTitleMinWidth;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
@@ -4086,7 +4087,6 @@ namespace MeowChan
             Theme = source.Theme;
             FollowSystemAccent = source.FollowSystemAccent;
             WindowBorderColor = source.WindowBorderColor;
-            DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             if (source.SettingsBaselinePersonalAppearance is { } baselineAppearance)

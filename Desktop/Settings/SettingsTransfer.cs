@@ -439,6 +439,10 @@ public static class SettingsTransfer
             ReaderNavigationShowPosition = source.ReaderNavigationShowPosition,
             GalleryWheelMode = source.GalleryWheelMode,
             GalleryBackground = source.GalleryBackground,
+            MascotMode = source.MascotMode,
+            MascotFileLimitKiB = source.MascotFileLimitKiB,
+            MascotSourceEdgePx = source.MascotSourceEdgePx,
+            MascotLicense = source.MascotLicense,
             ViewerBackdropMode = source.ViewerBackdropMode,
             ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent,
             ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries,
@@ -679,7 +683,6 @@ public static class SettingsTransfer
             Theme = source.Theme,
             FollowSystemAccent = source.FollowSystemAccent,
             WindowBorderColor = source.WindowBorderColor,
-            DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop,
             UserThemes = source.UserThemes.ForPortableSettings(),
             ThemeOverrides = source.ThemeOverrides, // immutable: sharing the instance is a detached value copy
             PersonalAppearance = source.PersonalAppearance,
@@ -800,6 +803,7 @@ public static class SettingsTransfer
         keys.Remove(nameof(Config.SchemaVersion));
         keys.Remove("ExportedBy");
         keys.Add(nameof(Config.MinimizeToTray));
+        keys.Add(nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop));
         return keys;
     }
 
@@ -814,7 +818,7 @@ public static class SettingsTransfer
     private static SettingsImportError ValidateJsonPropertyValue(JsonPropertyInfo property, JsonElement value)
     {
         Type type = property.PropertyType;
-        if (type == typeof(bool))
+        if (type == typeof(bool) || property.Name == nameof(Config.DisableEffectsOnBatteryOrRemoteDesktop))
             return value.ValueKind is JsonValueKind.True or JsonValueKind.False
                 ? SettingsImportError.None
                 : SettingsImportError.InvalidJson;
@@ -907,9 +911,21 @@ public static class SettingsTransfer
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.GalleryFilmstripTileGap) => rawValue is >= Config.GalleryFilmstripTileGapMinimum and <= Config.GalleryFilmstripTileGapMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.FooterStatusMinWidth) => rawValue is >= Config.FooterStatusMinWidthMinimum and <= Config.FooterStatusMinWidthMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.GalleryThreadDockHeight) => rawValue is >= Config.GalleryThreadDockHeightMinimum and <= Config.GalleryThreadDockHeightMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MascotFileLimitKiB) => rawValue is >= Config.MascotFileLimitKiBMinimum and <= Config.MascotFileLimitKiBMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         nameof(Config.MascotSourceEdgePx) => rawValue is >= Config.MascotSourceEdgePxMinimum and <= Config.MascotSourceEdgePxMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.ViewerBackdropCacheEntries) => rawValue is >= Config.ViewerBackdropCacheEntriesMinimum and <= Config.ViewerBackdropCacheEntriesMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.ViewerBackdropIntensityPercent) => rawValue is >= Config.ViewerBackdropIntensityPercentMinimum and <= Config.ViewerBackdropIntensityPercentMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.PageHeaderTitleMinWidth) => rawValue is >= Config.PageHeaderTitleMinWidthMinimum and <= Config.PageHeaderTitleMinWidthMaximum
+            ? SettingsImportError.None : SettingsImportError.OutOfRange,
+        nameof(Config.WindowMaterialOpacity) => rawValue is >= WindowMaterialPreferences.OpacityMinimum and <= WindowMaterialPreferences.OpacityMaximum
             ? SettingsImportError.None : SettingsImportError.OutOfRange,
         // BooruSearchTabCapacityConverter persists the count of additional tabs (total - 1).
         nameof(Config.BooruSearchTabs) => rawValue is >= Config.BooruSearchTabsMinimum - 1 and <= Config.BooruSearchTabsMaximum - 1

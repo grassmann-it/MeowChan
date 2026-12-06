@@ -278,8 +278,11 @@ public sealed class WindowChromeCoverageTests
     {
         string source = File.ReadAllText(Source("Desktop/Views/Collections/PostBookmarksDialog.axaml.cs"));
         Assert.Contains("DialogWindow.Wrap(this, modal: false);", source);
-        Assert.Contains("DialogWindow.Frame(confirm, ", source);
-        Assert.Contains("DialogWindow.Create(Title ?? string.Empty, DialogSize.S, modal: true", source);
+        Assert.Contains("DialogPrompt.ConfirmAsync(", source);
+        Assert.Contains("this, Title ?? string.Empty, explanation, action, Texts.T(\"bookmarks.keepEditing\"), danger: true", source);
+        string prompt = File.ReadAllText(Source("Desktop/Controls/DialogPrompt.cs"));
+        Assert.Contains("DialogWindow.Create(title, DialogSize.S, modal: true", prompt);
+        Assert.Contains("DialogWindow.Frame(window, DialogFrame.Build(header: null, content, DialogFooter.Build(accept, others)), modal: true);", prompt);
     }
 
     [Theory]

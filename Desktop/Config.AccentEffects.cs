@@ -54,7 +54,6 @@ public partial class Config
     private void CopyAccentEffectsFrom(Config source)
     {
         AccentColorMode = source.AccentColorMode;
-        DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
         MediaAccentTransitionMs = source.MediaAccentTransitionMs;
         MediaAccentCacheEntries = source.MediaAccentCacheEntries;
     }

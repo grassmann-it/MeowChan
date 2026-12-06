@@ -409,6 +409,20 @@ public sealed class PersonalAppearanceTests
         Assert.Equal(170, live.PersonalAppearance.ReaderLineHeightPercent);
         Assert.Equal("Large", live.ReadingFontSize);
     }
+
+    [Fact]
+    public void CloningADraftKeepsTheOriginalBaselineForConcurrentAppearanceChanges()
+    {
+        Config live = new() { PersonalAppearance = new PersonalAppearance { ShapePercent = 75, ReaderFontDip = 20 } };
+        Config draft = live.Clone();
+        draft.PersonalAppearance = draft.PersonalAppearance with { ShapePercent = null };
+        live.PersonalAppearance = live.PersonalAppearance with { ReaderFontDip = 22 };
+
+        live.CopySettingsFieldsFrom(draft.Clone());
+
+        Assert.Null(live.PersonalAppearance.ShapePercent);
+        Assert.Equal(22, live.PersonalAppearance.ReaderFontDip);
+    }
 }
 
 [Collection("Localization")]
@@ -451,6 +465,51 @@ public sealed class PersonalAppearanceRuntimeTests : IDisposable
         }
         finally { editor.Saved -= OnSaved; }
     }
+
+    [Theory]
+    [InlineData(13, false)]
+    [InlineData(18, false)]
+    [InlineData(20, false)]
+    [InlineData(20, true)]
+    public void ImportedAppearanceKeepsBaseValuesAndAllowsLaterEdits(int readerDip, bool editAfterImport) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory downloads = new();
+        Config saved = new() { DownloadPath = downloads.Path };
+        PersonalAppearance expected = new()
+        {
+            ShapePercent = 75, DensityPercent = 85, UiFontFamily = "Fira Sans",
+            ReadingFontFamily = "Noto Serif", MonoFontFamily = "Fira Code", ReaderFontDip = readerDip, ReaderLineHeightPercent = 170
+        };
+        Config source = new()
+        {
+            DownloadPath = downloads.Path, CompactDensity = true, ReadingFontSize = "Large", PersonalAppearance = expected
+        };
+        Config imported = Assert.IsType<Config>(SettingsTransfer.TryImport(SettingsTransfer.Export(source).ToJsonString()).Settings);
+        using SettingsEditor editor = new(saved, _ => Task.CompletedTask) { IsAvailable = true };
+        editor.LoadPortableSettingsIntoDraft(imported);
+
+        Assert.Equal(PersonalAppearance.Default, saved.PersonalAppearance);
+        Assert.False(saved.CompactDensity);
+        Assert.Equal("Normal", saved.ReadingFontSize);
+        Assert.True(editor.CompactDensity);
+        Assert.Equal(imported.EffectiveReadingFontSizeChoice, editor.SelectedReadingFontSize?.Value);
+        Assert.Equal((decimal)readerDip, editor.ReaderFontDip);
+        Assert.Equal(170m, editor.ReaderLineHeightPercent);
+        Assert.True(editor.CanResetPersonalShape && editor.CanResetPersonalDensity && editor.CanResetPersonalFont && editor.CanResetPersonalReader);
+
+        if (editAfterImport)
+        {
+            editor.CompactDensity = false;
+            editor.SelectedReadingFontSize = editor.ReadingFontSizeChoices.Single(choice => choice.Value == "Small");
+            expected = expected with { DensityPercent = null, ReaderFontDip = null };
+        }
+
+        Save(editor);
+        Assert.Equal(expected, saved.PersonalAppearance);
+        Assert.Equal(!editAfterImport, saved.CompactDensity);
+        Assert.Equal(editAfterImport ? "Small" : "Large", saved.ReadingFontSize);
+    });
 
     [Fact]
     public async Task OpenReaderKeepsPersonalChoicesAcrossThemeSwitchAndRespondsToAreaResetAndNextSizeChange()

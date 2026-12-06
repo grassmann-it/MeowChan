@@ -749,17 +749,17 @@ public partial class MainWindow
                 _workspaceInspectorOverlayStyle = overlay;
                 if (overlay)
                 {
-                    inspector[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Overlay");
-                    inspector[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
-                    inspector[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay");
-                    inspector.BorderThickness = new Thickness(1);
+                    DownloadsInspectorSurface[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Overlay");
+                    DownloadsInspectorSurface[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
+                    DownloadsInspectorSurface[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay");
+                    DownloadsInspectorSurface.BorderThickness = new Thickness(1);
                 }
                 else
                 {
-                    inspector.ClearValue(Border.BackgroundProperty);
-                    inspector.ClearValue(Border.BorderBrushProperty);
-                    inspector.ClearValue(Border.BoxShadowProperty);
-                    inspector.ClearValue(Border.BorderThicknessProperty);
+                    DownloadsInspectorSurface.ClearValue(Border.BackgroundProperty);
+                    DownloadsInspectorSurface.ClearValue(Border.BorderBrushProperty);
+                    DownloadsInspectorSurface.ClearValue(Border.BoxShadowProperty);
+                    DownloadsInspectorSurface.ClearValue(Border.BorderThicknessProperty);
                 }
             }
             splitter.IsVisible = docked;

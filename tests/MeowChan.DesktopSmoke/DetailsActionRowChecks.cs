@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -11,9 +12,8 @@ namespace MeowChan.DesktopSmoke;
 
 /// <summary>
 /// INT-R10 native acceptance for the Downloads inspector action row (<see cref="ActionLabelRow"/>):
-/// labels beside icons while room allows, strict left-to-right label prefix, optional actions
-/// (Retry missing media / Export) moving between the row and "More" without duplication,
-/// preserved accessible names and tooltips at narrow widths, multi-selection and board rows.
+/// primary action labels beside icons while room allows, strict left-to-right label prefix,
+/// and the actions available in More for single and multiple selections.
 /// Passive synthetic snapshots only; no network or provider activity.
 /// </summary>
 internal static class DetailsActionRowChecks
@@ -61,16 +61,12 @@ internal static class DetailsActionRowChecks
         TabControl tabs = window.FindControl<TabControl>("DownloadsTabs")!;
         ActionLabelRow row = window.FindControl<ActionLabelRow>("InspectorActionRow")!;
         Button readButton = window.FindControl<Button>("InspectorReadPosts")!;
-        Button folderButton = window.FindControl<Button>("InspectorOpenFolderButton")!;
-        Button browserButton = window.FindControl<Button>("InspectorOpenBrowserButton")!;
+        Button checkButton = window.FindControl<Button>("InspectorCheckButton")!;
         Button retryOption = window.FindControl<Button>("InspectorRetryAction")!;
-        Button exportOption = window.FindControl<Button>("InspectorExportAction")!;
         Button moreButton = window.FindControl<Button>("InspectorMoreActions")!;
         Button errorSectionRetry = window.FindControl<Button>("InspectorMediaRetryButton")!;
         MenuFlyout moreFlyout = moreButton.Flyout as MenuFlyout
             ?? throw new InvalidOperationException("InspectorMoreActions does not carry a MenuFlyout.");
-        MenuItem exportMenu = window.FindControl<MenuItem>("InspectorHtmlExport")!;
-        MenuItem retryMenu = window.FindControl<MenuItem>("InspectorRetryMenu")!;
 
         try
         {
@@ -82,7 +78,7 @@ internal static class DetailsActionRowChecks
             tabs.SelectedIndex = 0;
             threads.SelectedItem = synthetic.Threads[1];
             if (!inspector.IsVisible)
-                SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
+                SmokeActionClick.Execute(window.FindControl<ToggleButton>("DetailsToggleButton")!);
             await Program.WaitUntilAsync(() => inspector.IsVisible && inspector.IsEffectivelyVisible);
 
             foreach (string language in new[] { "en", "de" })
@@ -90,54 +86,37 @@ internal static class DetailsActionRowChecks
                 Texts.SetLanguage(language);
                 await SmokeDispatcher.SettleAsync(2);
 
-                // 1. Wide inspector (520 dip): single clean thread shows standing labels in monotonic prefix order.
+                // 1. A captured thread offers Read as its primary action and Export once in More.
                 await SetInspectorWidthAsync(window, workspace, inspector, 520);
                 threads.SelectedItems.Clear();
                 threads.SelectedItem = synthetic.Threads[1];
                 await SmokeDispatcher.SettleAsync(2);
                 window.UpdateLayout();
 
-                Require(AutomationProperties.GetName(readButton) == CommandCatalog.Label("thread.read"),
-                    $"Read button accessible name lost full command label in {language}: '{AutomationProperties.GetName(readButton)}'.");
-                Require(LabelText(folderButton) == Texts.T("detail.folder"),
-                    $"Folder action lost short label detail.folder in {language}: '{LabelText(folderButton)}'.");
-                Require(LabelText(browserButton) == Texts.T("detail.browser"),
-                    $"Browser action lost short label detail.browser in {language}: '{LabelText(browserButton)}'.");
-                Require(ActionLabelRow.GetOffered(exportOption), "Single thread did not offer optional Export action.");
-                Require(!ActionLabelRow.GetOffered(retryOption), "Clean thread unexpectedly offered optional Retry action.");
-
+                Require(readButton.IsEffectivelyVisible && AutomationProperties.GetName(readButton) == CommandCatalog.Label("thread.read"),
+                    $"The wide inspector lost its primary Read action in {language}.");
+                Require(!checkButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
+                    "The clean captured thread offered extra primary actions.");
                 IReadOnlyList<bool> wideLabels = row.ShownLabels;
-                Require(wideLabels.Count >= 5, $"Expected at least 5 standing action labels, saw {wideLabels.Count}.");
-                RequireMonotonicPrefix(wideLabels, $"wide single thread ({language})");
-                Require(wideLabels.Count(shown => shown) >= 3,
-                    $"At 520 dip ({language}), fewer than 3 standing labels fit: [{string.Join(", ", wideLabels)}].");
-
-                await CheckMoreMenuNoDuplicationAsync(window, moreButton, moreFlyout, exportOption, exportMenu, retryOption, retryMenu,
-                    retryExpectedElsewhere: false, context: $"wide single ({language})");
+                Require(wideLabels.SequenceEqual([true]), $"The primary Read label did not fit at 520 dip ({language}).");
+                await CheckMenuAsync(exportExpected: true, retryExpected: false, context: $"wide single ({language})");
                 if (language == "en")
                     Program.CaptureWindow(window, "smoke-details-action-row-wide-en.png");
 
-                // 2. Narrow inspector (288 dip): optional actions park back into More; standing icons, names and tooltips stay intact.
+                // 2. Narrowing the inspector preserves the primary action and its accessible label.
                 await SetInspectorWidthAsync(window, workspace, inspector, 288);
                 await SmokeDispatcher.SettleAsync(2);
-                window.UpdateLayout();
 
-                Require(!ActionLabelRow.OnRow(exportOption) && !ActionLabelRow.OnRow(retryOption),
-                    $"At 288 dip ({language}), optional actions did not park into More.");
                 IReadOnlyList<bool> narrowLabels = row.ShownLabels;
+                Require(narrowLabels.Count == wideLabels.Count, "Narrowing the inspector changed which primary action is offered.");
                 RequireMonotonicPrefix(narrowLabels, $"narrow single thread ({language})");
                 Require(narrowLabels.Count(shown => shown) <= wideLabels.Count(shown => shown),
                     $"Narrow inspector ({language}) showed more labels than wide inspector.");
-                foreach (Button standing in new[] { readButton, window.FindControl<Button>("InspectorGallery")!, window.FindControl<Button>("InspectorCheckButton")!, folderButton, browserButton })
-                {
-                    Require(standing.IsEffectivelyVisible, $"Standing button {standing.Name} vanished at 288 dip.");
-                    Require(!string.IsNullOrWhiteSpace(AutomationProperties.GetName(standing)),
-                        $"Standing button {standing.Name} lost its accessible name at 288 dip.");
-                    Require(!string.IsNullOrWhiteSpace(ToolTip.GetTip(standing)?.ToString()),
-                        $"Standing button {standing.Name} lost its tooltip at 288 dip.");
-                }
-                await CheckMoreMenuNoDuplicationAsync(window, moreButton, moreFlyout, exportOption, exportMenu, retryOption, retryMenu,
-                    retryExpectedElsewhere: false, context: $"narrow single ({language})");
+                Require(readButton.IsEffectivelyVisible && moreButton.IsEffectivelyVisible,
+                    $"Read or More vanished at 288 dip ({language}).");
+                Require(AutomationProperties.GetName(readButton) == CommandCatalog.Label("thread.read")
+                    && !string.IsNullOrWhiteSpace(ToolTip.GetTip(readButton)?.ToString()),
+                    $"Read lost its accessible name or tooltip at 288 dip ({language}).");
                 if (language == "en")
                     Program.CaptureWindow(window, "smoke-details-action-row-narrow-en.png");
 
@@ -148,37 +127,36 @@ internal static class DetailsActionRowChecks
                 await SmokeDispatcher.SettleAsync(2);
                 window.UpdateLayout();
                 Require(synthetic.Threads[0].CanRetryMedia, "Retryable fixture row did not project CanRetryMedia.");
-                if (errorSectionRetry.IsEffectivelyVisible)
-                    Require(!ActionLabelRow.GetOffered(retryOption),
-                        "Single retryable thread offered a duplicate Retry button alongside the visible error-section retry.");
+                Require(errorSectionRetry.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible,
+                    "The single retryable thread did not offer just the error-section Retry action.");
+                await CheckMenuAsync(exportExpected: true, retryExpected: false, context: $"wide retryable ({language})");
 
-                // 4. Multi-selection (retryable + clean): Export is not offered; Retry is promoted to the row when room allows.
+                // 4. A thread batch offers Check on the row and Retry in More.
                 threads.SelectedItems.Clear();
                 threads.SelectedItems.Add(synthetic.Threads[0]);
                 threads.SelectedItems.Add(synthetic.Threads[1]);
                 await SmokeDispatcher.SettleAsync(2);
                 window.UpdateLayout();
-                Require(!ActionLabelRow.GetOffered(exportOption), "Multi-selection unexpectedly offered single-thread Export.");
-                Require(ActionLabelRow.GetOffered(retryOption), "Multi-selection with a retryable thread did not offer optional Retry.");
-                Require(ActionLabelRow.OnRow(retryOption),
-                    $"At 520 dip ({language}), multi-selection did not promote Retry missing media onto the action row.");
-                await CheckMoreMenuNoDuplicationAsync(window, moreButton, moreFlyout, exportOption, exportMenu, retryOption, retryMenu,
-                    retryExpectedElsewhere: false, context: $"wide multi ({language})");
+                Require(checkButton.IsEffectivelyVisible && !retryOption.IsEffectivelyVisible && !errorSectionRetry.IsEffectivelyVisible,
+                    "The thread batch did not give Check the primary slot and Retry to More.");
+                Require(row.ShownLabels.SequenceEqual([true]), $"The primary Check label did not fit at 520 dip ({language}).");
+                await CheckMenuAsync(exportExpected: false, retryExpected: true, context: $"wide multi ({language})");
                 if (language == "de")
                     Program.CaptureWindow(window, "smoke-details-action-row-multi-de.png");
 
-                // 5. Board selection at 520 dip: Check, Folder, Browser all show their labels.
+                // 5. The board keeps its primary Check label and single-target navigation in More.
                 tabs.SelectedIndex = 1;
                 boards.SelectedItem = synthetic.Boards[0];
                 await SmokeDispatcher.SettleAsync(2);
                 window.UpdateLayout();
                 IReadOnlyList<bool> boardLabels = row.ShownLabels;
-                Require(boardLabels.Count == 3 && boardLabels.All(shown => shown),
-                    $"At 520 dip ({language}), board actions did not all show labels: [{string.Join(", ", boardLabels)}].");
+                Require(checkButton.IsEffectivelyVisible && boardLabels.SequenceEqual([true]),
+                    $"The board Check label did not fit at 520 dip ({language}).");
+                await CheckMenuAsync(exportExpected: false, retryExpected: false, context: $"wide board ({language})", boardSelection: true);
                 tabs.SelectedIndex = 0;
             }
 
-            Console.WriteLine("SMOKE details action row: monotonic labels at 520/288 dip, no More duplication, multi-selection Retry promotion and labeled board row passed.");
+            Console.WriteLine("SMOKE details action row: primary labels at 520/288 dip, single-thread Export, batch Retry in More and labeled board row passed.");
         }
         finally
         {
@@ -187,10 +165,42 @@ internal static class DetailsActionRowChecks
             threads.SelectedItems.Clear();
             workspace.ColumnDefinitions[2].Width = originalInspectorWidth;
             if (inspector.IsVisible != inspectorWasOpen)
-                SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
+                SmokeActionClick.Execute(window.FindControl<ToggleButton>("DetailsToggleButton")!);
             Texts.SetLanguage(originalLanguage);
             await PresentationChecks.SwitchModeAsync(window, originalMode);
             await WorkViewCaptures.ResizeAsync(window, originalWidth, originalHeight);
+        }
+
+        async Task CheckMenuAsync(bool exportExpected, bool retryExpected, string context, bool boardSelection = false)
+        {
+            moreFlyout.ShowAt(moreButton);
+            try
+            {
+                await Program.WaitUntilAsync(() => moreFlyout.IsOpen, () => "More flyout did not open for " + context);
+                await SmokeDispatcher.SettleAsync();
+                MenuItem Item(string name) => moreFlyout.Items.OfType<MenuItem>().Single(item => item.Name == name);
+                void CheckAction(string name, string command, bool visible)
+                {
+                    MenuItem item = Item(name);
+                    Require(item.IsEffectivelyVisible == visible, name + " visibility drifted for " + context);
+                    if (visible)
+                        Require(Equals(item.Header, CommandCatalog.Label(command))
+                            && AutomationProperties.GetName(item) == CommandCatalog.Label(command),
+                            name + " lost its command label or accessible name for " + context);
+                }
+                CheckAction("InspectorHtmlExport", "export.open-html-dialog", exportExpected);
+                CheckAction("InspectorGallery", "gallery.open", exportExpected);
+                CheckAction("InspectorOpenFolderButton", "location.open-folder", exportExpected || boardSelection);
+                CheckAction("InspectorOpenBrowserButton", "location.open-source", exportExpected || boardSelection);
+                MenuItem retry = Item("InspectorRetryMenu");
+                Require((retry.IsEffectivelyVisible && retry.IsEnabled) == retryExpected,
+                    "More offered the wrong Retry availability for " + context);
+                if (retryExpected)
+                    Require(retry.Header is string label && label == AutomationProperties.GetName(retry),
+                        "Retry lost its accessible selection label for " + context);
+            }
+            finally { moreFlyout.Hide(); }
+            await Program.WaitUntilAsync(() => !moreFlyout.IsOpen);
         }
     }
 
@@ -203,35 +213,6 @@ internal static class DetailsActionRowChecks
             return Math.Abs(inspector.Bounds.Width - width) <= 2;
         }, () => $"requestedInspectorWidth={width}, actual={inspector.Bounds.Width}, window={window.Bounds}");
     }
-
-    private static async Task CheckMoreMenuNoDuplicationAsync(MainWindow window, Button moreButton, MenuFlyout flyout,
-        Button exportOption, MenuItem exportMenu, Button retryOption, MenuItem retryMenu, bool retryExpectedElsewhere, string context)
-    {
-        flyout.ShowAt(moreButton);
-        await Program.WaitUntilAsync(() => flyout.IsOpen, () => "More flyout did not open for " + context);
-        await SmokeDispatcher.SettleAsync();
-        window.UpdateLayout();
-
-        bool exportOffered = ActionLabelRow.GetOffered(exportOption);
-        bool exportOnRow = ActionLabelRow.OnRow(exportOption);
-        if (exportOffered)
-            Require(exportMenu.IsVisible == !exportOnRow,
-                $"Export appeared {(exportOnRow ? "on both row and More" : "on neither row nor More")} ({context}).");
-        else
-            Require(!exportMenu.IsVisible, $"Unoffered Export appeared in More menu ({context}).");
-
-        bool retryOffered = ActionLabelRow.GetOffered(retryOption);
-        bool retryOnRow = ActionLabelRow.OnRow(retryOption);
-        if (retryOffered && !retryExpectedElsewhere)
-            Require(retryMenu.IsVisible == !retryOnRow,
-                $"Retry appeared {(retryOnRow ? "on both row and More" : "on neither row nor More")} ({context}).");
-
-        flyout.Hide();
-        await Program.WaitUntilAsync(() => !flyout.IsOpen);
-    }
-
-    private static string? LabelText(Button button) =>
-        (button.Content as GalleryToolbarActionContent)?.Text;
 
     private static void RequireMonotonicPrefix(IReadOnlyList<bool> shown, string context)
     {

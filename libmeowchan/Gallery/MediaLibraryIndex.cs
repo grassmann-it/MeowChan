@@ -404,7 +404,7 @@ internal static class MediaLibraryIndexBuilder
                 int projected = 0;
                 foreach (var entry in FolderSourceProjection.StreamEntries(folders, cancellationToken, manifests.Reservations))
                 {
-                    if (beforePage != null && projected++ % batchSize == 0)
+                    if (beforePage != null && batchSize > 0 && projected++ % batchSize == 0)
                         await beforePage(cancellationToken).ConfigureAwait(false);
                     AddEntry(entry);
                 }

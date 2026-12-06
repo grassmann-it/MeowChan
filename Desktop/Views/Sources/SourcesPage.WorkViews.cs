@@ -86,7 +86,7 @@ public partial class SourcesPage
         bool Current() => !_ended && !IsBusy && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources
             && (fromList ? SourceList.IsEffectivelyVisible && _rows.Any(item => ReferenceEquals(item, row))
                          : ReferenceEquals(Selected, row));
-        Add("location.open-source", "sources.website", () => _ = OpenFrozenSourceAsync(row), requiresSession: false);
+        Add("location.open-source", "sources.website", () => OpenActions.Start(() => OpenFrozenSourceAsync(row), "sources.website.open"), requiresSession: false);
         Add("rules.edit-scope", "sources.rules", () => _editRules?.Invoke(row.Id), _editRules != null);
         Add("navigation.diagnostics", "sources.diagnostics", () => _openDiagnostics?.Invoke(row.Id), _openDiagnostics != null);
         if (!row.IsBooruOnly)

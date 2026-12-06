@@ -34,8 +34,8 @@ internal static class SettingsGroupsResetChecks
             await SmokeDispatcher.SettleAsync();
 
             // 1. Every registered per-group reset button exists and has a non-empty accessible name and tooltip.
-            Require(SettingsEditor.GroupResetButtonNames.Length == 11,
-                $"Expected 11 per-group reset buttons, found {SettingsEditor.GroupResetButtonNames.Length}.");
+            Require(SettingsEditor.GroupResetButtonNames.Length == 12,
+                $"Expected 12 per-group reset buttons, found {SettingsEditor.GroupResetButtonNames.Length}.");
             foreach (string buttonName in SettingsEditor.GroupResetButtonNames)
             {
                 Button button = editor.FindControl<Button>(buttonName)
@@ -154,7 +154,7 @@ internal static class SettingsGroupsResetChecks
                 editor.EndSearchVisit();
             }
 
-            Console.WriteLine("SMOKE settings groups reset: progressive disclosure (B/S/A), 11 group reset buttons, isolated draft resets and search into collapsed technical groups passed.");
+            Console.WriteLine("SMOKE settings groups reset: progressive disclosure (B/S/A), 12 group reset buttons, isolated draft resets and search into collapsed technical groups passed.");
         }
         finally
         {

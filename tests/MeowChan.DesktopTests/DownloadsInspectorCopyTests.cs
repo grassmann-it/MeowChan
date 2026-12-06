@@ -110,7 +110,7 @@ public sealed class DownloadsInspectorCopyTests
     [InlineData(760)]
     [InlineData(960)]
     [InlineData(1440)]
-    public void TheBoardInspectorOnlyOffersTheDirectCopyButtons(int width)
+    public void TheBoardInspectorKeepsDirectCopyAndOffersOnlyApplicableMenuActions(int width)
     {
         RecordingClipboard clipboard = new();
         Run(async fixture =>
@@ -139,8 +139,12 @@ public sealed class DownloadsInspectorCopyTests
             var rows = boards.ItemsSource!.Cast<BoardRow>().ToArray();
             boards.SelectedItem = rows.Single(row => row.WatchId == first.WatchId);
             fixture.Layout();
-            Assert.False(more.IsEffectivelyVisible);
             Assert.False(menu.IsOpen);
+            menu = fixture.OpenInspectorMenu();
+            Assert.False(export.IsVisible);
+            Assert.False(retry.IsVisible);
+            Assert.True(Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorRemoveButton").IsEffectivelyVisible);
+            menu.Hide();
 
             foreach (string buttonName in new[] { "InspectorCopyUrlButton", "InspectorCopyDirectoryButton" })
             {
@@ -155,7 +159,7 @@ public sealed class DownloadsInspectorCopyTests
             boards.SelectedItems.Add(rows.Single(row => row.WatchId == second.WatchId));
             fixture.Layout();
             Assert.Equal(2, boards.SelectedItems.Count);
-            Assert.False(more.IsEffectivelyVisible);
+            Assert.True(more.IsEffectivelyVisible);
             Assert.False(fixture.Find<Button>("InspectorCopyUrlButton").IsEffectivelyVisible);
 
             tabs.SelectedItem = fixture.Find<TabItem>("ThreadsTab");

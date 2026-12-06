@@ -239,7 +239,7 @@ internal sealed partial class DesktopSessionHost
     {
         lock (_photoSync)
         {
-            _ = _photoPass?.CancelAsync();
+            OpenActions.Start(() => _photoPass?.CancelAsync() ?? Task.CompletedTask, "photo-hash.cancel-pass");
             // Activity can only extend the idle deadline. A timer already waiting for
             // that deadline recomputes it when it expires; don't wake on every input.
             if (wake && _photoOptions.Enabled) WakePhotoLocked();
@@ -251,7 +251,7 @@ internal sealed partial class DesktopSessionHost
         lock (_photoSync)
         {
             _photoDropViews |= _backgroundWork.WindowHidden;
-            if (_photoDropViews || _backgroundWork.DeferBackgroundWork) _ = _photoPass?.CancelAsync();
+            if (_photoDropViews || _backgroundWork.DeferBackgroundWork) OpenActions.Start(() => _photoPass?.CancelAsync() ?? Task.CompletedTask, "photo-hash.cancel-pass");
             WakePhotoLocked();
         }
     }
@@ -303,8 +303,8 @@ internal sealed partial class DesktopSessionHost
         _photoLibraryRevision++;
         _photoPreparation = null;
         DropPhotoProjection();
-        _ = _photoPass?.CancelAsync();
-        foreach (CancellationTokenSource source in _photoSearchTokens) _ = source.CancelAsync();
+        OpenActions.Start(() => _photoPass?.CancelAsync() ?? Task.CompletedTask, "photo-hash.cancel-pass");
+        foreach (CancellationTokenSource source in _photoSearchTokens) OpenActions.Start(source.CancelAsync, "photo-hash.cancel-search");
         WakePhotoLocked();
     }
 

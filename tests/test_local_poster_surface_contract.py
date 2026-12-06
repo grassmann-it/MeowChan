@@ -52,9 +52,12 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
             ": Poster(gate)",
             "if (Kind(row) != SavedMediaKind.Image) return null;",
             "allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)",
-            "ArchivePage.DecodeThumbnailAsync(row, decodeToken, MaximumWidth, MaximumHeight, MediaTileThumbnails.Verified, persistTile: true)",
-            "MediaTileThumbnails.KeepGatedAsync(gate, lowPriority ? ThumbnailDecodePriority.Prefetch "
-            ": ThumbnailDecodePriority.Image, CacheKey(row), Decode, token)")
+            "ArchivePage.DecodeThumbnailAsync(row, decodeToken, MaximumWidth, MaximumHeight, MediaTileThumbnails.Verified, "
+            "persistTile: true, allowsMedia: allowsMedia, hardDecodeBudget: lowPriority)",
+            "string? key = CacheKey(row);",
+            "return await (lowPriority ? MediaTileThumbnails.KeepGatedAsync(MediaTileThumbnails.Cache, PrefetchInflight, gate, "
+            "ThumbnailDecodePriority.Prefetch, key, Decode, token)",
+            ": MediaTileThumbnails.KeepGatedAsync(gate, ThumbnailDecodePriority.Image, key, Decode, token)")
 
     def test_archive_tile_default_video_decoder_uses_the_shared_local_poster(self):
         self.assertIn('DecodeAsync(row, token, posterCacheDirectory: null)',
@@ -84,7 +87,7 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
                          "private async void OnPreviewClick(")
         self.assert_ordered(decode,
             "bool distinguishVerificationFailure = false",
-            "await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, cancellationToken)",
+            "await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, allowsMedia, cancellationToken)",
             "catch (InvalidDataException error) when (distinguishVerificationFailure) { throw new ThumbnailVerificationException(error); }",
             "using SKCodec? codec = SKCodec.Create(managed);")
 
@@ -155,8 +158,8 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
             "if (request != _request || !_visible || !IsEffectivelyVisible || !ReferenceEquals(DataContext, row) "
             "|| loading.IsCancellationRequested)",
             "{ if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }",
-            "_bitmap = bitmap;", "_tile.Thumbnail = bitmap;")
-        self.assertIn("finally { if (ReferenceEquals(_loading, loading)) _loading = null; }", load)
+            "_bitmap = bitmap;", "_tile.ShowThumbnail(bitmap, arrivedAsync: true);")
+        self.assertIn("finally { if (ReferenceEquals(_loading, loading)) { _loading = null; _tile.SetLoading(false); } }", load)
 
     def test_reset_cancels_generation_and_releases_the_displayed_lease(self):
         reset = self.archive_tile[self.archive_tile.index("private void Reset()") :]

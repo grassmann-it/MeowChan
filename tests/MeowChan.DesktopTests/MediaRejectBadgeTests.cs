@@ -389,12 +389,12 @@ public sealed class MediaRejectBadgeUnitTests : IDisposable
             "Desktop/Controls/GalleryFilmstripFlags.cs",
             "Desktop/Controls/GalleryFilmstrip.cs",
             "Desktop/GalleryViewer.Filmstrip.cs",
-            "Desktop/GalleryViewer.Reject.cs",
+            "Desktop/GalleryViewer.Trash.cs",
             "Desktop/Shell/MainWindow.GalleryFilmstrip.cs",
             "Desktop/MediaLibraryBadges.cs",
             "Desktop/MediaLibraryTileView.cs",
             "Desktop/MediaLibraryTileView.Affordances.cs",
-            "Desktop/Views/Media/MediaPage.Rejects.cs",
+            "Desktop/Views/Media/MediaPage.Trash.cs",
             "Desktop/Views/Media/MediaPage.ContentBoundary.cs"
         ];
         foreach (string relative in files)
@@ -404,22 +404,22 @@ public sealed class MediaRejectBadgeUnitTests : IDisposable
         }
 
         Assert.Contains("_appearance.Gap / 2", File.ReadAllText(Path.Combine(root, "Desktop/MediaLibraryTileView.cs")), StringComparison.Ordinal);
-        Assert.Contains("Config.MediaTileGapDefault", File.ReadAllText(Path.Combine(root, "Desktop/Config.cs")), StringComparison.Ordinal);
-        Assert.Contains("WorkspaceMetrics.InputHeight", File.ReadAllText(Path.Combine(root, "Desktop/Views/Media/MediaPage.Rejects.cs")), StringComparison.Ordinal);
+        Assert.Contains("Config.MediaTileGapDefault", File.ReadAllText(Path.Combine(root, "Desktop/MediaPageLayout.cs")), StringComparison.Ordinal);
+        Assert.Contains("WorkspaceMetrics.InputHeight", File.ReadAllText(Path.Combine(root, "Desktop/Views/Media/MediaPage.Toolbar.cs")), StringComparison.Ordinal);
 
         Assert.DoesNotContain(CommandCatalog.All, command => command.Id.StartsWith("gallery.delete-mark.", StringComparison.Ordinal));
         foreach (ShortcutPlatform platform in new[] { ShortcutPlatform.MacOS, ShortcutPlatform.Windows, ShortcutPlatform.Linux })
         {
             EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(platform: platform);
-            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Delete }, "tagging.remove"));
+            KeyGesture remove = ShortcutGesture.Parse(platform == ShortcutPlatform.MacOS ? "Primary+Back" : "Delete").Resolve(platform);
+            Assert.True(bindings.Matches(new KeyEventArgs { Key = remove.Key, KeyModifiers = remove.KeyModifiers }, "tagging.remove", "tagging"));
             Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.X }, "video.speed-down"));
             Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Back }, "tags.queue.back"));
             if (platform == ShortcutPlatform.MacOS)
             {
-                Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Back, KeyModifiers = KeyModifiers.Meta }, "tagging.remove"));
-                Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Back, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift },
-                    "archive.delete-permanently"));
-                Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.Back }, "tagging.remove"));
+                Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.Back, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift },
+                    CommandCatalog.RetiredArchiveDelete, "archive"));
+                Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.Back }, "tagging.remove", "tagging"));
             }
         }
     }

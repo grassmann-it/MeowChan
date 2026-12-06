@@ -74,7 +74,6 @@ internal sealed partial class GalleryViewer
     private readonly ToggleButton _modeView = new() { Name = "GalleryModeView", Classes = { "gallery-toolbar-action" } };
     private readonly ToggleButton _modeTag = new() { Name = "GalleryModeTag", Classes = { "gallery-toolbar-action" } };
     private readonly Button _moveToTrash = new() { Name = "GalleryMoveToTrash", Classes = { "gallery-toolbar-action" }, IsVisible = false };
-    private Func<GalleryEntry, bool>? _canMoveToTrash;
     private Func<GalleryEntry, Func<bool>, Task>? _moveToTrashAction;
     private bool _movingToTrash;
     private Key? _moveToTrashKey;
@@ -135,16 +134,15 @@ internal sealed partial class GalleryViewer
     internal bool IsTagMode => _tagging != null || _freeTagMode;
 
     /// <summary>Binds the same occurrence check and executor used by the gallery's media context menu.</summary>
-    internal void ConfigureMoveToTrash(Func<GalleryEntry, bool> canExecute, Func<GalleryEntry, Func<bool>, Task> execute)
+    internal void ConfigureMoveToTrash(Func<GalleryEntry, Func<bool>, Task> execute)
     {
-        _canMoveToTrash = canExecute;
         _moveToTrashAction = execute;
         ApplyChrome();
     }
 
     private bool CanMoveCurrentMediaToTrash(GalleryEntry entry) => !_terminalRetirement && !_viewerInteractionStopped
         && !_navigationPending && !_sessionCancellation.IsCancellationRequested
-        && AllowsMedia?.Invoke(entry) != false && _canMoveToTrash?.Invoke(entry) == true;
+        && _moveToTrashAction != null && AllowsMedia?.Invoke(entry) != false && IsTrashable(entry);
 
     private string TrashKeyContext => IsTagMode ? "gallery-tagging" : "gallery";
 
@@ -155,24 +153,24 @@ internal sealed partial class GalleryViewer
         AutomationProperties.SetAutomationId(_moveToTrash, CommandCatalog.MoveMediaToTrash);
         _moveToTrash.Click += (_, _) => RequestMoveToTrash();
         foreach (Control owner in new Control[] { this, _nativeVideoOverlay })
-        {
-            owner.AddHandler(KeyDownEvent, OnMoveToTrashKeyDown, RoutingStrategies.Tunnel);
             owner.AddHandler(KeyUpEvent, OnMoveToTrashKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
-        }
     }
 
-    private void OnMoveToTrashKeyDown(object? sender, KeyEventArgs e)
+    private bool TryMoveToTrashKey(KeyEventArgs e)
     {
-        if (_moveToTrashAction == null || _entry == null || _helpOpen || IsFavoriteConfirmOpen || IsPictureOnlySlideshow || !_interactionAvailable
+        if (_entry is not { } entry || !CanMoveCurrentMediaToTrash(entry) || !_interactionAvailable
             || (IsTaggingMode && e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None)
-            || sender is not Control owner || !CanRouteGalleryShortcut(owner, e) || !IsGalleryShortcutInput(e) || QuickTagFieldOwnsKey(e))
-            return;
+            || !IsGalleryShortcutInput(e))
+            return false;
         using var context = EffectiveShortcutBindings.EnterKeyContext(TrashKeyContext);
-        if (!CommandBindings.Matches(e, CommandCatalog.MoveMediaToTrash)) return;
+        if (!CommandBindings.Matches(e, CommandCatalog.MoveMediaToTrash)) return false;
         e.Handled = true;
-        if (_moveToTrashKey == e.Key) return;
-        _moveToTrashKey = e.Key;
-        RequestMoveToTrash();
+        if (_moveToTrashKey != e.Key)
+        {
+            _moveToTrashKey = e.Key;
+            RequestMoveToTrash();
+        }
+        return true;
     }
 
     private void OnMoveToTrashKeyUp(object? sender, KeyEventArgs e)
@@ -377,7 +375,7 @@ internal sealed partial class GalleryViewer
             TagInputClosed = CanReopenTagInput,
             FocusWalk = _focusWalk,
             Walk = IsTaggingMode,
-            CanMoveToTrash = _moveToTrashAction != null && _entry is { } entry && CanMoveCurrentMediaToTrash(entry),
+            CanMoveToTrash = _entry is { } entry && CanMoveCurrentMediaToTrash(entry),
             ToolbarLayout = ToolbarCustomization.Current
         };
     }
@@ -386,7 +384,7 @@ internal sealed partial class GalleryViewer
     /// The one place that lays the chrome out for the current plan: movable tools on the bar or under "More" (only when that changed), then
     /// the visibility of every block. Cheap when nothing moved: only <c>IsVisible</c> is set, no control is rebuilt.
     /// </summary>
-    private void ApplyChrome(bool force = false)
+    internal void ApplyChrome(bool force = false)
     {
         if (_terminalRetirement || _workViewTools == null || _modeTools == null) return; // (a viewer under construction or retired)
         GalleryChromePlan plan = BuildChromePlan();

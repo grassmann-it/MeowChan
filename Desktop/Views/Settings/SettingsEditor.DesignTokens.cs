@@ -60,9 +60,11 @@ public partial class SettingsEditor
     private PersonalAppearance? _personalAppearanceBaseline;
     private bool _syncingPersonalAppearanceDraft;
     private bool _readingFontSizeEdited;
+    private string? _importedReadingFontSize;
 
     private PersonalAppearance PersonalAppearanceDraft => _personalAppearanceDraft ?? PersonalAppearance.Default;
     private PersonalAppearance PersonalAppearanceBaseline => _personalAppearanceBaseline ?? PersonalAppearance.Default;
+    private string? PendingImportedReadingFontSize => _readingFontSizeEdited ? null : _importedReadingFontSize;
 
     public decimal? UiTextPercent
     {
@@ -130,6 +132,7 @@ public partial class SettingsEditor
             _personalAppearanceBaseline = config.PersonalAppearance;
             _personalAppearanceDraft = config.PersonalAppearance;
             _readingFontSizeEdited = false;
+            _importedReadingFontSize = null;
         }
         UiTextPercent = config.UiTextPercent;
         MotionDurationPercent = config.MotionDurationPercent;
@@ -209,7 +212,7 @@ public partial class SettingsEditor
         {
             PersonalAppearance = PersonalAppearanceDraft,
             CompactDensity = CompactDensity,
-            ReadingFontSize = SelectedReadingFontSize?.Value ?? _config.ReadingFontSize,
+            ReadingFontSize = PendingImportedReadingFontSize ?? SelectedReadingFontSize?.Value ?? _config.ReadingFontSize,
             ReaderColorScheme = SelectedReaderColorScheme?.Value ?? _config.ReaderColorScheme,
         };
         if (!draft.HasPersonalChoice(area)) return false;
@@ -220,12 +223,16 @@ public partial class SettingsEditor
         try
         {
             if (area == PersonalAppearanceArea.Density)
+            {
                 CompactDensity = draft.CompactDensity;
+                if (_importedReadingFontSize != null) ResetDensityPercentDraft();
+            }
             else if (area == PersonalAppearanceArea.Reader)
             {
                 SelectedReadingFontSize = Choice(ReadingFontSizeChoices, draft.ReadingFontSize);
                 SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, draft.ReaderColorScheme);
                 _readingFontSizeEdited = true;
+                if (_importedReadingFontSize != null) LoadReaderTypographyDraft(draft);
             }
         }
         finally { _syncingPersonalAppearanceDraft = wasSyncing; }
@@ -242,7 +249,7 @@ public partial class SettingsEditor
         PersonalAppearanceArea.Density => PersonalAppearanceDraft.Has(area) || CompactDensity,
         PersonalAppearanceArea.Font => PersonalAppearanceDraft.Has(area),
         PersonalAppearanceArea.Reader => PersonalAppearanceDraft.Has(area)
-            || !string.Equals(SelectedReadingFontSize?.Value ?? _config?.ReadingFontSize ?? ThemeCustomization.DefaultReadingFontSize,
+            || !string.Equals(PendingImportedReadingFontSize ?? SelectedReadingFontSize?.Value ?? _config?.ReadingFontSize ?? ThemeCustomization.DefaultReadingFontSize,
                 ThemeCustomization.DefaultReadingFontSize, StringComparison.Ordinal)
             || !string.Equals(ReaderPalette.Normalize(SelectedReaderColorScheme?.Value ?? _config?.ReaderColorScheme),
                 ReaderPalette.AppTheme, StringComparison.Ordinal),
@@ -264,14 +271,23 @@ public partial class SettingsEditor
     {
         if (PersonalAppearanceDraft.DensityPercent != null)
             _personalAppearanceDraft = PersonalAppearanceDraft with { DensityPercent = null };
+        if (_importedReadingFontSize != null) ResetDensityPercentDraft();
         RaisePersonalAppearanceResetAvailability();
     }
 
-    private void OnReadingFontSizeDraftEdited()
+    private void ResetDensityPercentDraft()
+    {
+        DensityPercent = PersonalAppearance.DensityPercentDefault;
+        ResetNumber(DensityPercentInput, PersonalAppearance.DensityPercentDefault);
+    }
+
+    private void OnReadingFontSizeDraftEdited(string choice)
     {
         _readingFontSizeEdited = true;
         if (PersonalAppearanceDraft.ReaderFontDip != null)
             _personalAppearanceDraft = PersonalAppearanceDraft with { ReaderFontDip = null };
+        if (_importedReadingFontSize != null)
+            SetReaderFontDip((int)ThemeCustomization.EffectiveReaderFontDip(choice, null));
         RaisePersonalAppearanceResetAvailability();
     }
 
@@ -287,6 +303,8 @@ public partial class SettingsEditor
             _personalAppearanceDraft = PersonalAppearanceDraft with { ReaderFontDip = null };
         _readingFontSizeEdited = true;
         SetReadingFontSizeChoiceWithoutDraftEdit(Choice(ReadingFontSizeChoices, defaults.ReadingFontSize) ?? SelectedReadingFontSize);
+        if (_importedReadingFontSize != null)
+            SetReaderFontDip((int)defaults.EffectiveReaderFontDip);
         _draftRevision++;
         RetireSavedStatus();
         RaisePersonalAppearanceResetAvailability();

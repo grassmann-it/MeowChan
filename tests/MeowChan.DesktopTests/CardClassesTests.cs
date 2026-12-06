@@ -62,7 +62,7 @@ public sealed class CardClassesTests
     public void TheSectionRadiusIsTheControlRadiusAndTheTokenCommentSaysSo()
     {
         string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
-        Assert.Contains("Control 5 (buttons, inputs, sections, cards, tiles), Group 8 (overlays, dialog body)", styles);
+        Assert.Contains("Control 4 (buttons, inputs, sections, cards, tiles), Group 8 (overlays, dialog body)", styles);
         Assert.DoesNotContain("Group 8 (sections", styles);
     }
 

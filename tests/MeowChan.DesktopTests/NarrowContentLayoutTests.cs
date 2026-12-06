@@ -100,7 +100,7 @@ public sealed class NarrowContentLayoutTests
     public void TheMediaStatusLineWrapsWithAMinimumLineHeightInsteadOfAFixedItemHeight()
     {
         string filters = Source("Desktop/Views/Media/MediaPage.Filters.cs");
-        Assert.Contains("MinLineWrapPanel row = new() { ItemSpacing = 8, LineSpacing = 2 };", filters);
+        Assert.Contains("MinLineWrapPanel row = new() { ItemSpacing = ToolbarGap, LineSpacing = 2, KeepPairOnOneLine = true };", filters);
         Assert.Contains("row[!MinLineWrapPanel.MinLineHeightProperty]", filters);
         Assert.DoesNotContain("WrapPanel.ItemHeightProperty", filters);
         // The status stays a direct child of the row: the focus mode, the layout plan and the panel alignment find the row as its parent.
@@ -248,7 +248,7 @@ public sealed class NarrowContentLayoutTests
         string archive = Source("Desktop/Views/Archive/ArchivePage.axaml");
         Assert.Contains("<controls:TrimTipTextBlock x:Name=\"ArchiveReaderTitle\" Classes=\"section-title\" VerticalAlignment=\"Center\" />", archive);
         Assert.Contains("<controls:TrimTipTextBlock x:Name=\"PreviewTitle\" Classes=\"section-title\" VerticalAlignment=\"Center\" />", archive);
-        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding Status}\" Classes=\"workspace-meta\" />", archive);
+        Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding Status}\" Classes=\"workspace-meta tnum\" />", archive);
         Assert.Contains("<controls:TrimTipTextBlock Text=\"{Binding MatchGroupHeader}\" Classes=\"workspace-meta\" FontWeight=\"SemiBold\" />", archive);
         // "Show more replies" and its range share a line while they fit and wrap in a narrow card.
         Assert.Contains("<WrapPanel ItemSpacing=\"{StaticResource Workspace.Space.8}\" LineSpacing=\"{StaticResource Workspace.Space.4}\" IsVisible=\"{Binding HasMoreReplies}\">", archive);

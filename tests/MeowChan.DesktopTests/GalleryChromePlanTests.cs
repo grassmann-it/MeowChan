@@ -474,7 +474,7 @@ public sealed class GalleryChromePlanTests
     {
         string chrome = Source("Desktop/GalleryViewer.Chrome.cs");
         Assert.Contains("private GalleryChromePlan BuildChromePlan() => GalleryChromePlan.Resolve(BuildChromeInput());", chrome);
-        Assert.Contains("private void ApplyChrome(bool force = false)", chrome);
+        Assert.Contains("internal void ApplyChrome(bool force = false)", chrome);
         string viewer = string.Concat(Directory.EnumerateFiles(Root("Desktop"), "GalleryViewer*.cs").Where(path => !path.EndsWith("GalleryViewer.Chrome.cs"))
             .Select(File.ReadAllText));
         // The blocks the plan decides are set nowhere else.

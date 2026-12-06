@@ -386,17 +386,6 @@
                             </ComboBox>
                         </Grid>
                     </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="DisableEffectsOnBatteryOrRemoteDesktopFieldLabel" Text="{Binding DisableEffectsOnBatteryOrRemoteDesktopLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding DisableEffectsOnBatteryOrRemoteDesktopHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <ToggleSwitch x:Name="DisableEffectsOnBatteryOrRemoteDesktopInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                          IsChecked="{Binding DisableEffectsOnBatteryOrRemoteDesktop, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
-                                          AutomationProperties.LabeledBy="{Binding ElementName=DisableEffectsOnBatteryOrRemoteDesktopFieldLabel}" AutomationProperties.Name="{Binding DisableEffectsOnBatteryOrRemoteDesktopLabel}" AutomationProperties.HelpText="{Binding DisableEffectsOnBatteryOrRemoteDesktopHint}" />
-                        </Grid>
-                    </Border>
                     <!-- Footer (F1): heading and explanation are the search entry "FooterLayoutSection"; the list below is built in code (FooterLayoutEditor). -->
                     <StackPanel x:Name="FooterLayoutSection" Classes="settings-subsection" Spacing="{StaticResource Workspace.Space.4}">
                         <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
@@ -3805,7 +3794,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                         <TextBlock x:Name="SystemNotificationsMinIntervalMinutesFieldLabel" Text="{Binding SystemNotificationsMinIntervalMinutesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding SystemNotificationsMinIntervalMinutesHint}" Classes="workspace-help" TextWrapping="Wrap" />

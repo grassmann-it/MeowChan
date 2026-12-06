@@ -131,7 +131,8 @@ public sealed class LargeReaderHostingSafetyTests
     public void GalleryPlacementAlreadyUsesTheOriginalDetachDrainTransaction()
     {
         string overlay = Source("Desktop/GalleryViewer.Overlay.cs");
-        Assert.Contains("MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body)", overlay);
+        Assert.Contains("bool alongside = ContextInOwnColumn;", overlay);
+        Assert.Contains("MoveOverlayControl(_contextPanel, alongside ? _body : OverlayHost)", overlay);
         Assert.Contains("MoveOverlayControl(_chrome,", overlay);
         Assert.Contains("GalleryControlTransfer.Move(control, target,", overlay);
         string transfer = Source("Desktop/GalleryControlTransfer.cs");

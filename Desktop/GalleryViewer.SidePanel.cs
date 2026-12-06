@@ -7,7 +7,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 

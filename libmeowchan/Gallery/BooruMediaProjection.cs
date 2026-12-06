@@ -247,7 +247,7 @@ internal static class BooruMediaProjection
         foreach (BooruPostRecord record in posts)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (beforePage != null && projected++ % batchSize == 0)
+            if (beforePage != null && batchSize > 0 && projected++ % batchSize == 0)
                 await beforePage(cancellationToken).ConfigureAwait(false);
             if (!record.Identity.IsValid || mayRead?.Invoke(BooruMediaIdentity.Thread(record.Identity)) == false) continue;
             MediaAssetReference? asset = null;
@@ -260,7 +260,7 @@ internal static class BooruMediaProjection
                     && kept is { Presence: MediaLibraryPresence.Present, LocalSlot: not null } && kept.Directory == directory && kept.AssetId == record.LocalAssetId
                     && manifests.Probe(directory) == identity)
                 {
-                    entries.Add(kept.FirstSeenAt == record.FirstSeenAtUtc && kept.LastCapturedAt == record.LastSeenAtUtc ? kept
+                    AddEntry(kept.FirstSeenAt == record.FirstSeenAtUtc && kept.LastCapturedAt == record.LastSeenAtUtc ? kept
                         : kept with { FirstSeenAt = record.FirstSeenAtUtc, LastCapturedAt = record.LastSeenAtUtc });
                     AddManifest(directory, prior);
                     continue;

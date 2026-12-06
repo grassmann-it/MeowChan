@@ -49,6 +49,8 @@ around a vertical mirror axis. The 48 × 48 mask uses the same renderer.
 the unchanged outline of `folder.svg` with a check mark inside, in the same stroke style. Rendered like the others
 (`rsvg-convert -w 48 -h 48`, rsvg-convert 2.62.4 / Cairo 1.18.6; the same call reproduces `folder.png` byte for byte).
 
+`panel-bottom` rotates MeowChan’s `panel-right` artwork for the bottom dock, with the same 48 × 48 mask.
+
 `calendar` (the reader's "Jump to day" calendar) is the Feather calendar in its own stroke style: the 18 × 18 rounded frame (`x="3" y="4"`, `rx="2"`),
 the two binder pins at `x = 8` and `x = 16` and the header rule at `y = 10`. Rendered like the others (`rsvg-convert -w 48 -h 48`).
 

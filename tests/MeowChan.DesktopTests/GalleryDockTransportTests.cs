@@ -66,10 +66,10 @@ public sealed class GalleryDockTransportTests
         Assert.Contains("_chrome.Child = WithDockTransport(WithTaggingStrip(toolbar));", viewer);
         // The band's top margin is the dock's first-row margin; the tools surface yields its own while the band heads the dock.
         Assert.Contains("GalleryFilmstripPlan.Place(plan.FilmstripDock, overlay, show, tile, TopRowClearance, panelRight, _nativeOverlayFallback);", filmstrip);
-        Assert.Contains("bool headsDock = show && place.Host == GalleryFilmstripPlan.Host.Dock;", filmstrip);
+        Assert.Contains("bool headsDock = show && !mediaTab && !bottomBand && place.Host == GalleryFilmstripPlan.Host.Dock;", filmstrip);
         Assert.Contains("_filmstripHeadsDock = headsDock; ApplyDockMargin();", filmstrip);
         Assert.Equal(1, chrome.Split("_chrome.Margin =").Length - 1); // one place sets it
-        Assert.Contains("ApplyDockMargin();", chrome[chrome.IndexOf("private void ApplyChrome", StringComparison.Ordinal)..]);
+        Assert.Contains("ApplyDockMargin();", chrome[chrome.IndexOf("internal void ApplyChrome", StringComparison.Ordinal)..]);
     }
 
     [Theory]

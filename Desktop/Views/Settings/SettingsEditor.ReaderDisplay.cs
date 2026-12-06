@@ -681,6 +681,7 @@ public partial class SettingsEditor
                     break;
                 case SettingsFieldId.ReadingFontSize:
                     _initialReadingFontSize = _config.ReadingFontSize;
+                    if (_importedReadingFontSize != null) _importedReadingFontSize = _config.ReadingFontSize;
                     SyncConfirmedPersonalReaderFontDip(_config.PersonalAppearance.ReaderFontDip);
                     _readingFontSizeEdited = false;
                     SetReadingFontSizeChoiceWithoutDraftEdit(

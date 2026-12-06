@@ -125,20 +125,26 @@ public sealed class InspectorCheckLabelTests
         ], 1, 2);
         fixture.CallWindow("OpenWorkspaceDetails");
 
-        Button exportAction = fixture.Find<Button>("InspectorExportAction");
+        Button more = fixture.Find<Button>("InspectorMoreActions");
         Button retryAction = fixture.Find<Button>("InspectorRetryAction");
 
         fixture.Select(1);
-        await BooruTestSupport.WaitAsync(() => ActionLabelRow.GetOffered(exportAction), "the export action for one thread");
+        MenuFlyout menu = fixture.OpenInspectorMenu();
+        MenuItem export = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorHtmlExport");
+        Assert.True(export.IsEffectivelyVisible);
+        Assert.Equal(CommandCatalog.Label("export.open-html-dialog"), export.Header);
+        Assert.Equal(CommandCatalog.Label("export.open-html-dialog"), AutomationProperties.GetName(export));
         fixture.Select();
-        Assert.False(ActionLabelRow.GetOffered(exportAction));
-        Assert.False(ActionLabelRow.OnRow(exportAction));
+        await BooruTestSupport.WaitAsync(() => !menu.IsOpen && !more.IsEffectivelyVisible, "the inspector to hide export after clearing selection");
 
         fixture.Select(1, 2);
-        await BooruTestSupport.WaitAsync(() => ActionLabelRow.GetOffered(retryAction), "the retry action for two threads");
+        menu = fixture.OpenInspectorMenu();
+        Assert.False(export.IsVisible);
+        MenuItem retry = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorRetryMenu");
+        Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
         fixture.Select();
-        Assert.False(ActionLabelRow.GetOffered(retryAction));
-        Assert.False(ActionLabelRow.OnRow(retryAction));
+        await BooruTestSupport.WaitAsync(() => !menu.IsOpen && !more.IsEffectivelyVisible, "the inspector to hide retry after clearing selection");
+        Assert.False(retryAction.IsEffectivelyVisible);
     });
 
     [Fact]

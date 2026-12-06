@@ -112,8 +112,14 @@ moved `EnterClosingRootAsync` to dynamic target resolution (`native.MoveAsync(re
 while retaining all 4 layout-root cases, all 3 footer heights (`180/280/180`),
 working-area containment, target-subtree native motion delivery with 2-second timeout,
 `footer.IsPointerOver && pointerRoot.IsPointerOver`, all 4 notification cases, and all
-failure/reader-return assertions. The current reviewed source is identified by Git content
-blob `360b7642600aa53b4e73f2473b1ed88f6ccce992` (identifier only; no Git lookup at test time).
+failure/reader-return assertions.
+The full-height dock update (`9c637e06d`) changes only the layout-root assertions:
+the post overlay reserves the footer height plus `WorkspaceMetrics.GalleryChromeGap`,
+while the full-height docked panel reserves the gap alone. For the embedded docked root,
+the check now also measures the horizontal gap between the footer and context panel.
+All four layout-root combinations, all three height samples, native pointer delivery and
+retirement checks, and the notification and failure journeys are retained. The reviewed
+source is Git content blob `46281bd2a9d644b339bf7ab2f9126fdde5653533` (identifier only).
 
 The reference covers the suffix beginning at the exact `BOUNDARY` declaration in
 `check_contract.py` through EOF. Decode as UTF-8 with universal-newline
@@ -121,7 +127,7 @@ normalization, then encode as UTF-8 and hash with SHA-256. Thus CRLF checkouts a
 LF source archives agree. Expected digest:
 
 ```text
-a3f29ce3939ae8f0b81e930858e4e85daf803362c3bc3a75b4a2ea3cb297f21f
+1d271843bdcc07531ee7d86aec10fd6e701d7e58e0a0f0b285cd0152466fcf91
 ```
 
 The digest is checked in, not obtained from Git at test time. It protects the

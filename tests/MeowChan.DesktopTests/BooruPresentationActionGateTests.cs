@@ -78,8 +78,8 @@ public sealed class BooruPresentationActionGateTests
         string dialog = Read("Desktop/Views/Media/BooruMediaDetailsDialog.cs");
 
         Assert.Contains("foreach (string line in fileLines)", dialog, StringComparison.Ordinal);
-        Assert.Contains("body.Children.Add(OwnTags());", dialog, StringComparison.Ordinal);
-        Assert.Contains("SourceTags(details)", dialog, StringComparison.Ordinal);
+        Assert.Contains("Child = OwnTags(", dialog, StringComparison.Ordinal);
+        Assert.Contains("Child = SourceTags(details, promote)", dialog, StringComparison.Ordinal);
         Assert.DoesNotContain("ReadPostAsync", dialog, StringComparison.Ordinal);
         Assert.DoesNotContain("SearchAsync", dialog, StringComparison.Ordinal);
     }

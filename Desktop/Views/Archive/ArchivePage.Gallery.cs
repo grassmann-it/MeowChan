@@ -276,7 +276,7 @@ public partial class ArchivePage
             }
             if (readerAnchor != null) _ = RestoreReaderAnchorAsync(readerAnchor, restoreReaderFocus, preserveTab: true);
             if (listPageSize != _archivePageSize && _listLoaded && appliedSearch != null && !_ended && !_busy && CanRead && _openReader != null && !IsFilenameSearchOpen)
-                _ = LoadListAsync(new ListLoad(appliedSearch, restoredOffset, appliedWork, ReloadShownThread: false));
+                OpenActions.Start(() => LoadListAsync(new ListLoad(appliedSearch, restoredOffset, appliedWork, ReloadShownThread: false)), "archive.gallery.restore-results");
         };
     }
 

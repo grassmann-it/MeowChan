@@ -8,6 +8,7 @@ namespace MeowChan;
 
 public partial class Config
 {
+    private bool? _disableEffectsOnBatteryOrRdp;
     private string _viewerBackdropMode = ViewerBackdropModeSolid;
 
     internal const string ViewerBackdropModeSolid = "Solid";
@@ -51,7 +52,19 @@ public partial class Config
 
     /// <summary>Section 5: automatically disable visual effects on battery power, power saver, or RDP sessions (default on).</summary>
     [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
-    public bool DisableEffectsOnBatteryOrRdp { get; set; } = DisableEffectsOnBatteryOrRdpDefault;
+    public bool DisableEffectsOnBatteryOrRdp
+    {
+        get => _disableEffectsOnBatteryOrRdp ?? DisableEffectsOnBatteryOrRdpDefault;
+        set => _disableEffectsOnBatteryOrRdp = value;
+    }
+
+    // Read the older window-border setting when the shared setting is absent, in either JSON property order.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal bool? DisableEffectsOnBatteryOrRemoteDesktop
+    {
+        get => null;
+        set => _disableEffectsOnBatteryOrRdp ??= value;
+    }
 
     /// <summary>FX-05/FX-07: maximum in-memory blurred/ambient viewer backdrop entries (default 64, range 0–512; 0 disables caching).</summary>
     [JsonConverter(typeof(DesktopPreferenceViewerBackdropCacheEntriesConverter))]

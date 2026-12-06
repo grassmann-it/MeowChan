@@ -868,6 +868,20 @@ public sealed class ManualImportTests
         Assert.All(warm.Entries.Zip(cold.Entries), pair => Assert.Same(pair.Second, pair.First));
         Assert.True(MediaLibrarySnapshot.SameContent(cold, warm));
 
+        List<MediaLibraryEntry> emitted = new();
+        List<MediaLibraryManifestState> emittedManifests = new();
+        int pages = 0;
+        var projected = await ManualImportMediaProjection.EntriesAsync(fixture.Store.Read(), manifests, warm,
+            emitEntry: emitted.Add, emitManifest: emittedManifests.Add, batchSize: 1,
+            beforePage: _ => { pages++; return Task.CompletedTask; });
+        Assert.Empty(projected.Entries);
+        Assert.Empty(projected.Manifests);
+        Assert.Equal(0, projected.Unreadable);
+        Assert.Equal(2, pages);
+        Assert.Equal(warm.Entries.OrderBy(entry => entry.Name), emitted.OrderBy(entry => entry.Name));
+        Assert.Equal(warm.ProviderManifests.OrderBy(state => state.Directory), emittedManifests.OrderBy(state => state.Directory));
+        Assert.Equal(2, opens);
+
         // The saved index carries the batch manifest identities, so a restart keeps them too.
         string cache = Path.Combine(fixture.Temp.Path, "media-index.json");
         MediaLibraryIndexCacheSync.Save(cache, warm);
@@ -893,6 +907,13 @@ public sealed class ManualImportTests
         manifests.Invalidate();
         MediaLibrarySnapshot renamed = await Build(after);
         Assert.Contains(renamed.Entries, entry => entry.ThreadTitle == "Renamed");
+
+        emitted.Clear();
+        var unbatched = await ManualImportMediaProjection.EntriesAsync(fixture.Store.Read(), manifests, after,
+            emitEntry: emitted.Add, batchSize: 0, beforePage: _ => throw new InvalidOperationException("Paging is disabled."));
+        Assert.Empty(unbatched.Entries);
+        Assert.Equal(0, unbatched.Unreadable);
+        Assert.Equal(renamed.Entries.OrderBy(entry => entry.Name), emitted.OrderBy(entry => entry.Name));
 
         // Pinning: the index build never keeps a batch manifest in the page's cache.
         Assert.Equal(0, KeptCount(manifests));

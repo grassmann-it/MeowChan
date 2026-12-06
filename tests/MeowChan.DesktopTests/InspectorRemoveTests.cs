@@ -1,7 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
-using Avalonia.VisualTree;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
@@ -32,6 +32,7 @@ public sealed class InspectorRemoveTests
                 updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
             await using MainWindow window = new(session) { Width = 1440, Height = 800, Classes = { MotionPolicy.OffClass } };
             window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
             await window.StartupTimingRestoreTask;
             Assert.True(session.IsPaused);
 
@@ -47,23 +48,27 @@ public sealed class InspectorRemoveTests
             Dictionary<long, object> rows = grid.CollectionView.Cast<object>()
                 .ToDictionary(row => boards ? ((BoardRow)row).WatchId : ((ThreadRow)row).WatchId);
             grid.SelectedItem = rows[ids[0]];
-            window.FindControl<Button>("DetailsToggleButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Button remove = window.FindControl<Button>("InspectorRemoveButton")!;
-            AssertLabel("Stop watching");
+            if (!window.FindControl<Border>("WorkspaceInspector")!.IsVisible)
+                window.FindControl<ToggleButton>("DetailsToggleButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            DownloadWindowFixture fixture = new(window, session);
+            MenuFlyout menu = fixture.OpenInspectorMenu();
+            AssertLabel(menu, "Stop watching");
+            menu.Hide();
 
             grid.SelectedItems.Add(rows[ids[1]]);
-            AssertLabel("Stop watching (2)");
-            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            menu = fixture.OpenInspectorMenu();
+            MenuItem remove = AssertLabel(menu, "Stop watching (2)");
+            remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await BooruTestSupport.WaitAsync(() => RemainingIds().Length == 1, "the inspector to stop the selected watches");
             Assert.Equal(new[] { ids[2] }, RemainingIds());
 
-            void AssertLabel(string expected)
+            static MenuItem AssertLabel(MenuFlyout menu, string expected)
             {
-                window.UpdateLayout();
+                MenuItem remove = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorRemoveButton");
                 Assert.True(remove.IsEffectivelyVisible && remove.IsEffectivelyEnabled);
-                TextBlock label = Assert.Single(remove.GetVisualDescendants().OfType<TextBlock>());
-                Assert.Equal(expected, label.Text);
+                Assert.Equal(expected, remove.Header);
                 Assert.Equal(expected, AutomationProperties.GetName(remove));
+                return remove;
             }
 
             long[] RemainingIds() => boards ? session.GetView().Boards.Select(row => row.WatchId).ToArray()

@@ -164,7 +164,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         // Tab leaves a closed row toward the tabs of the panel, not toward the button below the list.
         Press(window, Key.Tab);
         Assert.True(DockTabFocused(window));
-        Assert.False(downloads.Find<Button>("InspectorRemoveButton").IsFocused);
+        AssertInspectorMenuKeepsNoFocus(downloads);
         Assert.True(panel.IsVisible);
         Assert.True(recent.FocusPosts());
 
@@ -222,7 +222,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(Part<Button>(row, "RecentPostRead").IsFocused);
         Press(window, Key.Tab);
         Assert.True(DockTabFocused(window));
-        Assert.False(downloads.Find<Button>("InspectorRemoveButton").IsFocused);
+        AssertInspectorMenuKeepsNoFocus(downloads);
 
         // Esc from the tabs folds the opened reply first; then the focus goes back to the table (the dock stays open) and the next Esc
         // closes the panel.
@@ -337,6 +337,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
     // BD-04: the tabs of the post list are the bottom dock's tabs now.
     private static bool DockTabFocused(MainWindow window) => window.DownloadsDock.TabStrip.IsKeyboardFocusWithin;
+
+    private static void AssertInspectorMenuKeepsNoFocus(DownloadWindowFixture downloads)
+    {
+        Button more = downloads.Find<Button>("InspectorMoreActions");
+        MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
+        Assert.False(menu.IsOpen);
+        Assert.False(more.IsKeyboardFocusWithin);
+        Assert.False(Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorRemoveButton").IsFocused);
+    }
 
     private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what) =>
         BooruTestSupport.WaitAsync(() => { downloads.Layout(); return condition(); }, what);

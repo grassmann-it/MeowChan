@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using MeowChan.Archive;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Http;
@@ -635,6 +636,30 @@ public sealed class FolderSourceTests
             (_, _) => throw new InvalidOperationException(), previous: index, readFolderSources: () => null);
         Assert.False(kept.Complete);
         Assert.Equal(2, kept.Entries.Count);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 2)]
+    public async Task FolderProjectionEmitsAllEntriesWithOptionalPaging(int batchSize, int expectedPages)
+    {
+        using Fixture fixture = new();
+        fixture.Write("a.png", Png);
+        fixture.Write("b.webm", Webm);
+        fixture.Write("c.png", Png);
+        fixture.Scan(fixture.AddRoot());
+        List<MediaLibraryEntry> emitted = new();
+        int pages = 0;
+
+        bool complete = await MediaLibraryIndexBuilder.ProjectAsync(_ => throw new FileNotFoundException(),
+            new MediaManifestCache(profileDirectory: fixture.Profile), default, () => BooruCatalogSnapshot.Empty,
+            () => MeowChan.Import.ManualImportCatalogSnapshot.Empty, fixture.Catalog.Read, _ => true,
+            emitted.Add, _ => throw new InvalidOperationException("Folder entries use no manifests."), batchSize,
+            _ => { pages++; return Task.CompletedTask; });
+
+        Assert.True(complete);
+        Assert.Equal(expectedPages, pages);
+        Assert.Equal(new[] { "a.png", "b.webm", "c.png" }, emitted.Select(entry => entry.Name).OrderBy(name => name));
     }
 
     [Fact]

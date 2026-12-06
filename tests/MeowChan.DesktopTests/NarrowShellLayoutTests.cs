@@ -342,7 +342,7 @@ public sealed class NarrowShellLayoutTests : IDisposable
         // The caption title carries its full text while it is shortened; the reading history rows wrap inside the list.
         Assert.Contains("_title = new MeowChan.Desktop.Controls.TrimTipTextBlock", Source("Desktop/WindowChromeBar.cs"));
         string history = Source("Desktop/Shell/ReadingHistoryWindow.cs");
-        Assert.Contains("Grid row = new() { ColumnDefinitions = new ColumnDefinitions(\"Auto,*\")", history);
+        Assert.Matches(@"Grid row = new\(\)\s*\{\s*ColumnDefinitions = new ColumnDefinitions\(""Auto,\*""\)", history);
         Assert.DoesNotContain("Orientation = Orientation.Horizontal", history);
         string shortcuts = Source("Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs");
         Assert.Contains("var title = new TrimTipTextBlock { VerticalAlignment = VerticalAlignment.Center };", shortcuts);

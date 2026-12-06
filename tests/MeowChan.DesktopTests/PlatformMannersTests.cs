@@ -163,7 +163,8 @@ public sealed class PlatformMannersTests
     public void NoDialogHardcodesTheOrderOfItsPrimaryAction()
     {
         // Rows that used to add Cancel then Confirm by hand now go through DialogFooter.Order.
-        Assert.Contains("DialogFooter.Order(", File.ReadAllText(Source("Desktop/Views/Settings/SettingsEditor.Reset.cs")));
+        Assert.Contains("ConfirmPopover popover = new(ResetScopeActionTitle(scope),", File.ReadAllText(Source("Desktop/Views/Settings/SettingsEditor.Reset.cs")));
+        Assert.Contains("DialogFooter.Order(ConfirmButton, [CancelButton], order)", File.ReadAllText(Source("Desktop/Controls/ConfirmPopover.cs")));
         Assert.Contains("DialogFooter.Order(", File.ReadAllText(Source("Desktop/Views/Settings/SettingsEditor.ThemeColors.cs")));
         Assert.Contains("DialogFooter.Order(", File.ReadAllText(Source("Desktop/Views/Collections/TagManagerDialog.cs")));
         Assert.Contains("DialogFooter.Order(", File.ReadAllText(Source("Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs")));

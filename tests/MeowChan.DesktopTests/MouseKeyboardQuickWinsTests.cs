@@ -340,7 +340,7 @@ public sealed class MouseKeyboardQuickWinsTests : IDisposable
 
         Assert.Contains("AttachMouseKeyboardQuickWins();", Read("Desktop/Views/Archive/ArchivePage.axaml.cs"));
         string archive = Read("Desktop/Views/Archive/ArchivePage.MouseKeyboard.cs");
-        Assert.Contains("TypeAheadSearch.AttachDataGrid(ArchiveThreadTable, row => (row as ArchiveThreadRow)?.Summary.Title,", archive);
+        Assert.Contains("TypeAheadSearch.AttachDataGrid(ArchiveThreadTable, row => (row as ArchiveThreadRow)?.TitleOrId,", archive);
         Assert.Contains("source => MainWindow.IsListCommandSource(source, ArchiveThreadTable), ArchiveListAcceptsQuickInput);", archive);
 
         string page = Read("Desktop/Views/Plugins/PluginsPage.axaml.cs");

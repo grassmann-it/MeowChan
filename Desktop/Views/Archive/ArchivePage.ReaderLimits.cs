@@ -133,7 +133,7 @@ public partial class ArchivePage
             if (_listLoaded && _appliedSearch != null && readReady && _openReader != null)
             {
                 int aligned = AlignListOffset(CurrentListAnchorOffset(), _listTotal, next);
-                _ = LoadListAsync(new ListLoad(_appliedSearch, aligned, _appliedWork, ReloadShownThread: false));
+                OpenActions.Start(() => LoadListAsync(new ListLoad(_appliedSearch, aligned, _appliedWork, ReloadShownThread: false)), "archive.reader.reload-list");
             }
         }
     }

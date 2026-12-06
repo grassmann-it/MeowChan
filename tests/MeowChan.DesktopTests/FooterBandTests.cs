@@ -341,7 +341,7 @@ public sealed class FooterBandTests : IDisposable
         string footer = File.ReadAllText(Root("Desktop/Views/Settings/SettingsEditor.Footer.cs"));
         Assert.Contains("candidate.FooterIconsOnly = FooterIconsOnly;", footer);
         Assert.Contains("Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum", footer);
-        Assert.Contains("FooterStatusMinWidth = defaults.FooterStatusMinWidth;", footer);
+        Assert.Contains("FooterStatusMinWidth = values.FooterStatusMinWidth;", footer);
         string menu = File.ReadAllText(Root("Desktop/Views/Settings/SettingsEditor.RowMenu.cs"));
         Assert.Contains("Flag(FooterIconsOnlyInput", menu);
         Assert.Contains("Number(FooterStatusMinWidthInput", menu);

@@ -513,20 +513,27 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                 $"AutomationId={(hitElement == null ? null : AutomationProperties.GetAutomationId(hitElement)) ?? "<none>"}, " +
                 $"Name={hitElement?.Name ?? "<none>"}, toggle.Bounds={BoundsInWindow(button)}, inspector.Bounds={BoundsInWindow(panel)}";
             output.WriteLine(hitMessage);
-            if (width == 1240)
+            Assert.True(hitsToggle, hitMessage);
+            Border surface = fixture.Find<Border>("DownloadsInspectorSurface");
+            Assert.Null(panel.Background);
+            if (width == 840)
             {
-                Assert.True(hitsToggle, hitMessage);
-                Click(fixture, button);
+                Control header = fixture.Find<StackPanel>("DownloadsResultsHeader");
+                Assert.True(BoundsInWindow(surface).Top >= BoundsInWindow(header).Bottom - 0.5);
+                Assert.Equal(new Thickness(1), surface.BorderThickness);
+                Assert.NotNull(surface.Background);
             }
-            else
-            {
-                Assert.False(hitsToggle, hitMessage);
-                Button close = Assert.Single(fixture.Window.GetVisualDescendants().OfType<Button>(), candidate =>
-                    ControlAutomationPeer.CreatePeerForElement(candidate)?.GetAutomationId() == "InspectorCloseButton");
-                Click(fixture, close);
-            }
+            Click(fixture, button);
             Assert.True(!panel.IsVisible && button.IsChecked == false,
                 $"width={width}, panel.IsVisible={panel.IsVisible}, button.IsChecked={button.IsChecked}");
+
+            if (width == 840)
+            {
+                Click(fixture, button);
+                Button close = fixture.Find<Button>("InspectorCloseButton");
+                Click(fixture, close);
+                Assert.False(panel.IsVisible);
+            }
 
             Assert.True(fixture.Threads.Focus());
             KeyGesture details = CommandBindings.Gesture("thread.details")!;

@@ -11,6 +11,7 @@ using Avalonia.LogicalTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
 
@@ -189,6 +190,50 @@ public sealed class ReaderSettingsEditorTests : IDisposable
             Assert.IsAssignableFrom<ArgumentException>(error.InnerException);
         }
     }
+
+    [Theory]
+    [InlineData(nameof(Config.MediaTrashDays), 0, 365)]
+    [InlineData(nameof(Config.MediaTrashGiB), 1, 1024)]
+    [InlineData(nameof(Config.MediaTrashWarning), 1, 100)]
+    public void DynamicTrashLimitRowsLoadAndApplyBothBounds(string name, int min, int max) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        PropertyInfo property = ReaderSettingsPersistenceTests.ConfigNumber(name);
+        Config config = new();
+        property.SetValue(config, min);
+        using SettingsEditor editor = new(config) { IsAvailable = true };
+        NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
+            control => control.Name == name + "Input");
+        Assert.Equal((decimal)min, input.Minimum);
+        Assert.Equal((decimal)max, input.Maximum);
+        Assert.Equal((decimal)min, input.Value);
+
+        Config candidate = config.Clone();
+        foreach (int value in new[] { max, min })
+        {
+            input.Value = value;
+            Invoke(editor, "ApplyLimitsDraft", candidate);
+            Assert.Equal(value, property.GetValue(candidate));
+        }
+    });
+
+    [Fact]
+    public void RebuildingTheFontPickersKeepsTheDraftRevision() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Config config = new()
+        {
+            PersonalAppearance = new PersonalAppearance
+                { UiFontFamily = "Draft UI", ReadingFontFamily = "Draft Reading", MonoFontFamily = "Draft Mono" }
+        };
+        using SettingsEditor editor = new(config) { IsAvailable = true };
+        long revision = Get<long>(editor, "_draftRevision");
+        Invoke(editor, "RefreshFontPickerTexts");
+        Assert.Equal("Draft UI", editor.SelectedUiFont?.Value);
+        Assert.Equal("Draft Reading", editor.SelectedReadingFont?.Value);
+        Assert.Equal("Draft Mono", editor.SelectedMonoFont?.Value);
+        Assert.Equal(revision, Get<long>(editor, "_draftRevision"));
+    });
 
     [Theory]
     [InlineData(100d, 100)]

@@ -252,6 +252,63 @@ public sealed class SettingsTransferTests
     }
 
     [Fact]
+    public void PortableMascotPreferencesSurviveStrictImport()
+    {
+        Config source = new()
+        {
+            MascotMode = Config.MascotModeHidden,
+            MascotFileLimitKiB = 1536,
+            MascotSourceEdgePx = 768,
+            MascotLicense = "CC BY 4.0"
+        };
+        JsonObject export = SettingsTransfer.Export(source);
+        Assert.All(new[] { nameof(Config.MascotMode), nameof(Config.MascotFileLimitKiB), nameof(Config.MascotSourceEdgePx), nameof(Config.MascotLicense) },
+            key => Assert.True(export.ContainsKey(key), key));
+
+        SettingsImportResult result = SettingsTransfer.TryImport(export.ToJsonString());
+        Assert.Equal(SettingsImportError.None, result.Error);
+        Config restored = Assert.IsType<Config>(result.Settings);
+        Assert.Equal(source.MascotMode, restored.MascotMode);
+        Assert.Equal(source.MascotFileLimitKiB, restored.MascotFileLimitKiB);
+        Assert.Equal(source.MascotSourceEdgePx, restored.MascotSourceEdgePx);
+        Assert.Equal(source.MascotLicense, restored.MascotLicense);
+    }
+
+    [Theory]
+    [InlineData(nameof(Config.FooterStatusMinWidth), Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum)]
+    [InlineData(nameof(Config.GalleryThreadDockHeight), Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum)]
+    [InlineData(nameof(Config.MascotFileLimitKiB), Config.MascotFileLimitKiBMinimum, Config.MascotFileLimitKiBMaximum)]
+    [InlineData(nameof(Config.MascotSourceEdgePx), Config.MascotSourceEdgePxMinimum, Config.MascotSourceEdgePxMaximum)]
+    [InlineData(nameof(Config.ViewerBackdropCacheEntries), Config.ViewerBackdropCacheEntriesMinimum, Config.ViewerBackdropCacheEntriesMaximum)]
+    [InlineData(nameof(Config.ViewerBackdropIntensityPercent), Config.ViewerBackdropIntensityPercentMinimum, Config.ViewerBackdropIntensityPercentMaximum)]
+    [InlineData(nameof(Config.WindowMaterialOpacity), WindowMaterialPreferences.OpacityMinimum, WindowMaterialPreferences.OpacityMaximum)]
+    [InlineData(nameof(Config.PageHeaderTitleMinWidth), Config.PageHeaderTitleMinWidthMinimum, Config.PageHeaderTitleMinWidthMaximum)]
+    public void StrictImportValidatesTheRawNumberAtBothBounds(string key, int minimum, int maximum)
+    {
+        SettingsImportResult Import(int value) => SettingsTransfer.TryImport(
+            new JsonObject { [nameof(Config.SchemaVersion)] = 1, [key] = value }.ToJsonString());
+
+        Assert.Equal(SettingsImportError.OutOfRange, Import(minimum - 1).Error);
+        Assert.Equal(SettingsImportError.OutOfRange, Import(maximum + 1).Error);
+        Assert.Equal(minimum, Serialize(Assert.IsType<Config>(Import(minimum).Settings))[key]!.GetValue<int>());
+        Assert.Equal(maximum, Serialize(Assert.IsType<Config>(Import(maximum).Settings))[key]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void CopyingSettingsPreservesTheStoredPageHeaderWidthForExistingProfiles()
+    {
+        Config source = new() { PageHeaderTitleMinWidth = Config.PageHeaderTitleMinWidthMaximum + 1 };
+        Config copied = new();
+        Config applied = new();
+
+        copied.CopyFrom(source);
+        applied.CopySettingsFieldsFrom(source.Clone());
+
+        Assert.Equal(source.PageHeaderTitleMinWidth, copied.PageHeaderTitleMinWidth);
+        Assert.Equal(source.PageHeaderTitleMinWidth, applied.PageHeaderTitleMinWidth);
+    }
+
+    [Fact]
     public void ExportLeavesSerializedConfigBytesUnchanged()
     {
         Config source = new() { WorkspaceMode = "Advanced", QuickTagUndoDepth = 37 };

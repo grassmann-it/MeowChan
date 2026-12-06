@@ -46,9 +46,10 @@ public sealed class DownloadsInspectorUx5Tests
 
         Button close = fixture.Find<Button>("InspectorCloseButton");
         ToggleButton details = fixture.Find<ToggleButton>("DetailsToggleButton");
-        Button openFolder = fixture.Find<Button>("InspectorOpenFolderButton");
+        MenuFlyout menu = fixture.OpenInspectorMenu();
+        MenuItem openFolder = MenuAction(menu, "InspectorOpenFolderButton", "location.open-folder");
         Button copyFolder = fixture.Find<Button>("InspectorCopyDirectoryButton");
-        Button gallery = fixture.Find<Button>("InspectorGallery");
+        MenuItem gallery = MenuAction(menu, "InspectorGallery", "gallery.open");
         Button check = fixture.Find<Button>("InspectorCheckButton");
 
         string expectedEsc = ShortcutGesture.Parse("Escape").Display(EffectiveShortcutBindings.CurrentPlatform);
@@ -78,10 +79,12 @@ public sealed class DownloadsInspectorUx5Tests
         }
         finally { Texts.SetLanguage(previous); }
         fixture.CallWindow("LocalizeInspectorActions");
+        menu.Hide();
 
         using TempDirectory folder = new();
         fixture.ShowThreads([Thread(1, directory: folder.Path)], 1);
-        fixture.Layout();
+        fixture.Select(1);
+        menu = fixture.OpenInspectorMenu();
 
         Assert.True(openFolder.IsEnabled);
         Assert.Equal(CommandBindings.Tooltip("location.open-folder"), ToolTip.GetTip(openFolder));
@@ -91,6 +94,7 @@ public sealed class DownloadsInspectorUx5Tests
         Assert.Equal(CommandBindings.Tooltip("gallery.open"), ToolTip.GetTip(gallery));
         Assert.True(check.IsEnabled);
         Assert.Equal(CommandBindings.Tooltip("watch.check", visibleLabel: Texts.T("check.action")), ToolTip.GetTip(check));
+        menu.Hide();
         return Task.CompletedTask;
     });
 
@@ -256,7 +260,8 @@ public sealed class DownloadsInspectorUx5Tests
         fixture.Layout();
 
         Button read = fixture.Find<Button>("InspectorReadPosts");
-        Button gallery = fixture.Find<Button>("InspectorGallery");
+        MenuFlyout menu = fixture.OpenInspectorMenu();
+        MenuItem gallery = MenuAction(menu, "InspectorGallery", "gallery.open");
         string nothingCapturedRead = CommandBindings.Tooltip("thread.read", Texts.T("menu.unavailable.nothingCaptured"));
         string nothingCapturedGallery = CommandBindings.Tooltip("gallery.open", Texts.T("menu.unavailable.nothingCaptured"));
         AssertDisabledExplained(read, nothingCapturedRead);
@@ -266,7 +271,7 @@ public sealed class DownloadsInspectorUx5Tests
         List<object?> readTipChanges = [];
         gallery.PropertyChanged += (_, e) =>
         {
-            if (e.Property == Button.IsEnabledProperty) galleryEnabledChanges.Add(gallery.IsEnabled);
+            if (e.Property == MenuItem.IsEnabledProperty) galleryEnabledChanges.Add(gallery.IsEnabled);
         };
         read.PropertyChanged += (_, e) =>
         {
@@ -299,7 +304,7 @@ public sealed class DownloadsInspectorUx5Tests
             AssertDisabledExplained(read, busyRead);
             AssertDisabledExplained(gallery, busyGallery);
         }
-        finally { selectionRunning.SetValue(fixture.Window, false); }
+        finally { selectionRunning.SetValue(fixture.Window, false); menu.Hide(); }
         return Task.CompletedTask;
     });
 
@@ -347,11 +352,20 @@ public sealed class DownloadsInspectorUx5Tests
     private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative));
 
-    private static void AssertDisabledExplained(Button button, string expectedTip)
+    private static MenuItem MenuAction(MenuFlyout menu, string name, string command)
     {
-        Assert.False(button.IsEnabled);
-        Assert.True(ToolTip.GetShowOnDisabled(button));
-        Assert.Equal(expectedTip, ToolTip.GetTip(button));
-        Assert.Equal(expectedTip, AutomationProperties.GetHelpText(button));
+        MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == name);
+        Assert.True(item.IsEffectivelyVisible);
+        Assert.Equal(CommandCatalog.Label(command), item.Header);
+        Assert.Equal(CommandCatalog.Label(command), AutomationProperties.GetName(item));
+        return item;
+    }
+
+    private static void AssertDisabledExplained(Control action, string expectedTip)
+    {
+        Assert.False(action.IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(action));
+        Assert.Equal(expectedTip, ToolTip.GetTip(action));
+        Assert.Equal(expectedTip, AutomationProperties.GetHelpText(action));
     }
 }

@@ -73,7 +73,13 @@ internal static class ManualImportMediaProjection
             if (priorStates.TryGetValue(batch.Directory, out MediaLibraryManifestState? prior)
                 && TryKeep(batch, copied.ToArray(), prior, priorEntries, manifests, out List<MediaLibraryEntry>? kept))
             {
-                entries.AddRange(kept);
+                foreach (var entry in kept)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (beforePage != null && batchSize > 0 && projected++ % batchSize == 0)
+                        await beforePage(cancellationToken).ConfigureAwait(false);
+                    AddEntry(entry);
+                }
                 AddManifest(batch.Directory, prior);
                 continue;
             }
@@ -90,7 +96,7 @@ internal static class ManualImportMediaProjection
             foreach (ManualImportItem item in copied)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (beforePage != null && projected++ % batchSize == 0)
+                if (beforePage != null && batchSize > 0 && projected++ % batchSize == 0)
                     await beforePage(cancellationToken).ConfigureAwait(false);
                 AddEntry(EntryOf(batch, item, manifest is { Status: MediaManifestStatus.Available } && Matching(manifest, item) is { } asset ? asset : null));
             }

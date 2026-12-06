@@ -15,7 +15,7 @@ SOURCE = ROOT / 'tests/MeowChan.DesktopSmoke/GalleryErrorInteractionChecks.cs'
 BOUNDARY = '    private static async Task CheckNativeClipFeedbackAsync(MainWindow owner)'
 # Provenance and intentional-change procedure: see README.md, Pinned reference.
 # UTF-8 text with universal-newline normalization, from BOUNDARY through EOF.
-CHECK_IMPLEMENTATIONS_SHA256 = 'a3f29ce3939ae8f0b81e930858e4e85daf803362c3bc3a75b4a2ea3cb297f21f'
+CHECK_IMPLEMENTATIONS_SHA256 = '1d271843bdcc07531ee7d86aec10fd6e701d7e58e0a0f0b285cd0152466fcf91'
 BUILD_TIMEOUT_SECONDS = 60
 EXECUTION_TIMEOUT_SECONDS = 15
 
