@@ -1607,6 +1607,7 @@
     "preferences.failed": "표시 설정을 저장할 수 없습니다: {0}",
     "tray.tooltipPaused": "일시 중지됨",
     "tray.tooltipActive": "활성 다운로드: {0}",
+    "tray.clipboardResult": "클립보드: {0}",
     "admission.added": "추가됨",
     "admission.alreadyPresent": "이미 감시 중",
     "admission.invalid": "잘못된 URL",

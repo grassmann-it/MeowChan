@@ -1660,6 +1660,7 @@
     "preferences.failed": "No se pudieron guardar las preferencias de visualización: {0}",
     "tray.tooltipPaused": "en pausa",
     "tray.tooltipActive": "Descargas activas: {0}",
+    "tray.clipboardResult": "Portapapeles: {0}",
     "stats.tray.activeCount": "{0} descargas activas",
     "stats.tray.activeCount.one": "{0} descarga activa",
     "stats.tray.waiting": "{0} en espera",

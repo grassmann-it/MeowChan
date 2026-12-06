@@ -1402,6 +1402,7 @@
     "preferences.failed": "Não foi possível salvar as preferências de exibição: {0}",
     "tray.tooltipPaused": "pausado",
     "tray.tooltipActive": "Downloads ativos: {0}",
+    "tray.clipboardResult": "Área de transferência: {0}",
     "admission.added": "Adicionado",
     "admission.alreadyPresent": "Já acompanhado",
     "admission.invalid": "URL inválida",

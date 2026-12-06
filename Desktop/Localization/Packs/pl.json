@@ -1420,6 +1420,7 @@
     "preferences.failed": "Nie udało się zapisać preferencji wyświetlania: {0}",
     "tray.tooltipPaused": "wstrzymano",
     "tray.tooltipActive": "Aktywne pobierania: {0}",
+    "tray.clipboardResult": "Schowek: {0}",
     "admission.added": "Dodano",
     "admission.alreadyPresent": "Już obserwowany",
     "admission.invalid": "Nieprawidłowy URL",

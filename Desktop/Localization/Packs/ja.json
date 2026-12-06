@@ -1607,6 +1607,7 @@
     "preferences.failed": "表示設定を保存できませんでした: {0}",
     "tray.tooltipPaused": "一時停止中",
     "tray.tooltipActive": "実行中のダウンロード: {0}",
+    "tray.clipboardResult": "クリップボード: {0}",
     "admission.added": "追加済み",
     "admission.alreadyPresent": "監視済み",
     "admission.invalid": "無効なURL",

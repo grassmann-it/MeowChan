@@ -1421,6 +1421,7 @@
     "preferences.failed": "Předvolby zobrazení se nepodařilo uložit: {0}",
     "tray.tooltipPaused": "pozastaveno",
     "tray.tooltipActive": "Aktivní stahování: {0}",
+    "tray.clipboardResult": "Schránka: {0}",
     "admission.added": "Přidáno",
     "admission.alreadyPresent": "Už se sleduje",
     "admission.invalid": "Neplatná adresa URL",

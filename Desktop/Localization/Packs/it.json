@@ -1402,6 +1402,7 @@
     "preferences.failed": "Impossibile salvare le preferenze di visualizzazione: {0}",
     "tray.tooltipPaused": "in pausa",
     "tray.tooltipActive": "Download attivi: {0}",
+    "tray.clipboardResult": "Appunti: {0}",
     "admission.added": "Aggiunto",
     "admission.alreadyPresent": "Già monitorato",
     "admission.invalid": "URL non valido",
