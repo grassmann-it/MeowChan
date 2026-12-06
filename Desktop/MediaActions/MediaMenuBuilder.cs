@@ -216,6 +216,7 @@ internal static class MediaMenuBuilder
         ArgumentNullException.ThrowIfNull(children);
         bool enabled = available == null || available();
         MenuItem item = new() { Header = label, Tag = id, IsEnabled = enabled, ItemsSource = children };
+        AutomationProperties.SetAutomationId(item, id);
         if (icon != null) item.Icon = CommandBindings.IconFromKey(icon);
         AutomationProperties.SetName(item, label);
         if (!enabled && reason != null)
@@ -224,7 +225,12 @@ internal static class MediaMenuBuilder
             ToolTip.SetShowOnDisabled(item, true);
             AutomationProperties.SetHelpText(item, reason);
         }
-        session.Invalidated += () => item.IsEnabled = false;
+        MenuLayout.SetIsSubmenuManaged(item, true);
+        session.Invalidated += () =>
+        {
+            item.IsEnabled = false;
+            foreach (MenuItem child in children.OfType<MenuItem>()) child.IsEnabled = false;
+        };
         return item;
     }
 
@@ -314,6 +320,7 @@ internal sealed class MediaMenuPresenter
             }
             RestoreFocus(menu, session, origin, previousFocus as Control, fallbackFocus);
         };
+        MenuLayout.ApplyWindowHeightLimit(menu, origin);
         menu.Open(origin);
     }
 

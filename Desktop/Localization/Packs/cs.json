@@ -4946,6 +4946,7 @@
     "media.menu.copyBooruTags.empty": "Toto médium nemá žádné tagy ke zkopírování.",
     "media.menu.note.selection": "Tyto akce platí pro všechny vybrané položky ({0}). Podrobnosti, složka a cesta k souboru vyžadují jedinou položku.",
     "media.menu.details.posts": "Příspěvky: {0}",
+    "media.menu.selectionAndMatches": "Výběr a výsledky",
     "drop.links.title": "Pusťte sem odkazy na vlákna ke stažení",
     "drop.links.detail": "Přidají se stejně jako odkazy zadané do pole URL.",
     "drop.files.title": "Pusťte sem a importujte {0} souborů nebo složek",

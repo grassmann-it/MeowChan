@@ -9,6 +9,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -163,8 +164,8 @@ internal sealed class MenuLayout : AvaloniaObject
     }
 
     /// <summary>The fallback menu widths (tokens MenuFlyoutMinWidth and MenuFlyoutMaxWidth in WorkspaceStyles) when a theme does not define them.</summary>
-    internal const double DefaultMinimumWidth = 224;
-    internal const double DefaultMaximumWidth = 416;
+    internal const double DefaultMinimumWidth = WorkspaceMetrics.MenuFlyoutMinWidth;
+    internal const double DefaultMaximumWidth = WorkspaceMetrics.MenuFlyoutMaxWidth;
 
     // A layout pass is cheap, but the handler runs on every pass of the popup: a menu is settled after a few of them.
     private const int MaxPasses = 6;
@@ -229,6 +230,7 @@ internal sealed class MenuLayout : AvaloniaObject
     {
         // A row with a submenu of its own is managed too, whatever was added to the menu since the last opening.
         foreach (MenuItem row in owner.Items.OfType<MenuItem>().Where(row => row.Items.Count > 0)) SetIsSubmenuManaged(row, true);
+        ApplySubmenuWindowHeightLimit(owner);
         int pass = 0;
         void Look()
         {
@@ -311,8 +313,50 @@ internal sealed class MenuLayout : AvaloniaObject
         (double minimum, double maximum) = Limits(menu);
         menu.MinWidth = minimum;
         menu.MaxWidth = maximum;
+        ApplyWindowHeightLimit(menu);
         Settle(menu);
         state.Reserved = RowsOf(menu).Length > 0;
+    }
+
+    /// <summary>
+    /// Caps <paramref name="menu"/> to at most <see cref="WorkspaceMetrics.MenuFlyoutMaxWindowHeightRatio"/> of its host window's
+    /// height (UI-Ne1), so tall context menus scroll vertically instead of running from edge to edge.
+    /// </summary>
+    internal static void ApplyWindowHeightLimit(MenuBase menu, Control? anchor = null)
+    {
+        double hostHeight = HostWindowHeight(menu, anchor);
+        if (hostHeight <= 0) return;
+        double cap = WorkspaceMetrics.MenuFlyoutMaxHeight(hostHeight);
+        if (double.IsFinite(cap)) menu.MaxHeight = cap;
+    }
+
+    private static void ApplySubmenuWindowHeightLimit(MenuItem owner)
+    {
+        double hostHeight = HostWindowHeight(owner);
+        if (hostHeight <= 0) return;
+        double cap = WorkspaceMetrics.MenuFlyoutMaxHeight(hostHeight);
+        if (double.IsFinite(cap) && Part(owner, "PART_Popup") is Popup { Child: Border border }) border.MaxHeight = cap;
+    }
+
+    internal static double HostWindowHeight(Control menu, Control? anchor = null)
+    {
+        TopLevel? top = HostTopLevel(menu, anchor);
+        if (top == null) return 0;
+        return top.ClientSize.Height > 0 ? top.ClientSize.Height : top.Bounds.Height;
+    }
+
+    internal static TopLevel? HostTopLevel(Control menu, Control? anchor = null)
+    {
+        Control? origin = anchor ?? (menu is ContextMenu { PlacementTarget: { } placement } ? placement : null);
+        TopLevel? top = origin != null ? TopLevel.GetTopLevel(origin) : TopLevel.GetTopLevel(menu);
+        for (int depth = 0; depth < 8 && top is PopupRoot root; depth++)
+        {
+            Popup? popup = PopupEscape.OwningPopup(root);
+            Control? owner = popup?.PlacementTarget ?? popup?.Parent as Control ?? popup?.GetLogicalParent() as Control;
+            if (owner == null) break;
+            top = TopLevel.GetTopLevel(owner);
+        }
+        return top is PopupRoot ? null : top;
     }
 
     /// <summary>
@@ -328,18 +372,28 @@ internal sealed class MenuLayout : AvaloniaObject
             bool trimmedNow = false;
             // The rows take the width the menu has: a menu that scrolls sideways (the flyout presenter's ScrollViewer measures its content
             // without a width limit) would let a long label run past the maximum width and be cut off by the popup instead of trimmed.
-            if (menu.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(scroller => ReferenceEquals(scroller.FindAncestorOfType<MenuBase>(), menu)) is { } scroll
-                && scroll.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled)
+            if (menu.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(scroller => ReferenceEquals(scroller.FindAncestorOfType<MenuBase>(), menu)) is { } scroll)
             {
-                scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-                trimmedNow = true;
+                if (scroll.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled)
+                {
+                    scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                    trimmedNow = true;
+                }
+                if (double.IsFinite(menu.MaxHeight) && scroll.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled)
+                {
+                    scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+                    trimmedNow = true;
+                }
             }
             foreach (MenuItem item in RowsOf(menu))
+            {
+                if (item.HasSubMenu) SetIsSubmenuManaged(item, true);
                 if (Part(item, "PART_HeaderPresenter") is ContentPresenter { Child: TextBlock { TextWrapping: TextWrapping.NoWrap } block } && block.TextTrimming != TextTrimming.CharacterEllipsis)
                 {
                     block.TextTrimming = TextTrimming.CharacterEllipsis;
                     trimmedNow = true;
                 }
+            }
             if (!trimmedNow && menu.IsMeasureValid) break;
         }
         Reserve(menu);
@@ -398,6 +452,7 @@ internal sealed class MenuLayout : AvaloniaObject
     {
         if (!States.TryGetValue(menu, out State? state) || state.Settled || !menu.IsAttachedToVisualTree() || menu.Bounds.Width <= 0) return;
         if (++state.Passes > MaxPasses) { state.Settled = true; return; }
+        if (!double.IsFinite(menu.MaxHeight)) ApplyWindowHeightLimit(menu);
         if (!state.Reserved && RowsOf(menu).Length > 0)
         {
             state.Reserved = true;

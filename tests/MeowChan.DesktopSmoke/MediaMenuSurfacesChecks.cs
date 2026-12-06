@@ -103,12 +103,30 @@ internal static class MediaMenuSurfacesChecks
         Require(ReferenceEquals(page.Grid.SelectedItem, bound) && page.Grid.Selection.Count == 1, "A right-click outside the selection must select the clicked tile alone.");
         RequireOrder(menu);
         MenuItem openExternal = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "media.open-external"));
-        await UntilAsync(() => openExternal.IsEnabled);
+        await UntilAsync(() => openExternal.IsEnabled && menu.Bounds.Height > 0);
         string[] boundSnapshot = Snapshot(menu);
         Console.WriteLine("SMOKE media menu media page (bound): " + string.Join(" | ", boundSnapshot));
         RequireContextSectionLast(menu);
         Require(menu.Items.OfType<MenuItem>().Any(item => item.Tag as string == "media.filter.onlyThread"),
             "The media page lost its own context-specific section.");
+        MenuItem singleExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.export-original");
+        MenuItem selectionMenu = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.menu.selectionAndMatches");
+        Require(Equals(selectionMenu.Header, Texts.T("media.menu.selectionAndMatches")),
+            "Media page Selection & matches submenu label is wrong.");
+        MenuItem[] bulkItems = selectionMenu.Items.OfType<MenuItem>().ToArray();
+        MenuItem selectionExport = bulkItems.Single(item => item.Tag as string == "media.selection.export");
+        MenuItem exportAll = bulkItems.Single(item => item.Tag as string == "media.exportAll");
+        Require(bulkItems.Any(item => item.Tag as string == "media.selection.gallery")
+            && bulkItems.Any(item => item.Tag as string == "media.queue.all")
+            && !menu.Items.OfType<MenuItem>().Any(item => item.Tag as string is "media.selection.gallery" or "media.selection.export" or "media.exportAll" or "media.queue.all"),
+            "Media page selection and all-matches actions must live in the Selection & matches submenu.");
+        Require(!Equals(singleExport.Header, selectionExport.Header)
+            && !Equals(selectionExport.Header, exportAll.Header)
+            && Equals(selectionExport.Header, Texts.T("selection.export")),
+            "Media page menu export labels must be distinct.");
+        double maxMenuHeight = WorkspaceMetrics.MenuFlyoutMaxHeight(shell.ClientSize.Height);
+        Require(menu.Bounds.Height <= maxMenuHeight + 1,
+            $"Media page context menu height {menu.Bounds.Height:0.#} exceeds 70% of window height ({maxMenuHeight:0.#} of {shell.ClientSize.Height:0.#}).");
         Capture(menu, "media-page");
         menu.Close();
 
@@ -321,8 +339,13 @@ internal static class MediaMenuSurfacesChecks
             Require(tags.Contains(expected), "The menu on a selection lacks " + expected + " in " + mode + " mode: " + string.Join(",", tags));
         MenuItem open = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "gallery.open");
         Require(open.IsEnabled, "Open in gallery must stay available on the focused file while several are selected.");
-        Require(menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export").IsEnabled
+        MenuItem archiveSingleExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.export-original");
+        MenuItem archiveSelectionExport = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export");
+        Require(archiveSelectionExport.IsEnabled
             && menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.gallery").IsEnabled, "The selection export and gallery must be available.");
+        Require(!Equals(archiveSingleExport.Header, archiveSelectionExport.Header)
+            && Equals(archiveSelectionExport.Header, Texts.T("selection.export")),
+            "Archive menu selection export label must be distinct from single-file export.");
         Console.WriteLine("SMOKE media menu archive selection " + mode + ": " + string.Join(" | ", Snapshot(menu)));
         MenuItem tag = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.tag");
         if (tag.IsEnabled)

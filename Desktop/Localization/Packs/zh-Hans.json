@@ -4957,6 +4957,7 @@
     "media.menu.copyBooruTags.empty": "此媒体没有可复制的标签。",
     "media.menu.note.selection": "这些操作适用于全部 {0} 个已选项目。详情、文件夹和文件路径需要只选择一个项目。",
     "media.menu.details.posts": "帖子：{0}",
+    "media.menu.selectionAndMatches": "所选内容和匹配结果",
     "booru.media.tags.copyAll": "复制所有来源标签",
     "booru.media.tags.copySelected": "复制标记的标签",
     "booru.media.tags.copyCategory": "复制",
