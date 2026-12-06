@@ -100,11 +100,7 @@ public sealed partial class ElevationProfileTests
 
     // ---- D6 guard: shadows only on own surfaces (menus, popups, tooltips, toasts, dialogs), never on cards, rows, thumbnails or in-window overlays.
 
-    private static readonly string[] PopupSurfaceFiles =
-    {
-        "Desktop/MenuItemTemplate.axaml",
-        "Desktop/Theming/Controls/ComboBox.axaml",
-    };
+    private const string PopupShadow = "{DynamicResource Workspace.Elevation.E4.Shadow}";
 
     private static IEnumerable<string> AxamlFiles() =>
         Directory.EnumerateFiles(Root("Desktop"), "*.axaml", SearchOption.AllDirectories)
@@ -115,23 +111,58 @@ public sealed partial class ElevationProfileTests
     [Fact]
     public void BoxShadowIsSetOnlyOnPopupSurfacesAndAlwaysFromTheE4Token()
     {
-        var uses = new List<(string File, string Element, string Value)>();
+        int count = 0;
         foreach (string path in AxamlFiles())
         {
-            foreach (XElement element in XDocument.Load(path).Descendants())
-            {
-                if ((string?)element.Attribute("BoxShadow") is { } direct)
-                    uses.Add((Relative(path), element.Name.LocalName, direct));
-                if (element.Name.LocalName == "Setter" && (string?)element.Attribute("Property") is "BoxShadow" or "BoxShadows")
-                    uses.Add((Relative(path), "Setter", (string?)element.Attribute("Value") ?? element.Value));
-            }
+            var uses = ShadowAssignments(XDocument.Load(path)).ToArray();
+            count += uses.Length;
+            Assert.All(uses, use => Assert.True(IsPopupShadow(use),
+                $"{Relative(path)}: <{use.Target.Name.LocalName}> draws a shadow outside the popup surface or without the live E4 token."));
         }
-        Assert.NotEmpty(uses);
-        foreach (var (file, element, value) in uses)
+        Assert.True(count > 0);
+    }
+
+    private static IEnumerable<(XElement Target, string Value)> ShadowAssignments(XDocument document)
+    {
+        foreach (XElement element in document.Descendants())
         {
-            Assert.True(PopupSurfaceFiles.Contains(file), $"{file}: a <{element}> sets BoxShadow outside the popup surfaces (D6: no shadow on cards, rows, thumbnails or in-window overlays).");
-            Assert.Equal("{DynamicResource Workspace.Elevation.E4.Shadow}", value);
+            foreach (XAttribute attribute in element.Attributes().Where(a => ShadowProperty(a.Name.LocalName)))
+                yield return (element, attribute.Value);
+            if (element.Name.LocalName == "Setter" && ShadowProperty((string?)element.Attribute("Property") ?? ""))
+                yield return (element, (string?)element.Attribute("Value") ?? element.Value);
+            if (element.Name.LocalName.Contains('.') && ShadowProperty(element.Name.LocalName))
+                yield return (element.Parent!, element.Value);
         }
+    }
+
+    private static bool ShadowProperty(string name) =>
+        name[(name.LastIndexOf('.') + 1)..] is "BoxShadow" or "BoxShadows";
+
+    private static bool IsPopupShadow((XElement Target, string Value) use) =>
+        use.Target.Name == A + "Border"
+        && (use.Target.Parent?.Name == A + "Popup"
+            || (use.Target.Parent?.Name == A + "Popup.Child" && use.Target.Parent.Parent?.Name == A + "Popup"))
+        && use.Value.Trim() == PopupShadow;
+
+    [Fact]
+    public void TheClosedComboBoxFrameCannotBorrowThePopupShadow()
+    {
+        XDocument template = XDocument.Load(Root("Desktop/Theming/Controls/ComboBox.axaml"));
+        XElement closedFrame = template.Descendants(A + "Border").First(border => !border.Ancestors(A + "Popup").Any());
+        closedFrame.SetAttributeValue("BoxShadow", PopupShadow);
+        Assert.Same(closedFrame, Assert.Single(ShadowAssignments(template), use => !IsPopupShadow(use)).Target);
+    }
+
+    [Theory]
+    [InlineData("<Border Name='ReaderNavigationOverlay' BoxShadow='{DynamicResource Workspace.Elevation.E4.Shadow}' />")]
+    [InlineData("<Border Name='ReaderNavigationOverlay'><Border.BoxShadow>0 8 24 0 #66000000</Border.BoxShadow></Border>")]
+    [InlineData("<Style Selector='Border.reader-cross'><Setter Property='BoxShadow' Value='{DynamicResource Workspace.Elevation.E4.Shadow}' /></Style>")]
+    public void InWindowOverlaysCannotDrawShadowsEvenInsideThePopupTemplateFile(string markup)
+    {
+        XDocument template = XDocument.Load(Root("Desktop/Theming/Controls/ComboBox.axaml"));
+        XElement injected = XElement.Parse(markup);
+        template.Root!.Add(injected);
+        Assert.Single(ShadowAssignments(template), use => !IsPopupShadow(use));
     }
 
     [Fact]
