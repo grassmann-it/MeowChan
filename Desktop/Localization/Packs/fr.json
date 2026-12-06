@@ -7213,6 +7213,10 @@
     "budgets.photoHashDecodeMiB": "Similarité photo : budget de tampon du décodeur (MiB)",
     "budgets.photoHashDecodeMiBHint": "Mémoire tampon native estimée maximale réservée pour l’ensemble des tâches de similarité photo en cours. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similarité photo : limite du cache d’index (MiB)",
-    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "media.label.batch.applied": "{0} appliquée à {1} éléments.",
+    "media.label.batch.applied.one": "{0} appliquée à {1} élément.",
+    "media.label.batch.cleared": "{0} éléments : étiquette supprimée",
+    "media.label.batch.cleared.one": "{0} élément : étiquette supprimée"
   }
 }

@@ -1229,8 +1229,9 @@ public sealed partial class MediaPage : UserControl
     };
 
     /// <summary>The shortcut for a menu command of one medium. With several selected tiles (KB-06, never silent): export exports the selection, a
-    /// rating key rates every selected saved tile whose rating is known, and details, folder and file path say that they need a single item (the
-    /// menu's reason, in the selection note line); otherwise they need exactly one saved tile, like the menu entries they stand for.</summary>
+    /// rating key rates every selected saved tile whose rating is known, a colour label key labels every selected saved tile whose label is known
+    /// and reports the count, and details, folder and file path say that they need a single item (the menu's reason, in the selection note line);
+    /// otherwise they need exactly one saved tile, like the menu entries they stand for.</summary>
     internal async Task RunMediaCommandByShortcutAsync(string id)
     {
         if (id == "media.next-untagged") { SelectNextUntagged(); return; }
@@ -1239,12 +1240,22 @@ public sealed partial class MediaPage : UserControl
         if (id == "media.export-original" && _grid.Selection.Count > 1) { await ExportSelectionAsync(); return; }
         if (_grid.Selection.Count > 1)
         {
-            if (!id.StartsWith("media.rating.", StringComparison.Ordinal)) { ShowSelectionNote(MediaMenuReasons.SeveralSelected); return; }
-            await RateSelectionByShortcutAsync(id);
+            if (id.StartsWith("media.rating.", StringComparison.Ordinal))
+            {
+                await RateSelectionByShortcutAsync(id);
+                return;
+            }
+            if (id.StartsWith("media.label.", StringComparison.Ordinal))
+            {
+                await LabelSelectionByShortcutAsync(id);
+                return;
+            }
+            ShowSelectionNote(MediaMenuReasons.SeveralSelected);
             return;
         }
         if (ExecuteMediaMenuActionAsync == null || _grid.Selection.Count != 1 || SelectedRow is not { } row || row.Entry.Presence != MediaLibraryPresence.Present) return;
         if (id.StartsWith("media.rating.", StringComparison.Ordinal) && row.State?.RatingKnown != true) return;
+        if (id.StartsWith("media.label.", StringComparison.Ordinal) && row.State?.LabelKnown != true) return;
         bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
         await ExecuteMediaActionAsync(id, row.Entry, Current);
     }
@@ -1278,6 +1289,45 @@ public sealed partial class MediaPage : UserControl
             if (!_lifetime.IsCancellationRequested) UpdateSelectionBar();
         }
     }
+
+    // Freeze the selected row identities before writing. A colour label write can passively replace the grid rows; that refresh must not cancel
+    // the remaining selected targets or retarget the shortcut to replacement rows. Tiles whose label cannot be written are left alone.
+    private async Task LabelSelectionByShortcutAsync(string id)
+    {
+        bool Current() => !_lifetime.IsCancellationRequested && _building == null && IsEffectivelyVisible;
+        MediaLibraryTileRow[] targets = _grid.Selection.SelectedItems.OfType<MediaLibraryTileRow>()
+            .Where(row => row.Entry.Presence == MediaLibraryPresence.Present && row.State?.LabelKnown == true)
+            .OrderBy(row => row.Index).ToArray();
+        if (ExecuteMediaMenuActionAsync == null || targets.Length == 0)
+        {
+            ShowSelectionNote(MediaMenuReasons.Unavailable);
+            return;
+        }
+        _selectionBusy = true;
+        UpdateSelectionBar();
+        int applied = 0;
+        try
+        {
+            foreach (MediaLibraryTileRow row in targets)
+            {
+                if (!Current()) { ExplainSelectionUnavailable(); return; }
+                await ExecuteMediaActionAsync(id, row.Entry, Current);
+                applied++;
+            }
+            if (!_lifetime.IsCancellationRequested && applied > 0)
+                ShowSelectionNote(FormatBatchLabelStatus(id, applied));
+        }
+        finally
+        {
+            _selectionBusy = false;
+            if (!_lifetime.IsCancellationRequested) UpdateSelectionBar();
+        }
+    }
+
+    internal static string FormatBatchLabelStatus(string id, int count) =>
+        id == "media.label.clear"
+            ? Texts.Count("media.label.batch.cleared", count, count.ToString("N0", Texts.Culture))
+            : Texts.Count("media.label.batch.applied", count, CommandCatalog.Label(id), count.ToString("N0", Texts.Culture));
 
     /// <summary>
     /// R on the Media page (audit 16.11.2026, "Rate and tag sometimes does not open on R"): the combined popover for the tile the key came from, or for the

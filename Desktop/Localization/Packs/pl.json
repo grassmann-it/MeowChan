@@ -7285,6 +7285,12 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "media.label.batch.applied": "{0} — zastosowano do {1} elementów.",
+    "media.label.batch.applied.one": "{0} — zastosowano do {1} elementu.",
+    "media.label.batch.applied.few": "{0} — zastosowano do {1} elementów.",
+    "media.label.batch.cleared": "{0} elementów: usunięto etykietę",
+    "media.label.batch.cleared.one": "{0} element: usunięto etykietę",
+    "media.label.batch.cleared.few": "{0} elementy: usunięto etykietę"
   }
 }
