@@ -1,6 +1,8 @@
 using System.Text;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -164,8 +166,13 @@ public sealed class PerformancePageTests
         using PageHostWindow window = new(page);
         (string Name, string Key)[] labels =
         [
+            ("CpuCaption", "perf.cpu.caption"),
             ("MemoryRssCaption", "perf.memory.rss"), ("MemoryHeapCaption", "perf.memory.heap"),
-            ("DiskReadCaption", "perf.disk.read"), ("DiskWriteCaption", "perf.disk.write")
+            ("DiskReadCaption", "perf.disk.read"), ("DiskWriteCaption", "perf.disk.write"),
+            ("RecheckRateCaption", "perf.recheck.rate"), ("RecheckPendingCaption", "perf.recheck.pending"),
+            ("RecheckRoundCaption", "perf.recheck.round"), ("RecheckBudgetCaption", "perf.recheck.budget"),
+            ("WorkersCountCaption", "perf.workers.count"), ("WorkersRamCaption", "perf.workers.ram"),
+            ("DownloadsActiveCaption", "perf.downloads.active"), ("ThreadsProcessCaption", "perf.threads.process")
         ];
         foreach (string language in new[] { "en", "de", "ru" })
         {
@@ -173,9 +180,108 @@ public sealed class PerformancePageTests
             foreach (var (name, key) in labels)
             {
                 TextBlock caption = page.FindControl<TextBlock>(name)!;
+                Assert.Equal(TextTrimming.CharacterEllipsis, caption.TextTrimming);
                 Assert.Equal(Texts.Own(key), caption.Text);
                 Assert.Equal(caption.Text, ToolTip.GetTip(caption));
             }
+        }
+    });
+
+    [Fact]
+    public void SparklineAxisColumnsShareUniformWidthAcrossAllSevenCards() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        foreach (string axisTop in new[]
+        {
+            "CpuAxisTop", "MemoryAxisTop", "DiskAxisTop", "WorkersAxisTop",
+            "RecheckAxisTop", "DownloadsAxisTop", "ThreadsAxisTop"
+        })
+        {
+            Grid axisColumn = Assert.IsType<Grid>(page.FindControl<TextBlock>(axisTop)!.Parent);
+            Assert.Equal(82d, axisColumn.Width);
+        }
+    });
+
+    [Fact]
+    public void DisabledActionButtonsExplainWaitingStateUntilSamplesArrive() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+
+        Assert.False(page.ExportButton.IsEnabled);
+        Assert.False(page.ClearButton.IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(page.ExportButton));
+        Assert.True(ToolTip.GetShowOnDisabled(page.ClearButton));
+        Assert.Equal(Texts.T("perf.export.empty"), ToolTip.GetTip(page.ExportButton));
+        Assert.Equal(Texts.T("perf.recording.waiting"), ToolTip.GetTip(page.ClearButton));
+        Assert.Equal(Texts.T("perf.export.empty"), AutomationProperties.GetHelpText(page.ExportButton));
+        Assert.Equal(Texts.T("perf.recording.waiting"), AutomationProperties.GetHelpText(page.ClearButton));
+
+        Texts.SetLanguage("de");
+        Assert.Equal(Texts.T("perf.export.empty"), ToolTip.GetTip(page.ExportButton));
+        Assert.Equal(Texts.T("perf.recording.waiting"), ToolTip.GetTip(page.ClearButton));
+
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, canExport: false));
+        Assert.False(page.ExportButton.IsEnabled);
+        Assert.True(page.ClearButton.IsEnabled);
+        Assert.Equal(Texts.T("perf.export.empty"), ToolTip.GetTip(page.ExportButton));
+        Assert.Null(ToolTip.GetTip(page.ClearButton));
+        Assert.Null(AutomationProperties.GetHelpText(page.ClearButton));
+
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, canExport: true));
+        Assert.True(page.ExportButton.IsEnabled);
+        Assert.True(page.ClearButton.IsEnabled);
+        Assert.Null(ToolTip.GetTip(page.ExportButton));
+        Assert.Null(ToolTip.GetTip(page.ClearButton));
+        Assert.Null(AutomationProperties.GetHelpText(page.ExportButton));
+        Assert.Null(AutomationProperties.GetHelpText(page.ClearButton));
+    });
+
+    [Fact]
+    public void StatusSegmentHeadersUseCenteredLabelsWithAccessibleNamesAndTextsCulture() => Run(() =>
+    {
+        StatusPage status = new();
+        using PageHostWindow window = new(status);
+        try
+        {
+            TextBlock statisticsHeader = Assert.IsType<TextBlock>(status.StatisticsTab.Header);
+            Assert.Equal(VerticalAlignment.Center, statisticsHeader.VerticalAlignment);
+            Assert.Equal(Texts.T("nav.statistics"), statisticsHeader.Text);
+            Assert.Equal(statisticsHeader.Text, AutomationProperties.GetName(status.StatisticsTab));
+
+            StackPanel diagnosticsHeader = Assert.IsType<StackPanel>(status.DiagnosticsTab.Header);
+            Assert.Equal(VerticalAlignment.Center, diagnosticsHeader.VerticalAlignment);
+            TextBlock diagnosticsLabel = Assert.IsType<TextBlock>(diagnosticsHeader.Children[0]);
+            Border diagnosticsBadge = Assert.IsType<Border>(diagnosticsHeader.Children[1]);
+            TextBlock diagnosticsBadgeText = Assert.IsType<TextBlock>(diagnosticsBadge.Child);
+            Assert.Equal(VerticalAlignment.Center, diagnosticsLabel.VerticalAlignment);
+            Assert.Equal(VerticalAlignment.Center, diagnosticsBadge.VerticalAlignment);
+            Assert.Equal(Texts.T("nav.diagnostics"), diagnosticsLabel.Text);
+            Assert.False(diagnosticsBadge.IsVisible);
+            Assert.Equal(StatusPage.DiagnosticsHeader(0), AutomationProperties.GetName(status.DiagnosticsTab));
+
+            TextBlock performanceHeader = Assert.IsType<TextBlock>(status.PerformanceTab.Header);
+            Assert.Equal(VerticalAlignment.Center, performanceHeader.VerticalAlignment);
+            Assert.Equal(Texts.T("nav.performance"), performanceHeader.Text);
+            Assert.Equal(performanceHeader.Text, AutomationProperties.GetName(status.PerformanceTab));
+
+            status.ApplyCounts(1, 2, 7);
+            Assert.True(diagnosticsBadge.IsVisible);
+            Assert.Equal(7.ToString(Texts.Culture), diagnosticsBadgeText.Text);
+            Assert.Equal(StatusPage.DiagnosticsHeader(7), AutomationProperties.GetName(status.DiagnosticsTab));
+
+            Texts.SetLanguage("de");
+            Assert.Equal(Texts.T("nav.statistics"), statisticsHeader.Text);
+            Assert.Equal(statisticsHeader.Text, AutomationProperties.GetName(status.StatisticsTab));
+            Assert.Equal(Texts.T("nav.diagnostics"), diagnosticsLabel.Text);
+            Assert.Equal(StatusPage.DiagnosticsHeader(7), AutomationProperties.GetName(status.DiagnosticsTab));
+            Assert.Equal(Texts.T("nav.performance"), performanceHeader.Text);
+            Assert.Equal(performanceHeader.Text, AutomationProperties.GetName(status.PerformanceTab));
+        }
+        finally
+        {
+            status.EndLifetime();
         }
     });
 
@@ -254,7 +360,7 @@ public sealed class PerformancePageTests
     }
 
     private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB,
-        int completedVerifications = 18, bool processDiskReadAvailable = true)
+        int completedVerifications = 18, bool processDiskReadAvailable = true, bool canExport = true)
     {
         VerificationDiagnosticsSnapshot verification = new(
             PendingScheduledVerifications: 12,
@@ -346,7 +452,7 @@ public sealed class PerformancePageTests
             HistoryCapacity = 30,
             SampleCount = 3,
             CompletedMinutesCount = 1,
-            CanExport = true,
+            CanExport = canExport,
             RecordingStartedUtc = BaseUtc,
             Latest = latest,
             Series = series,

@@ -30,10 +30,11 @@ public partial class StatusPage : UserControl
     private IoRates? _rates;
     private string? _strip;
     // The diagnostics tab shows its problem count as a badge (the chip language of the filter toggles), not as text in the name.
-    // Both segment labels are plain TextBlocks centred the same way: a string header became an AccessText with the header presenter's
+    // All three segment labels are plain TextBlocks centred the same way: a string header became an AccessText with the header presenter's
     // line height and stood 2 dip higher than the Diagnostics label next to it, which shares its row with the problem count.
     private readonly TextBlock _statisticsLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _diagnosticsLabel = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _performanceLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _diagnosticsBadgeText = new() { Classes = { "chip-label" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _diagnosticsBadge;
 
@@ -47,8 +48,10 @@ public partial class StatusPage : UserControl
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
             Children = { _diagnosticsLabel, _diagnosticsBadge }
         };
+        PerformanceSegmentTab.Header = _performanceLabel;
         ShowSegment(_segment);
         ApplyLanguage();
         AttachedToVisualTree += (_, _) => Texts.Changed += OnLanguageChanged;
@@ -193,11 +196,12 @@ public partial class StatusPage : UserControl
         AutomationProperties.SetName(StatisticsSegmentTab, _statisticsLabel.Text);
         int problems = _counts?.Problems ?? 0;
         _diagnosticsLabel.Text = Texts.T("nav.diagnostics");
-        _diagnosticsBadgeText.Text = problems.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        _diagnosticsBadgeText.Text = problems.ToString(Texts.Culture);
         _diagnosticsBadge.IsVisible = problems > 0;
         // The badge alone is not read as a name: the tab's accessible name is the sentence with the count.
         AutomationProperties.SetName(DiagnosticsSegmentTab, DiagnosticsHeader(problems));
-        PerformanceSegmentTab.Header = Texts.T("nav.performance");
+        _performanceLabel.Text = Texts.T("nav.performance");
+        AutomationProperties.SetName(PerformanceSegmentTab, _performanceLabel.Text);
     }
 
     private void ApplyLanguage()

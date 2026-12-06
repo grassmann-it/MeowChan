@@ -40,13 +40,13 @@
                             </Grid>
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <StackPanel Spacing="{StaticResource Workspace.Space.2}">
-                                    <TextBlock x:Name="CpuCaption" Classes="muted" />
+                                    <TextBlock x:Name="CpuCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
                                     <TextBlock x:Name="CpuValue" Classes="stats-value" />
                                 </StackPanel>
                                 <TextBlock x:Name="CpuPeakDetail" Grid.Column="1" Classes="muted stats-num" VerticalAlignment="Bottom" />
                             </Grid>
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="72" RowDefinitions="*,*">
+                                <Grid Width="82" RowDefinitions="*,*">
                                     <TextBlock x:Name="CpuAxisTop" Classes="muted stats-num" VerticalAlignment="Top" />
                                     <TextBlock x:Name="CpuAxisHalf" Grid.Row="1" Classes="muted stats-num" VerticalAlignment="Top" />
                                 </Grid>
@@ -93,7 +93,7 @@
                                 </StackPanel>
                             </Grid>
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="72" RowDefinitions="*,*">
+                                <Grid Width="82" RowDefinitions="*,*">
                                     <TextBlock x:Name="MemoryAxisTop" Classes="muted stats-num" VerticalAlignment="Top" />
                                     <TextBlock x:Name="MemoryAxisHalf" Grid.Row="1" Classes="muted stats-num" VerticalAlignment="Top" />
                                 </Grid>
@@ -172,17 +172,17 @@
                             </Grid>
                             <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                 <StackPanel Spacing="{StaticResource Workspace.Space.2}">
-                                    <TextBlock x:Name="WorkersCountCaption" Classes="muted" />
+                                    <TextBlock x:Name="WorkersCountCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
                                     <TextBlock x:Name="WorkersCountValue" Classes="stats-value" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
-                                    <TextBlock x:Name="WorkersRamCaption" Classes="muted" />
+                                    <TextBlock x:Name="WorkersRamCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
                                     <TextBlock x:Name="WorkersRamValue" Classes="stats-value" />
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="WorkersDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="72" RowDefinitions="*,*">
+                                <Grid Width="82" RowDefinitions="*,*">
                                     <TextBlock x:Name="WorkersAxisTop" Classes="muted stats-num" VerticalAlignment="Top" />
                                     <TextBlock x:Name="WorkersAxisHalf" Grid.Row="1" Classes="muted stats-num" VerticalAlignment="Top" />
                                 </Grid>
@@ -212,23 +212,23 @@
 
                         <Grid x:Name="VerificationMetricsGrid" ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.8}">
                             <StackPanel x:Name="RecheckRateBlock" Grid.Row="0" Grid.Column="0" Spacing="{StaticResource Workspace.Space.2}">
-                                <TextBlock x:Name="RecheckRateCaption" Classes="muted" />
+                                <TextBlock x:Name="RecheckRateCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="RecheckRateValue" Classes="stats-value" />
                                 <TextBlock x:Name="RecheckRateDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             </StackPanel>
                             <StackPanel x:Name="RecheckPendingBlock" Grid.Row="0" Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
-                                <TextBlock x:Name="RecheckPendingCaption" Classes="muted" />
+                                <TextBlock x:Name="RecheckPendingCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="RecheckPendingValue" Classes="stats-value" />
                                 <TextBlock x:Name="RecheckPendingDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             </StackPanel>
                             <StackPanel x:Name="RecheckRoundBlock" Grid.Row="0" Grid.Column="2" Spacing="{StaticResource Workspace.Space.4}">
-                                <TextBlock x:Name="RecheckRoundCaption" Classes="muted" />
+                                <TextBlock x:Name="RecheckRoundCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="RecheckRoundValue" Classes="stats-value" />
                                 <ProgressBar x:Name="RecheckRoundProgress" Minimum="0" Maximum="100" Value="0" Height="{StaticResource Workspace.Space.4}" MinHeight="0" MaxHeight="{StaticResource Workspace.Space.4}" />
                                 <TextBlock x:Name="RecheckRoundDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             </StackPanel>
                             <StackPanel x:Name="RecheckBudgetBlock" Grid.Row="0" Grid.Column="3" Spacing="{StaticResource Workspace.Space.4}">
-                                <TextBlock x:Name="RecheckBudgetCaption" Classes="muted" />
+                                <TextBlock x:Name="RecheckBudgetCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="RecheckBudgetValue" Classes="stats-value" />
                                 <ProgressBar x:Name="RecheckBudgetProgress" Minimum="0" Maximum="100" Value="0" Height="{StaticResource Workspace.Space.4}" MinHeight="0" MaxHeight="{StaticResource Workspace.Space.4}" />
                                 <TextBlock x:Name="RecheckBudgetDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
@@ -262,12 +262,12 @@
                                 <TextBlock x:Name="DownloadsScaleText" Grid.Column="2" Classes="muted stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Spacing="{StaticResource Workspace.Space.2}">
-                                <TextBlock x:Name="DownloadsActiveCaption" Classes="muted" />
+                                <TextBlock x:Name="DownloadsActiveCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="DownloadsActiveValue" Classes="stats-value" />
                                 <TextBlock x:Name="DownloadsQueueDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             </StackPanel>
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="64" RowDefinitions="*,*">
+                                <Grid Width="82" RowDefinitions="*,*">
                                     <TextBlock x:Name="DownloadsAxisTop" Classes="muted stats-num" VerticalAlignment="Top" />
                                     <TextBlock x:Name="DownloadsAxisHalf" Grid.Row="1" Classes="muted stats-num" VerticalAlignment="Top" />
                                 </Grid>
@@ -291,12 +291,12 @@
                                 <TextBlock x:Name="ThreadsScaleText" Grid.Column="2" Classes="muted stats-num" VerticalAlignment="Center" />
                             </Grid>
                             <StackPanel Spacing="{StaticResource Workspace.Space.2}">
-                                <TextBlock x:Name="ThreadsProcessCaption" Classes="muted" />
+                                <TextBlock x:Name="ThreadsProcessCaption" Classes="muted" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="ThreadsProcessValue" Classes="stats-value" />
                                 <TextBlock x:Name="ThreadsPoolDetail" Classes="muted" TextWrapping="Wrap" FontFeatures="tnum" />
                             </StackPanel>
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="56,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                                <Grid Width="64" RowDefinitions="*,*">
+                                <Grid Width="82" RowDefinitions="*,*">
                                     <TextBlock x:Name="ThreadsAxisTop" Classes="muted stats-num" VerticalAlignment="Top" />
                                     <TextBlock x:Name="ThreadsAxisHalf" Grid.Row="1" Classes="muted stats-num" VerticalAlignment="Top" />
                                 </Grid>
