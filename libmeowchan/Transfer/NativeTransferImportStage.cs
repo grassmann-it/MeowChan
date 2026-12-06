@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Http;
 
 namespace MeowChan.Transfer;
 
@@ -152,6 +153,7 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
             };
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             file = new FileStream(path, options); ownsPath = true;
+            SourceCounters? sourceCounters = source is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
             byte[] buffer = new byte[64 * 1024];
             long copied = 0;
             while (true)
@@ -162,6 +164,7 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
                 int count = await source.ReadAsync(buffer.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (count == 0) break;
+                if (sourceCounters != null) Interlocked.Add(ref sourceCounters.DiskRead, count);
                 copied += count;
                 if (copied > limits.ContainerBytes)
                     return result = new(null, NativeTransferStageError.ContainerLimit, TransferEnvelopeError.ContainerLimit);
@@ -235,6 +238,7 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
             ThrowIfDisposing();
             if (!destination.CanWrite) throw new ArgumentException("An unpublished writable stream is required.", nameof(destination));
             _file.Position = entry.DataOffset;
+            SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
             using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using IncrementalHash md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
             using IncrementalHash sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
@@ -247,6 +251,7 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
                 int wanted = (int)Math.Min(buffer.Length, entry.Length - copied);
                 int count = await _file.ReadAsync(buffer.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
                 if (count == 0) throw new InvalidDataException("The staged payload is truncated.");
+                Interlocked.Add(ref counters.DiskRead, count);
                 hash.AppendData(buffer, 0, count); md5.AppendData(buffer, 0, count); sha1.AppendData(buffer, 0, count);
                 crc.Add(buffer.AsSpan(0, count));
                 await destination.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
