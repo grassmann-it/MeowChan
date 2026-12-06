@@ -72,6 +72,7 @@
     "settings.windowMaterial.unavailable.Platform": "Plateforme non prise en charge",
     "settings.windowMaterial.pause.Fullscreen": "Plein écran",
     "settings.windowMaterial.pause.HighContrast": "Contraste élevé",
+    "settings.windowMaterial.pause.ReduceTransparency": "Transparence réduite",
     "settings.windowMaterial.pause.PowerSaver": "Économie d’énergie du système",
     "settings.windowMaterial.pause.Battery": "Sur batterie",
     "settings.windowMaterial.pause.RemoteSession": "Session de bureau à distance",

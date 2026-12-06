@@ -96,6 +96,8 @@ public sealed class WindowMaterialTests
         var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 80, true, DisableOnBatteryOrRdp: true);
         Assert.Equal(WindowMaterialPause.Fullscreen, new WindowMaterialEnvironment(false, false, false, false).Pause(settings, fullscreen: true));
         Assert.Equal(WindowMaterialPause.HighContrast, new WindowMaterialEnvironment(true, true, true, true).Pause(settings, fullscreen: false));
+        Assert.Equal(WindowMaterialPause.ReduceTransparency,
+            new WindowMaterialEnvironment(false, true, true, true, ReduceTransparency: true).Pause(settings, fullscreen: false));
         Assert.Equal(WindowMaterialPause.PowerSaver, new WindowMaterialEnvironment(false, true, true, true).Pause(settings, fullscreen: false));
         Assert.Equal(WindowMaterialPause.Battery, new WindowMaterialEnvironment(false, false, true, true).Pause(settings, fullscreen: false));
         Assert.Equal(WindowMaterialPause.RemoteSession, new WindowMaterialEnvironment(false, false, false, true).Pause(settings, fullscreen: false));
@@ -171,6 +173,39 @@ public sealed class WindowMaterialTests
             Assert.False(string.IsNullOrWhiteSpace(strings.GetProperty(key).GetString()));
             Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.German[key]));
         }
+    }
+}
+
+[Collection("Localization")]
+public sealed class WindowMaterialStatusLocalizationTests
+{
+    public static IEnumerable<object[]> Languages() =>
+        new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).Select(code => new object[] { code });
+
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void PausedStatusUsesTheActiveLanguagesTextForEveryReason(string code)
+    {
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        try
+        {
+            Texts.SetLanguage(code);
+            Assert.Equal(code, Texts.Language);
+            var settings = new WindowMaterialPreferences(WindowMaterialMode.Blur, 80, true, true);
+            string opaque = Texts.T(WindowMaterialTexts.Prefix + "opaque");
+            foreach (WindowMaterialPause pause in Enum.GetValues<WindowMaterialPause>())
+            {
+                if (pause == WindowMaterialPause.None) continue;
+                string key = WindowMaterialTexts.Prefix + "pause." + pause;
+                string? reason = Texts.Own(key);
+                Assert.False(string.IsNullOrWhiteSpace(reason), $"Missing {code} text for {key}");
+                Assert.NotEqual(key, reason);
+                var state = new WindowMaterialState(WindowTransparencyLevel.None, Pause: pause);
+                Assert.Equal($"{opaque} · {reason}", WindowMaterialTexts.Status(settings, state));
+            }
+        }
+        finally { Texts.SetLanguage(previousLanguage); }
     }
 }
 

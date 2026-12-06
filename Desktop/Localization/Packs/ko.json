@@ -72,6 +72,7 @@
     "settings.windowMaterial.unavailable.Platform": "지원되지 않는 플랫폼",
     "settings.windowMaterial.pause.Fullscreen": "전체 화면",
     "settings.windowMaterial.pause.HighContrast": "고대비",
+    "settings.windowMaterial.pause.ReduceTransparency": "투명도 줄이기",
     "settings.windowMaterial.pause.PowerSaver": "시스템 절전",
     "settings.windowMaterial.pause.Battery": "배터리 사용",
     "settings.windowMaterial.pause.RemoteSession": "원격 데스크톱 세션",

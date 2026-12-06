@@ -72,6 +72,7 @@
     "settings.windowMaterial.unavailable.Platform": "Неподдерживаемая платформа",
     "settings.windowMaterial.pause.Fullscreen": "Полноэкранный режим",
     "settings.windowMaterial.pause.HighContrast": "Высокая контрастность",
+    "settings.windowMaterial.pause.ReduceTransparency": "Уменьшенная прозрачность",
     "settings.windowMaterial.pause.PowerSaver": "Энергосбережение системы",
     "settings.windowMaterial.pause.Battery": "Питание от батареи",
     "settings.windowMaterial.pause.RemoteSession": "Сеанс удалённого рабочего стола",
