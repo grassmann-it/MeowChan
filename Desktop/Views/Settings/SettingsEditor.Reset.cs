@@ -609,6 +609,7 @@ public partial class SettingsEditor
         SubmitUrlsOnPaste = defaults.SubmitUrlsOnPaste;
         MinimizeToTray = defaults.MinimizeToTray;
         CloseToTray = defaults.CloseToTray;
+        StartInTray = defaults.StartInTray;
         LoadShutdownLimitDraft(defaults);
         LoadStatisticsDraft(defaults);
         StatsHeaderIcons = defaults.StatsHeaderIcons;

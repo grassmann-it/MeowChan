@@ -1360,6 +1360,8 @@
     "settings.restoreSession": "Obnovit relaci při spuštění",
     "settings.closeToTray": "Zavřít do oznamovací oblasti",
     "settings.minimizeToTray": "Minimalizovat do oznamovací oblasti",
+    "settings.startInTray": "Spustit v oznamovací oblasti",
+    "settings.startInTrayHint": "Spustí aplikaci skrytou v oznamovací oblasti, pokud je dostupná služba oznamovací oblasti (stejně jako --minimized). Úvodní dialogy okno stále zobrazí.",
     "settings.shutdownTimeLimit": "Časový limit ukončení (sekundy)",
     "settings.shutdownTimeLimitHint": "Jak dlouho smí ukončení aplikace trvat: zastavení stahování a sledování, uložení posledních nastavení, uvolnění přehrávačů videa. Pokud po uplynutí této doby některý krok stále běží, aplikace se ukončí sama a krok uvede v protokolu; uložená data jsou již úplná. Výchozí hodnota 30; povoleno 5–600.",
     "settings.bulkRetryConfirmTargets": "Ptát se před hromadným opakováním (vlákna/cíle)",

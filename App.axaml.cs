@@ -139,6 +139,7 @@ public partial class App : Application
                 DesktopSessionHost host = await OpenSessionAtStartupAsync(progress, Config.GetConfigDirectory);
                 MainWindow main = new(host);
                 SetMainWindow(desktop, main);
+                main.PrepareStartInTray();
                 main.Show();
             }
             catch (OperationCanceledException) { }
@@ -364,6 +365,7 @@ public partial class App : Application
             {
                 try
                 {
+                    main.EnsureVisibleForStartupDialog();
                     DialogPrompt.Parts notice = DialogPrompt.Build(ProfileUpgradeCatalog.SourceChangedTitle, ProfileUpgradeCatalog.SourceChangedMessage,
                         ProfileUpgradeCatalog.ShowBackup, ProfileUpgradeCatalog.Continue, danger: false, automationId: "ProfileUpgradeSourceChanged");
                     AutomationProperties.SetAutomationId(notice.Cancel, "ProfileUpgradeSourceChanged.continue");

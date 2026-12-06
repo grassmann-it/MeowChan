@@ -58,6 +58,11 @@ public partial class MainWindow
             MinWidth = fit.Minimum.Width; MinHeight = fit.Minimum.Height;
             Width = fit.Client.Width; Height = fit.Client.Height; Position = fit.Position;
         }
+        if (WindowState == WindowState.Minimized || !IsVisible)
+        {
+            _lastNormalClient = new Size(Width, Height);
+            _lastNormalPosition = Position;
+        }
         RememberNormalGeometry();
         // Wait for native frame measurement before restoring maximization.
         Dispatcher.UIThread.Post(() =>
@@ -65,7 +70,13 @@ public partial class MainWindow
             if (_isClosing) return;
             FitStartupWindowToWorkingArea();
             RememberNormalGeometry();
-            if ((_startupWindowClient != null || _startupFrameClient != null) && _config.WindowMaximized) WindowState = WindowState.Maximized;
+            if ((_startupWindowClient != null || _startupFrameClient != null) && _config.WindowMaximized)
+            {
+                if (_startedInTrayPending || !IsVisible || WindowState == WindowState.Minimized)
+                    _minimizeRestore.PrimeRestoreTarget(WindowState.Maximized);
+                else
+                    WindowState = WindowState.Maximized;
+            }
             _windowPreferencesReady = true;
             CompleteStartupWindowFit();
         }, DispatcherPriority.Loaded);
@@ -122,7 +133,7 @@ public partial class MainWindow
     private void QueueWindowPreferences()
     {
         if (!_windowPreferencesReady || _isClosing || _fullscreenOrigin != null || _restoringFullscreen
-            || WindowState == WindowState.FullScreen) return;
+            || WindowState == WindowState.FullScreen || WindowState == WindowState.Minimized || !IsVisible) return;
         _windowPreferenceTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background,
             (_, _) => { _ = FlushWindowPreferencesAsync(); });
         _windowPreferenceTimer.Stop(); _windowPreferenceTimer.Start();
@@ -136,7 +147,9 @@ public partial class MainWindow
         if (!_windowPreferencesReady) return _windowPreferenceSave;
         Size client = _fullscreenOrigin?.Client ?? _lastNormalClient;
         PixelPoint position = _fullscreenOrigin?.Position ?? _lastNormalPosition;
-        bool maximized = (_fullscreenOrigin?.State ?? WindowState) == WindowState.Maximized;
+        WindowState effectiveState = _fullscreenOrigin?.State
+            ?? (WindowState == WindowState.Minimized ? _minimizeRestore.RestoreTarget : WindowState);
+        bool maximized = effectiveState == WindowState.Maximized;
         var columns = _pendingColumnWidths.ToDictionary(pair => pair.Key,
             pair => new Dictionary<string, double>(pair.Value, StringComparer.Ordinal), StringComparer.Ordinal);
         var order = _pendingColumnOrder.ToDictionary(pair => pair.Key,

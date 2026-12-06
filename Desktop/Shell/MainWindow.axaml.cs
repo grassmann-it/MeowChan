@@ -202,6 +202,7 @@ public partial class MainWindow : Window
     {
         await _mainWindowOpened.Task;
         if (_isClosing) return false;
+        EnsureVisibleForStartupDialog();
         InterruptedTransfersDialog dialog = new(operations);
         InterruptedTransfersDialogForTests = dialog;
         dialog.Closed += (_, _) =>
@@ -228,6 +229,7 @@ public partial class MainWindow : Window
         TryOfferFirstRunSetup();
         RestoreWindowPreferences();
         BeginStartupWindowFit();
+        CompleteStartInTrayAfterOpen();
         // The localized sentence names file names only; the technical detail stays in the log (Config.LoadWarning).
         if (_config.LocalizedLoadWarning() is { } loadWarning)
         {
@@ -558,6 +560,7 @@ public partial class MainWindow : Window
             if (_selectedPage == WorkspacePage.Settings) _settingsEditor?.RefreshVisibleBooruAccounts();
             if (!_restoreCompleted)
             {
+                EnsureVisibleForStartupDialog();
                 ShowNotification(Texts.T("restore.title"),
                     Texts.T("restore.failure", _session.StartupError ?? string.Empty), NotificationType.Error, operation: "session.restore");
             }
@@ -593,6 +596,8 @@ public partial class MainWindow : Window
             try
             {
                 await StartupProfileDecision;
+                if (!_isClosing && (_startedInTrayPending || !IsVisible || WindowState == WindowState.Minimized))
+                    EnsureVisibleForStartupDialog();
                 if (_isClosing || !IsVisible || HasVisibleShellDialog())
                 {
                     _firstRunSetupScheduled = false;
@@ -960,6 +965,7 @@ public partial class MainWindow : Window
     {
         // The window hides when the shutdown starts; the tray must not bring back a window whose controls have stopped answering.
         if (_shutdownRunning) return;
+        _startedInTrayPending = false;
         _trayMinimizeRequest++;
         _trayHost?.StopWatching();
         ShowInTaskbar = true;

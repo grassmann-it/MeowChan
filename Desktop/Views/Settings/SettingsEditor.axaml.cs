@@ -50,6 +50,7 @@ namespace MeowChan
         private bool _showBoardAdmissionWizard;
         private bool _minimizeToTray;
         private bool _closeToTray;
+        private bool _startInTray;
         private bool _isBusy;
         private bool _isClosed;
         private bool _errorRevealPending;
@@ -290,6 +291,7 @@ namespace MeowChan
             ShowBoardAdmissionWizard = config.ShowBoardAdmissionWizard;
             MinimizeToTray = config.MinimizeToTray;
             CloseToTray = config.CloseToTray;
+            StartInTray = config.StartInTray;
             BandwidthLimiterMB = config.BandwidthLimiter / (1024m * 1024m);
             CompactDensity = config.CompactDensity;
             VideoAutoplay = config.VideoAutoplay;
@@ -573,6 +575,8 @@ namespace MeowChan
         public string MonitorClipboardHint => Texts.T("settings.monitorClipboardHint");
         public string CloseToTrayLabel => Texts.T("settings.closeToTray");
         public string MinimizeToTrayLabel => Texts.T("settings.minimizeToTray");
+        public string StartInTrayLabel => Texts.T("settings.startInTray");
+        public string StartInTrayHint => Texts.T("settings.startInTrayHint");
         public string ThemeLabel => Texts.T("settings.theme");
         public string AnimationsLabel => Texts.T("settings.animations");
         public string AnimationsHint => Texts.T("settings.animations.hint");
@@ -774,6 +778,12 @@ namespace MeowChan
             set => SetField(ref _minimizeToTray, value, nameof(MinimizeToTray));
         }
 
+        public bool StartInTray
+        {
+            get => _startInTray;
+            set => SetField(ref _startInTray, value, nameof(StartInTray));
+        }
+
         public bool IsBusy
         {
             get => _isBusy;
@@ -913,6 +923,7 @@ namespace MeowChan
             ShowBoardAdmissionWizard = _config.ShowBoardAdmissionWizard;
             MinimizeToTray = _config.MinimizeToTray;
             CloseToTray = _config.CloseToTray;
+            StartInTray = _config.StartInTray;
             BandwidthLimiterMB = _config.BandwidthLimiter / (1024m * 1024m);
             CompactDensity = _config.CompactDensity;
             VideoAutoplay = _config.VideoAutoplay;
@@ -1084,7 +1095,7 @@ namespace MeowChan
                     nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
                     nameof(ParallelDownloadsPerSourceLabel), nameof(ParallelDownloadsPerSourceHint), nameof(ParallelDownloadsPerSourceHelp),
                     nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
-                    nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(ThemeLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
+                    nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(StartInTrayLabel), nameof(StartInTrayHint), nameof(ThemeLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
                     nameof(LanguageLabel), nameof(LanguagePacksLabel), nameof(LanguagePacksHint), nameof(WorkspaceModeLabel),
                     nameof(DensityLabel), nameof(CompactLabel), nameof(ModeHint), nameof(SaveLabel),
                     nameof(CancelLabel), nameof(RememberReadingPositionLabel), nameof(ReadingPositionHint), nameof(ForgetReadingPositionLabel),
@@ -1374,6 +1385,7 @@ namespace MeowChan
                 candidate.ShowBoardAdmissionWizard = ShowBoardAdmissionWizard;
                 candidate.MinimizeToTray = MinimizeToTray;
                 candidate.CloseToTray = CloseToTray;
+                candidate.StartInTray = StartInTray;
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
                 candidate.Animations = SelectedAnimations?.Value ?? _config.Animations;
                 candidate.StatsHeaderGraph = SelectedStatsHeaderGraph?.Value ?? _config.StatsHeaderGraph;

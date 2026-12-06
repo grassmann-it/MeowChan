@@ -37,6 +37,7 @@ internal static partial class Program
         try
         {
             args = BundledPluginCommandLine.Extract(args, out bool acceptBundledPlugins);
+            args = MinimizedStartupCommandLine.Extract(args, out bool startMinimized);
             startupFolder = StartupFolderSession.ReadPositionalPath(args);
             // --profile <folder> chooses the profile like MEOWCHAN_PROFILE (PR1); it is removed before the remaining
             // arguments are read.
@@ -47,6 +48,7 @@ internal static partial class Program
             Config.CommandLineProfile = profile;
             ProfileStartup.MediaFolder = mediaFolder;
             ProfileStartup.AcceptBundledPlugins = acceptBundledPlugins;
+            ProfileStartup.StartMinimized = startMinimized;
             ProfileStartup.RecordsInProfileList = !ProfileStartup.SelectedByEnvironment(
                 Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE"), Environment.GetEnvironmentVariable("OCHAN_PROFILE"), profile);
             if (startupFolder != null)
@@ -82,6 +84,7 @@ internal static partial class Program
             removed = folderSession?.RemoveTemporaryProfile() != false;
             watchdog?.Arm(ShutdownExit.WatchdogGrace, () => "the folder session ended, but the process did not exit");
             ProfileStartup.FolderSession = null;
+            ProfileStartup.StartMinimized = false;
             Log.CloseAndFlush();
         }
         return !removed && exitCode == 0 ? 2 : exitCode;

@@ -109,6 +109,7 @@ public static class SettingsTransfer
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
+            StartInTray = source.StartInTray,
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds,
             BulkRetryConfirmTargets = source.BulkRetryConfirmTargets,
             BandwidthLimiter = source.BandwidthLimiter,
