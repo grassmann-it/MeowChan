@@ -4,9 +4,14 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 
@@ -44,10 +49,10 @@ internal sealed class ToolbarCustomizeDialog : Window
     }
 
     private readonly List<RowView> _rows = new();
-    private readonly StackPanel _list = new() { Spacing = 2 };
+    private readonly StackPanel _list = new() { Spacing = WorkspaceMetrics.Space4 };
     private readonly IReadOnlyList<ToolbarCustomizeRow> _initial;
     private readonly IReadOnlyList<string> _baselineOrder;
-    private readonly ComboBox _labels = new() { Name = "ToolbarCustomizeLabels", MinWidth = 180 };
+    private readonly ComboBox _labels = new() { Name = "ToolbarCustomizeLabels", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly bool _labelsOffered;
     private readonly bool _pinsOffered;
     private readonly ToolbarLabels _initialLabels;
@@ -66,36 +71,52 @@ internal sealed class ToolbarCustomizeDialog : Window
         _initialLabels = labels;
         Title = Texts.T("toolbar.customize.title");
         AutomationProperties.SetAutomationId(this, "ToolbarCustomizeDialog");
-        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        DialogWindow.Configure(this, DialogSize.L, modal: true);
 
-        TextBlock bar = new() { Text = barName, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
-        TextBlock hint = new() { Text = Texts.T("toolbar.customize.hint"), TextWrapping = TextWrapping.Wrap, Opacity = 0.85 };
-        TextBlock keys = new() { Text = Texts.T("toolbar.customize.keys", PlatformKeyNames.Alt()), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 };
-        StackPanel body = new() { Margin = new Thickness(16, 0, 16, 8), Spacing = 8, Children = { bar, hint, keys } };
+        TextBlock bar = new() { Text = barName, Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };
+        TextBlock hint = DialogSections.Subtitle(Texts.T("toolbar.customize.hint"));
+        TextBlock keys = new()
+        {
+            Text = Texts.T("toolbar.customize.keys", PlatformKeyNames.Alt()), Classes = { "workspace-meta" }
+        };
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space4, Children = { bar, hint, keys } };
+        Grid content = new() { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = labelsOffered ? WorkspaceMetrics.Space12 : 0 };
         if (labelsOffered)
         {
             _labels.Items.Add(new ComboBoxItem { Content = Texts.T("toolbar.customize.labelsText"), Tag = ToolbarLabels.Text });
             _labels.Items.Add(new ComboBoxItem { Content = Texts.T("toolbar.customize.labelsIcons"), Tag = ToolbarLabels.Icons });
             _labels.SelectedIndex = labels == ToolbarLabels.Icons ? 1 : 0;
-            AutomationProperties.SetName(_labels, Texts.T("toolbar.customize.labels"));
-            body.Children.Add(new StackPanel
-            {
-                Orientation = Orientation.Horizontal, Spacing = 8,
-                Children = { new TextBlock { Text = Texts.T("toolbar.customize.labels"), VerticalAlignment = VerticalAlignment.Center }, _labels }
-            });
+            content.Children.Add(DialogSections.Section(null, DialogSections.Field(Texts.T("toolbar.customize.labels"), _labels)));
         }
-        body.Children.Add(rows.Count == 0
-            ? new TextBlock { Text = Texts.T("toolbar.customize.empty"), TextWrapping = TextWrapping.Wrap }
-            : _list);
+        _list.Styles.Add(new Style(selector => selector.OfType<Border>().Class("toolbar-customize-grip").Class(":pointerover"))
+        {
+            Setters = { new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Workspace.Hover")) }
+        });
+        ScrollViewer actions = new()
+        {
+            Content = _list,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            BringIntoViewOnFocusChange = true
+        };
+        // Use the section card style directly: the stack inside DialogSections.Section would measure the scroll viewer at infinite height.
+        Border actionCard = new()
+        {
+            Classes = { "dialog-section-card" },
+            Child = rows.Count == 0 ? WorkspaceEmptyState.Create("ToolbarCustomizeEmpty", Texts.T("toolbar.customize.empty")) : actions
+        };
+        Grid.SetRow(actionCard, 1);
+        content.Children.Add(actionCard);
         Build(rows);
 
         Button done = new() { Content = Texts.T("toolbar.customize.done"), Name = "ToolbarCustomizeDone", Classes = { "primary" } };
-        Button cancel = new() { Content = Texts.T("toolbar.customize.cancel"), Name = "ToolbarCustomizeCancel" };
-        Button reset = new() { Content = Texts.T("toolbar.customize.reset"), Name = "ToolbarCustomizeReset" };
+        Button cancel = new() { Content = Texts.T("toolbar.customize.cancel"), Name = "ToolbarCustomizeCancel", Classes = { "subtle" } };
+        Button reset = new() { Content = Texts.T("toolbar.customize.reset"), Name = "ToolbarCustomizeReset", Classes = { "subtle" } };
         done.Click += (_, _) => { Result = BuildResult(); Close(true); };
         cancel.Click += (_, _) => Close(false);
         reset.Click += (_, _) => ResetDraft();
-        DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(done, new Control[] { cancel }, leading: new Control[] { reset })), modal: true);
+        Border footer = DialogFooter.Build(done, [cancel], leading: [reset]);
+        DialogWindow.Frame(this, DialogFrame.Build(header, DialogFrame.Body(content), footer, fillBody: true), modal: true);
         DialogEscape.Attach(this, close: () => Close(false));
         Opened += (_, _) => (_rows.FirstOrDefault()?.OnBar as Control ?? done).Focus();
     }
@@ -104,33 +125,61 @@ internal sealed class ToolbarCustomizeDialog : Window
     {
         _list.Children.Clear();
         _rows.Clear();
-        foreach (ToolbarCustomizeRow row in rows) AddRow(row);
+        foreach (ToolbarCustomizeRow row in rows)
+        {
+            if (_rows.Count > 0 && _rows[^1].Row.Group != row.Group)
+            {
+                _list.Children.Add(new Border
+                {
+                    Height = 1, Margin = new Thickness(0, WorkspaceMetrics.Space4), IsHitTestVisible = false,
+                    [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Border")
+                });
+            }
+            AddRow(row);
+        }
         RefreshArrows();
     }
 
     private void AddRow(ToolbarCustomizeRow row)
     {
-        TextBlock grip = new()
+        Border grip = new Border
         {
-            Text = "⠿", FontSize = 16, VerticalAlignment = VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.SizeAll),
-            Margin = new Thickness(4, 0, 8, 0), Background = Brushes.Transparent
-        };
+            Classes = { "toolbar-customize-grip" }, VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.SizeAll), Padding = new Thickness(WorkspaceMetrics.Space4),
+            Child = new TextBlock
+            {
+                Text = "⠿", Classes = { "workspace-meta" }, IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            }
+        }.ControlSized();
+        grip.SetValue(Border.BackgroundProperty, Brushes.Transparent, BindingPriority.Style);
         ToolTip.SetTip(grip, Texts.T("toolbar.customize.drag"));
         AutomationProperties.SetName(grip, Texts.T("toolbar.customize.drag") + ": " + row.Label);
-        CheckBox onBar = new() { Content = row.Label, IsChecked = row.OnBar, VerticalAlignment = VerticalAlignment.Center, MinWidth = 160 };
+        CheckBox onBar = new()
+        {
+            Content = new TextBlock { Text = row.Label, TextWrapping = TextWrapping.Wrap }, IsChecked = row.OnBar,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
         AutomationProperties.SetName(onBar, row.Label + ", " + Texts.T("toolbar.customize.onBar"));
         CheckBox pinned = new() { Content = Texts.T("toolbar.customize.pinned"), IsChecked = row.Pinned, IsEnabled = row.OnBar, VerticalAlignment = VerticalAlignment.Center, IsVisible = _pinsOffered };
         ToolTip.SetTip(pinned, Texts.T("toolbar.customize.pinnedTip"));
         AutomationProperties.SetName(pinned, row.Label + ", " + Texts.T("toolbar.customize.pinned"));
-        Button up = new() { Content = "▲", MinWidth = 32, Padding = new Thickness(8, 2) };
-        Button down = new() { Content = "▼", MinWidth = 32, Padding = new Thickness(8, 2) };
-        ToolTip.SetTip(up, Texts.T("toolbar.customize.moveUp"));
-        ToolTip.SetTip(down, Texts.T("toolbar.customize.moveDown"));
-        AutomationProperties.SetName(up, Texts.T("toolbar.customize.moveUp") + ": " + row.Label);
-        AutomationProperties.SetName(down, Texts.T("toolbar.customize.moveDown") + ": " + row.Label);
-        Grid panel = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = 8, Name = "ToolbarCustomizeRow_" + row.Id.Replace('.', '_') };
-        Grid.SetColumn(grip, 0); Grid.SetColumn(onBar, 1); Grid.SetColumn(pinned, 2); Grid.SetColumn(up, 3); Grid.SetColumn(down, 4);
-        panel.Children.Add(grip); panel.Children.Add(onBar); panel.Children.Add(pinned); panel.Children.Add(up); panel.Children.Add(down);
+        Button up = new() { Classes = { "icon-only" }, VerticalAlignment = VerticalAlignment.Center };
+        Button down = new() { Classes = { "icon-only" }, VerticalAlignment = VerticalAlignment.Center };
+        string moveUp = Texts.T("toolbar.customize.moveUp"), moveDown = Texts.T("toolbar.customize.moveDown");
+        WorkspaceIcons.MakeSquare(up, WorkspaceIcons.ChevronUp, moveUp + ": " + row.Label, moveUp);
+        WorkspaceIcons.MakeSquare(down, WorkspaceIcons.ChevronDown, moveDown + ": " + row.Label, moveDown);
+        Grid panel = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions(_pinsOffered ? "Auto,*,Auto,Auto,Auto" : "Auto,*,Auto,Auto"),
+            ColumnSpacing = WorkspaceMetrics.Space8, Name = "ToolbarCustomizeRow_" + row.Id.Replace('.', '_'),
+            Children = { grip, onBar, pinned, up, down }
+        };
+        Grid.SetColumn(onBar, 1);
+        Grid.SetColumn(pinned, 2);
+        Grid.SetColumn(up, _pinsOffered ? 3 : 2);
+        Grid.SetColumn(down, _pinsOffered ? 4 : 3);
         RowView view = new() { Row = row, Panel = panel, OnBar = onBar, Pinned = pinned, Up = up, Down = down };
         _rows.Add(view);
         _list.Children.Add(panel);
@@ -180,12 +229,18 @@ internal sealed class ToolbarCustomizeDialog : Window
     {
         int from = _rows.IndexOf(view), to = from + delta;
         if (from < 0 || to < 0 || to >= _rows.Count || _rows[to].Row.Group != view.Row.Group) return; // the bar orders inside a group only
+        // The list also holds fixed separators, so its indices can differ from the draft indices.
+        int visualFrom = _list.Children.IndexOf(view.Panel), visualTo = _list.Children.IndexOf(_rows[to].Panel);
+        if (visualTo - visualFrom != delta) return;
         _rows.RemoveAt(from);
         _rows.Insert(to, view);
-        _list.Children.Move(from, to);
+        _list.Children.Move(visualFrom, visualTo);
         RefreshArrows();
-        if (focus != null && focus.IsEffectivelyEnabled) focus.Focus();
-        else if (focus != null) view.OnBar.Focus(); // an arrow that became disabled at the end of the list
+        if (focus != null)
+        {
+            (focus.IsEffectivelyEnabled ? focus : view.OnBar).Focus();
+            Dispatcher.UIThread.Post(() => view.Panel.BringIntoView(), DispatcherPriority.Loaded);
+        }
     }
 
     private void RefreshArrows()

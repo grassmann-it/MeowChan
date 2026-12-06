@@ -2,7 +2,9 @@ using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -574,6 +576,47 @@ public sealed class ToolbarLayoutTests : IDisposable
         string dialog = Read("Desktop/Controls/ToolbarCustomizeDialog.cs");
         Assert.Contains("Row.Group != view.Row.Group", dialog); // the arrows and keys cannot offer what the bar would not apply
     }
+
+    [Fact]
+    public void MovingAnActionInTheScrollAreaKeepsTheGroupDividerInPlace() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.SetLanguage("ru");
+            ToolbarCustomizeRow[] rows = Enumerable.Range(0, 30)
+                .Select(i => new ToolbarCustomizeRow("action" + i, "Длинное название действия панели инструментов",
+                    defaultOnBar: true, onBar: true, pinned: false, group: i < 2 ? 0 : 1))
+                .ToArray();
+            ToolbarCustomizeDialog dialog = new(ToolbarCustomizer.BarName("ReaderToolbar"), rows, rows.Select(row => row.Id).ToArray(),
+                ToolbarLabels.Text, labelsOffered: true, pinsOffered: true);
+            try
+            {
+                dialog.Show();
+                dialog.UpdateLayout();
+
+                Grid firstInGroup = dialog.GetVisualDescendants().OfType<Grid>().Single(row => row.Name == "ToolbarCustomizeRow_action2");
+                StackPanel list = Assert.IsType<StackPanel>(firstInGroup.Parent);
+                ScrollViewer scroll = firstInGroup.GetVisualAncestors().OfType<ScrollViewer>().First();
+                Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+                Assert.Single(dialog.GetVisualDescendants().OfType<Border>(), border => border.Name == DialogFrame.HeaderName);
+                Assert.DoesNotContain(scroll.GetVisualDescendants().OfType<Border>(), border => border.Name == DialogFrame.HeaderName);
+
+                Border divider = Assert.IsType<Border>(list.Children[2]);
+                Control next = list.Children[4];
+                Button up = firstInGroup.Children.OfType<Button>().Single(button => WorkspaceIcons.KeyOf(button.Content) == WorkspaceIcons.ChevronUp);
+                Button down = firstInGroup.Children.OfType<Button>().Single(button => WorkspaceIcons.KeyOf(button.Content) == WorkspaceIcons.ChevronDown);
+                Assert.False(up.IsEnabled);
+                Assert.True(down.IsEnabled);
+
+                down.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                Assert.Same(divider, list.Children[2]);
+                Assert.Same(next, list.Children[3]);
+                Assert.Same(firstInGroup, list.Children[4]);
+                Assert.True(up.IsEnabled);
+            }
+            finally { dialog.Close(); }
+        });
 
     [Fact]
     public void PinsAndLabelModeAreOfferedPerBarAndSpacingIsOnTheGrid()
