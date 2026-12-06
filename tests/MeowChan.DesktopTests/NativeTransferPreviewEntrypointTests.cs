@@ -152,7 +152,7 @@ public sealed class NativeTransferPreviewEntrypointTests
         CommandDefinition command = CommandCatalog.Get("archive.transfer-preview");
         Assert.Equal("transfer.preview.open", command.LabelKey);
         Assert.Equal(CommandScope.Archive, command.Scope);
-        Assert.Equal("archive", command.Icon);
+        Assert.Equal("package", command.Icon);
         Assert.Equal(new[] { "archive-header" }, command.Contexts);
         Assert.Null(command.Shortcut);
         Assert.True(command.IsImplemented);

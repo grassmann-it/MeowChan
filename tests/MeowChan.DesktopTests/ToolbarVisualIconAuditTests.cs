@@ -188,7 +188,10 @@ public sealed class ToolbarVisualIconAuditTests
             tabs.IsVisible = true;
             tabs.SelectedItem = page.FindControl<TabItem>("ArchiveMediaTab");
             Settle(window);
-            Audit(Bar(page, "ArchiveHeaderActions"), "RefreshArchiveButton");
+            Audit(Bar(page, "ArchiveHeaderActions"), "ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton");
+            AssertRenderedMask(Bar(page, "ArchiveTransferPreview"), "package");
+            AssertRenderedMask(Bar(page, "ArchiveTransferExport"), "upload");
+            AssertRenderedMask(Bar(page, "ArchiveCleanupOpen"), "trash-2");
             Audit(Bar(page, "ArchiveResultActions"), "ArchiveLayoutList", "ArchiveLayoutTable");
             Audit(Bar(page, "ReaderToolbar"), "ArchiveOpenGallery", "ReaderFindOpen", "ReaderTagsOpen");
             ActionToolBar mediaTools = Bar<ActionToolBar>(page, "ReaderMediaTools");
@@ -325,6 +328,7 @@ public sealed class ToolbarVisualIconAuditTests
         try
         {
             Audit(media.ToolbarRow, "MediaRefresh");
+            AssertRenderedMask(Bar(media, "MediaFilters"), "filter");
             window.ShowPage(plugins);
             Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsRefresh", "PluginsFolder");
             Assert.Contains(Bar(plugins, "PluginListTools").GetVisualDescendants().OfType<Control>(), control => control.Name == "PluginCategory");
@@ -357,6 +361,7 @@ public sealed class ToolbarVisualIconAuditTests
             window.ShowPage(settings);
             Audit(Bar(settings, "SettingsFooter"), "SaveSettingsButton", "CancelSettingsButton");
             Audit(Bar(settings, "ThemeColorsButton"), "ThemeColorsButton");
+            AssertRenderedMask(Bar(settings, "ThemeColorsButton"), "droplet");
         }
         finally
         {
@@ -412,6 +417,13 @@ public sealed class ToolbarVisualIconAuditTests
 
     private static bool HasRenderedIcon(Control action) => action.GetSelfAndVisualDescendants().Any(visual =>
         visual.IsEffectivelyVisible && visual is Border { OpacityMask: ImageBrush } or Avalonia.Controls.Shapes.Path { Data: not null });
+
+    private static void AssertRenderedMask(Control control, string expected)
+    {
+        Border mask = Assert.Single(control.GetVisualDescendants().OfType<Border>(),
+            border => border.IsEffectivelyVisible && border.OpacityMask is ImageBrush { Source: not null });
+        Assert.Equal(expected, MenuIcons.KeyOf(mask));
+    }
 
     private static bool LabelIsVisible(Button button) => button.GetVisualDescendants().OfType<TextBlock>()
         .Any(label => label.IsEffectivelyVisible && label.Text == button.Content as string);

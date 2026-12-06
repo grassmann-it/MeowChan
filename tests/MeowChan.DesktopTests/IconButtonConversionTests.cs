@@ -151,7 +151,7 @@ public sealed class IconButtonConversionTests
         { "Desktop/Views/Archive/ArchivePage.Export.Dialog.cs", "WithText(browse, \"folder\")", "folder" },
         { "Desktop/Views/Archive/ArchivePage.Export.Dialog.cs", "WithText(open, \"folder\")", "folder" },
         { "Desktop/Views/Archive/ArchivePage.Favorites.cs", "WithText(view, \"eye\")", "eye" },
-        { "Desktop/Views/Archive/ArchivePage.Favorites.cs", "WithText(export, \"download\")", "download" },
+        { "Desktop/Views/Archive/ArchivePage.Favorites.cs", "WithText(export, CommandCatalog.Get(\"favorites.export-originals\").Icon)", "upload" },
         { "Desktop/Views/Archive/ArchivePage.Favorites.cs", "CreateButton(\"export.browse-parent\", () => { }, iconWithLabel: true)", "folder" },
         { "Desktop/Views/Archive/ArchivePage.Favorites.cs", "CreateButton(\"location.open-folder\", () => { }, iconWithLabel: true)", "folder" },
         { "Desktop/Views/Archive/NativeTransferImportDialog.cs", "WithText(_choose, \"folder\")", "folder" },

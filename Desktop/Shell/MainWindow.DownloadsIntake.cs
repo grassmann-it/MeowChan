@@ -116,7 +116,7 @@ public partial class MainWindow
         _downloadStorageItem.Icon = CommandBindings.NamedIcon("hard-drive");
         AutomationProperties.SetAutomationId(_downloadStorageItem, "DownloadsManageStorage");
         _downloadRecheckSettingsItem.Header = Texts.T("settings.recheckLabel");
-        _downloadRecheckSettingsItem.Icon = CommandBindings.Icon("rules.edit-scope");
+        _downloadRecheckSettingsItem.Icon = CommandBindings.NamedIcon("sliders");
         AutomationProperties.SetAutomationId(_downloadRecheckSettingsItem, "DownloadsRecheckSettings");
         RefreshStorageConfirmation();
         LocalizeAdmissionFlyout();

@@ -97,7 +97,7 @@ public partial class ArchivePage
         void FailWith(Exception failure) => Fail(FavoriteOverviewError(failure));
         Button export = CommandBindings.CreateButton("favorites.export-originals", () => { });
         export.Name = "FavoritesExportOriginals";
-        MeowChan.Desktop.Controls.IconButtons.WithText(export, "download");
+        MeowChan.Desktop.Controls.IconButtons.WithText(export, CommandCatalog.Get("favorites.export-originals").Icon);
         Button close = new() { Content = Texts.T("action.close") };
         remove.Classes.Add("danger"); summary.Classes.Add("workspace-meta");
         ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
