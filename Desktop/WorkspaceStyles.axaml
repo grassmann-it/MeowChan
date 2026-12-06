@@ -1,6 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
-        xmlns:ursa="https://irihi.tech/ursa">
+        xmlns:ursa="https://irihi.tech/ursa" xmlns:notifications="using:Avalonia.Controls.Notifications">
     <Styles.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -3665,6 +3665,20 @@
     <!-- E5: motion-off also silences transitions the theme brings along on the roles above. -->
     <Style Selector=":is(TopLevel).motion-off Button /template/ ContentPresenter#PART_ContentPresenter, :is(TopLevel).motion-off-feedback Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
     <Style Selector=":is(TopLevel).motion-off ToggleButton /template/ ContentPresenter#PART_ContentPresenter, :is(TopLevel).motion-off-feedback ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
+    <!-- E5: the theme's own NotificationCard entrance (opacity, slide and scale over 450 ms) carries no motion-off guard, so a
+         notice still fades in under reduced motion and is captured half transparent — unreadable, above all in the dark theme.
+         BindingPriority.Animation outranks every setter, so the card is held at full opacity by an animation of its own
+         (2 x 250 ms = 500 ms stays within the 260 ms per-animation budget while outlasting the theme's 450 ms entrance). -->
+    <Style Selector=":is(TopLevel).motion-off notifications|NotificationCard, :is(TopLevel).motion-off-content notifications|NotificationCard">
+        <Setter Property="Transitions" Value="{x:Null}" />
+        <Setter Property="Opacity" Value="1" />
+        <Style.Animations>
+            <Animation Duration="0:0:0.25" IterationCount="2" FillMode="Forward">
+                <KeyFrame Cue="0%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+                <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+            </Animation>
+        </Style.Animations>
+    </Style>
     <Style Selector="ListBox.plugin-data-list">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
