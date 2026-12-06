@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -18,12 +19,22 @@ internal sealed partial class GalleryViewer
 {
     private enum SpreadMode { Single, LeftToRight, RightToLeft }
 
+    private sealed class SpreadChoiceButton : RadioButton
+    {
+        protected override Type StyleKeyOverride => typeof(ToggleButton);
+    }
+
+    private sealed class SpreadToggleButton : CheckBox
+    {
+        protected override Type StyleKeyOverride => typeof(ToggleButton);
+    }
+
     private const double MinimumSpreadWidth = 600;
     private readonly Grid _spreadStage = new()
     {
         Name = "GallerySpread",
         ColumnDefinitions = new("*,*"),
-        ColumnSpacing = 4,
+        ColumnSpacing = WorkspaceMetrics.Space4,
         FlowDirection = FlowDirection.LeftToRight,
         IsHitTestVisible = false,
         IsVisible = false
@@ -34,13 +45,27 @@ internal sealed partial class GalleryViewer
     private readonly TextBlock _spreadMissing = new()
     {
         Name = "GallerySpreadMissing", TextWrapping = TextWrapping.Wrap,
-        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Media.PlaceholderText"),
-        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        TextAlignment = TextAlignment.Center,
+        // Workspace.Overlay is white in Light theme, so keep readable theme foreground instead of white Media.PlaceholderText.
+        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"),
+        HorizontalAlignment = HorizontalAlignment.Center
     };
-    private readonly RadioButton _spreadSingle = new();
-    private readonly RadioButton _spreadLtr = new();
-    private readonly RadioButton _spreadRtl = new();
-    private readonly CheckBox _spreadCover = new();
+    private readonly Border _spreadMissingPlate = new()
+    {
+        Name = "GallerySpreadMissingPlate",
+        Classes = { "workspace-overlay" },
+        [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Overlay"),
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        MaxWidth = 320,
+        Margin = new Thickness(WorkspaceMetrics.SectionInset),
+        IsHitTestVisible = false,
+        IsVisible = false
+    };
+    private readonly RadioButton _spreadSingle = new SpreadChoiceButton();
+    private readonly RadioButton _spreadLtr = new SpreadChoiceButton();
+    private readonly RadioButton _spreadRtl = new SpreadChoiceButton();
+    private readonly CheckBox _spreadCover = new SpreadToggleButton();
 
     private SpreadMode _spreadMode;
     private bool _singleSpreadCover = true;
@@ -90,10 +115,18 @@ internal sealed partial class GalleryViewer
 
     private void InitializeSpreadStage()
     {
+        Control missingIcon = CommandBindings.TintedIcon("image", 24, "Workspace.Muted");
+        missingIcon.HorizontalAlignment = HorizontalAlignment.Center;
+        _spreadMissingPlate.Child = new StackPanel
+        {
+            Spacing = WorkspaceMetrics.Space8,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Children = { missingIcon, _spreadMissing }
+        };
         _spreadStage.Children.Add(_spreadCurrent);
         _spreadNeighborSlot.Child = _spreadNeighbor;
         _spreadStage.Children.Add(_spreadNeighborSlot);
-        _spreadStage.Children.Add(_spreadMissing);
+        _spreadStage.Children.Add(_spreadMissingPlate);
         _viewport.Children.Add(_spreadStage);
     }
 
@@ -143,7 +176,7 @@ internal sealed partial class GalleryViewer
         int currentColumn = (current < index) == IsRtlReading ? 1 : 0;
         Grid.SetColumn(_spreadCurrent, currentColumn);
         Grid.SetColumn(_spreadNeighborSlot, 1 - currentColumn);
-        Grid.SetColumn(_spreadMissing, 1 - currentColumn);
+        Grid.SetColumn(_spreadMissingPlate, 1 - currentColumn);
         _spreadCurrent.HorizontalAlignment = currentColumn == 0 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         _spreadNeighborSlot.HorizontalAlignment = currentColumn == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
 
@@ -211,7 +244,7 @@ internal sealed partial class GalleryViewer
         _image.Opacity = show ? 0 : 1;
         _spreadCurrent.Source = show ? _image.Source : null;
         _spreadNeighbor.Source = _spreadBitmap;
-        _spreadMissing.IsVisible = _spreadNeighborUnavailable;
+        _spreadMissingPlate.IsVisible = _spreadNeighborUnavailable;
     }
 
     private void ClearSpread()

@@ -1,8 +1,10 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using MeowChan.Archive;
@@ -93,6 +95,59 @@ public sealed class GallerySpreadPlanTests
             static RadioButton SinglePageChoice(GalleryViewer viewer) =>
                 Assert.Single(viewer.OverflowItems.OfType<RadioButton>(),
                     option => AutomationProperties.GetAutomationId(option) == "gallery.spread.single");
+        });
+
+    [Fact]
+    public void SpreadMenuRowsStyleAsToggleButtonsWhileKeepingSelectionTypes() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            await using GalleryViewer viewer = new();
+
+            RadioButton single = Row<RadioButton>("gallery.spread.single");
+            RadioButton ltr = Row<RadioButton>("gallery.spread.ltr");
+            RadioButton rtl = Row<RadioButton>("gallery.spread.rtl");
+            CheckBox cover = Row<CheckBox>("gallery.spread.cover");
+
+            foreach (ToggleButton row in new ToggleButton[] { single, ltr, rtl, cover })
+            {
+                Assert.Equal(typeof(ToggleButton), row.StyleKey);
+                Assert.Contains("gallery-overflow-item", row.Classes);
+            }
+
+            Assert.True(single.IsChecked);
+            Assert.False(ltr.IsChecked);
+            Assert.False(rtl.IsChecked);
+            Assert.True(cover.IsChecked);
+
+            ltr.RaiseEvent(new() { RoutedEvent = Button.ClickEvent, Source = ltr });
+            Assert.False(single.IsChecked);
+            Assert.True(ltr.IsChecked);
+            Assert.False(rtl.IsChecked);
+
+            rtl.RaiseEvent(new() { RoutedEvent = Button.ClickEvent, Source = rtl });
+            Assert.False(single.IsChecked);
+            Assert.False(ltr.IsChecked);
+            Assert.True(rtl.IsChecked);
+
+            cover.IsChecked = false;
+            cover.RaiseEvent(new() { RoutedEvent = Button.ClickEvent, Source = cover });
+            Assert.False(cover.IsChecked);
+
+            Grid spread = Assert.Single(viewer.GetLogicalDescendants().OfType<Grid>(), grid => grid.Name == "GallerySpread");
+            Assert.Equal(WorkspaceMetrics.Space4, spread.ColumnSpacing);
+            TextBlock missingText = Assert.Single(spread.GetLogicalDescendants().OfType<TextBlock>(), text => text.Name == "GallerySpreadMissing");
+            Border missingCard = Assert.IsType<Border>(missingText.GetLogicalAncestors().OfType<Border>().First());
+            Assert.Contains("workspace-overlay", missingCard.Classes);
+            Assert.False(missingCard.IsHitTestVisible);
+            Assert.Equal(320, missingCard.MaxWidth);
+            StackPanel missingStack = Assert.IsType<StackPanel>(missingCard.Child);
+            Assert.Equal(WorkspaceMetrics.Space8, missingStack.Spacing);
+            Assert.Equal(2, missingStack.Children.Count);
+
+            T Row<T>(string id) where T : ToggleButton =>
+                Assert.Single(viewer.OverflowItems.OfType<T>(),
+                    option => AutomationProperties.GetAutomationId(option) == id);
         });
 
     [Theory]
