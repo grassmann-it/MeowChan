@@ -759,6 +759,9 @@ internal static partial class MediaPageChecks
             page.SelectionTagPopover.Surface.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => page.SelectionTagWindow != null);
             MediaSelectionTagDialog dialog = (MediaSelectionTagDialog)page.SelectionTagWindow!;
+            Expander occurrenceFrame = C<Expander>(dialog, "MediaSelectionOccurrencesExpander");
+            Require(!occurrenceFrame.IsExpanded && dialog.OccurrenceBoxes.Count == 0, "The collapsed panel must not have occurrence check boxes yet.");
+            occurrenceFrame.IsExpanded = true;
             await UntilAsync(() => dialog.OccurrenceBoxes.Count == 4);
             Require(dialog.OccurrenceBoxes.All(box => box.IsChecked == true) && dialog.Session.Chosen.Count == 4, "Every occurrence must be ticked by default.");
             Require(dialog.OccurrenceBoxes.Select(box => box.Name).Distinct(StringComparer.Ordinal).Count() == 4,
