@@ -165,6 +165,21 @@ public sealed class BooruContentFilterTests
         Assert.Equal(Enum.Parse<BooruContentReason>(reason), decision.Reason);
     }
 
+    [Theory]
+    [InlineData("e621")]
+    [InlineData("e926")]
+    public void IncompleteTagListNeverClearsTagRulesOrPassesAsComplete(string source)
+    {
+        BooruPostClaim partial = Post(source, BooruPostClaimRating.General, "s", tags: ["other_tag"]) with { TagsIncomplete = true };
+        BooruPostClaim blocked = Post(source, BooruPostClaimRating.General, "s", tags: ["blocked_tag", "other_tag"]) with { TagsIncomplete = true };
+
+        BooruContentFilter blacklist = new(1, Settings(BooruPostClaimRating.General, "blocked_tag"));
+        Assert.Equal(BooruContentReason.InsufficientMetadata, blacklist.Evaluate(partial).Reason);
+        Assert.Equal(BooruContentReason.InsufficientMetadata, blacklist.Evaluate(blocked).Reason);
+        Assert.Equal(BooruContentReason.Allowed, blacklist.Evaluate(partial with { TagsIncomplete = false }).Reason);
+        Assert.Equal(BooruContentReason.Blacklisted, blacklist.Evaluate(blocked with { TagsIncomplete = false }).Reason);
+    }
+
     [Fact]
     public void ObservedEmptyTagsAndObservedNullScoreAreDifferent()
     {

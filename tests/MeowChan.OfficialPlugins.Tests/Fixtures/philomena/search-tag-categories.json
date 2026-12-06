@@ -1,0 +1,32 @@
+{
+  "images": [
+    {
+      "id": 9002,
+      "created_at": "2024-01-02T03:04:05Z",
+      "tags": [
+        "safe",
+        "rainbow dash",
+        "artist:sample artist",
+        "ARTIST:Upper Case",
+        "artist:",
+        "artist:   ",
+        "oc:starlight",
+        "character:twilight sparkle",
+        "spoiler:s01"
+      ],
+      "thumbnails_generated": true,
+      "hidden_from_users": false,
+      "representations": {}
+    },
+    {
+      "id": 9001,
+      "created_at": "2024-01-02T03:04:04Z",
+      "tags": [],
+      "thumbnails_generated": true,
+      "hidden_from_users": false,
+      "representations": {}
+    }
+  ],
+  "total": 2,
+  "interactions": []
+}
