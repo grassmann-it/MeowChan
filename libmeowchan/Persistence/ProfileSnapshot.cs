@@ -112,9 +112,9 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
             while ((count = input.Read(buffer)) != 0)
             {
                 Interlocked.Add(ref counters.DiskRead, count);
+                hash?.AppendData(buffer, 0, count);
                 total += count;
                 readLimit?.ThrottleAsync(count, Token).GetAwaiter().GetResult();
-                hash?.AppendData(buffer, 0, count);
                 output?.Write(buffer, 0, count);
                 Report(path, input.Position);
             }
