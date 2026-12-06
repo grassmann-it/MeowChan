@@ -175,8 +175,10 @@ public sealed class PolishEContractTests : IDisposable
                 ListBox list = dialog.GetVisualDescendants().OfType<ListBox>().Single(c => c.Name == "MediaCollectionsList");
                 Assert.False(list.IsVisible);
 
-                // X1: Managing buttons in DialogFooterLeading, Close and Open in DialogFooterActions.
-                WrapPanel leading = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == DialogFooter.LeadingName);
+                // X1 (R15): Managing buttons sit in the action row above the list, Close and Open in DialogFooterActions.
+                WrapPanel leading = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == "MediaCollectionsManage");
+                Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<WrapPanel>(), p => p.Name == DialogFooter.LeadingName);
+                Assert.Contains("danger", leading.Children.Single(c => c.Name == "MediaCollectionsDelete").Classes);
                 WrapPanel actions = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == DialogFooter.ActionsName);
                 Assert.Equal(new[] { "MediaCollectionsSaveCurrent", "MediaCollectionsRename", "MediaCollectionsReplace", "MediaCollectionsDelete" },
                     leading.Children.Select(c => c.Name).ToArray());

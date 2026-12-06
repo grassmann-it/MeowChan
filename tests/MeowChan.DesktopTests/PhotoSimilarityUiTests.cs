@@ -228,7 +228,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 if (status == PhotoHashSearchStatus.SourceUnavailable)
                 {
                     string neutral = Texts.T("phash.window.titleUnnamed");
-                    StackPanel rowsPanel = ByName<StackPanel>(window, "SimilarPhotosRows");
+                    ListBox rowsPanel = ByName<ListBox>(window, "SimilarPhotosRows");
                     Assert.Equal(neutral, window.Title);
                     Assert.Equal(neutral, AutomationProperties.GetName(window));
                     Assert.Equal(neutral, AutomationProperties.GetName(rowsPanel));
@@ -901,7 +901,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
                 Dispatcher.UIThread.RunJobs();
 
-                StackPanel rowsPanel = ByName<StackPanel>(window, "SimilarPhotosRows");
+                ListBox rowsPanel = ByName<ListBox>(window, "SimilarPhotosRows");
                 string namedEnglish = Texts.T("phash.window.title", sourceFileName);
                 Assert.Equal(namedEnglish, window.Title);
                 Assert.Equal(namedEnglish, AutomationProperties.GetName(window));
