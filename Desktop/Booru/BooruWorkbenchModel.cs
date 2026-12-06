@@ -62,6 +62,17 @@ internal sealed class BooruWorkbenchModel : IDisposable
             ? InstalledOnly(sources, installedSources).FirstOrDefault(item => item.Source.SourceId == sourceId)
             : null;
     internal BooruSearchModel Search { get; }
+
+    /// <summary>
+    /// Name for the page title, taken from the binding the shown tab really uses: the watcher binding on the Watchers tab,
+    /// otherwise the search view only while its source is active. A restored tab whose source is missing or disabled carries a
+    /// raw source id as its provider name; that never reaches the title, so it falls back to the neutral page name (null).
+    /// </summary>
+    internal static string? TitleSourceName(bool watchersShown, string? watcherProviderName, string? viewProviderName, bool viewBound)
+    {
+        string? name = watchersShown ? watcherProviderName : viewBound ? viewProviderName : null;
+        return string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+    }
     internal BooruWatcherListModel Watchers => WatchersFor(Search.View).List;
     internal WatcherBinding WatchersFor(IBooruSearchPort? source) =>
         source is null ? WatchersFor(Search.View) : _watchers[(source.ProviderId, source.InstanceId)];

@@ -933,8 +933,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private void RenderChrome()
     {
-        _title.Text = ReferenceEquals(_tabs.SelectedItem, _watchersTab) && _watchersSource is { } source
-            ? source.ProviderName : _model.Search.View.ProviderName;
+        // The title names the binding the shown tab uses (the same one the watcher intro names) and follows a source switch on
+        // the next render; without a usable active source it shows the neutral page name instead of a raw id or hard-coded provider.
+        bool watchersShown = ReferenceEquals(_tabs.SelectedItem, _watchersTab);
+        BooruSearchView titleView = _model.Search.View;
+        _title.Text = BooruWorkbenchModel.TitleSourceName(watchersShown, DisplayedWatcherBinding.Source.ProviderName,
+            titleView.ProviderName, _model.Search.IsBound(titleView)) ?? Texts.T("workview.page.booru");
         _contentSettings.Content = Texts.T("booru.content.title");
         _contentSettings.IsVisible = _model.Services.Content is not null;
         RenderContentProfiles();
