@@ -26,7 +26,9 @@ public partial class MainWindow
         _systemNotifications = new SystemNotificationCoordinator(
             readSettings: () => SystemNotificationSettings.From(_config),
             isInForeground: IsApplicationInForeground,
-            showFallback: ShowSystemNotificationFallback);
+            showFallback: ShowSystemNotificationFallback,
+            resolveIconPath: ResolveSystemNotificationIconPath,
+            runOnUi: action => Dispatcher.UIThread.Post(action));
         _systemNotifications.Activated += OnSystemNotificationActivated;
     }
 
@@ -38,8 +40,21 @@ public partial class MainWindow
             readSettings: () => SystemNotificationSettings.From(_config),
             isInForeground: IsApplicationInForeground,
             showFallback: ShowSystemNotificationFallback,
-            clock: clock);
+            clock: clock,
+            resolveIconPath: ResolveSystemNotificationIconPath,
+            runOnUi: action => Dispatcher.UIThread.Post(action));
         _systemNotifications.Activated += OnSystemNotificationActivated;
+    }
+
+    /// <summary>
+    /// Mascot for the notification: Mila in the dark theme, Simba in the light one. A user-chosen mascot (TS-30) takes
+    /// precedence once the theme settings expose one; until then only the shipped pair is used.
+    /// </summary>
+    private static string? ResolveSystemNotificationIconPath()
+    {
+        bool dark = Desktop.Theming.ThemePreference.IsDark(Application.Current?.ActualThemeVariant);
+        return SystemNotificationIcon.Resolve(dark, customMascotPath: null,
+            System.IO.Path.Combine(ProcessEntry.PayloadDirectory(), "Assets"));
     }
 
     private void DisposeSystemNotifications()
@@ -130,26 +145,28 @@ public partial class MainWindow
         if (!_restoreCompleted || _isClosing || !_session.IsCurrentDownloadCompletionTracking(tracker)) return;
         foreach (CompletedThreadDownload completed in completions)
         {
+            // One event per thread, no thread name: the coordinator bundles them into a single digest.
             SystemNotificationDelivery delivery = NotifyBackgroundOperation(new SystemNotificationRequest(
                 SystemNotificationKind.Download,
                 Texts.T("systemNotify.download.title"),
-                Texts.T("systemNotify.download.threadBody", completed.Label, completed.CompletedMedia),
-                Tag: "download:thread:" + completed.WatchId));
+                string.Empty,
+                Tag: "download:threads",
+                Units: completed.CompletedMedia));
             if (delivery is SystemNotificationDelivery.SuppressedForeground or SystemNotificationDelivery.SuppressedDisabled
-                or SystemNotificationDelivery.SuppressedQuietHours or SystemNotificationDelivery.SuppressedRateLimit)
+                or SystemNotificationDelivery.SuppressedQuietHours)
                 break;
         }
     }
 
-    private void NotifyBackgroundBooruDownloadsCompleted(string sourceName, int savedOriginals)
+    private void NotifyBackgroundBooruDownloadsCompleted(string _, int savedOriginals)
     {
         if (savedOriginals <= 0) return;
-        string label = string.IsNullOrWhiteSpace(sourceName) ? "Booru" : sourceName;
         NotifyBackgroundOperation(new SystemNotificationRequest(
             SystemNotificationKind.Download,
             Texts.T("systemNotify.download.title"),
-            Texts.T("systemNotify.download.booruBody", label, savedOriginals),
-            Tag: "download:booru"));
+            string.Empty,
+            Tag: "download:booru",
+            Units: savedOriginals));
     }
 
     private void NotifyBackgroundManualImportCompleted(ManualImportOutcome outcome)
@@ -160,7 +177,8 @@ public partial class MainWindow
             SystemNotificationKind.Import,
             Texts.T("systemNotify.import.title"),
             Texts.T("systemNotify.import.manualBody", outcome.Batch.Name, imported),
-            Tag: "import:manual"));
+            Tag: "import:manual",
+            Units: imported));
     }
 
     private void NotifyBackgroundVideoImportCompleted(ManualImportBatch batch)

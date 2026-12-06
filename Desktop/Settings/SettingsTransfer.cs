@@ -383,10 +383,12 @@ public static class SettingsTransfer
             SystemNotifyDownloads = source.SystemNotifyDownloads,
             SystemNotifyImports = source.SystemNotifyImports,
             SystemNotifyExports = source.SystemNotifyExports,
+            SystemNotificationsOnlyWhenInBackground = source.SystemNotificationsOnlyWhenInBackground,
+            SystemNotificationDefaultsVersion = source.SystemNotificationDefaultsVersion,
             SystemNotificationQuietHoursEnabled = source.SystemNotificationQuietHoursEnabled,
             SystemNotificationQuietHoursStart = source.SystemNotificationQuietHoursStart,
             SystemNotificationQuietHoursEnd = source.SystemNotificationQuietHoursEnd,
-            SystemNotificationsMaxPerMinute = source.SystemNotificationsMaxPerMinute,
+            SystemNotificationsMinIntervalMinutes = source.SystemNotificationsMinIntervalMinutes,
             ShowBooruTools = source.ShowBooruTools,
             FooterPages = (string[])source.FooterPages.Clone(), // F1: the footer layout of the profile
             ShowFooterNetwork = source.ShowFooterNetwork,

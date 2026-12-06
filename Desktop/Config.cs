@@ -2616,10 +2616,12 @@ namespace MeowChan
                 SystemNotifyDownloads = SystemNotifyDownloads,
                 SystemNotifyImports = SystemNotifyImports,
                 SystemNotifyExports = SystemNotifyExports,
+                SystemNotificationsOnlyWhenInBackground = SystemNotificationsOnlyWhenInBackground,
+                SystemNotificationDefaultsVersion = SystemNotificationDefaultsVersion,
                 SystemNotificationQuietHoursEnabled = SystemNotificationQuietHoursEnabled,
                 SystemNotificationQuietHoursStart = SystemNotificationQuietHoursStart,
                 SystemNotificationQuietHoursEnd = SystemNotificationQuietHoursEnd,
-                SystemNotificationsMaxPerMinute = SystemNotificationsMaxPerMinute,
+                SystemNotificationsMinIntervalMinutes = SystemNotificationsMinIntervalMinutes,
                 IncludePrereleaseUpdates = IncludePrereleaseUpdates,
                 MinimumFreeSpaceGiB = MinimumFreeSpaceGiB,
                 PluginMaximumProductionWorkers = PluginMaximumProductionWorkers,
@@ -3870,6 +3872,9 @@ namespace MeowChan
                     // A profile saved before the field existed predates the reduced work views: tell it once.
                     if (!document.RootElement.TryGetProperty(nameof(WorkViewNoticePending), out _))
                         config.WorkViewNoticePending = true;
+                    // Profiles saved before system notifications became opt-in carry the old default (on) rather than a choice.
+                    config.MigrateLoadedSystemNotificationDefaults(
+                        document.RootElement.TryGetProperty(nameof(SystemNotificationDefaultsVersion), out _));
                 }
                 // These three limits had no maximum before 1.1.0. A larger value an older version saved keeps the
                 // file loadable and is reduced to today's maximum, which is also what was effective for parallel downloads.

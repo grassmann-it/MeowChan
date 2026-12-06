@@ -5,25 +5,34 @@ namespace MeowChan;
 
 public partial class Config
 {
-    public bool SystemNotifyDownloads { get; set; } = true;
-    public bool SystemNotifyImports { get; set; } = true;
-    public bool SystemNotifyExports { get; set; } = true;
+    // Off by default: a notification per finished thread was too noisy (dogfooding). Only an explicit choice turns an event kind on.
+    public bool SystemNotifyDownloads { get; set; }
+    public bool SystemNotifyImports { get; set; }
+    public bool SystemNotifyExports { get; set; }
+    public bool SystemNotificationsOnlyWhenInBackground { get; set; } = true;
+    /// <summary>
+    /// Version of the system notification defaults a profile was saved with. A profile without it predates the
+    /// "off by default" decision, so its stored event switches were never a deliberate choice (they were the old
+    /// default <c>true</c>) and are reset once on load; every later value is an explicit choice and is kept.
+    /// </summary>
+    public int SystemNotificationDefaultsVersion { get; set; } = SystemNotificationDefaultsVersionCurrent;
     public bool SystemNotificationQuietHoursEnabled { get; set; }
     public string SystemNotificationQuietHoursStart { get; set; } = SystemNotificationQuietHoursStartDefault;
     public string SystemNotificationQuietHoursEnd { get; set; } = SystemNotificationQuietHoursEndDefault;
-    public int SystemNotificationsMaxPerMinute { get; set; } = SystemNotificationsMaxPerMinuteDefault;
+    public int SystemNotificationsMinIntervalMinutes { get; set; } = SystemNotificationsMinIntervalMinutesDefault;
 
-    internal const int SystemNotificationsMaxPerMinuteDefault = SystemNotificationSettings.DefaultMaxPerMinute;
-    internal const int SystemNotificationsMaxPerMinuteMinimum = SystemNotificationSettings.MinMaxPerMinute;
-    internal const int SystemNotificationsMaxPerMinuteMaximum = SystemNotificationSettings.MaxMaxPerMinute;
+    internal const int SystemNotificationDefaultsVersionCurrent = 1;
+    internal const int SystemNotificationsMinIntervalMinutesDefault = SystemNotificationSettings.DefaultMinIntervalMinutes;
+    internal const int SystemNotificationsMinIntervalMinutesMinimum = SystemNotificationSettings.MinMinIntervalMinutes;
+    internal const int SystemNotificationsMinIntervalMinutesMaximum = SystemNotificationSettings.MaxMinIntervalMinutes;
     internal const string SystemNotificationQuietHoursStartDefault = SystemNotificationSettings.DefaultQuietHoursStart;
     internal const string SystemNotificationQuietHoursEndDefault = SystemNotificationSettings.DefaultQuietHoursEnd;
 
     private void ValidateSystemNotificationSettings()
     {
-        if (SystemNotificationsMaxPerMinute is < SystemNotificationsMaxPerMinuteMinimum or > SystemNotificationsMaxPerMinuteMaximum)
-            throw new ArgumentOutOfRangeException(nameof(SystemNotificationsMaxPerMinute),
-                "SystemNotificationsMaxPerMinute must be between " + SystemNotificationsMaxPerMinuteMinimum + " and " + SystemNotificationsMaxPerMinuteMaximum + ".");
+        if (SystemNotificationsMinIntervalMinutes is < SystemNotificationsMinIntervalMinutesMinimum or > SystemNotificationsMinIntervalMinutesMaximum)
+            throw new ArgumentOutOfRangeException(nameof(SystemNotificationsMinIntervalMinutes),
+                "SystemNotificationsMinIntervalMinutes must be between " + SystemNotificationsMinIntervalMinutesMinimum + " and " + SystemNotificationsMinIntervalMinutesMaximum + ".");
         if (!SystemNotificationSchedule.TryParseTime(SystemNotificationQuietHoursStart, out _))
             throw new ArgumentOutOfRangeException(nameof(SystemNotificationQuietHoursStart),
                 "SystemNotificationQuietHoursStart must be a valid 24-hour time (HH:mm).");
@@ -32,10 +41,22 @@ public partial class Config
                 "SystemNotificationQuietHoursEnd must be a valid 24-hour time (HH:mm).");
     }
 
+    /// <summary>Resets the event switches of a profile that never recorded the defaults version (see <see cref="SystemNotificationDefaultsVersion"/>).</summary>
+    private void MigrateLoadedSystemNotificationDefaults(bool versionPresent)
+    {
+        if (!versionPresent)
+        {
+            SystemNotifyDownloads = false;
+            SystemNotifyImports = false;
+            SystemNotifyExports = false;
+        }
+        SystemNotificationDefaultsVersion = SystemNotificationDefaultsVersionCurrent;
+    }
+
     private void NormalizeLoadedSystemNotificationSettings()
     {
-        SystemNotificationsMaxPerMinute = Math.Clamp(SystemNotificationsMaxPerMinute,
-            SystemNotificationsMaxPerMinuteMinimum, SystemNotificationsMaxPerMinuteMaximum);
+        SystemNotificationsMinIntervalMinutes = Math.Clamp(SystemNotificationsMinIntervalMinutes,
+            SystemNotificationsMinIntervalMinutesMinimum, SystemNotificationsMinIntervalMinutesMaximum);
         SystemNotificationQuietHoursStart = SystemNotificationSchedule.NormalizeTime(
             SystemNotificationQuietHoursStart, SystemNotificationQuietHoursStartDefault);
         SystemNotificationQuietHoursEnd = SystemNotificationSchedule.NormalizeTime(
@@ -47,9 +68,11 @@ public partial class Config
         SystemNotifyDownloads = source.SystemNotifyDownloads;
         SystemNotifyImports = source.SystemNotifyImports;
         SystemNotifyExports = source.SystemNotifyExports;
+        SystemNotificationsOnlyWhenInBackground = source.SystemNotificationsOnlyWhenInBackground;
+        SystemNotificationDefaultsVersion = source.SystemNotificationDefaultsVersion;
         SystemNotificationQuietHoursEnabled = source.SystemNotificationQuietHoursEnabled;
         SystemNotificationQuietHoursStart = source.SystemNotificationQuietHoursStart;
         SystemNotificationQuietHoursEnd = source.SystemNotificationQuietHoursEnd;
-        SystemNotificationsMaxPerMinute = source.SystemNotificationsMaxPerMinute;
+        SystemNotificationsMinIntervalMinutes = source.SystemNotificationsMinIntervalMinutes;
     }
 }

@@ -2,7 +2,9 @@ using System;
 using System.Globalization;
 using System.IO;
 using Avalonia;
+using System.Collections.Generic;
 using Avalonia.Labs.Notifications;
+using Avalonia.Media.Imaging;
 using MeowChan.Desktop.Localization;
 using Serilog;
 using Tmds.DBus.Protocol;
@@ -108,13 +110,18 @@ internal static class SystemNotificationBootstrap
 internal sealed class AvaloniaLabsNotificationBackend : ISystemNotificationBackend
 {
     private readonly Func<INativeNotificationManager?> _managerProvider;
+    private readonly Func<string, Bitmap?> _loadIcon;
+    private readonly Dictionary<string, Bitmap?> _icons = new(StringComparer.Ordinal);
     private readonly object _sync = new();
     private INativeNotificationManager? _attachedManager;
     private bool _disposed;
 
-    internal AvaloniaLabsNotificationBackend(Func<INativeNotificationManager?>? managerProvider = null)
+    internal AvaloniaLabsNotificationBackend(
+        Func<INativeNotificationManager?>? managerProvider = null,
+        Func<string, Bitmap?>? iconLoader = null)
     {
         _managerProvider = managerProvider ?? (static () => NativeNotificationManager.Current);
+        _loadIcon = iconLoader ?? LoadBitmap;
         _ = ResolveManager();
     }
 
@@ -134,6 +141,8 @@ internal sealed class AvaloniaLabsNotificationBackend : ISystemNotificationBacke
         notification.Title = request.Title;
         notification.Message = request.Message;
         notification.Tag = request.Tag;
+        // The mascot is cosmetic: a missing or undecodable picture must never cost the notification itself.
+        if (ResolveIcon(request.IconPath) is { } icon) notification.Icon = icon;
         notification.Show();
         return true;
     }
@@ -149,7 +158,29 @@ internal sealed class AvaloniaLabsNotificationBackend : ISystemNotificationBacke
             _attachedManager = null;
         }
         if (previous != null) previous.NotificationCompleted -= OnNotificationCompleted;
+        lock (_sync)
+        {
+            foreach (Bitmap? icon in _icons.Values) icon?.Dispose();
+            _icons.Clear();
+        }
     }
+
+    private Bitmap? ResolveIcon(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        lock (_sync)
+        {
+            if (_disposed) return null;
+            if (_icons.TryGetValue(path, out Bitmap? cached)) return cached;
+            Bitmap? loaded = null;
+            try { loaded = _loadIcon(path); }
+            catch (Exception error) { Log.Debug(error, "System notification icon {Path} could not be loaded.", path); }
+            _icons[path] = loaded;
+            return loaded;
+        }
+    }
+
+    private static Bitmap? LoadBitmap(string path) => File.Exists(path) ? new Bitmap(path) : null;
 
     private INativeNotificationManager? ResolveManager()
     {
