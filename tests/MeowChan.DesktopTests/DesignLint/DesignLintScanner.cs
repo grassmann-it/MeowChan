@@ -37,10 +37,12 @@ internal static class DesignRules
     public const string PanelTextStyle = "panel-text-style";
     /// <summary>A non-zero numeric CornerRadius literal (XAML attribute/setter or <c>new CornerRadius(4)</c>) instead of a Workspace.Radius.* / Workspace.Shape.Radius.* role (TS-20).</summary>
     public const string RadiusLiteral = "radius-literal";
+    /// <summary><c>{StaticResource}</c> on a structural token the runtime publishes live (radius roles, control/table sizes, insets, text sizes): the value freezes at startup and ignores shape/density/text changes (TS-70).</summary>
+    public const string StaticStructuralToken = "static-structural-token";
 
     public static readonly string[] All =
     {
-        FontSizeLiteral, FontSizeOffScale, ColorHex, ColorCode, SpacingOffGrid, GlyphIcon, RowHeightLiteral, ControlHeightLiteral, PageInset, PanelTextStyle, RadiusLiteral
+        FontSizeLiteral, FontSizeOffScale, ColorHex, ColorCode, SpacingOffGrid, GlyphIcon, RowHeightLiteral, ControlHeightLiteral, PageInset, PanelTextStyle, RadiusLiteral, StaticStructuralToken
     };
 }
 
@@ -202,9 +204,16 @@ internal static class DesignLintScanner
     /// <summary>The scan with an explicit contract list; an empty list shows every violation the contracts would cover.</summary>
     internal static IReadOnlyList<DesignViolation> ScanFileWith(string relativePath, string content, double[]? typeScale, IReadOnlyList<DesignLayoutContract> contracts, string? mergedInsetOwner = null)
     {
-        if (relativePath == StylesFile) return Array.Empty<DesignViolation>();
-        typeScale ??= FallbackTypeScale;
         bool xaml = relativePath.EndsWith(".axaml", StringComparison.Ordinal);
+        if (relativePath == StylesFile)
+        {
+            // The token file is exempt from the style rules, but its own styles must not freeze live tokens either.
+            string styles = StripXamlComments(content);
+            List<DesignViolation> frozen = new();
+            ScanStaticStructuralTokens(relativePath, styles, new LineIndex(styles), frozen);
+            return frozen;
+        }
+        typeScale ??= FallbackTypeScale;
         string text = xaml ? StripXamlComments(content) : StripCodeComments(content);
         LineIndex lines = new(text);
         List<DesignViolation> found = new();
@@ -215,6 +224,7 @@ internal static class DesignLintScanner
         ScanGlyphs(relativePath, text, xaml, lines, found);
         ScanHeights(relativePath, text, xaml, lines, found);
         ScanRadiusLiterals(relativePath, text, xaml, lines, found);
+        if (xaml) ScanStaticStructuralTokens(relativePath, text, lines, found);
         ScanPanelTextStyles(relativePath, text, xaml, lines, found);
         if (xaml) ScanPageInset(relativePath, text, found, mergedInsetOwner);
         else if (CodePageFiles.Contains(relativePath, StringComparer.Ordinal)) ScanCodePageInset(relativePath, text, found);
@@ -222,6 +232,32 @@ internal static class DesignLintScanner
         if (!xaml) ApplyLayoutContracts(relativePath, text, lines, found, contracts);
 
         return found.Where(v => !IsException(v)).OrderBy(v => v.Line).ToList();
+    }
+
+    private static readonly Regex StaticResourceKey = new(@"\{\s*StaticResource\s+(?<k>[^\s}]+)\s*\}", RegexOptions.Compiled);
+
+    private static readonly Lazy<HashSet<string>> LiveStructuralKeys = new(() =>
+    {
+        // The set comes from what the runtime actually publishes, so a new live token is covered without editing this list.
+        MeowChan.Desktop.Theming.ResolvedDesignTokens tokens = MeowChan.Desktop.Theming.ThemeTokenResolver.Resolve(null, MeowChan.Desktop.Theming.ThemeTokenTheme.Dark, new Config().PersonalDesignTokens).Tokens!;
+        Avalonia.Controls.ResourceDictionary resources = new();
+        MeowChan.Desktop.Theming.DesignTokenRuntime.WriteResources(resources, tokens);
+        return resources.Keys.OfType<string>()
+            .Where(k => resources[k] is double or Avalonia.Thickness or Avalonia.CornerRadius
+                && (k.StartsWith("Workspace.Radius.", StringComparison.Ordinal) || k.StartsWith("Workspace.Size.", StringComparison.Ordinal)
+                    || k.StartsWith("Workspace.Inset.", StringComparison.Ordinal) || k.StartsWith("Workspace.Text.", StringComparison.Ordinal)
+                    || k.StartsWith("Workspace.LineHeight.", StringComparison.Ordinal) || k.EndsWith("CornerRadius", StringComparison.Ordinal)))
+            .ToHashSet(StringComparer.Ordinal);
+    });
+
+    /// <summary>The structural keys the runtime republishes on every appearance change (the keys the static-structural-token rule protects).</summary>
+    internal static IReadOnlyCollection<string> LiveStructuralTokenKeys => LiveStructuralKeys.Value;
+
+    private static void ScanStaticStructuralTokens(string file, string text, LineIndex lines, List<DesignViolation> found)
+    {
+        foreach (Match m in StaticResourceKey.Matches(text))
+            if (LiveStructuralKeys.Value.Contains(m.Groups["k"].Value))
+                found.Add(new DesignViolation(DesignRules.StaticStructuralToken, file, lines.LineOf(m.Index), "StaticResource " + m.Groups["k"].Value));
     }
 
     private static readonly Regex RadiusXaml = new(

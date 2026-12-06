@@ -285,10 +285,38 @@ partial class MainWindow
     }
 
     [Fact]
+    public void StaticResourceOnALiveStructuralTokenIsFlagged()
+    {
+        // TS-70: these keys are republished on every shape/density/text change; a StaticResource freezes them at startup.
+        string[] xaml = Run("Desktop/X.axaml",
+            "<Border CornerRadius=\"{StaticResource Workspace.Radius.Control}\" Padding=\"{StaticResource Workspace.Inset.Message}\" Width=\"{DynamicResource Workspace.Size.Input}\" />"
+            + "<Style Selector=\"Button.x\"><Setter Property=\"Height\" Value=\"{StaticResource Workspace.Size.Input}\" /><Setter Property=\"CornerRadius\" Value=\"{StaticResource Workspace.Radius.None}\" /></Style>");
+        Assert.Equal(new[] { "static-structural-token|StaticResource Workspace.Radius.Control", "static-structural-token|StaticResource Workspace.Size.Input" }, xaml);
+        // The token file itself is checked for this rule only.
+        Assert.Equal("StaticResource Workspace.Size.TableRow", Assert.Single(DesignLintScanner.ScanFile(DesignLintScanner.StylesFile,
+            "<Styles><Style Selector=\"DataGridRow\"><Setter Property=\"Height\" Value=\"{StaticResource Workspace.Size.TableRow}\" />"
+            + "<Setter Property=\"FontSize\" Value=\"19\" /><Setter Property=\"Padding\" Value=\"{StaticResource Workspace.Inset.Message}\" /></Style></Styles>")).Snippet);
+        // Code is not scanned (FindResource at use time is dynamic by nature).
+        Assert.DoesNotContain(Run("Desktop/X.cs", "var r = \"{StaticResource Workspace.Radius.Control}\";"), v => v.StartsWith("static-structural-token", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheLiveStructuralKeySetIsTheOneTheRuntimePublishes()
+    {
+        IReadOnlyCollection<string> keys = DesignLintScanner.LiveStructuralTokenKeys;
+        foreach (string key in new[] { "Workspace.Radius.Control", "Workspace.Radius.Card", "Workspace.Size.Input", "Workspace.Size.TableRow", "Workspace.Inset.Page",
+                     "Workspace.Inset.DialogBody", "Workspace.Text.Body", "Workspace.LineHeight.Body", "MenuFlyoutCornerRadius" })
+            Assert.Contains(key, keys);
+        // Constant structure stays static on purpose.
+        foreach (string key in new[] { "Workspace.Radius.None", "Workspace.Size.ChromeUtility", "Workspace.Size.Icon", "Workspace.Inset.Message" })
+            Assert.DoesNotContain(key, keys);
+    }
+
+    [Fact]
     public void RowAndControlHeightsMustBeTokens()
     {
         string[] xaml = Run("Desktop/X.axaml",
-            "<DataGrid RowHeight=\"44\" /><Button Height=\"34\" /><Image Height=\"34\" /><TextBox MinHeight=\"{StaticResource Workspace.Size.Input}\" />"
+            "<DataGrid RowHeight=\"44\" /><Button Height=\"34\" /><Image Height=\"34\" /><TextBox MinHeight=\"{DynamicResource Workspace.Size.Input}\" />"
             + "<Style Selector=\"Button.x\"><Setter Property=\"MinHeight\" Value=\"28\" /></Style>");
         Assert.Equal(new[] { "row-height-literal|RowHeight=\"44\"", "control-height-literal|Button Height=\"34\"", "control-height-literal|Button style MinHeight=\"28\"" },
             xaml);

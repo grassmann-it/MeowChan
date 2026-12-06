@@ -9,7 +9,7 @@
                         <Style Selector="Button.reader-reply-card">
                             <Setter Property="Background" Value="{DynamicResource Reader.Code}" />
                             <Setter Property="BorderThickness" Value="0" />
-                            <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+                            <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Control}" />
                             <Setter Property="Padding" Value="8,4" />
                             <Setter Property="MinHeight" Value="0" />
                             <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
@@ -376,7 +376,7 @@
                     </controls:HeaderBar>
                     <!-- WV3: the work view and available width decide what sits under More. The sidebar group always stays on the bar. -->
                     <desktop:ActionToolBar x:Name="ReaderToolbar" AutomationProperties.AutomationId="ReaderToolbar" PrioritizedOverflow="True">
-                        <desktop:ActionToolBar.Styles><Style Selector=":is(Button)"><Setter Property="MinWidth" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" /></Style></desktop:ActionToolBar.Styles>
+                        <desktop:ActionToolBar.Styles><Style Selector=":is(Button)"><Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" /></Style></desktop:ActionToolBar.Styles>
                     <desktop:ArchiveThreadFavoriteButton x:Name="ArchiveCurrentThreadFavorite" wv:WorkViewElement.Id="reader.toolbar.thread-favorite" />
                     <!-- URSA-12: explicit skip preserves the displayed post on missing group targets. -->
                     <Button x:Name="ReaderSkipUnavailableGroupMember" wv:WorkViewElement.Id="reader.toolbar.skip-unavailable" IsVisible="False" Click="OnSkipUnavailableGroupMember" />
@@ -478,7 +478,7 @@
                                     <Grid RowDefinitions="Auto,*,Auto">
                                         <Border x:Name="ReaderNewPostsBar" IsVisible="False" Margin="8,4"
                                                 Background="{DynamicResource Workspace.Card}"
-                                                CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="8,4">
+                                                CornerRadius="{DynamicResource Workspace.Radius.Control}" Padding="8,4">
                                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                 <Button x:Name="ReaderShowNewPosts" wv:WorkViewElement.Id="reader.status.show-new-posts"
                                                         Classes="subtle" IsVisible="False" VerticalAlignment="Center" Click="OnShowReaderUpdates" />
@@ -536,7 +536,7 @@
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Card}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Edge}" />
                                                         <Setter Property="BorderThickness" Value="1" />
-                                                        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+                                                        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Control}" />
                                                         <Setter Property="Margin" Value="8,4" />
                                                         <Setter Property="Padding" Value="2,0" />
                                                     </Style>
@@ -544,7 +544,7 @@
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Card}" />
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Edge}" />
                                                         <Setter Property="BorderThickness" Value="1" />
-                                                        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+                                                        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Control}" />
                                                     </Style>
                                                     <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
                                                         <Setter Property="Background" Value="{DynamicResource Reader.HoverCard}" />
@@ -767,10 +767,10 @@
                                             <TextBlock x:Name="ArchiveNoPosts" Tag="archive.noPosts" Classes="reader-muted localized" TextWrapping="Wrap" Margin="16" />
                                             <!-- One accent wash for the post a jump lands on (fades out once in 400 ms; never per post). -->
                                             <Border x:Name="ReaderJumpFlash" IsVisible="False" IsHitTestVisible="False" Opacity="0" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                    CornerRadius="{StaticResource Workspace.Radius.Control}" Background="{DynamicResource Reader.Link}" />
+                                                    CornerRadius="{DynamicResource Workspace.Radius.Control}" Background="{DynamicResource Reader.Link}" />
                                             <!-- P3: the quoted post is outlined while its reference is hovered or focused (one overlay, no animation, never per post). -->
                                             <Border x:Name="ReaderQuoteHighlight" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                    CornerRadius="{StaticResource Workspace.Radius.Control}" BorderThickness="2" BorderBrush="{DynamicResource Reader.Link}" />
+                                                    CornerRadius="{DynamicResource Workspace.Radius.Control}" BorderThickness="2" BorderBrush="{DynamicResource Reader.Link}" />
                                             </Grid>
                                             <Border x:Name="ReaderReferencePane" Grid.Row="1" Grid.Column="1" IsVisible="False" ZIndex="1"
                                                     AutomationProperties.AutomationId="ReaderReferencePane"
@@ -797,7 +797,7 @@
                                             <!-- An external link opens only after this confirmation: the full address, its host in ASCII form and highlighted. -->
                                             <Border x:Name="ReaderLinkDialog" Grid.RowSpan="2" Grid.ColumnSpan="2" Margin="0,0,0,8" IsVisible="False" Background="{DynamicResource Workspace.Scrim}" ZIndex="5">
                                                 <Border Background="{DynamicResource Workspace.Card}" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="1"
-                                                        CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="16" MaxWidth="520" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        CornerRadius="{DynamicResource Workspace.Radius.Control}" Padding="16" MaxWidth="520" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                     <StackPanel Spacing="{StaticResource Workspace.Space.12}">
                                                         <!-- MD4 overlay header: the question, then the cross (cancel) at the right edge like a dialog (HeaderBar end slot, OverlayFrame). -->
                                                         <controls:HeaderBar x:Name="ReaderLinkHeader">
@@ -818,7 +818,7 @@
                                         </Grid>
                                         <Border x:Name="ReaderReplyDraftPanel" Grid.Row="2" IsVisible="False"
                                                 Background="{DynamicResource Workspace.Card}" Padding="8" Margin="8,0,8,8"
-                                                CornerRadius="{StaticResource Workspace.Radius.Control}">
+                                                CornerRadius="{DynamicResource Workspace.Radius.Control}">
                                             <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                                 <TextBlock x:Name="ReaderReplyDraftLabel" Classes="section-title localized" Tag="reader.replyDraft.title" TextWrapping="Wrap" />
                                                 <TextBox x:Name="ReaderReplyDraftText" AutomationProperties.AutomationId="ReaderReplyDraftText"
@@ -942,7 +942,7 @@
                                  pointer: it stays open while the pointer is on it, and a click opens the quoted post. -->
                             <Popup x:Name="QuotePreviewPopup" Placement="Bottom" IsLightDismissEnabled="False">
                                 <Border x:Name="QuotePreviewCard" Background="{DynamicResource Reader.Card}" BorderBrush="{DynamicResource Reader.Link}" Cursor="Hand"
-                                        BorderThickness="1" CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="12,8" MaxWidth="480" MaxHeight="320">
+                                        BorderThickness="1" CornerRadius="{DynamicResource Workspace.Radius.Control}" Padding="12,8" MaxWidth="480" MaxHeight="320">
                                     <StackPanel x:Name="QuotePreviewContent" Spacing="{StaticResource Workspace.Space.4}">
                                         <Panel x:Name="QuotePreviewMediaHost" IsVisible="False" HorizontalAlignment="Left" />
                                         <TextBlock x:Name="QuotePreviewHeader" Classes="reader-author" TextWrapping="Wrap" />
@@ -966,8 +966,8 @@
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <StackPanel.Styles>
                                             <Style Selector="Button">
-                                                <Setter Property="Width" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
-                                                <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" />
+                                                <Setter Property="Width" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
+                                                <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" /><Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
                                                 <Setter Property="Padding" Value="4" /><Setter Property="VerticalAlignment" Value="Center" />
                                                 <Setter Property="Focusable" Value="False" /><Setter Property="IsTabStop" Value="False" />
                                             </Style>

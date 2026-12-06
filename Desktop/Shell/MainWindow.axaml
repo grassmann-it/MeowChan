@@ -509,7 +509,7 @@
                                 </StackPanel>
                                 <SelectableTextBlock x:Name="InspectorContext" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
                                 <Border x:Name="InspectorErrorSection" wv:WorkViewElement.Id="downloads.inspector.error"
-                                        Classes="workspace-status-warning" Padding="8" CornerRadius="{StaticResource Workspace.Radius.Control}"
+                                        Classes="workspace-status-warning" Padding="8" CornerRadius="{DynamicResource Workspace.Radius.Control}"
                                         AutomationProperties.LiveSetting="Polite" IsVisible="False">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                         <SelectableTextBlock x:Name="InspectorError" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />

@@ -367,7 +367,7 @@ public sealed class ReaderPostSurfaceTests
         XElement readerToolbar = Assert.Single(page.Descendants(Desktop + "ActionToolBar").Where(element =>
             (string?)element.Attribute(X + "Name") == "ReaderToolbar"));
         XElement readerToolbarStyle = Assert.Single(readerToolbar.Descendants(Desktop + "ActionToolBar.Styles").Elements(A + "Style"));
-        Assert.Equal("{StaticResource Workspace.Size.Input}", Setting(readerToolbarStyle, "Height"));
+        Assert.Equal("{DynamicResource Workspace.Size.Input}", Setting(readerToolbarStyle, "Height"));
     }
 
     private static XElement PostRoot()
