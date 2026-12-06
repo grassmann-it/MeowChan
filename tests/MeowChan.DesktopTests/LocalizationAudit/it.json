@@ -155,5 +155,11 @@
   "viewer.video.volume": {"text": "Volume", "reason": "Same-spelling Italian term “Volume” in this context."},
   "viewer.view.zoomAnnounce": {"text": "Zoom {0}%", "reason": "Established zoom term followed by the scale as a percentage."},
   "workview.overview.page.media": {"text": "Media", "reason": "Existing media term in the locale."},
-  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."}
+  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
+  "perf.unit.perMinute": {"text": "/min", "reason": "Per-minute unit suffix; the abbreviation “min” is identical in this language."},
+  "perf.span.minutes": {"text": "\u2212{0}\u00A0min", "reason": "Minus sign, count and the minute abbreviation “min”, identical in this language."},
+  "perf.span.seconds": {"text": "\u2212{0}\u00A0s", "reason": "Minus sign, count and the SI second symbol “s”."},
+  "perf.duration.hoursMinutes": {"text": "{0}\u00A0h\u00A0{1}\u00A0min", "reason": "Hour symbol “h” and minute abbreviation “min” are identical in this language."},
+  "perf.duration.minutesSeconds": {"text": "{0}\u00A0min\u00A0{1}\u00A0s", "reason": "Minute abbreviation “min” and SI second symbol “s” are identical in this language."},
+  "perf.duration.seconds": {"text": "{0}\u00A0s", "reason": "Count and the SI second symbol “s”."}
 }

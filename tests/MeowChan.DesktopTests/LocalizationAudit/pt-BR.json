@@ -164,5 +164,11 @@
   "workview.overview.page.downloads": {"text": "Downloads", "reason": "Established download term in Brazilian Portuguese."},
   "workview.overview.page.plugins": {"text": "Plugins", "reason": "Established extension term in Brazilian Portuguese."},
   "workview.overview.page.status": {"text": "Status", "reason": "Same-spelling Brazilian Portuguese term “Status” in this context."},
-  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."}
+  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
+  "perf.unit.perMinute": {"text": "/min", "reason": "Per-minute unit suffix; the abbreviation “min” is identical in this language."},
+  "perf.span.minutes": {"text": "\u2212{0}\u00A0min", "reason": "Minus sign, count and the minute abbreviation “min”, identical in this language."},
+  "perf.span.seconds": {"text": "\u2212{0}\u00A0s", "reason": "Minus sign, count and the SI second symbol “s”."},
+  "perf.duration.hoursMinutes": {"text": "{0}\u00A0h\u00A0{1}\u00A0min", "reason": "Hour symbol “h” and minute abbreviation “min” are identical in this language."},
+  "perf.duration.minutesSeconds": {"text": "{0}\u00A0min\u00A0{1}\u00A0s", "reason": "Minute abbreviation “min” and SI second symbol “s” are identical in this language."},
+  "perf.duration.seconds": {"text": "{0}\u00A0s", "reason": "Count and the SI second symbol “s”."}
 }
