@@ -439,6 +439,9 @@ internal sealed partial class DesktopSessionHost
     {
         _folderSourceHasher?.NoteActivity();
         Interlocked.Exchange(ref _photoActivity, System.Diagnostics.Stopwatch.GetTimestamp());
+        // A paused native read may already hold the pixel reservation shared with visible thumbnails.
+        // Cancel this pass so it unwinds now; the worker retries only once input is idle again.
+        DeferPhotoBackground();
     }
 
     /// <summary>Pauses or resumes the background pass (this session only).</summary>

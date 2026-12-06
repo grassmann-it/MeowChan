@@ -51,6 +51,7 @@ internal sealed partial class DesktopSessionHost
     internal Func<MediaLibraryEntry, CancellationToken, Task>? BeforePhotoOriginalForTests { get; set; }
     internal Action<MediaLibraryEntry>? PhotoOriginalOpenedForTests { get; set; }
     internal Action<int>? PhotoReadReservedForTests { get; set; }
+    internal Func<CancellationToken, Task>? AfterBackgroundPhotoPixelAdmissionForTests { get; set; }
 
     internal Task<PhotoHashSearchResult> FindSimilarPhotosAsync(MediaLibraryEntry source, CancellationToken token = default)
     {
@@ -534,7 +535,8 @@ internal sealed partial class DesktopSessionHost
                 if (decode)
                 {
                     using BudgetedMediaReadStream input = new(verified, reserve, token, nativeCallbacks: true);
-                    hash = await PhotoHashDecoder.DecodeAsync(input, options.MaxPixels, options.DecodeBytes, pixels.AcquireAsync, token)
+                    hash = await PhotoHashDecoder.DecodeAsync(input, options.MaxPixels, options.DecodeBytes, pixels.AcquireAsync, token,
+                        background ? AfterBackgroundPhotoPixelAdmissionForTests : null)
                         .ConfigureAwait(false);
                     input.CheckRead();
                 }

@@ -11,6 +11,8 @@ namespace MeowChan.DesktopTests;
 
 public sealed class PhotoHashSessionTests
 {
+    private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
+
     [Fact]
     public async Task OldProfileDoesNotCreateACacheWithoutOptIn()
     {
@@ -42,7 +44,6 @@ public sealed class PhotoHashSessionTests
 
         BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
         SetCeiling(change == "profile" ? BooruPostClaimRating.Explicit : BooruPostClaimRating.General);
-        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
         await SeedAsync("101", BooruPostClaimRating.General);
         await SeedAsync("102", change == "profile" ? BooruPostClaimRating.Explicit : BooruPostClaimRating.General);
 
@@ -57,7 +58,7 @@ public sealed class PhotoHashSessionTests
         Assert.Equal(0, match.Distance);
         Assert.Equal("102", match.Entry.BooruPostId);
         long cold = Interlocked.Read(ref reserved);
-        Assert.True(cold > 2 * png.Length); // two SHA verifications plus the decoder's reads
+        Assert.True(cold > 2 * Png.Length); // two SHA verifications plus the decoder's reads
         PhotoHashSearchResult warm = await host.FindSimilarPhotosAsync(source, deadline.Token);
         Assert.Equal(0, Assert.Single(warm.Matches).Distance);
         if (OperatingSystem.IsLinux()) Assert.Equal(cold, Interlocked.Read(ref reserved));
@@ -110,10 +111,10 @@ public sealed class PhotoHashSessionTests
 
         async Task SeedAsync(string id, BooruPostClaimRating rating)
         {
-            using MemoryStream image = new(png);
+            using MemoryStream image = new(Png);
             MediaCommitResult result = await new MediaStore().CommitLocalFileAsync(Path.Combine(downloads, id), "original.png",
-                BooruMediaIdentity.MediaIdentifier(id), "original.png", image, Convert.ToHexStringLower(SHA256.HashData(png)),
-                png.Length, CancellationToken.None);
+                BooruMediaIdentity.MediaIdentifier(id), "original.png", image, Convert.ToHexStringLower(SHA256.HashData(Png)),
+                Png.Length, CancellationToken.None);
             SetRating(id, rating);
             catalog.LinkLocalAsset("danbooru", id, result.AssetId!, result.Path);
         }
@@ -129,6 +130,53 @@ public sealed class PhotoHashSessionTests
             using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
             host.LocalMediaContent.Publish(store.SaveAdmitted(new(ceiling, string.Empty, []), store.Load().Revision, writer));
         }
+    }
+
+    [Fact]
+    public async Task UserActivityReleasesBackgroundPixelsForAWaitingThumbnail()
+    {
+        using TempDirectory profile = new();
+        string downloads = Path.Combine(profile.Path, "downloads");
+        new Config
+        {
+            DownloadPath = downloads, SaveUrlsOnExit = false, PhotoHashEnabled = true, BackgroundProfileEnabled = true
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
+        await host.StartAsync().WaitAsync(deadline.Token);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+        using MemoryStream image = new(Png);
+        MediaCommitResult result = await new MediaStore().CommitLocalFileAsync(Path.Combine(downloads, "101"), "original.png",
+            BooruMediaIdentity.MediaIdentifier("101"), "original.png", image, Convert.ToHexStringLower(SHA256.HashData(Png)),
+            Png.Length, deadline.Token);
+        catalog.UpsertPost(new("danbooru", "101", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g"),
+            DateTimeOffset.UtcNow);
+        catalog.LinkLocalAsset("danbooru", "101", result.AssetId!, result.Path);
+
+        TaskCompletionSource<CancellationToken> admitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.AfterBackgroundPhotoPixelAdmissionForTests = token =>
+        {
+            admitted.TrySetResult(token);
+            return release.Task.WaitAsync(token);
+        };
+        host.SetWindowHiddenInTray(false);
+        try
+        {
+            CancellationToken background = await admitted.Task.WaitAsync(deadline.Token);
+            PixelDecodeAdmission pixels = PixelDecodeAdmission.Shared;
+            Task<IDisposable> thumbnail = pixels.AcquireAsync(pixels.BudgetBytes, deadline.Token);
+            bool waited = !thumbnail.IsCompleted;
+            host.NoteFolderSourceActivity();
+            bool cancelled = background.IsCancellationRequested;
+            release.TrySetResult();
+            using IDisposable lease = await thumbnail;
+            Assert.True(waited);
+            Assert.True(cancelled);
+        }
+        finally { release.TrySetResult(); }
     }
 
     private static DesktopSessionHost Open(string path) => new(path, [],
