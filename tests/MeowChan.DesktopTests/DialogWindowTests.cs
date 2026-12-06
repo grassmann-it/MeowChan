@@ -153,6 +153,7 @@ public sealed class DialogWindowTests
     [Fact]
     public void FooterPutsThePrimaryActionRightMostAndKeepsTheOtherOrder()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         Button primary = new() { Name = "Primary" }, first = new() { Name = "First" }, second = new() { Name = "Second" };
         primary.Classes.Add("danger");
         Assert.Equal(new Control[] { first, second, primary }, DialogFooter.Order(primary, new Control[] { first, primary, second }));
@@ -344,6 +345,7 @@ public sealed class DialogWindowTests
     [Fact]
     public void AStatusAboveTheActionsKeepsTheFullWidthAndTheActionOrder()
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         TextBlock status = new() { Name = "Outcome" };
         Button first = new(), primary = new();
         Border footer = DialogFooter.Build(primary, new Control[] { first }, status, statusAbove: true);

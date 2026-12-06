@@ -89,7 +89,6 @@ internal sealed record PlatformManner(
 internal static class PlatformManners
 {
     private static readonly AsyncLocal<PlatformDesktop?> TestOverride = new();
-    private static PlatformDesktop? s_processOverrideForTests;
 
     /// <summary>Immutable lookup table of all supported desktop profiles; allocated once per process.</summary>
     internal static IReadOnlyDictionary<PlatformDesktop, PlatformManner> Table { get; } = new Dictionary<PlatformDesktop, PlatformManner>
@@ -148,7 +147,7 @@ internal static class PlatformManners
         Environment.GetEnvironmentVariable);
 
     /// <summary>The running desktop profile (detected once at startup; tests may override per async flow).</summary>
-    internal static PlatformDesktop CurrentDesktop => TestOverride.Value ?? s_processOverrideForTests ?? DetectedDesktop;
+    internal static PlatformDesktop CurrentDesktop => TestOverride.Value ?? DetectedDesktop;
 
     /// <summary>The active platform manners entry for the running desktop.</summary>
     internal static PlatformManner Current => For(CurrentDesktop);
@@ -229,9 +228,6 @@ internal static class PlatformManners
         return string.Create(CultureInfo.InvariantCulture,
             $"desktop={manner.Desktop} | corners={manner.WindowCorners} | material={manner.MaterialOnE2} | dialogButtons={manner.DialogButtons} | accentSource={manner.SystemAccent} | shortcuts={manner.ShortcutDisplay}");
     }
-
-    /// <summary>Test seam: pins the profile for the whole test process so results do not depend on the host desktop (null restores detection).</summary>
-    internal static void SetProcessDefaultForTests(PlatformDesktop? desktop) => s_processOverrideForTests = desktop;
 
     internal static IDisposable OverrideForTests(PlatformDesktop desktop)
     {

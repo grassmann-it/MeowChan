@@ -104,6 +104,7 @@ public sealed class AdmissionDialogsUx11Tests
     [Fact]
     public void BoardArchiveUsesLeadingFooterIconsEmptyStateEllipsisTooltipsAndActivatesRowsWithEnterAndDoubleClick() => Run(() =>
     {
+        using IDisposable desktop = PlatformManners.OverrideForTests(PlatformDesktop.LinuxGnome);
         var emptyBoard = new BoardArchiveLocation("empty", new Uri("https://boards.4chan.org/empty/archive"));
         var populatedBoard = new BoardArchiveLocation("g", new Uri("https://boards.4chan.org/g/archive"));
         var existing = new BoardArchiveThread("123", "https://boards.4chan.org/g/thread/123");

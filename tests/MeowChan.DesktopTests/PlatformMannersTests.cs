@@ -103,12 +103,15 @@ public sealed class PlatformMannersTests
     }
 
     [Fact]
-    public void TheOverrideIsScopedAndRestoresTheProcessDefault()
+    public void TheOverrideIsScopedAndRestoresTheDetectedDesktop()
     {
-        PlatformDesktop before = PlatformManners.CurrentDesktop;
-        using (PlatformManners.OverrideForTests(PlatformDesktop.Windows))
-            Assert.Equal(PlatformDesktop.Windows, PlatformManners.CurrentDesktop);
-        Assert.Equal(before, PlatformManners.CurrentDesktop);
+        PlatformDesktop detected = PlatformManners.DetectDesktop(
+            OperatingSystem.IsWindows(), OperatingSystem.IsMacOS(), OperatingSystem.IsLinux(), Environment.GetEnvironmentVariable);
+        Assert.Equal(detected, PlatformManners.CurrentDesktop);
+        PlatformDesktop other = detected == PlatformDesktop.Windows ? PlatformDesktop.MacOS : PlatformDesktop.Windows;
+        using (PlatformManners.OverrideForTests(other))
+            Assert.Equal(other, PlatformManners.CurrentDesktop);
+        Assert.Equal(detected, PlatformManners.CurrentDesktop);
     }
 
     [Theory]

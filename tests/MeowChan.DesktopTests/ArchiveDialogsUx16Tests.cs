@@ -426,7 +426,9 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.True(previous.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
             Assert.True(next.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
             Assert.Contains("primary", select.Classes);
-            Assert.Equal(new Control[] { select, close }, actions.Children.ToArray());
+            Control[] expected = PlatformManners.CurrentDesktop is PlatformDesktop.Windows or PlatformDesktop.LinuxKde
+                ? [select, close] : [close, select];
+            Assert.Equal(expected, actions.Children.ToArray());
         }
         finally
         {
