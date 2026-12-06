@@ -36,6 +36,38 @@ public sealed class ArchivePreviewTests
     }
 
     [Fact]
+    public async Task PartialArchiveWithoutOpeningPostKeepsPreviewTextButNoOpeningText()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+        await catalog.CaptureAsync(new CapturedThreadSnapshot(Id, "https://example.test/b/thread/42", "",
+            ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory.Path,
+            [new CapturedPost("43", 1, PostFieldPresence.Html, Html: "a reply")]));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        ArchiveThreadPreview preview = Assert.Single(await reader.ReadThreadPreviewsAsync([Id])).Value;
+
+        Assert.Equal("a reply", preview.FirstCapturedText);
+        Assert.Equal("", preview.OpeningText);
+        // List title and reader title agree: no OP means the source/board/number identity, never the reply text.
+        Assert.Equal("custom /b/ 42", ThreadTitleText.Display(Id, "", preview.OpeningText));
+    }
+
+    [Fact]
+    public async Task OpeningTextIsSetWhenTheFirstPostIsTheOpeningPost()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+        await catalog.CaptureAsync(new CapturedThreadSnapshot(Id, "https://example.test/b/thread/42", "",
+            ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory.Path,
+            [new CapturedPost("42", 0, PostFieldPresence.Html, Html: "op text"),
+             new CapturedPost("43", 1, PostFieldPresence.Html, Html: "reply")]));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        Assert.Equal("op text", Assert.Single(await reader.ReadThreadPreviewsAsync([Id])).Value.OpeningText);
+    }
+
+    [Fact]
     public async Task MissingThreadsAndEmptyRegistrationsAreHandledWithoutFullThreadRead()
     {
         using TempDirectory directory = new();

@@ -274,6 +274,7 @@ public partial class ArchivePage : UserControl
                 return new ArchiveThreadRow(summary, pending.Work.GetValueOrDefault(summary.Url))
                 {
                     PreviewText = preview?.FirstCapturedText ?? string.Empty,
+                    OpeningText = preview?.OpeningText ?? string.Empty,
                     // The opening post's media in position order: the row shows the first one that is saved (ArchivePage.SelectListPreview).
                     PreviewAttachment = preview is { Attachments.Count: > 0 }
                         ? CreateListPreviewRow(summary, preview.FirstPostId, preview.Attachments) : null

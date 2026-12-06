@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace MeowChan.Archive;
 
@@ -10,6 +11,9 @@ namespace MeowChan.Archive;
 internal static class ThreadTitleText
 {
     internal const int MaximumTextElements = 160;
+
+    private static readonly Regex VisibleNoise = new(@">>>?(?:/[A-Za-z0-9_]+/)?\d*|(?:https?://|www\.)\S+",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromMilliseconds(250));
 
     // Position zero is not proof of an OP: partial responses can start with a reply.
     // The current source contract has no separate OP identifier. Only use an exact
@@ -40,6 +44,8 @@ internal static class ThreadTitleText
     internal static string FromPlainText(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        // Visible quote links (">>9", ">>>/g/123") and spelled-out URLs are navigation, not a title.
+        text = VisibleNoise.Replace(text, " ");
         StringBuilder line = new();
         bool space = false;
         foreach (Rune rune in text.EnumerateRunes())

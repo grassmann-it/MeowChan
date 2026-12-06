@@ -23,8 +23,7 @@ public sealed class ThreadDisplayTitleTests
     {
         string title = View("", "<p><a href=\"#p9\" class=\"quotelink\">&gt;&gt;9</a> Hello<br>world &amp; more</p>").DisplayTitle;
         Assert.Equal(title, ThreadTitleText.Display(Id, null, ArchiveText.PlainText("<p><a href=\"#p9\" class=\"quotelink\">&gt;&gt;9</a> Hello<br>world &amp; more</p>")));
-        Assert.Contains("Hello world & more", title);
-        Assert.DoesNotContain("<", title);
+        Assert.Equal("Hello world & more", title);
     }
 
     [Fact]
@@ -41,6 +40,14 @@ public sealed class ThreadDisplayTitleTests
         Assert.Equal("4chan /g/ 123", View("", null).DisplayTitle);
         Assert.Equal("4chan /g/ 123", ThreadTitleText.Display(Id, " ", " "));
     }
+
+    [Theory]
+    [InlineData(">>9 Hello", "Hello")]
+    [InlineData(">>>/g/123 Hello see https://example.test/a?b=1 now", "Hello see now")]
+    [InlineData("Hello www.example.test/x", "Hello")]
+    [InlineData(">>9 >>10", "4chan /g/ 123")]
+    public void QuoteReferencesAndUrlsAreNotPartOfTheTitle(string text, string expected) =>
+        Assert.Equal(expected, ThreadTitleText.Display(Id, "", text));
 
     [Fact]
     public void ArchiveRowAndDownloadUseTheSameFunction()
