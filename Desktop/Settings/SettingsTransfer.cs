@@ -264,6 +264,8 @@ public static class SettingsTransfer
             SidebarPreviewMaximumPixels = source.SidebarPreviewMaximumPixels,
             PostFilterRuleLimit = source.PostFilterRuleLimit,
             HiddenPostLimit = source.HiddenPostLimit,
+            DeletionMarkLimit = source.DeletionMarkLimit,
+            DeletionMarkFileLimitMiB = source.DeletionMarkFileLimitMiB,
             QuickTagSuggestionCount = source.QuickTagSuggestionCount,
             QuickTagPanelSuggestionLimit = source.QuickTagPanelSuggestionLimit,
             QuickTagRecentCount = source.QuickTagRecentCount,

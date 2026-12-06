@@ -40,7 +40,7 @@ internal sealed partial class MediaLibraryTileView
         if (DataContext is MediaLibraryTileRow row) EditTags?.Invoke(row, this);
     }
 
-    // The badges that act: the untagged mark and the tag count edit the tags, the queue badge opens the Tagging page; every other badge is only drawn.
+    // The badges that act: the untagged mark and the tag count edit the tags, the queue badge opens the Tagging page; every other badge (including deletion mark) is display-only.
     internal bool IsBadgeAction(MediaBadgeId id) => id switch
     {
         MediaBadgeId.Untagged or MediaBadgeId.TagCount => EditTags != null && DataContext is MediaLibraryTileRow,
@@ -50,7 +50,8 @@ internal sealed partial class MediaLibraryTileView
 
     internal void OnBadgeActivated(MediaBadgeId id)
     {
-        if (id == MediaBadgeId.Queued) OpenTagging?.Invoke(); else RequestTagEditor();
+        if (id == MediaBadgeId.Queued) OpenTagging?.Invoke();
+        else if (id is MediaBadgeId.Untagged or MediaBadgeId.TagCount) RequestTagEditor();
     }
 
     // The menu of a tag chip: show only the media with the tag, hide them, copy the name (the same entries as the tag picker's).

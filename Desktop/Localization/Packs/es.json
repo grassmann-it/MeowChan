@@ -7442,6 +7442,15 @@
     "settings.effects.disableOnBatteryOrRdp": "Desactivar efectos con batería o escritorio remoto",
     "settings.effects.disableOnBatteryOrRdp.hint": "Desactiva automáticamente los efectos visuales con batería, en modo de ahorro de energía o durante sesiones de escritorio remoto (RDP).",
     "budgets.viewerBackdropCacheEntries": "Caché del fondo desenfocado del visor",
-    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fondos desenfocados mantenidos en memoria para cambiar rápido de imagen (predeterminado {0}, {1}–{2}; 0 desactiva la caché)."
+    "budgets.viewerBackdropCacheEntriesHint": "Número máximo de fondos desenfocados mantenidos en memoria para cambiar rápido de imagen (predeterminado {0}, {1}–{2}; 0 desactiva la caché).",
+    "budgets.deletionMarkLimit": "Marcas de eliminación",
+    "budgets.deletionMarkLimitHint": "Número máximo de medios marcados para eliminar. Un valor menor conserva las marcas existentes y solo detiene las nuevas; quitar una marca siempre funciona. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.deletionMarkFileLimitMiB": "Tamaño del archivo de marcas de eliminación (MiB)",
+    "budgets.deletionMarkFileLimitMiBHint": "Límite de tamaño para las nuevas marcas de eliminación. Una escritura que no agranda el archivo siempre se permite. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "gallery.deleteMark.error.reason.invalid": "las marcas de eliminación guardadas son ilegibles o no son compatibles",
+    "gallery.deleteMark.error.reason.io": "no se pudo escribir en la carpeta del perfil",
+    "gallery.deleteMark.error.reason.other": "el perfil está ocupado o no está disponible",
+    "limit.deletionMarkEntries": "Se alcanzó el límite de {0} marcas de eliminación. Aumenta «{1}» en {2}; las marcas existentes se conservan y quitarlas sigue funcionando.",
+    "limit.deletionMarkFile": "El archivo de marcas de eliminación alcanzó su límite de tamaño de {0}. Aumenta «{1}» en {2}; quitar marcas sigue funcionando."
   }
 }

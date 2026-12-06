@@ -7307,6 +7307,15 @@
     "settings.effects.disableOnBatteryOrRdp": "バッテリー駆動時やリモートデスクトップ時にエフェクトを無効化",
     "settings.effects.disableOnBatteryOrRdp.hint": "バッテリー駆動時、省電力モード中、またはリモートデスクトップ（RDP）セッション中に視覚効果を自動的にオフにします。",
     "budgets.viewerBackdropCacheEntries": "ぼかしビューアー背景キャッシュ",
-    "budgets.viewerBackdropCacheEntriesHint": "素早い切り替えのためにメモリ上に保持するぼかし背景の最大数です（既定 {0}、{1}〜{2}、0 でキャッシュを無効化）。"
+    "budgets.viewerBackdropCacheEntriesHint": "素早い切り替えのためにメモリ上に保持するぼかし背景の最大数です（既定 {0}、{1}〜{2}、0 でキャッシュを無効化）。",
+    "budgets.deletionMarkLimit": "削除予定マーク",
+    "budgets.deletionMarkLimitHint": "削除予定にできるメディアの最大数です。下げても既存のマークは保持され、新規のマークだけが止まります。マークの解除は常に可能です。既定値: {0}。範囲: {1}–{2}。",
+    "budgets.deletionMarkFileLimitMiB": "削除予定マークファイルのサイズ (MiB)",
+    "budgets.deletionMarkFileLimitMiBHint": "新しい削除予定マークのサイズ上限です。ファイルが大きくならない書き込みは常に許可されます。既定値: {0} MiB。範囲: {1}–{2} MiB。",
+    "gallery.deleteMark.error.reason.invalid": "保存済みの削除予定マークを読み取れないか、未対応です",
+    "gallery.deleteMark.error.reason.io": "プロフィールフォルダーに書き込めませんでした",
+    "gallery.deleteMark.error.reason.other": "プロフィールが使用中か、利用できません",
+    "limit.deletionMarkEntries": "削除予定マークが上限の{0}件に達しました。{2} の「{1}」を引き上げてください。既存のマークは残り、解除は引き続き可能です。",
+    "limit.deletionMarkFile": "削除予定マークのファイルがサイズ上限の{0}に達しました。{2} の「{1}」を引き上げてください。マークの解除は引き続き可能です。"
   }
 }

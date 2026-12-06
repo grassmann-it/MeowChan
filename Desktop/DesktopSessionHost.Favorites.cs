@@ -80,6 +80,8 @@ internal sealed partial class DesktopSessionHost
         limits.ReaderGroups = Config.ReaderGroupLimit;
         limits.PostFilterRules = Config.PostFilterRuleLimit;
         limits.HiddenPosts = Config.HiddenPostLimit;
+        limits.DeletionMarkEntries = Config.DeletionMarkLimit;
+        limits.DeletionMarkFileBytes = (long)Config.DeletionMarkFileLimitMiB * 1024 * 1024;
         limits.TagQueueEntries = Config.TagQueueLimit;
         limits.TagQueueFileBytes = (long)Config.TagQueueFileLimitMiB * 1024 * 1024;
         limits.TagQueueHistory = Config.TagQueueHistory;

@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 
 namespace MeowChan;
 
@@ -92,6 +93,16 @@ public partial class MainWindow
         return _session.IsMediaRejected(entry, boundary);
     }
 
+    /// <summary>A localized reason for a refused or failed save; the store's English exception text is never shown.</summary>
+    internal static string SaveFailureReason(Exception error) => StoreLimitText.Describe(error) is { } limit
+        ? limit
+        : Texts.T(error switch
+        {
+            InvalidDataException => "gallery.deleteMark.error.reason.invalid",
+            IOException or UnauthorizedAccessException => "gallery.deleteMark.error.reason.io",
+            _ => "gallery.deleteMark.error.reason.other"
+        });
+
     private async Task SetGalleryMediaRejectedAsync(GalleryEntry entry, bool marked)
     {
         if (_isClosing || MediaRejectStore.KeyOf(entry) == null || !AllowsLocalGalleryEntry(entry)) return;
@@ -104,7 +115,7 @@ public partial class MainWindow
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             if (!_isClosing && AllowsLocalGalleryEntry(entry))
-                ShowNotification(Texts.T("notification.error"), Texts.T("gallery.deleteMark.error.save", error.Message),
+                ShowNotification(Texts.T("notification.error"), Texts.T("gallery.deleteMark.error.save", SaveFailureReason(error)),
                     NotificationType.Warning, operation: "gallery.delete-mark");
         }
     }
@@ -123,7 +134,7 @@ public partial class MainWindow
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             if (!_isClosing && hostCurrent() && presentationCurrent())
-                ShowNotification(Texts.T("notification.error"), Texts.T("gallery.deleteMark.error.save", error.Message),
+                ShowNotification(Texts.T("notification.error"), Texts.T("gallery.deleteMark.error.save", SaveFailureReason(error)),
                     NotificationType.Warning, operation: "media.delete-mark");
             return;
         }
