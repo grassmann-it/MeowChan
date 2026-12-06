@@ -5137,6 +5137,7 @@
     "stats.persistError": "无法保存统计：{0}",
     "stats.requestsRate": "每秒 {0} 次",
     "stats.reset": "重置",
+    "stats.copyTable": "复制表格 (TSV)",
     "stats.reset.cancel": "取消",
     "stats.reset.confirm": "立即重置",
     "stats.reset.done": "统计已重置。",

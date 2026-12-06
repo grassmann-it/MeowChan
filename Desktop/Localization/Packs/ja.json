@@ -5117,6 +5117,7 @@
     "stats.persistError": "統計を保存できませんでした: {0}",
     "stats.requestsRate": "毎秒 {0} 件",
     "stats.reset": "リセット",
+    "stats.copyTable": "表をコピー (TSV)",
     "stats.reset.cancel": "キャンセル",
     "stats.reset.confirm": "今すぐリセット",
     "stats.reset.done": "統計をリセットしました。",

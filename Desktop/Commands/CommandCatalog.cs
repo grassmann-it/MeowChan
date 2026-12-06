@@ -451,6 +451,7 @@ public static class CommandCatalog
         new("rules.copy-summary", "command.rules.copy-summary", "Copy rule summary", "Regelzusammenfassung kopieren", "copy", null, CommandScope.Application, new[] { "rules-overview-row" }),
         new("statistics.copy-row", "command.statistics.copy-row", "Copy row", "Zeile kopieren", "copy", "Primary+C", CommandScope.Application, new[] { "statistics-table" }, new[] { "statistics" }),
         new("statistics.copy-source", "command.statistics.copy-source", "Copy source name", "Quellennamen kopieren", "copy", null, CommandScope.Application, new[] { "statistics-table" }, new[] { "statistics" }),
+        new("statistics.copy-table", "stats.copyTable", "Copy table (TSV)", "Tabelle kopieren (TSV)", "clipboard", null, CommandScope.Application, new[] { "statistics-table" }, new[] { "statistics" }),
         new("statistics.reset", "command.statistics.reset", "Reset statistics…", "Statistik zurücksetzen…", "rotate-ccw", null, CommandScope.Application, new[] { "statistics-table" }, new[] { "statistics" }),
         new("archive.copy-filter", "command.archive.copy-filter", "Copy filter text", "Filtertext kopieren", "copy", null, CommandScope.Archive, new[] { "archive-active-filter-chip" }),
         new("tags.filter-toggle", "command.tags.filter-toggle", "Switch include / exclude", "Zwischen Einschließen und Ausschließen wechseln", "refresh-cw", null, CommandScope.Archive | CommandScope.Media, new[] { "archive-active-filter-chip" }),

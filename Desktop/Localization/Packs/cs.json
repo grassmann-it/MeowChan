@@ -5236,6 +5236,7 @@
     "stats.persistError": "Statistiky se nepodařilo uložit: {0}",
     "stats.requestsRate": "{0} za sekundu",
     "stats.reset": "Vynulovat",
+    "stats.copyTable": "Kopírovat tabulku (TSV)",
     "stats.reset.cancel": "Zrušit",
     "stats.reset.confirm": "Vynulovat nyní",
     "stats.reset.done": "Statistiky byly vynulovány.",

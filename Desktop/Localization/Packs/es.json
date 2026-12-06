@@ -2722,6 +2722,7 @@
     "stats.total": "Total",
     "stats.sources.empty": "Aún no se ha contado tráfico.",
     "stats.reset": "Restablecer",
+    "stats.copyTable": "Copiar tabla (TSV)",
     "stats.reset.question": "¿Restablecer las estadísticas? Se eliminarán los contadores y el historial. Esta acción no se puede deshacer.",
     "stats.reset.confirm": "Restablecer ahora",
     "stats.reset.cancel": "Cancelar",

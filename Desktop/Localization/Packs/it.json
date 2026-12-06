@@ -5174,6 +5174,7 @@
     "stats.persistError": "Impossibile salvare le statistiche: {0}",
     "stats.requestsRate": "{0} al secondo",
     "stats.reset": "Azzera",
+    "stats.copyTable": "Copia tabella (TSV)",
     "stats.reset.cancel": "Annulla",
     "stats.reset.confirm": "Azzera ora",
     "stats.reset.done": "Statistiche azzerate.",

@@ -5238,6 +5238,7 @@
     "stats.persistError": "Nie udało się zapisać statystyk: {0}",
     "stats.requestsRate": "{0} na sekundę",
     "stats.reset": "Resetuj",
+    "stats.copyTable": "Kopiuj tabelę (TSV)",
     "stats.reset.cancel": "Anuluj",
     "stats.reset.confirm": "Resetuj teraz",
     "stats.reset.done": "Statystyki zresetowano.",

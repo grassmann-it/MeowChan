@@ -2722,6 +2722,7 @@
     "stats.total": "Total",
     "stats.sources.empty": "Aucun trafic compté pour le moment.",
     "stats.reset": "Réinitialiser",
+    "stats.copyTable": "Copier le tableau (TSV)",
     "stats.reset.question": "Réinitialiser les statistiques ? Les compteurs et l’historique seront supprimés. Cette action est irréversible.",
     "stats.reset.confirm": "Réinitialiser maintenant",
     "stats.reset.cancel": "Annuler",
