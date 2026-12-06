@@ -86,11 +86,10 @@ internal sealed class ReaderDayCalendarView : StackPanel
         previous.Click += (_, _) => Step(CalendarMove.PreviousMonth);
 
         Button next = new();
-        Path arrow = WorkspaceIcons.Create(WorkspaceIcons.ChevronLeft);
-        arrow.RenderTransformOrigin = RelativePoint.Center;
-        arrow.RenderTransform = new ScaleTransform(-1, 1); // the right chevron is the left one mirrored
-        next.Content = arrow;
         WorkspaceIcons.MakeSquare(next, WorkspaceIcons.ChevronLeft, Texts.T("readerThreadInfo.cal.nextMonth"));
+        // The right chevron is the left one mirrored, bent onto the icon MakeSquare installed (as in the filmstrip): mirrored before
+        // MakeSquare, the transform hung on a Path that the call may replace with its own.
+        if (next.Content is Path arrow) { arrow.RenderTransformOrigin = RelativePoint.Center; arrow.RenderTransform = new ScaleTransform(-1, 1); }
         AutomationProperties.SetAutomationId(next, "ReaderDayCalendarNextMonth");
         next.Click += (_, _) => Step(CalendarMove.NextMonth);
 

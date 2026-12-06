@@ -316,6 +316,38 @@ public sealed class ReaderDayCalendarTests
         Assert.Equal([0.16, 0.32, 0.52, 0.74], MeowChan.Desktop.Controls.ReaderDayCalendarView.IntensityOpacity);
     }
 
+    [Fact]
+    public void TheNextMonthChevronIsTheLeftOneMirroredSoItPointsRight()
+    {
+        MeowChan.Desktop.Controls.ReaderDayCalendarView view = new(Model(DayOfWeek.Monday, null, Day(D(2026, 12, 1), 1, "a")));
+
+        // RW1: the mirror must sit on the icon MakeSquare installed, or "next month" points the way "previous month" does.
+        Avalonia.Controls.Button next = Buttons(view).Single(button =>
+            Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "ReaderDayCalendarNextMonth");
+        Avalonia.Controls.Shapes.Path chevron = Assert.IsType<Avalonia.Controls.Shapes.Path>(next.Content);
+        Assert.Equal(MeowChan.Desktop.Controls.WorkspaceIcons.ChevronLeft, MeowChan.Desktop.Controls.WorkspaceIcons.KeyOf(chevron));
+        Avalonia.Media.ScaleTransform mirror = Assert.IsType<Avalonia.Media.ScaleTransform>(chevron.RenderTransform);
+        Assert.Equal(-1, mirror.ScaleX);
+        Assert.Equal(1, mirror.ScaleY);
+        Assert.Equal(Avalonia.RelativePoint.Center, chevron.RenderTransformOrigin);
+
+        // The month before keeps the drawn chevron untouched: that one really points left.
+        Avalonia.Controls.Button previous = Buttons(view).Single(button =>
+            Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "ReaderDayCalendarPreviousMonth");
+        Avalonia.Controls.Shapes.Path left = Assert.IsType<Avalonia.Controls.Shapes.Path>(previous.Content);
+        Assert.Null(left.RenderTransform);
+    }
+
+    /// <summary>The buttons of a freshly built, never shown view: every panel owns its children before any layout.</summary>
+    private static IEnumerable<Avalonia.Controls.Button> Buttons(Avalonia.Controls.Control control)
+    {
+        if (control is Avalonia.Controls.Button button) yield return button;
+        if (control is not Avalonia.Controls.Panel panel) yield break;
+        foreach (Avalonia.Controls.Control? child in panel.Children)
+            if (child is not null)
+                foreach (Avalonia.Controls.Button found in Buttons(child)) yield return found;
+    }
+
     private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative));
 }
