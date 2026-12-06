@@ -33,16 +33,18 @@ internal static class DesktopLog
         StringBuilder? redacted = null;
         int copyFrom = 0;
         int searchFrom = 0;
+        bool inQuery = false;
         while (true)
         {
             int start = FindHttpStart(text, searchFrom);
             if (start < 0) break;
+            if (start != searchFrom) inQuery = false;
             int tokenEnd = FindHttpTokenEnd(text, start);
 
             string? replacement = AddressRedaction(text, start, tokenEnd);
             if (replacement is null)
             {
-                searchFrom = RedactQueryValues(text, start, tokenEnd, ref redacted, ref copyFrom);
+                searchFrom = RedactQueryValues(text, start, tokenEnd, ref inQuery, ref redacted, ref copyFrom);
                 continue;
             }
 
@@ -52,6 +54,7 @@ internal static class DesktopLog
             redacted.Append(replacement);
             copyFrom = lineEnd;
             searchFrom = lineEnd;
+            inQuery = false;
         }
 
         return redacted == null ? text : redacted.Append(text, copyFrom, text.Length - copyFrom).ToString();
@@ -134,11 +137,15 @@ internal static class DesktopLog
 
     private static bool IsAuthorityPunctuation(char value) => value is '.' or ',' or ';' or '!' or ')' or ']' or '}';
 
-    private static int RedactQueryValues(string text, int start, int tokenEnd, ref StringBuilder? redacted, ref int copyFrom)
+    private static int RedactQueryValues(string text, int start, int tokenEnd, ref bool inQuery,
+        ref StringBuilder? redacted, ref int copyFrom)
     {
         int cursor = start;
-        while (cursor < tokenEnd && text[cursor] is not ('?' or '#')) cursor++;
-        if (cursor == tokenEnd || text[cursor] == '#') return tokenEnd;
+        // An embedded URL can continue an outer query value even when it has no query of its own.
+        while (cursor < tokenEnd && text[cursor] is not ('?' or '#') && !(inQuery && text[cursor] == '&')) cursor++;
+        if (cursor == tokenEnd) return tokenEnd;
+        inQuery = text[cursor] != '#';
+        if (!inQuery) return tokenEnd;
 
         while (++cursor < tokenEnd)
         {
@@ -167,6 +174,7 @@ internal static class DesktopLog
 
             if (cursor == tokenEnd || text[cursor] == '#') break;
         }
+        if (cursor < tokenEnd && text[cursor] == '#') inQuery = false;
         return tokenEnd;
     }
 
