@@ -288,7 +288,7 @@ public sealed partial class MediaStore
         bool indented;
         try
         {
-            await using FileStream stream = guardedOpen == null
+            using FileStream stream = guardedOpen == null
                 ? OpenManifestRead(path, root, allowRecall) : guardedOpen(() => OpenManifestRead(path, root, allowRecall));
             readHandleIdentity ??= RegularProfileFile.TryGetIdentity;
             RegularProfileFileIdentity? opened = readHandleIdentity(stream);

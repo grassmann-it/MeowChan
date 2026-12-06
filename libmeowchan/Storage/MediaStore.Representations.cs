@@ -205,10 +205,11 @@ public sealed partial class MediaStore
         string path = Path.Combine(directory, blob.RelativeFileName);
         ArchiveExportMetadataFile.RejectLinks(directory);
         ValidateCandidateRegularFile(path);
-        FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        FileStream? owned = null;
         try
         {
+            FileStream stream = owned = new(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
             if (stream.Length != actual.Length) throw new InvalidDataException("The derived file changed length.");
             using IncrementalHash sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using IncrementalHash md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
@@ -238,8 +239,11 @@ public sealed partial class MediaStore
                 || Convert.ToBase64String(md5.GetHashAndReset()) != actual.Md5
                 || Convert.ToBase64String(sha1.GetHashAndReset()) != actual.Sha1 || png != null && !png.IsValid)
                 throw new InvalidDataException("The derived file does not match its recorded integrity or structure.");
-            ct.ThrowIfCancellationRequested(); stream.Position = 0; return stream;
+            ct.ThrowIfCancellationRequested();
+            stream.Position = 0;
+            owned = null; // Only the verified, rewound handle transfers to the caller.
+            return stream;
         }
-        catch { await stream.DisposeAsync().ConfigureAwait(false); throw; }
+        finally { owned?.Dispose(); }
     }
 }

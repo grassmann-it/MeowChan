@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
 using MeowChan.Http;
+using MeowChan.Persistence;
 
 namespace MeowChan.Transfer;
 
@@ -42,7 +43,9 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
     private readonly FileStream _file;
     private readonly string _path;
     private readonly Dictionary<string, TransferZipEntry> _payloads;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    // The last lease/waiter releases the semaphore. Dispose can serialize with copies
+    // without disposing a semaphore that still has a pending waiter.
+    private static readonly KeyedGate StageHandles = new(StringComparer.Ordinal);
     private int _disposeRequested;
     private bool _disposed;
     // Non-null only for a thread slice: a borrowed, non-owning view of an already validated parent stage.
@@ -183,9 +186,12 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
             // Reuse the same bounded ZIP reader. No raw handle or package-supplied path escapes.
             IReadOnlyList<TransferZipEntry> entries = await NativeTransferZip.ReadDirectoryAsync(file, limits, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+#pragma warning disable CA2000 // The returned result owns the stage; all earlier exits clean the file below.
             NativeTransferImportStage stage = new(file, path, inspection.Package!, copied, entries);
+#pragma warning restore CA2000
+            result = new(stage, NativeTransferStageError.None);
             file = null; ownsPath = false; // Transfer the exact handle and cleanup duty, not just its path.
-            return result = new(stage, NativeTransferStageError.None);
+            return result;
         }
         catch (OperationCanceledException)
         {
@@ -203,7 +209,7 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
             bool retained = false;
             if (file != null)
             {
-                try { await file.DisposeAsync().ConfigureAwait(false); }
+                try { file.Dispose(); }
                 catch (Exception error) when (CleanupError(error)) { retained = true; }
             }
             if (ownsPath) retained |= !DeleteOwnStage(path);
@@ -232,8 +238,7 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
         if (sha256 == null || !_payloads.TryGetValue(sha256, out TransferZipEntry? entry))
             throw new ArgumentException("The payload does not belong to this stage.", nameof(sha256));
         cancellationToken.ThrowIfCancellationRequested();
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        using (await StageHandles.EnterAsync(_path, cancellationToken).ConfigureAwait(false))
         {
             ThrowIfDisposing();
             if (!destination.CanWrite) throw new ArgumentException("An unpublished writable stream is required.", nameof(destination));
@@ -264,15 +269,13 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
                 throw new InvalidDataException("The staged payload differs from its validated bytes.");
             return measured;
         }
-        finally { _gate.Release(); }
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_parent != null) { Interlocked.Exchange(ref _disposeRequested, 1); return; } // Borrowed view: parent owns file and cleanup.
         Interlocked.Exchange(ref _disposeRequested, 1);
-        await _gate.WaitAsync().ConfigureAwait(false);
-        try
+        using (await StageHandles.EnterAsync(_path).ConfigureAwait(false))
         {
             if (_disposed) return;
             _disposed = true;
@@ -280,7 +283,6 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
             catch (Exception error) when (CleanupError(error)) { StageRetained = true; }
             StageRetained |= !DeleteOwnStage(_path);
         }
-        finally { _gate.Release(); }
     }
 
     private void ThrowIfDisposing()

@@ -52,9 +52,8 @@ public static class ArchiveCollectionExportMetadataFile
                 FileInfo info = new(file);
                 if (info.Length > MaxFileBytes || files.Count >= MaxFiles)
                     throw new InvalidDataException("Export inventory exceeds its safety limits.");
-                await using FileStream input = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
                 files.Add(new ArchiveExportFile(relative, info.Length,
-                    Convert.ToHexString(await ArchiveExportMetadataFile.HashFileAsync(input, token).ConfigureAwait(false))));
+                    Convert.ToHexString(await ArchiveExportMetadataFile.HashFileAsync(file, token).ConfigureAwait(false))));
             }
         }
         ArchiveCollectionExportMetadata metadata = new(1, id, generation, members, DateTimeOffset.UtcNow, options,
@@ -158,8 +157,7 @@ public static class ArchiveCollectionExportMetadataFile
             }
             if (info.Length > MaxFileBytes) throw new InvalidDataException("An export file exceeds its safety limit.");
             if (info.Length != file.Length) modified.Add(file.Path);
-            await using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
-            string hash = Convert.ToHexString(await ArchiveExportMetadataFile.HashFileAsync(input, token).ConfigureAwait(false));
+            string hash = Convert.ToHexString(await ArchiveExportMetadataFile.HashFileAsync(path, token).ConfigureAwait(false));
             observed.Append(file.Path).Append(':').Append(hash).Append(';');
             if (!hash.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase) && !modified.Contains(file.Path)) modified.Add(file.Path);
         }
@@ -191,9 +189,8 @@ public static class ArchiveCollectionExportMetadataFile
                     extra.Add(relative);
                     FileInfo info = new(path);
                     if (info.Length > MaxFileBytes) throw new InvalidDataException("An extra export file exceeds its safety limit.");
-                    await using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
                     extraObservations.Add(relative + ":" + info.Length + ":" + Convert.ToHexString(
-                        await ArchiveExportMetadataFile.HashFileAsync(input, token).ConfigureAwait(false)));
+                        await ArchiveExportMetadataFile.HashFileAsync(path, token).ConfigureAwait(false)));
                 }
             }
         }

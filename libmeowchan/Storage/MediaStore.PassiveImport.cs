@@ -174,7 +174,7 @@ public sealed partial class MediaStore
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string temporary = Path.Combine(directory, ".meowchan-payload-" + Guid.NewGuid().ToString("N") + ".part");
-                await using (FileStream output = OpenCandidateNewFile(temporary))
+                using (FileStream output = OpenCandidateNewFile(temporary))
                 {
                     TransferMeasuredBlob measured = await stage.CopyPayloadToAsync(group.Key, output, cancellationToken).ConfigureAwait(false);
                     if (measured != package.Envelope.MeasuredPayloads[group.Key]) throw new InvalidDataException("The payload changed.");

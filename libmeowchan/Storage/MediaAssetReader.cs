@@ -246,7 +246,7 @@ public sealed class MediaAssetSnapshot
         }
         finally
         {
-            if (ownedStream != null) await ownedStream.DisposeAsync().ConfigureAwait(false);
+            ownedStream?.Dispose();
         }
         return verifiedStream;
     }

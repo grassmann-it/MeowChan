@@ -56,9 +56,8 @@ public static class ArchiveExportMetadataFile
                 FileInfo info = new(file);
                 if (info.Length > MaxFileBytes || files.Count >= MaxFiles)
                     throw new InvalidDataException("Export inventory exceeds its safety limits.");
-                await using FileStream input = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
                 files.Add(new ArchiveExportFile(relative, info.Length,
-                    Convert.ToHexString(await HashFileAsync(input, token).ConfigureAwait(false))));
+                    Convert.ToHexString(await HashFileAsync(file, token).ConfigureAwait(false))));
             }
         }
         ArchiveExportMetadata metadata = new(1, id, generation, view.Summary.Id, view.Summary.Url,
@@ -150,8 +149,7 @@ public static class ArchiveExportMetadataFile
             }
             if (info.Length > MaxFileBytes) throw new InvalidDataException("An export file exceeds its safety limit.");
             if (info.Length != file.Length) modified.Add(file.Path);
-            await using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
-            string hash = Convert.ToHexString(await HashFileAsync(input, token).ConfigureAwait(false));
+            string hash = Convert.ToHexString(await HashFileAsync(path, token).ConfigureAwait(false));
             observed.Append(file.Path).Append(':').Append(hash).Append(';');
             if (!hash.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase) && !modified.Contains(file.Path)) modified.Add(file.Path);
         }
@@ -189,6 +187,13 @@ public static class ArchiveExportMetadataFile
         foreach (string item in extraObservations.OrderBy(item => item, StringComparer.Ordinal)) observed.Append(item).Append(';');
         return new ArchiveExportInspection(metadata, root, modified, extra.OrderBy(path => path, StringComparer.Ordinal).ToArray())
         { ObservedFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(observed.ToString()))) };
+    }
+
+    internal static async Task<byte[]> HashFileAsync(string path, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
+        return await HashFileAsync(input, token).ConfigureAwait(false);
     }
 
     internal static async Task<byte[]> HashFileAsync(FileStream input, CancellationToken token)
