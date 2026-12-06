@@ -84,12 +84,12 @@ internal sealed class MediaConflictsDialog : Window
         Title = Texts.T("transfer.conflicts.title");
         Opened += async (_, _) => await LoadAsync(append: false);
         Closed += (_, _) => { _closed = true; Texts.Changed -= OnLanguageChanged; _lifetime.Cancel(); _lifetime.Dispose(); };
-        // Escape first withdraws a pending confirmation (discard, promote or reclaim), then closes.
+        // Escape first withdraws a pending confirmation (discard, promote or reclaim), stays open while busy, then closes.
         DialogEscape.Attach(this, () =>
         {
             if (_busy || (_confirming == null && _confirmingPromote == null && _reclaimQuote == null)) return false;
             _confirming = null; _confirmingPromote = null; _reclaimQuote = null; Render(); return true;
-        });
+        }, isBusy: () => _busy);
         Texts.Changed += OnLanguageChanged;
         Render();
     }
