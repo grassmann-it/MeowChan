@@ -11,7 +11,7 @@ namespace MeowChan.Desktop;
 
 /// <summary>
 /// One tile of the tagging page's grid (TG1): the preview (the media page's thumbnail path), the shared media badges on the corners of the
-/// tile's slot (<see cref="TaggingTileBadges"/>, MB1b; the same place on every tile of a row, the play mark on the picture), a selection check and, under the picture, the entry's number (bold with a mark where the
+/// tile's slot (<see cref="TaggingTileBadges"/>, MB1b; the same place on every tile of a row, the play mark on the picture), a selection check and, under the picture, the entry's number (semibold with a mark where the
 /// walk continues) and its file name. Built once per container and filled from the <see cref="TaggingQueueRow"/> it is given. The tile's
 /// name for assistive technology and its tooltip are <see cref="TaggingQueueRow.TileName"/> (the badges' sentence is part of it; the badge
 /// view itself is not in the accessibility tree and takes no focus); the selection is the list item's (the check only repeats it, never colour alone).
@@ -25,12 +25,12 @@ internal sealed class TaggingQueueTileView : Border
     private readonly TaggingTileBadges _badges = new();
     private readonly Border _selected = WorkspaceChips.CreateSelectionCheck("TaggingTileSelected");
     private readonly TextBlock _name = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
-    // The number is a caption (MB1b): "#3", bold and marked where "continue" starts.
+    // The number is a caption (MB1b): "#3", semibold and marked where "continue" starts.
     private readonly TextBlock _number = new() { MaxLines = 1, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0), Classes = { "tnum" } };
     private readonly TaggingQueueNextMarker _next = new();
     private readonly TextBlock _group = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, Classes = { "muted" } };
     /// <summary>The space the selection check keeps from the slot's right edge when no badge sits in that corner (dip).</summary>
-    internal const double CheckInset = 4, CheckGap = 4;
+    internal const double CheckInset = WorkspaceMetrics.Space4, CheckGap = WorkspaceMetrics.Space4;
     private IDisposable? _selection;
 
     internal TaggingQueueTileView(TaggingThumbnails? thumbnails = null, Func<TagQueueItem, int?>? tagCount = null, MediaTileAppearance appearance = default,
@@ -49,7 +49,7 @@ internal sealed class TaggingQueueTileView : Border
         AutomationProperties.SetAccessibilityView(_preview, AccessibilityView.Raw);
         _selected.HorizontalAlignment = HorizontalAlignment.Right;
         _selected.VerticalAlignment = VerticalAlignment.Top;
-        _selected.Margin = new Thickness(0, 4, CheckInset, 0);
+        _selected.Margin = new Thickness(0, WorkspaceMetrics.Space4, CheckInset, 0);
         AutomationProperties.SetAccessibilityView(_number, AccessibilityView.Raw);
         // The badge view lies over the whole slot (the picture is letterboxed inside it): its corners are the slot's, so every tile carries them at one height.
         Grid picture = new() { Children = { _preview, _badges.View, _selected } };
@@ -99,7 +99,7 @@ internal sealed class TaggingQueueTileView : Border
         PlaceCheck();
         _name.Text = row?.Name;
         _number.Text = row == null ? null : "#" + row.NumberText;
-        _number.FontWeight = row?.Next == true ? FontWeight.Bold : FontWeight.Normal;
+        _number.FontWeight = row?.Next == true ? FontWeight.SemiBold : FontWeight.Normal;
         _next.Show(row?.Next == true);
         _group.Text = row?.GroupText;
         // The row's sentence plus the badges' sentence (kept by the badges until the state or the language changes).
@@ -122,6 +122,6 @@ internal sealed class TaggingQueueTileView : Border
     {
         double reach = TaggingTileBadges.TopRightReach(_badges.View.Plan, _preview.Bounds.Width);
         double inset = reach > 0 ? reach + CheckGap : CheckInset;
-        if (_selected.Margin.Right != inset) _selected.Margin = new Thickness(0, 4, inset, 0);
+        if (_selected.Margin.Right != inset) _selected.Margin = new Thickness(0, WorkspaceMetrics.Space4, inset, 0);
     }
 }
