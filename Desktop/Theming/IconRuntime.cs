@@ -144,7 +144,7 @@ internal static class IconRuntime
     {
         ThemeVariant variant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
         Color ink = Application.Current is { } app && app.TryGetResource(NativeInkResource, variant, out object? value)
-            && value is Color color ? color : dark ? Colors.WhiteSmoke : Colors.Black;
+            && value is Color color ? color : default;
         return GetBitmap(role, ink, NativeSize);
     }
 
