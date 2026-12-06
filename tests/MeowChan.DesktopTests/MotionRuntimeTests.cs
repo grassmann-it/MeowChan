@@ -3,7 +3,9 @@ using System.Text.Json;
 using System.Xml.Linq;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Styling;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
@@ -17,6 +19,54 @@ namespace MeowChan.DesktopTests;
 public sealed class MotionRuntimeTests
 {
     private static readonly XNamespace A = "https://github.com/avaloniaui";
+
+    [Fact]
+    public void TheVisibleImageUsesTheMotionScaleOfItsOwnVariantBeforeTheRenderCallback() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string? environment = Environment.GetEnvironmentVariable("MEOWCHAN_MOTION");
+        string? reduced = Environment.GetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION");
+        MotionCategorySwitches switches = MotionRuntime.Switches;
+        var image = new Image();
+        var window = new Window { Width = 200, Height = 120, Content = image, RequestedThemeVariant = ThemeVariant.Light };
+        try
+        {
+            Environment.SetEnvironmentVariable("MEOWCHAN_MOTION", "on");
+            Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", null);
+            MotionRuntime.SetCategories(MotionCategorySwitches.Default);
+            ThemeTokenParseResult parsed = ThemeTokenDocumentFile.Parse("""
+                {"format":"meowchan-theme","version":2,"tokens":1,"base":"Light",
+                 "meta":{"id":"fixture.still","name":"Still","version":"1.0.0"},"motion":{"scale":0}}
+                """u8.ToArray());
+            Assert.True(parsed.Success);
+            var light = new ResourceDictionary();
+            DesignTokenRuntime.WriteResources(light, ThemeTokenResolver.Resolve(parsed.Document, ThemeTokenTheme.Light, PersonalDesignOverrides.Empty).Tokens!);
+            window.Resources.ThemeDictionaries[ThemeVariant.Light] = light;
+            var dark = new ResourceDictionary();
+            DesignTokenRuntime.WriteResources(dark, DesignTokenCatalog.BuiltIn(ThemeTokenTheme.Dark));
+            window.Resources.ThemeDictionaries[ThemeVariant.Dark] = dark;
+
+            var source = new DrawingImage();
+            window.Show();
+            Assert.True(image.IsEffectivelyVisible);
+            ImageFade.Show(image, source, arrivedAsync: true);
+            Assert.Same(source, image.Source);
+            Assert.Equal(1, image.Opacity);
+            Assert.DoesNotContain(ImageFade.FadeClass, image.Classes);
+
+            window.RequestedThemeVariant = ThemeVariant.Dark;
+            Assert.Equal(ThemeVariant.Dark, image.ActualThemeVariant);
+            ImageFade.Show(image, source, arrivedAsync: true);
+            Assert.Equal(0, image.Opacity);
+        }
+        finally
+        {
+            window.Close();
+            MotionRuntime.SetCategories(switches);
+            Environment.SetEnvironmentVariable("MEOWCHAN_MOTION", environment);
+            Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", reduced);
+        }
+    });
 
     [Theory]
     [InlineData(false, true, true, true, (int)MotionCategory.Feedback, false)]

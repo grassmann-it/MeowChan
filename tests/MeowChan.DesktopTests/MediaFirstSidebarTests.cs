@@ -163,6 +163,56 @@ public sealed class MediaFirstSidebarTests
     }
 
     [Fact]
+    public void OverlayBarsWaitForTheResolvedFadeOnlyWhileSurfaceMotionIsEnabled() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var picture = new RenderTargetBitmap(new PixelSize(600, 900));
+        var panel = new ReaderMediaSidebar();
+        panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarAutoHide = true });
+        panel.Describe("No. 7", "portrait.png", "", true);
+        panel.ShowPicture(picture, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity);
+        var window = new Window { Width = 320, Height = 800, Content = panel };
+        string? environment = Environment.GetEnvironmentVariable("MEOWCHAN_MOTION");
+        string? reduced = Environment.GetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION");
+        MotionCategorySwitches switches = MotionRuntime.Switches;
+        try
+        {
+            Environment.SetEnvironmentVariable("MEOWCHAN_MOTION", "on");
+            Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", null);
+            MotionRuntime.SetCategories(MotionCategorySwitches.Default);
+            ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark,
+                new PersonalDesignOverrides(MotionScale: 1.5)).Tokens!;
+            DesignTokenRuntime.WriteResources(window.Resources, tokens);
+            Assert.True(tokens.Motion.Normal > TimeSpan.FromMilliseconds(120));
+            window.Show();
+            Settle(window);
+
+            long start = System.Diagnostics.Stopwatch.GetTimestamp() + 10 * System.Diagnostics.Stopwatch.Frequency;
+            Assert.True(panel.HeaderRow.IsEffectivelyVisible);
+            panel.ObserveIdle(start);
+            panel.ObserveIdle(start + System.Diagnostics.Stopwatch.Frequency * 130 / 1000);
+            Assert.True(panel.HeaderRow.IsEffectivelyVisible);
+            panel.ObserveIdle(start + System.Diagnostics.Stopwatch.Frequency);
+            Assert.False(panel.HeaderRow.IsEffectivelyVisible);
+
+            MotionRuntime.SetCategories(new MotionCategorySwitches(Surfaces: false));
+            MotionPolicy.Apply(window);
+            panel.RevealBars();
+            Assert.True(panel.HeaderRow.IsEffectivelyVisible);
+            panel.ObserveIdle(start + 2 * System.Diagnostics.Stopwatch.Frequency);
+            Assert.False(panel.HeaderRow.IsEffectivelyVisible);
+            Assert.False(panel.Details.IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+            MotionRuntime.SetCategories(switches);
+            Environment.SetEnvironmentVariable("MEOWCHAN_MOTION", environment);
+            Environment.SetEnvironmentVariable("MEOWCHAN_REDUCED_MOTION", reduced);
+        }
+    });
+
+    [Fact]
     public void HidingAndRevealingBothBarsPreservesImageBoundsAndCloseTarget() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

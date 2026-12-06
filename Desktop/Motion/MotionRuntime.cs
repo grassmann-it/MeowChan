@@ -66,6 +66,16 @@ internal static class MotionRuntime
     /// <summary>True when <paramref name="category"/> must not move now (policy and factor 0 first, then the category switch).</summary>
     internal static bool IsOff(MotionCategory category) => MotionPolicy.DecorationsOff || !_switches.IsEnabled(category);
 
+    /// <summary>The NormalOpacity transition duration for this control's effective variant and category.</summary>
+    internal static TimeSpan NormalDuration(Control control, MotionCategory category)
+    {
+        if (IsOff(category)) return TimeSpan.Zero;
+        if (control.TryFindResource(DesignTokenKeys.MotionNormalDuration, control.ActualThemeVariant, out object? value)
+            && value is TimeSpan duration)
+            return duration;
+        return DesignTokenRuntime.Current(control.ActualThemeVariant).Motion.Normal;
+    }
+
     /// <summary>The pure form of <see cref="IsOff"/>, for tests: policy off, factor 0 or the category switched off.</summary>
     internal static bool IsOff(bool policyOff, MotionCategorySwitches switches, MotionCategory category) =>
         policyOff || !switches.IsEnabled(category);
