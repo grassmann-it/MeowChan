@@ -84,22 +84,30 @@ internal sealed class BooruNamedContentProfileDialog : Window
         TextBlock blacklistLabel = Label("booru.content.blacklist", blacklist);
         TextBlock previewLabel = Label("booru.content.profiles.preview", preview);
         Button clone = new() { Content = Texts.T("booru.content.profiles.copy") };
+        IconButtons.WithText(clone, "copy");
         Button remove = new() { Content = Texts.T("action.remove") };
+        IconButtons.WithText(remove, "minus");
+        remove.Classes.Add("danger");
         Button yes = new() { Content = Texts.T("action.remove") };
         yes.Classes.Add("danger");
         Button keep = new() { Content = Texts.T("booru.ui.cancel") };
         // Escape is the dialog policy; IsCancel would close the window behind its back.
         Button cancel = new() { Content = Texts.T("booru.ui.cancel") };
+        cancel.Classes.Add("subtle");
         Button confirm = new() { Content = Texts.T("booru.content.profiles.save"), Classes = { "primary" } };
         AutomationProperties.SetAutomationId(clone, "BooruContentProfilesDuplicate");
         AutomationProperties.SetAutomationId(remove, "BooruContentProfilesRemove");
         AutomationProperties.SetAutomationId(yes, "BooruContentProfilesConfirmRemove");
         AutomationProperties.SetAutomationId(confirm, "BooruContentProfilesSave");
         TextBlock removeQuestion = new() { TextWrapping = TextWrapping.Wrap };
-        // The inline question is a warning surface, and its actions follow the platform's order with the destructive one first.
-        WrapPanel removeActions = new() { ItemSpacing = 8, LineSpacing = 8 };
+        // The inline warning uses the platform's order for its actions.
+        WrapPanel removeActions = new() { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
         foreach (Control control in DialogFooter.Order(yes, [keep])) removeActions.Children.Add(control);
-        Border removePrompt = DialogSections.WarningCard(new StackPanel { Spacing = 8, Children = { removeQuestion, removeActions } });
+        Border removePrompt = DialogSections.WarningCard(new StackPanel
+        {
+            Spacing = WorkspaceMetrics.Space8,
+            Children = { removeQuestion, removeActions }
+        });
         removePrompt.IsVisible = false;
         TextBlock status = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "workspace-error" } };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Assertive);
@@ -183,12 +191,21 @@ internal sealed class BooruNamedContentProfileDialog : Window
         };
         StackPanel body = new()
         {
-            Spacing = 8,
+            Classes = { "workspace-dialog-content" },
             Children =
             {
-                picker, nameLabel, name, maximumLabel, maximum,
-                blacklistLabel, blacklist, previewLabel, preview,
-                new WrapPanel { ItemSpacing = 8, Children = { clone, remove } }, removePrompt
+                picker,
+                new StackPanel { Classes = { "workspace-field" }, Children = { nameLabel, name } },
+                new StackPanel { Classes = { "workspace-field" }, Children = { maximumLabel, maximum } },
+                new StackPanel { Classes = { "workspace-field" }, Children = { blacklistLabel, blacklist } },
+                new StackPanel { Classes = { "workspace-field" }, Children = { previewLabel, preview } },
+                new WrapPanel
+                {
+                    ItemSpacing = WorkspaceMetrics.Space8,
+                    LineSpacing = WorkspaceMetrics.Space4,
+                    Children = { clone, remove }
+                },
+                removePrompt
             }
         };
         confirm.Click += async (_, _) =>

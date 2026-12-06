@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -25,11 +24,9 @@ internal sealed class BooruContentDialog : Window
         Title = Texts.T("booru.content.title");
         DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);
         bool readOnly = snapshot.State is BooruContentProfileState.Unreadable or BooruContentProfileState.Unsupported;
-        TextBlock header = new()
-        {
-            Text = readOnly ? Texts.T("booru.content.readError", BooruContentProfileStore.FileName) : Texts.T("booru.content.prompt"),
-            TextWrapping = TextWrapping.Wrap
-        };
+        TextBlock? header = readOnly
+            ? DialogSections.Subtitle(Texts.T("booru.content.readError", BooruContentProfileStore.FileName))
+            : null;
         BooruPostClaimRating[] ratings =
             [BooruPostClaimRating.General, BooruPostClaimRating.Sensitive, BooruPostClaimRating.Questionable, BooruPostClaimRating.Explicit];
         string[] ratingLabels = [Texts.T("booru.content.general"), Texts.T("booru.content.sensitive"),
@@ -70,6 +67,7 @@ internal sealed class BooruContentDialog : Window
             confirm.IsVisible = false;
             cancel.Classes.Add("primary");
         }
+        else cancel.Classes.Add("subtle");
         cancel.Click += (_, _) => Close(false);
         confirm.Click += async (_, _) =>
         {
@@ -124,17 +122,22 @@ internal sealed class BooruContentDialog : Window
         Opened += (_, _) => { if (readOnly) cancel.Focus(); else maximum.Focus(); };
         StackPanel body = new()
         {
-            IsVisible = !readOnly,
-            Spacing = 8,
-            Margin = new Thickness(16, 0, 16, 16),
-            Children = { maximumLabel, maximum, blacklistLabel, blacklist }
+            Classes = { "workspace-dialog-content" },
+            Children =
+            {
+                new StackPanel { Classes = { "workspace-field" }, Children = { maximumLabel, maximum } },
+                new StackPanel { Classes = { "workspace-field" }, Children = { blacklistLabel, blacklist } }
+            }
         };
+        Border bodyHost = DialogFrame.Body(body);
+        bodyHost.IsVisible = !readOnly;
         List<Action> textUpdates = new()
         {
             () =>
             {
                 Title = Texts.T("booru.content.title");
-                header.Text = readOnly ? Texts.T("booru.content.readError", BooruContentProfileStore.FileName) : Texts.T("booru.content.prompt");
+                if (header is not null)
+                    header.Text = Texts.T("booru.content.readError", BooruContentProfileStore.FileName);
                 maximumLabel.Text = Texts.T("booru.content.prompt");
                 blacklistLabel.Text = Texts.T("booru.content.blacklist");
                 cancel.Content = Texts.T("booru.ui.cancel");
@@ -177,7 +180,7 @@ internal sealed class BooruContentDialog : Window
         }
         // Managing the profiles is a leading action; only Cancel and the primary action stand on the right.
         DialogWindow.Frame(this, DialogFrame.Build(header,
-            body, DialogFooter.Build(confirm, new Control[] { cancel }, leading: profiles == null ? null : new Control[] { profiles }),
+            bodyHost, DialogFooter.Build(confirm, new Control[] { cancel }, leading: profiles == null ? null : new Control[] { profiles }),
             DialogFrame.ErrorStrip(status)), modal: true);
         Texts.Changed += OnLanguageChanged;
         Closed += (_, _) => Texts.Changed -= OnLanguageChanged;
