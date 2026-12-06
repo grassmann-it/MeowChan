@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -100,7 +101,7 @@ internal static class UrlTextExportWorkflowChecks
                                     await WaitAsync(() => dialog.Title == Texts.T("urltext.export.title")
                                         && Equals(save.Content, Texts.T("urltext.export.save")), "live " + code);
                                     await SettleAsync(dialog);
-                                    string[] consent = Named<StackPanel>(dialog, "UrlTextExportConsent").Children
+                                    string[] consent = Named<StackPanel>(dialog, "UrlTextExportConsent").GetLogicalDescendants()
                                         .OfType<TextBlock>().Select(text => text.Text ?? "").ToArray();
                                     string[] expectedConsent =
                                     [
