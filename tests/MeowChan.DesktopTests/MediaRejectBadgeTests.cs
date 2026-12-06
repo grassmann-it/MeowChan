@@ -306,7 +306,7 @@ public sealed class MediaRejectBadgeUnitTests : IDisposable
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            strip.SetEntries(entries, entries.Count);
+            strip.SetEntries(entries, entries.Length);
             strip.SetCurrent(0);
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
