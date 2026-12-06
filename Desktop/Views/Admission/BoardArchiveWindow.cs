@@ -41,6 +41,8 @@ internal sealed class BoardArchiveWindow : Window
         sentenceName: "BoardArchiveEmptyText");
     private CancellationTokenSource? _catalogRead;
     private CancellationTokenSource? _detailRead;
+    private BoardArchiveThread? _detailThread;
+    private BoardArchiveThread? _pendingActivation;
     private BoardArchiveThreadDetails? _details;
     private string? _statusKey;
     private object? _statusArgument;
@@ -100,11 +102,17 @@ internal sealed class BoardArchiveWindow : Window
         {
             if (_closed) return;
             if (_rows.SelectedItem is BoardArchiveThread thread) await LoadThreadAsync(thread);
-            else if (_catalogRead == null)
+            else
             {
-                _detailRead?.Cancel();
-                _details = null;
-                SetStatus(null);
+                _pendingActivation = null;
+                if (_catalogRead == null)
+                {
+                    _detailRead?.Cancel();
+                    _detailRead = null;
+                    _detailThread = null;
+                    _details = null;
+                    SetStatus(null);
+                }
             }
         };
         _refresh.Click += async (_, _) => await LoadBoardAsync(focusList: true);
@@ -118,7 +126,7 @@ internal sealed class BoardArchiveWindow : Window
             if (_details != null && !_adding && _rows.SelectedItem is BoardArchiveThread thread) open(thread);
         };
         _watch.Click += async (_, _) => await AddThreadAsync();
-        ListRowActions.OnActivate(_rows, () => OpenActions.Start(AddThreadAsync, "board-archive.watch"));
+        ListRowActions.OnActivate(_rows, () => OpenActions.Start(ActivateSelectedThreadAsync, "board-archive.watch"));
         _close.Click += (_, _) => Close();
         DialogEscape.Attach(this);
         ApplyTexts();
@@ -139,6 +147,9 @@ internal sealed class BoardArchiveWindow : Window
         _caption.Detach();
         _catalogRead?.Cancel();
         _detailRead?.Cancel();
+        _detailRead = null;
+        _detailThread = null;
+        _pendingActivation = null;
     }
 
     private async Task LoadBoardAsync(bool focusList = false)
@@ -146,6 +157,9 @@ internal sealed class BoardArchiveWindow : Window
         if (_closed || _adding || _boards.SelectedItem is not BoardArchiveLocation board) return;
         _catalogRead?.Cancel();
         _detailRead?.Cancel();
+        _detailRead = null;
+        _detailThread = null;
+        _pendingActivation = null;
         using var read = new CancellationTokenSource();
         _catalogRead = read;
         _rows.ItemsSource = null;
@@ -175,27 +189,50 @@ internal sealed class BoardArchiveWindow : Window
     private async Task LoadThreadAsync(BoardArchiveThread thread)
     {
         _detailRead?.Cancel();
-        using var read = new CancellationTokenSource();
-        _detailRead = read;
-        _details = null;
-        SetStatus("boardArchive.loadingThread");
-        try
+        _pendingActivation = null;
+        bool activate = false;
+        using (var read = new CancellationTokenSource())
         {
-            BoardArchiveThreadDetails? details = await _readDetails(thread, read.Token);
-            if (read.IsCancellationRequested) return;
-            _details = details;
-            SetStatus(details == null ? "boardArchive.gone" : details.AlreadyWatching ? "admission.alreadyPresent"
-                : details.State == SourceThreadState.Archived ? "sources.archived" : null);
-        }
-        catch (Exception error) { if (!read.IsCancellationRequested) ShowFailure(error, details: true); }
-        finally
-        {
-            if (ReferenceEquals(_detailRead, read))
+            _detailRead = read;
+            _detailThread = thread;
+            _details = null;
+            SetStatus("boardArchive.loadingThread");
+            try
             {
-                _detailRead = null;
-                if (!_closed) RefreshControls();
+                BoardArchiveThreadDetails? details = await _readDetails(thread, read.Token);
+                if (read.IsCancellationRequested || _closed) return;
+                _details = details;
+                SetStatus(details == null ? "boardArchive.gone" : details.AlreadyWatching ? "admission.alreadyPresent"
+                    : details.State == SourceThreadState.Archived ? "sources.archived" : null);
+                activate = details is { AlreadyWatching: false }
+                    && ReferenceEquals(_detailRead, read)
+                    && Equals(_pendingActivation, thread)
+                    && Equals(_rows.SelectedItem, thread);
+            }
+            catch (Exception error) { if (!read.IsCancellationRequested) ShowFailure(error, details: true); }
+            finally
+            {
+                if (ReferenceEquals(_detailRead, read))
+                {
+                    _detailRead = null;
+                    _detailThread = null;
+                    _pendingActivation = null;
+                    if (!_closed) RefreshControls();
+                }
             }
         }
+        if (activate) await AddThreadAsync();
+    }
+
+    private Task ActivateSelectedThreadAsync()
+    {
+        if (_closed || _adding || _rows.SelectedItem is not BoardArchiveThread thread) return Task.CompletedTask;
+        if (_detailRead != null && Equals(_detailThread, thread))
+        {
+            _pendingActivation = thread;
+            return Task.CompletedTask;
+        }
+        return AddThreadAsync();
     }
 
     private async Task AddThreadAsync()

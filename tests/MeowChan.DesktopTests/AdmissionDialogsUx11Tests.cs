@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -189,13 +190,7 @@ public sealed class AdmissionDialogsUx11Tests
             rows.SelectedIndex = 2;
             Layout(dialog);
             Assert.True(watch.IsEnabled);
-            Control row2 = rows.ContainerFromIndex(2)!;
-            using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))
-            {
-                row2.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
-                    new PointerEventArgs(InputElement.PointerReleasedEvent, row2, pointer, row2, default, 0,
-                        PointerPointProperties.None, KeyModifiers.None)));
-            }
+            DoubleTap(rows.ContainerFromIndex(2)!);
             Layout(dialog);
             Assert.Equal(new[] { "124", "125" }, watchRequests);
             Assert.False(watch.IsEnabled);
@@ -210,6 +205,160 @@ public sealed class AdmissionDialogsUx11Tests
             Layout(dialog);
         }
     });
+
+    [Fact]
+    public void BoardArchiveQueuesActivationWhileDetailsLoadAndDropsItOnSelectionChange() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+            var board = new BoardArchiveLocation("g", new Uri("https://boards.4chan.org/g/archive"));
+            var first = new BoardArchiveThread("201", "https://boards.4chan.org/g/thread/201");
+            var second = new BoardArchiveThread("202", "https://boards.4chan.org/g/thread/202");
+            var third = new BoardArchiveThread("203", "https://boards.4chan.org/g/thread/203");
+            var alreadyWatched = new BoardArchiveThread("204", "https://boards.4chan.org/g/thread/204");
+            var gone = new BoardArchiveThread("205", "https://boards.4chan.org/g/thread/205");
+            Queue<(BoardArchiveThread Thread, CancellationToken Token, TaskCompletionSource<BoardArchiveThreadDetails?> Source)> detailReads = new();
+            List<string> watchRequests = new();
+
+            BoardArchiveWindow dialog = new([board], (_, _) =>
+                Task.FromResult<IReadOnlyList<BoardArchiveThread>?>(new[] { first, second, third, alreadyWatched, gone }),
+                (thread, token) =>
+                {
+                    TaskCompletionSource<BoardArchiveThreadDetails?> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    detailReads.Enqueue((thread, token, pending));
+                    return pending.Task;
+                },
+                thread =>
+                {
+                    watchRequests.Add(thread.Id);
+                    return Task.FromResult(new DesktopAdmissionResult(AdmissionStatus.Added, 42));
+                },
+                _ => { });
+            dialog.Show();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            try
+            {
+                Layout(dialog);
+                ListBox rows = ByName<ListBox>(dialog, "BoardArchiveThreads");
+                Button watch = ByName<Button>(dialog, "BoardArchiveWatch");
+                TextBlock status = ByName<TextBlock>(dialog, "BoardArchiveStatus");
+                Assert.Equal(5, rows.ItemCount);
+
+                // First double-click while details are still loading queues activation for this exact selection.
+                rows.SelectedIndex = 0;
+                Layout(dialog);
+                var firstRead = detailReads.Dequeue();
+                Assert.Equal(first, firstRead.Thread);
+                Assert.False(firstRead.Token.IsCancellationRequested);
+                Assert.False(watch.IsEnabled);
+                Assert.Equal(Texts.T("boardArchive.loadingThread"), status.Text);
+
+                DoubleTap(rows.ContainerFromIndex(0)!);
+                Layout(dialog);
+                Assert.Empty(watchRequests);
+
+                firstRead.Source.SetResult(new BoardArchiveThreadDetails("First", "OP 1", SourceThreadState.Archived, AlreadyWatching: false));
+                await BooruTestSupport.WaitAsync(() => status.Text != Texts.T("boardArchive.loadingThread"),
+                    "delayed details for first thread");
+                Layout(dialog);
+                Assert.Equal(new[] { "201" }, watchRequests);
+                Assert.Equal(Texts.T("admission.added"), status.Text);
+                Assert.False(watch.IsEnabled);
+                Assert.Equal(Texts.T("admission.alreadyPresent"), ToolTip.GetTip(watch));
+
+                // Changing selection before delayed details arrive drops the queued activation for both threads.
+                rows.SelectedIndex = 1;
+                Layout(dialog);
+                var secondRead = detailReads.Dequeue();
+                Assert.Equal(second, secondRead.Thread);
+                DoubleTap(rows.ContainerFromIndex(1)!);
+                Layout(dialog);
+                Assert.Equal(new[] { "201" }, watchRequests);
+
+                rows.SelectedIndex = 2;
+                Layout(dialog);
+                var thirdRead = detailReads.Dequeue();
+                Assert.Equal(third, thirdRead.Thread);
+                Assert.True(secondRead.Token.IsCancellationRequested);
+                Assert.False(thirdRead.Token.IsCancellationRequested);
+                Assert.Equal(Texts.T("boardArchive.loadingThread"), status.Text);
+
+                // Late response for the superseded thread must neither trigger a watch nor unlock controls.
+                secondRead.Source.SetResult(new BoardArchiveThreadDetails("Second", "OP 2", SourceThreadState.Archived, AlreadyWatching: false));
+                Layout(dialog);
+                Assert.Equal(new[] { "201" }, watchRequests);
+                Assert.False(watch.IsEnabled);
+                Assert.Equal(Texts.T("boardArchive.loadingThread"), status.Text);
+
+                // Current selection finishes loading without inheriting the dropped activation.
+                thirdRead.Source.SetResult(new BoardArchiveThreadDetails("Third", "OP 3", SourceThreadState.Archived, AlreadyWatching: false));
+                await BooruTestSupport.WaitAsync(() => status.Text != Texts.T("boardArchive.loadingThread"),
+                    "delayed details for third thread after selection change");
+                Layout(dialog);
+                Assert.Equal(new[] { "201" }, watchRequests);
+                Assert.True(watch.IsEnabled);
+                Assert.Equal(Texts.T("sources.archived"), status.Text);
+
+                // Returning to the earlier thread with a single selection only previews it.
+                rows.SelectedIndex = 1;
+                Layout(dialog);
+                var secondAgainRead = detailReads.Dequeue();
+                Assert.Equal(second, secondAgainRead.Thread);
+                secondAgainRead.Source.SetResult(new BoardArchiveThreadDetails("Second", "OP 2", SourceThreadState.Archived, AlreadyWatching: false));
+                await BooruTestSupport.WaitAsync(() => status.Text != Texts.T("boardArchive.loadingThread"),
+                    "second thread re-selected without activation");
+                Layout(dialog);
+                Assert.Equal(new[] { "201" }, watchRequests);
+                Assert.True(watch.IsEnabled);
+                Assert.Equal(Texts.T("sources.archived"), status.Text);
+
+                // Enter on an unselected row selects it and queues activation until its delayed details arrive.
+                Control row2 = rows.ContainerFromIndex(2)!;
+                row2.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                Layout(dialog);
+                var enterRead = detailReads.Dequeue();
+                Assert.Equal(third, enterRead.Thread);
+                Assert.Equal(new[] { "201" }, watchRequests);
+                enterRead.Source.SetResult(new BoardArchiveThreadDetails("Third", "OP 3", SourceThreadState.Archived, AlreadyWatching: false));
+                await BooruTestSupport.WaitAsync(() => status.Text != Texts.T("boardArchive.loadingThread"),
+                    "delayed details for Enter-activated thread");
+                Layout(dialog);
+                Assert.Equal(new[] { "201", "203" }, watchRequests);
+                Assert.Equal(Texts.T("admission.added"), status.Text);
+
+                // Queued activation still respects AlreadyWatching and gone detail outcomes.
+                rows.SelectedIndex = 3;
+                Layout(dialog);
+                var watchedRead = detailReads.Dequeue();
+                DoubleTap(rows.ContainerFromIndex(3)!);
+                watchedRead.Source.SetResult(new BoardArchiveThreadDetails("Watched", "OP 4", SourceThreadState.Archived, AlreadyWatching: true));
+                await BooruTestSupport.WaitAsync(() => status.Text != Texts.T("boardArchive.loadingThread"),
+                    "already watched delayed details");
+                Layout(dialog);
+                Assert.Equal(new[] { "201", "203" }, watchRequests);
+                Assert.Equal(Texts.T("admission.alreadyPresent"), status.Text);
+
+                rows.SelectedIndex = 4;
+                Layout(dialog);
+                var goneRead = detailReads.Dequeue();
+                DoubleTap(rows.ContainerFromIndex(4)!);
+                goneRead.Source.SetResult(null);
+                await BooruTestSupport.WaitAsync(() => status.Text != Texts.T("boardArchive.loadingThread"),
+                    "gone thread delayed details");
+                Layout(dialog);
+                Assert.Equal(new[] { "201", "203" }, watchRequests);
+                Assert.Equal(Texts.T("boardArchive.gone"), status.Text);
+            }
+            finally
+            {
+                if (dialog.IsVisible) dialog.Close();
+                while (detailReads.Count > 0) detailReads.Dequeue().Source.TrySetResult(null);
+                Layout(dialog);
+                Texts.SetLanguage("en");
+            }
+        });
 
     [Fact]
     public void DownloadLinkCollectionSupportsPrimaryEnterExplainsDisabledSubmitAndShowsNonBlockingEmptyState() =>
@@ -312,6 +461,14 @@ public sealed class AdmissionDialogsUx11Tests
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static void DoubleTap(Control target)
+    {
+        using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        target.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
+            new PointerEventArgs(InputElement.PointerReleasedEvent, target, pointer, target, default, 0,
+                PointerPointProperties.None, KeyModifiers.None)));
+    }
 
     private static void Layout(Window window)
     {
