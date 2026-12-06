@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using MeowChan.Http;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
@@ -35,7 +37,12 @@ internal static partial class RegularProfileFile
     internal static bool IsUnixRegularHandle(SafeFileHandle handle) => UnixFStat(handle, out FileStatus status) == 0
         && (status.Mode & UnixSpecialFileMask) == UnixRegularFileMode;
 
-    internal static byte[]? ReadBoundedBytes(string path, int maximumBytes)
+    internal static void CountLocalDiskRead(long bytes)
+    {
+        if (bytes > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes);
+    }
+
+    internal static byte[]? ReadBoundedBytes(string path, int maximumBytes, bool countDiskRead = false)
     {
         try
         {
@@ -43,10 +50,18 @@ internal static partial class RegularProfileFile
             long length = file.Length;
             if (length > maximumBytes) throw new ProfileDocumentTooLargeException();
             byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
-            file.ReadExactly(bytes);
-            if (file.ReadByte() != -1 || file.Length != length)
-                throw new InvalidDataException("The profile document changed while it was being read.");
-            return bytes;
+            long start = file.Position;
+            try
+            {
+                file.ReadExactly(bytes);
+                if (file.ReadByte() != -1 || file.Length != length)
+                    throw new InvalidDataException("The profile document changed while it was being read.");
+                return bytes;
+            }
+            finally
+            {
+                if (countDiskRead) CountLocalDiskRead(file.Position - start);
+            }
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
@@ -69,9 +84,9 @@ internal static partial class RegularProfileFile
         return bytes;
     }
 
-    internal static string? ReadBoundedText(string path, int maximumBytes)
+    internal static string? ReadBoundedText(string path, int maximumBytes, bool countDiskRead = false)
     {
-        byte[]? bytes = ReadBoundedBytes(path, maximumBytes);
+        byte[]? bytes = ReadBoundedBytes(path, maximumBytes, countDiskRead);
         if (bytes is null) return null;
         // Retain the BOM handling of File.ReadAllText for existing documents.
         using MemoryStream input = new(bytes, writable: false);

@@ -102,8 +102,8 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
     private void Transfer(string path, FileStream input, IncrementalHash? hash, FileStream? output)
     {
         SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
-        BandwidthLimiter? readLimit = IntegrityReadMeter.ReadLimit;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        BandwidthLimiter? readLimit = IntegrityReadMeter.ReadLimit;
         long total = 0;
         try
         {
@@ -300,11 +300,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         ProfileSnapshot? snapshot;
         try { snapshot = JsonSerializer.Deserialize<ProfileSnapshot>(file, Json); }
         catch (JsonException error) { throw new InvalidDataException("The profile snapshot index is damaged.", error); }
-        finally
-        {
-            long read = file.Position;
-            if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
-        }
+        finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
         if (snapshot is null || snapshot.Version is not (ManualVersion or UpgradeVersion) || string.IsNullOrWhiteSpace(snapshot.SourceDirectory)
             || !Path.IsPathFullyQualified(snapshot.SourceDirectory)
             || snapshot.Profile is null || snapshot.Profile.ProfileId == Guid.Empty || snapshot.Profile.Generation == Guid.Empty

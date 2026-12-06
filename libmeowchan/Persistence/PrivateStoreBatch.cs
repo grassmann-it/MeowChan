@@ -4,8 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Threading;
-using MeowChan.Http;
 using MeowChan.Transfer;
 
 namespace MeowChan.Persistence;
@@ -94,10 +92,13 @@ internal static class PrivateStoreBatchFiles
             long length = file.Length;
             if (length < 0 || length > maximumBytes) throw Invalid();
             byte[] bytes = new byte[checked((int)length)];
-            file.ReadExactly(bytes);
-            if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
-            if (file.ReadByte() != -1 || file.Length != length) throw Invalid();
-            return bytes;
+            try
+            {
+                file.ReadExactly(bytes);
+                if (file.ReadByte() != -1 || file.Length != length) throw Invalid();
+                return bytes;
+            }
+            finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
         }
         catch (FileNotFoundException) { return null; }
         catch (InvalidDataException) { throw; }

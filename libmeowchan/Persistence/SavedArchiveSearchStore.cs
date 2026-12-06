@@ -218,11 +218,7 @@ internal sealed class SavedArchiveSearchStore
     {
         using FileStream stream = Open(path);
         try { return Convert.ToHexString(SHA256.HashData(stream)); }
-        finally
-        {
-            long read = stream.Position;
-            if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
-        }
+        finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
     }
     // The system messages of open failures name the full profile path, and load errors reach the dialog's text.
     private static FileStream Open(string path)
@@ -237,8 +233,8 @@ internal sealed class SavedArchiveSearchStore
         using FileStream stream = Open(path);
         if (stream.Length > MaximumFileBytes) throw new InvalidDataException("Saved searches exceed 8 MiB.");
         using MemoryStream contents = new();
-        byte[] chunk = new byte[8192];
         SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        byte[] chunk = new byte[8192];
         int read;
         while ((read = stream.Read(chunk)) != 0)
         {

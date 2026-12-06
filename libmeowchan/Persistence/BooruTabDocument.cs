@@ -1,14 +1,11 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
-using MeowChan.Http;
 
 namespace MeowChan.Persistence;
 
@@ -127,13 +124,7 @@ internal static class BooruTabDocument
 
     internal static System.Collections.Generic.IEnumerable<(BooruPostKey, BooruPostClaimPresence)> CachedContent(string directory)
     {
-        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(Path.Combine(directory, FileName), MaximumFileBytes);
-        if (bytes is null) yield break;
-        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
-        string text;
-        using (MemoryStream input = new(bytes, writable: false))
-        using (StreamReader reader = new(input, Encoding.UTF8))
-            text = reader.ReadToEnd();
+        if (RegularProfileFile.ReadBoundedText(Path.Combine(directory, FileName), MaximumFileBytes, countDiskRead: true) is not { } text) yield break;
         var document = Parse(text);
         Normalize(document);
         foreach (var target in ReadTabs((JsonObject)document["state"]!).OfType<JsonObject>())
