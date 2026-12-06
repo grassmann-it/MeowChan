@@ -137,6 +137,8 @@ internal static class SettingsSearchAliases
         ["PhotoHashMegapixels"] = "phash similar photos max resolution megapixels mp pixel auflösung",
         ["PhotoHashDecodeMiB"] = "phash similar photos decoder buffer memory ram mib puffer speicher",
         ["PhotoHashCacheMiB"] = "phash similar photos index cache database disk size mib datenbank speicher",
+        ["YtDlpExecutablePath"] = "yt-dlp ytdlp video download link path executable binary program tool pfad programm datei videolink",
+        ["YtDlpSocketTimeoutSeconds"] = "yt-dlp ytdlp video download link socket timeout network wait seconds netzwerkfrist zeitlimit sekunden wartezeit",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)

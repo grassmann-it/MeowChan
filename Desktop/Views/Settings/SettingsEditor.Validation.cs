@@ -192,6 +192,7 @@ public partial class SettingsEditor
         NotifyStatisticsHelpChanged();
         NotifyReaderHelpChanged();
         NotifyBooruSearchHelpChanged();
+        NotifyYtDlpHelpChanged();
         NotifyTagQueueHelpChanged();
         NotifyBooruGalleryHelpChanged();
         UpdateBooruListHelp();
@@ -339,6 +340,7 @@ public partial class SettingsEditor
         foreach (var field in StatisticsNumericFields()) yield return field;
         foreach (var field in ReaderNumericFields()) yield return field;
         foreach (var field in BooruSearchNumericFields()) yield return field;
+        foreach (var field in YtDlpNumericFields()) yield return field;
         foreach (var field in TagQueueNumericFields()) yield return field;
         foreach (var field in BooruGalleryNumericFields()) yield return field;
         foreach (var field in BooruListNumericFields()) yield return field;
@@ -356,6 +358,8 @@ public partial class SettingsEditor
         SettingsErrorDetails.IsExpanded = false;
         DownloadPathInputError.IsVisible = false;
         DownloadPathInputError.Text = null;
+        YtDlpExecutablePathInputError.IsVisible = false;
+        YtDlpExecutablePathInputError.Text = null;
         _fieldHelpErrors.Clear();
         foreach (var field in NumericFields())
         {
@@ -418,7 +422,7 @@ public partial class SettingsEditor
             _firstInvalidInput ??= field.Input;
         }
         ValidateAdaptiveRecheckOrder();
-        return FinishFieldValidation(focusError) && ValidateBooruListDraft(focusError);
+        return FinishFieldValidation(focusError) && ValidateBooruListDraft(focusError) && ValidateYtDlpPath(focusError);
     }
 
     // Validate the raw draft as well as Value: a rejected edit can leave Value at
