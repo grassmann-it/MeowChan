@@ -380,6 +380,7 @@ public static class SettingsTransfer
             Language = source.Language,
             WorkspaceMode = source.WorkspaceMode,
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds,
+            ReaderFindHistoryLimit = source.ReaderFindHistoryLimit,
             ShowBooruTools = source.ShowBooruTools,
             FooterPages = (string[])source.FooterPages.Clone(), // F1: the footer layout of the profile
             ShowFooterNetwork = source.ShowFooterNetwork,

@@ -196,6 +196,8 @@ namespace MeowChan
         public bool WorkViewNoticePending { get; set; }
         /// <summary>Lifetime of the work-view switch toast in seconds; zero disables it, including Undo and Details.</summary>
         public int WorkViewSwitchNoticeSeconds { get; set; } = 8;
+        /// <summary>How many recent in-thread searches the reader find bar remembers; 0 turns the history off.</summary>
+        public int ReaderFindHistoryLimit { get; set; } = ReaderFindHistoryLimitDefault;
         /// <summary>
         /// Whether Booru pages and tools are offered in this profile. This is a presentation preference only:
         /// hiding the tools never changes plugin enablement, integrity permissions, saved watchers or downloads.
@@ -230,6 +232,9 @@ namespace MeowChan
         [JsonIgnore] internal FooterDisplayPreferences? SettingsBaselineFooterDisplays { get; set; }
         internal const int WorkViewSwitchNoticeSecondsMinimum = 0;
         internal const int WorkViewSwitchNoticeSecondsMaximum = 60;
+        internal const int ReaderFindHistoryLimitDefault = Desktop.ReaderFindHistory.DefaultLimit;
+        internal const int ReaderFindHistoryLimitMinimum = Desktop.ReaderFindHistory.MinimumLimit;
+        internal const int ReaderFindHistoryLimitMaximum = Desktop.ReaderFindHistory.MaximumLimit;
         /// <summary>Whether entering Barebones may shrink the window; layout data itself is retained.</summary>
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool ShrinkWindowForBarebones { get; set; } = true;
@@ -2162,6 +2167,8 @@ namespace MeowChan
                 throw new InvalidDataException($"Unsupported settings schema version: {SchemaVersion}.");
             if (WorkViewSwitchNoticeSeconds is < WorkViewSwitchNoticeSecondsMinimum or > WorkViewSwitchNoticeSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(WorkViewSwitchNoticeSeconds), "The work-view switch notice duration must be between 0 and 60 seconds.");
+            if (ReaderFindHistoryLimit is < ReaderFindHistoryLimitMinimum or > ReaderFindHistoryLimitMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderFindHistoryLimit), "The reader find history limit must be between 0 and 50.");
             if (ShutdownTimeLimitSeconds is < ShutdownTimeLimitSecondsMinimum or > ShutdownTimeLimitSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ShutdownTimeLimitSeconds), "The shutdown time limit must be between 5 and 600 seconds.");
             if (BulkRetryConfirmTargets is < BulkRetryConfirmTargetsMinimum or > BulkRetryConfirmTargetsMaximum)
@@ -2583,6 +2590,7 @@ namespace MeowChan
                 ShowBoardAdmissionWizard = ShowBoardAdmissionWizard,
                 WorkViewNoticePending = WorkViewNoticePending,
                 WorkViewSwitchNoticeSeconds = WorkViewSwitchNoticeSeconds,
+                ReaderFindHistoryLimit = ReaderFindHistoryLimit,
                 ShowBooruTools = ShowBooruTools,
                 FooterPages = (string[])FooterPages.Clone(),
                 ShowFooterNetwork = ShowFooterNetwork,
@@ -2982,6 +2990,7 @@ namespace MeowChan
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewNoticePending = source.WorkViewNoticePending;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;
+            ReaderFindHistoryLimit = source.ReaderFindHistoryLimit;
             ShowBooruTools = source.ShowBooruTools;
             FooterPages = (string[])source.FooterPages.Clone();
             ShowFooterNetwork = source.ShowFooterNetwork;
@@ -3318,6 +3327,7 @@ namespace MeowChan
             SaveUrlsOnExit = source.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;
+            ReaderFindHistoryLimit = source.ReaderFindHistoryLimit;
             ShowBooruTools = source.ShowBooruTools;
             FooterPages = (string[])source.FooterPages.Clone();
             FooterDisplayPreferences.FromConfig(source).ApplyChangesTo(this, source.SettingsBaselineFooterDisplays);
@@ -3870,6 +3880,8 @@ namespace MeowChan
                 // Coerce stored preferences only; edited candidates must pass Validate without coercion.
                 config.WorkViewSwitchNoticeSeconds = Math.Clamp(config.WorkViewSwitchNoticeSeconds,
                     WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum);
+                config.ReaderFindHistoryLimit = Math.Clamp(config.ReaderFindHistoryLimit,
+                    ReaderFindHistoryLimitMinimum, ReaderFindHistoryLimitMaximum);
                 config.PluginSourcesPerWorker = Math.Clamp(config.PluginSourcesPerWorker,
                     PluginSourcesPerWorkerMinimum, PluginSourcesPerWorkerMaximum);
                 config.PluginSharedCrashIsolationThreshold = ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold);
