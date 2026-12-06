@@ -11,7 +11,7 @@ public sealed class IconAssetAuditTests
     [Fact]
     public void ChevronRolesAreCenteredInTheirSourceRaster()
     {
-        string[] roles = IconCatalog.Roles.Where(WorkspaceIcons.IsChevron).Order(StringComparer.Ordinal).ToArray();
+        string[] roles = IconCatalog.GlyphRoles.Where(WorkspaceIcons.IsChevron).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(["chevron-down", "chevron-left", "chevron-right", "chevron-up"], roles);
         const int scale = 16;
         const int size = 16;

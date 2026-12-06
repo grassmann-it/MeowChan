@@ -3030,6 +3030,20 @@
             </DataTemplate>
         </Setter>
     </Style>
+    <Style Selector="ursa|DatePickerCalendarView /template/ ursa|IconButton#PART_FastPreviousButton">
+        <Setter Property="IconTemplate">
+            <DataTemplate>
+                <controls:IconGlyph Role="chevrons-left" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}" />
+            </DataTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="ursa|DatePickerCalendarView /template/ ursa|IconButton#PART_FastNextButton">
+        <Setter Property="IconTemplate">
+            <DataTemplate>
+                <controls:IconGlyph Role="chevrons-right" SlotSize="{StaticResource Workspace.Icon.Slot.ChevronCompact}" />
+            </DataTemplate>
+        </Setter>
+    </Style>
     <Style Selector="Expander">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>

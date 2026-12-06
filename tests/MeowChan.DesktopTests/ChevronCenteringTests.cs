@@ -101,10 +101,18 @@ public sealed class ChevronCenteringTests
                 Assert.Equal(WorkspaceIcons.ChevronRight, right.Role);
                 AssertCentered(window, right, WorkspaceMetrics.ChevronCompact);
             });
-            foreach (string part in new[] { DatePickerCalendarView.PART_PreviousButton, DatePickerCalendarView.PART_NextButton })
+            foreach ((string part, string role) in new[]
+            {
+                (DatePickerCalendarView.PART_PreviousButton, WorkspaceIcons.ChevronLeft),
+                (DatePickerCalendarView.PART_NextButton, WorkspaceIcons.ChevronRight),
+                (DatePickerCalendarView.PART_FastPreviousButton, WorkspaceIcons.ChevronsLeft),
+                (DatePickerCalendarView.PART_FastNextButton, WorkspaceIcons.ChevronsRight)
+            })
             {
                 Button button = Assert.Single(calendar.GetVisualDescendants().OfType<Button>(), button => button.Name == part);
-                AssertCentered(window, FindGlyph(button), WorkspaceMetrics.ChevronCompact);
+                var glyph = FindGlyph(button);
+                Assert.Equal(role, glyph.Role);
+                AssertCentered(window, glyph, WorkspaceMetrics.ChevronCompact);
             }
         }
         finally { window.Close(); }

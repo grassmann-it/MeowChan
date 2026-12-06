@@ -31,6 +31,10 @@ internal static class WorkspaceIcons
     internal const string ChevronRight = "chevron-right";
     internal const string ChevronUp = "chevron-up";
     internal const string ChevronDown = "chevron-down";
+    internal const string ChevronsLeft = "chevrons-left";
+    internal const string ChevronsRight = "chevrons-right";
+    internal const string ChevronsUp = "chevrons-up";
+    internal const string ChevronsDown = "chevrons-down";
     internal const string ArrowDown = "arrow-down";
     internal const string ArrowUp = "arrow-up";
     internal const string Refresh = "refresh";
@@ -58,16 +62,41 @@ internal static class WorkspaceIcons
     /// <summary>The icon keys, for tests and the lint of the style file.</summary>
     internal static IReadOnlyCollection<string> Keys => IconCatalog.GlyphRoles;
 
-    internal static string DataOf(string key) => IconCatalog.Glyph(key).Data;
+    internal static string DataOf(string key) => IconCatalog.Glyph(SingleChevron(key)).Data;
 
     internal static Geometry GeometryOf(string key)
     {
         Dictionary<string, Geometry> icons = Built.GetOrCreateValue(Dispatcher.CurrentDispatcher);
-        if (!icons.TryGetValue(key, out Geometry? geometry)) icons.Add(key, geometry = Geometry.Parse(DataOf(key)));
+        if (icons.TryGetValue(key, out Geometry? geometry)) return geometry;
+        string single = SingleChevron(key);
+        geometry = key == single ? Geometry.Parse(DataOf(key)) : RepeatChevron(GeometryOf(single), key);
+        icons.Add(key, geometry);
         return geometry;
     }
 
-    internal static bool IsChevron(string? key) => key is ChevronDown or ChevronUp or ChevronLeft or ChevronRight;
+    internal static bool IsChevron(string? key) => key is ChevronDown or ChevronUp or ChevronLeft or ChevronRight
+        or ChevronsDown or ChevronsUp or ChevronsLeft or ChevronsRight;
+
+    private static string SingleChevron(string key) => key switch
+    {
+        ChevronsLeft => ChevronLeft,
+        ChevronsRight => ChevronRight,
+        ChevronsUp => ChevronUp,
+        ChevronsDown => ChevronDown,
+        _ => key
+    };
+
+    private static GeometryGroup RepeatChevron(Geometry direction, string key)
+    {
+        // The two strokes of a fast-navigation glyph are spaced equally about the same raster centre.
+        bool horizontal = key is ChevronsLeft or ChevronsRight;
+        double x = horizontal ? 3 : 0;
+        double y = horizontal ? 0 : 3;
+        Geometry leading = direction.Clone(), trailing = direction.Clone();
+        leading.Transform = new TranslateTransform(-x, -y);
+        trailing.Transform = new TranslateTransform(x, y);
+        return new GeometryGroup { Children = { leading, trailing } };
+    }
 
     internal static IconGlyph CreateChevron(string key = ChevronDown, bool compact = false) =>
         new() { Role = key, SlotSize = compact ? WorkspaceMetrics.ChevronCompact : WorkspaceMetrics.ChevronNormal };
@@ -93,7 +122,7 @@ internal static class WorkspaceIcons
     /// <summary>Turns an existing <see cref="Path"/> (declared in XAML or built by the caller) into the icon <paramref name="key"/>.</summary>
     internal static void Attach(Path path, string key, bool inheritForeground = true)
     {
-        IconCatalog.Definition definition = IconCatalog.Glyph(key);
+        IconCatalog.Definition definition = IconCatalog.Glyph(SingleChevron(key));
         path.Tag = key;
         path.IsHitTestVisible = false; // The style says so too; a control that holds the icon owns the input.
         if (!path.Classes.Contains(StyleClass)) path.Classes.Add(StyleClass);

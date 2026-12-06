@@ -82,8 +82,10 @@ internal static class IconCatalog
     internal static (string Role, string Data) InlineGlyph(string key) => Inline[key];
 
     internal static IReadOnlyCollection<string> GlyphRoles => Glyphs.Keys;
-    internal static IEnumerable<string> Roles => FeatherRoles.Concat(Glyphs.Keys.Where(role => !FeatherRoles.Contains(role)));
-    internal static bool Contains(string role) => FeatherRoles.Contains(role) || Glyphs.ContainsKey(role);
+    internal static IEnumerable<string> Roles => FeatherRoles.Concat(Glyphs.Keys.Where(role => !FeatherRoles.Contains(role)))
+        .Append(ChevronsLeft).Append(ChevronsRight);
+    internal static bool Contains(string role) => FeatherRoles.Contains(role) || Glyphs.ContainsKey(role)
+        || role is ChevronsLeft or ChevronsRight;
     internal static bool HasFeatherMask(string role) => FeatherRoles.Contains(role);
     internal static Definition Glyph(string role) => Glyphs.TryGetValue(role, out Definition? definition)
         ? definition : throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown icon role.");
