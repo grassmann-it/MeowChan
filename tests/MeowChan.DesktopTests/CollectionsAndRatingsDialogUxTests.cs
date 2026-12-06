@@ -1,12 +1,16 @@
+using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 
@@ -32,6 +36,9 @@ public sealed class CollectionsAndRatingsDialogUxTests
 
             using (PostBookmarksDialog dialog = new(host, (_, _) => Task.FromResult(false)))
             {
+                // Constructor calls Refresh() before RenderStatus(); StatusText.Text starts null and must not throw.
+                Assert.False(dialog.FindControl<ScrollViewer>("StatusHost")!.IsVisible);
+
                 dialog.Show();
                 dialog.PlatformImpl?.Activated?.Invoke();
                 await dialog.InitializeAsync();
@@ -82,6 +89,97 @@ public sealed class CollectionsAndRatingsDialogUxTests
                 Assert.False(open.IsEnabled);
                 Assert.True(ToolTip.GetShowOnDisabled(open));
                 Assert.Contains(Texts.T("bookmarks.missing"), ToolTip.GetTip(open) as string ?? string.Empty, StringComparison.Ordinal);
+            }
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Fact]
+    public void PostBookmarksEditorOpensForNewAndExistingBookmarkWithoutNullStatusCrash() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            using TempDirectory temp = new();
+            string profile = CreateProfile(temp.Path);
+            await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+
+            PostBookmarkKey key = new(new ResourceId("4chan", "g", "8200"), "8201");
+
+            // Opening the single-post editor when 0 bookmarks exist must construct safely and show the editor form, never the overview empty state.
+            using (PostBookmarksDialog editor = new(host, (_, _) => Task.FromResult(false)))
+            {
+                Assert.False(editor.FindControl<ScrollViewer>("StatusHost")!.IsVisible);
+
+                editor.Show();
+                editor.PlatformImpl?.Activated?.Invoke();
+                await editor.InitializeAsync(key);
+                editor.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                editor.UpdateLayout();
+
+                WorkspaceEmptyState empty = editor.FindControl<WorkspaceEmptyState>("BookmarksEmpty")!;
+                StackPanel populated = editor.FindControl<StackPanel>("BookmarksPopulated")!;
+                ListBox list = editor.FindControl<ListBox>("Bookmarks")!;
+                TextBlock intro = editor.FindControl<TextBlock>("Intro")!;
+                TextBlock target = editor.FindControl<TextBlock>("Target")!;
+                TextBox note = editor.FindControl<TextBox>("Note")!;
+                Button open = editor.FindControl<Button>("OpenTarget")!;
+                Button remove = editor.FindControl<Button>("Remove")!;
+                Button save = editor.FindControl<Button>("Save")!;
+                Button reload = editor.FindControl<Button>("Reload")!;
+                Button cancel = editor.FindControl<Button>("Cancel")!;
+
+                WrapPanel leading = editor.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.LeadingName);
+                WrapPanel actions = editor.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.ActionsName);
+                Assert.Equal(new Control[] { reload }, leading.Children.ToArray());
+                Assert.Equal(new Control[] { cancel, save }, actions.Children.ToArray());
+
+                Assert.False(empty.IsVisible);
+                Assert.True(populated.IsVisible);
+                Assert.False(list.IsVisible);
+                Assert.False(open.IsVisible);
+                Assert.Equal(Texts.T("bookmarks.edit"), intro.Text);
+                Assert.Equal(key.ToString(), target.Text);
+                Assert.True(note.IsEnabled);
+                Assert.Equal(string.Empty, note.Text);
+                Assert.True(save.IsEnabled);
+                Assert.False(remove.IsEnabled);
+                Assert.True(ToolTip.GetShowOnDisabled(remove));
+                Assert.Contains(Texts.T("menu.unavailable.target"), ToolTip.GetTip(remove) as string ?? string.Empty, StringComparison.Ordinal);
+            }
+            Dispatcher.UIThread.RunJobs();
+
+            // Opening the single-post editor for an existing bookmark loads its note and enables both Save and Remove.
+            await host.SavePostBookmarkAsync(key, "editor note", 0, false, BooruComponentDispatcher.Cancellation);
+            using (PostBookmarksDialog existingEditor = new(host, (_, _) => Task.FromResult(false)))
+            {
+                Assert.False(existingEditor.FindControl<ScrollViewer>("StatusHost")!.IsVisible);
+
+                existingEditor.Show();
+                existingEditor.PlatformImpl?.Activated?.Invoke();
+                await existingEditor.InitializeAsync(key);
+                existingEditor.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                existingEditor.UpdateLayout();
+
+                Assert.False(existingEditor.FindControl<WorkspaceEmptyState>("BookmarksEmpty")!.IsVisible);
+                Assert.True(existingEditor.FindControl<StackPanel>("BookmarksPopulated")!.IsVisible);
+                Assert.False(existingEditor.FindControl<ListBox>("Bookmarks")!.IsVisible);
+                Assert.False(existingEditor.FindControl<Button>("OpenTarget")!.IsVisible);
+                Assert.Equal("editor note", existingEditor.FindControl<TextBox>("Note")!.Text);
+                Assert.True(existingEditor.FindControl<Button>("Save")!.IsEnabled);
+                Assert.True(existingEditor.FindControl<Button>("Remove")!.IsEnabled);
             }
             Dispatcher.UIThread.RunJobs();
         }
@@ -315,6 +413,194 @@ public sealed class CollectionsAndRatingsDialogUxTests
             Texts.SetLanguage(previousLanguage);
         }
     });
+
+    [Fact]
+    public void MediaRatingsManagerClearsBooruListIdentityAndConfirmationWhenBoundaryRefreshFails() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            using TempDirectory temp = new();
+            string profile = CreateProfile(temp.Path);
+            string rulesPath = Path.Combine(profile, BooruContentProfileStore.FileName);
+            WriteContentCeiling(rulesPath, "explicit", 1);
+
+            await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+
+            BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+            catalog.UpsertPost(new BooruPostClaim("danbooru", "41", BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+                Rating: BooruPostClaimRating.General, Tags: []), DateTimeOffset.UnixEpoch);
+            catalog.UpsertPost(new BooruPostClaim("danbooru", "42", BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+                Rating: BooruPostClaimRating.Explicit, Tags: []), DateTimeOffset.UnixEpoch);
+
+            FavoriteAssetKey generalBooru = new(BooruMediaIdentity.Thread("41"), BooruMediaIdentity.MediaIdentifier("41"), "original", new string('a', 64));
+            FavoriteAssetKey explicitBooru = new(BooruMediaIdentity.Thread("42"), BooruMediaIdentity.MediaIdentifier("42"), "original", new string('b', 64));
+            await host.SetMediaRatingAsync(generalBooru, 5, BooruComponentDispatcher.Cancellation);
+            await host.SetMediaRatingAsync(explicitBooru, 4, BooruComponentDispatcher.Cancellation);
+
+            bool failBoundary = false;
+            using (MediaRatingsManagerDialog dialog = new(host, () => failBoundary
+                ? throw new IOException("Injected Booru boundary read failure")
+                : host.ReadLocalMediaBoundary()))
+            {
+                try
+                {
+                    dialog.Show();
+                    dialog.PlatformImpl?.Activated?.Invoke();
+                    ListBox list = dialog.GetVisualDescendants().OfType<ListBox>().Single(control => control.Name == "MediaRatingsList");
+                    await BooruTestSupport.WaitAsync(() => list.ItemCount == 2, "two visible Booru ratings loaded");
+                    dialog.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+
+                    WorkspaceEmptyState empty = dialog.GetVisualDescendants().OfType<WorkspaceEmptyState>().Single(control => control.Name == "MediaRatingsEmpty");
+                    SearchBox search = dialog.GetVisualDescendants().OfType<SearchBox>().Single(control => control.Name == "MediaRatingsSearch");
+                    TextBox identity = dialog.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "MediaRatingsIdentity");
+                    TextBlock summary = dialog.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaRatingsSummary");
+                    TextBlock error = dialog.GetVisualDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaRatingsError");
+                    Button remove = dialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsRemove");
+                    Button confirm = dialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsConfirmRemove");
+                    WrapPanel actions = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.ActionsName);
+                    Button close = actions.Children.OfType<Button>().Single(button => Equals(button.Content, Texts.T("action.close")));
+                    Button cancel = actions.Children.OfType<Button>().Single(button => Equals(button.Content, MediaRatingText.Catalog("media.rating.cancel")));
+
+                    // Start with a visible, selected Booru entry showing its identity and an active Remove action.
+                    object explicitRow = list.Items.Cast<object>().Single(item => item.ToString()!.Contains("booru-danbooru-42", StringComparison.Ordinal));
+                    list.SelectedItem = explicitRow;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(identity.IsVisible);
+                    Assert.Contains("booru-danbooru-42", identity.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.True(remove.IsEnabled);
+                    Assert.NotNull(remove.Command);
+                    Assert.True(remove.Command.CanExecute(remove.CommandParameter));
+
+                    // Failing the boundary re-read in normal mode must fail closed: clear list and identity and lock row actions.
+                    failBoundary = true;
+                    dialog.RefreshContentBoundary();
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.Equal(0, list.ItemCount);
+                    Assert.Null(list.SelectedItem);
+                    Assert.False(list.IsEnabled);
+                    Assert.False(search.IsEnabled);
+                    Assert.False(identity.IsVisible);
+                    Assert.Equal(string.Empty, identity.Text);
+                    Assert.False(empty.IsVisible);
+                    Assert.False(summary.IsVisible);
+                    Assert.Contains(MediaRatingText.Catalog("media.rating.error.load"), error.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.Contains("Injected Booru boundary read failure", error.Text ?? string.Empty, StringComparison.Ordinal);
+                    Assert.True(remove.IsVisible);
+                    Assert.False(remove.IsEnabled);
+                    Assert.False(remove.Command.CanExecute(remove.CommandParameter));
+                    Assert.True(ToolTip.GetShowOnDisabled(remove));
+                    Assert.Contains(MediaRatingText.Catalog("media.rating.error.load"), ToolTip.GetTip(remove) as string ?? string.Empty, StringComparison.Ordinal);
+                    Assert.False(confirm.IsVisible);
+                    Assert.False(confirm.IsEnabled);
+                    Assert.False(cancel.IsVisible);
+                    Assert.True(close.IsVisible);
+
+                    // Searching or invoking Remove while unloaded must not restore stale entries or reopen confirmation.
+                    search.Text = "booru";
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(0, list.ItemCount);
+                    Assert.False(empty.IsVisible);
+                    search.Text = string.Empty;
+                    Dispatcher.UIThread.RunJobs();
+                    remove.Command.Execute(remove.CommandParameter);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(confirm.IsVisible);
+                    Assert.False(identity.IsVisible);
+
+                    // A successful reload unlocks the list and actions again, then open confirmation for the Booru entry.
+                    failBoundary = false;
+                    dialog.RefreshContentBoundary();
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.Equal(string.Empty, error.Text);
+                    Assert.True(list.IsEnabled);
+                    Assert.True(search.IsEnabled);
+                    Assert.Equal(2, list.ItemCount);
+
+                    explicitRow = list.Items.Cast<object>().Single(item => item.ToString()!.Contains("booru-danbooru-42", StringComparison.Ordinal));
+                    list.SelectedItem = explicitRow;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(remove.IsEnabled);
+                    remove.Command.Execute(remove.CommandParameter);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(confirm.IsVisible);
+                    Assert.True(confirm.IsEnabled);
+                    Assert.True(cancel.IsVisible);
+                    Assert.False(remove.IsVisible);
+                    Assert.False(close.IsVisible);
+                    Assert.True(identity.IsVisible);
+                    Assert.Contains("booru-danbooru-42", identity.Text ?? string.Empty, StringComparison.Ordinal);
+
+                    // Failing the boundary re-read during an open deletion confirmation must dismiss it, clear list/identity, and lock actions.
+                    failBoundary = true;
+                    dialog.RefreshContentBoundary();
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.False(confirm.IsVisible);
+                    Assert.False(confirm.IsEnabled);
+                    Assert.False(cancel.IsVisible);
+                    Assert.True(remove.IsVisible);
+                    Assert.False(remove.IsEnabled);
+                    Assert.False(remove.Command.CanExecute(remove.CommandParameter));
+                    Assert.True(close.IsVisible);
+                    Assert.Equal(0, list.ItemCount);
+                    Assert.Null(list.SelectedItem);
+                    Assert.False(list.IsEnabled);
+                    Assert.False(search.IsEnabled);
+                    Assert.False(identity.IsVisible);
+                    Assert.Equal(string.Empty, identity.Text);
+                    Assert.False(empty.IsVisible);
+                    Assert.False(summary.IsVisible);
+                    Assert.Contains(MediaRatingText.Catalog("media.rating.error.load"), error.Text ?? string.Empty, StringComparison.Ordinal);
+
+                    // Raising Click on the dismissed confirmation button must not remove any saved rating.
+                    confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(2, host.GetMediaRatings().Count);
+
+                    // Recovering after the boundary drops to general clears the error and lists only the allowed Booru entry.
+                    WriteContentCeiling(rulesPath, "general", 2);
+                    failBoundary = false;
+                    dialog.RefreshContentBoundary();
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.Equal(string.Empty, error.Text);
+                    Assert.True(list.IsEnabled);
+                    Assert.True(search.IsEnabled);
+                    Assert.Equal(1, list.ItemCount);
+                    Assert.Contains("booru-danbooru-41", list.Items.Cast<object>().Single().ToString()!, StringComparison.Ordinal);
+                    list.SelectedIndex = 0;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(identity.IsVisible);
+                    Assert.True(remove.IsEnabled);
+                    Assert.True(remove.Command.CanExecute(remove.CommandParameter));
+                }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            }
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    private static void WriteContentCeiling(string rulesPath, string maximum, long revision) =>
+        File.WriteAllText(rulesPath, JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            revision,
+            settings = new { maximumRating = maximum, globalBlacklist = "", sourceBlacklists = Array.Empty<string>() }
+        }));
 
     private static string CreateProfile(string root)
     {

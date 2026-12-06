@@ -131,7 +131,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         KeyDown += (_, e) => _router.Route(e);
         // Bubble handler lets native text/IME handling consume Escape first; never while busy or asking (the dialog policy).
         MeowChan.Desktop.Controls.DialogEscape.Attach(this, isBusy: () => _busy || _confirming, close: () => _ = RequestCloseAsync());
-        Opened += (_, _) => { if (_key != null) NoteInput.Focus(); else List.Focus(); };
+        Opened += (_, _) => { if (_key != null) NoteInput.Focus(); else if (IsOverviewEmpty) B("Cancel").Focus(); else List.Focus(); };
         Refresh();
         Texts.Changed += OnLanguageChanged;
     }
@@ -326,7 +326,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     {
         bool error = _statusKey != null && ErrorStatusKeys.Contains(_statusKey);
         bool duplicateEmpty = _statusKey == "bookmarks.empty" && IsOverviewEmpty;
-        this.FindControl<ScrollViewer>("StatusHost")!.IsVisible = !error && !duplicateEmpty && StatusText.Text.Length > 0;
+        this.FindControl<ScrollViewer>("StatusHost")!.IsVisible = !error && !duplicateEmpty && !string.IsNullOrEmpty(StatusText.Text);
     }
     private void ShowError(Exception error)
     { SetStatus("bookmarks.failed", error.Message); _actionError = true; }
