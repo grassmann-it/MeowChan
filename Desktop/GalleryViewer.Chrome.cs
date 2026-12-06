@@ -67,8 +67,8 @@ internal sealed partial class GalleryViewer
     private StackPanel _modeTools = null!;
     private StackPanel _navigationTools = null!, _zoomTools = null!, _mediaTools = null!, _viewTools = null!;
     private Grid _controlsGrid = null!;
-    private readonly ToggleButton _modeView = new() { Name = "GalleryModeView", Classes = { "media-control" }, MinHeight = 32 };
-    private readonly ToggleButton _modeTag = new() { Name = "GalleryModeTag", Classes = { "media-control" }, MinHeight = 32 };
+    private readonly ToggleButton _modeView = new() { Name = "GalleryModeView", Classes = { "gallery-toolbar-action" } };
+    private readonly ToggleButton _modeTag = new() { Name = "GalleryModeTag", Classes = { "gallery-toolbar-action" } };
     // The live region of the mode: in the tree at no size, only its text is for a screen reader (the media page's focus-mode pattern).
     private readonly TextBlock _modeAnnouncement = new()
     {
@@ -233,12 +233,6 @@ internal sealed partial class GalleryViewer
         bool icons = _compactToolbar;
         _modeView.Content = icons ? CommandBindings.NamedIcon("eye", 16) : view;
         _modeTag.Content = icons ? CommandBindings.NamedIcon("tag", 16) : tagLabel;
-        foreach (ToggleButton button in new[] { _modeView, _modeTag })
-        {
-            button.MinWidth = icons ? WorkspaceMetrics.InputHeight : 0;
-            if (icons) button.Padding = new Thickness(WorkspaceMetrics.Space8, 0);
-            else button.ClearValue(TemplatedControl.PaddingProperty);
-        }
         _modeView.IsChecked = !tag;
         _modeTag.IsChecked = tag;
         foreach ((ToggleButton button, string label) in new[] { (_modeView, view), (_modeTag, tagLabel) })

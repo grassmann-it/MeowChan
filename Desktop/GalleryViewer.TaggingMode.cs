@@ -32,11 +32,11 @@ internal sealed partial class GalleryViewer
     private readonly WrapPanel _taggingActions = new() { Name = "GalleryTaggingActions", ItemSpacing = 8, LineSpacing = 8, Orientation = Orientation.Horizontal };
     private readonly TextBlock _taggingProgress = new() { Name = "GalleryTaggingProgress", Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _taggingStatus = new() { Name = "GalleryTaggingStatus", Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _taggingBack = new() { Name = "GalleryTaggingBack", MinHeight = 32 };
-    private readonly Button _taggingSkip = new() { Name = "GalleryTaggingSkip", MinHeight = 32 };
-    private readonly Button _taggingFavorite = new() { Name = "GalleryTaggingFavorite", MinHeight = 32 };
-    private readonly Button _taggingStamp = new() { Name = "GalleryTaggingStamp", MinHeight = 32 };
-    private readonly Button _taggingDone = new() { Name = "GalleryTaggingDone", MinHeight = 32, Classes = { "primary" } };
+    private readonly Button _taggingBack = new() { Name = "GalleryTaggingBack", Classes = { "gallery-toolbar-action" } };
+    private readonly Button _taggingSkip = new() { Name = "GalleryTaggingSkip", Classes = { "gallery-toolbar-action" } };
+    private readonly Button _taggingFavorite = new() { Name = "GalleryTaggingFavorite", Classes = { "gallery-toolbar-action" } };
+    private readonly Button _taggingStamp = new() { Name = "GalleryTaggingStamp", Classes = { "gallery-toolbar-action" } };
+    private readonly Button _taggingDone = new() { Name = "GalleryTaggingDone", Classes = { "gallery-toolbar-action", "primary" } };
     private static readonly TaggingCardAction FavoriteAndNext = TaggingCardActions.Find("favorite")!;
     private static readonly TaggingCardAction StampAndNext = TaggingCardActions.Find("stamp")!;
     private TaggingWalk? _tagging;

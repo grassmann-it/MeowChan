@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -40,12 +41,23 @@ internal sealed partial class GalleryViewer
     // Docked beside the picture: the wish, as long as the picture keeps its minimum width.
     private double DockedContextWidth => GallerySidePanel.EffectiveWidth(_panelWidth, Bounds.Width, overlayOption: false, narrow: false, MinimumPictureWidth);
 
+    /// <summary>Unified close button for gallery layers (side panel and shortcut help): 32×32 <see cref="PanelCloseButton"/> with <c>bar-flat</c>.</summary>
+    internal static PanelCloseButton CreatePanelCloseButton(string name, Action close)
+    {
+        PanelCloseButton button = new(name)
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        button.Classes.Add("bar-flat");
+        button.Click += (_, _) => close();
+        return button;
+    }
+
     private void CreateSidePanel(Control postContent)
     {
         // The × keeps the name every smoke uses; it closes the whole host and the focus returns to the picture.
-        PanelCloseButton close = new("GalleryReturnImage");
-        close.Classes.Add("bar-flat");
-        close.Click += (_, _) => { if (_contextOpen) SetContextOpen(false); };
+        PanelCloseButton close = CreatePanelCloseButton("GalleryReturnImage", () => { if (_contextOpen) SetContextOpen(false); });
         _sidePanel = new GallerySidePanel(close) { PostContent = postContent };
         _sidePanel.ReserveContentInsets();
         _sidePanel.SegmentRequested += OnSidePanelSegmentRequested;

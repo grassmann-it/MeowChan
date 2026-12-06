@@ -2328,10 +2328,13 @@
         <Setter Property="ToolTip.VerticalOffset" Value="-8" />
         <Setter Property="ToolTip.ShouldUseOverlayLayer" Value="True" />
     </Style>
+    <!-- F3: unified gallery dock button class (32 dip high, 8,0 padding) across toolbar actions, mode switch, layout, overflow, and tagging strip. -->
     <Style Selector="Button.gallery-toolbar-action, ToggleButton.gallery-toolbar-action">
         <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.Input}" />
         <Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" />
         <Setter Property="Padding" Value="8,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="ToolTip ScrollViewer, ToolTip /template/ ScrollViewer"><Setter Property="HorizontalScrollBarVisibility" Value="Disabled" /></Style>

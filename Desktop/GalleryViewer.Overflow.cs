@@ -53,7 +53,7 @@ internal sealed partial class GalleryViewer
     {
         Name = "GalleryOverflowMenu", MinWidth = 280, MaxWidth = MenuLayout.DefaultMaximumWidth
     };
-    private readonly Button _overflowButton = new() { Name = "GalleryMore", Classes = { "command-icon" } };
+    private readonly Button _overflowButton = new() { Name = "GalleryMore", Classes = { "command-icon", "gallery-toolbar-action" } };
     private readonly Flyout _overflowFlyout = new() { Placement = PlacementMode.TopEdgeAlignedRight };
     private readonly List<Button> _overflowButtons = new();
     private readonly TextBlock _playbackHeading = MenuGroupHeading("GalleryMenuPlayback");
@@ -375,6 +375,7 @@ internal sealed partial class GalleryViewer
             _slideshowToggle.Tag = null;
             StyleAsOverflowRow(_slideshowToggle, false);
             _slideshowToggle.Classes.Set("split-main", true); // the main half of the split button: same height and joined edge as the menu button
+            _slideshowToggle.Classes.Set("gallery-toolbar-action", true);
             _slideshowToggle.Content = name;
             // G2: one split control (the toggle and its menu button), immediately before More on the right side of the bar.
             _slideshowSplit.Children.Insert(0, _slideshowToggle);
@@ -383,6 +384,7 @@ internal sealed partial class GalleryViewer
         else
         {
             _slideshowToggle.Classes.Set("split-main", false); // a menu row, not a half of the split button
+            _slideshowToggle.Classes.Set("gallery-toolbar-action", false);
             AddOverflowItem(_slideshowToggle, "gallery.slideshow-toggle", host: _slideshowHome);
             ((OverflowItem)_slideshowToggle.Tag!).Label.Text = name;
         }

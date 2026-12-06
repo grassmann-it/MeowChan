@@ -119,7 +119,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly Border _helpPanel = new() { Name = "GalleryShortcutHelp", Classes = { "workspace-section" }, IsVisible = false };
     private readonly StackPanel _helpContent = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _helpTitle = new();
-    private readonly Button _helpClose;
+    private readonly PanelCloseButton _helpClose;
     private readonly Border _chrome = new() { Name = "GalleryOverlayControls", Classes = { "workspace-media-tools" },
         Margin = new Thickness(WorkspaceMetrics.GalleryChromeGap, 0, WorkspaceMetrics.GalleryChromeGap, 0), [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.MediaTools"), HorizontalAlignment = HorizontalAlignment.Stretch };
     // GL1+GL2: the docked dock below the picture, without a gap to it: [filmstrip (when at the bottom)] [_chrome: video bar row
@@ -531,7 +531,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _helpTitle.TextWrapping = TextWrapping.Wrap;
         Grid helpHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Margin = new Thickness(0, 0, 0, WorkspaceMetrics.Space8) };
         helpHeader.Children.Add(_helpTitle);
-        _helpClose = CloseLayerButton("GalleryHelpClose", () => SetHelp(false));
+        _helpClose = CreatePanelCloseButton("GalleryHelpClose", () => SetHelp(false));
         helpHeader.Children.Add(_helpClose); Grid.SetColumn(_helpClose, 1);
         ScrollViewer helpScroll = new() { Content = _helpContent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Grid helpRoot = new() { RowDefinitions = new RowDefinitions("Auto,*") };
@@ -1235,7 +1235,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _helpPanel.IsVisible = _helpOpen;
         _helpContent.Children.Clear();
         _helpTitle.Text = Texts.T("viewer.help.title");
-        RefreshCloseLayerButton(_helpClose, Texts.T("viewer.help.close"));
+        _helpClose?.Localize(Texts.T("viewer.help.close"));
         if (!_helpOpen) return;
         string[] ids = _helpExpanded
             ? new[] { "gallery.previous", "gallery.next", "gallery.tools-toggle", "gallery.fit", "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out", "favorites.add", "favorites.remove", "favorites.toggle", "gallery.context-toggle", "video.play-pause", "gallery.slideshow-toggle", "gallery.overlay-toggle", "gallery.post-overlay-toggle", "window.fullscreen", "gallery.close" }
@@ -1799,26 +1799,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         string provenance = MediaProvenanceText.Summary(binding, entry.Asset);
         if (provenance.Length > 0) AddContext(panel, provenance, "workspace-meta");
         if (entry.Historical) AddContext(panel, Texts.T("gallery.viewer8"), "workspace-meta");
-    }
-
-    /// <summary>A "×" that closes the layer it sits in (help, post panel): 32×32, top right, tooltip "{what it does} · Esc".</summary>
-    private static Button CloseLayerButton(string name, Action close)
-    {
-        Button button = new() { Name = name, Classes = { "command-icon" }, Width = 32, Height = 32, MinWidth = 32,
-            Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-        button.Content = CommandBindings.ButtonIcon("gallery.close", 16);
-        button.Click += (_, _) => close();
-        return button;
-    }
-
-    private static void RefreshCloseLayerButton(Button? button, string label)
-    {
-        if (button == null) return;
-        string tip = Texts.T("viewer.closeLayer", label);
-        AutomationProperties.SetName(button, label);
-        AutomationProperties.SetHelpText(button, tip);
-        ToolTip.SetTip(button, tip);
     }
 
     private static SelectableTextBlock AddContext(Panel panel, string text, string style, string? name = null)
