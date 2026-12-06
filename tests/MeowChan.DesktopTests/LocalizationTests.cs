@@ -252,6 +252,9 @@ public sealed class LocalizationTests : IDisposable
     [InlineData("downloads.copySessionUrls", "Copiar URL de la sesión ({0})")]
     [InlineData("booru.ui.post.favorites.few", "{0} favoritos en Danbooru")]
     [InlineData("plugins.filesHint", "Elige un archivo con «{0}».")]
+    [InlineData("archive.media.selection.help", "Ayuda de selección")]
+    [InlineData("booru.media.provider.seen", "Visto: {0:g}, {1:g}")]
+    [InlineData("shortcuts.window.keysHelp", "Ayuda de atajos")]
     [InlineData("downloads.watcher.counts", "{0} de {1}")]
     [InlineData("downloads.watcher.findingRow", "{0}: {1}")]
     public void PartialReleasedUserPackWithOnlyHistoricalKeysSurvivesTwoStarts(string key, string translation)

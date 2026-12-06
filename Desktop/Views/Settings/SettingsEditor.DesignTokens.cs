@@ -177,8 +177,7 @@ public partial class SettingsEditor
             nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp),
             nameof(PersonalAppearanceResetLabel), nameof(PersonalAppearanceResetHint),
             nameof(PersonalAppearanceResetShapeLabel), nameof(PersonalAppearanceResetDensityLabel),
-            nameof(PersonalAppearanceResetFontLabel), nameof(PersonalAppearanceResetReaderLabel)]);
-            nameof(UiTextPercentHelp), nameof(MotionDurationPercentHelp),
+            nameof(PersonalAppearanceResetFontLabel), nameof(PersonalAppearanceResetReaderLabel),
             nameof(ShapePercentLabel), nameof(ShapePercentHint), nameof(ShapePercentHelp),
             nameof(DensityPercentLabel), nameof(DensityPercentHint), nameof(DensityPercentHelp)]);
         SelectedOverlayDepth = Choice(OverlayDepthChoices, depth ?? Config.OverlayDepthDefault.ToString(CultureInfo.InvariantCulture));
@@ -191,16 +190,15 @@ public partial class SettingsEditor
             Config.MotionDurationPercentMinimum, Config.MotionDurationPercentMaximum);
         int shape = GetInteger(ShapePercent, ShapePercentLabel, PersonalAppearance.ShapePercentMinimum, PersonalAppearance.ShapePercentMaximum);
         int density = GetInteger(DensityPercent, DensityPercentLabel, PersonalAppearance.DensityPercentMinimum, PersonalAppearance.DensityPercentMaximum);
-        candidate.PersonalAppearance = candidate.PersonalAppearance with
+        candidate.PersonalAppearance = PersonalAppearanceDraft with
         {
-            ShapePercent = AppearanceOverride(shape, candidate.PersonalAppearance.ShapePercent, PersonalAppearance.ShapePercentDefault),
-            DensityPercent = AppearanceOverride(density, candidate.PersonalAppearance.DensityPercent, PersonalAppearance.DensityPercentDefault)
+            ShapePercent = AppearanceOverride(shape, PersonalAppearanceDraft.ShapePercent, PersonalAppearance.ShapePercentDefault),
+            DensityPercent = AppearanceOverride(density, PersonalAppearanceDraft.DensityPercent, PersonalAppearance.DensityPercentDefault)
         };
         candidate.MotionEasing = SelectedMotionEasing?.Value ?? candidate.MotionEasing;
         candidate.MotionCategories = new MotionCategorySwitches(MotionFeedback, MotionSurfaces, MotionContent);
         if (int.TryParse(SelectedOverlayDepth?.Value, CultureInfo.InvariantCulture, out int depth))
             candidate.OverlayDepth = depth;
-        candidate.PersonalAppearance = PersonalAppearanceDraft;
         candidate.SettingsBaselinePersonalAppearance = PersonalAppearanceBaseline;
         ApplyFontPickerDraft(candidate);
     }

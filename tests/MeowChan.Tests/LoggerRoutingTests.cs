@@ -69,7 +69,8 @@ public sealed class LoggerRoutingTests
         using Logger firstLogger = CreateLogger(firstSink);
         using Logger secondLogger = CreateLogger(secondSink);
         using TempDirectory directory = new TempDirectory();
-        using StubImageBoard firstProvider = new StubImageBoard();
+        using StubImageBoard firstProvider = StubImageBoardFactory.Create((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ChanImageFixture.Jpeg) }));
         using StubImageBoard secondProvider = StubImageBoardFactory.Create((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
         ProbeThread firstThread = new ProbeThread(firstProvider.Board, new Uri("https://stub.test/g/thread/123"));

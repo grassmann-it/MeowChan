@@ -138,7 +138,7 @@ public sealed partial class MediaPage
         };
         AutomationProperties.SetName(scroll, Texts.T("bottomDock.media.postText"));
         Grid content = new() { Name = "MediaDockPostBody", Margin = new Thickness(8, 6), ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        Grid.SetColumn(scroll, 1);
+        Avalonia.Controls.Grid.SetColumn(scroll, 1);
         content.Children.Add(thumb);
         content.Children.Add(scroll);
         TextBlock empty = _dockPostEmpty = new TextBlock { Margin = new Thickness(12, 8), IsVisible = false, TextWrapping = TextWrapping.Wrap }.CaptionText();

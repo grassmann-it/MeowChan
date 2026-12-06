@@ -41,8 +41,8 @@ public sealed class ThemeV2IntegrationTests
     [InlineData("Light", "#803B06")]
     public void V1MappingReproducesEveryColor(string variant, string color)
     {
-        byte[] file = Encoding.UTF8.GetBytes($$"""
-            {"format":"meowchan-theme","version":1,"name":"Historic","base":"{{variant}}","seeds":{"Workspace.Accent":"{{color}}"}}
+        byte[] file = Encoding.UTF8.GetBytes($$$"""
+            {"format":"meowchan-theme","version":1,"name":"Historic","base":"{{{variant}}}","seeds":{"Workspace.Accent":"{{{color}}}"}}
             """);
         ThemeFileData legacy = ThemeFile.ParseV1(file);
         ThemeFileData imported = ThemeFile.Parse(file);
@@ -143,8 +143,16 @@ public sealed class ThemeV2IntegrationTests
         foreach ((string hint, double? expected) in new[] { ("1.0", 1d), ("0.72", 0.72d) })
         {
             ThemeTokenDocument document = ThemeTokenDocumentFile.Parse(Encoding.UTF8.GetBytes(
-                $$"""{"format":"meowchan-theme","version":2,"tokens":1,"meta":{"id":"example.tint","name":"Tint","version":"1.0.0"},
-                    "variants":{"Dark":{"surface":{"tintHint":{{hint}}},"Light":{"surface":{"tintHint":{{hint}}}}}}""")).Document!;
+                $$$"""
+                {
+                  "format":"meowchan-theme","version":2,"tokens":1,
+                  "meta":{"id":"example.tint","name":"Tint","version":"1.0.0"},
+                  "variants":{
+                    "Dark":{"surface":{"tintHint":{{{hint}}} } },
+                    "Light":{"surface":{"tintHint":{{{hint}}} } }
+                  }
+                }
+                """)).Document!;
             ResolvedDesignTokens resolved = ThemeTokenResolver.Resolve(document, ThemeTokenTheme.Dark).Tokens!;
             Assert.Equal(expected, resolved.Elevation.SurfaceTintHint);
         }

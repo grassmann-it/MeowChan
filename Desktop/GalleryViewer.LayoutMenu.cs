@@ -87,13 +87,16 @@ internal sealed partial class GalleryViewer
     {
         AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
+        _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId), string.Empty)
+        {
+            LabelGap = WorkspaceMetrics.Space8
+        };
         _layoutButton.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId), string.Empty)
-                    { LabelGap = WorkspaceMetrics.Space8 },
+                _layoutButtonLabel,
                 ChevronDown()
             }
         };

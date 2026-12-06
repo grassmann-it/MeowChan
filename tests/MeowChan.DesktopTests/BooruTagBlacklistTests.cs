@@ -163,7 +163,7 @@ public sealed class BooruTagBlacklistTests
                      })
             {
                 BooruUiHarness nonReady = new();
-                BooruWorkbenchServices services = new(nonReady.Search, nonReady.Queue, nonReady.Watchers, nonReady.Previews, nonReady.Clock, nonReady.Links)
+                BooruWorkbenchServices services = new(nonReady.Search, nonReady.Queue, nonReady.Watchers, nonReady.Previews, nonReady.Clock, nonReady.Links.Actions)
                 {
                     Content = new BooruWorkspaceContent(Snapshot(state))
                 };
@@ -176,7 +176,7 @@ public sealed class BooruTagBlacklistTests
             }
 
             BooruUiHarness ready = new();
-            BooruWorkbenchServices readyServices = new(ready.Search, ready.Queue, ready.Watchers, ready.Previews, ready.Clock, ready.Links)
+            BooruWorkbenchServices readyServices = new(ready.Search, ready.Queue, ready.Watchers, ready.Previews, ready.Clock, ready.Links.Actions)
             {
                 Content = new BooruWorkspaceContent(Snapshot(BooruContentProfileState.Ready))
             };

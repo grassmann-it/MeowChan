@@ -20,7 +20,7 @@ internal static class GalleryDeleteMarkCatalog
         ("gallery.deleteMark.error.reason.invalid", "the stored deletion marks are unreadable or unsupported", "die gespeicherten Löschvormerkungen sind unlesbar oder nicht unterstützt"),
         ("gallery.deleteMark.error.reason.io", "the profile folder could not be written", "der Profilordner konnte nicht beschrieben werden"),
         ("gallery.deleteMark.error.reason.other", "the profile is busy or not available", "das Profil ist beschäftigt oder nicht verfügbar"),
-        ("limit.deletionMarkEntries", "The deletion mark limit of {0} is reached. Raise \"{1}\" in {2}; existing marks stay and unmarking still works.", "Die Grenze von {0} Löschvormerkungen ist erreicht. Erhöhen Sie „{1}“ unter {2}; vorhandene Vormerkungen bleiben und das Aufheben funktioniert weiterhin."),
-        ("limit.deletionMarkFile", "The deletion marks file reached its size limit of {0}. Raise \"{1}\" in {2}; unmarking still works.", "Die Datei der Löschvormerkungen hat ihre Größengrenze von {0} erreicht. Erhöhen Sie „{1}“ unter {2}; das Aufheben funktioniert weiterhin."),
+        ("limit.deletionMarkEntries", "The deletion mark limit of {0} is reached. Raise \"{1}\" in {2}; existing marks stay and unmarking still works.", "Die Grenze von {0} Löschvormerkungen ist erreicht. Erhöhe „{1}“ unter {2}; vorhandene Vormerkungen bleiben und das Aufheben funktioniert weiterhin."),
+        ("limit.deletionMarkFile", "The deletion marks file reached its size limit of {0}. Raise \"{1}\" in {2}; unmarking still works.", "Die Datei der Löschvormerkungen hat ihre Größengrenze von {0} erreicht. Erhöhe „{1}“ unter {2}; das Aufheben funktioniert weiterhin."),
     ];
 }
