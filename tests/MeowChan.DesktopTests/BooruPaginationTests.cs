@@ -268,4 +268,187 @@ public sealed class BooruPaginationTests
             ShortcutService.Publish(previous);
         }
     });
+
+    [Fact]
+    public void PageJumpEvaluationDistinguishesInvalidStatesAndUsesEffectiveMaximum()
+    {
+        static BooruSearchView SearchView(BooruSearchStatus status, int page, bool isEnd = false,
+            int? lastResultPage = null, int pagesLimit = 12) =>
+            new("danbooru", "Danbooru", BooruInputMode.Tags, "cat",
+                new BooruParsedInput(BooruInputKind.Tags, "cat"), status,
+                "cat", null, page, isEnd, [], null, null, null)
+            {
+                PagerLimits = new(pagesLimit, 20),
+                LastResultPage = lastResultPage
+            };
+
+        BooruSearchView openLimit = SearchView(BooruSearchStatus.Results, page: 1);
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.Empty, null, 1, 12), BooruWorkbenchView.EvaluateJump(null, openLimit));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.Empty, null, 1, 12), BooruWorkbenchView.EvaluateJump("   ", openLimit));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.BelowMinimum, null, 1, 12), BooruWorkbenchView.EvaluateJump("0", openLimit));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.BelowMinimum, null, 1, 12), BooruWorkbenchView.EvaluateJump("-2", openLimit));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.InvalidNumber, null, 1, 12), BooruWorkbenchView.EvaluateJump("abc", openLimit));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.InvalidNumber, null, 1, 12), BooruWorkbenchView.EvaluateJump("-", openLimit));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.CurrentPage, null, 1, 12), BooruWorkbenchView.EvaluateJump("1", openLimit));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.AboveMaximum, null, 1, 12), BooruWorkbenchView.EvaluateJump("13", openLimit));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.Valid, 2, 1, 12), BooruWorkbenchView.EvaluateJump("2", openLimit));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.Valid, 12, 1, 12), BooruWorkbenchView.EvaluateJump(" 12 ", openLimit));
+
+        BooruSearchView knownEnd = SearchView(BooruSearchStatus.Results, page: 9, isEnd: true, lastResultPage: 9);
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.AboveMaximum, null, 9, 9), BooruWorkbenchView.EvaluateJump("10", knownEnd));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.CurrentPage, null, 9, 9), BooruWorkbenchView.EvaluateJump("9", knownEnd));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.Valid, 8, 9, 9), BooruWorkbenchView.EvaluateJump("8", knownEnd));
+
+        BooruSearchView singlePage = SearchView(BooruSearchStatus.Results, page: 1, isEnd: true, lastResultPage: 1);
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.BelowMinimum, null, 1, 1), BooruWorkbenchView.EvaluateJump("0", singlePage));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.CurrentPage, null, 1, 1), BooruWorkbenchView.EvaluateJump("1", singlePage));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.AboveMaximum, null, 1, 1), BooruWorkbenchView.EvaluateJump("2", singlePage));
+
+        BooruSearchView offlinePage3 = SearchView(BooruSearchStatus.Offline, page: 3);
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.Valid, 2, 3, 3), BooruWorkbenchView.EvaluateJump("2", offlinePage3));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.CurrentPage, null, 3, 3), BooruWorkbenchView.EvaluateJump("3", offlinePage3));
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.AboveMaximum, null, 3, 3), BooruWorkbenchView.EvaluateJump("4", offlinePage3));
+
+        BooruSearchView pausedPage3 = SearchView(BooruSearchStatus.RateLimited, page: 3);
+        Assert.Equal(new BooruPageJumpEvaluation(BooruPageJumpKind.Unavailable, null, 3, 3), BooruWorkbenchView.EvaluateJump("2", pausedPage3));
+    }
+
+    [Fact]
+    public void PageJumpExplainsInvalidInputsWithoutRequestingAndJumpsOnceForValidPage() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Search.OnSearch = (query, number, _) =>
+        {
+            BooruPostView[] posts = Enumerable.Range(1, number == 9 ? 1 : 20)
+                .Select(index => BooruUiFixtures.Post((100 * number + index).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    tags: [], preview: false)).ToArray();
+            return Task.FromResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, number, number == 9, posts)));
+        };
+        using BooruPage page = new(harness.Services);
+        page.Model.Search.ReadPagerLimits = () => new(12, 20);
+        Window window = new() { Content = page, Width = 960, Height = 720 };
+        try
+        {
+            window.Show();
+            page.View.SetResultView(BooruResultView.List, save: false);
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Layout();
+
+            TextBox number = Find<TextBox>("BooruPageNumber");
+            Button jump = Find<Button>("BooruPageJump");
+            TextBlock hint = Find<TextBlock>(BooruWorkbenchView.JumpHintName);
+
+            Assert.False(hint.IsVisible);
+            Assert.False(number.Classes.Contains("workspace-invalid"));
+            Assert.False(jump.IsEnabled);
+            Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(hint));
+            Assert.True(ToolTip.GetShowOnDisabled(jump));
+            Assert.Equal(Texts.T("booru.pageJump.range", 12), AutomationProperties.GetHelpText(number));
+            PressEnter(number);
+            Layout();
+            Assert.False(hint.IsVisible);
+            Assert.False(number.Classes.Contains("workspace-invalid"));
+            Assert.Single(harness.Search.Searches);
+
+            number.Text = "abc";
+            Layout();
+            PressEnter(number);
+            Layout();
+            Assert.True(hint.IsVisible);
+            Assert.Equal(Texts.T("booru.pageJump.range", 12), hint.Text);
+            Assert.True(number.Classes.Contains("workspace-invalid"));
+            Assert.False(jump.IsEnabled);
+            Assert.Single(harness.Search.Searches);
+
+            number.Text = "0";
+            Layout();
+            PressEnter(number);
+            Layout();
+            string zeroHint = hint.Text!;
+            Assert.True(hint.IsVisible);
+            Assert.True(hint.Classes.Contains("workspace-error"));
+            Assert.Equal(Texts.T("booru.pageJump.belowMinimum", 12), zeroHint);
+            Assert.DoesNotContain("booru.pageJump.", zeroHint, StringComparison.Ordinal);
+            Assert.True(number.Classes.Contains("workspace-invalid"));
+            Assert.False(jump.IsEnabled);
+            Assert.Equal(zeroHint, AutomationProperties.GetHelpText(number));
+            Assert.Equal(zeroHint, ToolTip.GetTip(number) as string);
+            Assert.Equal(zeroHint, AutomationProperties.GetHelpText(jump));
+            Assert.Equal(zeroHint, ToolTip.GetTip(jump) as string);
+            Assert.Single(harness.Search.Searches);
+
+            number.Text = "1";
+            Layout();
+            PressEnter(number);
+            Layout();
+            string currentHint = hint.Text!;
+            Assert.True(hint.IsVisible);
+            Assert.Equal(Texts.T("booru.pageJump.current", 1), currentHint);
+            Assert.DoesNotContain("booru.pageJump.", currentHint, StringComparison.Ordinal);
+            Assert.True(number.Classes.Contains("workspace-invalid"));
+            Assert.False(jump.IsEnabled);
+            Assert.Equal(currentHint, AutomationProperties.GetHelpText(number));
+            Assert.Single(harness.Search.Searches);
+
+            number.Text = "13";
+            Layout();
+            PressEnter(number);
+            Layout();
+            string aboveHint = hint.Text!;
+            Assert.True(hint.IsVisible);
+            Assert.Equal(Texts.T("booru.pageJump.aboveMaximum", 12), aboveHint);
+            Assert.DoesNotContain("booru.pageJump.", aboveHint, StringComparison.Ordinal);
+            Assert.True(number.Classes.Contains("workspace-invalid"));
+            Assert.False(jump.IsEnabled);
+            Assert.Equal(aboveHint, AutomationProperties.GetHelpText(number));
+            Assert.Single(harness.Search.Searches);
+
+            Assert.Equal(3, new[] { zeroHint, currentHint, aboveHint }.Distinct(StringComparer.Ordinal).Count());
+
+            number.Text = "2";
+            Layout();
+            Assert.False(hint.IsVisible);
+            Assert.False(number.Classes.Contains("workspace-invalid"));
+            Assert.True(jump.IsEnabled);
+            PressEnter(number);
+            Layout();
+            Assert.Equal(new[] { ("cat", 1), ("cat", 2) }, harness.Search.Searches);
+            Assert.True(string.IsNullOrEmpty(number.Text));
+            Assert.False(hint.IsVisible);
+            Assert.False(number.Classes.Contains("workspace-invalid"));
+            Assert.False(jump.IsEnabled);
+
+            number.Text = "9";
+            Layout();
+            Assert.True(jump.IsEnabled);
+            PressEnter(number);
+            Layout();
+            Assert.Equal(new[] { ("cat", 1), ("cat", 2), ("cat", 9) }, harness.Search.Searches);
+            Assert.True(page.Model.Search.View.IsEnd);
+            Assert.Equal(9, page.Model.Search.View.LastResultPage);
+
+            number.Text = "10";
+            Layout();
+            PressEnter(number);
+            Layout();
+            Assert.True(hint.IsVisible);
+            Assert.Equal(Texts.T("booru.pageJump.aboveMaximum", 9), hint.Text);
+            Assert.True(number.Classes.Contains("workspace-invalid"));
+            Assert.False(jump.IsEnabled);
+            Assert.Equal(new[] { ("cat", 1), ("cat", 2), ("cat", 9) }, harness.Search.Searches);
+
+            T Find<T>(string id) where T : Control => page.GetVisualDescendants().OfType<T>()
+                .Single(control => AutomationProperties.GetAutomationId(control) == id);
+            void PressEnter(TextBox box) =>
+                box.RaiseEvent(new KeyEventArgs { Key = Key.Enter, RoutedEvent = InputElement.KeyDownEvent });
+            void Layout()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+        }
+        finally { window.Close(); }
+    });
 }
