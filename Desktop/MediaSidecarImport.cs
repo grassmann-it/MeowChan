@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Gallery;
 using MeowChan.Interop.Sidecars;
 using MeowChan.Persistence;
 using MeowChan.Tags;
@@ -25,9 +26,13 @@ internal sealed record MediaSidecarImport(IReadOnlyList<string> Tags, bool IsXmp
         if (length > (xmp ? DigiKamXmpCodec.MaxPayloadBytes : PassiveSidecarCodec.MaxPayloadBytes))
             throw new InvalidDataException("The selected sidecar exceeds its size limit.");
         byte[] content = new byte[(int)length];
-        await file.ReadExactlyAsync(content, token).ConfigureAwait(false);
+        int read = await file.ReadAtLeastAsync(content, content.Length, throwOnEndOfStream: false, token).ConfigureAwait(false);
+        GalleryDiskReadStream.Count(read);
+        if (read < content.Length) throw new EndOfStreamException();
         byte[] end = new byte[1];
-        if (await file.ReadAsync(end, token).ConfigureAwait(false) != 0)
+        int extra = await file.ReadAsync(end, token).ConfigureAwait(false);
+        GalleryDiskReadStream.Count(extra);
+        if (extra != 0)
             throw new InvalidDataException("The selected sidecar changed while reading.");
         if (xmp)
         {

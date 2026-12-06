@@ -188,8 +188,10 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         try
         {
             byte[] bytes;
-            await using (Stream source = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false))
+            await using (Stream raw = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false))
             {
+                using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
+                Stream source = metered ?? raw;
                 if (!await NeedsWebpFrameCountAsync(source, token).ConfigureAwait(false)) return null;
                 await GlobalGifGate.WaitAsync(token).ConfigureAwait(false);
                 gateHeld = true;
@@ -205,7 +207,9 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     {
         if (AnimationFormat(entry) != SKEncodedImageFormat.Webp) return false;
         ValidateSourceLength(entry.Asset.Length);
-        await using Stream source = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
+        await using Stream raw = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
+        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
+        Stream source = metered ?? raw;
         if (!await NeedsWebpFrameCountAsync(source, token).ConfigureAwait(false)) return false;
         await GlobalGifGate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -232,8 +236,9 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     private static async Task<byte[]> ReadVerifiedAsync(GalleryEntry entry, CancellationToken token)
     {
         ValidateSourceLength(entry.Asset.Length);
-        await using Stream source = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
-        return await CopyVerifiedAsync(source, entry.Asset.Length, token).ConfigureAwait(false);
+        await using Stream raw = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
+        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
+        return await CopyVerifiedAsync(metered ?? raw, entry.Asset.Length, token).ConfigureAwait(false);
     }
 
     private static void ValidateSourceLength(long length)

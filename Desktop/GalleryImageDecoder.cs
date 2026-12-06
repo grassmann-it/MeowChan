@@ -74,8 +74,10 @@ internal static class GalleryImageDecoder
     internal static GalleryImageInfo Inspect(Stream stream, long maximumPixels = ImageOrientation.MaximumPixels, bool preview = false,
         bool inspectApng = false, CancellationToken token = default)
     {
-        bool apng = inspectApng && ApngAnimation.HasAnimationControl(stream, token);
-        using SKManagedStream managed = new(stream, disposeManagedStream: false);
+        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(stream);
+        Stream input = metered ?? stream;
+        bool apng = inspectApng && ApngAnimation.HasAnimationControl(input, token);
+        using SKManagedStream managed = new(input, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(managed);
         if (codec == null) throw new InvalidDataException(Localization.Texts.T("gallery.image.error.unsupported"));
         PixelSize shown = ImageOrientation.DisplaySize(codec); // as displayed: width and height exchanged for a rotated photo
@@ -132,9 +134,11 @@ internal static class GalleryImageDecoder
             if (!background) DecodeStarted?.Invoke(request);
             if (previewMaximumPixels == null && entry.Asset.Length > MaximumBytes)
                 throw new InvalidDataException(Localization.Texts.T("gallery.image.error.fileLimit"));
-            await using Stream stream = await (previewMaximumPixels.HasValue
+            await using Stream raw = await (previewMaximumPixels.HasValue
                 ? GallerySidebarOriginal.OpenAsync(entry, cancellationToken)
                 : entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken)).ConfigureAwait(false);
+            using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
+            Stream stream = metered ?? raw;
             verified?.Invoke();
             if (entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
             GalleryImageInfo info;

@@ -1,10 +1,13 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Http;
+using MeowChan.Interfaces;
+using MeowChan.Lifecycle;
 using MeowChan.Storage;
 using Microsoft.Extensions.Time.Testing;
 using SkiaSharp;
@@ -171,6 +174,112 @@ public sealed class MediaDiskReadMeteringTests
         byte[]? loadedScrub = await scrubCache.ReadAsync(key, CancellationToken.None);
         Assert.Equal(scrubPng, loadedScrub);
         Assert.True(Volatile.Read(ref local.DiskRead) - beforeScrub >= scrubPng.Length);
+    }
+
+    [Fact]
+    public async Task GalleryInspectGifFrameDecoderAndSidecarImportCountDiskReads()
+    {
+        using TempDirectory temp = new();
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+
+        byte[] png = EncodePng(80, 50);
+        string pngPath = Path.Combine(temp.Path, "photo.png");
+        await File.WriteAllBytesAsync(pngPath, png);
+        long beforeInspect = Volatile.Read(ref local.DiskRead);
+        await using (FileStream file = File.OpenRead(pngPath))
+        {
+            GalleryImageInfo info = GalleryImageDecoder.Inspect(file);
+            Assert.Equal((80, 50), (info.Width, info.Height));
+        }
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeInspect > 0);
+
+        byte[] gif = BuildGif(2);
+        string gifDir = Directory.CreateDirectory(Path.Combine(temp.Path, "gif")).FullName;
+        string gifPath = Path.Combine(gifDir, "loop.gif");
+        await File.WriteAllBytesAsync(gifPath, gif);
+        await File.WriteAllTextAsync(Path.Combine(gifDir, MediaStore.ManifestFileName), JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            Entries = new Dictionary<string, object>
+            {
+                ["loop.gif"] = new
+                {
+                    MediaIdentifier = "gif-1",
+                    Variant = "original",
+                    SourceUrl = "https://cdn.example.test/loop.gif",
+                    FileName = "loop.gif",
+                    Length = gif.Length,
+                    Sha256 = Convert.ToHexStringLower(SHA256.HashData(gif)),
+                    Md5 = Convert.ToBase64String(MD5.HashData(gif))
+                }
+            }
+        }));
+        MediaAssetSnapshot gifManifest = await MediaAssetReader.OpenAsync(gifDir);
+        MediaAssetReference gifAsset = Assert.Single(gifManifest.GetPage());
+        GalleryEntry gifEntry = new(new GalleryAssetKey(new ResourceId("s", "b", "gif"), gifDir, gifAsset.AssetId),
+            gifManifest, gifAsset, null, null, false, false);
+
+        long beforeGif = Volatile.Read(ref local.DiskRead);
+        await using (GifFrameDecoder? decoder = await GifFrameDecoder.OpenAsync(gifEntry, CancellationToken.None))
+        {
+            Assert.NotNull(decoder);
+            Assert.Equal(2, decoder!.FrameCount);
+        }
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeGif >= gif.Length);
+
+        string sidecarPath = Path.Combine(temp.Path, "tags.png.json");
+        byte[] sidecarBytes = Encoding.UTF8.GetBytes("""{"metadata":{"tags":["landscape","night"]}}""");
+        await File.WriteAllBytesAsync(sidecarPath, sidecarBytes);
+        long beforeSidecar = Volatile.Read(ref local.DiskRead);
+        MediaSidecarImport importedSidecar = await MediaSidecarImport.ReadAsync(sidecarPath, CancellationToken.None);
+        Assert.Equal(["landscape", "night"], importedSidecar.Tags);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeSidecar >= sidecarBytes.Length);
+    }
+
+    [Fact]
+    public async Task ManagedImageImportAndExportCountDiskReads()
+    {
+        using TempDirectory folder = new();
+        string profile = Path.Combine(folder.Path, "profile");
+        string downloads = Path.Combine(folder.Path, "downloads");
+        Directory.CreateDirectory(profile);
+        Directory.CreateDirectory(downloads);
+        new Config
+        {
+            DownloadPath = downloads,
+            DownloadsPaused = true,
+            AutomaticUpdateChecks = false,
+            SaveUrlsOnExit = false,
+            MinimumFreeSpaceGiB = 0
+        }.SaveConfig(profile);
+
+        byte[] image = EncodePng(64, 64);
+        string selected = Path.Combine(folder.Path, "selected.png");
+        string exported = Path.Combine(folder.Path, "exported.png");
+        await File.WriteAllBytesAsync(selected, image);
+
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long beforeImport = Volatile.Read(ref local.DiskRead);
+        ManagedMediaEntry imported = await host.ImportManagedImagePathAsync(selected, CancellationToken.None);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeImport >= image.Length);
+
+        long beforeExport = Volatile.Read(ref local.DiskRead);
+        await host.ExportManagedImagePathAsync(imported, exported, CancellationToken.None);
+        Assert.True(Volatile.Read(ref local.DiskRead) - beforeExport >= image.Length);
+    }
+
+    private static byte[] BuildGif(int frames)
+    {
+        using MemoryStream bytes = new();
+        bytes.Write(Encoding.ASCII.GetBytes("GIF89a"));
+        bytes.Write([1, 0, 1, 0, 128, 0, 0, 0, 0, 0, 255, 0, 0]);
+        byte[] frame = [33, 249, 4, 4, 10, 0, 0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0];
+        for (int index = 0; index < frames; index++) bytes.Write(frame);
+        bytes.WriteByte(59);
+        return bytes.ToArray();
     }
 
     private static byte[] EncodePng(int width, int height)
