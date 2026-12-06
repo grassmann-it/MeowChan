@@ -113,8 +113,18 @@ internal static class ReaderFonts
     }
 
     /// <summary>The UI font: Inter, then the CJK families. Glyphs Inter lacks come from the first family that has them.</summary>
-    internal static string UiFamily(string? uiLanguage = null) =>
-        InterFamily + ", " + string.Join(", ", CjkFallbackFamilies(uiLanguage));
+    internal static string UiFamily(string? uiLanguage = null) => UiFamily(uiLanguage, SystemUiFamilies);
+
+    /// <summary>
+    /// The UI font with the opt-in system font (UIX-16) in front: system families, then Inter, then the CJK families, so a glyph the
+    /// system font lacks still comes from the bundled Inter. Null or empty <paramref name="systemFamilies"/> is the bundled default.
+    /// </summary>
+    internal static string UiFamily(string? uiLanguage, string? systemFamilies) =>
+        (string.IsNullOrWhiteSpace(systemFamilies) ? "" : systemFamilies.Trim() + ", ")
+        + InterFamily + ", " + string.Join(", ", CjkFallbackFamilies(uiLanguage));
+
+    /// <summary>The system UI font families (comma list) published by <c>SystemFontService</c> while "Use system font" is on; null otherwise.</summary>
+    internal static string? SystemUiFamilies { get; set; }
 
     /// <summary>The reading font of post bodies: the bundled Noto Sans subset, Inter (arrows, symbols), then CJK.</summary>
     internal static string ReadingFamily(string? uiLanguage = null) =>
