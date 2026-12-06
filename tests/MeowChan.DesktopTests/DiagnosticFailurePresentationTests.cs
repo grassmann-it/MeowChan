@@ -572,6 +572,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.NameResolution, null, "failure.short.dns")]
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.Connection, null, "failure.short.connection")]
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.SecureConnection, null, "failure.short.tls")]
+    [InlineData("Thread", FailureKind.Http, HttpStatusCode.ProxyAuthenticationRequired, null, FailureDiagnostics.ProxyTunnelCode, "failure.short.proxyTunnel")]
     [InlineData("Thread", FailureKind.Timeout, null, null, null, "failure.short.timeout")]
     [InlineData("Thread", FailureKind.Timeout, HttpStatusCode.BadGateway, null, null, "failure.short.timeout")]
     [InlineData("Thread", FailureKind.Timeout, HttpStatusCode.TooManyRequests, null, null, "failure.short.throttled")]
@@ -594,6 +595,17 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         string details = DiagnosticFailurePresentation.Format(failure, operation);
         Assert.Contains("provider detail for [Danbooru address]", details);
         Assert.DoesNotContain("classified-canary", details);
+    }
+
+    [Fact]
+    public void ProxyTunnelEvidenceIsShownAlongsideHttpStatus()
+    {
+        FailureInfo failure = FailureInfo.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
+            "Opaque failure", statusCode: HttpStatusCode.ProxyAuthenticationRequired), media: false);
+        string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        Assert.Contains("HTTP 407", details);
+        AssertNoTransportStage(details);
     }
 
     [Theory]
@@ -627,12 +639,12 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     private static readonly string[] CanonicalKeys = new[]
     {
         "operation", "evidence", "next", "watchUrl", "mediaItem", "thread", "board", "media", "capture", "selection",
-        "unknown", "dns", "connection", "tls", "http403", "http404", "media404", "http429", "cancelled", "timeout",
+        "unknown", "dns", "connection", "tls", "proxyTunnel", "http403", "http404", "media404", "http429", "cancelled", "timeout",
         "storage", "invalidData", "retryAt", "retry", "wait", "checkStorage", "checkSource", "checkSourceRetry", "code"
     }.Select(key => "diagnostics.observed." + key)
         .Concat(new[] { "diagnostics.includeWaiting", "diagnostics.copyPrivacy", "check.action", "feedback.open",
             "failure.short.refused", "failure.short.notFound", "failure.short.throttled", "failure.short.dns",
-            "failure.short.connection", "failure.short.tls", "failure.short.timeout", "failure.short.cancelled",
+            "failure.short.connection", "failure.short.tls", "failure.short.proxyTunnel", "failure.short.timeout", "failure.short.cancelled",
             "failure.short.storage", "failure.short.invalidData", "failure.short.unknown", "failure.short.retryAt" }).ToArray();
 
     private static IReadOnlyDictionary<string, string> Catalog(string language)

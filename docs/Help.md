@@ -2672,6 +2672,12 @@ the footer, see [Page shortcuts and footer numbering](#page-shortcuts-and-footer
 for Booru visibility and the saved Plugins shortcut override, see
 [Booru page and display switch](#booru-page-and-display-switch).
 
+Normal HTTP traffic, including source requests, downloads and the update check,
+uses the system proxy settings. Booru account requests (including requests that
+send account credentials) and plugin marketplace requests connect directly and
+bypass the system proxy. **Proxy tunnel failed** in Diagnostics means the HTTP
+transport could not establish the tunnel; it does not identify why.
+
 **Deutsch:** **Status** vereint **Statistik** und **Diagnose** auf einer Seite.
 Die gemeinsame Statuszeile zählt aktive und wartende Übertragungen und aktuelle
 Probleme. Solange gemessen wird, zeigt sie auch Download- und Schreibrate; ohne
@@ -2688,6 +2694,12 @@ der Fußleiste folgen, stehen in der Tabelle unter
 [Seitentasten und Fußleistenzählung](#page-shortcuts-and-footer-numbering). Der
 [Booru-Anzeigeschalter und der gespeicherte Plugins-Kürzelvorrang](#booru-page-and-display-switch)
 sind davon getrennt; der Schalter pausiert keine Suchbeobachtungen.
+
+Normaler HTTP-Verkehr, darunter Quellenanfragen, Downloads und die Updateprüfung,
+folgt den Systemproxy-Einstellungen. Booru-Konto-Anfragen (auch solche mit
+Zugangsdaten) und Anfragen an den Plugin-Marktplatz gehen direkt und umgehen den
+Systemproxy. **Proxy-Tunnel fehlgeschlagen** in der Diagnose bedeutet, dass der
+HTTP-Transport den Tunnel nicht aufbauen konnte; der Grund dafür ist damit nicht geklärt.
 
 <!-- RELEASE-GALLERY-1.2.0:START:help-status -->
 <!--

@@ -96,6 +96,27 @@ public sealed class FailureDiagnosticsTests
     }
 
     [Fact]
+    public void ProxyTunnelErrorAddsEvidenceWithoutChangingKindOrHttpStatus()
+    {
+        const HttpStatusCode status = HttpStatusCode.ProxyAuthenticationRequired;
+        FailureInfo response = FailureInfo.FromException(
+            new HttpRequestException(HttpRequestError.ProxyTunnelError, "Opaque response", statusCode: status), media: false);
+        Assert.Equal(FailureKind.Http, response.Kind);
+        Assert.Equal(status, response.HttpStatusCode);
+        Assert.Equal(FailureDiagnostics.ProxyTunnelCode, response.DiagnosticCode);
+        Assert.Null(response.NetworkStage);
+
+        FailureInfo transport = FailureInfo.FromException(
+            new HttpIOException(HttpRequestError.ProxyTunnelError, "Opaque transport failure"), media: true);
+        Assert.Equal(FailureKind.Unknown, transport.Kind);
+        Assert.Equal(FailureDiagnostics.ProxyTunnelCode, transport.DiagnosticCode);
+        Assert.Null(transport.NetworkStage);
+
+        FailureInfo plainStatus = FailureInfo.FromException(new HttpRequestException("Opaque HTTP response", null, status), media: false);
+        Assert.Null(plainStatus.DiagnosticCode);
+    }
+
+    [Fact]
     public void ExplicitSecureConnectionErrorIsNotOverriddenByAnInnerDnsError()
     {
         HttpRequestException exception = new HttpRequestException(
