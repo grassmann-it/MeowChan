@@ -29,12 +29,12 @@ internal sealed class MediaPersonEditor : Window
     private readonly Func<bool> _current;
     private readonly CancellationToken _token;
     private readonly List<(MediaPersonEditorRow Row, CheckBox Box)> _occurrences = new();
-    private readonly TextBox _search = new() { Name = "MediaPersonSearch" };
+    private readonly SearchBox _search = new() { Name = "MediaPersonSearch" };
     private readonly ListBox _results = new() { Name = "MediaPersonResults" };
     private readonly WorkspaceEmptyState _resultsEmpty = WorkspaceEmptyState.Create("MediaPersonResultsEmpty", string.Empty,
         sentenceName: "MediaPersonResultsEmptyText");
     private readonly Button _clearSearch = new() { Name = "MediaPersonClearSearch" };
-    private readonly TextBlock _coverage = new() { Name = "MediaPersonCoverage", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _coverage = new() { Name = "MediaPersonCoverage", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
     private readonly TextBlock _status = new() { Name = "MediaPersonStatus", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _footerStatus = new() { Name = "MediaPersonFooterStatus", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Button _new = new() { Name = "MediaPersonNew" };
@@ -45,13 +45,14 @@ internal sealed class MediaPersonEditor : Window
     private readonly Button _close = new() { Name = "MediaPersonClose" };
     private readonly TextBox _name = new() { Name = "MediaPersonName", MaxLength = PrivateTagName.MaximumUtf16CodeUnits };
     private readonly TextBox _qualifier = new() { Name = "MediaPersonQualifier", MaxLength = PrivateTagName.MaximumUtf16CodeUnits };
-    private readonly TextBox _aliases = new() { Name = "MediaPersonAliases", AcceptsReturn = true, MinHeight = 58, MaxHeight = 100 };
-    private readonly TextBlock _nameLabel = new();
-    private readonly TextBlock _qualifierLabel = new();
-    private readonly TextBlock _aliasesLabel = new();
+    private readonly TextBox _aliases = new() { Name = "MediaPersonAliases", AcceptsReturn = true, MinHeight = 64, MaxHeight = 104 };
+    private readonly TextBlock _nameLabel = new() { Classes = { "workspace-field-label" } };
+    private readonly TextBlock _qualifierLabel = new() { Classes = { "workspace-field-label" } };
+    private readonly TextBlock _aliasesLabel = new() { Classes = { "workspace-field-label" } };
     private readonly Button _save = new() { Name = "MediaPersonSave" };
     private readonly Button _cancel = new() { Name = "MediaPersonCancel" };
     private readonly StackPanel _form;
+    private readonly Control _formCard;
     private readonly Expander _occurrenceExpander = new() { Name = "MediaPersonOccurrencesExpander" };
     private MediaPersonSnapshot? _snapshot;
     private MediaPersonUndo? _lastChange;
@@ -94,9 +95,10 @@ internal sealed class MediaPersonEditor : Window
         _token = token;
         _snapshot = snapshot;
         Name = "MediaPersonEditor";
-        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        DialogWindow.Configure(this, DialogSize.L, modal: true);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
+        ScrollViewer.SetHorizontalScrollBarVisibility(_results, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
 
         StackPanel choices = new() { Spacing = 4 };
         foreach (MediaPersonEditorRow row in rows)
@@ -118,34 +120,46 @@ internal sealed class MediaPersonEditor : Window
 
         _save.Classes.Add("primary");
         AutomationProperties.SetLiveSetting(_footerStatus, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLabeledBy(_name, _nameLabel);
+        AutomationProperties.SetLabeledBy(_qualifier, _qualifierLabel);
+        AutomationProperties.SetLabeledBy(_aliases, _aliasesLabel);
+        WrapPanel formActions = new() { Classes = { "workspace-actions" } };
+        foreach (Control action in DialogFooter.Order(_save, [_cancel])) formActions.Children.Add(action);
         _form = new StackPanel
         {
             IsVisible = false,
-            Spacing = 4,
-            Children = { _nameLabel, _name, _qualifierLabel, _qualifier, _aliasesLabel, _aliases, Actions(_cancel, _save) }
+            Spacing = WorkspaceMetrics.Space8,
+            Children =
+            {
+                new StackPanel { Classes = { "workspace-field" }, Children = { _nameLabel, _name } },
+                new StackPanel { Classes = { "workspace-field" }, Children = { _qualifierLabel, _qualifier } },
+                new StackPanel { Classes = { "workspace-field" }, Children = { _aliasesLabel, _aliases } },
+                formActions
+            }
         };
-        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 8) };
+        _formCard = DialogSections.Section(null, _form);
+        _formCard.IsVisible = false;
+        _form.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty) _formCard.IsVisible = _form.IsVisible;
+        };
+        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         body.Children.Add(_search);
         body.Children.Add(_results); Grid.SetRow(_results, 1);
         _resultsEmpty.IsVisible = false;
         body.Children.Add(_resultsEmpty); Grid.SetRow(_resultsEmpty, 1);
-        StackPanel assignment = new() { Spacing = 4, Children = { _coverage, Actions(_add, _remove, _new, _edit) } };
+        StackPanel assignment = new() { Spacing = WorkspaceMetrics.Space4, Children = { _coverage, Actions(_add, _remove, _new, _edit) } };
         body.Children.Add(assignment); Grid.SetRow(assignment, 2);
-        body.Children.Add(_form); Grid.SetRow(_form, 3);
+        body.Children.Add(_formCard); Grid.SetRow(_formCard, 3);
         body.Children.Add(_occurrenceExpander); Grid.SetRow(_occurrenceExpander, 4);
-        Control? header = showOccurrences || rows.Count == 0 ? null
-            : new TextBlock { Text = rows[0].Label, TextWrapping = TextWrapping.Wrap };
-        var frame = DialogFrame.Build(header, body, DialogFooter.Build(_close, status: _footerStatus, leading: [_undo]), DialogFrame.ErrorStrip(_status), fillBody: true);
+        Control? header = showOccurrences || rows.Count == 0 ? null : DialogSections.Subtitle(rows[0].Label);
+        var frame = DialogFrame.Build(header, DialogFrame.Body(body), DialogFooter.Build(_close, status: _footerStatus, leading: [_undo]), DialogFrame.ErrorStrip(_status), fillBody: true);
         DialogWindow.Frame(this, frame, modal: true, captionName: "MediaPersonEditorChrome");
 
         _search.TextChanged += (_, _) => RefreshResults();
         _results.SelectionChanged += (_, _) => RefreshControls();
         ListRowActions.OnActivate(_results, ActivateSelected);
-        _clearSearch.Click += (_, _) =>
-        {
-            _search.Text = string.Empty;
-            _search.Focus();
-        };
+        _clearSearch.Click += (_, _) => _search.ClearAndFocus();
         _name.KeyDown += OnFormFieldKeyDown;
         _qualifier.KeyDown += OnFormFieldKeyDown;
         _new.Click += (_, _) => OpenForm(null);
@@ -387,8 +401,8 @@ internal sealed class MediaPersonEditor : Window
     private void Localize()
     {
         Title = Texts.T("media.persons.title");
-        _search.Watermark = Texts.T("media.persons.search");
-        AutomationProperties.SetName(_search, _search.Watermark);
+        _search.PlaceholderText = Texts.T("media.persons.search");
+        AutomationProperties.SetName(_search, _search.PlaceholderText);
         AutomationProperties.SetName(_results, Title);
         _new.Content = Texts.T("media.persons.new");
         _edit.Content = Texts.T("media.persons.editDetails");
@@ -416,7 +430,7 @@ internal sealed class MediaPersonEditor : Window
 
     private static WrapPanel Actions(params Button[] buttons)
     {
-        WrapPanel panel = new() { ItemSpacing = 8, LineSpacing = 4 };
+        WrapPanel panel = new() { Classes = { "workspace-tool-group" } };
         panel.Children.AddRange(buttons);
         return panel;
     }

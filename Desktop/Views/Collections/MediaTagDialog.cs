@@ -26,8 +26,8 @@ internal sealed class MediaTagDialog : Window, IDisposable
     private readonly MediaTagSession _session;
     private readonly string _mediaLabel;
     // The medium this dialog tags ("Tags for {0}"): the subtitle under the title bar, not a repeat of the title.
-    private readonly TextBlock _subject = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _scope = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _subject = new() { TextWrapping = TextWrapping.Wrap, Classes = { "section-title" } };
+    private readonly TextBlock _scope = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
     private readonly IdentitySuggestionBox _input = new() { Name = "MediaTagInput", ReleaseEscape = true };
     private readonly Button _add = new() { Name = "MediaTagAdd" };
     private readonly TextBlock _status = new() { Name = "MediaTagStatus", TextWrapping = TextWrapping.Wrap };
@@ -61,19 +61,19 @@ internal sealed class MediaTagDialog : Window, IDisposable
         _surface = new TagToggleSurface(false, "MediaTag", _input, () => _session.Snapshot, _session.Coverage,
             () => _session.LastChange, () => _session.Undone);
 
-        var input = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        var input = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         input.Children.Add(_input); input.Children.Add(_add); Grid.SetColumn(_add, 1);
         // UX103 P7 frame: medium and scope on top, the (error-only) status in the local strip, the tag field and the one
         // list in the body (the list scrolls itself, so the body fills instead of scrolling), undo and Close in the footer.
-        var header = new StackPanel { Spacing = 8 };
+        var header = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
         header.Children.Add(_subject); header.Children.Add(_scope);
-        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 8) };
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = WorkspaceMetrics.Space8 };
         body.Children.Add(input);
         body.Children.Add(_surface.SummaryRow); Grid.SetRow(_surface.SummaryRow, 1);
         body.Children.Add(_surface.ListArea); Grid.SetRow(_surface.ListArea, 2);
         var footer = DialogFooter.Build(_close, status: _surface.Notice, leading: [_performers, _surface.Undo]);
         // Every status of this dialog is a failure (unavailable index or refused change).
-        var frame = DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_status), fillBody: true);
+        var frame = DialogFrame.Build(header, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_status), fillBody: true);
         DialogWindow.Frame(this, frame, modal: true, captionName: "MediaTagChrome");
 
         MeowChan.Desktop.Controls.IconButtons.WithText(_add, "plus"); // I1b: the add tool carries a catalog icon before its text.
@@ -101,6 +101,7 @@ internal sealed class MediaTagDialog : Window, IDisposable
         // Own tags as suggestions while typing; the tags of this medium are not offered again.
         TagSuggestionInput.Attach(_input, () => _session.Busy ? null : _session.Snapshot,
             () => _session.AssignedIds, () => _ = AddTypedAsync(), _sources);
+        _input.TextChanged += OnInputTextChanged;
         _input.AddHandler(KeyDownEvent, OnInputKey, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
         DialogEscape.Attach(this);
@@ -111,6 +112,8 @@ internal sealed class MediaTagDialog : Window, IDisposable
     }
 
     private void OnOpened(object? sender, EventArgs e) { _sources.Load(); _input.Focus(); }
+    private void OnInputTextChanged(object? sender, EventArgs e) => UpdateAddEmphasis();
+    private void UpdateAddEmphasis() => _add.Classes.Set("primary", _add.IsEnabled && !string.IsNullOrWhiteSpace(_input.Text));
     private void OnSessionUpdated() => Dispatcher.UIThread.Post(Refresh);
     private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (!_closed) { Localize(); Refresh(); } });
 
@@ -200,6 +203,7 @@ internal sealed class MediaTagDialog : Window, IDisposable
         _surface.Sync(ready);
         _performers.IsEnabled = !_session.Busy && !_openingPerformers;
         _input.IsEnabled = _add.IsEnabled = ready;
+        UpdateAddEmphasis();
         if (!ready) _input.Dismiss();
         _status.Text = _session.Snapshot == null ? Texts.T("tags.unavailable")
             : _session.MessageKey != null ? Texts.T(_session.MessageKey) : string.Empty;
@@ -211,6 +215,7 @@ internal sealed class MediaTagDialog : Window, IDisposable
         if (_closed) return;
         _closed = true;
         _session.Updated -= OnSessionUpdated; Texts.Changed -= OnLanguageChanged;
+        _input.TextChanged -= OnInputTextChanged;
         _input.Dispose(); _sources.End(); _surface.Dispose();
         _add.Click -= OnAdd; _close.Click -= OnClose; _surface.Undo.Click -= OnUndo;
         _surface.List.Toggled -= OnToggled;

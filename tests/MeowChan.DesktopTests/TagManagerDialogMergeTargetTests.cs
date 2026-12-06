@@ -41,7 +41,7 @@ public sealed class TagManagerDialogMergeTargetTests
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         PrivateTagStore store = new(temp.Path, lease);
         TagId first = store.Define(Prefix + "-one").Tag, second = store.Define(Prefix + "-two").Tag;
-        TagManagerDialog dialog = new(Manager(store)) { Width = WorkspaceMetrics.DialogMinimumSize(DialogSize.M).Width };
+        TagManagerDialog dialog = new(Manager(store)) { Width = WorkspaceMetrics.DialogMinimumSize(DialogSize.L).Width };
         try
         {
             dialog.Show();

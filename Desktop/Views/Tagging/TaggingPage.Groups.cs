@@ -161,7 +161,7 @@ public sealed partial class TaggingPage
         if (group.Stamp.Count > 0) message += "\n" + Texts.T("tagging.page.group.delete.stamp");
         if (group.Checklist.Count > 0) message += "\n" + Texts.T("tagging.checklist.delete");
         bool confirmed = await DialogPrompt.ConfirmAsync(owner, Texts.T("tagging.page.group.delete"),
-            message, Texts.T("tagging.page.group.delete"), Texts.T("queue.ask.no"), automationId: "tagging.group.delete");
+            message, Texts.T("tagging.page.group.delete"), Texts.T("action.cancel"), automationId: "tagging.group.delete");
         if (!confirmed) return;
         bool done = await _queueWork.DeleteGroupAsync(group.Id);
         if (done) { _selectedGroupId = null; _ungroupedSelected = true; }
@@ -182,15 +182,11 @@ public sealed partial class TaggingPage
             Text = string.Join(Environment.NewLine, _queueWork.Queue.ChecklistFor(groupId)),
             AcceptsReturn = true, MinHeight = 120, MaxHeight = 220
         };
-        AutomationProperties.SetName(input, hint);
-        TextBlock error = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
-        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
-        StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16), Spacing = 8 };
-        body.Children.Add(new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap });
-        body.Children.Add(input);
-        body.Children.Add(error);
+        TextBlock error = new() { TextWrapping = TextWrapping.Wrap };
+        input.TextChanged += (_, _) => error.Text = string.Empty;
+        StackPanel field = DialogSections.Field(Texts.T("tagging.checklist.title"), input, hint);
         Button save = new() { Content = Texts.T("tagging.checklist.save"), Classes = { "primary" } };
-        Button cancel = new() { Content = Texts.T("queue.ask.no") };
+        Button cancel = new() { Content = Texts.T("action.cancel") };
         save.Click += (_, _) =>
         {
             string[] names = (input.Text ?? string.Empty).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -199,13 +195,12 @@ public sealed partial class TaggingPage
                 || names.Any(name => !PrivateTagName.TryCreate(name, out PrivateTagName? tag, out _) || tag == null || !keys.Add(tag.Key)))
             {
                 error.Text = Texts.T("tagging.checklist.invalid");
-                error.IsVisible = true;
                 return;
             }
             dialog.Close(names);
         };
         cancel.Click += (_, _) => dialog.Close(null);
-        DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(save, new Control[] { cancel })), modal: true);
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(field), DialogFooter.Build(save, new Control[] { cancel }), DialogFrame.ErrorStrip(error)), modal: true);
         DialogEscape.Attach(dialog, close: () => dialog.Close(null));
         dialog.Opened += (_, _) => input.Focus();
         string[]? result = await dialog.ShowDialog<string[]?>(owner);
@@ -239,14 +234,15 @@ public sealed partial class TaggingPage
         {
             if (TopLevel.GetTopLevel(owner) is not Window windowOwner) return null;
             Window dialog = DialogWindow.Create(title, DialogSize.S, modal: true, heightToContent: true);
-            TextBox input = new() { Text = initial, MinWidth = 300, PlaceholderText = Texts.T("tagging.page.group.name") };
-            AutomationProperties.SetName(input, Texts.T("tagging.page.group.name"));
-            Button cancel = new() { Content = Texts.T("queue.ask.no") };
+            string label = Texts.T("tagging.page.group.name");
+            TextBox input = new() { Text = initial, PlaceholderText = label };
+            StackPanel field = DialogSections.Field(label, input);
+            Button cancel = new() { Content = Texts.T("action.cancel") };
             Button accept = new() { Content = Texts.T("queue.ask.yes"), Classes = { "primary" } };
-            accept.Click += (_, _) => dialog.Close(input.Text.Trim());
+            accept.Click += (_, _) => dialog.Close((input.Text ?? string.Empty).Trim());
             cancel.Click += (_, _) => dialog.Close(null);
-            input.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) { e.Handled = true; dialog.Close(input.Text.Trim()); } };
-            DialogWindow.Frame(dialog, DialogFrame.Build(null, new Border { Child = input, Padding = new Thickness(16, 0, 16, 16) },
+            input.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) { e.Handled = true; dialog.Close((input.Text ?? string.Empty).Trim()); } };
+            DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(field),
                 DialogFooter.Build(accept, new Control[] { cancel })), modal: true);
             DialogEscape.Attach(dialog, close: () => dialog.Close(null));
             dialog.Opened += (_, _) => { input.Focus(); input.SelectAll(); };
