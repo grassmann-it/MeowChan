@@ -27,6 +27,8 @@ internal sealed class ThemeRuntimeHost
     // The stored overrides last handled per base (applied or refused), so an unchanged settings save does not rebuild the palette.
     private readonly Dictionary<ThemeTokenTheme, IReadOnlyDictionary<string, string>> _requested = new();
     private ResourceDictionary? _generated;
+    private ThemeColorOverrides _lastStored = ThemeColorOverrides.Empty;
+    private Color? _systemAccent;
 
     internal ThemeRuntimeHost(IResourceDictionary target, ThemePaletteBase dark, ThemePaletteBase light)
     {
@@ -38,6 +40,24 @@ internal sealed class ThemeRuntimeHost
         _bases = new Dictionary<ThemeTokenTheme, ThemePaletteBase> { [ThemeTokenTheme.Dark] = dark, [ThemeTokenTheme.Light] = light }.ToFrozenDictionary();
         _sepia = WorkspaceThemePresets.BuildSepia(light);
     }
+
+    /// <summary>The opt-in OS accent (UIX-16) laid over the stored overrides' accent role, or null.</summary>
+    internal Color? SystemAccent => _systemAccent;
+
+    /// <summary>
+    /// Sets the raw OS accent; true when it differs, in which case the next <see cref="ApplyOverrides"/> rebuilds both bases
+    /// (the bookkeeping of already handled overrides is forgotten).
+    /// </summary>
+    internal bool SetSystemAccent(Color? accent)
+    {
+        if (_systemAccent == accent) return false;
+        _systemAccent = accent;
+        _requested.Clear();
+        return true;
+    }
+
+    /// <summary>The stored overrides handed to the last <see cref="ApplyOverrides"/>; used to re-apply after an OS accent change.</summary>
+    internal ThemeColorOverrides LastStored => _lastStored;
 
     /// <summary>The merged dictionary that currently carries the generated palettes; null before the first apply.</summary>
     internal ResourceDictionary? Generated => _generated;
@@ -79,6 +99,7 @@ internal sealed class ThemeRuntimeHost
     internal ThemeOverridesApplyResult ApplyOverrides(ThemeColorOverrides overrides)
     {
         ArgumentNullException.ThrowIfNull(overrides);
+        _lastStored = overrides;
         var outcomes = new Dictionary<ThemeTokenTheme, ThemeApplyOutcome>();
         var changed = new List<ThemePalette>();
         foreach (ThemeTokenTheme theme in new[] { ThemeTokenTheme.Dark, ThemeTokenTheme.Light })
@@ -89,7 +110,8 @@ internal sealed class ThemeRuntimeHost
                 outcomes[theme] = new(theme, ThemeApplyStatus.Unchanged, null);
                 continue;
             }
-            ThemePreview preview = ThemeCustomization.Preview(_bases[theme], overrides.ColorsFor(theme));
+            IReadOnlyDictionary<string, Color> colors = SystemAccentPolicy.ApplySystemAccent(_bases[theme], overrides.ColorsFor(theme), _systemAccent, out _);
+            ThemePreview preview = ThemeCustomization.Preview(_bases[theme], colors);
             ThemePalette palette = preview.Accepted ? preview.Palette : ThemePalette.Build(_bases[theme]);
             changed.Add(palette);
             _requested[theme] = wanted;
@@ -196,6 +218,7 @@ internal static class ThemeRuntime
     {
         ArgumentNullException.ThrowIfNull(overrides);
         if (s_host == null) return null;
+        s_host.SetSystemAccent(s_systemAccent);
         ThemeOverridesApplyResult result = s_host.ApplyOverrides(overrides);
         foreach (ThemeApplyOutcome outcome in new[] { result.Dark, result.Light })
             if (outcome is { Status: ThemeApplyStatus.Rejected, Preview: { } preview })
@@ -207,7 +230,26 @@ internal static class ThemeRuntime
     }
 
     /// <summary>Whether <see cref="ApplyOverrides"/> would change anything; false when not installed.</summary>
-    internal static bool NeedsApply(ThemeColorOverrides overrides) => s_host?.NeedsApply(overrides) ?? false;
+    internal static bool NeedsApply(ThemeColorOverrides overrides) =>
+        s_host != null && (s_host.SystemAccent != s_systemAccent || s_host.NeedsApply(overrides));
+
+    private static Color? s_systemAccent;
+
+    /// <summary>The raw opt-in OS accent last published by <c>SystemAccentService</c> (UIX-16); null when off or unavailable.</summary>
+    internal static Color? SystemAccent => s_systemAccent;
+
+    /// <summary>
+    /// UIX-16: publishes the raw OS accent (null = built-in accent). It is fitted to each base's 4.5 : 1 gate, replaces the
+    /// accent role of the stored overrides and re-applies the palettes once, live. Before the palette is installed the value is
+    /// only remembered and used by the first <see cref="ApplyOverrides"/>. Call on the UI thread.
+    /// </summary>
+    internal static void SetSystemAccent(Color? accent)
+    {
+        if (s_systemAccent == accent) return;
+        s_systemAccent = accent;
+        if (s_host == null) return;
+        ApplyOverrides(s_host.LastStored);
+    }
 
     /// <summary>
     /// TH3: the palette and contrast report <paramref name="overrides"/> would give on the built-in <paramref name="baseVariant"/>,

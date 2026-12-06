@@ -104,6 +104,7 @@ public partial class MainWindow : Window
             Texts.SetLanguage(_config.Language);
             if (Application.Current != null)
             {
+                ApplySystemAppearance();
                 _startupThemeColors = ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
                 Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
@@ -1416,6 +1417,7 @@ public partial class MainWindow : Window
         // Motion is switched off only for a real theme change; saving other settings must not cut running transitions short.
         Application? app = Application.Current;
         ThemeVariant? next = app == null ? null : ThemeChangeNeeded(app.RequestedThemeVariant, ThemePreference.Variant(_config));
+        ApplySystemAppearance();
         ThemeColorOverrides overrides = _config.EffectiveThemeOverrides;
         bool recolor = ThemeRuntime.NeedsApply(overrides);
         ThemeOverridesApplyResult? applied = null;

@@ -2798,6 +2798,8 @@ namespace MeowChan
                 WindowMaterialOpacity = WindowMaterialOpacity,
                 WindowMaterialGrain = WindowMaterialGrain,
                 DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
+                UseSystemAccent = UseSystemAccent,
+                UseSystemFont = UseSystemFont,
                 GalleryStatusDwellMs = GalleryStatusDwellMs,
                 GalleryPostTagChipLimit = GalleryPostTagChipLimit,
                 GalleryThreadDockHeight = GalleryThreadDockHeight,
@@ -3221,6 +3223,8 @@ namespace MeowChan
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
+            UseSystemAccent = source.UseSystemAccent;
+            UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             GalleryThreadDockHeight = source.GalleryThreadDockHeight;
@@ -3578,6 +3582,8 @@ namespace MeowChan
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
+            UseSystemAccent = source.UseSystemAccent;
+            UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             GalleryThreadDockHeight = source.GalleryThreadDockHeight;

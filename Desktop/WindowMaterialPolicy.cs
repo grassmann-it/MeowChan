@@ -38,12 +38,13 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
 }
 
 internal enum WindowMaterialUnavailable { None, LaterRelease, Windows11, WindowsComposition, MacVibrancyOnly, NeedsKWin, NeedsCompositor, Platform }
-internal enum WindowMaterialPause { None, Fullscreen, HighContrast, PowerSaver, Battery, RemoteSession }
+internal enum WindowMaterialPause { None, Fullscreen, HighContrast, ReduceTransparency, PowerSaver, Battery, RemoteSession }
 
-internal readonly record struct WindowMaterialEnvironment(bool HighContrast, bool PowerSaver, bool Battery, bool RemoteSession)
+internal readonly record struct WindowMaterialEnvironment(bool HighContrast, bool PowerSaver, bool Battery, bool RemoteSession, bool ReduceTransparency = false)
 {
     internal WindowMaterialPause Pause(WindowMaterialPreferences settings, bool fullscreen) => fullscreen ? WindowMaterialPause.Fullscreen
         : HighContrast ? WindowMaterialPause.HighContrast
+        : ReduceTransparency ? WindowMaterialPause.ReduceTransparency
         : PowerSaver ? WindowMaterialPause.PowerSaver
         : settings.DisableOnBatteryOrRdp && Battery ? WindowMaterialPause.Battery
         : settings.DisableOnBatteryOrRdp && RemoteSession ? WindowMaterialPause.RemoteSession : WindowMaterialPause.None;

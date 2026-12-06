@@ -220,6 +220,8 @@ public static class SettingsTransfer
             WindowMaterialOpacity = source.WindowMaterialOpacity,
             WindowMaterialGrain = source.WindowMaterialGrain,
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp,
+            UseSystemAccent = source.UseSystemAccent,
+            UseSystemFont = source.UseSystemFont,
             GalleryFitMode = source.GalleryFitMode,
             GalleryStatusDwellMs = source.GalleryStatusDwellMs,
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit,

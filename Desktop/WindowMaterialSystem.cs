@@ -50,7 +50,8 @@ internal static class WindowMaterialSystem
             bool hasPower = GetSystemPowerStatus(out var power);
             return new(highContrast, hasPower && power.SystemStatusFlag == 1,
                 checkBatteryAndRemote && hasPower && power.AcLineStatus == 0,
-                checkBatteryAndRemote && GetSystemMetrics(0x1000) != 0); // SM_REMOTESESSION
+                checkBatteryAndRemote && GetSystemMetrics(0x1000) != 0, // SM_REMOTESESSION
+                ReduceTransparency: WindowsReduceTransparency());
         }
         if (OperatingSystem.IsMacOS())
         {
@@ -58,7 +59,8 @@ internal static class WindowMaterialSystem
             nint process = SendObject(objc_getClass("NSProcessInfo"), sel_registerName("processInfo"));
             return new(highContrast || SendBool(workspace, sel_registerName("accessibilityDisplayShouldIncreaseContrast")) != 0,
                 OperatingSystem.IsMacOSVersionAtLeast(12) && SendBool(process, sel_registerName("isLowPowerModeEnabled")) != 0,
-                checkBatteryAndRemote && MacOnBattery(), false);
+                checkBatteryAndRemote && MacOnBattery(), false,
+                ReduceTransparency: workspace != 0 && SendBool(workspace, sel_registerName("accessibilityDisplayShouldReduceTransparency")) != 0);
         }
         if (OperatingSystem.IsLinux())
             return new(highContrast || LinuxHighContrast(), false, checkBatteryAndRemote && LinuxOnBattery(),
@@ -123,6 +125,22 @@ internal static class WindowMaterialSystem
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return false; }
     }
 
+    private static bool WindowsReduceTransparency()
+    {
+        try
+        {
+            uint size = sizeof(uint);
+            int status = RegGetValueW(HkeyCurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "EnableTransparency", RrfRtRegDword, out _, out uint enabled, ref size);
+            return status == 0 && enabled == 0;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return false; }
+    }
+
+    private const uint RrfRtRegDword = 0x00000010;
+    // Win32 HKEY_CURRENT_USER = ((HKEY)(ULONG_PTR)((LONG)0x80000001)), sign-extended on 64-bit Windows.
+    private static readonly nint HkeyCurrentUser = unchecked((nint)(int)0x80000001);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct SystemPowerStatus
     {
@@ -130,6 +148,8 @@ internal static class WindowMaterialSystem
         public uint BatteryLifeTime, BatteryFullLifeTime;
     }
 
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int RegGetValueW(nint hkey, string subKey, string value, uint flags, out uint type, out uint data, ref uint size);
     [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
