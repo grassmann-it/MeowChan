@@ -35,7 +35,8 @@ internal sealed class MediaCollectionsDialog : Window
     private readonly WorkspaceEmptyState _empty;
     private readonly TextBlock _prompt = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _name = new() { MaxLength = 240 };
-    private readonly StackPanel _editor = new() { Spacing = 8, IsVisible = false };
+    private readonly StackPanel _editor = new() { Spacing = WorkspaceMetrics.Space8, IsVisible = false };
+    private readonly Border _footer = new() { Classes = { "workspace-dialog-footer" } };
     private readonly TextBlock _error = new() { Name = "MediaCollectionsError", TextWrapping = TextWrapping.Wrap };
     private readonly WrapPanel _manage = new() { Name = "MediaCollectionsManage", Classes = { "workspace-tool-group" } };
     private bool _languageSubscribed;
@@ -50,6 +51,7 @@ internal sealed class MediaCollectionsDialog : Window
     private readonly Button _confirm = Action("Confirm", "settings.save");
     private MediaCollectionSnapshot? _snapshot;
     private Edit _edit;
+    private bool? _footerBrowsing;
     private Guid? _editId;
     private bool _busy;
     private bool _closed;
@@ -74,6 +76,8 @@ internal sealed class MediaCollectionsDialog : Window
         _name.Watermark = Texts.T("media.collections.name");
         _open.Classes.Add("primary");
         _confirm.Classes.Add("primary");
+        _close.Classes.Add("subtle");
+        _cancel.Classes.Add("subtle");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         if (saveDisabledReason is not null)
         {
@@ -91,14 +95,13 @@ internal sealed class MediaCollectionsDialog : Window
         AutomationProperties.SetAutomationId(_error, _error.Name!);
         foreach (Button manage in new[] { _save, _rename, _replace, _delete }) _manage.Children.Add(manage);
         // The managing actions sit with the list they act on; the footer keeps only status, Close/Cancel and Open/Confirm.
-        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8 };
+        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         body.Children.Add(_manage);
         foreach (Control stage in new Control[] { _list, _empty, _comparison }) { Grid.SetRow(stage, 1); body.Children.Add(stage); }
         _empty.IsVisible = false;
         Grid.SetRow(_editor, 2);
         body.Children.Add(_editor);
-        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body),
-            DialogFooter.Build(_confirm, [_close, _cancel, _open], status: _status),
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), _footer,
             errorStrip: DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
@@ -138,12 +141,12 @@ internal sealed class MediaCollectionsDialog : Window
 
     private void Localize()
     {
-        Title = Texts.T("media.collections.title");
+        Title = Texts.T(_checkingDrop ? "drop.collection.check" : "media.collections.title");
         AutomationProperties.SetName(this, Title);
         AutomationProperties.SetName(_list, Title);
         _name.Watermark = Texts.T("media.collections.name");
         AutomationProperties.SetName(_name, _name.Watermark);
-        _empty.Show(Texts.T("media.collections.empty"));
+        _empty.Show(Texts.T(_checkingDrop ? "drop.collection.empty" : "media.collections.empty"));
         Relabel(_save, "media.collections.saveCurrent");
         Relabel(_open, "media.collections.open");
         Relabel(_rename, "media.collections.rename");
@@ -190,7 +193,12 @@ internal sealed class MediaCollectionsDialog : Window
         string detail = item is null ? string.Empty : _describe(item.Definition) ?? string.Empty;
         string preview = FormatCollectionPreview(detail);
         TextBlock title = new() { Text = name, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
-        StackPanel panel = new() { Spacing = 2, Margin = new Thickness(0, 2), Children = { title } };
+        StackPanel panel = new()
+        {
+            Spacing = WorkspaceMetrics.Space2,
+            Margin = new Thickness(0, WorkspaceMetrics.Space2),
+            Children = { title }
+        };
         if (preview.Length > 0)
         {
             panel.Children.Add(new TextBlock
@@ -254,7 +262,7 @@ internal sealed class MediaCollectionsDialog : Window
         {
             _comparison.Content = new StackPanel
             {
-                Spacing = 8,
+                Spacing = WorkspaceMetrics.Space8,
                 Children =
                 {
                     DefinitionHeading("media.collections.before"),
@@ -378,28 +386,37 @@ internal sealed class MediaCollectionsDialog : Window
 
     private void RefreshActions()
     {
-        bool list = _edit == Edit.None;
+        bool browsing = _edit == Edit.None;
         bool ready = !_busy && !_lifetime.IsCancellationRequested && _snapshot is not null;
-        bool empty = list && _snapshot is not null && _list.ItemCount == 0;
-        _editor.IsVisible = !list;
+        bool empty = browsing && _snapshot is not null && _list.ItemCount == 0;
+        _editor.IsVisible = !browsing;
         _comparison.IsVisible = _edit == Edit.Replace;
         _empty.IsVisible = empty;
         _list.IsVisible = !_comparison.IsVisible && !empty;
-        _list.IsEnabled = list && ready;
-        _manage.IsVisible = list;
-        _open.IsVisible = _close.IsVisible = list;
-        _save.IsVisible = _rename.IsVisible = _replace.IsVisible = _delete.IsVisible = list && !_checkingDrop;
-        _cancel.IsVisible = _confirm.IsVisible = !list;
+        _list.IsEnabled = browsing && ready;
+        _manage.IsVisible = browsing;
+        _open.IsVisible = _close.IsVisible = browsing;
+        _save.IsVisible = _rename.IsVisible = _replace.IsVisible = _delete.IsVisible = browsing && !_checkingDrop;
+        _cancel.IsVisible = _confirm.IsVisible = !browsing;
         _name.IsVisible = _edit is Edit.Save or Edit.Rename;
         _name.IsEnabled = ready;
-        _save.IsEnabled = list && ready && _currentFilters is not null;
-        _open.IsEnabled = list && ready && Selected is not null;
+        _save.IsEnabled = browsing && ready && _currentFilters is not null;
+        _open.IsEnabled = browsing && ready && Selected is not null;
         _rename.IsEnabled = _delete.IsEnabled = !_checkingDrop && _open.IsEnabled;
         _replace.IsEnabled = !_checkingDrop && _open.IsEnabled && _currentFilters is not null;
         _cancel.IsEnabled = !_busy;
-        _confirm.IsEnabled = ready && !list && (!_name.IsVisible || ValidName())
+        _confirm.IsEnabled = ready && !browsing && (!_name.IsVisible || ValidName())
             && (_editId is not { } id || _snapshot!.Searches.Any(search => search.Id == id));
         _confirm.IsDefault = _name.IsVisible;
+
+        if (_footerBrowsing != browsing)
+        {
+            if (browsing)
+                DialogFooter.Fill(_footer, primary: _open, secondary: [_close], status: _status);
+            else
+                DialogFooter.Fill(_footer, primary: _confirm, secondary: [_cancel], status: _status);
+            _footerBrowsing = browsing;
+        }
     }
 
     private bool ValidName()
