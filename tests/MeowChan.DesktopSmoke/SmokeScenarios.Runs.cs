@@ -148,6 +148,16 @@ internal static partial class SmokeScenarios
             Seed = GalleryBottomDockGeometryChecks.SeedAsync,
             Configure = config => { config.WorkspaceMode = "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
         },
+        ["gallery-bottom-dock-video"] = new(SmokeStage.Ready, mainWindow => GalleryBottomDockVideoChecks.RunAsync(mainWindow))
+        {
+            Seed = GalleryBottomDockVideoChecks.SeedAsync,
+            Configure = config => { config.WorkspaceMode = "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
+        },
+        ["gallery-bottom-dock-scale"] = new(SmokeStage.Ready, mainWindow => GalleryBottomDockScaleChecks.RunAsync(mainWindow))
+        {
+            Seed = GalleryBottomDockScaleChecks.SeedAsync,
+            Configure = config => { config.WorkspaceMode = "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
+        },
         ["theme-colors"] = new(SmokeStage.Ready, mainWindow => ThemeColorsChecks.RunAsync(mainWindow)),
         ["theme-palettes"] = new(SmokeStage.Ready, ThemePresetChecks.RunAsync)
         {
