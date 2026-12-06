@@ -5,10 +5,12 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -20,6 +22,67 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class WorkspaceControlThemeTests
 {
+    [Fact]
+    public void FramedDialogOpensAndAppliesEveryWorkspaceControlTheme() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var link = new Button { Content = "Open link", Classes = { "link" } };
+        var explicitLink = new Button { Content = new TextBlock { Text = "Explicit link" }, Classes = { "link" } };
+        var combo = new ComboBox { IsEditable = true, Items = { "One" }, SelectedIndex = 0 };
+        var row = new ListBoxItem { Content = "Row" };
+        var list = new ListBox { Items = { row }, SelectedIndex = 0 };
+        var tab = new TabItem { Header = "_First", Content = "First page" };
+        var tabs = new TabControl { Items = { tab }, SelectedIndex = 0 };
+        var body = new StackPanel { Children = { link, explicitLink, combo, list, tabs } };
+        Window dialog = DialogWindow.Create("Control themes", DialogSize.M, modal: false);
+        dialog.Classes.Add(MotionPolicy.OffClass);
+        try
+        {
+            var caption = DialogWindow.Frame(dialog, body, modal: false);
+            dialog.Show();
+            Settle(dialog);
+            Assert.True(dialog.IsVisible);
+            Assert.Contains(caption, dialog.GetVisualDescendants());
+
+            var workspace = Assert.Single(Application.Current!.Styles.OfType<StyleInclude>(),
+                include => include.Source?.AbsolutePath == "/Desktop/WorkspaceStyles.axaml");
+            (TemplatedControl Control, string PartName)[] controls =
+            [
+                (link, "PART_ContentPresenter"),
+                (combo, "PART_EditableTextBox"),
+                (row, "PART_ContentPresenter"),
+                (tab, "PART_RootBorder")
+            ];
+            foreach (var (control, _) in controls)
+            {
+                Type key = control.GetType();
+                Assert.True(workspace.TryGetResource(key, dialog.ActualThemeVariant, out object? resource), key.Name);
+                control.Theme = Assert.IsType<ControlTheme>(resource);
+                Assert.Equal(key, control.Theme.TargetType);
+            }
+            Settle(dialog);
+            foreach (var (control, partName) in controls)
+                Part<Control>(control, partName);
+
+            foreach (Button button in new[] { link, explicitLink })
+            {
+                var label = Assert.IsAssignableFrom<TextBlock>(Part<ContentPresenter>(button, "PART_ContentPresenter").Child);
+                var state = (IPseudoClasses)button.Classes;
+                state.Set(":pointerover", false);
+                Assert.False(IsUnderlined(label));
+                state.Set(":pointerover", true);
+                Assert.True(IsUnderlined(label));
+                button.IsEnabled = false;
+                state.Set(":pointerover", true);
+                Assert.False(IsUnderlined(label));
+            }
+        }
+        finally { dialog.Close(); }
+
+        static bool IsUnderlined(TextBlock label) =>
+            label.TextDecorations?.Any(decoration => decoration.Location == TextDecorationLocation.Underline) == true;
+    });
+
     [Theory, InlineData(false), InlineData(true)]
     public void LiveAppearanceUpdatesControlsWithoutReplacingTemplatesOrMovingSelection(bool dark) =>
         BooruComponentDispatcher.Run(() =>
