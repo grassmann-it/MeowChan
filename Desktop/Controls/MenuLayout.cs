@@ -164,7 +164,7 @@ internal sealed class MenuLayout : AvaloniaObject
 
     /// <summary>The fallback menu widths (tokens MenuFlyoutMinWidth and MenuFlyoutMaxWidth in WorkspaceStyles) when a theme does not define them.</summary>
     internal const double DefaultMinimumWidth = 224;
-    internal const double DefaultMaximumWidth = 416;
+    internal const double DefaultMaximumWidth = WorkspaceMetrics.MenuFlyoutMaxWidth;
 
     // A layout pass is cheap, but the handler runs on every pass of the popup: a menu is settled after a few of them.
     private const int MaxPasses = 6;

@@ -102,6 +102,11 @@ public sealed class WorkspaceTokenTests
             double.Parse(Entry(Root(), "Workspace.Inset.Section").Value, CultureInfo.InvariantCulture));
 
     [Fact]
+    public void MenuFlyoutMaxWidthTokenMatchesTheCodeMirror() =>
+        Assert.Equal(WorkspaceMetrics.MenuFlyoutMaxWidth,
+            double.Parse(Entry(Root(), "MenuFlyoutMaxWidth").Value, CultureInfo.InvariantCulture));
+
+    [Fact]
     public void ExistingKeysThatOtherCodeReadsAreStillDefined()
     {
         string[] legacy =

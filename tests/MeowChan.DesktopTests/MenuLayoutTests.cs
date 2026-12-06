@@ -6,7 +6,7 @@ using MeowChan.Desktop.Localization;
 namespace MeowChan.DesktopTests;
 
 /// <summary>
-/// CM1: the width rules of popup menus. The plan is plain numbers (a menu as wide as its widest row between 224 and 416 dip, the shortcut
+/// CM1: the width rules of popup menus. The plan is plain numbers (a menu as wide as its widest row between 224 and 480 dip, the shortcut
 /// column shared and never clipped, a long label trimmed instead); the rows come from menus built by <see cref="ContextMenuBuilder"/> and are
 /// measured with a fixed-pitch font, so no window or theme is needed.
 /// </summary>
@@ -17,7 +17,7 @@ public sealed class MenuLayoutTests : IDisposable
     private const double Pitch = 7;
     private const double Leading = 16 + 24 + 8;
     private const double Trailing = 16;
-    private static readonly MenuLayoutPlan.Options Options = new(224, 416, 24, Leading, Trailing, 24);
+    private static readonly MenuLayoutPlan.Options Options = new(224, MenuLayout.DefaultMaximumWidth, 24, Leading, Trailing, 24);
 
     public MenuLayoutTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
@@ -79,7 +79,7 @@ public sealed class MenuLayoutTests : IDisposable
         double shortcut = Measure("Umschalt+Eingabe");
         MenuLayoutPlan.Result result = MenuLayoutPlan.Resolve(
             [new(Measure(new string('x', 120)), shortcut), new(Measure("Short"), Measure("T")), new(Measure("Edit"), 0)], Options);
-        Assert.Equal(416, result.Width);
+        Assert.Equal(MenuLayout.DefaultMaximumWidth, result.Width);
         Assert.True(result.Capped);
         Assert.Equal(new[] { true, false, false }, result.Trimmed);
         Assert.Equal(shortcut, result.ShortcutColumn);
@@ -115,7 +115,7 @@ public sealed class MenuLayoutTests : IDisposable
         Assert.Equal(5, rows.Count);
         // The labels of two rows are longer than the room one menu has: they are trimmed, and the key names are whole.
         MenuLayoutPlan.Result result = MenuLayoutPlan.Resolve(rows, Options);
-        Assert.InRange(result.Width, 224, 416);
+        Assert.InRange(result.Width, 224, MenuLayout.DefaultMaximumWidth);
         Assert.True(result.Capped);
         Assert.Equal(Measure("Umschalt+Eingabe"), result.ShortcutColumn);
         Assert.Equal(new[] { false, false, true, false, true }, result.Trimmed);
