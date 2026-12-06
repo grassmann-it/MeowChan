@@ -32,6 +32,7 @@ internal sealed class FooterLayoutEditor : UserControl
     // What the digits are counted in: the work view the draft would have and whether Booru can be shown at all (the draft of the other settings).
     private MeowChan.Desktop.WorkViews.WorkView _view = MeowChan.Desktop.WorkViews.WorkView.Barebones;
     private bool _booruAvailable = true;
+    private bool _resetStatusShown;
 
     /// <summary>Raised after the person changed the draft (not by <see cref="Load"/>).</summary>
     internal event EventHandler? LayoutChanged;
@@ -43,7 +44,7 @@ internal sealed class FooterLayoutEditor : UserControl
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _reset.Classes.Add("subtle");
         _reset.HorizontalAlignment = HorizontalAlignment.Left;
-        _reset.Click += (_, _) => Change(FooterLayout.Default, null, null, announce: false);
+        _reset.Click += (_, _) => Change(FooterLayout.Default, null, null, announce: false, reset: true);
         // Audit V15: Alt+Up / Alt+Down on any control of a row move that row, like its up and down buttons.
         _rows.AddHandler(KeyDownEvent, OnRowsKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Content = new StackPanel { Spacing = 8, Children = { _rows, _reset, _status } };
@@ -66,6 +67,7 @@ internal sealed class FooterLayoutEditor : UserControl
     internal void Load(FooterLayout layout)
     {
         _layout = layout ?? FooterLayout.Default;
+        _resetStatusShown = false;
         _status.Text = string.Empty;
         Render(null, null);
     }
@@ -124,12 +126,15 @@ internal sealed class FooterLayoutEditor : UserControl
     private static double Space(int token) =>
         Application.Current?.TryGetResource("Workspace.Space." + token, null, out object? value) == true && value is double size ? size : token;
 
-    private void Change(FooterLayout next, string? focusPage, bool? focusUp, bool announce = true, string? movedPage = null)
+    private void Change(FooterLayout next, string? focusPage, bool? focusUp, bool announce = true, string? movedPage = null, bool reset = false)
     {
         if (next.Equals(_layout)) return;
         _layout = next;
+        _resetStatusShown = reset;
         if (announce && movedPage != null)
             _status.Text = Texts.T("settings.footer.position", CommandCatalog.Label(movedPage), next.IndexOf(movedPage) + 1, next.Order.Count);
+        else if (reset)
+            _status.Text = Texts.T("settings.reset.done");
         else _status.Text = string.Empty;
         Render(focusPage, focusUp);
         LayoutChanged?.Invoke(this, EventArgs.Empty);
@@ -148,13 +153,14 @@ internal sealed class FooterLayoutEditor : UserControl
             string id = order[index];
             string label = CommandCatalog.Label(id);
             bool pinned = !MainPageOrder.CanHideFromFooter(id);
-            var row = new Grid { Tag = id, ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto,Auto"), ColumnSpacing = Space(8) };
+            var row = new Grid { Tag = id, ColumnDefinitions = new ColumnDefinitions("*,*,Auto,Auto,Auto"), ColumnSpacing = Space(8) };
+            row.ColumnDefinitions[1].MaxWidth = 168;
             row.Classes.Add("footer-layout-row");
-            var title = new TextBlock { Name = "FooterPageLabel" + MainPageOrder.ControlStem(id), Text = label, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+            var title = new TextBlock { Name = "FooterPageLabel" + MainPageOrder.ControlStem(id), Text = label, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             title.Classes.Add("workspace-field-label");
             row.Children.Add(title);
             int digit = numbering.ToList().IndexOf(id) + 1;
-            var shortcut = new TextBlock { Name = "FooterShortcut" + MainPageOrder.ControlStem(id), VerticalAlignment = VerticalAlignment.Center, MinWidth = 168, TextWrapping = TextWrapping.Wrap };
+            var shortcut = new TextBlock { Name = "FooterShortcut" + MainPageOrder.ControlStem(id), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             shortcut.Text = ShortcutText(id, digit);
             shortcut.Classes.Add("workspace-meta");
             AutomationProperties.SetAccessibilityView(shortcut, AccessibilityView.Content);
@@ -201,6 +207,11 @@ internal sealed class FooterLayoutEditor : UserControl
         AutomationProperties.SetName(_reset, Texts.T("settings.footer.reset"));
         ToolTip.SetTip(_reset, Texts.T("settings.footer.reset.hint"));
         AutomationProperties.SetHelpText(_reset, Texts.T("settings.footer.reset.hint"));
+        if (_resetStatusShown)
+        {
+            string resetText = Texts.T("settings.reset.done");
+            if (_status.Text != resetText) _status.Text = resetText;
+        }
         FocusTarget = focusTarget;
         if (focusTarget != null) FocusLater(focusTarget);
     }
@@ -225,6 +236,7 @@ internal sealed class FooterLayoutEditor : UserControl
         // The row's keys (audit V15): the tip and HelpText name Alt+Up / Alt+Down; the accessible name stays the plain label.
         string tip = label + " · " + ShortcutGesture.Parse(name == "FooterMoveUp" ? "Alt+Up" : "Alt+Down").Display(EffectiveShortcutBindings.CurrentPlatform);
         ToolTip.SetTip(button, tip);
+        ToolTip.SetShowOnDisabled(button, true);
         AutomationProperties.SetHelpText(button, tip);
         return button;
     }

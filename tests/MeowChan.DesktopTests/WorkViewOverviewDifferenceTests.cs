@@ -1,12 +1,16 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Views.Settings;
 using MeowChan.Desktop.WorkViews;
+using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
 
@@ -284,6 +288,105 @@ public sealed class WorkViewOverviewDifferenceTests
             clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); // Detached handler must not call disposed API.
             Assert.Throws<ObjectDisposedException>(() => overview.SetDifferenceFilter(diff));
             Assert.Throws<ObjectDisposedException>(() => overview.SetDifferenceFilter(null));
+        });
+
+    [Fact]
+    public void ClearFiltersReturnsKeyboardFocusToFilterAndFilterTooltipShowsPrimaryF() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+            using var overview = new WorkViewOverviewControl();
+            Window window = new() { Width = 720, Height = 520, Content = overview };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                overview.EnsureLoaded();
+                window.UpdateLayout();
+
+                TextBox filter = Field<TextBox>(overview, "_filter");
+                Button clear = Clear(overview);
+                string englishShortcut = ShortcutGesture.Parse("Primary+F").Display(EffectiveShortcutBindings.CurrentPlatform);
+                Assert.Equal(WorkViewOverviewCatalog.T("workview.overview.filter") + " · " + englishShortcut, ToolTip.GetTip(filter));
+
+                Texts.SetLanguage("de");
+                overview.LocaleRefresh();
+                string germanShortcut = ShortcutGesture.Parse("Primary+F").Display(EffectiveShortcutBindings.CurrentPlatform);
+                Assert.Equal(WorkViewOverviewCatalog.T("workview.overview.filter") + " · " + germanShortcut, ToolTip.GetTip(filter));
+                Texts.SetLanguage("en");
+                overview.LocaleRefresh();
+
+                overview.SetTextFilter("downloads");
+                window.UpdateLayout();
+                Assert.True(clear.IsEnabled);
+                Assert.True(clear.Focus());
+                Assert.True(clear.IsKeyboardFocusWithin);
+
+                clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                Assert.Equal("", overview.TextFilter);
+                Assert.False(clear.IsEnabled);
+                Assert.True(filter.IsKeyboardFocusWithin);
+                Assert.Same(filter, window.FocusManager!.GetFocusedElement());
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void EscapeInFocusedNonEmptyFilterClearsTextAndLeavesEmptyFilterEscapeUnhandled() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+            using var overview = new WorkViewOverviewControl();
+            int parentEscapes = 0;
+            Window window = new() { Width = 720, Height = 520, Content = overview };
+            window.KeyDown += (_, e) => { if (!e.Handled && e.Key == Key.Escape) parentEscapes++; };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                overview.EnsureLoaded();
+                window.UpdateLayout();
+
+                TextBox filter = Field<TextBox>(overview, "_filter");
+                WorkViewPage page = WorkViewPolicy.Entries.First().Page;
+                overview.SetPageFilter(page);
+                overview.SetTextFilter("not a policy element");
+                window.UpdateLayout();
+                Assert.True(filter.Focus());
+                Assert.True(filter.IsKeyboardFocusWithin);
+
+                KeyEventArgs firstEscape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, KeyModifiers = KeyModifiers.None };
+                filter.RaiseEvent(firstEscape);
+
+                Assert.True(firstEscape.Handled);
+                Assert.Equal("", overview.TextFilter);
+                Assert.Equal("", filter.Text);
+                Assert.Equal(page, overview.PageFilter);
+                Assert.True(filter.IsKeyboardFocusWithin);
+                Assert.Equal(0, parentEscapes);
+
+                KeyEventArgs secondEscape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, KeyModifiers = KeyModifiers.None };
+                filter.RaiseEvent(secondEscape);
+
+                Assert.False(secondEscape.Handled);
+                Assert.Equal(1, parentEscapes);
+
+                // Escape outside the filter field must not clear the filter or swallow Escape.
+                overview.SetTextFilter("downloads");
+                window.UpdateLayout();
+                Button clear = Clear(overview);
+                Assert.True(clear.Focus());
+                KeyEventArgs outsideEscape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, KeyModifiers = KeyModifiers.None };
+                clear.RaiseEvent(outsideEscape);
+
+                Assert.False(outsideEscape.Handled);
+                Assert.Equal("downloads", overview.TextFilter);
+                Assert.Equal(2, parentEscapes);
+            }
+            finally { window.Close(); }
         });
 
     private static DataGrid Table(WorkViewOverviewControl overview) => Field<DataGrid>(overview, "_table");

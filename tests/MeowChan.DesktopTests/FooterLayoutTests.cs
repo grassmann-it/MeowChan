@@ -572,6 +572,65 @@ public sealed class FooterLayoutTests
                 Assert.False(editor.SwitchOf("navigation.media")!.IsChecked);
             });
         }
+
+        [Fact]
+        public void ResetShowsDraftConfirmationOnlyOnActualChangeWithoutRequestingFocus()
+        {
+            OwnedUiDispatcher.Run(() =>
+            {
+                var editor = new FooterLayoutEditor();
+                // Already at the default: Reset does not change the draft or announce a reset.
+                editor.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(string.IsNullOrEmpty(editor.StatusText.Text));
+                Assert.Null(editor.FocusTarget);
+
+                // After a real edit, Reset restores the default, shows settings.reset.done and leaves FocusTarget null.
+                editor.MoveButtonOf("navigation.status", up: true)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(editor.Layout.IsDefault);
+                editor.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(editor.Layout.IsDefault);
+                Assert.Equal(Texts.T("settings.reset.done"), editor.StatusText.Text);
+                Assert.Null(editor.FocusTarget);
+
+                // Load clears the status silently.
+                editor.Load(FooterLayout.Default);
+                Assert.Equal(string.Empty, editor.StatusText.Text);
+            });
+        }
+
+        [Fact]
+        public void MoveButtonsShowTooltipsWhenDisabledAndShortcutColumnShrinksWithoutFixedMinimum()
+        {
+            OwnedUiDispatcher.Run(() =>
+            {
+                var editor = new FooterLayoutEditor();
+                foreach (Grid row in editor.Rows.Children.OfType<Grid>())
+                {
+                    Assert.Equal(5, row.ColumnDefinitions.Count);
+                    Assert.True(row.ColumnDefinitions[0].Width.IsStar);
+                    Assert.True(row.ColumnDefinitions[1].Width.IsStar);
+                    Assert.True(row.ColumnDefinitions[1].MaxWidth > 0 && row.ColumnDefinitions[1].MaxWidth <= 168);
+
+                    TextBlock title = Assert.IsType<TextBlock>(row.Children[0]);
+                    TextBlock shortcut = Assert.IsType<TextBlock>(row.Children[1]);
+                    Assert.Equal(0, title.MinWidth);
+                    Assert.Equal(0, shortcut.MinWidth);
+
+                    Button up = Assert.IsType<Button>(row.Children[2]);
+                    Button down = Assert.IsType<Button>(row.Children[3]);
+                    Assert.True(ToolTip.GetShowOnDisabled(up));
+                    Assert.True(ToolTip.GetShowOnDisabled(down));
+                    Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(up) as string));
+                    Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(down) as string));
+                }
+                Button firstUp = editor.MoveButtonOf(Pages[0], up: true)!;
+                Button lastDown = editor.MoveButtonOf(Pages[^1], up: false)!;
+                Assert.False(firstUp.IsEnabled);
+                Assert.False(lastDown.IsEnabled);
+                Assert.True(ToolTip.GetShowOnDisabled(firstUp));
+                Assert.True(ToolTip.GetShowOnDisabled(lastDown));
+            });
+        }
     }
 
     // ---- texts -----------------------------------------------------------------------------------------------------------------------
