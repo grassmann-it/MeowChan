@@ -20,6 +20,8 @@ namespace MeowChan.Desktop;
 internal sealed class YtDlpImportDialog : Window
 {
     internal const string UrlPlaceholder = "https://www.youtube.com/watch?v=…";
+    internal const string StatusName = "VideoImportStatus";
+    internal const string ProgressName = "VideoImportProgress";
 
     private enum StatusKind { None, Progress, Cancelling, Imported, Cancelled }
 
@@ -29,10 +31,26 @@ internal sealed class YtDlpImportDialog : Window
     private readonly TextBox _url = new() { Name = "VideoImportUrl", MaxLength = YtDlpVideoUrl.MaximumInputLength, PlaceholderText = UrlPlaceholder };
     private readonly Button _paste = new() { Name = "VideoImportPaste", VerticalAlignment = VerticalAlignment.Center };
     private readonly SelectableTextBlock _target = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    // Reserves one status line and the progress bar height so heightToContent never jumps when import starts or ends.
+    private readonly TextBlock _statusReserve = new()
+    {
+        TextWrapping = TextWrapping.NoWrap,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        Opacity = 0,
+        IsHitTestVisible = false
+    };
+    private readonly TextBlock _status = new() { Name = StatusName, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly Grid _statusRow = new();
     private readonly TextBlock _error = new();
-    private readonly ProgressBar _progressBar = new() { Minimum = 0, Maximum = 100, IsVisible = false };
-    private readonly StackPanel _statusPanel = new() { Spacing = WorkspaceMetrics.Space4, IsVisible = false };
+    private readonly ProgressBar _progressBar = new()
+    {
+        Name = ProgressName,
+        Minimum = 0,
+        Maximum = 100,
+        Opacity = 0,
+        IsHitTestVisible = false
+    };
+    private readonly StackPanel _statusPanel = new() { Spacing = WorkspaceMetrics.Space4 };
     private readonly Button _primary = new() { Name = "VideoImportConfirm", Classes = { "primary" }, IsDefault = true };
     private readonly Button _secondary = new() { Name = "VideoImportCancel", Classes = { "subtle" } };
     private readonly Func<string?, IProgress<YtDlpImportProgress>, CancellationToken, Task<ManualImportBatch>> _import;
@@ -60,7 +78,11 @@ internal sealed class YtDlpImportDialog : Window
         AutomationProperties.SetAutomationId(_paste, _paste.Name);
         AutomationProperties.SetAutomationId(_primary, _primary.Name);
         AutomationProperties.SetAutomationId(_secondary, _secondary.Name);
+        AutomationProperties.SetAutomationId(_status, _status.Name);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        AutomationProperties.SetAccessibilityView(_statusReserve, AccessibilityView.Raw);
+        AutomationProperties.SetAutomationId(_progressBar, _progressBar.Name);
+        AutomationProperties.SetAccessibilityView(_progressBar, AccessibilityView.Raw);
         ToolTip.SetShowOnDisabled(_primary, true);
 
         Grid urlRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
@@ -76,7 +98,9 @@ internal sealed class YtDlpImportDialog : Window
             Children = { urlField, _target }
         };
 
-        _statusPanel.Children.Add(_status);
+        _statusRow.Children.Add(_statusReserve);
+        _statusRow.Children.Add(_status);
+        _statusPanel.Children.Add(_statusRow);
         _statusPanel.Children.Add(_progressBar);
         DialogWindow.Frame(this, DialogFrame.Build(_hint, body,
             DialogFooter.Build(_primary, [_secondary], _statusPanel, statusAbove: true),
@@ -121,6 +145,7 @@ internal sealed class YtDlpImportDialog : Window
         if (!Volatile.Read(ref _closed))
         {
             _statusKind = StatusKind.Cancelling;
+            SetProgressActive(true);
             _progressBar.IsIndeterminate = true;
             RefreshStatusText();
             RefreshButtons();
@@ -143,6 +168,7 @@ internal sealed class YtDlpImportDialog : Window
         _hint.Text = Texts.T("ytdlp.scope");
         _label.Text = Texts.T("ytdlp.url");
         _target.Text = Texts.T("ytdlp.target", _targetFolder);
+        _statusReserve.Text = Texts.T("ytdlp.resolving");
         IconButtons.Apply(_paste, "clipboard", Texts.T("clipboard.title"));
         RefreshStatusText();
         _error.Text = _errorSource == null ? string.Empty : _errorSource();
@@ -245,7 +271,7 @@ internal sealed class YtDlpImportDialog : Window
             {
                 _statusKind = StatusKind.None;
                 _lastProgress = null;
-                _progressBar.IsVisible = false;
+                SetProgressActive(false);
                 RefreshStatusText();
                 SetError(() => ErrorText(error));
             }
@@ -256,7 +282,7 @@ internal sealed class YtDlpImportDialog : Window
             _cancelling = false;
             if (!Volatile.Read(ref _closed))
             {
-                _progressBar.IsVisible = false;
+                SetProgressActive(false);
                 RefreshStatusText();
                 RefreshButtons();
                 if (_batch != null) _primary.Focus();
@@ -269,10 +295,21 @@ internal sealed class YtDlpImportDialog : Window
     {
         _statusKind = StatusKind.Progress;
         _lastProgress = progress;
-        _progressBar.IsVisible = true;
+        SetProgressActive(true);
         _progressBar.IsIndeterminate = progress.Percent == null;
         if (progress.Percent is { } percent) _progressBar.Value = percent;
         RefreshStatusText();
+    }
+
+    private void SetProgressActive(bool active)
+    {
+        _progressBar.Opacity = active ? 1 : 0;
+        if (!active)
+        {
+            _progressBar.IsIndeterminate = false;
+            _progressBar.Value = 0;
+        }
+        AutomationProperties.SetAccessibilityView(_progressBar, active ? AccessibilityView.Default : AccessibilityView.Raw);
     }
 
     private void RefreshStatusText()
@@ -287,7 +324,6 @@ internal sealed class YtDlpImportDialog : Window
         };
         _status.Text = text ?? string.Empty;
         _status.IsVisible = text != null;
-        _statusPanel.IsVisible = _status.IsVisible || _progressBar.IsVisible;
     }
 
     private static string FormatProgress(YtDlpImportProgress progress) => progress.Stage switch
