@@ -621,6 +621,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.NameResolution, null, "failure.short.dns")]
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.Connection, null, "failure.short.connection")]
     [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.SecureConnection, null, "failure.short.tls")]
+    [InlineData("Thread", FailureKind.Http, HttpStatusCode.ProxyAuthenticationRequired, null, FailureDiagnostics.ProxyTunnelCode, "failure.short.proxyTunnel")]
     [InlineData("Thread", FailureKind.Timeout, null, null, null, "failure.short.timeout")]
     [InlineData("Thread", FailureKind.Timeout, HttpStatusCode.BadGateway, null, null, "failure.short.timeout")]
     [InlineData("Thread", FailureKind.Timeout, HttpStatusCode.TooManyRequests, null, null, "failure.short.throttled")]
@@ -643,6 +644,17 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         string details = DiagnosticFailurePresentation.Format(failure, operation);
         Assert.Contains("provider detail for [Danbooru address]", details);
         Assert.DoesNotContain("classified-canary", details);
+    }
+
+    [Fact]
+    public void ProxyTunnelEvidenceIsShownAlongsideHttpStatus()
+    {
+        FailureInfo failure = FailureInfo.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
+            "Opaque failure", statusCode: HttpStatusCode.ProxyAuthenticationRequired), media: false);
+        string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        Assert.Contains("HTTP 407", details);
+        AssertNoTransportStage(details);
     }
 
     [Theory]

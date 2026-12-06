@@ -2986,6 +2986,30 @@
                             <ToggleSwitch x:Name="PrereleaseUpdatesInput" AutomationProperties.Name="{Binding IncludePrereleaseUpdatesLabel}" IsEnabled="{Binding UpdatesEnabled}" IsChecked="{Binding IncludePrereleaseUpdates, Mode=TwoWay}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=PrereleaseUpdatesFieldLabel}" />
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="UpdateIntervalFieldLabel" Text="{Binding UpdateIntervalLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding UpdateIntervalHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Classes="settings-control">
+                                <desktop:SettingsNumberInput x:Name="UpdateIntervalInput" Value="{Binding UpdateIntervalHours, Mode=TwoWay}" Minimum="{Binding UpdateIntervalMinimum}" Maximum="{Binding UpdateIntervalMaximum}" Increment="1" IsEnabled="{Binding UpdatesEnabled}" AutomationProperties.LabeledBy="{Binding ElementName=UpdateIntervalFieldLabel}" AutomationProperties.Name="{Binding UpdateIntervalLabel}" AutomationProperties.HelpText="{Binding UpdateIntervalHelp}" />
+                                <TextBlock x:Name="UpdateIntervalInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="UpdateRetryFieldLabel" Text="{Binding UpdateRetryLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding UpdateRetryHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Classes="settings-control">
+                                <desktop:SettingsNumberInput x:Name="UpdateRetryInput" Value="{Binding UpdateRetryMinutes, Mode=TwoWay}" Minimum="{Binding UpdateRetryMinimum}" Maximum="{Binding UpdateRetryMaximum}" Increment="1" IsEnabled="{Binding UpdatesEnabled}" AutomationProperties.LabeledBy="{Binding ElementName=UpdateRetryFieldLabel}" AutomationProperties.Name="{Binding UpdateRetryLabel}" AutomationProperties.HelpText="{Binding UpdateRetryHelp}" />
+                                <TextBlock x:Name="UpdateRetryInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <TextBlock x:Name="UpdateDisabledText" Text="{Binding UpdateDisabledReason}" IsVisible="{Binding UpdatesDisabled}" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel x:Name="SettingsNotificationsSection" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">

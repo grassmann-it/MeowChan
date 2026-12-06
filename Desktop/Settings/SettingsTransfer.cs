@@ -119,6 +119,8 @@ public static class SettingsTransfer
             DownloadFirstRetryMinutes = source.DownloadFirstRetryMinutes,
             DownloadLaterRetryMinutes = source.DownloadLaterRetryMinutes,
             AutomaticUpdateChecks = source.AutomaticUpdateChecks,
+            UpdateIntervalHours = source.UpdateIntervalHours,
+            UpdateRetryMinutes = source.UpdateRetryMinutes,
             ShowInformationNotifications = source.ShowInformationNotifications,
             ShowWarningNotifications = source.ShowWarningNotifications,
             ShowErrorNotifications = source.ShowErrorNotifications,

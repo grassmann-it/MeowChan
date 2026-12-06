@@ -590,6 +590,7 @@ public partial class SettingsEditor
         Config defaults = ResetDefaults.Values;
         AutomaticUpdateChecks = defaults.AutomaticUpdateChecks;
         IncludePrereleaseUpdates = defaults.IncludePrereleaseUpdates;
+        LoadUpdateScheduleDraft(defaults);
     }
 
     private void ResetNotificationsDraft()
