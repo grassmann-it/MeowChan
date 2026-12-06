@@ -29,6 +29,7 @@ internal sealed partial class GalleryViewer
     private void RequestTags()
     {
         if (_tagPanelOpen) { CloseTagPanel(); return; } // the same command that opened the panel closes it
+        if (ReopenTagInput()) return; // Q1-L: in a collapsed Tag mode it opens the input at the medium shown now
         if (_entry is { } entry && _tagNames != null && CanRequestFavorite)
         {
             PauseSlideshow();

@@ -7221,6 +7221,8 @@
     "gallery.post.associationPost": "#{0}",
     "gallery.quality.zoomPercent": "{0} %",
     "gallery.quality.dimensions": "{0} × {1}",
-    "gallery.quality.segment": "{0} · {1}"
+    "gallery.quality.segment": "{0} · {1}",
+    "gallery.mode.announce.tagClosed": "Mode étiquetage : le panneau d’étiquettes est fermé. Ouvrez la saisie d’étiquettes pour continuer.",
+    "gallery.tagInput.open": "Saisie d’étiquettes"
   }
 }

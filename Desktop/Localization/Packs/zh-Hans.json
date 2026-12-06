@@ -7088,6 +7088,8 @@
     "gallery.post.associationPost": "#{0}",
     "gallery.quality.zoomPercent": "{0}%",
     "gallery.quality.dimensions": "{0} × {1}",
-    "gallery.quality.segment": "{0} · {1}"
+    "gallery.quality.segment": "{0} · {1}",
+    "gallery.mode.announce.tagClosed": "标签模式：标签面板已关闭。打开标签输入以继续添加标签。",
+    "gallery.tagInput.open": "标签输入"
   }
 }

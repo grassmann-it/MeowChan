@@ -246,7 +246,12 @@ public sealed class BooruMd5LookupTests
         Assert.Empty(tags.TagsOf(MediaTagSubjects.Of(blocked)!));
         viewer.CloseTagPanel();
         Assert.False(viewer.IsTagPanelOpen);
+        Assert.True(viewer.IsTagMode); // Q1-L: collapsing the panel keeps the Tag mode ...
+        Assert.Null(viewer.TagPanelController); // ... but not the controller: no write can finish on a later medium
+        Assert.True(viewer.CanReopenTagInput);
+        viewer.EndFreeTagMode();
         Assert.False(viewer.IsTagMode);
+        Assert.False(viewer.CanReopenTagInput);
 
         static bool IsTabLimitNotice(Window window) => AutomationProperties.GetAutomationId(window) == "BooruMd5TabLimit";
 

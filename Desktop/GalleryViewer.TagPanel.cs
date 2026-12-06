@@ -149,7 +149,7 @@ internal sealed partial class GalleryViewer
         else SetContextOpen(true, notify: false);
     }
 
-    /// <summary>Closes the tag panel and gives the focus back to the picture.</summary>
+    /// <summary>Collapses the tag panel and gives the focus back to the picture. A Tag mode stays (Q1-L); <see cref="EndFreeTagMode"/> leaves it.</summary>
     internal void CloseTagPanel()
     {
         if (_tagPanelOpen) SetContextOpen(false, notify: false);
@@ -209,7 +209,7 @@ internal sealed partial class GalleryViewer
         ApplyChrome(); // the row is gone: the info line shows the rating again (QW5)
         // The post context was not kept current meanwhile.
         _contextDirty = true;
-        EndFreeTagModeWithPanel(); // M1: a Tag mode without a walk ends when its panel closes
+        OnFreeTagPanelCollapsed(); // Q1-L: a Tag mode without a walk survives its panel; the way back to the input is offered
         RefreshPanelCounter();
         return true;
     }

@@ -7088,6 +7088,8 @@
     "gallery.post.associationPost": "#{0}",
     "gallery.quality.zoomPercent": "{0}%",
     "gallery.quality.dimensions": "{0} × {1}",
-    "gallery.quality.segment": "{0} · {1}"
+    "gallery.quality.segment": "{0} · {1}",
+    "gallery.mode.announce.tagClosed": "タグモード：タグパネルは閉じています。タグ入力を開くとタグ付けを続けられます。",
+    "gallery.tagInput.open": "タグ入力"
   }
 }

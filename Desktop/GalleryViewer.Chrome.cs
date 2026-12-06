@@ -130,7 +130,7 @@ internal sealed partial class GalleryViewer
         OnGalleryModeChanged();
     }
 
-    /// <summary>View again after <see cref="StartFreeTagMode"/>: the tag panel closes and the View layout comes back.</summary>
+    /// <summary>View again after <see cref="StartFreeTagMode"/>: the tag panel closes with the mode and the View layout comes back (the switch, Shift+T).</summary>
     internal void EndFreeTagMode()
     {
         if (!_freeTagMode) return;
@@ -141,15 +141,16 @@ internal sealed partial class GalleryViewer
         OnGalleryModeChanged();
     }
 
-    // M1: the tag panel went without the switch (its ×, Primary+Shift+T, the side panel's Post segment or ×, the slot closing): a free Tag
-    // mode ends with it, so the switch shows View again and Tag opens the panel anew. A walk keeps its mode (its decision row stays).
-    private void EndFreeTagModeWithPanel()
+    // Q1-L (replaces M1): the tag panel went without the switch (its ×, Primary+Shift+T, the side panel's Post segment or ×, the slot
+    // closing): that collapses the panel only. A Tag mode without a walk stays; the way back to the input is the plan's TagInput block and
+    // the same command that opened the panel. The mode ends with the switch (View, Shift+T), a walk taking over, or the viewer stopping.
+    private void OnFreeTagPanelCollapsed()
     {
         if (!_freeTagMode || _tagging != null) return;
-        _freeTagMode = false;
-        if (_terminalRetirement) return; // the viewer stops: nothing left to present
+        if (_terminalRetirement) { _freeTagMode = false; return; } // the viewer stops: nothing left to present
         RefreshPlaybackControls();
-        OnGalleryModeChanged();
+        ApplyChrome(); // the plan now offers the way back to the input
+        _modeAnnouncement.Text = Texts.T("gallery.mode.announce.tagClosed");
     }
 
     /// <summary>The window tells whether the shown list is a walk of the tagging queue (open or parked); the switch's Tag half follows.</summary>
@@ -218,6 +219,7 @@ internal sealed partial class GalleryViewer
         _modeTools = group;
         _modeTools.Children.Add(_modeView);
         _modeTools.Children.Add(_modeTag);
+        InitializeTagInputButton(_modeTools);
         _modeView.Click += (_, _) => RequestGalleryMode(tag: false);
         _modeTag.Click += (_, _) => RequestGalleryMode(tag: true);
         AutomationProperties.SetLiveSetting(_modeAnnouncement, AutomationLiveSetting.Polite);
@@ -244,6 +246,7 @@ internal sealed partial class GalleryViewer
             ToolTip.SetTip(button, tip);
         }
         AutomationProperties.SetName(_modeTools, Texts.T("gallery.mode.name"));
+        PresentTagInputButton();
     }
 
     /// <summary>The switch or its key asks for View (false) or Tag (true); the window starts the walk or the tag panel alone.</summary>
@@ -282,6 +285,7 @@ internal sealed partial class GalleryViewer
             SlideshowRunning = _slideshow?.IsRunning == true,
             PanelDecisions = DecisionRowVisible,
             TagAvailable = _taggingAvailable,
+            TagInputClosed = CanReopenTagInput,
             FocusWalk = _focusWalk,
             Walk = IsTaggingMode
         };
@@ -305,6 +309,7 @@ internal sealed partial class GalleryViewer
             control.IsVisible = visible;
         }
         Show(_modeTools, plan.ModeSwitch);
+        Show(_tagInputButton, plan.TagInput);
         Show(_navigationTools, plan.Nav);
         Show(_zoomTools, plan.Zoom);
         Show(_actual, plan.ActualSize); // S2 stage 4: 1:1 leaves the bar below the tiny width ...

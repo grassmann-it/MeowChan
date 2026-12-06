@@ -7293,6 +7293,8 @@
     "gallery.post.associationPost": "#{0}",
     "gallery.quality.zoomPercent": "{0}%",
     "gallery.quality.dimensions": "{0} × {1}",
-    "gallery.quality.segment": "{0} · {1}"
+    "gallery.quality.segment": "{0} · {1}",
+    "gallery.mode.announce.tagClosed": "Tryb tagowania: panel tagów jest zamknięty. Otwórz pole tagów, aby kontynuować.",
+    "gallery.tagInput.open": "Pole tagów"
   }
 }
