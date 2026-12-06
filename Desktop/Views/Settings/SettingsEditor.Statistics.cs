@@ -106,7 +106,7 @@ public partial class SettingsEditor
     public string PerfSampleIntervalMsHelp => StatisticsHelp(nameof(PerfSampleIntervalMsInput), "stats.settings.unitMs", PerfSampleIntervalMsHint + " " + Texts.T("perf.settings.sampleInterval.help"), null);
     public string PerfHistorySamplesHelp => StatisticsHelp(nameof(PerfHistorySamplesInput), "stats.settings.unitReadings", PerfHistorySamplesHint + " " + Texts.T("perf.settings.historySamples.help"), null);
     public string PerfExportMinutesHelp => StatisticsHelp(nameof(PerfExportMinutesInput), "settings.unitMinutes", PerfExportMinutesHint + " " + Texts.T("perf.settings.exportMinutes.help"), null);
-    public string PerfUnattributedReadThresholdMiBHelp => FieldHelp(nameof(PerfUnattributedReadThresholdMiBInput), PerfUnattributedReadThresholdMiBHint);
+    public string PerfUnattributedReadThresholdMiBHelp => StatisticsHelp(nameof(PerfUnattributedReadThresholdMiBInput), "settings.unitMiBPerMinute", PerfUnattributedReadThresholdMiBHint, null);
     public string PerfUnattributedReadMinutesHelp => StatisticsHelp(nameof(PerfUnattributedReadMinutesInput), "settings.unitMinutes", PerfUnattributedReadMinutesHint, null);
 
     private static readonly string[] StatisticsHelpProperties =
@@ -209,7 +209,7 @@ public partial class SettingsEditor
     /// <summary>False for a numeric row that is unavailable: its text is not validated, because the user cannot correct it there.</summary>
     private bool IsStatisticsFieldActive(Control input) => input.IsEnabled;
 
-    private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> StatisticsNumericFields()
+    internal IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> StatisticsNumericFields()
     {
         yield return (StatsSampleIntervalMsInput, StatsSampleIntervalMs, StatsSampleIntervalMsLabel, Texts.T("stats.settings.unitMs"),
             Config.StatsSampleIntervalMsMinimum, Config.StatsSampleIntervalMsMaximum, true);
@@ -229,7 +229,7 @@ public partial class SettingsEditor
             Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum, true);
         yield return (PerfExportMinutesInput, PerfExportMinutes, PerfExportMinutesLabel, Texts.T("settings.unitMinutes"),
             Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum, true);
-        yield return (PerfUnattributedReadThresholdMiBInput, PerfUnattributedReadThresholdMiB, PerfUnattributedReadThresholdMiBLabel, "MiB/min",
+        yield return (PerfUnattributedReadThresholdMiBInput, PerfUnattributedReadThresholdMiB, PerfUnattributedReadThresholdMiBLabel, Texts.T("settings.unitMiBPerMinute"),
             Config.PerfUnattributedReadThresholdMiBMinimum, Config.PerfUnattributedReadThresholdMiBMaximum, true);
         yield return (PerfUnattributedReadMinutesInput, PerfUnattributedReadMinutes, PerfUnattributedReadMinutesLabel, Texts.T("settings.unitMinutes"),
             Config.PerfUnattributedReadMinutesMinimum, Config.PerfUnattributedReadMinutesMaximum, true);

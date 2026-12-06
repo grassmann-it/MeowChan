@@ -452,17 +452,36 @@ public partial class SettingsEditor
         return FinishFieldValidation(focusError);
     }
 
-    private static string FieldLabelWithUnit(string label, string unit)
+    private static readonly char[] UnitOpeningParentheses = ['(', '（'];
+
+    internal static string FieldLabelWithUnit(string label, string unit)
     {
         if (string.IsNullOrWhiteSpace(unit)) return label;
-        string suffix = "(" + unit + ")";
-        // Help can spell out a unit and also provide its abbreviation, e.g. MiB/s.
-        int abbreviation = unit.LastIndexOf('(');
-        if (label.Contains(suffix, StringComparison.OrdinalIgnoreCase) ||
-            (abbreviation >= 0 && label.Contains(unit[abbreviation..], StringComparison.OrdinalIgnoreCase)))
+        if (ContainsParenthesizedUnit(label, unit))
             return label;
-        return label + " " + suffix;
+        // Help can spell out a unit and also provide its abbreviation in half-width or full-width parentheses, e.g. MiB/s or MiB/min.
+        int abbreviationStart = unit.LastIndexOfAny(UnitOpeningParentheses);
+        if (abbreviationStart >= 0)
+        {
+            char closing = unit[abbreviationStart] == '（' ? '）' : ')';
+            int abbreviationEnd = unit.IndexOf(closing, abbreviationStart + 1);
+            if (abbreviationEnd > abbreviationStart + 1)
+            {
+                string abbreviation = unit[(abbreviationStart + 1)..abbreviationEnd];
+                if (ContainsParenthesizedUnit(label, abbreviation))
+                    return label;
+            }
+            else if (label.Contains(unit[abbreviationStart..], StringComparison.OrdinalIgnoreCase))
+            {
+                return label;
+            }
+        }
+        return label + " (" + unit + ")";
     }
+
+    private static bool ContainsParenthesizedUnit(string label, string unit) =>
+        label.Contains("(" + unit + ")", StringComparison.OrdinalIgnoreCase)
+        || label.Contains("（" + unit + "）", StringComparison.OrdinalIgnoreCase);
 
     // Parse validation runs before the existing shared Config validation/commit path.
     // Never replace malformed text with a previous NumericUpDown.Value.

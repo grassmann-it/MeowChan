@@ -1,7 +1,13 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Performance;
 
 namespace MeowChan.DesktopTests;
@@ -129,5 +135,112 @@ public sealed class PerformanceSettingsTests
 
         Assert.Equal(Config.PerfUnattributedReadMinutesMinimum, low.PerfUnattributedReadMinutes);
         Assert.Equal(Config.PerfUnattributedReadMinutesMaximum, high.PerfUnattributedReadMinutes);
+    }
+}
+
+[Collection("Localization")]
+public sealed class PerformanceSettingsLocalizationTests : IDisposable
+{
+    private readonly string _language = Texts.Language;
+
+    public PerformanceSettingsLocalizationTests()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    public void Dispose()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage(_language);
+    }
+
+    [Fact]
+    public void FieldLabelWithUnitRecognizesFullWidthParenthesesWithoutDuplicatingUnits()
+    {
+        Assert.Equal("内訳不明の読み込みの通知しきい値（MiB/min）",
+            SettingsEditor.FieldLabelWithUnit("内訳不明の読み込みの通知しきい値（MiB/min）", "メビバイト毎分 (MiB/min)"));
+        Assert.Equal("未归属读取量提示阈值（MiB/min）",
+            SettingsEditor.FieldLabelWithUnit("未归属读取量提示阈值（MiB/min）", "每分钟兆二进制字节 (MiB/min)"));
+        Assert.Equal("パフォーマンス TSV エクスポート履歴（分）",
+            SettingsEditor.FieldLabelWithUnit("パフォーマンス TSV エクスポート履歴（分）", "分"));
+        Assert.Equal("性能 TSV 导出历史（分钟）",
+            SettingsEditor.FieldLabelWithUnit("性能 TSV 导出历史（分钟）", "分钟"));
+        Assert.Equal("帯域幅の上限 (MiB/s)",
+            SettingsEditor.FieldLabelWithUnit("帯域幅の上限 (MiB/s)", "メビバイト毎秒（MiB/s）"));
+        Assert.Equal("Unattributed read threshold (Mebibytes per minute (MiB/min))",
+            SettingsEditor.FieldLabelWithUnit("Unattributed read threshold", "Mebibytes per minute (MiB/min)"));
+    }
+
+    [Fact]
+    public void PerfUnattributedReadThresholdUsesLocalizedMiBPerMinuteUnitInHelpAndValidationAcrossAllLanguages() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory directory = new();
+            Config config = new()
+            {
+                WorkspaceMode = "Advanced",
+                DownloadPath = Path.Combine(directory.Path, "media")
+            };
+            using SettingsEditor editor = new(config, _ => Task.CompletedTask) { IsAvailable = true };
+
+            NumericUpDown input = editor.FindControl<NumericUpDown>("PerfUnattributedReadThresholdMiBInput")!;
+            TextBlock error = editor.FindControl<TextBlock>("PerfUnattributedReadThresholdMiBInputError")!;
+            Button save = editor.FindControl<Button>("SaveSettingsButton")!;
+
+            foreach (LanguageInfo language in Texts.Languages)
+            {
+                Texts.SetLanguage(language.Code);
+                Dispatcher.UIThread.RunJobs();
+
+                string unit = Texts.T("settings.unitMiBPerMinute");
+                string expectedHelp = unit + ". " + Texts.T("perf.settings.unattributedRead.hint");
+                Assert.Equal(expectedHelp, editor.PerfUnattributedReadThresholdMiBHelp);
+                Assert.Equal(expectedHelp, AutomationProperties.GetHelpText(input));
+
+                var field = Assert.Single(editor.StatisticsNumericFields(),
+                    item => item.Input.Name == "PerfUnattributedReadThresholdMiBInput");
+                Assert.Equal(unit, field.Unit);
+                Assert.NotEqual("MiB/min", field.Unit);
+
+                string label = Texts.T("perf.settings.unattributedRead");
+                Assert.Equal(label, SettingsEditor.FieldLabelWithUnit(label, unit));
+            }
+
+            Texts.SetLanguage("ja");
+            Dispatcher.UIThread.RunJobs();
+            input.Text = (Config.PerfUnattributedReadThresholdMiBMaximum + 1).ToString(CultureInfo.InvariantCulture);
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            BooruComponentDispatcher.WaitUntil(() => editor.HasError, "invalid unattributed read threshold rejected");
+            Assert.True(error.IsVisible);
+
+            foreach (string code in new[] { "ja", "zh-Hans", "de", "en" })
+            {
+                Texts.SetLanguage(code);
+                Dispatcher.UIThread.RunJobs();
+
+                string expectedError = Texts.T("settings.fieldInteger",
+                    Texts.T("perf.settings.unattributedRead"),
+                    Config.PerfUnattributedReadThresholdMiBMinimum,
+                    Config.PerfUnattributedReadThresholdMiBMaximum);
+                Assert.Equal(expectedError, error.Text);
+                Assert.Equal(expectedError, editor.PerfUnattributedReadThresholdMiBHelp);
+                Assert.Equal(1, CountOccurrences(error.Text!, "MiB/min"));
+            }
+
+            Assert.Empty(Texts.Warnings);
+        });
+
+    private static int CountOccurrences(string text, string value)
+    {
+        int count = 0;
+        int index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+        return count;
     }
 }
