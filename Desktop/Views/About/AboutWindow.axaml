@@ -30,6 +30,7 @@
                 <WrapPanel ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}">
                     <SelectableTextBlock x:Name="VersionText" Classes="workspace-meta" VerticalAlignment="Center"/>
                     <Button x:Name="CopyVersionButton" Classes="link" Click="OnCopyVersionClick"/>
+                    <Button x:Name="OpenLogFolderButton" Classes="link" Click="OnOpenLogFolderClick"/>
                 </WrapPanel>
             </StackPanel>
         </Grid>

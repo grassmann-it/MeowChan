@@ -7080,6 +7080,10 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "diagnostics.openLogFolder": "ログフォルダーを開く",
+    "diagnostics.openLogFolder.unavailable": "このセッションで有効なログフォルダーはありません。",
+    "startup.openProfileFolder": "プロファイルフォルダーを開く",
+    "startup.openFolderFailed": "フォルダーを開けませんでした。"
   }
 }

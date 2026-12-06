@@ -24,6 +24,8 @@ public partial class AboutWindow : Window
     private readonly UpdateSession? _updates;
     private readonly Func<string, Task> _openBrowser;
     private readonly Func<Task<OfflineLegalCatalog>> _loadLegal;
+    private readonly Func<string?> _getLogDirectory;
+    private readonly Func<string, Task> _openFolder;
     private bool _updateActionFailed;
     private readonly string _version;
     private readonly string? _releaseNotesVersion;
@@ -42,8 +44,10 @@ public partial class AboutWindow : Window
     public AboutWindow() : this(null) { }
 
     internal AboutWindow(UpdateSession? updates, Func<string, Task>? openBrowser = null, string? informationalVersion = null,
-        Func<Task<OfflineLegalCatalog>>? loadLegal = null)
+        Func<Task<OfflineLegalCatalog>>? loadLegal = null, Func<string?>? getLogDirectory = null, Func<string, Task>? openFolder = null)
     {
+        _getLogDirectory = getLogDirectory ?? (() => DesktopLog.Directory);
+        _openFolder = openFolder ?? ExternalLauncher.OpenAsync;
         _updates = updates;
         _openBrowser = openBrowser ?? ExternalLauncher.OpenAsync;
         _loadLegal = loadLegal ?? (() => Task.Run(() => OfflineLegalCatalog.Load(AppContext.BaseDirectory)));
@@ -113,6 +117,13 @@ public partial class AboutWindow : Window
         ToolTip.SetTip(CatLogoDark, Texts.T("about.logoMila"));
         VersionText.Text = Texts.T("shell.version", _version);
         UpdateCopyVersionPresentation();
+        string logLabel = Texts.T("diagnostics.openLogFolder");
+        bool logAvailable = !string.IsNullOrWhiteSpace(_getLogDirectory());
+        OpenLogFolderButton.Content = logLabel;
+        AutomationProperties.SetName(OpenLogFolderButton, logLabel);
+        OpenLogFolderButton.IsEnabled = logAvailable;
+        ToolTip.SetShowOnDisabled(OpenLogFolderButton, true);
+        ToolTip.SetTip(OpenLogFolderButton, logAvailable ? null : Texts.T("diagnostics.openLogFolder.unavailable"));
         TaglineText.Text = Texts.T("shell.subtitle");
         DescriptionText.Text = Texts.T("about.description");
         AuthorText.Text = Texts.T("about.author");
@@ -305,6 +316,28 @@ public partial class AboutWindow : Window
             if (_closed) return;
             ClearCopyVersionFeedback();
             _actionError = new(null, exception.Message);
+            LinkErrorText.Text = _actionError.Render();
+        }
+    }
+
+    private async void OnOpenLogFolderClick(object? sender, RoutedEventArgs e)
+    {
+        if (_closed) return;
+        string? directory = null;
+        try
+        {
+            directory = _getLogDirectory();
+            if (string.IsNullOrWhiteSpace(directory)) return;
+            await _openFolder(directory);
+            if (_closed) return;
+            _actionError = null;
+            LinkErrorText.Text = string.Empty;
+        }
+        catch (Exception exception)
+        {
+            Log.Warning(exception, "Could not open the log folder.");
+            if (_closed) return;
+            _actionError = new(directory, UserFacingError.Describe(exception));
             LinkErrorText.Text = _actionError.Render();
         }
     }

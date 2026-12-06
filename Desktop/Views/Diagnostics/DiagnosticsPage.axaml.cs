@@ -40,6 +40,10 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
     private ActionFeedback? _actionFeedback;
     internal Func<IReadOnlyList<MeowChan.Downloader.DownloadTargetWaitState>>? GetTargetWaitStates { get; set; }
     internal Func<Task>? CheckTargetsAsync { get; set; }
+    /// <summary>The active log folder; null when this session writes no log files. Replaceable for tests.</summary>
+    internal Func<string?> LogDirectoryProvider { get; set; } = () => DesktopLog.Directory;
+    /// <summary>Hands a folder to the desktop. Replaceable for tests.</summary>
+    internal Func<string, Task> OpenFolderAsync { get; set; } = ExternalLauncher.OpenAsync;
 
     public DiagnosticsPage()
     {
@@ -95,6 +99,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         ToolTip.SetTip(copy, Texts.T("diagnostics.copyPrivacy"));
         AutomationProperties.SetHelpText(copy, Texts.T("diagnostics.copyPrivacy"));
         ApplyFeedbackButtonLabels();
+        UpdateOpenLogFolderState();
         DataGrid grid = this.FindControl<DataGrid>("DiagnosticsGrid")!;
         grid.Columns[0].Header = Texts.T("diagnostics.category");
         grid.Columns[1].Header = Texts.T("diagnostics.resource");
@@ -237,6 +242,35 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
             : failed ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
         text.Text = !current ? string.Empty
             : _actionFeedback!.MessageKey is { } key ? Texts.T(key) : _actionFeedback.Message;
+    }
+    private void UpdateOpenLogFolderState()
+    {
+        Button button = this.FindControl<Button>("OpenLogFolderButton")!;
+        string label = Texts.T("diagnostics.openLogFolder");
+        bool available = !string.IsNullOrWhiteSpace(LogDirectoryProvider());
+        button.Content = label;
+        AutomationProperties.SetName(button, label);
+        button.IsEnabled = available;
+        ToolTip.SetTip(button, available ? null : Texts.T("diagnostics.openLogFolder.unavailable"));
+    }
+    private async void OnOpenLogFolderClick(object? sender, RoutedEventArgs e)
+    {
+        if (_ended) return;
+        int generation = BeginDiagnosticAction();
+        try
+        {
+            if (LogDirectoryProvider() is not { } directory || string.IsNullOrWhiteSpace(directory))
+            {
+                ShowDiagnosticActionFeedback(generation, new(ActionContextKind.Global), string.Empty, messageKey: "diagnostics.openLogFolder.unavailable");
+                return;
+            }
+            await OpenFolderAsync(directory);
+        }
+        catch (Exception error)
+        {
+            Serilog.Log.Warning(error, "Could not open the log folder.");
+            ShowDiagnosticActionFeedback(generation, new(ActionContextKind.Global), string.Empty, messageKey: "location.openFailed");
+        }
     }
     private async void OnCopyClick(object? sender, RoutedEventArgs e)
     {
