@@ -7285,6 +7285,10 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "crashLog.notice.title": "Poprzednia sesja zakończyła się nieoczekiwanie",
+    "crashLog.notice.message": "MeowChan zamknął się nieoczekiwanie podczas poprzedniego uruchomienia. Szczegóły zapisano w pliku dziennika.",
+    "crashLog.action.openFolder": "Otwórz folder dzienników",
+    "crashLog.retention.restartHint": "Poziom dziennika ({0}) i przechowywanie ({1} MiB, {2} plików, {3} dni; limity: 1–128 MiB, 1–100 plików, 1–365 dni) ustawia się zmiennymi środowiskowymi i zaczynają obowiązywać po ponownym uruchomieniu."
   }
 }

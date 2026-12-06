@@ -7080,6 +7080,10 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "crashLog.notice.title": "上一次会话意外结束",
+    "crashLog.notice.message": "MeowChan 在上一次运行期间意外关闭。详细信息已写入日志文件。",
+    "crashLog.action.openFolder": "打开日志文件夹",
+    "crashLog.retention.restartHint": "日志级别（{0}）和保留设置（{1} MiB、{2} 个文件、{3} 天；范围：1–128 MiB、1–100 个文件、1–365 天）通过环境变量设置，重启后生效。"
   }
 }

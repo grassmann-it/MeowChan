@@ -7213,6 +7213,10 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "crashLog.notice.title": "La sesión anterior terminó de forma inesperada",
+    "crashLog.notice.message": "MeowChan se cerró de forma inesperada durante la ejecución anterior. Los detalles se escribieron en el archivo de registro.",
+    "crashLog.action.openFolder": "Abrir carpeta de registros",
+    "crashLog.retention.restartHint": "El nivel de registro ({0}) y la conservación ({1} MiB, {2} archivos, {3} días; límites: 1–128 MiB, 1–100 archivos, 1–365 días) se definen mediante variables de entorno y surten efecto tras reiniciar."
   }
 }

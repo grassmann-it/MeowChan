@@ -63,8 +63,11 @@ internal static partial class Program
         StartupFolderSession? folderSession = startupFolder == null ? null : new StartupFolderSession(startupFolder);
         ProfileStartup.FolderSession = folderSession;
         // The desktop host owns logging; constructing a library session never changes it.
-        var logging = new LoggerConfiguration().MinimumLevel.Information().WriteTo.Console(DesktopLog.ConsoleFormatter);
+        var logging = new LoggerConfiguration().MinimumLevel.Is(DesktopLog.ResolveMinimumLevel()).WriteTo.Console(DesktopLog.ConsoleFormatter);
         Log.Logger = (folderSession == null ? DesktopLog.Configure(logging, DesktopLog.ResolveDirectory()) : logging).CreateLogger();
+        // The buffered file sink holds routine lines for up to a second: write them when the process ends.
+        EventHandler processExit = (_, _) => { DesktopLog.Flush(); Log.CloseAndFlush(); };
+        AppDomain.CurrentDomain.ProcessExit += processExit;
         UnhandledErrors.Install(failHard: false);
         int exitCode;
         bool removed;
@@ -82,6 +85,8 @@ internal static partial class Program
             removed = folderSession?.RemoveTemporaryProfile() != false;
             watchdog?.Arm(ShutdownExit.WatchdogGrace, () => "the folder session ended, but the process did not exit");
             ProfileStartup.FolderSession = null;
+            AppDomain.CurrentDomain.ProcessExit -= processExit;
+            DesktopLog.Flush();
             Log.CloseAndFlush();
         }
         return !removed && exitCode == 0 ? 2 : exitCode;

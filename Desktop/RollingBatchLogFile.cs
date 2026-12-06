@@ -23,17 +23,22 @@ internal sealed class RollingBatchLogFile : ILogBatchSink
     private readonly string _directory;
     private readonly ITextFormatter _formatter;
     private readonly long _sizeLimit;
+    private readonly int _retainedFileCount;
+    private readonly TimeSpan _retainedFileAge;
     private readonly Func<string, Stream> _openFile;
     private readonly Lazy<Mutex> _mutex;
     private LogFile? _current;
 
     internal RollingBatchLogFile(string directory, ITextFormatter formatter, long sizeLimit,
-        Func<string, Stream>? openFile = null)
+        Func<string, Stream>? openFile = null, int retainedFileCount = DesktopLog.RetainedFileCount, TimeSpan? retainedFileAge = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(sizeLimit, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(retainedFileCount, 1);
         _directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         _formatter = formatter;
         _sizeLimit = sizeLimit;
+        _retainedFileCount = retainedFileCount;
+        _retainedFileAge = retainedFileAge ?? DesktopLog.RetainedFileAge;
         _openFile = openFile ?? OpenFile;
         // Serialize selection, append and retention across desktop instances during handover.
         string key = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? _directory.ToUpperInvariant() : _directory;
@@ -130,7 +135,7 @@ internal sealed class RollingBatchLogFile : ILogBatchSink
     {
         foreach (LogFile obsolete in LogFiles().Where(file => file != current)
                      .OrderByDescending(file => file.Day).ThenByDescending(file => file.Sequence)
-                     .Where((file, index) => index >= DesktopLog.RetainedFileCount - 1 || file.Day < now - DesktopLog.RetainedFileAge)
+                     .Where((file, index) => index >= _retainedFileCount - 1 || file.Day < now - _retainedFileAge)
                      .ToArray())
         {
             try { File.Delete(obsolete.Path); }

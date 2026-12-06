@@ -58,8 +58,10 @@ internal static partial class Program
             ? new Timer(_ => Expire(), null, TimeSpan.FromSeconds(smoke.Seconds + 30), Timeout.InfiniteTimeSpan)
             : null;
         App.StartupWindowReady = (desktop, window, video) => smoke.Attach(desktop, window, video, startupWatchdog);
-        Log.Logger = DesktopLog.Configure(new LoggerConfiguration().MinimumLevel.Information().WriteTo.Console(DesktopLog.ConsoleFormatter),
+        Log.Logger = DesktopLog.Configure(new LoggerConfiguration().MinimumLevel.Is(DesktopLog.ResolveMinimumLevel()).WriteTo.Console(DesktopLog.ConsoleFormatter),
             DesktopLog.ResolveDirectory()).CreateLogger();
+        EventHandler processExit = (_, _) => { DesktopLog.Flush(); Log.CloseAndFlush(); };
+        AppDomain.CurrentDomain.ProcessExit += processExit;
         UnhandledErrors.Install(failHard: true);
         try
         {
@@ -72,6 +74,8 @@ internal static partial class Program
             App.SmokeMainWindowFactory = previousFactory;
             App.StartupWindowReady = previousReady;
             ShutdownExit.ProcessExitAllowed = previousExitAllowed;
+            AppDomain.CurrentDomain.ProcessExit -= processExit;
+            DesktopLog.Flush();
             Log.CloseAndFlush();
         }
     }

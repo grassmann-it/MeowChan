@@ -7213,6 +7213,10 @@
     "budgets.photoHashDecodeMiB": "Similarité photo : budget de tampon du décodeur (MiB)",
     "budgets.photoHashDecodeMiBHint": "Mémoire tampon native estimée maximale réservée pour l’ensemble des tâches de similarité photo en cours. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similarité photo : limite du cache d’index (MiB)",
-    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "crashLog.notice.title": "La session précédente s’est terminée de façon inattendue",
+    "crashLog.notice.message": "MeowChan s’est fermé de façon inattendue lors de l’exécution précédente. Les détails ont été écrits dans le fichier journal.",
+    "crashLog.action.openFolder": "Ouvrir le dossier des journaux",
+    "crashLog.retention.restartHint": "Le niveau de journal ({0}) et la conservation ({1} Mio, {2} fichiers, {3} jours ; limites : 1–128 Mio, 1–100 fichiers, 1–365 jours) se définissent par variables d’environnement et prennent effet après un redémarrage."
   }
 }
