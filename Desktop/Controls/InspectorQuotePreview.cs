@@ -13,17 +13,24 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class InspectorQuotePreview
 {
     private const double MaxCardWidth = 320;
-    private readonly TextBlock _header = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _header = new() { Classes = { "workspace-meta", "tnum" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _body = new() { TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
 
     internal InspectorQuotePreview()
     {
         Border card = new()
         {
-            Classes = { "workspace-overlay" }, MaxWidth = MaxCardWidth, Padding = new Thickness(12, 8), IsHitTestVisible = false,
-            Child = new StackPanel { Spacing = 4, Children = { _header, _body } }
+            Classes = { "workspace-overlay" }, MaxWidth = MaxCardWidth,
+            Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8), IsHitTestVisible = false,
+            Child = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _header, _body } }
         };
-        Popup = new Popup { Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Child = card };
+        Popup = new Popup
+        {
+            Placement = PlacementMode.Top,
+            VerticalOffset = -WorkspaceMetrics.Space4,
+            IsLightDismissEnabled = false,
+            Child = card
+        };
     }
 
     /// <summary>The popup; its owner adds it to its own tree so styles and theme resources reach the card.</summary>
@@ -31,7 +38,7 @@ internal sealed class InspectorQuotePreview
 
     internal bool IsOpen => Popup.IsOpen;
 
-    /// <summary>Shows the card below <paramref name="area"/> (the reference's rectangle inside <paramref name="target"/>).</summary>
+    /// <summary>Shows the card above <paramref name="area"/> (the reference's rectangle inside <paramref name="target"/>).</summary>
     internal void Show(Control target, Rect area, string header, string body)
     {
         _header.Text = header;
