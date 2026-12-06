@@ -14,6 +14,8 @@ public static class QuickTagCommands
     public const string Previous = "tags.quick.previous";
     /// <summary>Gallery panel: take over the field like Enter, then show the next medium.</summary>
     public const string CommitNext = "tags.quick.commit-next";
+    /// <summary>Gallery tagging mode: copy own tags added on the previous medium to the current medium.</summary>
+    public const string CopyPrevious = "tags.quick.copy-previous";
     /// <summary>Gallery panel: mark the shown medium for the batch and go on / go back and unmark.</summary>
     public const string MarkNext = "tags.quick.mark-next";
     public const string MarkPrevious = "tags.quick.mark-previous";
@@ -30,7 +32,7 @@ public static class QuickTagCommands
         ? "tags.quick.suggestion-" + number : throw new ArgumentOutOfRangeException(nameof(number));
 
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(
-        new[] { Next, Previous, CommitNext, MarkNext, MarkPrevious, ThreadSection, Undo, StampApply }
+        new[] { Next, Previous, CommitNext, CopyPrevious, MarkNext, MarkPrevious, ThreadSection, Undo, StampApply }
             .Concat(Enumerable.Range(1, SuggestionCount).Select(Suggestion)).ToArray());
 
     /// <summary>Ids whose handler is wired. The package that wires one (TP2 panel, TP4 marking, TP3 popover) adds it here: the command
@@ -40,7 +42,8 @@ public static class QuickTagCommands
     // TP3 routes undo and the nine toggles in the popover of the media page, the reader attachment and the archive tile too (QuickTagPopover.TryRouteCommand).
     // PT5 (wave3 glue): stamp-apply gives the shared stamp in the gallery panel (GalleryTagPanelCommands) and in the popover.
     // PT3: in the tagging mode stamp-apply also finishes the medium and goes on.
-    private static readonly string[] Wired = new[] { Next, Previous, CommitNext, MarkNext, MarkPrevious, ThreadSection, Undo, StampApply }
+    // K1: copy-previous copies net own tags from the previous medium in the gallery focus walk (GalleryViewer.FocusTagTransfer).
+    private static readonly string[] Wired = new[] { Next, Previous, CommitNext, CopyPrevious, MarkNext, MarkPrevious, ThreadSection, Undo, StampApply }
         .Concat(Enumerable.Range(1, SuggestionCount).Select(Suggestion)).ToArray();
 
     /// <summary>Ids of <paramref name="all"/> that are not in <paramref name="wired"/>: registered, but without a handler.</summary>

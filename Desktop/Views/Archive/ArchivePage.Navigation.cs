@@ -438,12 +438,12 @@ public partial class ArchivePage
         try
         {
             await using ArchiveReader reader = await _openReader(loading.Token);
-            ArchiveQuotePage result = await reader.GetBacklinksAsync(post, offset, PageSize, loading.Token);
+            ArchiveQuotePage result = await reader.GetBacklinksAsync(post, offset, BacklinksPageSize, loading.Token);
             if (_ended || request != _referenceRequest) return;
             _referenceTotal = result.TotalCount;
             ArchiveReferences.ItemsSource = result.Items.Select(quote => new ArchiveQuoteRow(quote, true)).ToArray();
             ArchiveReferencesTitle.Text = Texts.T(result.TotalCount == 0 ? "archive.noBacklinks" : "archive.backlinks", post.PostId);
-            ArchiveReferencesPage.Text = PageLabel(_referenceOffset, _referenceTotal);
+            ArchiveReferencesPage.Text = PageLabel(_referenceOffset, _referenceTotal, BacklinksPageSize);
             // A5: no "0–0 of 0" pager under an empty reference list.
             ArchiveReferencesNavigation.IsVisible = _referenceTotal > 0;
             // A post nobody replied to has nothing to list: the tab goes away and the reader shows the posts again.
@@ -473,13 +473,13 @@ public partial class ArchivePage
                 if (!_ended && request == _referenceRequest && _referenceTotal > 0)
                 {
                     PreviousReferences.IsEnabled = _referenceOffset > 0;
-                    NextReferences.IsEnabled = _referenceOffset + PageSize < _referenceTotal;
+                    NextReferences.IsEnabled = _referenceOffset + BacklinksPageSize < _referenceTotal;
                 }
             }
         }
     }
     private async void OnPreviousReferences(object? sender, RoutedEventArgs e)
-    { if (_referenceCancellation == null && _backlinkPost is { } post && _referenceOffset > 0) await LoadBacklinksAsync(post, Math.Max(0, _referenceOffset - PageSize)); }
+    { if (_referenceCancellation == null && _backlinkPost is { } post && _referenceOffset > 0) await LoadBacklinksAsync(post, Math.Max(0, _referenceOffset - BacklinksPageSize)); }
     private async void OnNextReferences(object? sender, RoutedEventArgs e)
-    { if (_referenceCancellation == null && _backlinkPost is { } post && _referenceOffset + PageSize < _referenceTotal) await LoadBacklinksAsync(post, _referenceOffset + PageSize); }
+    { if (_referenceCancellation == null && _backlinkPost is { } post && _referenceOffset + BacklinksPageSize < _referenceTotal) await LoadBacklinksAsync(post, _referenceOffset + BacklinksPageSize); }
 }

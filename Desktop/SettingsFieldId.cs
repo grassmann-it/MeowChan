@@ -47,6 +47,10 @@ internal static class SettingsFieldId
     internal const string VideoVolume = nameof(VideoVolume);
     /// <summary>"Repeat video" (the gallery's own setting; the reader's inline videos follow it).</summary>
     internal const string GalleryVideoRepeat = nameof(GalleryVideoRepeat);
+    /// <summary>"Keep playback speed for next video" (the gallery's own setting).</summary>
+    internal const string GalleryKeepVideoSpeed = nameof(GalleryKeepVideoSpeed);
+    /// <summary>The folder saved video frames go to (the gallery's own setting).</summary>
+    internal const string GalleryFrameDirectory = nameof(GalleryFrameDirectory);
     internal const string ReaderInlineVideoMaxPlayers = nameof(ReaderInlineVideoMaxPlayers);
     internal const string ReaderInlineVideoMaxFileMiB = nameof(ReaderInlineVideoMaxFileMiB);
     internal const string ReaderMediaStripLimit = nameof(ReaderMediaStripLimit);
@@ -60,6 +64,7 @@ internal static class SettingsFieldId
     internal const string MediaFolders = nameof(MediaFolders);
     /// <summary>The toggle of the local photo similarity index in Storage &amp; limits.</summary>
     internal const string PhotoHashEnabled = nameof(PhotoHashEnabled);
+    internal const string PhotoHashVideoPostersEnabled = nameof(PhotoHashVideoPostersEnabled);
     /// <summary>The shared background read budget for media folder hashing and photo similarity indexing.</summary>
     internal const string FolderSourceHashReadMiBPerMinute = nameof(FolderSourceHashReadMiBPerMinute);
 

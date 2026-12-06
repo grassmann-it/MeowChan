@@ -439,12 +439,26 @@ public sealed class RuntimeProcessTests
     {
         using Workspace workspace = new();
         await using PluginWorkerManager manager = new();
+        TaskCompletionSource<(PluginWorkerClient Client, PluginWorkerSnapshot Snapshot, PluginWorkerRecoveryOutcome Outcome)> recovered =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.ProductionRecoveryChanged += changed => recovered.TrySetResult((changed, changed.Snapshot, changed.RecoveryOutcome));
         await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        Assert.False(recovered.Task.IsCompleted); // ordinary first start is not a recovery outcome
         int original = Assert.IsType<int>(worker.Snapshot.ProcessId);
+        PluginWorkerClient client = Assert.IsType<PluginWorkerClient>(worker);
+        DateTimeOffset lastUsed = client.LastUsed;
+        long registration = client.RecoveryOutcome.RegistrationId;
         using Process process = Process.GetProcessById(original);
         process.Kill();
+        var outcome = await recovered.Task.WaitAsync(HangGuard);
+        Assert.Same(client, outcome.Client);
+        Assert.Equal(new PluginWorkerRecoveryOutcome(registration, 1), outcome.Outcome);
+        Assert.Equal("ready", outcome.Snapshot.State);
+        Assert.Equal(1L, outcome.Snapshot.RecoveryCount);
+        Assert.NotEqual(original, Assert.IsType<int>(outcome.Snapshot.ProcessId));
         await WaitUntilAsync(() => worker.Snapshot is { State: "ready", RecoveryCount: 1 }, HangGuard);
         Assert.NotEqual(original, worker.Snapshot.ProcessId);
+        Assert.True(client.LastUsed > lastUsed, "Background recovery must renew the idle interval without a foreground call.");
         Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread(), Operation).WaitAsync(HangGuard));
     }
 
@@ -616,6 +630,8 @@ public sealed class RuntimeProcessTests
                 return artifact;
             }
         };
+        TaskCompletionSource<PluginWorkerSnapshot> blockedNotice = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.ProductionRecoveryChanged += client => blockedNotice.TrySetResult(client.Snapshot);
         PluginWorkerLaunch normal = Launch(workspace.Path);
         List<string> arguments = [.. normal.Arguments];
         await using IPluginWorkerClient worker = await manager.StartAsync(normal with { Arguments = arguments }, Artifact(), Configuration, new Services());
@@ -636,6 +652,7 @@ public sealed class RuntimeProcessTests
         PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(() => waiting.WaitAsync(HangGuard));
         Assert.Equal("protocol", failure.Code);
         Assert.Equal("intervention-required", worker.Snapshot.State);
+        Assert.Equal("intervention-required", (await blockedNotice.Task.WaitAsync(HangGuard)).State);
         Assert.Equal(3, Volatile.Read(ref starts));
     }
 
@@ -689,6 +706,181 @@ public sealed class RuntimeProcessTests
         {
             await using PluginWorkerManager manager = new(new() { MaximumAutomaticRestarts = attempts, RestartWindowMinutes = minutes });
         });
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(10, true)]
+    [InlineData(11, false)]
+    public async Task ConsecutiveFailedStartsEnforcesItsBounds(int limit, bool valid)
+    {
+        PluginWorkerOptions options = new() { MaximumConsecutiveFailedStarts = limit };
+        if (!valid)
+        {
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                await using PluginWorkerManager invalid = new(options);
+            });
+            return;
+        }
+        await using PluginWorkerManager manager = new(options);
+    }
+
+    [Fact]
+    public async Task ConsecutiveFailedStartLimitStopsAfterConfiguredAttempts()
+    {
+        using Workspace workspace = new();
+        int starts = 0;
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumAutomaticRestarts = 3,
+            MaximumConsecutiveFailedStarts = 1
+        })
+        {
+            PrepareArtifactForStartAsync = (artifact, _) =>
+            {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult(artifact);
+            }
+        };
+        PluginWorkerLaunch normal = Launch(workspace.Path);
+        List<string> arguments = [.. normal.Arguments];
+        await using IPluginWorkerClient worker = await manager.StartAsync(normal with { Arguments = arguments }, Artifact(), Configuration, new Services());
+        arguments.Clear();
+        arguments.AddRange(Launch(workspace.Path, "version").Arguments);
+        await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+        await WaitUntilAsync(() => worker.Snapshot.State == "intervention-required", HangGuard);
+        Assert.Equal(2, Volatile.Read(ref starts));
+        Assert.Equal(0L, worker.Snapshot.RecoveryCount);
+    }
+
+    [Fact]
+    public async Task ConsecutiveFailedStartLimitDoesNotRaiseTheRestartBudgetAfterSuccessfulStarts()
+    {
+        using Workspace workspace = new();
+        int starts = 0;
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumAutomaticRestarts = 3,
+            MaximumConsecutiveFailedStarts = 6,
+            RestartWindowMinutes = 10
+        })
+        {
+            PrepareArtifactForStartAsync = (artifact, _) =>
+            {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult(artifact);
+            }
+        };
+        await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        // Every restart succeeds, so the failed-start series stays at zero. Only the rolling
+        // budget limits the crash restarts and must stop the fourth one.
+        for (long recovered = 1; recovered <= 3; recovered++)
+        {
+            await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+            long expected = recovered;
+            await WaitUntilAsync(() => worker.Snapshot.State == "ready" && worker.Snapshot.RecoveryCount == expected, TimeSpan.FromSeconds(60));
+        }
+        await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+        await WaitUntilAsync(() => worker.Snapshot.State == "intervention-required", HangGuard);
+        PluginWorkerException blocked = await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread(), Operation));
+        Assert.Equal("restart-limit", blocked.Code);
+        Assert.Equal(4, Volatile.Read(ref starts));
+        Assert.Equal(3L, worker.Snapshot.RecoveryCount);
+    }
+
+    [Fact]
+    public async Task ConsecutiveFailedStartLimitCountsFailedStartsAcrossRestartWindows()
+    {
+        using Workspace workspace = new();
+        int starts = 0;
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumAutomaticRestarts = 2,
+            MaximumConsecutiveFailedStarts = 3,
+            RestartWindowMinutes = 1
+        })
+        {
+            PrepareArtifactForStartAsync = async (artifact, token) =>
+            {
+                // The second automatic attempt starts after the first one left the one-minute window.
+                if (Interlocked.Increment(ref starts) == 3) await Task.Delay(TimeSpan.FromSeconds(61), token);
+                return artifact;
+            }
+        };
+        PluginWorkerLaunch normal = Launch(workspace.Path);
+        List<string> arguments = [.. normal.Arguments];
+        await using IPluginWorkerClient worker = await manager.StartAsync(normal with { Arguments = arguments }, Artifact(), Configuration, new Services());
+        arguments.Clear();
+        arguments.AddRange(Launch(workspace.Path, "version").Arguments);
+        await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
+        // The window never holds two attempts, so only the failed-start series may stop the
+        // third failed handshake. A budget of two must not cap that series at two.
+        await WaitUntilAsync(() => worker.Snapshot.State == "intervention-required", TimeSpan.FromSeconds(120));
+        Assert.Equal(4, Volatile.Read(ref starts));
+        Assert.Equal(0L, worker.Snapshot.RecoveryCount);
+        PluginWorkerException blocked = await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread(), Operation));
+        Assert.Equal("restart-limit", blocked.Code);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(30, true)]
+    [InlineData(31, false)]
+    public async Task ExitDrainGraceSecondsEnforcesItsBounds(int seconds, bool valid)
+    {
+        PluginWorkerOptions options = new() { ExitDrainGraceSeconds = seconds };
+        if (!valid)
+        {
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                await using PluginWorkerManager invalid = new(options);
+            });
+            return;
+        }
+        await using PluginWorkerManager manager = new(options);
+    }
+
+    [Fact]
+    public async Task MonitorExitCoreHonorsConfiguredExitDrainGrace()
+    {
+        ManualClock longerClock = new();
+        TaskCompletionSource longerReader = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int longerTimeouts = 0;
+        Task longerMonitor = WorkerConnection.MonitorExitCoreAsync(
+            Task.CompletedTask,
+            longerReader.Task,
+            new PluginWorkerOptions { ExitDrainGraceSeconds = 5 },
+            longerClock,
+            () => Interlocked.Increment(ref longerTimeouts),
+            CancellationToken.None);
+
+        await longerClock.WaitForTimerAsync(TimeSpan.FromSeconds(5), HangGuard);
+        longerClock.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(0, Volatile.Read(ref longerTimeouts));
+        Assert.False(longerMonitor.IsCompleted);
+        longerClock.Advance(TimeSpan.FromSeconds(1));
+        longerReader.TrySetResult();
+        await longerMonitor.WaitAsync(HangGuard);
+        Assert.Equal(0, Volatile.Read(ref longerTimeouts));
+
+        ManualClock shorterClock = new();
+        TaskCompletionSource shorterReader = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int shorterTimeouts = 0;
+        Task shorterMonitor = WorkerConnection.MonitorExitCoreAsync(
+            Task.CompletedTask,
+            shorterReader.Task,
+            new PluginWorkerOptions { ExitDrainGraceSeconds = 1 },
+            shorterClock,
+            () => Interlocked.Increment(ref shorterTimeouts),
+            CancellationToken.None);
+
+        await shorterClock.WaitForTimerAsync(TimeSpan.FromSeconds(1), HangGuard);
+        shorterClock.Advance(TimeSpan.FromSeconds(1));
+        await shorterMonitor.WaitAsync(HangGuard);
+        Assert.Equal(1, Volatile.Read(ref shorterTimeouts));
     }
 
     [Fact]

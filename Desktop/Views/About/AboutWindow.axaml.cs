@@ -1,14 +1,18 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Legal;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Updates;
+using MeowChan.Desktop.Theming;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Localization;
 using Serilog;
@@ -24,6 +28,8 @@ public partial class AboutWindow : Window
     private readonly UpdateSession? _updates;
     private readonly Func<string, Task> _openBrowser;
     private readonly Func<Task<OfflineLegalCatalog>> _loadLegal;
+    private readonly Func<string?> _getLogDirectory;
+    private readonly Func<string, Task> _openFolder;
     private bool _updateActionFailed;
     private readonly string _version;
     private readonly string? _releaseNotesVersion;
@@ -36,19 +42,23 @@ public partial class AboutWindow : Window
     private AboutActionError? _actionError;
     private DispatcherTimer? _copyFeedbackTimer;
     private bool _versionCopied;
+    private WindowMaterialPresentation? _windowMaterial;
     // The photographer's and the business name are proper names: never translated.
     internal const string PhotoCreditName = "Alexander Huxel · Webentwicklung Huxel";
 
     public AboutWindow() : this(null) { }
 
     internal AboutWindow(UpdateSession? updates, Func<string, Task>? openBrowser = null, string? informationalVersion = null,
-        Func<Task<OfflineLegalCatalog>>? loadLegal = null)
+        Func<Task<OfflineLegalCatalog>>? loadLegal = null, Func<string?>? getLogDirectory = null, Func<string, Task>? openFolder = null)
     {
+        _getLogDirectory = getLogDirectory ?? (() => DesktopLog.Directory);
+        _openFolder = openFolder ?? ExternalLauncher.OpenAsync;
         _updates = updates;
         _openBrowser = openBrowser ?? ExternalLauncher.OpenAsync;
         _loadLegal = loadLegal ?? (() => Task.Run(() => OfflineLegalCatalog.Load(AppContext.BaseDirectory)));
         InitializeComponent();
         WindowChrome.Apply(this);
+        IconRuntime.Follow(this, UpdateIconPackCredit);
         // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize).
         MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true);
         AppCaption.Kind = MeowChan.Desktop.Controls.DialogWindow.KindFor(modal: true);
@@ -59,7 +69,8 @@ public partial class AboutWindow : Window
         Opened += (_, _) =>
         {
             MeowChan.Desktop.Commands.LegacyCommandAdapters.Register(this);
-            CopyVersionButton.Focus();
+            if (AboutTabs.SelectedItem == WhatsNewTab) WhatsNewText.Focus();
+            else CopyVersionButton.Focus();
             ArrangeLicenseLayout(Bounds.Width);
             LoadReleaseNotesIfSelected();
             OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
@@ -86,6 +97,7 @@ public partial class AboutWindow : Window
         if (_updates != null) _updates.Changed += OnUpdatesChanged;
         Closed += (_, _) =>
         {
+            _windowMaterial?.Dispose();
             _closed = true;
             if (_copyFeedbackTimer != null)
             {
@@ -97,6 +109,20 @@ public partial class AboutWindow : Window
         };
     }
 
+    internal void ApplyWindowMaterial(WindowMaterialPreferences settings)
+    {
+        if (!settings.WantsBackdrop)
+        {
+            _windowMaterial?.Dispose();
+            _windowMaterial = null;
+            return;
+        }
+        _windowMaterial ??= new(this, AboutRoot, () => { },
+            new(WindowMaterialZones.TitleBar, AppCaption.MaterialFrame), new(WindowMaterialZones.SettingsAndAbout, AboutBody));
+        var visible = WindowMaterialZones.SettingsAndAbout | (AppCaption.IsVisible ? WindowMaterialZones.TitleBar : WindowMaterialZones.None);
+        _windowMaterial.Update(settings, visible);
+    }
+
     private void ApplyTexts()
     {
         Title = Texts.T("about.title");
@@ -104,7 +130,12 @@ public partial class AboutWindow : Window
         CreditsTab.Header = Texts.T("about.tab.credits");
         LicensesTab.Header = Texts.T("about.tab.licenses");
         WhatsNewTab.Header = Texts.T("about.tab.whatsNew");
-        if (_releaseNotesLoaded && !_releaseNotesAvailable) WhatsNewText.Text = Texts.T("about.whatsNewUnavailable");
+        if (_releaseNotesLoaded && !_releaseNotesAvailable)
+        {
+            WhatsNewText.Inlines?.Clear();
+            WhatsNewText.Text = Texts.T("about.whatsNewUnavailable");
+        }
+        UpdateWhatsNewLanguageNote();
         AutomationProperties.SetName(CatLogoPair, Texts.T("about.logoDescription"));
         // Each cat is named by tooltip (and a name for tools); the images stay out of the accessibility tree.
         AutomationProperties.SetName(CatLogo, Texts.T("about.logoSimba"));
@@ -113,6 +144,13 @@ public partial class AboutWindow : Window
         ToolTip.SetTip(CatLogoDark, Texts.T("about.logoMila"));
         VersionText.Text = Texts.T("shell.version", _version);
         UpdateCopyVersionPresentation();
+        string logLabel = Texts.T("diagnostics.openLogFolder");
+        bool logAvailable = !string.IsNullOrWhiteSpace(_getLogDirectory());
+        OpenLogFolderButton.Content = logLabel;
+        AutomationProperties.SetName(OpenLogFolderButton, logLabel);
+        OpenLogFolderButton.IsEnabled = logAvailable;
+        ToolTip.SetShowOnDisabled(OpenLogFolderButton, true);
+        ToolTip.SetTip(OpenLogFolderButton, logAvailable ? null : Texts.T("diagnostics.openLogFolder.unavailable"));
         TaglineText.Text = Texts.T("shell.subtitle");
         DescriptionText.Text = Texts.T("about.description");
         AuthorText.Text = Texts.T("about.author");
@@ -136,9 +174,11 @@ public partial class AboutWindow : Window
         VideoCreditsText.Text = Texts.T("about.videoCredits");
         UICreditsText.Text = Texts.T("about.uiCredits");
         IconsText.Text = Texts.T("about.featherCredits");
+        UpdateIconPackCredit();
         PhotoCreditText.Text = Texts.T("about.photoCredit", PhotoCreditName);
         PhotoCreditLink.Content = PhotoCreditName;
         AutomationProperties.SetName(PhotoCreditFlickrLink, Texts.T("about.photoCreditFlickr", PhotoCreditName));
+        ApplyMascotCredit();
         ApplyLinkTooltips();
         LicenseText.Text = Texts.T("about.license");
         LicenseSearchBox.PlaceholderText = Texts.T("about.licenseSearch");
@@ -154,6 +194,13 @@ public partial class AboutWindow : Window
         LinkErrorText.Text = _actionError?.Render() ?? string.Empty;
         UpdateSelection();
         RefreshUpdates();
+    }
+
+    private void UpdateIconPackCredit()
+    {
+        IconPack? pack = IconRuntime.ActivePack;
+        IconPackCreditText.IsVisible = pack != null;
+        IconPackCreditText.Text = pack != null ? Texts.T("about.iconPackCredit", pack.Name, pack.Author, pack.License) : string.Empty;
     }
 
     private void OnTextsChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
@@ -192,15 +239,49 @@ public partial class AboutWindow : Window
         OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
     }
 
+    internal void SelectWhatsNewTab()
+    {
+        AboutTabs.SelectedItem = WhatsNewTab;
+        LoadReleaseNotesIfSelected();
+    }
+
+    private void UpdateWhatsNewLanguageNote()
+    {
+        WhatsNewLanguageNote.Text = Texts.T("about.whatsNewEnglishOnly");
+        WhatsNewLanguageNote.IsVisible = _releaseNotesLoaded && _releaseNotesAvailable
+            && !Texts.Language.StartsWith("en", StringComparison.OrdinalIgnoreCase);
+    }
+
     private void LoadReleaseNotesIfSelected()
     {
         if (_closed || _releaseNotesLoaded || _releaseNotesVersion == null || AboutTabs.SelectedItem != WhatsNewTab) return;
         _releaseNotesLoaded = true;
-        string? notes = null;
-        try { notes = AboutReleaseNotes.ReadBundled(_releaseNotesVersion); }
+        IReadOnlyList<AboutReleaseNoteSpan>? spans = null;
+        try { spans = AboutReleaseNotes.ParseBundled(_releaseNotesVersion); }
         catch (IOException error) { Log.Warning(error, "Could not read the bundled changelog."); }
-        _releaseNotesAvailable = notes != null;
-        WhatsNewText.Text = notes ?? Texts.T("about.whatsNewUnavailable");
+        _releaseNotesAvailable = spans != null;
+        if (spans != null)
+        {
+            WhatsNewText.Text = null;
+            InlineCollection inlines = WhatsNewText.Inlines ??= new InlineCollection();
+            inlines.Clear();
+            foreach (AboutReleaseNoteSpan span in spans)
+            {
+                Run run = span.Style switch
+                {
+                    AboutReleaseNoteStyle.Bold => new Run(span.Text) { FontWeight = FontWeight.SemiBold },
+                    AboutReleaseNoteStyle.Code => new Run(span.Text) { [!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource) },
+                    _ => new Run(span.Text)
+                };
+                inlines.Add(run);
+            }
+        }
+        else
+        {
+            WhatsNewText.Inlines?.Clear();
+            WhatsNewText.Text = Texts.T("about.whatsNewUnavailable");
+        }
+        UpdateWhatsNewLanguageNote();
     }
 
     private void OnRetryLicensesClick(object? sender, RoutedEventArgs e)
@@ -309,6 +390,28 @@ public partial class AboutWindow : Window
         }
     }
 
+    private async void OnOpenLogFolderClick(object? sender, RoutedEventArgs e)
+    {
+        if (_closed) return;
+        string? directory = null;
+        try
+        {
+            directory = _getLogDirectory();
+            if (string.IsNullOrWhiteSpace(directory)) return;
+            await _openFolder(directory);
+            if (_closed) return;
+            _actionError = null;
+            LinkErrorText.Text = string.Empty;
+        }
+        catch (Exception exception)
+        {
+            Log.Warning(exception, "Could not open the log folder.");
+            if (_closed) return;
+            _actionError = new(directory, UserFacingError.Describe(exception));
+            LinkErrorText.Text = _actionError.Render();
+        }
+    }
+
     private void UpdateCopyVersionPresentation()
     {
         string icon = _versionCopied ? "check" : CommandCatalog.Get("about.copy-version").Icon;
@@ -344,6 +447,23 @@ public partial class AboutWindow : Window
         if (_closed) return;
         _versionCopied = false;
         UpdateCopyVersionPresentation();
+    }
+
+    /// <summary>
+    /// TS-30: the active own mascot package, named apart from the two cats and the photographer's credit above it. The pair
+    /// and the photo credit stay exactly as they are; this section only appears while an own mascot is shown.
+    /// </summary>
+    private void ApplyMascotCredit()
+    {
+        MascotManifest? manifest = MascotStore.Active;
+        bool shown = MascotStore.IsCustom && manifest is { Slots.IsEmpty: false };
+        MascotCreditSection.IsVisible = shown;
+        if (!shown || manifest == null) return;
+        MascotCreditTitle.Text = Texts.T("about.mascotCreditTitle");
+        MascotCreditText.Text = Texts.T("about.mascotCredit", manifest.Name, manifest.PackageVersion, manifest.License);
+        MascotCreditAuthor.IsVisible = manifest.Author.Length > 0;
+        if (manifest.Author.Length > 0) MascotCreditAuthor.Text = Texts.T("about.mascotCreditAuthor", manifest.Author);
+        MascotCreditHint.Text = Texts.T("about.mascotExeHint");
     }
 
     private void ApplyLinkTooltips()

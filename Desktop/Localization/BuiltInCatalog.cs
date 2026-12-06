@@ -10,6 +10,59 @@ internal static class BuiltInCatalog
     // Keeping both built-ins on each line makes missing translations visible during review.
     private static readonly (string Key, string English, string German)[] Entries =
     {
+        ("settings.windowMaterial.label", "Window material", "Fenster-Material"),
+        ("settings.windowMaterial.hint", "Off is the default. Automatic tries Mica, Acrylic and Blur in that order, then uses an opaque background. The active effect is shown below. Save to keep your changes. Content cards and video stay opaque.", "Aus ist die Vorgabe. Automatisch versucht der Reihe nach Mica, Acryl und Weichzeichner und verwendet danach einen deckenden Hintergrund. Darunter steht der aktive Effekt. Speichere, um Änderungen zu übernehmen. Inhaltskarten und Videos bleiben deckend."),
+        ("settings.windowMaterial.off", "Off", "Aus"),
+        ("settings.windowMaterial.automatic", "Automatic", "Automatisch"),
+        ("settings.windowMaterial.mica", "Mica (Windows 11)", "Mica (Windows 11)"),
+        ("settings.windowMaterial.micaAlt", "Mica Alt (experimental)", "Mica Alt (experimentell)"),
+        ("settings.windowMaterial.micaActual", "System Mica", "Mica-Systemeffekt"),
+        ("settings.windowMaterial.macActual", "Vibrancy blur (AcrylicBlur)", "Vibrancy-Weichzeichner (AcrylicBlur)"),
+        ("settings.windowMaterial.acrylic", "Acrylic", "Acryl"),
+        ("settings.windowMaterial.blur", "Blur", "Weichzeichner"),
+        ("settings.windowMaterial.transparent", "Transparent", "Transparent"),
+        ("settings.windowMaterial.opaque", "Opaque", "Deckend"),
+        ("settings.windowMaterial.actual", "Active: {0}", "Aktiv: {0}"),
+        ("settings.windowMaterial.fallback", "Active: {0} (fallback)", "Aktiv: {0} (Ersatz)"),
+        ("settings.windowMaterial.windows", "Mica requires Windows 11. Experimental Mica Alt requires build 22621 or later. Acrylic requires Windows composition. Power saving or remote sessions may disable effects.", "Mica braucht Windows 11. Das experimentelle Mica Alt braucht mindestens Build 22621. Acryl braucht den Windows-Compositor. Energiesparen oder Remotesitzungen können Effekte abschalten."),
+        ("settings.windowMaterial.mac", "macOS offers one system blur (Vibrancy), not a choice of Mica or Acrylic materials.", "macOS bietet einen System-Weichzeichner (Vibrancy), aber kein Mica oder Acryl zur Auswahl."),
+        ("settings.windowMaterial.linux", "Blur needs KWin. Transparent does not request blur; on GNOME it gives plain transparency only.", "Blur braucht KWin. Transparent fordert keine Weichzeichnung an; unter GNOME ist es reine Durchsicht."),
+        ("settings.windowMaterial.other", "Window material is unavailable on this platform.", "Fenster-Material ist auf dieser Plattform nicht verfügbar."),
+        ("settings.windowMaterial.tint", "Material opacity (tint)", "Material-Deckkraft (Tint)"),
+        ("settings.windowMaterial.percent", "{0}% · range {1}–{2}% · default {3}%", "{0} % · Bereich {1}–{2} % · Standard {3} %"),
+        ("settings.windowMaterial.effects", "Effects", "Effekte"),
+        ("settings.windowMaterial.zones", "Material zones", "Material-Zonen"),
+        ("settings.windowMaterial.zonesHint", "Choose where the material appears. Content, the viewer, gallery grids and video stay opaque.", "Wähle die Flächen für das Material. Inhalte, Betrachter, Galerie-Raster und Videos bleiben deckend."),
+        ("settings.windowMaterial.zone.TitleBar", "Title bar", "Titelleiste"),
+        ("settings.windowMaterial.zone.Navigation", "Sidebar and navigation", "Seitenleiste und Navigation"),
+        ("settings.windowMaterial.zone.Docks", "Docks and toolbars", "Docks und Werkzeugleisten"),
+        ("settings.windowMaterial.zone.Popups", "Popups and flyouts", "Popups und Flyouts"),
+        ("settings.windowMaterial.zone.SettingsAndAbout", "Settings and About", "Einstellungen und Über"),
+        ("settings.windowMaterial.contrast", "Opacity may increase for legibility. At 100%, material and grain are off.", "Für bessere Lesbarkeit kann die Deckkraft steigen. Bei 100 % sind Material und Körnung aus."),
+        ("settings.windowMaterial.grain", "Grain", "Körnung"),
+        ("settings.windowMaterial.grainHint", "Default: on when material is active.", "Standard: an, wenn Material aktiv ist."),
+        ("settings.windowMaterial.power", "Disable effects on battery power or RDP", "Effekte im Akkubetrieb/RDP aus"),
+        ("settings.windowMaterial.powerHint", "On by default. Fullscreen, high contrast and system power saving always turn material off.", "Standardmäßig an. Vollbild, Hochkontrast und der Energiesparmodus des Systems schalten das Material immer ab."),
+        ("settings.windowMaterial.unavailable.Windows11Build22621", "Requires Windows 11 build 22621 or later", "Benötigt Windows 11 ab Build 22621"),
+        ("settings.windowMaterial.unavailable.Windows11", "Requires Windows 11", "Benötigt Windows 11"),
+        ("settings.windowMaterial.unavailable.WindowsComposition", "Requires Windows composition", "Benötigt Windows-Komposition"),
+        ("settings.windowMaterial.unavailable.MacVibrancyOnly", "macOS only offers Blur", "macOS bietet nur Blur"),
+        ("settings.windowMaterial.unavailable.NeedsKWin", "Requires KWin with blur", "Benötigt KWin mit Weichzeichnung"),
+        ("settings.windowMaterial.unavailable.NeedsCompositor", "No X11 compositor detected", "Kein X11-Compositor erkannt"),
+        ("settings.windowMaterial.unavailable.Platform", "Unsupported platform", "Nicht unterstützte Plattform"),
+        ("settings.windowMaterial.pause.Fullscreen", "Fullscreen", "Vollbild"),
+        ("settings.windowMaterial.pause.HighContrast", "High contrast", "Hochkontrast"),
+        ("settings.windowMaterial.pause.PowerSaver", "System power saving", "Energiesparmodus"),
+        ("settings.windowMaterial.pause.Battery", "Battery power", "Akkubetrieb"),
+        ("settings.windowMaterial.pause.RemoteSession", "Remote desktop session", "Remotedesktop-Sitzung"),
+        ("settings.windowMaterial.pause.Video", "Video visible", "Video sichtbar"),
+        ("settings.windowMaterial.pause.ReducedTransparency", "Reduced transparency", "Reduzierte Transparenz"),
+        ("settings.windowMaterial.tint.themeHint", "Theme asks for at least {0} % tint", "Das Theme verlangt mindestens {0} % Tönung"),
+        ("settings.windowMaterial.tint.legibility", "Tint raised to {0} % to keep text legible with this theme", "Tönung auf {0} % erhöht, damit der Text mit diesem Theme lesbar bleibt"),
+        ("settings.windowMaterial.demo", "Material preview", "Material-Vorschau"),
+        ("settings.windowMaterial.sidebar", "Sample sidebar", "Beispiel-Seitenleiste"),
+        ("settings.windowMaterial.cards", "Sample cards", "Beispielkarten"),
+        ("settings.windowMaterial.list", "Sample list", "Beispielliste"),
         ("plugins.reselection.repairSection", "Proven previous delivery: repair an existing selection", "Belegte frühere Auslieferung: bestehende Auswahl reparieren"),
         ("plugins.reselection.section", "NEW user selection — not a proven move of the old build", "NEUE Nutzerauswahl — kein belegter Umzug des alten Builds"),
         ("plugins.reselection.policy", "This is a new choice of a currently delivered bundled build, not proof that the old candidate was shipped. Review the exact old/new identities and the complete configuration below. Confirmation saves this choice for next app start; no code is activated now. The enabled/disabled choice is preserved. No pins, permission grants or source ownership are transferred.", "Dies ist eine neue Auswahl eines aktuell mitgelieferten gebündelten Builds, kein Nachweis einer früheren Auslieferung des alten Kandidaten. Prüfe die genauen alten/neuen Identitäten und die vollständige Konfiguration unten. Die Bestätigung speichert diese Auswahl für den nächsten Appstart; jetzt wird kein Code aktiviert. Die Aktiviert-/Deaktiviert-Auswahl bleibt erhalten. Pins, Rechtefreigaben und Quelleneigentümerschaft werden nicht übertragen."),
@@ -69,6 +122,12 @@ internal static class BuiltInCatalog
         ("priority.highAccepted", "High priority set for {0} threads. It affects the next eligible slots; existing files are not restarted and source limits still apply.", "Hohe Priorität für {0} Threads gesetzt. Sie gilt für nächste freie Plätze; laufende Dateien werden nicht neu gestartet und Quellenlimits gelten weiter."),
         ("priority.normalAccepted", "Normal priority restored for {0} threads.", "Normale Priorität für {0} Threads wiederhergestellt."),
         ("downloads.protectionShort", "Media limit: {0} parallel", "Medienlimit: {0} parallel"),
+        ("settings.downloadAttemptsPerFile", "Attempts per file", "Versuche pro Datei"),
+        ("settings.downloadAttemptsPerFileHint", "Total attempts for automatic media retries, including the initial attempt. Changes apply from the next failure. Default: {0}. Range: {1}–{2}.", "Gesamtzahl der Versuche bei automatischer Wiederholung von Mediendownloads, einschließlich des ersten Versuchs. Änderungen gelten ab dem nächsten Fehler. Standard: {0}. Bereich: {1}–{2}."),
+        ("settings.downloadFirstRetryMinutes", "Wait before first retry (minutes)", "Wartezeit bis zur ersten Wiederholung (Minuten)"),
+        ("settings.downloadFirstRetryMinutesHint", "Wait after the first transient failure. Special rules for HTTP 404 and 429 still apply. Default: {0}. Range: {1}–{2}.", "Wartezeit nach dem ersten vorübergehenden Fehler. Sonderregeln für HTTP 404 und 429 gelten weiterhin. Standard: {0}. Bereich: {1}–{2}."),
+        ("settings.downloadLaterRetryMinutes", "Wait before later retries (minutes)", "Wartezeit bis zu weiteren Wiederholungen (Minuten)"),
+        ("settings.downloadLaterRetryMinutesHint", "Wait after further transient failures. Already scheduled retries keep their time. Default: {0}. Range: {1}–{2}.", "Wartezeit nach weiteren vorübergehenden Fehlern. Bereits geplante Wiederholungen behalten ihren Termin. Standard: {0}. Bereich: {1}–{2}."),
         ("downloads.protectionDetails", "Simultaneous media file transfers – requested: {0}; effective: {1}. The smaller of parallel downloads and the resource limit applies. Change both under Settings → Downloads. Watched threads are not limited by this.", "Gleichzeitige Mediendateitransfers – gewünscht: {0}; wirksam: {1}. Es gilt der kleinere Wert aus parallelen Downloads und Ressourcenobergrenze. Beides ist unter Einstellungen → Downloads änderbar. Beobachtete Threads werden dadurch nicht begrenzt."),
         ("diagnostics.allSources", "All sources", "Alle Quellen"),
         ("diagnostics.filterText", "Filter source, board, thread or message", "Quelle, Board, Thread oder Meldung filtern"),
@@ -89,6 +148,8 @@ internal static class BuiltInCatalog
         ("diagnostics.observed.dns", "Name resolution failed.", "Die Namensauflösung ist fehlgeschlagen."),
         ("diagnostics.observed.connection", "Connection failed; the remote cause is not known.", "Die Verbindung ist fehlgeschlagen; die entfernte Ursache ist unbekannt."),
         ("diagnostics.observed.tls", "Secure connection failed; no certificate cause has been established.", "Die sichere Verbindung ist fehlgeschlagen; eine Zertifikatsursache ist nicht belegt."),
+        ("failure.short.proxyTunnel", "Proxy tunnel failed", "Proxy-Tunnel fehlgeschlagen"),
+        ("diagnostics.observed.proxyTunnel", "The HTTP client could not establish a tunnel through the proxy. Check your system proxy settings.", "Der HTTP-Client konnte keinen Tunnel über den Proxy aufbauen. Prüfe die Systemproxy-Einstellungen."),
         ("diagnostics.observed.http403", "The server refused this request (HTTP 403); this alone does not prove a ban or login problem.", "Der Server hat diese Anfrage abgelehnt (HTTP 403); das allein belegt weder eine Sperre noch ein Anmeldeproblem."),
         ("diagnostics.observed.http404", "The requested resource was not found (HTTP 404).", "Die angeforderte Ressource wurde nicht gefunden (HTTP 404)."),
         ("diagnostics.observed.media404", "This media file was not found (HTTP 404); this does not establish the thread state.", "Diese Mediendatei wurde nicht gefunden (HTTP 404); daraus folgt keine Aussage über den Threadzustand."),
@@ -228,7 +289,7 @@ internal static class BuiltInCatalog
         ("admission.status.rejected", "{0} rejected", "{0} abgelehnt"),
         ("admission.status.busy", "Adding…", "Wird hinzugefügt…"),
         ("admission.status.failed", "Could not add", "Nicht hinzugefügt"),
-        ("admission.details.open", "{0}. Open details with F6.", "{0}. Details mit F6 öffnen."),
+        ("admission.details.open", "{0}. Open details with {1}.", "{0}. Details mit {1} öffnen."),
         ("admission.details.last", "Show last results", "Letzte Ergebnisse anzeigen"),
         ("admission.details.copy", "Copy report", "Bericht kopieren"),
         ("downloads.inputHint", "Paste thread or board URLs. Empty Add imports from the clipboard.", "Thread- oder Board-URLs einfügen. Hinzufügen ohne Eingabe liest die Zwischenablage."),
@@ -255,13 +316,32 @@ internal static class BuiltInCatalog
         ("detail.post", "Post", "Post"),
         ("detail.previewTabs", "Thread previews", "Thread-Vorschau"),
         ("detail.recentPosts", "Recent posts", "Letzte Posts"),
-        ("detail.expandRecentPost", "Space expands the post. Enter opens it in the reader.", "Leertaste klappt den Post auf. Eingabetaste öffnet ihn im Reader."),
-        ("detail.collapseRecentPost", "Space collapses the post. Enter opens it in the reader.", "Leertaste klappt den Post zu. Eingabetaste öffnet ihn im Reader."),
+        // MR-04: the keys of a reply's row and images (Space, Enter, Esc, Left, Right) are the {0}…{4} of these texts (InspectorPostKeys),
+        // so macOS shows its glyphs and the other platforms their key names.
+        ("detail.expandRecentPost", "{0} expands the post. {1} opens it in the reader.", "{0} klappt den Post auf. {1} öffnet ihn im Reader."),
+        ("detail.collapseRecentPost", "{0} shows the image in the gallery. {2} collapses the post. {1} opens it in the reader.", "{0} zeigt das Bild in der Galerie. {2} klappt den Post zu. {1} öffnet ihn im Reader."),
+        ("detail.collapseRecentManyImages", "{0} shows the image in the gallery. {3} and {4} switch the image. {2} collapses the post. {1} opens it in the reader.", "{0} zeigt das Bild in der Galerie. {3} und {4} wechseln das Bild. {2} klappt den Post zu. {1} öffnet ihn im Reader."),
+        ("detail.collapseRecentTextPost", "{2} collapses the post. {1} opens it in the reader.", "{2} klappt den Post zu. {1} öffnet ihn im Reader."),
+        ("detail.postImageOpen", "{0} or a click shows this image in the gallery.", "{0} oder ein Klick zeigt dieses Bild in der Galerie."),
+        ("detail.postImageSwitch", "{0} or a click shows this image in the gallery. {3} and {4} switch the image.", "{0} oder ein Klick zeigt dieses Bild in der Galerie. {3} und {4} wechseln das Bild."),
+        // MR-05: quotes open inside the opened post; "Replies" lists who answers it; two limits of it are settings.
+        ("detail.repliesLabel", "Replies", "Antworten"),
+        ("detail.repliesMore", "+{0} more", "+{0} weitere"),
+        ("detail.replyShow", "Show reply {0}", "Antwort {0} anzeigen"),
+        ("detail.nestedLabel", "Quoted post {0}", "Zitierter Post {0}"),
+        ("detail.nestedOpen", "Open quoted post in reader", "Zitierten Post im Reader öffnen"),
+        ("detail.nestedClose", "Close quoted post", "Zitierten Post schließen"),
+        ("detail.quoteLines", "Lines of a quoted post", "Zeilen eines zitierten Posts"),
+        ("detail.replyRefs", "Replies listed per post", "Antworten pro Post in der Liste"),
         ("detail.openRecentPost", "Open in reader", "Im Reader öffnen"),
         ("detail.openingMedia", "Opening post image", "Bild des Startposts"),
         ("detail.postLimit", "Maximum recent posts", "Maximale Anzahl letzter Posts"),
-        ("detail.collapsePreviews", "Collapse previews", "Vorschau einklappen"),
-        ("detail.expandPreviews", "Expand previews", "Vorschau ausklappen"),
+        ("detail.mediaHeight", "Opened image height (% of list)", "Höhe des geöffneten Bildes (% der Liste)"),
+        ("detail.mediaStrip", "Thumbnails beside the large image", "Vorschaubilder neben dem großen Bild"),
+        ("detail.postImage", "Image {0} of {1}", "Bild {0} von {1}"),
+        ("detail.moreMedia", "More images: {0}", "Weitere Bilder: {0}"),
+        ("detail.showSource", "Show URL and folder", "URL und Ordner anzeigen"),
+        ("detail.hideSource", "Hide URL and folder", "URL und Ordner ausblenden"),
         ("detail.boardPreview", "Select a thread on this board to preview its posts and media.", "Wähle einen Thread dieses Boards, um seine Posts und Medien zu sehen."),
         ("detail.selectOneThread", "Select one thread to see its posts and media.", "Wähle einen einzelnen Thread, um seine Posts und Medien zu sehen."),
         ("detail.postsLoading", "Loading posts…", "Posts werden geladen…"),
@@ -289,6 +369,7 @@ internal static class BuiltInCatalog
         ("detail.browser", "Browser", "Browser"),
         ("detail.title", "Details", "Details"),
         ("detail.panel.resize", "Drag to change the width of the details panel, or use the arrow keys when this edge has focus", "Ziehe, um die Breite der Details-Leiste zu ändern, oder nutze die Pfeiltasten, wenn dieser Rand den Fokus hat"),
+        ("detail.panel.resizeToggle", "Double-click to switch between {0} and {1} px", "Doppelklick wechselt zwischen {0} und {1} px"),
         ("detail.empty", "Select a thread or board to see its details.", "Einen Thread oder ein Board für Details auswählen."),
         ("detail.url", "URL", "URL"),
         ("detail.directory", "Download folder", "Downloadordner"),
@@ -341,7 +422,8 @@ internal static class BuiltInCatalog
         ("settings.parallelDownloads", "Parallel downloads", "Parallele Downloads"),
         ("settings.parallelLabel", "Parallel downloads", "Parallele Downloads"),
         ("settings.parallelHint", "How many media files are transferred at the same time. The resource limit below caps it; the smaller value applies. Allowed: 1 to 256.", "Wie viele Mediendateien gleichzeitig übertragen werden. Die Ressourcenobergrenze darunter deckelt den Wert; der kleinere gilt. Erlaubt: 1 bis 256."),
-        ("settings.bandwidthHint", "Top speed of all downloads together. Allowed: more than 0 up to 100000 MiB/s.", "Höchstgeschwindigkeit aller Downloads zusammen. Erlaubt: mehr als 0 bis 100000 MiB/s."),
+        ("settings.bandwidthHint", "Top speed of all downloads together. Default: 1 MiB/s. Range: 0–100000 MiB/s (0 means unlimited).", "Höchstgeschwindigkeit aller Downloads zusammen. Standard: 1 MiB/s. Bereich: 0–100000 MiB/s (0 bedeutet unbegrenzt)."),
+        ("settings.bandwidthUnlimited", "Unlimited", "Unbegrenzt"),
         ("settings.parallelSafetyLimit", "Open media transfers limit", "Obergrenze gleichzeitig offener Mediendownloads"),
         ("settings.parallelDownloadsPerSource", "Parallel downloads per source", "Parallele Downloads je Quelle"),
         ("settings.parallelDownloadsPerSourceHint", "Each source can use up to this many slots within the total limit. The default of 256 leaves the total limit in effect.", "Jede Quelle kann bis zu dieser Zahl an Plätzen innerhalb der Gesamtgrenze nutzen. Mit dem Standardwert 256 gilt allein die Gesamtgrenze."),
@@ -371,6 +453,15 @@ internal static class BuiltInCatalog
         ("dialog.keepEditing", "Continue editing", "Weiter bearbeiten"),
         ("dialog.discardChanges", "Discard changes", "Änderungen verwerfen"),
         ("settings.appearance", "Appearance", "Darstellung"),
+        ("settings.effects.title", "Effects", "Effekte"),
+        ("settings.effects.borderColor", "Window border color", "Fensterrahmenfarbe"),
+        ("settings.effects.borderHint", "Accent uses the Windows accent color for the active window. Inactive windows use the standard border.", "Akzent verwendet die Windows-Akzentfarbe für das aktive Fenster. Inaktive Fenster behalten den Standardrahmen."),
+        ("settings.effects.borderUnavailable", "Requires Windows 11 (build 22000 or later).", "Erfordert Windows 11 (Build 22000 oder neuer)."),
+        ("settings.effects.borderStandard", "Standard", "Standard"),
+        ("settings.effects.borderAccent", "Accent", "Akzent"),
+        ("settings.effects.borderNone", "None", "Keine"),
+        ("settings.effects.suppress", "Disable effects on battery power or Remote Desktop", "Effekte im Akkubetrieb oder per Remotedesktop (RDP) ausschalten"),
+        ("settings.effects.suppressHint", "Use the standard window border while on battery power, in energy saver mode, or in a Remote Desktop session.", "Verwendet im Akkubetrieb, im Energiesparmodus und in einer Remotedesktopsitzung den Standardrahmen."),
         ("settings.theme", "Theme", "Farbschema"),
         ("settings.dark", "Dark", "Dunkel"),
         ("settings.light", "Light", "Hell"),
@@ -384,7 +475,6 @@ internal static class BuiltInCatalog
         ("settings.pickerFailed", "Could not open the folder picker: {0}", "Die Ordnerauswahl konnte nicht geöffnet werden: {0}"),
         ("settings.pickerTitle", "Select download folder", "Downloadordner auswählen"),
         ("settings.invalidNumbers", "Enter valid numbers for the timer, bandwidth and parallel downloads.", "Gültige Zahlen für Prüfintervall, Bandbreite und parallele Downloads eingeben."),
-        ("settings.bandwidthPositive", "Bandwidth limit must be greater than zero.", "Das Bandbreitenlimit muss größer als null sein."),
         ("settings.positiveInteger", "{0} must be a positive whole number.", "{0} muss eine positive ganze Zahl sein."),
         ("settings.saveFailed", "Could not save and apply settings: {0}", "Einstellungen konnten nicht gespeichert und übernommen werden: {0}"),
         ("settings.modeHint", "All views keep downloads, boards and settings available.", "Downloads, Boards und Einstellungen sind in allen Ansichten verfügbar."),
@@ -397,6 +487,7 @@ internal static class BuiltInCatalog
         ("error.cause.io", "The file could not be read or written.", "Die Datei konnte nicht gelesen oder geschrieben werden."),
         ("error.cause.other", "An unexpected error occurred. Details are in the log file.", "Ein unerwarteter Fehler ist aufgetreten. Details stehen in der Logdatei."),
         ("error.unexpected", "An unexpected error occurred: {0} MeowChan keeps running, but the last action may be incomplete. Details are in the log file.", "Ein unerwarteter Fehler ist aufgetreten: {0} MeowChan läuft weiter, aber die letzte Aktion ist möglicherweise unvollständig. Details stehen in der Logdatei."),
+        ("error.unexpected.summary", "{0} MeowChan keeps running, but the last action may be incomplete.", "{0} MeowChan läuft weiter, die letzte Aktion ist aber möglicherweise unvollständig."),
         ("notification.settings", "Settings", "Einstellungen"),
         ("settings.load.recovered", "Your settings could not be read from {0}, so the last good copy ({1}) is in use. The original files were kept.", "Deine Einstellungen konnten nicht aus {0} gelesen werden, daher wird die letzte gute Kopie ({1}) verwendet. Die Originaldateien bleiben erhalten."),
         ("settings.load.defaults", "Your settings could not be read from {0} and no good copy was available, so the default settings are in use. The original files were kept.", "Deine Einstellungen konnten nicht aus {0} gelesen werden und es gab keine gute Kopie, daher gelten die Standardeinstellungen. Die Originaldateien bleiben erhalten."),
@@ -455,31 +546,323 @@ internal static class BuiltInCatalog
     };
 
     public static IReadOnlyDictionary<string, string> English { get; } = new ReadOnlyDictionary<string, string>(
-        Entries.Concat(RulesCatalog.Entries).Concat(ArchiveCatalog.Entries).Concat(ExportCatalog.Entries).Concat(MediaSidecarCatalog.Entries).Concat(CollectionExportCatalog.Entries).Concat(SelectionCatalog.Entries).Concat(BoardAdmissionCatalog.Entries).Concat(WorkCatalog.Entries).Concat(SourcesCatalog.Entries).Concat(PluginCatalog.Entries).Concat(PluginChangeReviewCatalog.Entries).Concat(UpdateCatalog.Entries).Concat(R08dAboutCatalog.Entries).Concat(R08dSettingsCatalog.Entries).Concat(R08dViewerCatalog.Entries).Concat(R08dArchiveCommandsCatalog.Entries).Concat(ReaderLiveCatalog.Entries).Concat(GalleryPlaybackCatalog.Entries).Concat(ReaderGroupsCatalog.Entries).Concat(PostBookmarkCatalog.Entries).Concat(MediaRatingCatalog.Entries).Concat(ArchiveColumnsCatalog.Entries).Concat(WorkspaceHelpCatalog.Entries).Concat(UnifiedArchiveCatalog.Entries).Concat(UnifiedRulesSourcesCatalog.Entries).Concat(CommandLabelCatalog.Entries).Concat(CommandLabelCatalog.ScopeEntries).Concat(CommandLabelCatalog.PresentationEntries).Concat(NativeTransferPreviewCatalog.Entries).Concat(NativeTransferImportCatalog.Entries).Concat(NativeTransferExportCatalog.Entries).Concat(FirstRunLimitCatalog.Entries).Concat(ShortcutIssueCatalog.Entries).Concat(UrlTextExportCatalog.Entries).Concat(ReaderFindCatalog.Entries).Concat(ReaderThreadInfoCatalog.Entries).Concat(FilenameSearchCatalog.Entries).Concat(MediaHashSearchCatalog.Entries).Concat(TagBarCatalog.Entries).Concat(TagMergeCatalog.Entries).Concat(FilterSurfaceCatalog.Entries).Concat(MediaLibraryCatalog.Entries).Concat(InlineTextCatalog.Entries).Concat(BooruUiCatalog.Entries).Concat(BooruStatusCatalog.Entries).Concat(BooruAccountsCatalog.Entries).Concat(BooruCodeCatalog.Entries).Concat(BooruMediaCatalog.Entries).Concat(MediaMenuCatalog.Entries).Concat(DropCatalog.Entries).Concat(TagSuggestionCatalog.Entries).Concat(SearchBoxCatalog.Entries).Concat(ReaderCardsCatalog.Entries).Concat(CountCatalog.Entries).Concat(TagDialogCatalog.Entries).Concat(ManualImportCatalog.Entries).Concat(ManagedMediaCatalog.Entries).Concat(GalleryActionsCatalog.Entries).Concat(StorageLimitsCatalog.Entries).Concat(IoStatsCatalog.Entries).Concat(ReaderQuoteMarksCatalog.Entries).Concat(ReaderViewCatalog.Entries).Concat(ReaderConversationCatalog.Entries).Concat(ReaderDateCatalog.Entries).Concat(ReaderSettingsCatalog.Entries).Concat(PostFilterCatalog.Entries).Concat(UnifiedSearchCatalog.Entries).Concat(WorkViewCatalog.Entries).Concat(QuickTagCatalog.Entries).Concat(QuickTagSettingsCatalog.Entries).Concat(GalleryTagPanelCatalog.Entries).Concat(SettingsResetCatalog.Entries).Concat(StatusCatalog.Entries).Concat(WorkViewOverviewCatalog.Entries).Concat(WorkViewSwitchCatalog.Entries).Concat(SettingsLimitsCatalog.Entries).Concat(SettingsTransferUiCatalog.Entries).Concat(CoreLimitUsageCatalog.Entries).Concat(HelpPopoverCatalog.Entries).Concat(QuickSettingsCatalog.Entries).Concat(TaglineTexts.Entries).Concat(GalleryMarkCatalog.Entries).Concat(GalleryFilmstripCatalog.Entries).Concat(GalleryWheelCatalog.Entries).Concat(TagQueueCatalog.Entries).Concat(ProfileCatalog.Entries).Concat(ProfileUpgradeCatalog.Entries).Concat(GalleryDecisionCatalog.Entries).Concat(FolderSourceTexts.Entries).Concat(ContextMenuTexts.Entries).Concat(TaggingModeCatalog.Entries).Concat(BooruCrossLinksCatalog.Entries).Concat(BooruPageCatalog.Entries).Concat(TaggingPageCatalog.Entries).Concat(TaggingCardsCatalog.Entries).Concat(TaggingSettingsCatalog.Entries).Concat(GalleryLayoutCatalog.Entries).Concat(ThemeColorsCatalog.Entries).Concat(FooterSettingsCatalog.Entries).Concat(MediaBadgeCatalog.Entries).Concat(ShellReachabilityCatalog.Entries).Concat(MediaPanelCatalog.Entries).Concat(ArchiveRelevanceCatalog.Entries).Concat(BooruSearchTabsCatalog.Entries).Concat(BooruGalleryCatalog.Entries).Concat(LocalTaggerCatalog.Entries).Concat(BooruListCatalog.Entries)
+        Entries
+            .Concat(RulesCatalog.Entries)
+            .Concat(ArchiveCatalog.Entries)
+            .Concat(ExportCatalog.Entries)
+            .Concat(MediaSidecarCatalog.Entries)
+            .Concat(CollectionExportCatalog.Entries)
+            .Concat(SelectionCatalog.Entries)
+            .Concat(BoardAdmissionCatalog.Entries)
+            .Concat(WorkCatalog.Entries)
+            .Concat(SourcesCatalog.Entries)
+            .Concat(PluginCatalog.Entries)
+            .Concat(PluginChangeReviewCatalog.Entries)
+            .Concat(UpdateCatalog.Entries)
+            .Concat(R08dAboutCatalog.Entries)
+            .Concat(R08dSettingsCatalog.Entries)
+            .Concat(R08dViewerCatalog.Entries)
+            .Concat(R08dArchiveCommandsCatalog.Entries)
+            .Concat(ReaderLiveCatalog.Entries)
+            .Concat(GalleryPlaybackCatalog.Entries)
+            .Concat(ReaderGroupsCatalog.Entries)
+            .Concat(PostBookmarkCatalog.Entries)
+            .Concat(MediaRatingCatalog.Entries)
+            .Concat(ArchiveColumnsCatalog.Entries)
+            .Concat(WorkspaceHelpCatalog.Entries)
+            .Concat(UnifiedArchiveCatalog.Entries)
+            .Concat(UnifiedRulesSourcesCatalog.Entries)
+            .Concat(CommandLabelCatalog.Entries)
+            .Concat(CommandLabelCatalog.ScopeEntries)
+            .Concat(CommandLabelCatalog.PresentationEntries)
+            .Concat(NativeTransferPreviewCatalog.Entries)
+            .Concat(NativeTransferImportCatalog.Entries)
+            .Concat(NativeTransferExportCatalog.Entries)
+            .Concat(FirstRunLimitCatalog.Entries)
+            .Concat(ShortcutIssueCatalog.Entries)
+            .Concat(UrlTextExportCatalog.Entries)
+            .Concat(ReaderFindCatalog.Entries)
+            .Concat(ReaderThreadInfoCatalog.Entries)
+            .Concat(FilenameSearchCatalog.Entries)
+            .Concat(MediaHashSearchCatalog.Entries)
+            .Concat(TagBarCatalog.Entries)
+            .Concat(TagMergeCatalog.Entries)
+            .Concat(FilterSurfaceCatalog.Entries)
+            .Concat(MediaLibraryCatalog.Entries)
+            .Concat(InlineTextCatalog.Entries)
+            .Concat(BooruUiCatalog.Entries)
+            .Concat(BooruStatusCatalog.Entries)
+            .Concat(BooruAccountsCatalog.Entries)
+            .Concat(BooruCodeCatalog.Entries)
+            .Concat(BooruMediaCatalog.Entries)
+            .Concat(MediaMenuCatalog.Entries)
+            .Concat(DropCatalog.Entries)
+            .Concat(TagSuggestionCatalog.Entries)
+            .Concat(SearchBoxCatalog.Entries)
+            .Concat(ReaderCardsCatalog.Entries)
+            .Concat(CountCatalog.Entries)
+            .Concat(TagDialogCatalog.Entries)
+            .Concat(ManualImportCatalog.Entries)
+            .Concat(ManagedMediaCatalog.Entries)
+            .Concat(GalleryActionsCatalog.Entries)
+            .Concat(StorageLimitsCatalog.Entries)
+            .Concat(IoStatsCatalog.Entries)
+            .Concat(ReaderQuoteMarksCatalog.Entries)
+            .Concat(ReaderViewCatalog.Entries)
+            .Concat(ReaderConversationCatalog.Entries)
+            .Concat(ReaderDateCatalog.Entries)
+            .Concat(ReaderSettingsCatalog.Entries)
+            .Concat(PostFilterCatalog.Entries)
+            .Concat(UnifiedSearchCatalog.Entries)
+            .Concat(WorkViewCatalog.Entries)
+            .Concat(QuickTagCatalog.Entries)
+            .Concat(QuickTagSettingsCatalog.Entries)
+            .Concat(GalleryTagPanelCatalog.Entries)
+            .Concat(SettingsResetCatalog.Entries)
+            .Concat(StatusCatalog.Entries)
+            .Concat(WorkViewOverviewCatalog.Entries)
+            .Concat(WorkViewSwitchCatalog.Entries)
+            .Concat(SettingsLimitsCatalog.Entries)
+            .Concat(SettingsTransferUiCatalog.Entries)
+            .Concat(CoreLimitUsageCatalog.Entries)
+            .Concat(HelpPopoverCatalog.Entries)
+            .Concat(QuickSettingsCatalog.Entries)
+            .Concat(TaglineTexts.Entries)
+            .Concat(GalleryMarkCatalog.Entries)
+            .Concat(GalleryFilmstripCatalog.Entries)
+            .Concat(GalleryWheelCatalog.Entries)
+            .Concat(TagQueueCatalog.Entries)
+            .Concat(ProfileCatalog.Entries)
+            .Concat(ProfileUpgradeCatalog.Entries)
+            .Concat(GalleryDecisionCatalog.Entries)
+            .Concat(FolderSourceTexts.Entries)
+            .Concat(ContextMenuTexts.Entries)
+            .Concat(TaggingModeCatalog.Entries)
+            .Concat(BooruCrossLinksCatalog.Entries)
+            .Concat(BooruPageCatalog.Entries)
+            .Concat(TaggingPageCatalog.Entries)
+            .Concat(TaggingCardsCatalog.Entries)
+            .Concat(TaggingSettingsCatalog.Entries)
+            .Concat(GalleryLayoutCatalog.Entries)
+            .Concat(ThemeColorsCatalog.Entries)
+            .Concat(FooterSettingsCatalog.Entries)
+            .Concat(MediaBadgeCatalog.Entries)
+            .Concat(ShellReachabilityCatalog.Entries)
+            .Concat(MediaPanelCatalog.Entries)
+            .Concat(ArchiveRelevanceCatalog.Entries)
+            .Concat(BooruSearchTabsCatalog.Entries)
+            .Concat(BooruGalleryCatalog.Entries)
+            .Concat(LocalTaggerCatalog.Entries)
+            .Concat(BooruListCatalog.Entries)
+            .Concat(TargetGateLimitsCatalog.Entries)
+            .Concat(ToolbarCustomizeCatalog.Entries)
             .Concat(YtDlpCatalog.Entries)
             .Concat(DownloadsWatcherCatalog.Entries)
+            .Concat(DownloadsStatusFilterCatalog.Entries)
             .Concat(BooruWatcherCheckReportCatalog.Entries)
             .Concat(BooruPreviewPrivacyCatalog.Entries)
+            .Concat(BooruPaginationCatalog.Entries)
+            .Concat(BooruTagPinCatalog.Entries)
+            .Concat(BooruTagBlacklistCatalog.Entries)
             .Concat(DownloadsArchiveOnceCatalog.Entries)
             .Concat(DownloadsLinkCollectionCatalog.Entries)
             .Concat(DownloadStorageCatalog.Entries)
             .Concat(LegacyTrashCatalog.Entries)
+            .Concat(GalleryDeleteMarkCatalog.Entries)
             .Concat(BackgroundPolicyCatalog.Entries)
             .Concat(PerformanceCatalog.Entries)
             .Concat(PhotoHashCatalog.Entries)
-            .Concat(MarketplaceTextCatalog.Entries).Concat(SourcesPluginsCatalog.Entries).Concat(SourceOnboardingCatalog.Entries).ToDictionary(entry => entry.Key, entry => entry.English, StringComparer.Ordinal));
+            .Concat(ArchiveLimitsCatalog.Entries)
+            .Concat(TagManagerBatchCatalog.Entries)
+            .Concat(MediaLabelBatchCatalog.Entries)
+            .Concat(MediaSelectionCatalog.Entries)
+            .Concat(DownloadsStartInTrayCatalog.Entries)
+            .Concat(DownloadsDropLinkFilesCatalog.Entries)
+            .Concat(BottomDockCatalog.Entries)
+            .Concat(MediaAlbumsRetryCatalog.Entries)
+            .Concat(MediaComparisonCatalog.Entries)
+            .Concat(MarketplaceTextCatalog.Entries)
+            .Concat(SourcesPluginsCatalog.Entries)
+            .Concat(SourceOnboardingCatalog.Entries)
+            .Concat(DownloadsFeedbackCatalog.Entries)
+            .Concat(DownloadsTrayImportCatalog.Entries)
+            .Concat(HttpDeadlineCatalog.Entries)
+            .Concat(SystemNotificationCatalog.Entries)
+            .Concat(PrivateTagKindCatalog.Entries)
+            .Concat(ViewerBackdropCatalog.Entries)
+            .Concat(DiagnosticsLogCatalog.Entries)
+            .Concat(CrashLoggingCatalog.Entries)
+            .Concat(IntakeLimitsCatalog.Entries)
+            .Concat(FeedbackLimitsCatalog.Entries)
+            .Concat(DialogPageLimitsCatalog.Entries)
+            .Concat(VideoStepLimitsCatalog.Entries)
+            .Concat(AccentEffectsCatalog.Entries)
+            .Concat(EffectsMotionCatalog.Entries)
+            .Concat(LinuxEffectsCatalog.Entries)
+            .Concat(DesignEffectsCatalog.Entries)
+            .Concat(MascotCatalog.Entries)
+            .Concat(PageHeaderCatalog.Entries)
+            .Concat(EmptyStateCatalog.Entries)
+            .Concat(PlatformMannersCatalog.Entries)
+            .ToDictionary(entry => entry.Key, entry => entry.English, StringComparer.Ordinal));
     public static IReadOnlyDictionary<string, string> German { get; } = new ReadOnlyDictionary<string, string>(
-        Entries.Concat(RulesCatalog.Entries).Concat(ArchiveCatalog.Entries).Concat(ExportCatalog.Entries).Concat(MediaSidecarCatalog.Entries).Concat(CollectionExportCatalog.Entries).Concat(SelectionCatalog.Entries).Concat(BoardAdmissionCatalog.Entries).Concat(WorkCatalog.Entries).Concat(SourcesCatalog.Entries).Concat(PluginCatalog.Entries).Concat(PluginChangeReviewCatalog.Entries).Concat(UpdateCatalog.Entries).Concat(R08dAboutCatalog.Entries).Concat(R08dSettingsCatalog.Entries).Concat(R08dViewerCatalog.Entries).Concat(R08dArchiveCommandsCatalog.Entries).Concat(ReaderLiveCatalog.Entries).Concat(GalleryPlaybackCatalog.Entries).Concat(ReaderGroupsCatalog.Entries).Concat(PostBookmarkCatalog.Entries).Concat(MediaRatingCatalog.Entries).Concat(ArchiveColumnsCatalog.Entries).Concat(WorkspaceHelpCatalog.Entries).Concat(UnifiedArchiveCatalog.Entries).Concat(UnifiedRulesSourcesCatalog.Entries).Concat(CommandLabelCatalog.Entries).Concat(CommandLabelCatalog.ScopeEntries).Concat(CommandLabelCatalog.PresentationEntries).Concat(NativeTransferPreviewCatalog.Entries).Concat(NativeTransferImportCatalog.Entries).Concat(NativeTransferExportCatalog.Entries).Concat(FirstRunLimitCatalog.Entries).Concat(ShortcutIssueCatalog.Entries).Concat(UrlTextExportCatalog.Entries).Concat(ReaderFindCatalog.Entries).Concat(ReaderThreadInfoCatalog.Entries).Concat(FilenameSearchCatalog.Entries).Concat(MediaHashSearchCatalog.Entries).Concat(TagBarCatalog.Entries).Concat(TagMergeCatalog.Entries).Concat(FilterSurfaceCatalog.Entries).Concat(MediaLibraryCatalog.Entries).Concat(InlineTextCatalog.Entries).Concat(BooruUiCatalog.Entries).Concat(BooruStatusCatalog.Entries).Concat(BooruAccountsCatalog.Entries).Concat(BooruCodeCatalog.Entries).Concat(BooruMediaCatalog.Entries).Concat(MediaMenuCatalog.Entries).Concat(DropCatalog.Entries).Concat(TagSuggestionCatalog.Entries).Concat(SearchBoxCatalog.Entries).Concat(ReaderCardsCatalog.Entries).Concat(CountCatalog.Entries).Concat(TagDialogCatalog.Entries).Concat(ManualImportCatalog.Entries).Concat(ManagedMediaCatalog.Entries).Concat(GalleryActionsCatalog.Entries).Concat(StorageLimitsCatalog.Entries).Concat(IoStatsCatalog.Entries).Concat(ReaderQuoteMarksCatalog.Entries).Concat(ReaderViewCatalog.Entries).Concat(ReaderConversationCatalog.Entries).Concat(ReaderDateCatalog.Entries).Concat(ReaderSettingsCatalog.Entries).Concat(PostFilterCatalog.Entries).Concat(UnifiedSearchCatalog.Entries).Concat(WorkViewCatalog.Entries).Concat(QuickTagCatalog.Entries).Concat(QuickTagSettingsCatalog.Entries).Concat(GalleryTagPanelCatalog.Entries).Concat(SettingsResetCatalog.Entries).Concat(StatusCatalog.Entries).Concat(WorkViewOverviewCatalog.Entries).Concat(WorkViewSwitchCatalog.Entries).Concat(SettingsLimitsCatalog.Entries).Concat(SettingsTransferUiCatalog.Entries).Concat(CoreLimitUsageCatalog.Entries).Concat(HelpPopoverCatalog.Entries).Concat(QuickSettingsCatalog.Entries).Concat(TaglineTexts.Entries).Concat(GalleryMarkCatalog.Entries).Concat(GalleryFilmstripCatalog.Entries).Concat(GalleryWheelCatalog.Entries).Concat(TagQueueCatalog.Entries).Concat(ProfileCatalog.Entries).Concat(ProfileUpgradeCatalog.Entries).Concat(GalleryDecisionCatalog.Entries).Concat(FolderSourceTexts.Entries).Concat(ContextMenuTexts.Entries).Concat(TaggingModeCatalog.Entries).Concat(BooruCrossLinksCatalog.Entries).Concat(BooruPageCatalog.Entries).Concat(TaggingPageCatalog.Entries).Concat(TaggingCardsCatalog.Entries).Concat(TaggingSettingsCatalog.Entries).Concat(GalleryLayoutCatalog.Entries).Concat(ThemeColorsCatalog.Entries).Concat(FooterSettingsCatalog.Entries).Concat(MediaBadgeCatalog.Entries).Concat(ShellReachabilityCatalog.Entries).Concat(MediaPanelCatalog.Entries).Concat(ArchiveRelevanceCatalog.Entries).Concat(BooruSearchTabsCatalog.Entries).Concat(BooruGalleryCatalog.Entries).Concat(LocalTaggerCatalog.Entries).Concat(BooruListCatalog.Entries)
+        Entries
+            .Concat(RulesCatalog.Entries)
+            .Concat(ArchiveCatalog.Entries)
+            .Concat(ExportCatalog.Entries)
+            .Concat(MediaSidecarCatalog.Entries)
+            .Concat(CollectionExportCatalog.Entries)
+            .Concat(SelectionCatalog.Entries)
+            .Concat(BoardAdmissionCatalog.Entries)
+            .Concat(WorkCatalog.Entries)
+            .Concat(SourcesCatalog.Entries)
+            .Concat(PluginCatalog.Entries)
+            .Concat(PluginChangeReviewCatalog.Entries)
+            .Concat(UpdateCatalog.Entries)
+            .Concat(R08dAboutCatalog.Entries)
+            .Concat(R08dSettingsCatalog.Entries)
+            .Concat(R08dViewerCatalog.Entries)
+            .Concat(R08dArchiveCommandsCatalog.Entries)
+            .Concat(ReaderLiveCatalog.Entries)
+            .Concat(GalleryPlaybackCatalog.Entries)
+            .Concat(ReaderGroupsCatalog.Entries)
+            .Concat(PostBookmarkCatalog.Entries)
+            .Concat(MediaRatingCatalog.Entries)
+            .Concat(ArchiveColumnsCatalog.Entries)
+            .Concat(WorkspaceHelpCatalog.Entries)
+            .Concat(UnifiedArchiveCatalog.Entries)
+            .Concat(UnifiedRulesSourcesCatalog.Entries)
+            .Concat(CommandLabelCatalog.Entries)
+            .Concat(CommandLabelCatalog.ScopeEntries)
+            .Concat(CommandLabelCatalog.PresentationEntries)
+            .Concat(NativeTransferPreviewCatalog.Entries)
+            .Concat(NativeTransferImportCatalog.Entries)
+            .Concat(NativeTransferExportCatalog.Entries)
+            .Concat(FirstRunLimitCatalog.Entries)
+            .Concat(ShortcutIssueCatalog.Entries)
+            .Concat(UrlTextExportCatalog.Entries)
+            .Concat(ReaderFindCatalog.Entries)
+            .Concat(ReaderThreadInfoCatalog.Entries)
+            .Concat(FilenameSearchCatalog.Entries)
+            .Concat(MediaHashSearchCatalog.Entries)
+            .Concat(TagBarCatalog.Entries)
+            .Concat(TagMergeCatalog.Entries)
+            .Concat(FilterSurfaceCatalog.Entries)
+            .Concat(MediaLibraryCatalog.Entries)
+            .Concat(InlineTextCatalog.Entries)
+            .Concat(BooruUiCatalog.Entries)
+            .Concat(BooruStatusCatalog.Entries)
+            .Concat(BooruAccountsCatalog.Entries)
+            .Concat(BooruCodeCatalog.Entries)
+            .Concat(BooruMediaCatalog.Entries)
+            .Concat(MediaMenuCatalog.Entries)
+            .Concat(DropCatalog.Entries)
+            .Concat(TagSuggestionCatalog.Entries)
+            .Concat(SearchBoxCatalog.Entries)
+            .Concat(ReaderCardsCatalog.Entries)
+            .Concat(CountCatalog.Entries)
+            .Concat(TagDialogCatalog.Entries)
+            .Concat(ManualImportCatalog.Entries)
+            .Concat(ManagedMediaCatalog.Entries)
+            .Concat(GalleryActionsCatalog.Entries)
+            .Concat(StorageLimitsCatalog.Entries)
+            .Concat(IoStatsCatalog.Entries)
+            .Concat(ReaderQuoteMarksCatalog.Entries)
+            .Concat(ReaderViewCatalog.Entries)
+            .Concat(ReaderConversationCatalog.Entries)
+            .Concat(ReaderDateCatalog.Entries)
+            .Concat(ReaderSettingsCatalog.Entries)
+            .Concat(PostFilterCatalog.Entries)
+            .Concat(UnifiedSearchCatalog.Entries)
+            .Concat(WorkViewCatalog.Entries)
+            .Concat(QuickTagCatalog.Entries)
+            .Concat(QuickTagSettingsCatalog.Entries)
+            .Concat(GalleryTagPanelCatalog.Entries)
+            .Concat(SettingsResetCatalog.Entries)
+            .Concat(StatusCatalog.Entries)
+            .Concat(WorkViewOverviewCatalog.Entries)
+            .Concat(WorkViewSwitchCatalog.Entries)
+            .Concat(SettingsLimitsCatalog.Entries)
+            .Concat(SettingsTransferUiCatalog.Entries)
+            .Concat(CoreLimitUsageCatalog.Entries)
+            .Concat(HelpPopoverCatalog.Entries)
+            .Concat(QuickSettingsCatalog.Entries)
+            .Concat(TaglineTexts.Entries)
+            .Concat(GalleryMarkCatalog.Entries)
+            .Concat(GalleryFilmstripCatalog.Entries)
+            .Concat(GalleryWheelCatalog.Entries)
+            .Concat(TagQueueCatalog.Entries)
+            .Concat(ProfileCatalog.Entries)
+            .Concat(ProfileUpgradeCatalog.Entries)
+            .Concat(GalleryDecisionCatalog.Entries)
+            .Concat(FolderSourceTexts.Entries)
+            .Concat(ContextMenuTexts.Entries)
+            .Concat(TaggingModeCatalog.Entries)
+            .Concat(BooruCrossLinksCatalog.Entries)
+            .Concat(BooruPageCatalog.Entries)
+            .Concat(TaggingPageCatalog.Entries)
+            .Concat(TaggingCardsCatalog.Entries)
+            .Concat(TaggingSettingsCatalog.Entries)
+            .Concat(GalleryLayoutCatalog.Entries)
+            .Concat(ThemeColorsCatalog.Entries)
+            .Concat(FooterSettingsCatalog.Entries)
+            .Concat(MediaBadgeCatalog.Entries)
+            .Concat(ShellReachabilityCatalog.Entries)
+            .Concat(MediaPanelCatalog.Entries)
+            .Concat(ArchiveRelevanceCatalog.Entries)
+            .Concat(BooruSearchTabsCatalog.Entries)
+            .Concat(BooruGalleryCatalog.Entries)
+            .Concat(LocalTaggerCatalog.Entries)
+            .Concat(BooruListCatalog.Entries)
+            .Concat(TargetGateLimitsCatalog.Entries)
+            .Concat(ToolbarCustomizeCatalog.Entries)
             .Concat(YtDlpCatalog.Entries)
             .Concat(DownloadsWatcherCatalog.Entries)
+            .Concat(DownloadsStatusFilterCatalog.Entries)
             .Concat(BooruWatcherCheckReportCatalog.Entries)
             .Concat(BooruPreviewPrivacyCatalog.Entries)
+            .Concat(BooruPaginationCatalog.Entries)
+            .Concat(BooruTagPinCatalog.Entries)
+            .Concat(BooruTagBlacklistCatalog.Entries)
             .Concat(DownloadsArchiveOnceCatalog.Entries)
             .Concat(DownloadsLinkCollectionCatalog.Entries)
             .Concat(DownloadStorageCatalog.Entries)
             .Concat(LegacyTrashCatalog.Entries)
+            .Concat(GalleryDeleteMarkCatalog.Entries)
             .Concat(BackgroundPolicyCatalog.Entries)
             .Concat(PerformanceCatalog.Entries)
             .Concat(PhotoHashCatalog.Entries)
-            .Concat(MarketplaceTextCatalog.Entries).Concat(SourcesPluginsCatalog.Entries).Concat(SourceOnboardingCatalog.Entries).ToDictionary(entry => entry.Key, entry => entry.German, StringComparer.Ordinal));
+            .Concat(ArchiveLimitsCatalog.Entries)
+            .Concat(TagManagerBatchCatalog.Entries)
+            .Concat(MediaLabelBatchCatalog.Entries)
+            .Concat(MediaSelectionCatalog.Entries)
+            .Concat(DownloadsStartInTrayCatalog.Entries)
+            .Concat(DownloadsDropLinkFilesCatalog.Entries)
+            .Concat(BottomDockCatalog.Entries)
+            .Concat(MediaAlbumsRetryCatalog.Entries)
+            .Concat(MediaComparisonCatalog.Entries)
+            .Concat(MarketplaceTextCatalog.Entries)
+            .Concat(SourcesPluginsCatalog.Entries)
+            .Concat(SourceOnboardingCatalog.Entries)
+            .Concat(DownloadsFeedbackCatalog.Entries)
+            .Concat(DownloadsTrayImportCatalog.Entries)
+            .Concat(HttpDeadlineCatalog.Entries)
+            .Concat(SystemNotificationCatalog.Entries)
+            .Concat(PrivateTagKindCatalog.Entries)
+            .Concat(ViewerBackdropCatalog.Entries)
+            .Concat(DiagnosticsLogCatalog.Entries)
+            .Concat(CrashLoggingCatalog.Entries)
+            .Concat(IntakeLimitsCatalog.Entries)
+            .Concat(FeedbackLimitsCatalog.Entries)
+            .Concat(DialogPageLimitsCatalog.Entries)
+            .Concat(VideoStepLimitsCatalog.Entries)
+            .Concat(AccentEffectsCatalog.Entries)
+            .Concat(EffectsMotionCatalog.Entries)
+            .Concat(LinuxEffectsCatalog.Entries)
+            .Concat(DesignEffectsCatalog.Entries)
+            .Concat(MascotCatalog.Entries)
+            .Concat(PageHeaderCatalog.Entries)
+            .Concat(EmptyStateCatalog.Entries)
+            .Concat(PlatformMannersCatalog.Entries)
+            .ToDictionary(entry => entry.Key, entry => entry.German, StringComparer.Ordinal));
 }

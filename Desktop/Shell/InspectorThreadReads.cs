@@ -136,6 +136,14 @@ internal sealed class InspectorThreadReads : IDisposable
         }
     }
 
+    internal async Task<ReaderQuoteGraph> ReadQuoteGraphAsync(long generation, ArchivedThreadView thread, CancellationToken token)
+    {
+        Entry entry = Current(generation);
+        Task<ReaderQuoteGraph> graph = Usable(entry.Graph) ? Shared(entry.Graph!)
+            : (entry.Graph = Task.Run(() => ReaderQuoteGraph.Build(thread, entry.Token), entry.Token));
+        return await graph.WaitAsync(token).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// The manifests of <paramref name="directories"/> for the media state <paramref name="media"/>. A pending set or a
     /// complete one is shared; an incomplete set is read again by the next request (a directory may come back).
@@ -226,6 +234,7 @@ internal sealed class InspectorThreadReads : IDisposable
         internal readonly CancellationToken Token;
         internal Task<ArchivedThreadView?>? Full;
         internal Task<ArchivedThreadExcerpt?>? Excerpt;
+        internal Task<ReaderQuoteGraph>? Graph;
         internal int ExcerptRecent;
         internal Task<InspectorManifestSet>? Manifests;
         internal MainWindow.InspectorThreadStamp ManifestStamp;

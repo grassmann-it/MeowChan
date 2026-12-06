@@ -91,12 +91,14 @@ public partial class ArchivePage
         _paginationInputButton = null;
         _paginationInputOrigin = null;
     }
-    internal static int ResultsPageCount(int total) => total <= 0 ? 0 : (total - 1) / PageSize + 1;
-    internal static bool TryResultsOffset(int page, int total, out int offset)
+    internal static int ResultsPageCount(int total, int pageSize = DefaultPageSize) =>
+        total <= 0 ? 0 : (total - 1) / Math.Max(1, pageSize) + 1;
+    internal static bool TryResultsOffset(int page, int total, out int offset, int pageSize = DefaultPageSize)
     {
         offset = 0;
-        if (page <= 0 || page > ResultsPageCount(total)) return false;
-        long candidate = ((long)page - 1) * PageSize;
+        int effective = Math.Max(1, pageSize);
+        if (page <= 0 || page > ResultsPageCount(total, effective)) return false;
+        long candidate = ((long)page - 1) * effective;
         if (candidate > int.MaxValue) return false;
         offset = (int)candidate; return true;
     }
@@ -104,7 +106,7 @@ public partial class ArchivePage
     private async Task<bool> NavigateResultsPage(int page, PaginationFocusOrigin? origin)
     {
         if (_busy || _ended || !CanRead || _appliedSearch == null
-            || !TryResultsOffset(page, _listTotal, out int offset) || offset == _listOffset) return false;
+            || !TryResultsOffset(page, _listTotal, out int offset, _archivePageSize) || offset == _listOffset) return false;
         int revision = ++_paginationNavigationRevision;
         bool focusChanged = false;
         void OnNewFocus(object? sender, FocusChangedEventArgs e) => focusChanged = true;
@@ -133,7 +135,7 @@ public partial class ArchivePage
                 if (focused != null && !ReferenceEquals(focused, origin.Source)) return;
                 if (navigation.IsEffectivelyVisible)
                     navigation.GetVisualDescendants().OfType<PaginationButton>().FirstOrDefault(button =>
-                        button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Page == _listOffset / PageSize + 1)?.Focus();
+                        button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Page == _listOffset / _archivePageSize + 1)?.Focus();
                 else ArchiveScopedBox.Focus();
             }, DispatcherPriority.Loaded);
             return success;
@@ -150,13 +152,16 @@ public partial class ArchivePage
         _updatingPagination = true;
         try
         {
+            int pageSize = _archivePageSize;
+            int pages = ResultsPageCount(_listTotal, pageSize);
+            int currentPage = _listTotal > 0 ? Math.Clamp(_listOffset / pageSize + 1, 1, pages) : 0;
             pagination.TotalCount = _listTotal;
-            pagination.PageSize = PageSize;
-            pagination.CurrentPage = _listTotal > 0 ? _listOffset / PageSize + 1 : null;
-            pagination.IsVisible = _listLoaded && ResultsPageCount(_listTotal) > 1;
+            pagination.PageSize = pageSize;
+            pagination.CurrentPage = _listTotal > 0 ? currentPage : null;
+            pagination.IsVisible = _listLoaded && pages > 1;
             pagination.IsEnabled = ready;
             pagination.GetVisualDescendants().OfType<ArchivePagerPanel>().FirstOrDefault()?.RefreshButtonNames();
-            AutomationProperties.SetName(pagination, Texts.T("archive.pageAction", _listTotal > 0 ? _listOffset / PageSize + 1 : 0, ResultsPageCount(_listTotal)));
+            AutomationProperties.SetName(pagination, Texts.T("archive.pageAction", currentPage, pages));
         }
         finally { _updatingPagination = false; }
         UpdateArchiveResultsBar();

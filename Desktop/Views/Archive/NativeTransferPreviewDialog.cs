@@ -39,9 +39,14 @@ internal sealed class NativeTransferPreviewDialog : Window
     private readonly TextBlock _notice = new() { Name = "NativeTransferPreviewNotice", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { Name = "NativeTransferPreviewError", TextWrapping = TextWrapping.Wrap };
     private NativeTransferPreviewSnapshot _display;
-    private long _operation, _pickerOperation;
-    private bool _closed, _pickerPending;
-    private string? _fileName;
+    private (string? FileName, TransferImportPreview Inventory)? _completed;
+    private long _operation;
+    private bool _closed, _pickerPending, _pickerCanceled;
+    private string? _attemptFileName;
+    // Inventory text is rebuilt only for a new inventory object or a language/label change.
+    private TransferImportPreview? _formattedInventory;
+    private long _languageVersion, _formattedVersion = -1;
+    private string _formattedSummary = string.Empty, _formattedDetails = string.Empty;
     private Task? _cleanupTask;
 
     internal NativeTransferPreviewDialog(NativeTransferPreviewSession session, Func<Task<string?>> chooseFile,
@@ -52,8 +57,8 @@ internal sealed class NativeTransferPreviewDialog : Window
         _label = label ?? (key => Texts.T(key));
         _display = session.Current;
         Name = "NativeTransferPreviewDialog";
-        // Modals plan MD2: a modal list-step dialog; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.L, modal: true);
+        // Modals plan MD2: a modal form step (M, no maximize: a short inventory); the title stands in the title bar only.
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
 
@@ -70,21 +75,28 @@ internal sealed class NativeTransferPreviewDialog : Window
         _source.Classes.Add("workspace-meta");
         _state.Classes.Add("workspace-meta");
         _summary.Classes.Add("workspace-meta");
-        // Header: the chosen source (the title is in the title bar); error strip: the local read/package error; body:
-        // inventory and inventory-only notice; footer: the polite state line above Choose/Cancel and Close right-most.
-        StackPanel header = new() { Spacing = WorkspaceMetrics.Space12 };
-        header.Children.Add(_source);
-        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
-        body.Children.Add(_summary);
-        body.Children.Add(_details);
+        // Body (R15 cards): the chosen source with the file choice right beside it, the inventory and the inventory-only notice.
+        // Error strip: the local read/package error; footer: the polite state line above Cancel and Close; Close is the way out.
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12 };
+        Grid sourceRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        _source.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_choose, 1);
+        sourceRow.Children.Add(_source); sourceRow.Children.Add(_choose);
+        body.Children.Add(DialogSections.Section(null, sourceRow));
+        Control inventory = DialogSections.Section(null, new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { _summary, _details } });
+        void RefreshInventoryCard() => inventory.IsVisible = !string.IsNullOrEmpty(_summary.Text) || !string.IsNullOrEmpty(_details.Text);
+        _summary.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) RefreshInventoryCard(); };
+        _details.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) RefreshInventoryCard(); };
+        RefreshInventoryCard();
+        body.Children.Add(inventory);
         body.Children.Add(_notice);
 
-        _choose.Classes.Add("primary");
-        Border footer = DialogFooter.Build(_choose, [_cancel, _close], _state, statusAbove: true);
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
+        _close.Classes.Add("primary");
+        Border footer = DialogFooter.Build(_close, [_cancel], _state, statusAbove: true);
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
         Closed += (_, _) => _ = TerminateAsync();
-        // Escape first cancels a running read, then closes.
+        // Escape cancels the pending choice or read before closing.
         DialogEscape.Attach(this, () =>
         {
             if (!_cancel.IsEnabled) return false;
@@ -166,40 +178,53 @@ internal sealed class NativeTransferPreviewDialog : Window
         ToolTip.SetTip(button, text);
     }
 
-    private bool IsChoosing => _pickerPending && _pickerOperation == _operation;
+    private bool IsChoosing => _pickerPending && !_pickerCanceled;
 
     private async Task OnChooseAsync()
     {
         if (_closed || _pickerPending) return;
-        long operation = ++_operation;
-        _pickerOperation = operation;
         _pickerPending = true;
-        _fileName = null;
-        _session.Cancel();
-        Render(_session.Current);
+        _pickerCanceled = false;
+        Render(_display);
+
+        string? path = null;
+        bool pickerFailed = false;
+        try { path = await _chooseFile(); }
+        catch (Exception) { pickerFailed = true; } // Never expose picker/provider diagnostics.
+
+        // Cancel invalidates the choice but cannot dismiss the native picker. Only now
+        // can another picker open. A dismissed picker does not touch the inspection.
+        _pickerPending = false;
+        if (_closed) return;
+        if (_pickerCanceled || string.IsNullOrWhiteSpace(path))
+        {
+            if (pickerFailed && !_pickerCanceled && _display.State != NativeTransferPreviewState.Reading)
+                _attemptFileName = null; // A picker failure names no file; never blame the previous attempt.
+            Render(pickerFailed && !_pickerCanceled && _display.State != NativeTransferPreviewState.Reading
+                ? _display with { State = NativeTransferPreviewState.Rejected, Error = NativeTransferPreviewError.ReadFailure }
+                : _display);
+            return;
+        }
+
+        await InspectAsync(path);
+    }
+
+    private async Task InspectAsync(string path)
+    {
+        long operation = ++_operation;
         try
         {
-            string? path;
-            try { path = await _chooseFile(); }
-            finally
-            {
-                // Cancel invalidates the result, but does not dismiss a native picker. Do not
-                // allow another picker until the first actually returns (including after Esc).
-                _pickerPending = false;
-                RefreshControls();
-            }
-            if (_closed || operation != _operation) return;
-            if (string.IsNullOrWhiteSpace(path)) { Render(_session.Current); return; }
-
-            _fileName = Path.GetFileName(path);
+            string? fileName = _attemptFileName = Path.GetFileName(path);
             Task<NativeTransferPreviewSnapshot> pending = _session.InspectAsync(path);
             Render(_session.Current);
             NativeTransferPreviewSnapshot result = await pending;
-            if (!_closed && operation == _operation) Render(result);
+            if (_closed || operation != _operation) return;
+            // Publish the filename and inventory together, only for the current successful read.
+            if (result.Inventory is { } inventory) _completed = (fileName, inventory);
+            Render(result);
         }
         catch (Exception)
         {
-            // Picker/provider details deliberately never become user-facing diagnostics.
             if (!_closed && operation == _operation)
                 Render(new(operation, NativeTransferPreviewState.Rejected,
                     NativeTransferPreviewError.ReadFailure, null, _session.Current.CleanupRetained));
@@ -208,13 +233,23 @@ internal sealed class NativeTransferPreviewDialog : Window
         {
             // A stale operation may refresh ONLY the sticky cleanup warning, not inventory,
             // errors, the chosen file or state. This also exposes cleanup after Cancel.
-            if (!_closed) Render(_display);
+            if (!_closed && operation != _operation) Render(_display);
         }
     }
 
     private void OnCancel()
     {
         if (_closed || !_cancel.IsEnabled) return;
+        if (IsChoosing)
+        {
+            _pickerCanceled = true;
+            if (_display.State != NativeTransferPreviewState.Idle)
+            {
+                Render(_display);
+                return;
+            }
+            // Preserve the cancellation feedback for a first choice with no prior inspection.
+        }
         ++_operation;
         _session.Cancel();
         Render(_session.Current);
@@ -234,35 +269,57 @@ internal sealed class NativeTransferPreviewDialog : Window
         _display = snapshot;
         RefreshControls();
         Title = Label("transfer.preview.title");
-        _source.Text = _fileName == null ? Label("transfer.preview.noSource") : Label("transfer.preview.source", _fileName);
-        _state.Text = Label(IsChoosing ? "transfer.preview.choosing" : StateKey(snapshot));
+        string? displayedFileName = _completed is { } completed ? completed.FileName : _attemptFileName;
+        // A failed or running replacement names its own file; the kept inventory is labelled as the last successful preview.
+        bool replacementShown = _completed != null && snapshot.State != NativeTransferPreviewState.Inventory;
+        string? attempt = snapshot.State is NativeTransferPreviewState.Reading or NativeTransferPreviewState.Rejected ? _attemptFileName : null;
+        _source.Text = displayedFileName == null ? Label("transfer.preview.noSource")
+            : Label(replacementShown ? "transfer.preview.lastSuccessful" : "transfer.preview.source", displayedFileName);
+        _state.Text = IsChoosing ? Label("transfer.preview.choosing")
+            : attempt != null && snapshot.State == NativeTransferPreviewState.Reading ? Label("transfer.preview.readingFile", attempt)
+            : attempt != null ? Label("transfer.preview.rejectedFile", attempt)
+            : Label(StateKey(snapshot));
         _notice.Text = snapshot.CleanupRetained
             ? Label("transfer.preview.inventoryOnly") + Environment.NewLine + Label("transfer.preview.cleanupRetained")
             : Label("transfer.preview.inventoryOnly");
-        _error.Text = snapshot.Error == NativeTransferPreviewError.None ? string.Empty : Label(ErrorKey(snapshot.Error));
-        if (snapshot.Inventory is not { } inventory)
+        _error.Text = snapshot.Error == NativeTransferPreviewError.None ? string.Empty
+            : attempt != null ? Label("transfer.preview.errorFile", attempt, Label(ErrorKey(snapshot.Error)))
+            : Label(ErrorKey(snapshot.Error));
+        if ((_completed?.Inventory ?? snapshot.Inventory) is not { } inventory)
         {
             _summary.Text = string.Empty;
             _details.Text = string.Empty;
+            _formattedInventory = null;
             return;
         }
 
-        _summary.Text = string.Join(Environment.NewLine,
+        bool derived = inventory.DerivedPreviews.Total + inventory.VideoPosters.Total > 0;
+        if (derived) _notice.Text += Environment.NewLine + Label("transfer.preview.derivedNotice");
+        if (ReferenceEquals(_formattedInventory, inventory) && _formattedVersion == _languageVersion)
+        {
+            _summary.Text = _formattedSummary;
+            _details.Text = _formattedDetails;
+            return;
+        }
+
+        _formattedSummary = string.Join(Environment.NewLine,
             Label("transfer.preview.summaryWithSize", inventory.Threads.Length, inventory.Posts,
                 inventory.UniquePayloads, SizeText.Format(inventory.UniquePayloadBytes)),
             Counts("transfer.preview.originals", inventory.CurrentOriginals),
             Counts("transfer.preview.previews", inventory.CurrentPreviews),
             Counts("transfer.preview.retained", inventory.RetainedBindings))
             + DerivedCounts(inventory.DerivedPreviews, inventory.VideoPosters);
-        if (inventory.DerivedPreviews.Total + inventory.VideoPosters.Total > 0)
-            _notice.Text += Environment.NewLine + Label("transfer.preview.derivedNotice");
         // Plain TextBlocks only: no post HTML, media, title, hyperlinks or source activation.
-        _details.Text = string.Join(Environment.NewLine, inventory.Threads.Select(thread =>
+        _formattedDetails = string.Join(Environment.NewLine, inventory.Threads.Select(thread =>
             Label("transfer.preview.thread", thread.Id.Source, thread.Id.Board, thread.Id.Thread, thread.Posts,
                 Counts("transfer.preview.originals", thread.CurrentOriginals),
                 Counts("transfer.preview.previews", thread.CurrentPreviews),
                 Counts("transfer.preview.retained", thread.RetainedBindings))
             + DerivedCounts(thread.DerivedPreviews, thread.VideoPosters)));
+        _formattedInventory = inventory;
+        _formattedVersion = _languageVersion;
+        _summary.Text = _formattedSummary;
+        _details.Text = _formattedDetails;
     }
 
     private string DerivedCounts(TransferImportStatusCounts previews, TransferImportStatusCounts posters) =>
@@ -308,6 +365,7 @@ internal sealed class NativeTransferPreviewDialog : Window
         void Refresh()
         {
             if (_closed) return;
+            ++_languageVersion;
             ApplyLabels();
             Render(_display);
         }

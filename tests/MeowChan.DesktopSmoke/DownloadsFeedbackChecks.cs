@@ -349,7 +349,7 @@ internal static class DownloadsFeedbackChecks
                 Require(tools.IsVisible && problemsOnly.IsVisible, "The problem tools are hidden although URLs were rejected.");
                 Require(Equals(problemsOnly.Content, Texts.T("admission.problemsOnly", 2)) && Equals(AutomationProperties.GetName(putBack), Texts.T("admission.putBack")),
                     "The problem tools do not show their " + current + " labels.");
-                Require(AutomationProperties.GetName(Status(window)) == Texts.T("admission.details.open", CountPhrases.AdmissionSummary(6, 0, 2)), "The result counters changed.");
+                Require(AutomationProperties.GetName(Status(window)) == PlatformKeyNames.AdmissionDetailsOpen(CountPhrases.AdmissionSummary(6, 0, 2)), "The result counters changed.");
                 Require(report.Text!.Split('\n').Length == 8, "The unfiltered report does not list all eight results.");
                 problemsOnly.IsChecked = true;
                 Require(report.Text!.Split('\n').Length == 2 && window.AdmissionFlyoutForTests.IsOpen,
@@ -406,7 +406,7 @@ internal static class DownloadsFeedbackChecks
             {
                 Require(!window.FindControl<Button>("CopyAllUrlsButton")!.IsVisible && !window.FindControl<Button>("DownloadsColumnsButton")!.IsVisible,
                     "An empty Downloads page still shows its list tools.");
-                Require(window.FindControl<TextBlock>("ThreadsEmptyState")!.Text == Texts.T("downloads.empty"), "The empty guide changed text.");
+                Require(window.FindControl<TextBlock>("ThreadsEmptyState")!.Text == Texts.T("emptyState.downloads.description"), "The empty guide changed text.");
             }
             noteStart.Invoke(window, null);
             DesktopThreadEntry entry = SnapshotFixtures.Thread(98961, "98961", "Hint fixture");

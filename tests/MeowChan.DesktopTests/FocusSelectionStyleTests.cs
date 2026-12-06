@@ -102,11 +102,36 @@ public sealed class FocusSelectionStyleTests
     {
         Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.tile-selection-check", "Background"));
         Assert.Equal("{DynamicResource Workspace.OnAccent}", Setting("Path.tile-selection-glyph", "Stroke"));
+        Assert.Equal("{DynamicResource Workspace.Accent}", Setting("Border.tile-selection-ring", "BorderBrush"));
+        Assert.Equal("{StaticResource Workspace.Radius.None}", Setting("Border.tile-selection-ring", "CornerRadius"));
         foreach (string theme in new[] { "Dark", "Light" })
             Assert.True(Contrast(theme, "Workspace.OnAccent", "Workspace.Accent") >= 4.5, theme + ": the check on the accent");
-        foreach (string selector in new[] { "Border.tile-selection-check", "Path.tile-selection-glyph" })
+        foreach (string selector in new[] { "Border.tile-selection-check", "Path.tile-selection-glyph", "Border.tile-selection-ring" })
             Assert.DoesNotContain(Styles().Elements(A + "Style").Single(style => (string?)style.Attribute("Selector") == selector).Elements(A + "Setter"),
                 setter => (string?)setter.Attribute("Property") == "Transitions");
+    }
+
+    [Fact]
+    public void TheMediaTileGridIsExemptFromTheGenericRowStates()
+    {
+        // Astra review UIX-13 (1.2.0 blocker for the grid): the four generic row states are declared after the grid's own style and won at
+        // equal priority, so every realized media tile got their 11/7 padding and 1-dip edge, and once selected the 3-dip bar with another
+        // padding: a wider visible gap and content that moved. Each generic list selector now excludes the grid (the measured proof is
+        // MediaLibraryBadgeTests.AdjacentRealizedTilesKeepTheConfiguredGapBeforeAndAfterSelection).
+        const string Generic = "ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid)";
+        XElement[] generic = Styles().Elements(A + "Style")
+            .Where(style => ((string?)style.Attribute("Selector"))!.Contains("ListBox:not(.workspace-selection-bar)", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(4, generic.Length); // rest, pointer-over, pressed, selected
+        Assert.All(generic, style => Assert.Contains(Generic, (string)style.Attribute("Selector")!));
+
+        const string Grid = "ListBox.media-tile-grid:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item)";
+        Assert.Equal("0", Setting(Grid, "Padding"));
+        Assert.Equal("0", Setting(Grid, "BorderThickness"));
+        Assert.Equal("0", Setting(Grid, "Margin"));
+        XElement selected = Assert.Single(Styles().Elements(A + "Style").Where(style => (string?)style.Attribute("Selector") == Grid + ":selected"));
+        // The only selected state of the grid is its fill; the tile itself draws the square ring.
+        Assert.Equal(new[] { "Background" }, selected.Elements(A + "Setter").Select(setter => (string?)setter.Attribute("Property")).ToArray());
+        Assert.Equal("{DynamicResource Workspace.AccentSurface}", (string?)Assert.Single(selected.Elements(A + "Setter")).Attribute("Value"));
     }
 
     [Fact]

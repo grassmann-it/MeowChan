@@ -106,7 +106,8 @@ public sealed partial class MediaPage
     // Taken on the UI thread: the published base, when this presentation only follows a change of the own tags.
     private PresentBase? CaptureTagBase(PresentInputs inputs)
     {
-        if (!inputs.KeepView || _lastPresent is not { } last) return null;
+        if (!inputs.KeepView || inputs.CollectionMembers is not null || _lastPresent is not { } last
+            || last.Inputs.CollectionMembers is not null) return null;
         MediaLibraryUserData before = last.Inputs.UserData, after = inputs.UserData;
         if (ReferenceEquals(before, after) || before.TagSnapshot is null || after.TagSnapshot is null
             || ReferenceEquals(before.TagSnapshot, after.TagSnapshot)) return null;
@@ -130,7 +131,8 @@ public sealed partial class MediaPage
             || !ReferenceEquals(input.Audio, before.Audio)) return null;
         if (input.Sort == MediaLibrarySort.TagCount || filter.TextWords.Count > 0 || old.BoundaryHidden > 0) return null;
         if (input.PageTerms != null || before.PageTerms != null || input.ResolveAlbum != null || before.ResolveAlbum != null
-            || input.OrientationMatches != null || before.OrientationMatches != null) return null;
+            || input.OrientationMatches != null || before.OrientationMatches != null
+            || input.RejectsOnly || before.RejectsOnly) return null;
         if (MediaLibraryTagDelta.Between(before.UserData, input.UserData) is not { } delta) return null;
 
         HashSet<MediaLibraryEntry> left = new(ReferenceEqualityComparer.Instance);

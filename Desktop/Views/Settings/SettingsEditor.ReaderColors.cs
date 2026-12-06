@@ -15,7 +15,12 @@ public partial class SettingsEditor
     public SettingsChoice? SelectedReaderColorScheme
     {
         get => _selectedReaderColorScheme;
-        set => SetField(ref _selectedReaderColorScheme, value, nameof(SelectedReaderColorScheme));
+        set
+        {
+            if (_selectedReaderColorScheme == value) return;
+            SetField(ref _selectedReaderColorScheme, value, nameof(SelectedReaderColorScheme));
+            if (!_refreshingLanguageLabels) RaisePersonalAppearanceResetAvailability();
+        }
     }
 
     public IReadOnlyList<SettingsChoice> ReaderColorSchemeChoices { get; private set; } = Array.Empty<SettingsChoice>();

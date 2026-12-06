@@ -35,6 +35,7 @@ public partial class MainWindow
         };
         // One quiet information notification per finished automatic check that queued new originals.
         _session.BooruWatcherQueued += OnBooruWatcherQueued;
+        _session.BooruDownloadsCompleted += NotifyBackgroundBooruDownloadsCompleted;
         _session.BooruChanged += OnBooruChanged;
         InitializeBooruMedia();
         BooruPageHost.PropertyChanged += (_, e) =>
@@ -46,6 +47,7 @@ public partial class MainWindow
         Closed += (_, _) =>
         {
             _session.BooruWatcherQueued -= OnBooruWatcherQueued;
+            _session.BooruDownloadsCompleted -= NotifyBackgroundBooruDownloadsCompleted;
             _session.BooruChanged -= OnBooruChanged;
             _booruAddLifetime.Cancel();
         };

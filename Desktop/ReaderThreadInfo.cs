@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Gallery;
+using MeowChan.Interfaces;
 
 namespace MeowChan.Desktop;
 
@@ -72,5 +73,83 @@ internal sealed record ReaderThreadInfo(
             links.Values.OrderBy(link => link.Address.IdnHost, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(link => link.Address.AbsoluteUri, StringComparer.Ordinal)
                 .Select(link => new ReaderThreadLink(link.Address, link.PostIds)).ToArray());
+    }
+}
+
+/// <summary>One stored media file of the open thread (kind and size only; the paths stay with the page).</summary>
+internal readonly record struct ReaderThreadStoredFile(SavedMediaKind Kind, long Length);
+
+/// <summary>What the page already knows about the open thread without reading anything: the toggles and the user's own tags.</summary>
+internal sealed record ReaderThreadStatus(bool? Watched, bool? Favorite, IReadOnlyList<string> OwnTags, int? BookmarkCount = null)
+{
+    internal static readonly ReaderThreadStatus Unknown = new(null, null, Array.Empty<string>());
+}
+
+/// <summary>
+/// The thread overview of the reader's thread-info popover: identity, state, time span and plain counts. Pure: it is computed from the
+/// thread read the reader already holds (<see cref="ReaderPostProjection"/>), the content index (<see cref="ReaderThreadInfo"/>) and
+/// what the page hands in. It reads no file and touches no UI, so it may run on any thread.
+/// </summary>
+internal sealed record ReaderThreadOverview(
+    ResourceId Id, string Title, ThreadSourceState SourceState, bool CaptureEnabled, bool? Watched, bool? Favorite,
+    DateTimeOffset? FirstPostAt, DateTimeOffset? LastPostAt, int ActiveDays, DateTimeOffset? LastCapturedAt, long Revision,
+    int TotalPosts, int ShownPosts, int HiddenPosts, int StubPosts,
+    int MediaCount, int ImageCount, int VideoCount, long? MediaBytes,
+    int LinkCount, int DomainCount, int? AuthorCount,
+    IReadOnlyList<string> OwnTags, int? BookmarkCount)
+{
+    /// <summary>
+    /// <paramref name="files"/> is the thread's stored media (null while the inventory is not loaded: the counts then fall back to the captured
+    /// attachments of <paramref name="info"/> and the size stays unknown).
+    /// </summary>
+    internal static ReaderThreadOverview Create(ReaderPostProjection projection, ReaderThreadInfo info,
+        IReadOnlyList<ReaderThreadStoredFile>? files, ReaderThreadStatus status, CancellationToken cancellationToken)
+    {
+        ArchivedThreadView thread = projection.Thread;
+        ArchiveThreadSummary summary = thread.Summary;
+        DateTimeOffset? first = null, last = null;
+        HashSet<string> authors = new(StringComparer.Ordinal);
+        bool authorKnown = false;
+        IReadOnlyList<CapturedPost> posts = thread.Posts;
+        for (int index = 0; index < posts.Count; index++)
+        {
+            if ((index & 0xFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+            CapturedPost post = posts[index];
+            if (post.PostedAt is { } posted)
+            {
+                if (first == null || posted < first) first = posted;
+                if (last == null || posted > last) last = posted;
+            }
+            if (post.Fields.HasFlag(PostFieldPresence.Author))
+            {
+                authorKnown = true;
+                if (!string.IsNullOrWhiteSpace(post.Author)) authors.Add(post.Author.Trim());
+            }
+        }
+
+        int images, videos, total;
+        long? bytes;
+        if (files != null)
+        {
+            images = files.Count(file => file.Kind == SavedMediaKind.Image);
+            videos = files.Count(file => file.Kind == SavedMediaKind.Video);
+            total = files.Count;
+            bytes = files.Sum(file => file.Length);
+        }
+        else
+        {
+            images = info.Media.Count(item => item.Kind == SavedMediaKind.Image);
+            videos = info.Media.Count(item => item.Kind == SavedMediaKind.Video);
+            total = info.Media.Count;
+            bytes = null;
+        }
+
+        int shown = projection.Count;
+        return new(summary.Id, summary.Title, summary.SourceState, summary.CaptureEnabled, status.Watched, status.Favorite,
+            first, last, info.Days.Count(day => day.Day != null), summary.LastCapturedAt, summary.Revision,
+            summary.PostCount, shown, projection.HiddenCount, projection.StubCount,
+            total, images, videos, bytes,
+            info.Links.Count, info.Links.Select(link => link.Address.IdnHost).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+            authorKnown ? authors.Count : null, status.OwnTags, status.BookmarkCount);
     }
 }

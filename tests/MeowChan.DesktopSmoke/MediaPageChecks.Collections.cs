@@ -60,6 +60,33 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => !dialog.IsVisible && page.ShownEntries.Count == 1 && page.ShownEntries[0].PostId == "200");
             Require(page.CurrentFilter() is { Label: "blue", MinimumRating: 3 }, "The restarted page did not apply both saved filters.");
 
+            page.ResetFilters();
+            await UntilAsync(() => page.ShownEntries.Count == 3 && page.FilterRevision == page.PublishedFilterRevision);
+            MediaCollectionSnapshot beforeCheck = await session.MediaCollections.ReadAsync();
+            page.Grid.SelectedIndex = page.ShownEntries.ToList().FindIndex(entry => entry.PostId == "100");
+            Button check = C<Button>(page, "MediaCheckCollection");
+            await UntilAsync(() => check.IsEnabled);
+            if (check.IsEffectivelyVisible) SmokeActionClick.Execute(check);
+            else
+            {
+                Button more = C<Button>(page, "MediaSelectionMore");
+                MenuFlyout menu = (MenuFlyout)more.Flyout!;
+                menu.ShowAt(more);
+                SmokeActionClick.Execute(menu.Items.OfType<MenuItem>().Single(item => item.Name == check.Name));
+            }
+            await UntilAsync(() => shell.OwnedWindows.OfType<MediaCollectionsDialog>().Any(item => item.IsVisible));
+            MediaCollectionsDialog picker = shell.OwnedWindows.OfType<MediaCollectionsDialog>().Single(item => item.IsVisible);
+            Button open = C<Button>(picker, "MediaCollectionsOpen");
+            await UntilAsync(() => open.IsEnabled);
+            Require(!C<Button>(picker, "MediaCollectionsSaveCurrent").IsVisible, "The collection picker must offer a read-only check.");
+            SmokeActionClick.Execute(open);
+            await UntilAsync(() => !picker.IsVisible && page.ShownEntries.Count == 0 && page.FilterRevision == page.PublishedFilterRevision);
+            Require(page.CurrentFilter() is { Label: "blue", MinimumRating: 3 }, "Checking a drop must use the saved filters.");
+            RemoveChip(page.FilterChips, 0);
+            await UntilAsync(() => page.ShownEntries.Count == 1 && page.ShownEntries[0].PostId == "200");
+            Require((await session.MediaCollections.ReadAsync()).Identity == beforeCheck.Identity,
+                "Checking a drop must leave the saved collection intact.");
+
             dialog = await OpenAsync(shell, page, compact: true);
             SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsRename"));
             C<TextBox>(dialog, "MediaCollectionsName").Text = renamed;

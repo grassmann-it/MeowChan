@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
@@ -89,12 +90,15 @@ public partial class ReaderGroupsDialog : Window
         private readonly string? _raw;
         private readonly object?[] _arguments;
         private readonly long? _count;
-        private PresentationText(string? key, string? raw, object?[] arguments, long? count = null)
-        { _key = key; _raw = raw; _arguments = (object?[])arguments.Clone(); _count = count; }
+        internal bool IsError { get; }
+        private PresentationText(string? key, string? raw, object?[] arguments, long? count = null, bool isError = false)
+        { _key = key; _raw = raw; _arguments = (object?[])arguments.Clone(); _count = count; IsError = isError; }
         internal static PresentationText Localized(string key, params object?[] arguments) => new(key, null, arguments);
+        internal static PresentationText Error(string key, params object?[] arguments) => new(key, null, arguments, isError: true);
         /// <summary>A text whose plural form follows <paramref name="count"/>; {0} is the count unless arguments are given.</summary>
         internal static PresentationText Counted(string key, long count, params object?[] arguments) => new(key, null, arguments, count);
         internal static PresentationText Raw(string raw) => new(null, raw, Array.Empty<object?>());
+        internal static PresentationText RawError(string raw) => new(null, raw, Array.Empty<object?>(), isError: true);
         internal string Render() => _key == null ? _raw! : _count is { } count ? Texts.Count(_key, count, _arguments) : Texts.T(_key, _arguments);
     }
     // Only explicit host provenance is localized; legacy/raw text is never inferred from its contents.
@@ -199,7 +203,8 @@ public partial class ReaderGroupsDialog : Window
     // the same controls, names, draft and return offsets in a stacked workspace.
     private void ArrangeWorkspace()
     {
-        bool stacked = ClientSize.Width < 680;
+        double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
+        bool stacked = width < 680;
         Grid workspace = C<Grid>("GroupWorkspace");
         workspace.ColumnDefinitions = stacked
             ? new ColumnDefinitions("*")
@@ -212,6 +217,10 @@ public partial class ReaderGroupsDialog : Window
         workspace.RowDefinitions = new(stacked ? "Auto,*" : "*");
         ScrollViewer editor = C<ScrollViewer>("GroupEditorScroll");
         Grid.SetColumn(editor, stacked ? 0 : 1); Grid.SetRow(editor, stacked ? 1 : 0);
+        // Side-by-side: disable the outer editor scroll so GroupMembers and GroupCandidates grow with the window without nested scrolling.
+        editor.VerticalScrollBarVisibility = stacked ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        C<ListBox>("GroupMembers").MaxHeight = stacked ? 160 : double.PositiveInfinity;
+        C<ListBox>("GroupCandidates").MaxHeight = stacked ? 140 : double.PositiveInfinity;
         C<ListBox>("Groups").Height = double.NaN;
         C<ListBox>("Groups").MaxHeight = stacked ? 104 : double.PositiveInfinity;
     }
@@ -408,7 +417,7 @@ public partial class ReaderGroupsDialog : Window
             _ = SearchAsync();
         }
         catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { }
-        catch (Exception exception) { ShowMessage(PresentationText.Localized("readerGroups.loadFailed", exception.Message)); }
+        catch (Exception exception) { ShowMessage(PresentationText.Error("readerGroups.loadFailed", exception.Message)); }
         finally
         {
             _busy = false; RefreshActions();
@@ -435,7 +444,7 @@ public partial class ReaderGroupsDialog : Window
             }
         }
     }
-    private static PresentationText LoadError(ReaderGroupsLoadResult loaded) => PresentationText.Localized(loaded.State switch
+    private static PresentationText LoadError(ReaderGroupsLoadResult loaded) => PresentationText.Error(loaded.State switch
     {
         ReaderGroupsLoadState.FutureVersion => "readerGroups.futureVersion",
         ReaderGroupsLoadState.RecoveryAvailable => "readerGroups.recoveryAvailable",
@@ -456,11 +465,11 @@ public partial class ReaderGroupsDialog : Window
         {
             _conflict = true;
             try { _loaded = await _host.LoadReaderGroupsAsync(_lifetime.Token); } catch (Exception) { /* Retain draft even if reload fails. */ }
-            ShowMessage(PresentationText.Localized("readerGroups.conflict"));
+            ShowMessage(PresentationText.Error("readerGroups.conflict"));
         }
         catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { }
-        catch (ProfileBackupBlockedException blocked) { failed = true; ShowMessage(PresentationText.Localized("readerGroups.saveFailed", StoreBackupBlockedText.For(blocked))); C<TextBox>("GroupName").Focus(); }
-        catch (Exception exception) { failed = true; ShowMessage(PresentationText.Localized("readerGroups.saveFailed", exception.Message)); C<TextBox>("GroupName").Focus(); }
+        catch (ProfileBackupBlockedException blocked) { failed = true; ShowMessage(PresentationText.Error("readerGroups.saveFailed", StoreBackupBlockedText.For(blocked))); C<TextBox>("GroupName").Focus(); }
+        catch (Exception exception) { failed = true; ShowMessage(PresentationText.Error("readerGroups.saveFailed", exception.Message)); C<TextBox>("GroupName").Focus(); }
         finally { _busy = false; RefreshActions(); if (failed && !_closed) C<TextBox>("GroupName").Focus(); }
     }
     private async Task RecoverAsync()
@@ -486,9 +495,9 @@ public partial class ReaderGroupsDialog : Window
             ReaderGroupCandidate[] missing = members.Where(item => !item.HasLocalPosts).ToArray();
             ResourceId[] available = members.Where(item => item.HasLocalPosts).Select(item => item.Id).ToArray();
             string detail = string.Join("\n", missing.Select(item => Identity(item.Id)));
-            if (available.Length == 0) { ShowMessage(PresentationText.Localized("readerGroups.noReadable", detail)); return; }
+            if (available.Length == 0) { ShowMessage(PresentationText.Error("readerGroups.noReadable", detail)); return; }
             if (missing.Length > 0 && !await ConfirmAsync(PresentationText.Counted("readerGroups.missingMembers", missing.Length, missing.Length, detail),
-                PresentationText.Localized("readerGroups.readAvailable"))) return;
+                PresentationText.Localized("readerGroups.readAvailable"), danger: false)) return;
             if (_closed) return;
             ReaderGroupsDialogOrigin origin = new(group.Id, SelectedMember, C<ScrollViewer>("GroupEditorScroll").Offset,
                 (FocusManager?.GetFocusedElement() as Control)?.Name, ListOffset("Groups"), ListOffset("GroupMembers"));
@@ -524,11 +533,11 @@ public partial class ReaderGroupsDialog : Window
         if (_busy || _confirming || _closed || !await DiscardAsync()) return;
         _allowClose = true; Close();
     }
-    private async Task<bool> ConfirmAsync(PresentationText message, PresentationText confirm, PresentationText? cancel = null)
+    private async Task<bool> ConfirmAsync(PresentationText message, PresentationText confirm, PresentationText? cancel = null, bool danger = true)
     {
         if (_confirming || _closed) return false;
         _confirming = true; RefreshActions();
-        try { return await ReaderGroupsPrompt.ShowAsync(this, message, confirm, cancel ?? PresentationText.Localized("readerGroups.cancel")); }
+        try { return await ReaderGroupsPrompt.ShowAsync(this, message, confirm, cancel ?? PresentationText.Localized("readerGroups.cancel"), danger); }
         finally { _confirming = false; RefreshActions(); }
     }
 
@@ -635,13 +644,18 @@ public partial class ReaderGroupsDialog : Window
     private static string Identity(ResourceId id) => $"{id.Source}/{id.Board}/{id.Thread}";
     private static MemberRow Member(ReaderGroupCandidate item)
     { var row = new MemberRow(item); row.Refresh(); return row; }
-    private void ShowMessage(string text) => ShowMessage(PresentationText.Raw(text));
+    private void ShowMessage(string text) => ShowMessage(PresentationText.RawError(text));
     private void ShowMessage(PresentationText text)
     { if (!_closed) { _message = text; RenderPresentation(); } }
     private void RenderPresentation()
     {
         if (_closed) return;
         C<TextBlock>("GroupMessage").Text = _message?.Render();
+        string? message = C<TextBlock>("GroupMessage").Text;
+        bool error = _message?.IsError == true && !string.IsNullOrEmpty(message);
+        C<TextBlock>("GroupError").Text = error ? message : "";
+        C<Border>("DialogFrameErrorStrip").IsVisible = error;
+        C<Border>("DialogFrameHeader").IsVisible = !error && !string.IsNullOrEmpty(message);
         C<TextBlock>("GroupSearchStatus").Text = _searchStatus?.Render();
     }
 }
@@ -649,25 +663,17 @@ public partial class ReaderGroupsDialog : Window
 internal static class ReaderGroupsPrompt
 {
     internal static async Task<bool> ShowAsync(Window owner, ReaderGroupsDialog.PresentationText message,
-        ReaderGroupsDialog.PresentationText accept, ReaderGroupsDialog.PresentationText cancel)
+        ReaderGroupsDialog.PresentationText accept, ReaderGroupsDialog.PresentationText cancel, bool danger = true)
     {
-        // Modals plan MD1: a small modal confirmation whose height follows the message.
-        Window prompt = DialogWindow.Create(Texts.T("readerGroups.title"), DialogSize.S, modal: true, heightToContent: true);
+        // R15 modal pass: delegate prompt chrome, danger styling, Escape and platform button order to DialogPrompt,
+        // while keeping synchronous language-change invalidation so stale-language prose can never be confirmed.
+        DialogPrompt.Parts parts = DialogPrompt.Build(Texts.T("readerGroups.title"), message.Render(), accept.Render(), cancel.Render(), danger);
+        Window prompt = parts.Window;
         bool closed = false;
         // Invalidate before dispatch: a queued click cannot approve old-language prose.
         using LanguageLifetime language = new(() =>
             Dispatcher.UIThread.Post(() => { if (!closed) prompt.Close(false); }));
-        prompt.Title = Texts.T("readerGroups.title");
-        Button yes = new() { Content = accept.Render() }, no = new() { Content = cancel.Render() };
-        yes.Click += (_, _) => prompt.Close(language.IsCurrent);
-        no.Click += (_, _) => prompt.Close(false);
         prompt.Closed += (_, _) => closed = true;
-        TextBlock text = new() { Text = message.Render(), TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(16, 0, 16, 16) };
-        // The title stands in the title bar only; accept is the primary action right-most, cancel stays the default focus.
-        DialogWindow.Frame(prompt, DialogFrame.Build(header: null, text, DialogFooter.Build(yes, new Control[] { no })), modal: true);
-        prompt.Opened += (_, _) => no.Focus();
-        // Fixed dialog dismissal, independent of all freely assigned application gestures.
-        DialogEscape.Attach(prompt, close: () => prompt.Close(false));
         try
         {
             if (!language.IsCurrent) return false;

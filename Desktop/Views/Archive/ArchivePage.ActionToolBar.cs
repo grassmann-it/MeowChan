@@ -28,7 +28,8 @@ public partial class ArchivePage
             more.Click += (_, _) =>
             {
                 if (PopupToggle.ConsumeActivation(more)
-                    || ReferenceEquals(_readerQuickSettings?.Flyout.Target, more) && DismissReaderQuickSettings())
+                    || ReferenceEquals(_readerQuickSettings?.Flyout.Target, more) && DismissReaderQuickSettings()
+                    || ReferenceEquals(_readerThreadInfo?.Target, more) && DismissReaderThreadInfo())
                     more.IsChecked = false;
             };
         };
@@ -50,6 +51,23 @@ public partial class ArchivePage
                 && !focused.IsVisualAncestorOf(anchor) && !toolbar.IsVisualAncestorOf(focused)) return;
             restoreFocus();
         }, DispatcherPriority.Input);
+    }
+
+    // R15: "Customize toolbar…" on every bar of the page (the menu on the bar and on its "More" popup).
+    private void InitializeToolbarCustomization()
+    {
+        foreach (ActionToolBar toolbar in new[] { ReaderToolbar, ReaderMediaTools, ReaderMediaActions, ArchiveResultActions, ArchiveHeaderActions })
+            ToolbarCustomizer.Attach(toolbar, () => ArchiveWorkView);
+    }
+
+    /// <summary>The person's toolbar layouts changed (saved, restored or loaded with the settings): every bar of the page applies them again.</summary>
+    internal void ApplyToolbarLayouts()
+    {
+        if (_ended) return;
+        _readerWorkViewGate.Reset();
+        _headerActionsGate.Reset();
+        ApplyReaderWorkView();
+        RefreshArchiveResultActions(); // also applies the header bar
     }
 
     private bool ResultActionsReady => _available && !_busy && !_ended && !IsFilenameSearchOpen;
@@ -141,8 +159,9 @@ public partial class ArchivePage
     private void RefreshArchiveResultActions()
     {
         ActionToolBar toolbar = ArchiveResultActions;
-        bool placementChanged = false;
-        foreach (object? item in toolbar.Items)
+        // R15: the person's order and label mode of this bar (before the loop: it may move the items).
+        bool placementChanged = ToolbarBarPresenter.Apply(toolbar);
+        foreach (object? item in toolbar.Items.Cast<object?>().ToArray())
         {
             if (item is SplitButton split)
             {

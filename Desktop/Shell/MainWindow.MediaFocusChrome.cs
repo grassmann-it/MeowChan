@@ -17,8 +17,6 @@ namespace MeowChan;
 // the footer and can opt into the same floating title bar.
 public partial class MainWindow
 {
-    private const double StatusStripHeight = 26, NavigationHeight = 52;
-
     // What the media page last reported; the shell does not read the page's own state.
     private bool _mediaFocusActive;
     private bool _mediaFocusFooterHidden, _mediaFocusHeaderHidden, _titleBarRevealed;
@@ -27,7 +25,7 @@ public partial class MainWindow
     private bool GalleryPictureOnly => _gallery?.IsPictureOnlySlideshow == true && !_gallerySuspended;
     private bool TitleBarFloats => _mediaFocusHeaderHidden || WindowState == WindowState.FullScreen;
 
-    /// <summary>The footer (status strip and navigation) is hidden by the media focus mode (smokes).</summary>
+    /// <summary>The footer band (status strip and navigation in one row, UIX-12) is hidden by the media focus mode (smokes).</summary>
     internal bool MediaFocusFooterHidden => _mediaFocusFooterHidden;
     /// <summary>The title bar is hidden by the media focus mode and floats over the page when shown (smokes).</summary>
     internal bool MediaFocusHeaderHidden => _mediaFocusHeaderHidden;
@@ -127,8 +125,9 @@ public partial class MainWindow
         }
         WorkspaceNavigation.IsVisible = !hideFooter;
         UpdateFooterStatusStrip();
-        WorkspaceRoot.RowDefinitions[3].Height = new GridLength(hideFooter ? 0 : NavigationHeight);
+        WorkspaceRoot.RowDefinitions[2].Height = hideFooter ? new GridLength(0) : WorkspaceMetrics.FooterBandRow;
         ApplyTitleBarPresentation();
+        UpdateWindowMaterial();
         if (moveFooterFocus) FocusWorkspaceContent();
     }
 

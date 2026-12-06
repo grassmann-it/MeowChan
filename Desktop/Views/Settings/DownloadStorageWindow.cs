@@ -33,7 +33,8 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private readonly CheckBox _booru = new() { Content = Texts.T("downloadStorage.booru") };
     private readonly CheckBox _privateDestination = new() { Content = TextLine(text: Texts.T("downloadStorage.privateDestination")) };
     private readonly TextBlock _privateHint = TextLine(text: Texts.T("downloadStorage.privateHint"));
-    private readonly ListBox _threads = new() { MaxHeight = 220 };
+    private readonly TextBlock _newOnlyHint = TextLine(text: Texts.T("downloadStorage.newOnlyHint"));
+    private readonly ListBox _threads = new();
     private readonly TextBlock _threadHint = TextLine();
     private readonly TextBlock _priority = TextLine();
     private readonly StackPanel _selection = new() { Spacing = 4 };
@@ -46,17 +47,23 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private readonly TextBlock _error = TextLine("DownloadStorageError");
     private readonly TextBlock _working = TextLine();
     private readonly TextBlock _destinationBlocked = TextLine();
+    private readonly Button _close = Action("Close", "action.close");
     private readonly Button _previewButton = IconButtons.WithText(Action("Preview", "downloadStorage.preview"), "eye");
-    private readonly Button _save = IconButtons.WithText(Action("Save", "downloadStorage.save"), "save");
+    // The primary and the destructive action stay text-only: the icon added nothing the label does not say.
+    private readonly Button _save = Action("Save", "downloadStorage.save");
     private readonly Button _copy = IconButtons.WithText(Action("Copy", "downloadStorage.copy"), "copy");
-    private readonly Button _move = IconButtons.WithText(Action("Move", "downloadStorage.move"), "arrow-right");
+    private readonly Button _move = Action("Move", "downloadStorage.move");
     private readonly Button _resume = IconButtons.WithText(Action("Resume", "downloadStorage.resume"), "play");
     private readonly Button _pause = IconButtons.WithText(Action("Pause", "downloadStorage.pause"), "pause");
     private readonly Button _end = IconButtons.WithText(Action("End", "downloadStorage.end"), "square");
     private readonly Button _release = IconButtons.WithText(Action("Release", "downloadStorage.release"), "minus");
+    private readonly Border _destinationBlockedCard;
     private DownloadStoragePreview? _preview;
+    // What the preview text currently shows, so a language change can render it again.
+    private DownloadStoragePreview? _renderedPreview;
     private DownloadStorageStatus? _status;
     private DownloadStorageThread[]? _candidates;
+    private string _volumeKey = "downloadStorage.volumeUnconfirmed";
     private Action? _cancelTransfer;
     private Action? _unsubscribeContentChanges;
     private long _contentRevision;
@@ -75,19 +82,24 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         DialogWindow.Configure(this, DialogSize.L, modal: true);
         AutomationProperties.SetAutomationId(this, "DownloadStorageWindow");
         AutomationProperties.SetAutomationId(_threads, "DownloadStorageThreads");
-        AutomationProperties.SetName(_threads, Texts.T("downloadStorage.threads"));
         AutomationProperties.SetAutomationId(_booru, "DownloadStorageIncludeBooru");
         AutomationProperties.SetAutomationId(_privateDestination, "DownloadStoragePrivateDestination");
-        AutomationProperties.SetName(_privateDestination, Texts.T("downloadStorage.privateDestination"));
-        AutomationProperties.SetHelpText(_privateDestination, Texts.T("downloadStorage.privateHint"));
-        AutomationProperties.SetHelpText(_newOnly, Texts.T("downloadStorage.newOnlyHint"));
         AutomationProperties.SetLiveSetting(_statusText, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_previewText, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_working, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_volumeStatus, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_destinationBlocked, AutomationLiveSetting.Assertive);
+        // Every line gets a class of the type scale; nothing stays at the inherited default.
+        _target.Classes.Add("workspace-meta");
+        _volumeStatus.Classes.Add("workspace-help");
+        _privateHint.Classes.Add("workspace-help");
+        _newOnlyHint.Classes.Add("workspace-help");
+        _threadHint.Classes.Add("workspace-field-label");
+        _priority.Classes.Add("workspace-meta");
+        _statusText.Classes.Add("workspace-meta"); _statusText.Classes.Add("tnum");
+        _previewText.Classes.Add("workspace-meta"); _previewText.Classes.Add("tnum");
         _volumeStatus.IsVisible = saveDestination == null;
-        _volumeStatus.Text = Texts.T(confirmedRoot == null ? "downloadStorage.volumeUnconfirmed" : "downloadStorage.volumeNotChecked");
+        _volumeKey = "downloadStorage." + (confirmedRoot == null ? "volumeUnconfirmed" : "volumeNotChecked");
         _checkVolume.IsVisible = saveDestination == null && confirmedRoot != null;
         if (confirmedRoot != null) _checkVolume.Click += async (_, _) => await CheckVolumeAsync(confirmedRoot);
         _threads.ItemTemplate = new FuncDataTemplate<DownloadStorageThread>((row, _) => row == null ? null : ThreadRow(row));
@@ -95,7 +107,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _selection.Children.Add(_threads);
         _selection.Children.Add(_priority);
         _choices.Children.Add(_newOnly);
-        _choices.Children.Add(TextLine(text: Texts.T("downloadStorage.newOnlyHint")));
+        _choices.Children.Add(_newOnlyHint);
         _choices.Children.Add(_active);
         _choices.Children.Add(_selection);
         _choices.Children.Add(_all);
@@ -104,7 +116,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _choices.Children.Add(_privateHint);
         _choices.Children.Add(_previewButton);
         _newOnly.IsVisible = saveDestination != null;
-        _choices.Children[1].IsVisible = saveDestination != null;
+        _newOnlyHint.IsVisible = saveDestination != null;
         _newOnly.IsChecked = saveDestination != null;
         _active.IsChecked = saveDestination == null;
         _newOnly.IsCheckedChanged += (_, _) => InvalidatePreview();
@@ -113,27 +125,38 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _booru.IsCheckedChanged += (_, _) => InvalidatePreview();
         _privateDestination.IsCheckedChanged += (_, _) => InvalidatePreview();
 
+        _destinationBlockedCard = DialogSections.WarningCard(_destinationBlocked);
         var statusActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _resume, _pause, _end, _release } };
-        var body = new StackPanel { Margin = new Thickness(16, 0, 16, 16), Spacing = 12,
-            Children = { _target, _volumeStatus, _checkVolume, _statusText, statusActions, _destinationBlocked, _choices, _previewText } };
-        Button close = Action("Close", "action.close");
-        close.Click += (_, _) => Close();
+        // Three quiet surfaces instead of one flat column: where the files go, what a running transfer is doing,
+        // and what the preview selected. The body scrolls as a whole, so the thread list needs no nested scroll.
+        var body = new StackPanel
+        {
+            Classes = { "workspace-dialog-content" },
+            Children =
+            {
+                DialogSections.Section(null, new StackPanel { Spacing = 8, Children = { _target, _volumeStatus, _checkVolume, _destinationBlockedCard } }),
+                DialogSections.Section(null, new StackPanel { Spacing = 8, Children = { _statusText, statusActions } }),
+                DialogSections.Section(null, new StackPanel { Spacing = 8, Children = { _choices, _previewText } })
+            }
+        };
+        _close.Click += (_, _) => Close();
         _save.Classes.Add("primary");
         _move.Classes.Add("danger");
-        DialogWindow.Frame(this, DialogFrame.Build(null, body,
-            DialogFooter.Build(_save, [close], _working, statusAbove: true, leading: [_copy, _move]), DialogFrame.ErrorStrip(_error)), modal: true);
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body),
+            DialogFooter.Build(_save, [_close], _working, statusAbove: true, leading: [_copy, _move]), DialogFrame.ErrorStrip(_error)), modal: true);
         DialogEscape.Attach(this, isBusy: () => _committingSettings);
         Closing += (_, e) => { if (_committingSettings && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true; };
         Closed += (_, _) =>
         {
             _closed = true;
+            Texts.Changed -= OnLanguageChanged;
             StopContentRefresh();
             _timer.Stop();
             if (!_disposed) _reads.Cancel();
         };
         Opened += async (_, _) =>
         {
-            close.Focus();
+            _close.Focus();
             if (_actions == null) return;
             _unsubscribeContentChanges = _actions.SubscribeToContentChanges?.Invoke(OnContentChanged);
             _timer.Start();
@@ -151,6 +174,43 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _pause.Click += async (_, _) => await PauseAsync();
         _end.Click += async (_, _) => await ConfirmEndAsync();
         _release.Click += async (_, _) => await ConfirmReleaseAsync();
+        Texts.Changed += OnLanguageChanged;
+        ApplyTexts();
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(() => { if (!_closed) ApplyTexts(); });
+
+    /// <summary>Re-applies every localized string: the dialog has no texts of its own to re-read later.</summary>
+    private void ApplyTexts()
+    {
+        if (_closed) return;
+        Title = Texts.T(_saveDestination == null ? "downloadStorage.manageTitle" : "downloadStorage.changeTitle");
+        _booru.Content = Texts.T("downloadStorage.booru");
+        _privateDestination.Content = Texts.T("downloadStorage.privateDestination");
+        AutomationProperties.SetName(_privateDestination, Texts.T("downloadStorage.privateDestination"));
+        AutomationProperties.SetHelpText(_privateDestination, Texts.T("downloadStorage.privateHint"));
+        _privateHint.Text = Texts.T("downloadStorage.privateHint");
+        _newOnlyHint.Text = Texts.T("downloadStorage.newOnlyHint");
+        AutomationProperties.SetHelpText(_newOnly, Texts.T("downloadStorage.newOnlyHint"));
+        SetMode(_newOnly, "downloadStorage.newOnly");
+        SetMode(_active, "downloadStorage.selected");
+        SetMode(_all, "downloadStorage.all");
+        AutomationProperties.SetName(_threads, Texts.T("downloadStorage.threads"));
+        _checkVolume.Content = Texts.T("downloadStorage.checkVolume");
+        _previewButton.Content = Texts.T("downloadStorage.preview");
+        _save.Content = Texts.T("downloadStorage.save");
+        _copy.Content = Texts.T("downloadStorage.copy");
+        _move.Content = Texts.T("downloadStorage.move");
+        _resume.Content = Texts.T("downloadStorage.resume");
+        _pause.Content = Texts.T("downloadStorage.pause");
+        _end.Content = Texts.T("downloadStorage.end");
+        _release.Content = Texts.T("downloadStorage.release");
+        _close.Content = Texts.T("action.close");
+        _volumeStatus.Text = Texts.T(_volumeKey);
+        if (_renderedPreview is { } rendered) _previewText.Text = RenderPreview(rendered);
+        // The thread rows come from the item template, so a language change rebuilds them.
+        if (_candidates != null) { _threads.ItemsSource = null; _threads.ItemsSource = _candidates; }
         RenderStatus();
         UpdateControls();
     }
@@ -159,7 +219,8 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     {
         if (_closed || !_checkVolume.IsEnabled) return;
         _checkVolume.IsEnabled = false;
-        _volumeStatus.Text = Texts.T("downloadStorage.volumeChecking");
+        _volumeKey = "downloadStorage.volumeChecking";
+        _volumeStatus.Text = Texts.T(_volumeKey);
         try
         {
             DownloadDestinationResult observed = await DownloadDestinationValidator.Shared.ReadVolumeAsync(
@@ -169,7 +230,8 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
                 ? actual.Volume == confirmedRoot.Volume ? "volumeMatched" : "volumeMismatch"
                 : observed.Status is DownloadDestinationStatus.Busy or DownloadDestinationStatus.TimedOut
                     ? "volumeCheckIncomplete" : "volumeUnavailable";
-            _volumeStatus.Text = Texts.T("downloadStorage." + key);
+            _volumeKey = "downloadStorage." + key;
+            _volumeStatus.Text = Texts.T(_volumeKey);
         }
         finally
         {
@@ -247,6 +309,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private void InvalidatePreview()
     {
         _preview = null;
+        _renderedPreview = null;
         _previewText.Text = null;
         UpdateControls();
     }
@@ -261,6 +324,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _destinationBlocked.IsVisible = HasNewDestination && _statusKnown && CurrentOperationNeedsOtherDestination;
         if (_destinationBlocked.IsVisible)
             _destinationBlocked.Text = Texts.T("downloadStorage.destinationBlocked", _status!.Destination);
+        _destinationBlockedCard.IsVisible = _destinationBlocked.IsVisible;
         _choices.IsVisible = _actions != null || HasNewDestination;
         _choices.IsEnabled = !_busy;
         _active.IsEnabled = _all.IsEnabled = CanPlan;
@@ -307,7 +371,9 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
                 _threads.ItemsSource = _candidates;
             }
             else _preview = result;
-            _previewText.Text = !all && request.Threads.Count == 0 && result.Findings.Count == 0 ? null : RenderPreview(result);
+            bool show = !(!all && request.Threads.Count == 0 && result.Findings.Count == 0);
+            _renderedPreview = show ? result : null;
+            _previewText.Text = show ? RenderPreview(result) : null;
         });
     }
 
@@ -326,7 +392,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         {
             await _saveDestination!();
             DestinationSaved = true;
-            _newOnly.IsVisible = _choices.Children[1].IsVisible = false;
+            _newOnly.IsVisible = _newOnlyHint.IsVisible = false;
         }
         finally { _committingSettings = false; }
     }
@@ -487,10 +553,16 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
 
     private static RadioButton Mode(string id, string label)
     {
-        RadioButton result = new() { GroupName = "DownloadStorageScope", Content = TextLine(text: Texts.T(label)) };
+        RadioButton result = new() { GroupName = "DownloadStorageScope" };
         AutomationProperties.SetAutomationId(result, "DownloadStorage" + id);
-        AutomationProperties.SetName(result, Texts.T(label));
+        SetMode(result, label);
         return result;
+    }
+
+    private static void SetMode(RadioButton mode, string label)
+    {
+        mode.Content = Texts.T(label);
+        AutomationProperties.SetName(mode, Texts.T(label));
     }
 
     private static Button Action(string id, string label)

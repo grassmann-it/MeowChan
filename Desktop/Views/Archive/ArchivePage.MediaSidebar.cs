@@ -431,8 +431,13 @@ public partial class ArchivePage
             // The archive view keeps the archive split's gap on both sides of the splitter.
             if (!large) host.ColumnSpacing = shown ? ReaderMediaSidebarRules.ArchiveViewGap : 0;
         }
+        bool wasSidebarVisible = sidebar.IsVisible;
         splitter.IsVisible = shown;
         sidebar.IsVisible = shown;
+        if (shown && !wasSidebarVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.RevealDock(sidebar, _mediaSidebarRight ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
+        else if (!shown && wasSidebarVisible)
+            MeowChan.Desktop.Motion.CompositionMotion.ResetDock(sidebar);
         // In the large reader the sidebar's border faces the posts; in the archive view it is a card of its own.
         if (large) sidebar.BorderThickness = new Thickness(_mediaSidebarRight ? 1 : 0, 0, _mediaSidebarRight ? 0 : 1, 0);
         UpdateLargeReaderTabScope(shown);
@@ -983,6 +988,8 @@ public partial class ArchivePage
             Padding = new Thickness(8),
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             [!TemplatedControl.FontSizeProperty] = ArchivePosts[!TemplatedControl.FontSizeProperty],
+            [!ReaderBodyTextBlock.LineHeightFactorProperty] = ArchivePosts[!ReaderBodyTextBlock.LineHeightFactorProperty],
+            [!ReaderBodyTextBlock.LineHeightPercentProperty] = ArchivePosts[!ReaderBodyTextBlock.LineHeightPercentProperty],
             [!ReaderBodyTextBlock.SpoilerModeProperty] = ArchivePosts[!ReaderBodyTextBlock.SpoilerModeProperty]
         };
         ScrollViewer detail = new()
@@ -1190,6 +1197,7 @@ public partial class ArchivePage
     // (they wait while a shown image is decoded) and given back at once: one step later they show from memory.
     private async Task PreloadMediaSidebarNeighboursAsync(ArchivePostRow post, (double Width, double Height) target, CancellationToken token)
     {
+        using var reads = MeasurePreviewReads?.Invoke();
         List<ArchiveAttachmentRow> neighbours = new();
         if (_sidebarIndex + 1 < post.Attachments.Count) neighbours.Add(post.Attachments[_sidebarIndex + 1]);
         if (ArchivePosts.ItemsSource is ReaderPostRows rows && rows.IndexOf(post) is >= 0 and var at)

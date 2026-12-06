@@ -3,11 +3,13 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Persistence;
 using MeowChan.Testing;
 using Texts = MeowChan.Desktop.Localization.Texts;
@@ -92,6 +94,9 @@ internal static class ArchiveFilterSurfaceChecks
         Rect client = new(default, host.ClientSize);
 
         Require(filters.IsChecked != true && !surface.IsEffectivelyVisible, state + ": filter surface is open before the toggle.");
+        Require(filters.GetVisualDescendants().OfType<Border>().Any(icon => icon.IsEffectivelyVisible
+            && icon.OpacityMask is ImageBrush { Source: not null } && MenuIcons.KeyOf(icon) == "filter"),
+            state + ": the filter toggle does not show the funnel.");
         Rect resultsClosed = Bounds(results);
         Require(Bounds(filters).Height <= 48, state + ": the collapsed filter toggle still reserves field height.");
 

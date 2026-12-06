@@ -88,6 +88,21 @@ only when one is needed, for example when a change takes effect after a restart.
 A pending update alone is not a warning. Expand **Older builds (n)** to inspect
 other builds without changing the active one.
 
+Bundled source plugins can share worker processes to save memory (configured
+under **Settings → Storage and limits → Advanced: plugin processes**, default
+**8**, range **1–32**; own builds, marketplace packages, filters and taggers
+always run in their own process). If a worker exits unexpectedly or loses its
+channel, the host restarts it automatically in the background with shared
+backoff (**1 / 5 / 30 s**) and restart limits; regular disable/unload and
+shutdown never trigger restarts. When consecutive failures exhaust the restart
+budget, the status card offers an explicit **Retry** action. When repeated
+crashes in a shared worker can be attributed unambiguously to one active plugin
+slot, that build runs in its own process for the rest of the session so sibling
+entries stay undisturbed (**Shared worker crashes before isolation**, default
+**2**, range **2–10**; applies after restart). The Plugins page distinguishes
+live isolation (**Runs in its own process after repeated crashes**) from
+pending isolation (**Scheduled to use its own process at the next start**).
+
 Expand **Developer details** for technical information, **Copy technical details**
 and source editing/testing tools. Ordinary plugin use does not require opening
 this section. To add or edit a trusted `.cs` source, follow the next sections.
@@ -434,3 +449,6 @@ catalog](../../Desktop/Localization/SourcesCatalog.cs).
 | Revoke access | Zugriff widerrufen |
 | Experimental | Experimentell |
 | Allow provider size and MD5 mismatches | Abweichende Anbietergröße und MD5 zulassen |
+| Shared worker crashes before isolation | Abstürze im gemeinsamen Worker bis zur Isolation |
+| Runs in its own process after repeated crashes | Läuft nach wiederholten Abstürzen im eigenen Prozess |
+| Scheduled to use its own process at the next start | Eigener Prozess für den nächsten Start vorgesehen |

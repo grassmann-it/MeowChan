@@ -13,11 +13,24 @@ internal static class GallerySidebarOriginal
     internal static Task<Stream> OpenAsync(GalleryEntry entry, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (entry.Manifest.FindById(entry.Asset.AssetId) != entry.Asset)
-            throw new InvalidDataException("The requested original does not belong to this manifest.");
+        RequireManifestEntry(entry);
         VerifiedFileMemo memo = GalleryImageCache.Shared.VerifiedFiles;
         return OperatingSystem.IsWindows() ? OpenWindowsAsync(entry, memo, token)
             : entry.Manifest.OpenSessionVerifiedReadAsync(entry.Asset.AssetId, memo, token);
+    }
+
+    internal static Task<Stream> OpenBufferedAsync(GalleryEntry entry, long maximumBytes, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        RequireManifestEntry(entry);
+        return entry.Manifest.OpenBufferedVerifiedReadAsync(entry.Asset.AssetId, maximumBytes, token,
+            GalleryImageCache.Shared.VerifiedFiles);
+    }
+
+    private static void RequireManifestEntry(GalleryEntry entry)
+    {
+        if (entry.Manifest.FindById(entry.Asset.AssetId) != entry.Asset)
+            throw new InvalidDataException("The requested original does not belong to this manifest.");
     }
 
     private static async Task<Stream> OpenWindowsAsync(GalleryEntry entry, VerifiedFileMemo memo, CancellationToken token)

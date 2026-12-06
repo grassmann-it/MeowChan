@@ -33,7 +33,8 @@ internal sealed record GalleryPlaybackPreferences(
     int VideoRepeats = Config.GallerySlideshowVideoRepeatsDefault,
     bool PauseOnFocusLoss = false,
     bool PictureOnly = false,
-    GallerySlideshowOrder Order = GallerySlideshowOrder.View)
+    GallerySlideshowOrder Order = GallerySlideshowOrder.View,
+    bool KeepVideoSpeed = false)
 {
     internal const int ImageSecondsMinimum = 1, ImageSecondsMaximum = 300;
 
@@ -70,7 +71,8 @@ internal sealed record GalleryPlaybackPreferences(
         config.GallerySlideshowSeconds, config.GalleryMediaFocus, config.GalleryOverlayControls,
         config.GalleryAutoHideControls, config.GalleryOverlayPostContext, config.GalleryVideoRepeat,
         ParseVideoRule(config.GallerySlideshowVideoRule), config.GallerySlideshowVideoSeconds, config.GallerySlideshowVideoRepeats,
-        config.GalleryPauseOnFocusLoss, config.GallerySlideshowPictureOnly, ParseOrder(config.GallerySlideshowOrder)).Normalize();
+        config.GalleryPauseOnFocusLoss, config.GallerySlideshowPictureOnly, ParseOrder(config.GallerySlideshowOrder),
+        config.GalleryKeepVideoSpeed).Normalize();
 
     internal void ApplyChangesTo(Config config, GalleryPlaybackPreferences baseline)
     {
@@ -88,6 +90,7 @@ internal sealed record GalleryPlaybackPreferences(
         }
         if (edited.OverlayPostContext != baseline.OverlayPostContext) config.GalleryOverlayPostContext = edited.OverlayPostContext;
         if (edited.VideoRepeat != baseline.VideoRepeat) config.GalleryVideoRepeat = edited.VideoRepeat;
+        if (edited.KeepVideoSpeed != baseline.KeepVideoSpeed) config.GalleryKeepVideoSpeed = edited.KeepVideoSpeed;
         if (edited.VideoRule != baseline.VideoRule) config.GallerySlideshowVideoRule = edited.VideoRule.ToString();
         if (edited.VideoSeconds != baseline.VideoSeconds) config.GallerySlideshowVideoSeconds = edited.VideoSeconds;
         if (edited.VideoRepeats != baseline.VideoRepeats) config.GallerySlideshowVideoRepeats = edited.VideoRepeats;
@@ -106,6 +109,7 @@ internal sealed record GalleryPlaybackPreferences(
         config.GalleryAutoHideControls = normalized.AutoHideControls;
         config.GalleryOverlayPostContext = normalized.OverlayPostContext;
         config.GalleryVideoRepeat = normalized.VideoRepeat;
+        config.GalleryKeepVideoSpeed = normalized.KeepVideoSpeed;
         config.GallerySlideshowVideoRule = normalized.VideoRule.ToString();
         config.GallerySlideshowVideoSeconds = normalized.VideoSeconds;
         config.GallerySlideshowVideoRepeats = normalized.VideoRepeats;

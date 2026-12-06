@@ -115,7 +115,7 @@ public partial class ArchivePage
         if (anchor == null || anchor.Thread.Thread == null) return;
         _readingPositionStatus.IsVisible = false;
         // The title is a local snapshot for the reading history list; it is the open thread's own title.
-        string? title = _thread != null && _thread.Summary.Id == anchor.Thread ? LocalReadingPosition.CleanTitle(_thread.Summary.Title) : null;
+        string? title = _thread != null && _thread.Summary.Id == anchor.Thread ? LocalReadingPosition.CleanTitle(_thread.DisplayTitle) : null;
         ConsciousReadingPositionChanged?.Invoke(new LocalReadingPosition(anchor.Thread.Source, anchor.Thread.Board,
             anchor.Thread.Thread, anchor.PostId, anchor.Top, anchor.SelectedPostId, title));
     }

@@ -44,9 +44,9 @@ internal static class ImageOrientation
     internal static string Classify(PixelSize shown) =>
         shown.Width <= 0 || shown.Height <= 0 ? "unknown" : shown.Width == shown.Height ? "square" : shown.Width > shown.Height ? "landscape" : "portrait";
 
-    // The existing gallery inspection ceiling is also a technical allocation guard here: some thumbnail callers do not inspect
-    // first. At four bytes per pixel a buffer is at most 320 MB; all stride/index arithmetic then fits in a signed Int32.
-    internal const long MaximumPixels = 80_000_000;
+    // Keep the original ceiling for other callers. The gallery can opt into a separately bounded limit (at most 480 MB per
+    // 32-bit pixel buffer); all stride/index arithmetic still fits in a signed Int32.
+    internal const long MaximumPixels = Config.GalleryImageMegapixelsDefault * 1_000_000L;
 
     /// <summary>
     /// <paramref name="source"/> shown upright. The very instance when nothing has to move; otherwise a new bitmap that the caller
@@ -64,9 +64,9 @@ internal static class ImageOrientation
     }
 
     /// <summary>Move the pixels into an already allocated, distinct destination, respecting both row strides. No pixel allocation.</summary>
-    internal static void Apply(SKBitmap source, SKBitmap target, SKEncodedOrigin origin)
+    internal static void Apply(SKBitmap source, SKBitmap target, SKEncodedOrigin origin, long maximumPixels = MaximumPixels)
     {
-        ValidateSize(new PixelSize(source.Width, source.Height));
+        ValidateSize(new PixelSize(source.Width, source.Height), maximumPixels);
         if (source.BytesPerPixel != 4 || target.BytesPerPixel != 4 || source.ColorType != target.ColorType || source.AlphaType != target.AlphaType)
             throw new ArgumentException("Orientation requires matching 32-bit pixel formats.");
         if (new PixelSize(target.Width, target.Height) != DisplaySize(source.Width, source.Height, origin))
@@ -112,21 +112,21 @@ internal static class ImageOrientation
     /// no pixels and does not own/free them. Dispose the view and lock before publishing the Bitmap; dispose the Bitmap on failure.
     /// The whole-buffer fallback needs only decoded + displayed, not decoded + rotated + Avalonia's copied display buffer.
     /// </summary>
-    internal static Bitmap CopyUpright(SKBitmap source, SKEncodedOrigin origin)
+    internal static Bitmap CopyUpright(SKBitmap source, SKEncodedOrigin origin, long maximumPixels = MaximumPixels)
     {
         if (!NeedsTransform(origin)) return CopyPixels(source);
         return FillDisplayBuffer(DisplaySize(source.Width, source.Height, origin), target =>
         {
-            Apply(source, target, origin);
+            Apply(source, target, origin, maximumPixels);
             return true;
-        }) ?? throw Unsupported();
+        }, maximumPixels) ?? throw Unsupported();
     }
 
     // JPEG originals can be oriented one scanline at a time. No full stored-order bitmap is needed, even at 100% zoom.
     // Other codecs, unsupported scanline modes and incomplete input take the bounded whole-buffer fallback exactly once.
-    internal static Bitmap? TryDecodeScanlines(SKCodec codec)
+    internal static Bitmap? TryDecodeScanlines(SKCodec codec, long maximumPixels = MaximumPixels)
     {
-        ValidateSize(new PixelSize(codec.Info.Width, codec.Info.Height));
+        ValidateSize(new PixelSize(codec.Info.Width, codec.Info.Height), maximumPixels);
         if (codec.EncodedFormat != SKEncodedImageFormat.Jpeg) return null;
         SKImageInfo info = new(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
         if (codec.StartScanlineDecode(info) != SKCodecResult.Success ||
@@ -146,12 +146,12 @@ internal static class ImageOrientation
                 CopyRow(from, to, origin0 + outputY * yStep, xStep);
             }
             return true;
-        });
+        }, maximumPixels);
     }
 
-    private static Bitmap? FillDisplayBuffer(PixelSize shown, Func<SKBitmap, bool> fill)
+    private static Bitmap? FillDisplayBuffer(PixelSize shown, Func<SKBitmap, bool> fill, long maximumPixels)
     {
-        ValidateSize(shown);
+        ValidateSize(shown, maximumPixels);
         WriteableBitmap bitmap = new(shown, new Vector(96, 96), PixelFormats.Bgra8888, AlphaFormat.Premul);
         try
         {
@@ -171,9 +171,9 @@ internal static class ImageOrientation
         catch { bitmap.Dispose(); throw; }
     }
 
-    private static void ValidateSize(PixelSize size)
+    private static void ValidateSize(PixelSize size, long maximumPixels = MaximumPixels)
     {
-        if (size.Width <= 0 || size.Height <= 0 || (long)size.Width * size.Height > MaximumPixels)
+        if (size.Width <= 0 || size.Height <= 0 || (long)size.Width * size.Height > maximumPixels)
             throw PixelLimit();
     }
 
@@ -184,19 +184,19 @@ internal static class ImageOrientation
     /// one is decoded by Skia straight into the final display buffer (JPEG: one stored scanline at a time), retaining full resolution
     /// for 100% zoom. Codecs without scanline support need one full stored-order buffer, but never a second rotated copy.
     /// </summary>
-    internal static Bitmap DecodeOriginal(Stream stream)
+    internal static Bitmap DecodeOriginal(Stream stream, long maximumPixels = MaximumPixels)
     {
         SKEncodedOrigin origin = ReadOrigin(stream);
         stream.Position = 0;
         if (!NeedsTransform(origin)) return new Bitmap(stream);
         using SKManagedStream managed = new(stream, disposeManagedStream: false);
         using SKCodec codec = OpenCodec(managed);
-        ValidateSize(new PixelSize(codec.Info.Width, codec.Info.Height));
-        Bitmap? scanlines = TryDecodeScanlines(codec);
+        ValidateSize(new PixelSize(codec.Info.Width, codec.Info.Height), maximumPixels);
+        Bitmap? scanlines = TryDecodeScanlines(codec, maximumPixels);
         if (scanlines != null) return scanlines;
         using SKBitmap decoded = SKBitmap.Decode(codec, new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Bgra8888, SKAlphaType.Premul))
             ?? throw Unsupported();
-        return CopyUpright(decoded, origin);
+        return CopyUpright(decoded, origin, maximumPixels);
     }
 
     /// <summary>A still image decoded to <paramref name="displayWidth"/> pixels wide as shown (<c>Bitmap.DecodeToWidth</c> for upright files).</summary>
@@ -252,24 +252,24 @@ internal static class ImageOrientation
     /// <paramref name="codec"/> decoded to exactly <paramref name="displayTarget"/> as shown. The codec scales natively where it can;
     /// the rest is a resize of the stored pixels, which are moved last so the move touches the smaller image.
     /// </summary>
-    internal static Bitmap DecodeScaled(SKCodec codec, PixelSize displayTarget)
+    internal static Bitmap DecodeScaled(SKCodec codec, PixelSize displayTarget, long maximumPixels = MaximumPixels)
     {
-        ValidateSize(new PixelSize(codec.Info.Width, codec.Info.Height));
-        ValidateSize(displayTarget);
+        ValidateSize(new PixelSize(codec.Info.Width, codec.Info.Height), maximumPixels);
+        ValidateSize(displayTarget, maximumPixels);
         SKEncodedOrigin origin = codec.EncodedOrigin;
         PixelSize target = SwapsAxes(origin) ? new PixelSize(displayTarget.Height, displayTarget.Width) : displayTarget;
         SKSizeI supported = codec.GetScaledDimensions(Math.Min((float)target.Width / codec.Info.Width,
             (float)target.Height / codec.Info.Height));
-        ValidateSize(new PixelSize(supported.Width, supported.Height));
+        ValidateSize(new PixelSize(supported.Width, supported.Height), maximumPixels);
         using SKBitmap decoded = SKBitmap.Decode(codec,
             new SKImageInfo(supported.Width, supported.Height, SKColorType.Bgra8888, SKAlphaType.Premul)) ?? throw Unsupported();
         if (decoded.Width == target.Width && decoded.Height == target.Height)
-            return CopyUpright(decoded, origin);
+            return CopyUpright(decoded, origin, maximumPixels);
         using SKBitmap scaled = decoded.Resize(new SKImageInfo(target.Width, target.Height,
             SKColorType.Bgra8888, SKAlphaType.Premul), new SKSamplingOptions(SKCubicResampler.Mitchell)) ?? throw Unsupported();
         // The source-sized codec buffer is no longer needed when the final buffer is allocated (not every codec scales natively).
         decoded.Dispose();
-        return CopyUpright(scaled, origin);
+        return CopyUpright(scaled, origin, maximumPixels);
     }
 
     /// <summary>The encoded origin of an image (upright when the format has none, the data is not an image or the EXIF is malformed).</summary>

@@ -23,7 +23,7 @@ public partial class ArchivePage
     internal static readonly string[] ReaderThreadMenuIds =
     {
         "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
-        "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links",
+        "reader.jump-to-day", "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links",
         "watch.remove"
     };
 
@@ -94,6 +94,10 @@ public partial class ArchivePage
             () => Texts.T("rules.thisThread"), showShortcut: true);
         builder.Section();
 
+        // R15: the day calendar of the thread-info popover; it opens at the toolbar's date button (or under More).
+        Add("reader.jump-to-day", () => OpenReaderThreadInfo(ReaderThreadDayOpen, ThreadInfoPage.Days), () => VisibleThreadProjection != null,
+            () => Texts.T(IsProjectionPending ? "readerThreadInfo.loading" : "readerThreadInfo.empty"), showShortcut: true);
+
         // RL1: the post bookmarks manager (the archive list's button and the app menu open the same dialog); not from the large reader,
         // where the shell does not open it.
         // QW-A #10 (glue wave8): one entry for RL1 and QW-A; RL1's place and large-reader guard, QW-A's menu label.
@@ -107,7 +111,9 @@ public partial class ArchivePage
                 : ReaderThreadActionsReason ?? Texts.T("archive.command.busy"),
             icon: CommandCatalog.Get("navigation.reading-history").Icon);
         // QW-A #7: the thread's media on the Media page (the thread: chip).
-        Add("thread.show-in-media", () => { if (id != null) ShowThreadInMediaRequested?.Invoke(id, summary?.Title); }, () => ShowThreadInMediaRequested != null && id?.Thread != null);
+        // Alt+M acts in the reader (TryRouteReaderThreadKey), so the menu names it; the keys that only act in the lists stay unnamed here.
+        Add("thread.show-in-media", () => { if (id != null) ShowThreadInMediaRequested?.Invoke(id, summary?.Title); }, () => ShowThreadInMediaRequested != null && id?.Thread != null,
+            showShortcut: true);
         builder.Section();
         Add("location.open-folder", () => { if (row != null) RunArchiveLeadAction(row, "folder"); },
             () => SelectionLeadAction != null && !string.IsNullOrWhiteSpace(summary?.MediaDirectory), () => Texts.T("archive.command.noFolder"));
@@ -168,11 +174,26 @@ public partial class ArchivePage
             OnReaderThreadMenuClick(ReaderThreadOpen, e);
             return true;
         }
+        // The overview has no default key; a user shortcut (or the command palette's route through it) opens it like the toolbar button does.
+        if (CommandBindings.Matches(e, "reader.thread-info") && ReaderThreadInfoOpen.IsEffectivelyEnabled
+            && CommandRouter.IsRoutingContextActive(ArchiveReaderPane, e.Source))
+        {
+            e.Handled = true;
+            OpenReaderThreadInfo(ReaderThreadInfoOpen, ThreadInfoPage.Overview);
+            return true;
+        }
+        if (CommandBindings.Matches(e, "reader.jump-to-day") && ReaderThreadDayOpen.IsEffectivelyEnabled
+            && CommandRouter.IsRoutingContextActive(ArchiveReaderPane, e.Source))
+        {
+            e.Handled = true;
+            OpenReaderThreadInfo(ReaderThreadDayOpen, ThreadInfoPage.Days);
+            return true;
+        }
         if (CommandBindings.Matches(e, "thread.show-in-media"))
         {
             e.Handled = true;
             if (ThreadMenuReady && ShowThreadInMediaRequested != null && _thread.Summary.Id.Thread != null)
-                ShowThreadInMediaRequested(_thread.Summary.Id, _thread.Summary.Title);
+                ShowThreadInMediaRequested(_thread.Summary.Id, _thread.DisplayTitle);
             else Message(Texts.T("archive.command.busy"));
             return true;
         }

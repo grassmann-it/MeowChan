@@ -414,6 +414,7 @@ internal static partial class MediaPageChecks
             List<MediaLibraryEntry> edited = new();
             MediaPage page = new(host.OpenArchiveReaderAsync) { ReadUserData = () => UserData(host), EditTags = entry => { edited.Add(entry); return Task.CompletedTask; } };
             page.InitializeSharedMediaMenus();
+            page.ApplyLayout(MediaPageLayout.Standard with { Caption = MediaTileCaption.All }, save: false);
             Window window = new() { Width = 1400, Height = 900, Content = page, Title = "Synthetic media state", ShowInTaskbar = false };
             try
             {
@@ -447,7 +448,7 @@ internal static partial class MediaPageChecks
                 MediaLibraryTileView chipTile = chip.FindAncestorOfType<MediaLibraryTileView>()!;
                 Point? chipEnd = chip.TranslatePoint(new Point(chip.Bounds.Width, chip.Bounds.Height), chipTile);
                 Require(chipEnd is { } end && end.Y <= chipTile.Bounds.Height && end.X <= chipTile.Bounds.Width
-                    && (chipTile.Content as Control)!.DesiredSize.Height <= MediaLibraryTileView.TileHeight, "The tag chip must fit inside its tile: " + chipEnd);
+                    && (chipTile.Content as Control)!.DesiredSize.Height <= page.TileAppearance.CellHeight, "The tag chip must fit inside its tile: " + chipEnd);
                 Program.CaptureWindow(window, "smoke-media-tag-chips.png");
                 Require(!chip.Focus(), "A tag chip must leave focus on the tile.");
                 await UseTileTagMenuAsync(TagPickerMenu.Include);
@@ -694,6 +695,8 @@ internal static partial class MediaPageChecks
                 export = C<Button>(page, "MediaSelectionExport"), clear = C<Button>(page, "MediaSelectionClear");
             TextBlock bar = C<TextBlock>(page, "MediaSelectionStatus");
             string[] Selected() => page.SelectedTiles.Select(tile => tile.Entry.Name!).ToArray();
+            string ExpectedSelectionStatus(int count) => MediaPage.FormatSelectionStatus(count, 0,
+                page.SelectedTiles.Sum(tile => tile.Entry.Presence == MediaLibraryPresence.Present && tile.Entry.Length is > 0 and long length ? length : 0L));
             // The tile's check mark; false while the tile has no container yet.
             bool Marked(int index) => page.GetVisualDescendants().OfType<ListBoxItem>().FirstOrDefault(item => item.DataContext is MediaLibraryTileRow row && row.Index == index)
                 ?.GetVisualDescendants().OfType<Border>().FirstOrDefault(border => border.Name == "MediaTileSelected")?.IsVisible == true;
@@ -706,7 +709,7 @@ internal static partial class MediaPageChecks
 
             // Plain click selects one, Shift+click a range, Escape clears, Select All takes every shown tile.
             await ClickTileAsync(page, window, 0);
-            Require(Selected().SequenceEqual(["sel-z.png"]) && bar.Text == Texts.T("media.selection.count", 1), "A plain click must select one tile: " + string.Join(",", Selected()));
+            Require(Selected().SequenceEqual(["sel-z.png"]) && bar.Text == ExpectedSelectionStatus(1), "A plain click must select one tile: " + string.Join(",", Selected()));
             // The row appears with the first selected tile, counter and actions on one line; the how-to is the tag action's tooltip.
             Require(selectionRow.IsVisible && bar.IsEffectivelyVisible && tag.IsEffectivelyVisible && clear.IsEffectivelyVisible, "The action row must appear with a selection.");
             Button selectionMore = C<Button>(page, "MediaSelectionMore");
@@ -716,10 +719,10 @@ internal static partial class MediaPageChecks
             Require(new Control[] { bar, tag, gallery, selectionMore, clear }.Where(control => control.IsEffectivelyVisible)
                 .Select(control => (int)Math.Round(control.TranslatePoint(new Point(0, control.Bounds.Height / 2), page)!.Value.Y)).Distinct().Count() == 1,
                 "The counter and the actions must share one line.");
-            Require((ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.howTo")) && (ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.editTags.hint")),
+            Require((ToolTip.GetTip(tag) as string)!.Contains(PlatformKeyNames.MediaSelectionHowTo()) && (ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.editTags.hint")),
                 "The tag action's tooltip must carry the how-to sentence.");
             await ClickTileAsync(page, window, 2, KeyModifiers.Shift);
-            Require(Selected().SequenceEqual(order[..3]) && bar.Text == Texts.T("media.selection.count", 3), "Shift+click must select the range: " + string.Join(",", Selected()));
+            Require(Selected().SequenceEqual(order[..3]) && bar.Text == ExpectedSelectionStatus(3), "Shift+click must select the range: " + string.Join(",", Selected()));
             Require((string?)tag.Content == Texts.T("command.tagging.tag-together") && (string?)gallery.Content == Texts.T("media.selection.gallery"),
                 "The multi-item selection must use batch labels.");
             await UntilAsync(() => Marked(0) && Marked(1) && Marked(2) && !Marked(3));
@@ -728,7 +731,7 @@ internal static partial class MediaPageChecks
             Require(Selected().Length == 0 && !selectionRow.IsVisible && !gallery.IsEnabled, "Escape must clear the selection and hide the action row.");
             await UntilAsync(() => !Marked(0) && !Marked(1));
             grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, KeyModifiers = PrimaryModifier });
-            Require(Selected().SequenceEqual(order) && bar.Text == Texts.T("media.selection.count", 4), "Select All must select every shown tile.");
+            Require(Selected().SequenceEqual(order) && bar.Text == ExpectedSelectionStatus(4), "Select All must select every shown tile.");
             ClickRaise(clear);
             Require(Selected().Length == 0, "Clear selection did not clear.");
 
@@ -740,7 +743,7 @@ internal static partial class MediaPageChecks
             Require(Selected().SequenceEqual(["dup-800.png", "sel-a.png"]), "Clicking with the primary modifier must toggle a tile off: " + string.Join(",", Selected()));
             await ClickTileAsync(page, window, 2, PrimaryModifier);
             string[] chosen = ["dup-800.png", "sel-b.png", "sel-a.png"];
-            Require(Selected().SequenceEqual(chosen) && bar.Text == Texts.T("media.selection.count", 3) && tag.IsEnabled && gallery.IsEnabled && export.IsEnabled,
+            Require(Selected().SequenceEqual(chosen) && bar.Text == ExpectedSelectionStatus(3) && tag.IsEnabled && gallery.IsEnabled && export.IsEnabled,
                 "Three selected tiles must enable all actions: " + string.Join(",", Selected()));
 
             // Auswahl als Galerie: exactly the three shown files in page order, nothing else.
@@ -759,6 +762,9 @@ internal static partial class MediaPageChecks
             page.SelectionTagPopover.Surface.AdvancedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => page.SelectionTagWindow != null);
             MediaSelectionTagDialog dialog = (MediaSelectionTagDialog)page.SelectionTagWindow!;
+            Expander occurrenceFrame = C<Expander>(dialog, "MediaSelectionOccurrencesExpander");
+            Require(!occurrenceFrame.IsExpanded && dialog.OccurrenceBoxes.Count == 0, "The collapsed panel must not have occurrence check boxes yet.");
+            occurrenceFrame.IsExpanded = true;
             await UntilAsync(() => dialog.OccurrenceBoxes.Count == 4);
             Require(dialog.OccurrenceBoxes.All(box => box.IsChecked == true) && dialog.Session.Chosen.Count == 4, "Every occurrence must be ticked by default.");
             Require(dialog.OccurrenceBoxes.Select(box => box.Name).Distinct(StringComparer.Ordinal).Count() == 4,
@@ -848,7 +854,7 @@ internal static partial class MediaPageChecks
             TextBox name = C<TextBox>(page, "MediaNameFilter");
             name.Text = "sel-";
             await UntilAsync(() => page.Tiles.Count == 3);
-            Require(Selected().SequenceEqual(["sel-b.png", "sel-a.png"]) && bar.Text == Texts.T("media.selection.count", 2), "A filter must drop the hidden pair from the selection: " + string.Join(",", Selected()));
+            Require(Selected().SequenceEqual(["sel-b.png", "sel-a.png"]) && bar.Text == ExpectedSelectionStatus(2), "A filter must drop the hidden pair from the selection: " + string.Join(",", Selected()));
             C<ComboBox>(page, "MediaSort").SelectedIndex = 1;
             Require(Selected().Length == 2, "Another order must keep the shown selected tiles.");
             C<ComboBox>(page, "MediaSort").SelectedIndex = 2;
@@ -870,7 +876,7 @@ internal static partial class MediaPageChecks
             Require(ToolTip.GetTip(export) as string == Texts.T("media.selection.reason.building") && reason.IsEffectivelyVisible
                 && reason.Text == Texts.T("media.selection.reason.building") && ToolTip.GetTip(reason) as string == reason.Text
                 && reason.TranslatePoint(default, page)!.Value.X + reason.Bounds.Width <= bar.TranslatePoint(default, page)!.Value.X
-                && bar.Text == Texts.T("media.selection.count", 2) && Selected().Length == 2, "Actions must be disabled with a reason while the index is rebuilt: tip '"
+                && bar.Text == ExpectedSelectionStatus(2) && Selected().Length == 2, "Actions must be disabled with a reason while the index is rebuilt: tip '"
                 + ToolTip.GetTip(export) + "', reason '" + reason.Text + "' shown " + reason.IsEffectivelyVisible + " at " + reason.TranslatePoint(default, page)
                 + ", counter '" + bar.Text + "' at " + bar.TranslatePoint(default, page) + ", selected " + Selected().Length);
             holding = false;

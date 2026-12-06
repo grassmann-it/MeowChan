@@ -1,0 +1,133 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- UIX-10 versioned design token catalog (format: meowchan-theme v2, tokens: 1).
+         Single source of truth for both XAML DynamicResource lookups and C# DesignTokenCatalog.BuiltIn.
+         Outer window corners, title bar chrome, caption buttons and platform chrome exceptions stay in WindowChrome.cs
+         and are never themeable. -->
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+            <!-- Elevation ladder E0..E5: in Dark mode depth comes from luminance; shadows appear only from E4 upward. -->
+            <SolidColorBrush x:Key="Workspace.Elevation.E0">#131315</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E1">#1A1A1D</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E2">#212125</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E2.MaterialFallback">#212125</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E3">#2A2A2F</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E4">#323238</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E5">#323238</SolidColorBrush>
+            <BoxShadows x:Key="Workspace.Elevation.E4.Shadow">0 8 24 0 #66000000</BoxShadows>
+            <BoxShadows x:Key="Workspace.Elevation.E5.Shadow">0 16 48 0 #73000000</BoxShadows>
+            <SolidColorBrush x:Key="Workspace.Elevation.E5.Scrim">#73000000</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E4.Contour">#24ECECEE</SolidColorBrush>
+            <!-- Text hierarchy and hairline roles derived from primary text (8% subtle, 14% strong). -->
+            <SolidColorBrush x:Key="Workspace.TextRole.Primary">#ECECEE</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.TextRole.Secondary">#A9A9B2</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.TextRole.Tertiary">#74747D</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Line.Subtle">#14ECECEE</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Line.Strong">#24ECECEE</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+            <!-- Elevation ladder E0..E5: elevated cards/inputs (E3) are lighter than content (E1) and chrome (E2). -->
+            <SolidColorBrush x:Key="Workspace.Elevation.E0">#E9E7E3</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E1">#F6F5F2</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E2">#EEECE8</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E2.MaterialFallback">#EEECE8</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E3">#FFFFFF</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E4">#FFFFFF</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E5">#FFFFFF</SolidColorBrush>
+            <BoxShadows x:Key="Workspace.Elevation.E4.Shadow">0 8 24 0 #26000000</BoxShadows>
+            <BoxShadows x:Key="Workspace.Elevation.E5.Shadow">0 16 48 0 #33000000</BoxShadows>
+            <SolidColorBrush x:Key="Workspace.Elevation.E5.Scrim">#73000000</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Elevation.E4.Contour">#00000000</SolidColorBrush>
+            <!-- Text hierarchy and hairline roles derived from primary text (8% subtle, 14% strong). -->
+            <SolidColorBrush x:Key="Workspace.TextRole.Primary">#1D1C1A</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.TextRole.Secondary">#5C5A55</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.TextRole.Tertiary">#8A8780</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Line.Subtle">#141D1C1A</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.Line.Strong">#241D1C1A</SolidColorBrush>
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <!-- Token catalog version (independent of format version 2 and theme package version). -->
+    <x:Double x:Key="Workspace.Tokens.CatalogVersion">1</x:Double>
+
+    <!-- Elevation & hairline metrics. -->
+    <x:Double x:Key="Workspace.Elevation.LineSubtleOpacity">0.08</x:Double>
+    <x:Double x:Key="Workspace.Elevation.LineStrongOpacity">0.14</x:Double>
+    <x:Double x:Key="Workspace.Elevation.HairlinePhysicalPx">1</x:Double>
+
+    <!-- Typography scale (Inter; regular 400 / strong 600; tabular figures; no italic in chrome). -->
+    <x:Double x:Key="Workspace.Type.Scale">1</x:Double>
+    <x:Double x:Key="Workspace.Type.Caption.Size">11</x:Double>
+    <x:Double x:Key="Workspace.Type.Caption.LineHeight">14</x:Double>
+    <FontWeight x:Key="Workspace.Type.Caption.Weight">Normal</FontWeight>
+    <x:Double x:Key="Workspace.Type.Small.Size">12</x:Double>
+    <x:Double x:Key="Workspace.Type.Small.LineHeight">16</x:Double>
+    <FontWeight x:Key="Workspace.Type.Small.Weight">Normal</FontWeight>
+    <x:Double x:Key="Workspace.Type.Body.Size">13</x:Double>
+    <x:Double x:Key="Workspace.Type.Body.LineHeight">18</x:Double>
+    <FontWeight x:Key="Workspace.Type.Body.Weight">Normal</FontWeight>
+    <x:Double x:Key="Workspace.Type.BodyStrong.Size">13</x:Double>
+    <x:Double x:Key="Workspace.Type.BodyStrong.LineHeight">18</x:Double>
+    <FontWeight x:Key="Workspace.Type.BodyStrong.Weight">SemiBold</FontWeight>
+    <x:Double x:Key="Workspace.Type.Subtitle.Size">15</x:Double>
+    <x:Double x:Key="Workspace.Type.Subtitle.LineHeight">20</x:Double>
+    <FontWeight x:Key="Workspace.Type.Subtitle.Weight">SemiBold</FontWeight>
+    <x:Double x:Key="Workspace.Type.Title.Size">18</x:Double>
+    <x:Double x:Key="Workspace.Type.Title.LineHeight">24</x:Double>
+    <FontWeight x:Key="Workspace.Type.Title.Weight">SemiBold</FontWeight>
+    <x:Double x:Key="Workspace.Type.Display.Size">24</x:Double>
+    <x:Double x:Key="Workspace.Type.Display.LineHeight">32</x:Double>
+    <FontWeight x:Key="Workspace.Type.Display.Weight">SemiBold</FontWeight>
+    <x:String x:Key="Workspace.Type.FontFeatures.Tabular">tnum</x:String>
+
+    <!-- Motion tokens (absolute 300 ms ceiling; MotionPolicy always wins). -->
+    <x:Double x:Key="Workspace.Motion.Scale">1</x:Double>
+    <x:Double x:Key="Workspace.Motion.InstantMs">0</x:Double>
+    <x:Double x:Key="Workspace.Motion.FastMs">80</x:Double>
+    <x:Double x:Key="Workspace.Motion.NormalMs">150</x:Double>
+    <x:Double x:Key="Workspace.Motion.SlowMs">240</x:Double>
+    <x:Double x:Key="Workspace.Motion.MaxMs">300</x:Double>
+    <x:Double x:Key="Workspace.Motion.ExitFactor">0.7</x:Double>
+    <x:Double x:Key="Workspace.Motion.DockShiftDip">8</x:Double>
+    <x:String x:Key="Workspace.Motion.Easing.Enter">0.2, 0, 0, 1</x:String>
+
+    <!-- Inner shape radii (outer window and bands are always 0 DIP). -->
+    <x:Double x:Key="Workspace.Shape.Scale">1</x:Double>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Outer">0</CornerRadius>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Band">0</CornerRadius>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Micro">2</CornerRadius>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Control">4</CornerRadius>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Card">6</CornerRadius>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Overlay">8</CornerRadius>
+    <CornerRadius x:Key="Workspace.Shape.Radius.Pill">9999</CornerRadius>
+
+    <!-- Spacing, density, row heights and fixed band dimensions. -->
+    <x:Double x:Key="Workspace.Layout.DensityScale">1</x:Double>
+    <x:Double x:Key="Workspace.Layout.Space.IconText">6</x:Double>
+    <x:Double x:Key="Workspace.Layout.Space.ControlGap">8</x:Double>
+    <x:Double x:Key="Workspace.Layout.Space.ToolbarGap">6</x:Double>
+    <x:Double x:Key="Workspace.Layout.Space.GroupGap">16</x:Double>
+    <x:Double x:Key="Workspace.Layout.Space.SectionGap">24</x:Double>
+    <x:Double x:Key="Workspace.Layout.Space.PageInset">12</x:Double>
+    <x:Double x:Key="Workspace.Layout.ControlHeight.Compact">28</x:Double>
+    <x:Double x:Key="Workspace.Layout.ControlHeight.Normal">32</x:Double>
+    <x:Double x:Key="Workspace.Layout.ControlHeight.Active">32</x:Double>
+    <x:Double x:Key="Workspace.Layout.RowHeight.Active">32</x:Double>
+    <x:Double x:Key="Workspace.Layout.RowHeight.Compact">28</x:Double>
+    <x:Double x:Key="Workspace.Layout.RowHeight.Normal">32</x:Double>
+    <x:Double x:Key="Workspace.Layout.RowHeight.Comfortable">40</x:Double>
+    <x:Double x:Key="Workspace.Layout.Band.TitleBar">40</x:Double>
+    <x:Double x:Key="Workspace.Layout.Band.Footer">40</x:Double>
+    <x:Double x:Key="Workspace.Layout.Band.StatusBar">24</x:Double>
+    <x:Double x:Key="Workspace.Layout.MediaGrid.Gap">8</x:Double>
+
+    <!-- Accent role metrics (tinted selection 16..20% + 2 DIP indicator bar, 2 DIP focus ring). -->
+    <x:Double x:Key="Workspace.AccentRole.SelectionTintOpacity">0.18</x:Double>
+    <x:Double x:Key="Workspace.AccentRole.SelectionBarWidth">2</x:Double>
+    <x:Double x:Key="Workspace.AccentRole.FocusRingWidth">2</x:Double>
+    <Thickness x:Key="Workspace.Accent.SelectionBar.LeftThickness">2,0,0,0</Thickness>
+    <Thickness x:Key="Workspace.Accent.SelectionBar.TopThickness">0,2,0,0</Thickness>
+    <Thickness x:Key="Workspace.Accent.SelectionBar.RightThickness">0,0,2,0</Thickness>
+    <Thickness x:Key="Workspace.Accent.SelectionBar.BottomThickness">0,0,0,2</Thickness>
+    <Thickness x:Key="Workspace.Accent.SelectionBar.SegmentThickness">1,1,1,2</Thickness>
+</ResourceDictionary>

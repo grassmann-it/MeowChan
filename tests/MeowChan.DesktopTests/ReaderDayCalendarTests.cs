@@ -1,0 +1,353 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
+using SkiaSharp;
+
+namespace MeowChan.DesktopTests;
+
+/// <summary>R15 "Jump to day": the pure calendar model (month grid, intensity, cursor moves), the icon, the command and its texts.</summary>
+[Collection("Localization")]
+public sealed class ReaderDayCalendarTests
+{
+    private static readonly string[] CalendarKeys =
+    [
+        "prevMonth", "nextMonth", "month", "first", "current", "last", "prevActive", "nextActive", "summary", "less", "more", "undated", "grid"
+    ];
+
+    private static DateOnly D(int year, int month, int day) => new(year, month, day);
+
+    private static ReaderThreadDay Day(DateOnly? date, int count, string id) => new(date, count, id);
+
+    private static ReaderDayCalendarModel Model(DayOfWeek first, DateOnly? active, params ReaderThreadDay[] days) => new(days, active, first);
+
+    // ---- Month grid ---------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void AMondayWeekStartPutsMondayInTheFirstColumnAndPadsWithTheNeighbouringMonths()
+    {
+        // 1 December 2026 is a Tuesday.
+        ReaderCalendarMonth month = Model(DayOfWeek.Monday, null).BuildMonth(2026, 12);
+
+        Assert.Equal(5, month.Weeks.Count);
+        Assert.All(month.Weeks, week => Assert.Equal(7, week.Count));
+        Assert.Equal(D(2026, 11, 30), month.Weeks[0][0].Date);
+        Assert.False(month.Weeks[0][0].InMonth);
+        Assert.Equal(D(2026, 12, 1), month.Weeks[0][1].Date);
+        Assert.True(month.Weeks[0][1].InMonth);
+        Assert.Equal(D(2027, 1, 3), month.Weeks[4][6].Date);
+        Assert.Equal(31, month.Weeks.SelectMany(week => week).Count(cell => cell.InMonth));
+    }
+
+    [Fact]
+    public void ASundayWeekStartShiftsTheGridAndTheRowCount()
+    {
+        ReaderCalendarMonth december = Model(DayOfWeek.Sunday, null).BuildMonth(2026, 12);
+        Assert.Equal(D(2026, 11, 29), december.Weeks[0][0].Date);
+        Assert.Equal(5, december.Weeks.Count);
+
+        // February 2026 starts on a Sunday and has 28 days: four rows from Sunday, five from Monday.
+        Assert.Equal(4, Model(DayOfWeek.Sunday, null).BuildMonth(2026, 2).Weeks.Count);
+        Assert.Equal(5, Model(DayOfWeek.Monday, null).BuildMonth(2026, 2).Weeks.Count);
+        // August 2026 starts on a Saturday: six rows from Sunday.
+        Assert.Equal(6, Model(DayOfWeek.Sunday, null).BuildMonth(2026, 8).Weeks.Count);
+    }
+
+    [Fact]
+    public void WeekdayHeadersFollowTheFirstDayOfTheWeek()
+    {
+        Assert.Equal(
+            [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday],
+            Model(DayOfWeek.Monday, null).Weekdays());
+        Assert.Equal(DayOfWeek.Sunday, Model(DayOfWeek.Sunday, null).Weekdays()[0]);
+        Assert.Equal(DayOfWeek.Saturday, Model(DayOfWeek.Sunday, null).Weekdays()[6]);
+    }
+
+    [Fact]
+    public void CellsCarryCountIntensityFirstPostAndTheActiveDay()
+    {
+        ReaderDayCalendarModel model = Model(DayOfWeek.Monday, D(2026, 12, 4),
+            Day(D(2026, 12, 3), 2, "p3"), Day(D(2026, 12, 4), 8, "p4"), Day(D(2026, 11, 30), 1, "p0"));
+
+        ReaderCalendarCell[] cells = model.BuildMonth(2026, 12).Weeks.SelectMany(week => week).ToArray();
+        ReaderCalendarCell third = cells.Single(cell => cell.Date == D(2026, 12, 3));
+        ReaderCalendarCell fourth = cells.Single(cell => cell.Date == D(2026, 12, 4));
+        ReaderCalendarCell quiet = cells.Single(cell => cell.Date == D(2026, 12, 5));
+
+        Assert.Equal((2, 1, "p3", false), (third.PostCount, third.Intensity, third.FirstPostId, third.IsActiveDay));
+        Assert.Equal((8, 4, "p4", true), (fourth.PostCount, fourth.Intensity, fourth.FirstPostId, fourth.IsActiveDay));
+        Assert.Equal((0, 0, null, false), (quiet.PostCount, quiet.Intensity, quiet.FirstPostId, quiet.IsActiveDay));
+        // A post of the previous month shows in the padding cell too (the grid is date based), but is not "in month".
+        ReaderCalendarCell padding = cells.Single(cell => cell.Date == D(2026, 11, 30));
+        Assert.False(padding.InMonth);
+        Assert.Equal(1, padding.PostCount);
+    }
+
+    // ---- Intensity ----------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void ADayWithoutPostsHasIntensityZero()
+    {
+        Assert.Equal(0, ReaderDayCalendarModel.IntensityOf(0, 10));
+        Assert.Equal(0, ReaderDayCalendarModel.IntensityOf(0, 0));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(1000)]
+    public void EveryDayOfAFlatThreadIsTheStrongestBandExceptWhenOnePostIsTheMaximum(int each)
+    {
+        int expected = each == 1 ? 2 : 4;
+        Assert.Equal(expected, ReaderDayCalendarModel.IntensityOf(each, each));
+    }
+
+    [Fact]
+    public void AThreadOfOneDayWithOnePostIsClearlyMarked() =>
+        Assert.Equal(2, Model(DayOfWeek.Monday, null, Day(D(2026, 12, 3), 1, "a")).BuildMonth(2026, 12)
+            .Weeks.SelectMany(week => week).Single(cell => cell.PostCount == 1).Intensity);
+
+    [Theory]
+    [InlineData(1, 8, 1)]
+    [InlineData(2, 8, 1)]
+    [InlineData(3, 8, 2)]
+    [InlineData(4, 8, 2)]
+    [InlineData(5, 8, 3)]
+    [InlineData(6, 8, 3)]
+    [InlineData(7, 8, 4)]
+    [InlineData(8, 8, 4)]
+    public void FourBandsOfTheBusiestDay(int count, int max, int expected) =>
+        Assert.Equal(expected, ReaderDayCalendarModel.IntensityOf(count, max));
+
+    [Theory]
+    [InlineData(1, 1000, 1)]
+    [InlineData(250, 1000, 1)]
+    [InlineData(251, 1000, 2)]
+    [InlineData(500, 1000, 2)]
+    [InlineData(501, 1000, 3)]
+    [InlineData(750, 1000, 3)]
+    [InlineData(751, 1000, 4)]
+    public void ASkewedThreadKeepsEveryActiveDayVisibleAndTheBandEdgesExact(int count, int max, int expected) =>
+        Assert.Equal(expected, ReaderDayCalendarModel.IntensityOf(count, max));
+
+    [Fact]
+    public void IntensityNeverOverflowsOnHugeCounts() =>
+        Assert.Equal(4, ReaderDayCalendarModel.IntensityOf(int.MaxValue, int.MaxValue));
+
+    // ---- Cursor moves -------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void ArrowKeysMoveByDayAndWeek()
+    {
+        ReaderDayCalendarModel model = Model(DayOfWeek.Monday, null);
+        DateOnly wednesday = D(2026, 12, 2);
+        Assert.Equal(D(2026, 12, 1), model.MoveDate(wednesday, CalendarMove.Left));
+        Assert.Equal(D(2026, 12, 3), model.MoveDate(wednesday, CalendarMove.Right));
+        Assert.Equal(D(2026, 11, 25), model.MoveDate(wednesday, CalendarMove.Up));
+        Assert.Equal(D(2026, 12, 9), model.MoveDate(wednesday, CalendarMove.Down));
+    }
+
+    [Fact]
+    public void HomeAndEndGoToTheEdgesOfTheWeekThatTheCultureStartsOn()
+    {
+        DateOnly wednesday = D(2026, 12, 2);
+        ReaderDayCalendarModel monday = Model(DayOfWeek.Monday, null);
+        Assert.Equal(D(2026, 11, 30), monday.MoveDate(wednesday, CalendarMove.WeekStart));
+        Assert.Equal(D(2026, 12, 6), monday.MoveDate(wednesday, CalendarMove.WeekEnd));
+        ReaderDayCalendarModel sunday = Model(DayOfWeek.Sunday, null);
+        Assert.Equal(D(2026, 11, 29), sunday.MoveDate(wednesday, CalendarMove.WeekStart));
+        Assert.Equal(D(2026, 12, 5), sunday.MoveDate(wednesday, CalendarMove.WeekEnd));
+        // Already on the edge: stays.
+        Assert.Equal(D(2026, 11, 30), monday.MoveDate(D(2026, 11, 30), CalendarMove.WeekStart));
+        Assert.Equal(D(2026, 12, 6), monday.MoveDate(D(2026, 12, 6), CalendarMove.WeekEnd));
+    }
+
+    [Fact]
+    public void PageKeysMoveByMonthAndByYearAndClampTheDayOfTheMonth()
+    {
+        ReaderDayCalendarModel model = Model(DayOfWeek.Monday, null);
+        Assert.Equal(D(2027, 2, 28), model.MoveDate(D(2027, 3, 31), CalendarMove.PreviousMonth));
+        Assert.Equal(D(2027, 1, 31), model.MoveDate(D(2026, 12, 31), CalendarMove.NextMonth));
+        Assert.Equal(D(2027, 6, 15), model.MoveDate(D(2026, 6, 15), CalendarMove.NextYear));
+        Assert.Equal(D(2027, 2, 28), model.MoveDate(D(2028, 2, 29), CalendarMove.PreviousYear));
+    }
+
+    [Fact]
+    public void AMoveBeyondTheRangeOfDatesLeavesTheCursorWhereItIs()
+    {
+        ReaderDayCalendarModel model = Model(DayOfWeek.Monday, null);
+        Assert.Equal(DateOnly.MinValue, model.MoveDate(DateOnly.MinValue, CalendarMove.Left));
+        Assert.Equal(DateOnly.MaxValue, model.MoveDate(DateOnly.MaxValue, CalendarMove.Down));
+        Assert.Equal(DateOnly.MaxValue, model.MoveDate(DateOnly.MaxValue, CalendarMove.NextYear));
+    }
+
+    [Fact]
+    public void TheNextAndPreviousDayWithPostsSkipTheGaps()
+    {
+        ReaderDayCalendarModel model = Model(DayOfWeek.Monday, null,
+            Day(D(2027, 1, 5), 1, "c"), Day(D(2026, 12, 1), 1, "a"), Day(D(2026, 12, 20), 1, "b"));
+
+        Assert.Equal(D(2026, 12, 20), model.FindAdjacentActiveDay(D(2026, 12, 1), forward: true));
+        Assert.Equal(D(2027, 1, 5), model.FindAdjacentActiveDay(D(2026, 12, 20), forward: true));
+        Assert.Null(model.FindAdjacentActiveDay(D(2027, 1, 5), forward: true));
+        Assert.Null(model.FindAdjacentActiveDay(D(2026, 12, 1), forward: false));
+        Assert.Equal(D(2026, 12, 1), model.FindAdjacentActiveDay(D(2026, 12, 10), forward: false));
+        Assert.Equal(D(2026, 12, 20), model.FindAdjacentActiveDay(D(2026, 12, 10), forward: true));
+    }
+
+    // ---- Thread facts -------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void FirstLastMonthsAndTotalsDescribeTheThread()
+    {
+        ReaderDayCalendarModel model = Model(DayOfWeek.Monday, null,
+            Day(D(2026, 12, 20), 3, "b"), Day(D(2026, 12, 1), 2, "a"), Day(D(2027, 3, 5), 7, "c"));
+
+        Assert.Equal(D(2026, 12, 1), model.FirstActiveDay);
+        Assert.Equal(D(2027, 3, 5), model.LastActiveDay);
+        Assert.Equal([D(2026, 12, 1), D(2027, 3, 1)], model.AvailableMonths);
+        Assert.Equal((3, 12, 7), (model.TotalDays, model.TotalPosts, model.MaxCount));
+        Assert.True(model.HasPosts(D(2026, 12, 20)));
+        Assert.False(model.HasPosts(D(2026, 12, 21)));
+        Assert.Equal("a", model.FirstPostId(D(2026, 12, 1)));
+        Assert.Null(model.FirstPostId(D(2026, 12, 2)));
+    }
+
+    [Fact]
+    public void TheCalendarOpensOnTheShownPostsDayElseOnTheLastDayWithPosts()
+    {
+        ReaderThreadDay[] days = [Day(D(2026, 12, 1), 1, "a"), Day(D(2026, 12, 20), 1, "b")];
+        Assert.Equal(D(2026, 12, 1), new ReaderDayCalendarModel(days, D(2026, 12, 1), DayOfWeek.Monday).StartDay);
+        Assert.Equal(D(2026, 12, 20), new ReaderDayCalendarModel(days, D(2026, 12, 9), DayOfWeek.Monday).StartDay);
+        Assert.Equal(D(2026, 12, 20), new ReaderDayCalendarModel(days, null, DayOfWeek.Monday).StartDay);
+        Assert.Null(new ReaderDayCalendarModel([], null, DayOfWeek.Monday).StartDay);
+    }
+
+    [Fact]
+    public void UndatedPostsAreKeptApartFromTheCalendarDays()
+    {
+        ReaderDayCalendarModel model = Model(DayOfWeek.Monday, null,
+            Day(D(2026, 12, 1), 4, "a"), Day(null, 2, "u1"), Day(null, 1, "u2"));
+
+        Assert.Equal(new ReaderThreadDay(null, 3, "u1"), model.Undated);
+        Assert.Equal((1, 4), (model.TotalDays, model.TotalPosts));
+        Assert.DoesNotContain(model.BuildMonth(2026, 12).Weeks.SelectMany(week => week), cell => cell.PostCount > 0 && cell.Date.Year != 2026);
+        Assert.Null(Model(DayOfWeek.Monday, null, Day(D(2026, 12, 1), 1, "a")).Undated);
+    }
+
+    [Fact]
+    public void AThreadWithOnlyUndatedPostsHasNoDaysButStillOffersThem()
+    {
+        ReaderDayCalendarModel model = Model(DayOfWeek.Monday, null, Day(null, 2, "u"));
+        Assert.Equal(0, model.TotalDays);
+        Assert.Null(model.FirstActiveDay);
+        Assert.Null(model.StartDay);
+        Assert.Empty(model.AvailableMonths);
+        Assert.NotNull(model.Undated);
+    }
+
+    // ---- Icon, command, texts -----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void TheCalendarMaskIsA48By48AlphaMaskInTheFeatherStyle()
+    {
+        using SKBitmap bitmap = SKBitmap.Decode(Path.Combine(Root("Assets"), "icons", "feather", "masks", "calendar.png"));
+        Assert.Equal((48, 48), (bitmap.Width, bitmap.Height));
+        Assert.Contains(bitmap.Pixels, pixel => pixel.Alpha == 0);
+        Assert.Contains(bitmap.Pixels, pixel => pixel.Alpha == 255);
+        string svg = File.ReadAllText(Path.Combine(Root("Assets"), "icons", "feather", "calendar.svg"));
+        Assert.Contains("viewBox=\"0 0 24 24\"", svg);
+        Assert.Contains("stroke-width=\"2\"", svg);
+        Assert.Contains("stroke-linecap=\"round\"", svg);
+    }
+
+    [Fact]
+    public void JumpToDayIsAReaderCommandWithTheCalendarIconAndNoDefaultKey()
+    {
+        CommandDefinition command = CommandCatalog.Get("reader.jump-to-day");
+        Assert.Equal("calendar", command.Icon);
+        Assert.Null(command.Shortcut);
+        Assert.Equal(CommandScope.Reader, command.Scope);
+        Assert.Contains("reader-thread-menu", command.Contexts);
+        Assert.Equal("reader.jump-to-day", WorkViewPolicy.Get("reader.toolbar.thread-day").CommandId);
+    }
+
+    [Fact]
+    public void TheCalendarTextsExistInEveryLanguageWithTheirPlaceholders()
+    {
+        foreach (string key in CalendarKeys.Select(name => "readerThreadInfo.cal." + name).Append("command.reader.jump-to-day"))
+        {
+            Assert.True(BuiltInCatalog.English.ContainsKey(key), "en: " + key);
+            Assert.True(BuiltInCatalog.German.ContainsKey(key), "de: " + key);
+        }
+        Assert.Contains("{0}", BuiltInCatalog.English["readerThreadInfo.cal.summary"]);
+        Assert.Contains("{1}", BuiltInCatalog.English["readerThreadInfo.cal.summary"]);
+        Assert.Contains("{0}", BuiltInCatalog.English["readerThreadInfo.cal.undated"]);
+
+        foreach (string code in Texts.BundledPackCodes())
+        {
+            using Stream? stream = Texts.OpenBundledPack(code);
+            Assert.NotNull(stream);
+            using JsonDocument pack = JsonDocument.Parse(stream);
+            JsonElement strings = pack.RootElement.GetProperty("strings");
+            foreach (string key in CalendarKeys.Select(name => "readerThreadInfo.cal." + name).Append("command.reader.jump-to-day"))
+            {
+                Assert.True(strings.TryGetProperty(key, out JsonElement text), code + ": " + key);
+                Assert.False(string.IsNullOrWhiteSpace(text.GetString()), code + ": " + key);
+                Assert.Equal(BuiltInCatalog.English[key].Contains("{0}"), text.GetString()!.Contains("{0}"));
+                Assert.Equal(BuiltInCatalog.English[key].Contains("{1}"), text.GetString()!.Contains("{1}"));
+            }
+        }
+    }
+
+    [Fact]
+    public void TheCalendarViewUsesOnlyThemeTokensAndNoLiteralButtonHeights()
+    {
+        string source = File.ReadAllText(Path.Combine(Root("Desktop"), "Controls", "ReaderDayCalendarView.cs"));
+        Assert.Contains("Workspace.Accent", source);
+        Assert.Contains("Workspace.OnAccent", source);
+        Assert.DoesNotContain("#", source.Replace("#region", ""));
+        Assert.DoesNotContain("Colors.", source);
+        Assert.DoesNotContain("MinHeight", source);
+        Assert.DoesNotContain("_ = ", source);
+        Assert.DoesNotContain("async void", source);
+        Assert.Equal([0.16, 0.32, 0.52, 0.74], MeowChan.Desktop.Controls.ReaderDayCalendarView.IntensityOpacity);
+    }
+
+    [Fact]
+    public void TheNextMonthChevronIsTheLeftOneMirroredSoItPointsRight()
+    {
+        MeowChan.Desktop.Controls.ReaderDayCalendarView view = new(Model(DayOfWeek.Monday, null, Day(D(2026, 12, 1), 1, "a")));
+
+        // RW1: the mirror must sit on the icon MakeSquare installed, or "next month" points the way "previous month" does.
+        Avalonia.Controls.Button next = Buttons(view).Single(button =>
+            Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "ReaderDayCalendarNextMonth");
+        Avalonia.Controls.Shapes.Path chevron = Assert.IsType<Avalonia.Controls.Shapes.Path>(next.Content);
+        Assert.Equal(MeowChan.Desktop.Controls.WorkspaceIcons.ChevronLeft, MeowChan.Desktop.Controls.WorkspaceIcons.KeyOf(chevron));
+        Avalonia.Media.ScaleTransform mirror = Assert.IsType<Avalonia.Media.ScaleTransform>(chevron.RenderTransform);
+        Assert.Equal(-1, mirror.ScaleX);
+        Assert.Equal(1, mirror.ScaleY);
+        Assert.Equal(Avalonia.RelativePoint.Center, chevron.RenderTransformOrigin);
+
+        // The month before keeps the drawn chevron untouched: that one really points left.
+        Avalonia.Controls.Button previous = Buttons(view).Single(button =>
+            Avalonia.Automation.AutomationProperties.GetAutomationId(button) == "ReaderDayCalendarPreviousMonth");
+        Avalonia.Controls.Shapes.Path left = Assert.IsType<Avalonia.Controls.Shapes.Path>(previous.Content);
+        Assert.Null(left.RenderTransform);
+    }
+
+    /// <summary>The buttons of a freshly built, never shown view: every panel owns its children before any layout.</summary>
+    private static IEnumerable<Avalonia.Controls.Button> Buttons(Avalonia.Controls.Control control)
+    {
+        if (control is Avalonia.Controls.Button button) yield return button;
+        if (control is not Avalonia.Controls.Panel panel) yield break;
+        foreach (Avalonia.Controls.Control? child in panel.Children)
+            if (child is not null)
+                foreach (Avalonia.Controls.Button found in Buttons(child)) yield return found;
+    }
+
+    private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative));
+}

@@ -493,6 +493,12 @@ public sealed class ManualImportDesktopTests : IDisposable
             Assert.Single(plan.Items, item => item.Name == "allowed.png").Disposition);
         Assert.Equal(ManualImportDisposition.New,
             Assert.Single(plan.Items, item => item.Name == "blocked.png").Disposition);
+
+        MediaLibraryEntry missingProviderIdentity = Assert.Single(index.Entries, entry => entry.BooruPostId == "41") with { BooruPostId = null };
+        var malformed = ManualImportKnownMedia.From(new([missingProviderIdentity], [], [], complete: true));
+        ManualImportPlan unconfirmed = await host.PlanManualImportAsync(new ManualImportRequest([Path.Combine(source, "allowed.png")]),
+            _ => Task.FromResult(malformed), null, default);
+        Assert.Equal(ManualImportDisposition.New, Assert.Single(unconfirmed.Items).Disposition);
     }
 
     private static async Task SeedBooruOriginalAsync(BooruCatalogStore catalog, string downloads, string id,

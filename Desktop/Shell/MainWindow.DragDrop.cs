@@ -13,7 +13,7 @@ using Serilog;
 namespace MeowChan;
 
 // Links dropped anywhere on the workspace are submitted like the Add line's text; dropped files and
-// folders open the import dialog prefilled with them (contract manual-import-v1). Platform notes (Avalonia 12.1.4, not natively verified here):
+// folders open the import dialog prefilled with them (contract manual-import-v1). Platform notes (not natively verified here):
 // X11/XWayland uses XDND; browsers offer text/plain or UTF8_STRING beside text/uri-list, which
 // Avalonia reads as files (file: entries only). Drops from native Wayland apps cross the
 // compositor bridge. Windows uses OLE (CF_UNICODETEXT, CF_HDROP). macOS Finder drops arrive
@@ -27,6 +27,14 @@ public partial class MainWindow
 
     // Same availability as a clipboard suggestion: no drop under dialogs, gallery, readers or busy work.
     private bool CanAcceptDrop => !_outgoingMediaDrag && CanShowClipboardSuggestion && !ShellHelpOverlay.IsVisible;
+
+    private DroppedContent? WorkspaceDropContent(IDataTransfer transfer)
+    {
+        if (!CanAcceptDrop) return null;
+        DroppedContent content = ReadDrop(transfer);
+        return (_selectedPage == WorkspacePage.Booru || _manualImportOpening || !CanOpenManualImport)
+            && content.Kind is (DroppedContentKind.Files or DroppedContentKind.FileLimit) ? null : content;
+    }
 
     // Smoke diagnostics: which availability condition refuses a drop right now.
     internal string DropAvailabilityForTests => string.Join(",", new (string Name, bool Ok)[]
@@ -52,10 +60,15 @@ public partial class MainWindow
         if (e.Handled) return;
         e.Handled = true;
         ++_dropGeneration;
-        DroppedContent? content = CanAcceptDrop ? ReadDrop(e.DataTransfer) : null;
-        e.DragEffects = content?.Kind is DroppedContentKind.Links || content is { Kind: DroppedContentKind.Files, Paths.Count: > 0 }
+        DroppedContent? content = WorkspaceDropContent(e.DataTransfer);
+        e.DragEffects = content?.Kind is DroppedContentKind.Links || content?.HasCompleteFilePaths == true
             ? DroppedLinks.AcceptedEffect(e.DragEffects) : DragDropEffects.None;
-        ShowDropOverlay(content?.Kind, content?.FileCount ?? 0);
+        DroppedContentKind? overlayKind = content is { Kind: DroppedContentKind.Files, HasCompleteFilePaths: false }
+            ? DroppedContentKind.UnreadableFiles : content?.Kind;
+        if (content is { HasCompleteFilePaths: true }
+            && DroppedLinkFiles.AreAllLinkFileCandidates(content.Paths))
+            overlayKind = DroppedContentKind.Links;
+        ShowDropOverlay(overlayKind, content?.FileCount ?? 0);
     }
 
     private void OnWorkspaceDragLeave(object? sender, DragEventArgs e)
@@ -72,13 +85,50 @@ public partial class MainWindow
         e.Handled = true;
         ++_dropGeneration;
         // Read before the first await: the platform disposes the transfer once this handler returns.
-        DroppedContent? content = CanAcceptDrop ? ReadDrop(e.DataTransfer) : null;
+        DroppedContent? content = WorkspaceDropContent(e.DataTransfer);
         EndDrop();
-        e.DragEffects = content?.Kind is DroppedContentKind.Links || content is { Kind: DroppedContentKind.Files, Paths.Count: > 0 }
+        e.DragEffects = content?.Kind is DroppedContentKind.Links || content?.HasCompleteFilePaths == true
             ? DroppedLinks.AcceptedEffect(e.DragEffects) : DragDropEffects.None;
         // Most platforms skip Drop after DragOver answered None; these notices cover the ones that do not.
-        if (content is { Kind: DroppedContentKind.Files, Paths.Count: > 0 })
-            OpenManualImportDialog(content.Paths);
+        if (content is { HasCompleteFilePaths: true })
+        {
+            if (DroppedLinkFiles.AreAllLinkFileCandidates(content.Paths))
+            {
+                long maxBytes = _config.DroppedLinkFileMaxBytes;
+                DroppedLinkFileResult result = await Task.Run(() => DroppedLinkFiles.ReadAll(content.Paths, maxBytes));
+                if (_isClosing) return;
+                switch (result.Status)
+                {
+                    case DroppedLinkFileStatus.Links when result.Text is { } extracted:
+                        await SubmitDroppedLinksAsync(extracted);
+                        break;
+                    case DroppedLinkFileStatus.FallbackToImport:
+                        OpenManualImportDialog(content.Paths, fromDrop: true);
+                        break;
+                    case DroppedLinkFileStatus.TooLarge:
+                        ShowNotification(Texts.T("drop.linkFile.title"),
+                            Texts.T("drop.linkFile.tooLarge", SizeText.Format(maxBytes), Texts.T("budgets.droppedLinkFileMaxKiB")),
+                            NotificationType.Warning, operation: "drop.linkFile.tooLarge");
+                        break;
+                    case DroppedLinkFileStatus.Empty:
+                        ShowNotification(Texts.T("drop.linkFile.title"),
+                            Texts.T("drop.linkFile.empty"),
+                            NotificationType.Information, operation: "drop.linkFile.empty");
+                        break;
+                    case DroppedLinkFileStatus.Unreadable:
+                        ShowNotification(Texts.T("drop.linkFile.title"),
+                            Texts.T("drop.linkFile.unreadable"),
+                            NotificationType.Warning, operation: "drop.linkFile.unreadable");
+                        break;
+                }
+            }
+            else
+            {
+                OpenManualImportDialog(content.Paths, fromDrop: true);
+            }
+        }
+        else if (content?.Kind == DroppedContentKind.FileLimit)
+            ShowNotification(Texts.T("import.title"), Texts.T("drop.files.limit", _config.ImportMaxFilesPerBatch), NotificationType.Warning, operation: "drop.files");
         else if (content?.Kind == DroppedContentKind.Files)
             ShowNotification(Texts.T("drop.empty.title"), Texts.T("drop.files.unreadable"), NotificationType.Information, operation: "drop.files");
         else if (content?.Kind == DroppedContentKind.Empty)
@@ -112,7 +162,7 @@ public partial class MainWindow
         _dropTransfer = transfer;
         try
         {
-            _dropContent = DroppedLinks.Read(transfer);
+            _dropContent = DroppedLinks.Read(transfer, _config.ImportMaxFilesPerBatch);
         }
         catch (Exception exception)
         {
@@ -142,8 +192,14 @@ public partial class MainWindow
             DroppedContentKind.Files => "drop.files",
             _ => "drop.empty"
         };
-        DropOverlayTitle.Text = kind == DroppedContentKind.Files ? Texts.Count("drop.files.title", files) : Texts.T(prefix + ".title", files);
-        DropOverlayDetail.Text = Texts.T(prefix + ".detail");
+        DropOverlayTitle.Text = kind == DroppedContentKind.Files ? Texts.Count("drop.files.title", files)
+            : Texts.T(prefix + ".title", files);
+        DropOverlayDetail.Text = kind switch
+        {
+            DroppedContentKind.FileLimit => Texts.T("drop.files.limit", _config.ImportMaxFilesPerBatch),
+            DroppedContentKind.UnreadableFiles => Texts.T("drop.files.unreadable"),
+            _ => Texts.T(prefix + ".detail")
+        };
         DropOverlayCard[!Border.BorderBrushProperty] = new DynamicResourceExtension(
             kind is DroppedContentKind.Links or DroppedContentKind.Files ? "Workspace.Accent" : "Workspace.Warning");
     }

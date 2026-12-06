@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Persistence;
 using MeowChan.Desktop.Localization;
 
@@ -32,6 +33,7 @@ public partial class ArchivePage
     private (string Destination, Guid ExportId, int Generation, bool IncludeMedia)? _exportMediaSource;
     private string? _exportLegacyMarkerOnlyDestination;
     internal Func<string, Task>? OpenExportFolder { get; set; }
+    internal Action<SystemNotificationRequest>? BackgroundNotification { get; set; }
     internal Func<string, ResourceId, CancellationToken, Task<IReadOnlyList<ArchiveLegacyExportCandidate>>>? FindLegacyExportCandidatesAsync { get; set; }
     internal ExportHistoryStore? ExportHistory { get; set; }
     internal ArchiveHtmlExportResult? LastExport { get; private set; }
@@ -285,7 +287,15 @@ public partial class ArchivePage
                 }
                 catch (Exception exception) { if (ExportRequestIsCurrent(request)) ExportError(HistoryError(exception.Message, writing: true)); }
             }
-            if (ExportRequestIsCurrent(request)) MarkExportSucceeded();
+            if (ExportRequestIsCurrent(request))
+            {
+                MarkExportSucceeded();
+                BackgroundNotification?.Invoke(new SystemNotificationRequest(
+                    SystemNotificationKind.Export,
+                    Texts.T("systemNotify.export.title"),
+                    Texts.T("systemNotify.export.htmlBody", result.PostCount, result.FileCount),
+                    Tag: "export:html"));
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { if (ExportRequestIsCurrent(request)) ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelled")); }
         catch (Exception exception)
@@ -348,7 +358,7 @@ public partial class ArchivePage
         Control<Button>("ArchiveExportOpen").IsEnabled = ready && PublishedExportDirectory != null;
         Control<Button>("ArchiveExportClose").IsEnabled = !_exportFinalizing;
         Control<Button>("ArchiveExportHeaderClose").IsEnabled = !_exportFinalizing;
-        Control<Expander>("ArchiveExportLegacySection").IsVisible = !IsCollectionExport;
+        Control<Control>("ArchiveExportLegacySection").IsVisible = !IsCollectionExport;
         ApplyExportFormat();
         LocalizeExport();
     }

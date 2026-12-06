@@ -30,6 +30,14 @@ internal sealed partial class GalleryVideoPlayer
     internal const int VolumePopupCloseDelayMs = 400;
     /// <summary>One mouse-wheel notch over the speaker changes the volume by this much (documented fixed step).</summary>
     internal const int VolumeWheelStep = 5;
+    private int _volumeWheelStep = VolumeWheelStep;
+
+    /// <summary>The volume change of one wheel notch actually used (the setting, clamped; the fixed <see cref="VolumeWheelStep"/> until configured).</summary>
+    internal int EffectiveVolumeWheelStep => _volumeWheelStep;
+
+    /// <summary>Sets the percent one mouse-wheel notch over the speaker changes the volume by (clamped to the setting's range).</summary>
+    internal void ConfigureVolumeWheelStep(int step) =>
+        _volumeWheelStep = Math.Clamp(step, Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum);
     // Next frame: the backend reports no time change for a paused step, so the time is read back after it.
     private const int FrameReadbackDelayMs = 60;
     private const string AbLoopLabel = "A·B";
@@ -59,11 +67,10 @@ internal sealed partial class GalleryVideoPlayer
     private readonly Canvas _volumeCanvas = new();
     private readonly Border _volumePopup = new()
     {
-        Name = "GalleryVideoVolumePopup", IsVisible = false, Width = 32, BorderThickness = new Thickness(1),
+        // E4 overlay: Overlay surface, the overlay edge and radius from the workspace-overlay class, the overlay shadow.
+        Name = "GalleryVideoVolumePopup", Classes = { "workspace-overlay" }, IsVisible = false, Width = 32,
         [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.VolumePopup"),
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
-        [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder"),
-        [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+        [!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay")
     };
     private readonly DispatcherTimer _volumeCloseTimer = new() { Interval = TimeSpan.FromMilliseconds(VolumePopupCloseDelayMs) };
     private bool _volumeAsPopup = true;
@@ -164,7 +171,7 @@ internal sealed partial class GalleryVideoPlayer
         _volumeHost.AddHandler(PointerWheelChangedEvent, (_, e) =>
         {
             if (!CanAdjustVolume || e.Delta.Y == 0) return;
-            AdjustVolumeBy(Math.Sign(e.Delta.Y) * VolumeWheelStep);
+            AdjustVolumeBy(Math.Sign(e.Delta.Y) * _volumeWheelStep);
             e.Handled = true;
         }, RoutingStrategies.Bubble);
         _volume.AddHandler(PointerPressedEvent, (_, _) => _volumeDragging = true, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -480,7 +487,8 @@ internal sealed partial class GalleryVideoPlayer
 
     private void BuildPlayerMenu()
     {
-        _playerMenuButton.Content = WorkspaceIcons.Create(WorkspaceIcons.More);
+        // The sliders, not a second "⋯": the video options (speed, audio track, repeat, frame) never look like the viewer's own "More" below them.
+        _playerMenuButton.Content = CommandBindings.NamedIcon("sliders", 16);
         _playerMenuSpeed.Icon = CommandBindings.Icon("video.speed-choose");
         _playerMenuAudio.Icon = CommandBindings.Icon("video.audio-track");
         _playerMenuSaveFrame = CommandBindings.CreateMenuItem("video.snapshot", () => SaveFrameRequested?.Invoke(), () => CanSaveFrame);

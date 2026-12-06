@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -55,6 +56,64 @@ public partial class MainWindow
         }
         finally { _booruContentDialogOpen = false; }
     }
+
+    private async Task<BooruTagBlacklistOutcome> ConfirmAndAddTagToBlacklistAsync(
+        Window owner, DesktopSessionHost session, BooruWorkspaceContent? content, string tag)
+    {
+        if (_booruContentDialogOpen || content is null || !owner.IsVisible || !BooruContentBlacklist.IsStandaloneTag(tag))
+            return BooruTagBlacklistOutcome.Cancelled;
+        _booruContentDialogOpen = true;
+        try
+        {
+            bool Current() => owner.IsVisible && !_isClosing && CanOpenBooru
+                && ReferenceEquals(session, _session) && ReferenceEquals(session.BooruContent, content);
+            BooruContentProfileSnapshot latest = await session.ReadBooruContentForEditAsync();
+            if (!Current()) return BooruTagBlacklistOutcome.Cancelled;
+            if (latest.State != BooruContentProfileState.Ready) return BooruTagBlacklistOutcome.Failed;
+            if (BooruContentBlacklist.ContainsStandaloneTag(latest.Settings.GlobalBlacklist, tag))
+                return BooruTagBlacklistOutcome.AlreadyBlacklisted;
+
+            BooruNamedContentProfile? activeProfile = latest.Profiles.FirstOrDefault(profile => profile.Id == latest.ActiveProfileId);
+            string profileName = activeProfile is not null
+                ? BooruNamedContentProfileDialog.DisplayName(activeProfile)
+                : Texts.T("booru.content.profiles.default");
+            bool confirmed = await DialogPrompt.ConfirmAsync(
+                owner,
+                Texts.T("booru.content.blacklistTag.title"),
+                Texts.T("booru.content.blacklistTag.confirm", tag, profileName),
+                Texts.T("booru.content.blacklistTag.accept"),
+                Texts.T("booru.ui.cancel"),
+                danger: true,
+                automationId: "BooruBlacklistTagConfirm");
+            if (!confirmed || !Current()) return BooruTagBlacklistOutcome.Cancelled;
+
+            if (!BooruContentBlacklist.TryAppendStandaloneTag(latest.Settings.GlobalBlacklist, tag, out string updated))
+                return BooruContentBlacklist.ContainsStandaloneTag(latest.Settings.GlobalBlacklist, tag)
+                    ? BooruTagBlacklistOutcome.AlreadyBlacklisted
+                    : BooruTagBlacklistOutcome.Failed;
+
+            await session.SaveBooruContentAsync(new BooruContentEdit(latest, MaximumRating: null, GlobalBlacklist: updated));
+            return BooruTagBlacklistOutcome.Added;
+        }
+        catch (ObjectDisposedException) when (_isClosing)
+        {
+            return BooruTagBlacklistOutcome.Cancelled;
+        }
+        catch (BooruContentRevisionException)
+        {
+            return BooruTagBlacklistOutcome.Changed;
+        }
+        catch (BooruContentRuleException)
+        {
+            return BooruTagBlacklistOutcome.Failed;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Serilog.Log.Warning(error, "Could not add tag to the Booru blacklist");
+            return BooruTagBlacklistOutcome.Failed;
+        }
+        finally { _booruContentDialogOpen = false; }
+    }
     private BooruSearchTabStore? _booruTabStore;
     private readonly BooruUnavailableNavigation _booruUnavailableNavigation = new();
     private bool _booruFallbackRestoreContinuation;
@@ -88,6 +147,11 @@ public partial class MainWindow
             ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page) && _selectedPage == WorkspacePage.Booru
                 && CanOpenBooru && _profileDialog is null && !_booruContentDialogOpen
                 ? session.SwitchBooruContentProfileAsync(id, revision) : Task.CompletedTask;
+        page.View.AddTagToBlacklist = tag =>
+            ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page) && _selectedPage == WorkspacePage.Booru
+                && CanOpenBooru && _profileDialog is null && !_booruContentDialogOpen
+                ? ConfirmAndAddTagToBlacklistAsync(this, session, session.BooruContent, tag)
+                : Task.FromResult(BooruTagBlacklistOutcome.Cancelled);
         page.View.CanNavigateWatcher = source => ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page)
             && CanOpenBooru && _profileDialog is null && _selectedPage == WorkspacePage.Booru
             && _session.ActiveBooruServices.Any(active => ReferenceEquals(active.Search, source));

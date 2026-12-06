@@ -34,7 +34,7 @@ internal sealed partial class GalleryViewer
         /// <summary>The control the flyout row sits before (null: at the end); stable because no view moves it.</summary>
         internal Control? Anchor { get; } = anchor;
         internal Action<Button>? AddRow { get; } = addRow;
-        internal int Order => WorkViewPolicy.Get(Id).OverflowOrder;
+        internal int Order => ToolbarCustomization.OrderOf(Id); // R15: the person's order, else the policy's
         internal bool OnBar { get; set; }
     }
 
@@ -105,6 +105,7 @@ internal sealed partial class GalleryViewer
         WorkViewElement.SetId(_zoomOut, "gallery.menu.zoom-out"); Mark(_zoomOut);
         WorkViewElement.SetId(_rotate, "gallery.menu.rotate"); Mark(_rotate);
         WorkViewElement.SetId(_manageRatingsButton, "gallery.menu.manage-ratings"); Mark(_manageRatingsButton);
+        WorkViewElement.SetId(_findSimilarButton, "gallery.menu.find-similar"); Mark(_findSimilarButton);
         WorkViewElement.SetId(_exportOriginal, "gallery.menu.export-original"); Mark(_exportOriginal);
         WorkViewElement.SetId(_saveFrame, "gallery.menu.save-frame"); Mark(_saveFrame);
         WorkViewElement.SetId(_videoRepeatToggle, "gallery.menu.video-repeat"); Mark(_videoRepeatToggle);

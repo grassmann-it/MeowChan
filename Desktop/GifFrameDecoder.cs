@@ -7,10 +7,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
-using MeowChan.Downloader;
+using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
-using MeowChan.Storage;
+using Serilog;
 using SkiaSharp;
+using DecoderLimits = MeowChan.Config.MediaDecoderOptions;
 
 namespace MeowChan.Desktop;
 
@@ -49,9 +50,9 @@ internal sealed class GifDecodedFrame : IDisposable
 /// </summary>
 internal sealed class GifFrameDecoder : IGifFrameDecoder
 {
-    internal const long MaximumBytes = 64L * 1024 * 1024;
-    internal const long MaximumPixels = 16_000_000;
-    internal const int MaximumFrames = 1024;
+    internal const long MaximumBytes = Config.GalleryAnimationFileMiBDefault * 1048576L;
+    internal const long MaximumPixels = Config.GalleryAnimationMegapixelsDefault * 1_000_000L;
+    internal const int MaximumFrames = Config.GalleryAnimationFramesDefault;
     private static readonly SemaphoreSlim GlobalGifGate = new(1, 1);
     private readonly SemaphoreSlim _operations = new(1, 1);
     private readonly object _state = new();
@@ -118,13 +119,22 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     Task<GifDecodedFrame> IGifFrameDecoder.DecodeAsync(int index, CancellationToken token) => DecodeAsync(index, token);
 
     internal static int NormalizeDuration(int durationMs) => durationMs < 20 ? 100 : durationMs;
-    internal static void ValidateLimits(long bytes, int width, int height, int frames)
+    internal static void ValidateLimits(long bytes, int width, int height, int frames, DecoderLimits? options = null)
     {
-        if (bytes < 0 || bytes > MaximumBytes) throw new InvalidDataException("Animation exceeds the 64 MiB source limit.");
-        if (width <= 0 || height <= 0 || (long)width * height > MaximumPixels)
-            throw new InvalidDataException("Animation exceeds the 16 million pixel canvas limit.");
-        if (frames <= 0 || frames > MaximumFrames) throw new InvalidDataException("Animation exceeds the 1024 frame limit.");
+        DecoderLimits limits = options ?? DecoderLimits.Current;
+        ValidateSourceLength(bytes, limits);
+        if (width <= 0 || height <= 0 || (long)width * height > limits.AnimationPixels)
+            throw GalleryImageDecoder.LimitError("gallery.animation.pixelLimit", limits.AnimationMP);
+        if (frames <= 0 || frames > limits.AnimationFrames)
+            throw GalleryImageDecoder.LimitError("gallery.animation.frameLimit", limits.AnimationFrames);
     }
+
+    internal static bool ExceedsPlaybackLimits(long pixels, int frames, DecoderLimits limits) =>
+        pixels > limits.AnimationPixels || frames > limits.AnimationFrames;
+
+    internal static void LogStillFallback(long pixels, DecoderLimits limits) =>
+        Log.Information("Still frame instead of animation: {Reason}", pixels > limits.AnimationPixels
+            ? Texts.T("gallery.animation.pixelLimit", limits.AnimationMP) : Texts.T("gallery.animation.frameLimit", limits.AnimationFrames));
 
     internal static bool HasGifHeader(ReadOnlySpan<byte> bytes) =>
         bytes.StartsWith("GIF87a"u8) || bytes.StartsWith("GIF89a"u8);
@@ -142,22 +152,11 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         return declared;
     }
 
-    private static async Task<bool> NeedsWebpFrameCountAsync(Stream source, CancellationToken token, BandwidthLimiter? limit = null)
+    private static async Task<bool> NeedsWebpFrameCountAsync(Stream source, CancellationToken token)
     {
         const int extendedHeaderLength = 30;
         byte[] header = new byte[(int)Math.Min(source.Length, extendedHeaderLength)];
-        if (limit == null)
-            await source.ReadExactlyAsync(header.AsMemory(), token).ConfigureAwait(false);
-        else
-        {
-            int offset = 0;
-            while (offset < header.Length)
-            {
-                int read = await GalleryImageDecoder.ReadBudgetedAsync(source, header.AsMemory(offset), limit, token).ConfigureAwait(false);
-                if (read == 0) throw new EndOfStreamException();
-                offset += read;
-            }
-        }
+        await source.ReadExactlyAsync(header.AsMemory(), token).ConfigureAwait(false);
         if (!HasWebpHeader(header)) return false;
         long declared = ValidateWebpLength(header, source.Length);
         ReadOnlySpan<byte> chunk = header.AsSpan(12);
@@ -180,23 +179,32 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     }
 
     internal static Task<GifFrameDecoder?> OpenAnimationAsync(GalleryEntry entry, CancellationToken cancellationToken,
-        bool allowStillFallback = false) =>
-        AnimationFormat(entry) switch
+        bool allowStillFallback = false)
+    {
+        DecoderLimits limits = DecoderLimits.Current;
+        return AnimationFormat(entry) switch
         {
-            SKEncodedImageFormat.Webp => Task.Run(() => OpenWebpAnimationAsync(entry, cancellationToken, allowStillFallback), cancellationToken),
-            SKEncodedImageFormat.Gif => OpenAsync(token => ReadVerifiedAsync(entry, token), MaximumPixels,
+            SKEncodedImageFormat.Webp => Task.Run(() => OpenWebpAnimationAsync(entry, limits, cancellationToken, allowStillFallback), cancellationToken),
+            SKEncodedImageFormat.Gif => OpenAsync(token => ReadVerifiedAsync(entry, limits, token), limits, limits.AnimationPixels,
                 viewport: null, cancellationToken, SKEncodedImageFormat.Gif, allowStillFallback),
             _ => Task.FromResult<GifFrameDecoder?>(null)
         };
+    }
 
     // The verified still-image inspection has already found a multi-frame animation control.
-    internal static Task<GifFrameDecoder?> OpenApngAsync(GalleryEntry entry, CancellationToken token) =>
-        OpenAsync(cancellation => ReadVerifiedAsync(entry, cancellation), MaximumPixels, viewport: null,
-            token, SKEncodedImageFormat.Png, allowStillFallback: true);
-
-    private static async Task<GifFrameDecoder?> OpenWebpAnimationAsync(GalleryEntry entry, CancellationToken token, bool allowStillFallback)
+    internal static Task<GifFrameDecoder?> OpenApngAsync(GalleryEntry entry, CancellationToken token)
     {
-        ValidateSourceLength(entry.Asset.Length);
+        DecoderLimits limits = DecoderLimits.Current;
+        return OpenAsync(cancellation => ReadVerifiedAsync(entry, limits, cancellation), limits, limits.AnimationPixels,
+            viewport: null, token, SKEncodedImageFormat.Png, allowStillFallback: true);
+    }
+
+    private static async Task<GifFrameDecoder?> OpenWebpAnimationAsync(GalleryEntry entry, DecoderLimits limits, CancellationToken token, bool allowStillFallback)
+    {
+        // Still WebP follows the image file limit; only animations are subject to the playback limit.
+        // Keep the bounded header probe ahead of the limit choice so an oversized still image is
+        // reported by the image decoder with its own configured limit.
+        if (entry.Asset.Length < 0) ValidateSourceLength(entry.Asset.Length, limits);
         bool gateHeld = false;
         try
         {
@@ -206,61 +214,70 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
                 using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
                 Stream source = metered ?? raw;
                 if (!await NeedsWebpFrameCountAsync(source, token).ConfigureAwait(false)) return null;
+                ValidateSourceLength(entry.Asset.Length, limits);
                 await GlobalGifGate.WaitAsync(token).ConfigureAwait(false);
                 gateHeld = true;
                 source.Position = 0;
                 bytes = await CopyVerifiedAsync(source, entry.Asset.Length, token).ConfigureAwait(false);
             }
-            return OpenCore(bytes, MaximumPixels, viewport: null, SKEncodedImageFormat.Webp, token, allowStillFallback);
+            return OpenCore(bytes, limits, limits.AnimationPixels, viewport: null, SKEncodedImageFormat.Webp, token, allowStillFallback);
         }
         finally { if (gateHeld) GlobalGifGate.Release(); }
     }
 
-    internal static async Task<bool> IsAnimatedWebpAsync(GalleryEntry entry, CancellationToken token)
+    internal static bool IsAnimatedWebp(Stream source, CancellationToken token)
     {
-        if (AnimationFormat(entry) != SKEncodedImageFormat.Webp) return false;
-        ValidateSourceLength(entry.Asset.Length);
-        await using Stream raw = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
-        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
-        Stream source = metered ?? raw;
-        BandwidthLimiter? limit = IntegrityReadMeter.ReadLimit;
-        if (!await NeedsWebpFrameCountAsync(source, token, limit).ConfigureAwait(false)) return false;
-        source.Position = 0;
-        using MemoryStream? buffered = limit == null ? null : new(
-            await GalleryImageDecoder.BufferBudgetedSourceAsync(source, entry.Asset.Length, limit, token).ConfigureAwait(false), writable: false);
-        await GlobalGifGate.WaitAsync(token).ConfigureAwait(false);
+        long original = source.Position;
         try
         {
             token.ThrowIfCancellationRequested();
-            using SKManagedStream managed = new(buffered ?? source, disposeManagedStream: false);
-            using SKCodec? codec = SKCodec.Create(managed);
-            bool animated = codec is { EncodedFormat: SKEncodedImageFormat.Webp, FrameCount: > 1 };
-            token.ThrowIfCancellationRequested();
-            return animated;
+            source.Position = 0;
+            Span<byte> header = stackalloc byte[12];
+            if (source.Length < header.Length) return false;
+            source.ReadExactly(header);
+            if (!HasWebpHeader(header)) return false;
+            long end = ValidateWebpLength(header, source.Length);
+            Span<byte> chunk = stackalloc byte[8];
+            int frames = 0;
+            while (source.Position < end)
+            {
+                token.ThrowIfCancellationRequested();
+                if (end - source.Position < chunk.Length) throw new InvalidDataException();
+                source.ReadExactly(chunk);
+                long length = BinaryPrimitives.ReadUInt32LittleEndian(chunk[4..]);
+                long next = source.Position + length + (length & 1); // RIFF pads odd chunks.
+                if (next > end) throw new InvalidDataException();
+                if (chunk[..4].SequenceEqual("ANMF"u8) && length >= 16 && ++frames == 2) return true;
+                source.Position = next;
+            }
+            return false;
         }
-        finally { GlobalGifGate.Release(); }
+        finally { source.Position = original; }
     }
 
-    internal static Task<GifFrameDecoder?> OpenAsync(GalleryEntry entry, CancellationToken cancellationToken, PixelSize? viewport = null) =>
-        OpenAsync(token => ReadVerifiedAsync(entry, token), MaximumPixels, viewport, cancellationToken);
+    internal static Task<GifFrameDecoder?> OpenAsync(GalleryEntry entry, CancellationToken cancellationToken, PixelSize? viewport = null)
+    {
+        DecoderLimits limits = DecoderLimits.Current;
+        return OpenAsync(token => ReadVerifiedAsync(entry, limits, token), limits, limits.AnimationPixels, viewport, cancellationToken);
+    }
 
     // Booru display variants have already been fetched through the bounded preview/sample port.
     internal static Task<GifFrameDecoder?> OpenPreviewAsync(byte[] bytes, int maximumPixels, PixelSize viewport,
         CancellationToken cancellationToken) =>
-        OpenAsync(_ => Task.FromResult(bytes), Math.Min(maximumPixels, MaximumPixels), viewport, cancellationToken);
+        OpenAsync(_ => Task.FromResult(bytes), DecoderLimits.Default, Math.Min(maximumPixels, MaximumPixels), viewport, cancellationToken);
 
-    private static async Task<byte[]> ReadVerifiedAsync(GalleryEntry entry, CancellationToken token)
+    private static async Task<byte[]> ReadVerifiedAsync(GalleryEntry entry, DecoderLimits limits, CancellationToken token)
     {
-        ValidateSourceLength(entry.Asset.Length);
+        ValidateSourceLength(entry.Asset.Length, limits);
         await using Stream raw = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
         using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
         return await CopyVerifiedAsync(metered ?? raw, entry.Asset.Length, token).ConfigureAwait(false);
     }
 
-    private static void ValidateSourceLength(long length)
+    private static void ValidateSourceLength(long length, DecoderLimits limits)
     {
-        if (length < 0 || length > MaximumBytes)
-            throw new InvalidDataException("Animation source exceeds the 64 MiB limit.");
+        if (length < 0 || length > limits.AnimationBytes)
+            throw GalleryImageDecoder.LimitError("gallery.animation.fileLimit", limits.AnimationMiB);
     }
 
     private static async Task<byte[]> CopyVerifiedAsync(Stream source, long length, CancellationToken token)
@@ -273,7 +290,7 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         return bytes;
     }
 
-    private static Task<GifFrameDecoder?> OpenAsync(Func<CancellationToken, Task<byte[]>> read, long maximumPixels,
+    private static Task<GifFrameDecoder?> OpenAsync(Func<CancellationToken, Task<byte[]>> read, DecoderLimits limits, long maximumPixels,
         PixelSize? viewport, CancellationToken cancellationToken, SKEncodedImageFormat? expectedAnimation = null,
         bool allowStillFallback = false) => Task.Run(async () =>
     {
@@ -282,23 +299,23 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         try
         {
             byte[] bytes = await read(cancellationToken).ConfigureAwait(false);
-            return OpenCore(bytes, maximumPixels, viewport, expectedAnimation, cancellationToken, allowStillFallback);
+            return OpenCore(bytes, limits, maximumPixels, viewport, expectedAnimation, cancellationToken, allowStillFallback);
         }
         finally { GlobalGifGate.Release(); }
     }, CancellationToken.None); // The worker owns cleanup once scheduled.
 
-    private static GifFrameDecoder? OpenCore(byte[] bytes, long maximumPixels, PixelSize? viewport,
+    private static GifFrameDecoder? OpenCore(byte[] bytes, DecoderLimits limits, long maximumPixels, PixelSize? viewport,
         SKEncodedImageFormat? expectedAnimation, CancellationToken cancellationToken, bool allowStillFallback)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        ValidateSourceLength(bytes.LongLength);
+        ValidateSourceLength(bytes.LongLength, limits);
         if (expectedAnimation == SKEncodedImageFormat.Png)
         {
             ApngAnimation? apng = null;
             SKBitmap? apngCanvas = null;
             try
             {
-                try { apng = ApngAnimation.Parse(bytes, cancellationToken); }
+                try { apng = ApngAnimation.Parse(bytes, cancellationToken, limits); }
                 catch (ApngFrameDataException) when (allowStillFallback) { return null; }
                 if (apng == null) return null;
                 cancellationToken.ThrowIfCancellationRequested();
@@ -340,9 +357,12 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
                 SKImageInfo source = codec.Info;
                 // The gallery can display the first frame of an animation outside the playback budget.
                 if (allowStillFallback && count > 1 && source.Width > 0 && source.Height > 0
-                    && (count > MaximumFrames || (long)source.Width * source.Height > maximumPixels))
+                    && ExceedsPlaybackLimits((long)source.Width * source.Height, count, limits))
+                {
+                    LogStillFallback((long)source.Width * source.Height, limits);
                     return null;
-                ValidateLimits(bytes.LongLength, source.Width, source.Height, count);
+                }
+                ValidateLimits(bytes.LongLength, source.Width, source.Height, count, limits);
                 if ((long)source.Width * source.Height > maximumPixels)
                     throw new InvalidDataException("Animation canvas exceeds the preview pixel limit.");
                 if (count == 1 && expectedAnimation.HasValue) return null;

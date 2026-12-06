@@ -13,6 +13,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
@@ -101,6 +102,9 @@ public sealed partial class MediaPage
         tools.ColumnDefinitions[0].MaxWidth = MediaToolbarLayout.SearchMaxWidth;
         tools.ColumnDefinitions[2].MinWidth = MediaToolbarLayout.GroupGap;
         _toolbar = tools;
+        // R15: "Customize toolbar…" on the header row (which tools stand on it or under More, and their order under More).
+        ToolbarCustomizer.Attach(tools, ToolbarCustomizer.MediaBarKey, () => _workView, () => CustomizableHeaderTools()
+            .Select(control => (Id: WorkViewElement.GetId(control)!, Control: control)).Where(pair => pair.Id != null));
         // A later Tab or click on More is a new choice. Only a resize that actually sends focus there records a return action.
         _more.GotFocus += (_, e) => { if (ReferenceEquals(e.Source, _more)) _headerResizeFocus = null; };
         _nameFilter.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -128,6 +132,7 @@ public sealed partial class MediaPage
             }
             (control == _filters ? query : control == _shuffle || control == _sort || control == _sortDirection ? order : right).Children.Add(control);
         }
+        AttachRejectsToolbarControl(query);
         _nameFilter.VerticalAlignment = VerticalAlignment.Center;
         tools.Children.Add(query); Avalonia.Controls.Grid.SetColumn(query, 1);
         tools.Children.Add(order); Avalonia.Controls.Grid.SetColumn(order, 3);
@@ -162,10 +167,13 @@ public sealed partial class MediaPage
         var oldItems = menu.IsOpen ? _headerMenuSources.Values.ToHashSet() : null;
         Control? menuAction = menu.IsOpen ? _headerMenuSources.FirstOrDefault(pair => pair.Key.IsKeyboardFocusWithin).Value : null;
         bool moreHadFocus = _more.IsKeyboardFocusWithin;
+        bool rejectsHadFocus = _rejectsFilterToggle.IsKeyboardFocusWithin;
         Control? action = menuAction ?? (moreHadFocus ? _headerResizeFocus
             : _layoutFlyout.IsOpen ? _layoutButton
             : new Control[] { _focus, _refresh, _layoutButton, _shuffle, _collections }.FirstOrDefault(tool => tool.IsKeyboardFocusWithin));
         RefreshWorkView();
+        if (rejectsHadFocus && !_rejectsFilterToggle.IsEffectivelyVisible)
+            _filters.Focus(NavigationMethod.Tab);
         var items = HeaderOverflow();
         bool menuChanged = oldItems != null && !oldItems.SetEquals(items);
         if (menuChanged) menu.Hide();
@@ -209,6 +217,7 @@ public sealed partial class MediaPage
     {
         if (CollectionsMovedUnderMore) _collections.IsVisible = false;
         if (MediaToolbarLayout.IsMovedUnderMore(_toolbarLevel, "media.toolbar.shuffle")) _shuffle.IsVisible = false;
+        UpdateRejectsToolbarVisibility();
         FitHeaderActions();
     }
 
@@ -252,5 +261,7 @@ public sealed partial class MediaPage
             _headerActionsMovedByWidth.Add(tool);
             tool.IsVisible = false;
         }
+        if (_rejectsFilterToggle.IsVisible && used + (needsMenu ? MenuSlot() : 0) > _headerRowWidth)
+            _rejectsFilterToggle.IsVisible = false;
     }
 }

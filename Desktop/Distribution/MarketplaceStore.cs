@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Gallery;
 using MeowChan.Desktop.Updates;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Compilation;
@@ -163,7 +164,10 @@ internal sealed class MarketplaceStore(ProfileLease lease)
                     lease.EnsureDirectoryIdentity();
                     string target = Path.Combine(pending, file.Path);
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Copy(Path.Combine(stage, file.Path), target);
+                    using FileStream source = RegularProfileFile.OpenRead(Path.Combine(stage, file.Path));
+                    using GalleryDiskReadStream metered = new(source, leaveOpen: true);
+                    using FileStream output = new(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    metered.CopyTo(output);
                 }
                 lease.EnsureDirectoryIdentity();
                 AtomicJsonFile.ReplaceAllText(Path.Combine(pending, ReceiptName), JsonSerializer.Serialize(receipt, JsonOptions), token);

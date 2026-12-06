@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 using MeowChan.Storage;
 using MeowChan.Persistence;
 using Serilog;
@@ -45,7 +46,7 @@ public sealed class DownloadWorker
         _item = downloadItem ?? throw new ArgumentNullException(nameof(downloadItem));
         _limiter = bandwidthLimiter ?? throw new ArgumentNullException(nameof(bandwidthLimiter));
         _store = store ?? DefaultStore;
-        _bodyIdleTimeout = bodyIdleTimeout ?? TimeSpan.FromSeconds(30);
+        _bodyIdleTimeout = bodyIdleTimeout ?? HttpDeadlineSettings.Current.BodyIdle;
         IdleTimeoutReadStream.ValidateTimeout(_bodyIdleTimeout, nameof(bodyIdleTimeout));
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? Serilog.Core.Logger.None;

@@ -282,7 +282,7 @@ public partial class SourcesPage : UserControl
         bool booruWatchersEnabled = _available && !IsBusy && CanOpenBooruWatchers?.Invoke() == true;
         SourceBooruWatchersButton.IsEnabled = booruWatchersEnabled;
         ToolTip.SetShowOnDisabled(SourceBooruWatchersButton, true);
-        string? booruWatchersUnavailable = booruWatchersEnabled ? null : Texts.T("menu.unavailable.target");
+        string? booruWatchersUnavailable = booruWatchersEnabled ? null : Texts.T(IsBusy ? "menu.unavailable.busy" : "menu.unavailable.target");
         CommandBindings.ApplyLabeled(SourceBooruWatchersButton, "navigation.booru", Texts.T("sources.booruWatchers"),
             tip => booruWatchersUnavailable is null ? tip : tip + "\n" + booruWatchersUnavailable);
         Button allWatches = this.FindControl<Button>("SourceAllWatchesButton")!;
@@ -464,7 +464,7 @@ public partial class SourcesPage : UserControl
         bool enabled = _available && !IsBusy && SelectedWatch != null;
         openWatch.IsEnabled = enabled;
         ToolTip.SetShowOnDisabled(openWatch, true);
-        string? unavailable = enabled ? null : Texts.T("menu.unavailable.target");
+        string? unavailable = enabled ? null : Texts.T(IsBusy ? "menu.unavailable.busy" : "menu.unavailable.target");
         CommandBindings.ApplyLabeled(openWatch, "watch.show-in-downloads", Texts.T("diagnostics.openWatch"),
             tip => unavailable is null ? tip : tip + "\n" + unavailable);
     }

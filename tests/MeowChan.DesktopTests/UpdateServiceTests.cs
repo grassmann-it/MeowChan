@@ -57,7 +57,30 @@ public sealed class UpdateServiceTests
         fixture.Handler.Status = status;
         Assert.Equal(expected, (await fixture.Service.CheckAsync(UpdateCheckKind.Automatic)).Error);
         Assert.Equal(UpdateCheckStatus.Throttled, (await fixture.Service.CheckAsync(UpdateCheckKind.Automatic)).Status);
+        fixture.Time.Advance(TimeSpan.FromHours(1));
+        using UpdateService restarted = fixture.NewService();
+        Assert.Equal(UpdateCheckStatus.Throttled, (await restarted.CheckAsync(UpdateCheckKind.Automatic)).Status);
         Assert.Equal(1, fixture.Handler.Requests);
+        fixture.Time.Advance(TimeSpan.FromHours(23));
+        fixture.Handler.Status = HttpStatusCode.OK;
+        Assert.Equal(UpdateCheckStatus.Available, (await restarted.CheckAsync(UpdateCheckKind.Automatic)).Status);
+    }
+
+    [Fact]
+    public async Task NetworkFailureIsRetriedAfterOneHourAcrossRestartThenReturnsToDailyChecks()
+    {
+        using Fixture fixture = new(Release("2.0.0"));
+        fixture.Handler.Offline = true;
+        Assert.Equal(UpdateCheckError.Network, (await fixture.Service.CheckAsync(UpdateCheckKind.Automatic)).Error);
+        using UpdateService restarted = fixture.NewService();
+        fixture.Handler.Offline = false;
+        fixture.Time.Advance(TimeSpan.FromHours(1) - TimeSpan.FromTicks(1));
+        Assert.Equal(UpdateCheckStatus.Throttled, (await restarted.CheckAsync(UpdateCheckKind.Automatic)).Status);
+        fixture.Time.Advance(TimeSpan.FromTicks(1));
+        Assert.Equal(UpdateCheckStatus.Available, (await restarted.CheckAsync(UpdateCheckKind.Automatic)).Status);
+        fixture.Time.Advance(TimeSpan.FromHours(1));
+        Assert.Equal(UpdateCheckStatus.Throttled, (await restarted.CheckAsync(UpdateCheckKind.Automatic)).Status);
+        Assert.Equal(2, fixture.Handler.Requests);
     }
 
     [Theory]
@@ -207,19 +230,49 @@ public sealed class UpdateServiceTests
 
     [Theory]
     [InlineData("{broken")]
-    [InlineData("{\"SchemaVersion\":999}")]
+    [InlineData("{\"SchemaVersion\":0}")]
     [InlineData("{\"SchemaVersion\":1,\"SkippedVersion\":\"invalid\"}")]
     [InlineData("{\"SchemaVersion\":1,\"FoundVersion\":\"2.0.0\"}")]
     [InlineData("{\"SchemaVersion\":1,\"ReleaseUrl\":\"https://evil.invalid/\"}")]
     [InlineData("{\"SchemaVersion\":1,\"FoundVersion\":\"2.0.0\",\"ReleaseUrl\":\"https://evil.invalid/\",\"DownloadUrl\":\"https://evil.invalid/\"}")]
-    public async Task CorruptStateIsPreservedAndReportedWithoutAnyRequest(string contents)
+    public async Task CorruptStateIsQuarantinedAndTheAutomaticCheckRecovers(string contents)
     {
         using Fixture fixture = new(Release("2.0.0"));
         File.WriteAllText(fixture.Store.FilePath, contents);
-        UpdateCheckResult result = await fixture.Service.CheckAsync(UpdateCheckKind.Manual);
+        UpdateCheckResult result = await fixture.Service.CheckAsync(UpdateCheckKind.Automatic);
+        Assert.Equal(UpdateCheckStatus.Available, result.Status);
+        Assert.Equal(contents, File.ReadAllText(fixture.Store.FilePath + ".invalid"));
+        Assert.Equal("2.0.0", fixture.Store.Load().FoundUpdate?.Version.ToString());
+        Assert.Equal(1, fixture.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(999)]
+    public async Task NewerStateSchemaStaysAtItsOriginalPathAndFailsTheCheckWithoutARequest(int version)
+    {
+        using Fixture fixture = new(Release("2.0.0"));
+        string contents = "{\"SchemaVersion\":" + version + ",\"FutureField\":true}";
+        File.WriteAllText(fixture.Store.FilePath, contents);
+        UpdateCheckResult result = await fixture.Service.CheckAsync(UpdateCheckKind.Automatic);
         Assert.Equal(UpdateCheckError.Persistence, result.Error);
         Assert.Equal(contents, File.ReadAllText(fixture.Store.FilePath));
+        Assert.Empty(Directory.GetFiles(fixture.DirectoryPath, "*.invalid"));
         Assert.Equal(0, fixture.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task OversizedStateIsPreservedWithoutOverwritingAnEarlierQuarantine()
+    {
+        using Fixture fixture = new(Release("2.0.0"));
+        string prior = fixture.Store.FilePath + ".invalid";
+        File.WriteAllText(prior, "earlier corruption");
+        byte[] contents = new byte[16 * 1024 + 1];
+        File.WriteAllBytes(fixture.Store.FilePath, contents);
+        Assert.Equal(UpdateCheckStatus.Available, (await fixture.Service.CheckAsync(UpdateCheckKind.Automatic)).Status);
+        string backup = Assert.Single(Directory.GetFiles(fixture.DirectoryPath, "*.invalid"), path => path != prior);
+        Assert.Equal(contents, File.ReadAllBytes(backup));
+        Assert.Equal("earlier corruption", File.ReadAllText(prior));
     }
 
     [Fact]
@@ -290,6 +343,7 @@ public sealed class UpdateServiceTests
         internal string? Url { get; private set; }
         internal Dictionary<string, string> Headers { get; private set; } = [];
         internal bool Block { get; set; }
+        internal bool Offline { get; set; }
         internal bool LengthKnown { get; set; } = true;
         internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -300,6 +354,7 @@ public sealed class UpdateServiceTests
             Headers = request.Headers.ToDictionary(header => header.Key, header => string.Join(' ', header.Value));
             Started.TrySetResult();
             if (Block) await Release.Task.WaitAsync(cancellationToken);
+            if (Offline) throw new HttpRequestException("Offline fixture");
             HttpContent content = LengthKnown ? new StringContent(Body) : new UnknownLengthContent(Body);
             return new HttpResponseMessage(Status) { Content = content };
         }
@@ -315,6 +370,8 @@ public sealed class UpdateServiceTests
     {
         private DateTimeOffset _now = new(2026, 10, 22, 12, 0, 0, TimeSpan.Zero);
         private readonly List<FakeTimer> _timers = [];
+        private long _lastScheduledTicks;
+        internal bool TimerWasScheduledFor(DateTimeOffset due) => Interlocked.Read(ref _lastScheduledTicks) == due.UtcTicks;
         public override DateTimeOffset GetUtcNow() => _now;
         public override long GetTimestamp() => _now.Ticks;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
@@ -323,6 +380,8 @@ public sealed class UpdateServiceTests
             FakeTimer timer = new(this, callback, state);
             _timers.Add(timer);
             timer.Change(dueTime, period);
+            if (dueTime != Timeout.InfiniteTimeSpan)
+                Interlocked.Exchange(ref _lastScheduledTicks, (_now + dueTime).UtcTicks);
             return timer;
         }
         internal void Advance(TimeSpan duration)

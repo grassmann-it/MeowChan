@@ -70,168 +70,247 @@ internal sealed partial class GalleryVideoPlayer
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(playbackToken);
         CancellationToken token = lifetime.Token;
 
-        ListBox list = new() { MinHeight = 100 };
-        AutomationProperties.SetName(list, Texts.T("gallery.video.timeMarks.list"));
-        TextBlock empty = new() { Text = Texts.T("gallery.video.timeMarks.empty"), IsVisible = false };
-        TextBox name = new()
+        VideoMarksEditor state = new(
+            addPosition,
+            token,
+            ct => store.ReadVideoMarksAsync(entry, ct),
+            (position, label, ct) => store.AddVideoMarkAsync(entry, position, label, ct),
+            (id, ct) => store.RemoveVideoMarkAsync(entry, id, ct));
+
+        Grid addForm = new()
         {
-            PlaceholderText = Texts.T("gallery.video.timeMarks.name"),
-            MaxLength = GalleryFileMetadataStore.MaximumMarkNameLength
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
+            IsVisible = addPosition.HasValue, Children = { state.Name, state.Add }
         };
-        AutomationProperties.SetName(name, Texts.T("gallery.video.timeMarks.name"));
-        Button add = new()
-        {
-            Content = addPosition is { } capturedPosition
-                ? Texts.T("gallery.video.timeMarks.addAt", FormatVideoMarkTime(capturedPosition))
-                : null
-        };
-        Button jump = new() { Content = Texts.T("gallery.video.timeMarks.jump"), Classes = { "primary" } };
-        Button remove = new() { Content = Texts.T("gallery.video.timeMarks.remove") };
-        Button undo = new() { Content = Texts.T("watch.undo"), IsVisible = false };
-        Button close = new() { Content = Texts.T("action.close") };
-        TextBlock error = new();
-        TextBlock pause = new()
-        {
-            Text = Texts.T("gallery.video.timeMarks.pause"),
-            TextWrapping = TextWrapping.Wrap,
-            IsVisible = addPosition == null
-        };
-        StackPanel addForm = new() { Spacing = 8, IsVisible = addPosition.HasValue, Children = { name, add } };
-        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 12) };
-        body.Children.Add(list);
-        body.Children.Add(empty);
-        StackPanel editor = new() { Spacing = 8, Children = { addForm, pause } };
+        Grid.SetColumn(state.Add, 1);
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
+        body.Children.Add(state.List);
+        body.Children.Add(state.Empty);
+        StackPanel editor = new() { Spacing = WorkspaceMetrics.Space8, Children = { addForm, state.Pause } };
         Grid.SetRow(editor, 1);
         body.Children.Add(editor);
-        DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(jump, new Control[] { close, remove, undo }),
-            DialogFrame.ErrorStrip(error), fillBody: true), modal: true);
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(body),
+            DialogFooter.Build(state.Jump, new Control[] { state.Close }, leading: new Control[] { state.Remove, state.Undo }),
+            DialogFrame.ErrorStrip(state.Error), fillBody: true), modal: true);
         DialogEscape.Attach(dialog, close: () => dialog.Close(null));
 
-        IReadOnlyList<GalleryVideoMark> marks = Array.Empty<GalleryVideoMark>();
-        (Guid Id, UndoVideoMarkRemoval Restore)? removedMark = null;
-        bool busy = true;
-        GalleryVideoMark? Selected()
+        state.Jump.Click += (_, _) =>
         {
-            int index = list.SelectedIndex;
-            return index >= 0 && index < marks.Count ? marks[index] : null;
-        }
-
-        void RefreshActions()
-        {
-            add.IsEnabled = !busy && addPosition.HasValue && !string.IsNullOrWhiteSpace(name.Text);
-            remove.IsEnabled = jump.IsEnabled = !busy && Selected() != null;
-            undo.IsVisible = removedMark.HasValue;
-            undo.IsEnabled = !busy && removedMark.HasValue;
-        }
-
-        async Task ApplyAsync(Func<Task<IReadOnlyList<GalleryVideoMark>>> operation, string errorKey, bool selectAdded = false, Guid? selectId = null)
-        {
-            Guid? selectedId = selectId ?? Selected()?.Id;
-            int previousIndex = Math.Max(0, list.SelectedIndex);
-            HashSet<Guid>? previousIds = selectAdded ? marks.Select(mark => mark.Id).ToHashSet() : null;
-            busy = true;
-            RefreshActions();
-            error.Text = string.Empty;
-            try
-            {
-                marks = await operation();
-                if (token.IsCancellationRequested) return;
-                list.ItemsSource = marks.Select(mark => $"{FormatVideoMarkTime(mark.PositionMs)}  {mark.Name}").ToArray();
-                empty.IsVisible = marks.Count == 0;
-                for (int index = 0; index < marks.Count; index++)
-                {
-                    if (previousIds is not null ? previousIds.Contains(marks[index].Id) : marks[index].Id != selectedId) continue;
-                    list.SelectedIndex = index;
-                    return;
-                }
-                list.SelectedIndex = Math.Min(previousIndex, marks.Count - 1);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                if (!token.IsCancellationRequested)
-                {
-                    Serilog.Log.Warning("Video time marks operation failed ({ExceptionType})", exception.GetType().Name);
-                    error.Text = Texts.T(errorKey);
-                }
-            }
-            finally
-            {
-                busy = false;
-                if (!token.IsCancellationRequested) RefreshActions();
-            }
-        }
-
-        async Task AddAsync()
-        {
-            if (!add.IsEnabled || addPosition is not { } position || token.IsCancellationRequested
-                || name.Text?.Trim() is not { Length: > 0 } label) return;
-            await ApplyAsync(() => store.AddVideoMarkAsync(entry, position, label, token),
-                "gallery.video.timeMarks.writeError", selectAdded: true);
-            if (!token.IsCancellationRequested && string.IsNullOrEmpty(error.Text)) name.Text = string.Empty;
-        }
-
-        add.Click += async (_, _) => await AddAsync();
-        name.TextChanged += (_, _) => RefreshActions();
-        name.KeyDown += async (_, e) =>
-        {
-            if (e.Handled || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
-            e.Handled = true;
-            await AddAsync();
-        };
-        list.SelectionChanged += (_, _) => RefreshActions();
-        jump.Click += (_, _) =>
-        {
-            if (!busy && !token.IsCancellationRequested && Selected() is { } mark) dialog.Close(mark.PositionMs);
+            if (!state.IsBusy && !token.IsCancellationRequested && state.Selected() is { } mark) dialog.Close(mark.PositionMs);
         };
         void FocusAfterEdit(Button action, bool wasFocused)
         {
             if (!wasFocused || token.IsCancellationRequested
                 || dialog.FocusManager?.GetFocusedElement() is { } focused && !ReferenceEquals(focused, action)) return;
-            if (marks.Count > 0) list.Focus();
-            else if (undo.IsEnabled) undo.Focus();
-            else close.Focus();
+            if (state.Marks.Count > 0) state.List.Focus();
+            else if (state.Undo.IsEnabled) state.Undo.Focus();
+            else state.Close.Focus();
         }
 
-        remove.Click += async (_, _) =>
+        state.Remove.Click += async (_, _) =>
         {
-            if (busy || token.IsCancellationRequested || Selected() is not { } mark) return;
-            bool wasFocused = remove.IsKeyboardFocusWithin;
-            await ApplyAsync(async () =>
-            {
-                var result = await store.RemoveVideoMarkAsync(entry, mark.Id, token);
-                if (result.Undo is { } restore) removedMark = (mark.Id, restore);
-                return result.Marks;
-            }, "gallery.video.timeMarks.writeError");
-            FocusAfterEdit(remove, wasFocused);
+            if (state.IsBusy || token.IsCancellationRequested || state.Selected() is null) return;
+            bool wasFocused = state.Remove.IsKeyboardFocusWithin;
+            await state.RemoveSelectedAsync();
+            FocusAfterEdit(state.Remove, wasFocused);
         };
-        undo.Click += async (_, _) =>
+        state.Undo.Click += async (_, _) =>
         {
-            if (busy || token.IsCancellationRequested || removedMark is not { } mark) return;
-            bool wasFocused = undo.IsKeyboardFocusWithin;
-            await ApplyAsync(async () =>
-            {
-                IReadOnlyList<GalleryVideoMark> restored = await mark.Restore(token);
-                removedMark = null;
-                return restored;
-            }, "gallery.video.timeMarks.writeError", selectId: mark.Id);
-            FocusAfterEdit(undo, wasFocused);
+            if (state.IsBusy || token.IsCancellationRequested || !state.HasUndo) return;
+            bool wasFocused = state.Undo.IsKeyboardFocusWithin;
+            await state.UndoRemoveAsync();
+            FocusAfterEdit(state.Undo, wasFocused);
         };
-        close.Click += (_, _) => dialog.Close(null);
+        state.Close.Click += (_, _) => dialog.Close(null);
         dialog.Closed += (_, _) => lifetime.Cancel();
         dialog.Opened += async (_, _) =>
         {
-            list.Focus();
-            await ApplyAsync(() => store.ReadVideoMarksAsync(entry, token), "gallery.video.timeMarks.readError");
-            if (!token.IsCancellationRequested && marks.Count == 0 && addPosition.HasValue && list.IsKeyboardFocusWithin)
-                name.Focus();
+            state.List.Focus();
+            await state.LoadAsync();
+            if (!token.IsCancellationRequested && state.Marks.Count == 0 && addPosition.HasValue && state.List.IsKeyboardFocusWithin)
+                state.Name.Focus();
         };
 
         // Native playback can be retired independently of the dialog, including on profile close.
         using CancellationTokenRegistration closeOnStop = playbackToken.Register(() =>
             Dispatcher.UIThread.Post(() => { if (dialog.IsVisible) dialog.Close(null); }));
-        RefreshActions();
         return await DialogWindow.ShowActiveDialogAsync<long?>(dialog, owner);
+    }
+
+    internal sealed class VideoMarksEditor
+    {
+        private readonly long? _addPosition;
+        private readonly CancellationToken _token;
+        private readonly Func<CancellationToken, Task<IReadOnlyList<GalleryVideoMark>>> _readMarks;
+        private readonly Func<long, string, CancellationToken, Task<IReadOnlyList<GalleryVideoMark>>> _addMark;
+        private readonly Func<Guid, CancellationToken, Task<(IReadOnlyList<GalleryVideoMark> Marks, UndoVideoMarkRemoval? Undo)>> _removeMark;
+        private IReadOnlyList<GalleryVideoMark> _marks = Array.Empty<GalleryVideoMark>();
+        private (Guid Id, UndoVideoMarkRemoval Restore)? _removedMark;
+        private bool _busy = true;
+
+        internal VideoMarksEditor(
+            long? addPosition,
+            CancellationToken token,
+            Func<CancellationToken, Task<IReadOnlyList<GalleryVideoMark>>> readMarks,
+            Func<long, string, CancellationToken, Task<IReadOnlyList<GalleryVideoMark>>> addMark,
+            Func<Guid, CancellationToken, Task<(IReadOnlyList<GalleryVideoMark> Marks, UndoVideoMarkRemoval? Undo)>> removeMark)
+        {
+            _addPosition = addPosition;
+            _token = token;
+            _readMarks = readMarks;
+            _addMark = addMark;
+            _removeMark = removeMark;
+
+            List = new ListBox { MinHeight = 100 };
+            AutomationProperties.SetName(List, Texts.T("gallery.video.timeMarks.list"));
+            Empty = WorkspaceEmptyState.Create("GalleryVideoMarksEmpty", Texts.T("gallery.video.timeMarks.empty"));
+            Empty.IsVisible = false;
+            Name = new TextBox
+            {
+                PlaceholderText = Texts.T("gallery.video.timeMarks.name"),
+                MaxLength = GalleryFileMetadataStore.MaximumMarkNameLength
+            };
+            AutomationProperties.SetName(Name, Texts.T("gallery.video.timeMarks.name"));
+            Add = new Button
+            {
+                Content = addPosition is { } capturedPosition
+                    ? Texts.T("gallery.video.timeMarks.addAt", FormatVideoMarkTime(capturedPosition))
+                    : null
+            };
+            Jump = new Button { Content = Texts.T("gallery.video.timeMarks.jump"), Classes = { "primary" } };
+            Remove = new Button { Content = Texts.T("gallery.video.timeMarks.remove") };
+            Undo = new Button { Content = Texts.T("watch.undo"), IsVisible = false };
+            Close = new Button { Content = Texts.T("action.close") };
+            Error = new TextBlock();
+            Pause = new TextBlock
+            {
+                Text = Texts.T("gallery.video.timeMarks.pause"),
+                TextWrapping = TextWrapping.Wrap,
+                IsVisible = addPosition == null
+            };
+
+            Add.Click += async (_, _) => await AddAsync();
+            // TextProperty, not TextChanged: Avalonia defers TextChanged, so immediate button-state checks and Enter would see stale IsEnabled.
+            Name.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == TextBox.TextProperty) RefreshActions();
+            };
+            Name.KeyDown += async (_, e) =>
+            {
+                if (e.Handled || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
+                e.Handled = true;
+                await AddAsync();
+            };
+            List.SelectionChanged += (_, _) => RefreshActions();
+
+            RefreshActions();
+        }
+
+        internal ListBox List { get; }
+        internal WorkspaceEmptyState Empty { get; }
+        internal TextBox Name { get; }
+        internal Button Add { get; }
+        internal Button Jump { get; }
+        internal Button Remove { get; }
+        internal Button Undo { get; }
+        internal Button Close { get; }
+        internal TextBlock Error { get; }
+        internal TextBlock Pause { get; }
+        internal bool IsBusy => _busy;
+        internal IReadOnlyList<GalleryVideoMark> Marks => _marks;
+        internal bool HasUndo => _removedMark.HasValue;
+
+        internal GalleryVideoMark? Selected()
+        {
+            int index = List.SelectedIndex;
+            return index >= 0 && index < _marks.Count ? _marks[index] : null;
+        }
+
+        internal void RefreshActions()
+        {
+            Add.IsEnabled = !_busy && _addPosition.HasValue && !string.IsNullOrWhiteSpace(Name.Text);
+            Remove.IsEnabled = Jump.IsEnabled = !_busy && Selected() != null;
+            Undo.IsVisible = _removedMark.HasValue;
+            Undo.IsEnabled = !_busy && _removedMark.HasValue;
+        }
+
+        internal Task LoadAsync() => ApplyAsync(() => _readMarks(_token), "gallery.video.timeMarks.readError");
+
+        internal async Task AddAsync()
+        {
+            if (!Add.IsEnabled || _addPosition is not { } position || _token.IsCancellationRequested) return;
+            string submittedDraft = Name.Text ?? string.Empty;
+            string label = submittedDraft.Trim();
+            if (label.Length == 0) return;
+            await ApplyAsync(() => _addMark(position, label, _token),
+                "gallery.video.timeMarks.writeError", selectAdded: true);
+            if (!_token.IsCancellationRequested && string.IsNullOrEmpty(Error.Text)
+                && string.Equals(Name.Text ?? string.Empty, submittedDraft, StringComparison.Ordinal))
+            {
+                Name.Text = string.Empty;
+                RefreshActions();
+            }
+        }
+
+        internal async Task RemoveSelectedAsync()
+        {
+            if (_busy || _token.IsCancellationRequested || Selected() is not { } mark) return;
+            await ApplyAsync(async () =>
+            {
+                var result = await _removeMark(mark.Id, _token);
+                if (result.Undo is { } restore) _removedMark = (mark.Id, restore);
+                return result.Marks;
+            }, "gallery.video.timeMarks.writeError");
+        }
+
+        internal async Task UndoRemoveAsync()
+        {
+            if (_busy || _token.IsCancellationRequested || _removedMark is not { } mark) return;
+            await ApplyAsync(async () =>
+            {
+                IReadOnlyList<GalleryVideoMark> restored = await mark.Restore(_token);
+                _removedMark = null;
+                return restored;
+            }, "gallery.video.timeMarks.writeError", selectId: mark.Id);
+        }
+
+        internal async Task ApplyAsync(Func<Task<IReadOnlyList<GalleryVideoMark>>> operation, string errorKey, bool selectAdded = false, Guid? selectId = null)
+        {
+            Guid? selectedId = selectId ?? Selected()?.Id;
+            int previousIndex = Math.Max(0, List.SelectedIndex);
+            HashSet<Guid>? previousIds = selectAdded ? _marks.Select(mark => mark.Id).ToHashSet() : null;
+            _busy = true;
+            RefreshActions();
+            Error.Text = string.Empty;
+            try
+            {
+                _marks = await operation();
+                if (_token.IsCancellationRequested) return;
+                List.ItemsSource = _marks.Select(mark => $"{FormatVideoMarkTime(mark.PositionMs)}  {mark.Name}").ToArray();
+                Empty.IsVisible = _marks.Count == 0;
+                for (int index = 0; index < _marks.Count; index++)
+                {
+                    if (previousIds is not null ? previousIds.Contains(_marks[index].Id) : _marks[index].Id != selectedId) continue;
+                    List.SelectedIndex = index;
+                    return;
+                }
+                List.SelectedIndex = Math.Min(previousIndex, _marks.Count - 1);
+            }
+            catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                if (!_token.IsCancellationRequested)
+                {
+                    Serilog.Log.Warning("Video time marks operation failed ({ExceptionType})", exception.GetType().Name);
+                    Error.Text = Texts.T(errorKey);
+                }
+            }
+            finally
+            {
+                _busy = false;
+                if (!_token.IsCancellationRequested) RefreshActions();
+            }
+        }
     }
 
     private static string FormatVideoMarkTime(long positionMs)

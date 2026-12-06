@@ -39,7 +39,7 @@ CURRENT_VERSION = current_version()
 
 # Upgrade outcomes intentionally differing from new Config() when absent from an older profile
 # (matching check_migrated.py: Config.TryRead marks pre-work-view profiles for a one-time notice).
-UPGRADE_SETTING_OVERRIDES = {'WorkViewNoticePending': True}
+UPGRADE_SETTING_OVERRIDES = {'WorkViewNoticePending': True, 'WhatsNewSeenVersion': ''}
 
 # New public numeric settings whose documented default is legitimately 0 (Config.cs: 0 = manual only).
 ZERO_DEFAULT_NUMERIC_SETTINGS = frozenset({'FolderSourceRescanMinutes'})

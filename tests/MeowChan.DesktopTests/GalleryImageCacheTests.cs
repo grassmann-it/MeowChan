@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
@@ -21,8 +22,10 @@ public sealed class GalleryImageCacheTests
     private static GalleryDecodeRequest.Fit Fit(double width = 100, double height = 100) => new(width, height);
     // A 100x100 image is 40000 bytes.
     private const long Hundred = 100 * 100 * 4;
+    private const string CacheOwnsImages = "The cache owns the fake bitmaps. These tests return leases through Release and assert when the cache disposes them.";
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void TheLeastRecentlyUsedImagesAreDroppedAtTheMemoryBudgetAndDisposed()
     {
         GalleryImageCache<Img> cache = Cache(Hundred * 2);
@@ -38,9 +41,11 @@ public sealed class GalleryImageCacheTests
         Assert.True(b.Disposed);
         Assert.False(a.Disposed);
         Assert.False(cache.TryAcquire("b", Fit(), out _, out _));
+        cache.Clear();
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void AnImageTheViewerStillShowsIsNeverDisposedWhenItIsPushedOut()
     {
         GalleryImageCache<Img> cache = Cache(Hundred);
@@ -55,6 +60,7 @@ public sealed class GalleryImageCacheTests
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void ALowerBudgetDropsImagesAtOnceAndZeroKeepsNothing()
     {
         GalleryImageCache<Img> cache = Cache(Hundred * 3);
@@ -75,6 +81,7 @@ public sealed class GalleryImageCacheTests
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void AnImageLargerThanTheWholeBudgetIsNotKept()
     {
         GalleryImageCache<Img> cache = Cache(Hundred);
@@ -84,9 +91,11 @@ public sealed class GalleryImageCacheTests
         Assert.Equal(1, cache.Count); // the small one stays: a hopeless candidate does not push anything out
         cache.Release(big);
         Assert.True(big.Disposed);
+        cache.Clear();
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void ADuplicateAddSharesTheKeptImageAndALargerDecodeReplacesASmallerOne()
     {
         GalleryImageCache<Img> cache = Cache(Hundred * 10);
@@ -103,9 +112,12 @@ public sealed class GalleryImageCacheTests
         Assert.False(first.Disposed);
         cache.Release(first);
         Assert.True(first.Disposed);
+        cache.Release(larger);
+        cache.Clear();
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void AKeptImageIsAHitOnlyWhenItCoversTheTargetOfTheRequest()
     {
         GalleryImageCache<Img> cache = Cache(Hundred * 10);
@@ -117,9 +129,11 @@ public sealed class GalleryImageCacheTests
         Assert.Equal(Hundred, cache.Touch("k", Fit(100, 100)));
         Assert.Equal(-1, cache.Touch("k", Fit(300, 300)));
         Assert.Equal(-1, cache.Touch("missing", Fit()));
+        cache.Clear();
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void ReleasingABitmapTheSetDoesNotKnowDisposesIt()
     {
         GalleryImageCache<Img> cache = Cache(Hundred);
@@ -155,6 +169,7 @@ public sealed class GalleryImageCacheTests
     }
 
     [Fact]
+    [SuppressMessage("Reliability", "CA2000", Justification = CacheOwnsImages)]
     public void AnImageWhoseFileChangedIsDroppedAtTheNextUseAndNeverShown()
     {
         GalleryImageCache<Img> cache = Cache(Hundred * 10);
@@ -179,6 +194,9 @@ public sealed class GalleryImageCacheTests
         Assert.True(first.Disposed);
         Assert.True(cache.TryAcquire("j", Fit(), out Img? again, out _));
         Assert.Same(fresh, again);
+        cache.Release(again);
+        cache.Release(fresh);
+        cache.Clear();
     }
 
     [Fact]
@@ -246,7 +264,7 @@ public sealed class GalleryImageCacheTests
         GalleryPreloadWindow window = GalleryPreloadWindow.Capture(live, index: 3, ahead: 2, behind: 1);
         live.Clear();
         List<string> decoded = new();
-        GalleryPreloader<Img> preloader = new(Cache(Hundred * 20), (entry, _, _) =>
+        GalleryPreloader<Img> preloader = new(Cache(Hundred * 20), (entry, _, _, _) =>
         {
             decoded.Add(Path.GetFileName(entry.Asset.Path));
             return Task.FromResult((new Img(100, 100), Info()));
@@ -284,7 +302,7 @@ public sealed class GalleryImageCacheTests
         IReadOnlyList<GalleryEntry> entries = await EntriesAsync(temp.Path, "a.png", "b.png", "c.gif", "d.png", "e.png", "f.webm", "g.png", "h.png");
         GalleryImageCache<Img> cache = Cache(Hundred * 20);
         List<string> decoded = new();
-        GalleryPreloader<Img> preloader = new(cache, (entry, request, token) =>
+        GalleryPreloader<Img> preloader = new(cache, (entry, _, request, token) =>
         {
             decoded.Add(Path.GetFileName(entry.Asset.Path));
             return Task.FromResult((new Img(100, 100), Info()));
@@ -306,7 +324,7 @@ public sealed class GalleryImageCacheTests
         IReadOnlyList<GalleryEntry> entries = await EntriesAsync(temp.Path, "a.png", "b.png", "c.png", "d.png", "e.png", "f.png");
         GalleryImageCache<Img> cache = Cache(Hundred * 2 + 100);
         int calls = 0;
-        GalleryPreloader<Img> preloader = new(cache, (_, _, _) => { calls++; return Task.FromResult((new Img(100, 100), Info())); }, TimeSpan.Zero);
+        GalleryPreloader<Img> preloader = new(cache, (_, _, _, _) => { calls++; return Task.FromResult((new Img(100, 100), Info())); }, TimeSpan.Zero);
         await preloader.Schedule(entries, 2, Fit(), ahead: 3, behind: 3);
         Assert.Equal(2, calls); // two fit; a third would push out the nearer ones
         Assert.Equal(2, cache.Count);
@@ -319,7 +337,7 @@ public sealed class GalleryImageCacheTests
         IReadOnlyList<GalleryEntry> entries = await EntriesAsync(temp.Path, "a.png", "b.png", "c.png");
         int calls = 0;
         GalleryImageCache<Img> off = Cache(0), on = Cache(Hundred * 10);
-        Task<(Img, GalleryImageInfo)> Decode(GalleryEntry _, GalleryDecodeRequest __, CancellationToken ___) { calls++; return Task.FromResult((new Img(100, 100), Info())); }
+        Task<(Img, GalleryImageInfo)> Decode(GalleryEntry _, Stream __, GalleryDecodeRequest ___, CancellationToken ____) { calls++; return Task.FromResult((new Img(100, 100), Info())); }
         await new GalleryPreloader<Img>(off, Decode, TimeSpan.Zero).Schedule(entries, 1, Fit(), 2, 2);
         await new GalleryPreloader<Img>(on, Decode, TimeSpan.Zero).Schedule(entries, 1, Fit(), 0, 0);
         await new GalleryPreloader<Img>(on, Decode, TimeSpan.Zero).Schedule(entries, 9, Fit(), 2, 2);
@@ -334,7 +352,7 @@ public sealed class GalleryImageCacheTests
         GalleryImageCache<Img> cache = Cache(Hundred * 10);
         List<string> started = new();
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        GalleryPreloader<Img> preloader = new(cache, async (entry, _, token) =>
+        GalleryPreloader<Img> preloader = new(cache, async (entry, _, _, token) =>
         {
             started.Add(Path.GetFileName(entry.Asset.Path));
             if (entry.Asset.Path.EndsWith("b.png")) throw new InvalidDataException("broken");
@@ -357,7 +375,7 @@ public sealed class GalleryImageCacheTests
         using TempDirectory temp = new();
         IReadOnlyList<GalleryEntry> entries = await EntriesAsync(temp.Path, "a.png", "b.png", "c.png");
         int calls = 0;
-        GalleryPreloader<Img> preloader = new(Cache(Hundred * 10), (_, _, _) => { calls++; return Task.FromResult((new Img(100, 100), Info())); }, TimeSpan.FromMinutes(5));
+        GalleryPreloader<Img> preloader = new(Cache(Hundred * 10), (_, _, _, _) => { calls++; return Task.FromResult((new Img(100, 100), Info())); }, TimeSpan.FromMinutes(5));
         Task first = preloader.Schedule(entries, 1, Fit(), 1, 1);
         Task second = preloader.Schedule(entries, 2, Fit(), 1, 1); // the user moved on: the first one is replaced
         await first.WaitAsync(TimeSpan.FromSeconds(10));

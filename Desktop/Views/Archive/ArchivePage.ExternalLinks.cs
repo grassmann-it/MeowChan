@@ -76,8 +76,42 @@ public partial class ArchivePage
     // The address as one string, for assistive technology: the inlines alone are not announced as text.
     private string _externalLinkAddress = string.Empty;
 
+    private bool _readerLinkShellApplied;
+
+    // R15 shell, in code only (the XAML stays as it is): the card takes the overlay surface and the modal card style (radius 8, the one
+    // overlay shadow) instead of Card fill plus an accent frame, and the buttons stand in the platform's order (PlatformManners) with
+    // "Open in Booru" at the left edge as its own action, never between Cancel and the primary Open.
+    private void ApplyReaderLinkShell()
+    {
+        if (_readerLinkShellApplied) return;
+        _readerLinkShellApplied = true;
+        ReaderLinkDialog.Classes.Add("workspace-scrim");
+        if (ReaderLinkDialog.Child is Border card)
+        {
+            card.ClearValue(Border.BackgroundProperty);
+            card.ClearValue(Border.BorderBrushProperty);
+            card.ClearValue(Border.BorderThicknessProperty);
+            card.ClearValue(Border.CornerRadiusProperty);
+            card.Classes.Add("workspace-overlay");
+            card.Classes.Add("workspace-modal-card");
+        }
+        if (ReaderLinkCancel.Parent is WrapPanel actions && actions.Parent is Panel host)
+        {
+            int index = host.Children.IndexOf(actions);
+            actions.Children.Clear();
+            foreach (Control control in DialogFooter.Order(ReaderLinkOpen, new Control[] { ReaderLinkCancel })) actions.Children.Add(control);
+            host.Children.RemoveAt(index);
+            DockPanel row = new() { LastChildFill = true };
+            DockPanel.SetDock(ReaderLinkOpenBooru, Avalonia.Controls.Dock.Left);
+            row.Children.Add(ReaderLinkOpenBooru);
+            row.Children.Add(actions);
+            host.Children.Insert(index, row);
+        }
+    }
+
     private void LocalizeReaderLink(string? address = null)
     {
+        ApplyReaderLinkShell();
         if (address != null) _externalLinkAddress = address;
         // The dialog is modal for the keyboard: Tab cycles inside it and never reaches the dimmed posts below.
         KeyboardNavigation.SetTabNavigation(ReaderLinkDialog, KeyboardNavigationMode.Cycle);

@@ -55,7 +55,7 @@ public sealed class FilterSurfaceContractTests
     public void TheMediaHeadFollowsThePageGrid()
     {
         string layout = Source("Desktop/Views/Media/MediaPage.Layout.cs");
-        Assert.Contains("Margin = new Thickness(MediaToolbarLayout.HorizontalMargin, PageHeader.PageTopOffset, MediaToolbarLayout.HorizontalMargin, 8)", layout);
+        Assert.Contains("[!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading)", layout);
         Assert.Equal(12d, MediaToolbarLayout.HorizontalMargin);
         Assert.Contains("Classes = { \"workspace-page-header\" }", layout);
         Assert.Contains("Grid.SetColumn(_pageHeader, surfaceColumn);", layout);

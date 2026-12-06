@@ -4,11 +4,11 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan.PluginHost.Runtime;
 
+internal sealed record PluginWorkerRecoveryOutcome(long RegistrationId, long RecoveryCount = 0, bool RequiresIntervention = false);
+
 internal sealed class PluginWorkerClient : IPluginWorkerClient
 {
-    // Independent of the sliding rate limit: a broken startup must stop even
-    // when the backoff ages earlier attempts out of that window.
-    private const int MaximumConsecutiveFailedStarts = 3;
+    private static long _nextRegistration;
     private readonly PluginWorkerManager _manager;
     private readonly PluginWorkerLaunch _launch;
     private readonly PluginArtifact _artifact;
@@ -31,26 +31,36 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private volatile bool _crashIsolated;
     private long _automaticAttempts;
     private int _consecutiveFailedStarts;
-    private long _recoveryCount;
+    private volatile PluginWorkerRecoveryOutcome _recoveryOutcome = new(Interlocked.Increment(ref _nextRegistration));
     private volatile bool _disposed;
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
     private int _busy;
+    private long _lastUsedUtcTicks = DateTimeOffset.UtcNow.UtcTicks;
     private volatile string _state = "starting";
     private PluginWorkerIdentity _identity;
     public bool IsTestWorker { get; }
     internal WorkerConnection? CurrentConnection => _slot?.Connection;
     internal long GetTemporaryBytes() => _slot?.GetTemporaryBytes() ?? 0;
     public bool HasConnection => _slot != null;
-    public DateTimeOffset LastUsed { get; private set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset LastUsed => new(Interlocked.Read(ref _lastUsedUtcTicks), TimeSpan.Zero);
     public PluginDescription Description { get; private set; } = null!;
     public PluginWorkerIdentity Identity => _identity;
+    internal PluginWorkerRecoveryOutcome RecoveryOutcome => _recoveryOutcome;
     internal (long RssBytes, long CpuMs) SampleResources() => _slot?.Connection.SampleResources() ?? default;
 
-    public PluginWorkerSnapshot Snapshot => (_slot is WorkerSlotLease slot
-        ? slot.Snapshot with { State = slot.IsAlive ? _state : "unavailable" }
-        : new PluginWorkerSnapshot(_identity, _state, null, _lastSnapshot?.FailureCode, _lastSnapshot?.FailureMessage, _lastSnapshot?.Logs ?? []))
-        with { IsCrashIsolated = _crashIsolated, RecoveryCount = Interlocked.Read(ref _recoveryCount) };
+    public PluginWorkerSnapshot Snapshot
+    {
+        get
+        {
+            // Pair with publication after slot/state assignment: don't attach a newer count to an older slot read.
+            long recoveryCount = RecoveryOutcome.RecoveryCount;
+            return (_slot is WorkerSlotLease slot
+                ? slot.Snapshot with { State = slot.IsAlive ? _state : "unavailable" }
+                : new PluginWorkerSnapshot(_identity, _state, null, _lastSnapshot?.FailureCode, _lastSnapshot?.FailureMessage, _lastSnapshot?.Logs ?? []))
+                with { IsCrashIsolated = _crashIsolated, RecoveryCount = recoveryCount };
+        }
+    }
 
     public PluginWorkerClient(PluginWorkerManager manager, PluginWorkerLaunch launch, PluginArtifact artifact,
         PluginConfiguration configuration, IPluginHostServices services, PluginWorkerOptions options,
@@ -91,12 +101,9 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             {
                 token = recovery!.Token;
                 token.ThrowIfCancellationRequested();
-                DateTimeOffset now = DateTimeOffset.UtcNow;
-                TimeSpan window = TimeSpan.FromMinutes(_options.RestartWindowMinutes);
-                while (_restarts.TryPeek(out DateTimeOffset first) && now - first > window) _restarts.Dequeue();
-                if (_state == "intervention-required" || _restarts.Count >= _options.MaximumAutomaticRestarts)
+                if (_state == "intervention-required" || IsRestartWindowExhausted())
                 {
-                    _state = "intervention-required";
+                    RequireIntervention();
                     throw new PluginWorkerException("restart-limit", "Automatic worker restart limit reached. Explicit retry is required.");
                 }
                 int attempt = _restarts.Count;
@@ -110,10 +117,12 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 isolate ? null : _sharingGroup, _hadFailure ? CountAutomaticAttempt : manualRetry ? CheckRecoveryStartAllowed : null, token,
                 onlyIfCapacityAvailable: background && isolate).ConfigureAwait(false);
             Description = slot.Description; _identity = slot.Identity;
-            if (_hadFailure) Interlocked.Increment(ref _recoveryCount);
+            bool recovered = _hadFailure;
             _slot = _watchedSlot = slot;
             _consecutiveFailedStarts = 0;
+            MarkUsed();
             _state = "ready"; _hadFailure = false;
+            if (recovered) PublishRecoveryOutcome(RecoveryOutcome with { RecoveryCount = RecoveryOutcome.RecoveryCount + 1 });
             _ = RecoverOnExitAsync(slot);
             return slot;
         }
@@ -121,12 +130,38 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         {
             if (_state == "waiting-for-worker" && _hadFailure && _lastSnapshot != null && exception is PluginWorkerException failure)
                 _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
+            // The failed-start series and the rolling restart budget are independent limits:
+            // the series also stops a broken startup once slow attempts age out of the window,
+            // and an exhausted window stops the series without either limit raising the other.
             if (_automaticAttempts != attemptsBefore && !token.IsCancellationRequested && exception is not OperationCanceledException
-                && ++_consecutiveFailedStarts >= Math.Min(MaximumConsecutiveFailedStarts, _options.MaximumAutomaticRestarts))
-                _state = "intervention-required";
+                && (++_consecutiveFailedStarts >= _options.MaximumConsecutiveFailedStarts || IsRestartWindowExhausted()))
+                RequireIntervention();
             if (!_disposed && _state != "intervention-required") _state = "unavailable";
             throw;
         }
+    }
+
+    private void RequireIntervention()
+    {
+        _state = "intervention-required";
+        if (!RecoveryOutcome.RequiresIntervention)
+            PublishRecoveryOutcome(RecoveryOutcome with { RequiresIntervention = true });
+    }
+
+    // Callers hold _connectionGate, which serializes every access to _restarts.
+    private bool IsRestartWindowExhausted()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        TimeSpan window = TimeSpan.FromMinutes(_options.RestartWindowMinutes);
+        while (_restarts.TryPeek(out DateTimeOffset first) && now - first > window) _restarts.Dequeue();
+        return _restarts.Count >= _options.MaximumAutomaticRestarts;
+    }
+
+    private void PublishRecoveryOutcome(PluginWorkerRecoveryOutcome outcome)
+    {
+        // A later process exit or idle eviction must not erase a successful transition.
+        _recoveryOutcome = outcome;
+        _manager.NotifyRecoveryChanged(this);
     }
 
     private void CountAutomaticAttempt()
@@ -154,6 +189,8 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             _manager.RecordSharedCrash(group, _artifact.ExecutionRevision);
         _hadFailure = true;
         _slot = null;
+        if (_sharingGroup != null && _manager.IsCrashIsolated(_sharingGroup, _artifact.ExecutionRevision))
+            _crashIsolated = true;
         await slot.DisposeAsync().ConfigureAwait(false);
     }
 
@@ -175,6 +212,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 bool tryAgain = false;
                 try
                 {
+                    using var reads = _manager.MeasureRecoveryReads?.Invoke();
                     await EnsureConnectionAsync(_lifetimeToken, background: true).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (_automaticAttempts != attemptsBefore && exception is not OperationCanceledException
@@ -221,13 +259,17 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 _restarts.Clear(); _consecutiveFailedStarts = 0; _hadFailure = false;
                 _state = "starting";
             }
-            try { await EnsureConnectionAsync(linked.Token, manualRetry: true).ConfigureAwait(false); }
+            try
+            {
+                await EnsureConnectionAsync(linked.Token, manualRetry: true).ConfigureAwait(false);
+                if (wasBlocked) PublishRecoveryOutcome(RecoveryOutcome with { RequiresIntervention = false });
+            }
             catch (Exception exception) when (wasBlocked && !_disposed)
             {
                 if (_lastSnapshot != null && exception is PluginWorkerException failure)
                     _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
                 _hadFailure = true;
-                _state = "intervention-required";
+                RequireIntervention();
                 throw;
             }
         }
@@ -337,7 +379,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             }
             finally
             {
-                LastUsed = DateTimeOffset.UtcNow;
+                MarkUsed();
                 if (!_disposed && _state != "intervention-required") _state = _slot is { IsAlive: true } ? "ready" : "unavailable";
             }
         }
@@ -347,13 +389,17 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             await _manager.NotifyIdleAsync(this).ConfigureAwait(false);
         }
     }
+    private void MarkUsed() => Interlocked.Exchange(ref _lastUsedUtcTicks, DateTimeOffset.UtcNow.UtcTicks);
+
     internal async Task<bool> EvictIfIdleAsync(TimeSpan idle)
     {
         if (_disposed || Volatile.Read(ref _busy) != 0 || DateTimeOffset.UtcNow - LastUsed < idle) return false;
         using IDisposable? activityLease = _slotActivity.TryEnter();
         if (activityLease == null || _disposed || Volatile.Read(ref _busy) != 0) return false;
         using IDisposable? connectionLease = _connectionGate.TryEnter();
-        if (connectionLease == null || _disposed || Volatile.Read(ref _busy) != 0 || _slot is not { IsAlive: true } slot) return false;
+        // An operation could have refreshed LastUsed between the fast check and admission.
+        if (connectionLease == null || _disposed || Volatile.Read(ref _busy) != 0
+            || DateTimeOffset.UtcNow - LastUsed < idle || _slot is not { IsAlive: true } slot) return false;
         _watchedSlot = null;
         _lastSnapshot = slot.Snapshot;
         await slot.DisposeAsync().ConfigureAwait(false);

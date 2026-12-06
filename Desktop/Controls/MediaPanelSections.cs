@@ -33,7 +33,7 @@ internal sealed class MediaPanelSections : StackPanel
     internal void ReserveScrollGutter(ScrollViewer owner, Thickness slotInset = default)
     {
         owner.Margin = new Thickness(slotInset.Left, 0, slotInset.Right - WorkspaceMetrics.PanelScrollGutter, 0);
-        Margin = new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0);
+        Margin = new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, slotInset.Bottom);
     }
 
     private void Set(int index, Control? content)

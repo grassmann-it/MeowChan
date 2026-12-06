@@ -31,10 +31,20 @@ internal sealed partial class GalleryViewer
     internal event Action<string>? WheelModeChanged;
 
     /// <summary>Applies the setting (called with the other gallery preferences); anything but "Browse" reads as "Zoom".</summary>
-    internal void ConfigureWheelMode(string? mode)
+    internal void ConfigureWheelMode(string? mode) => ApplyWheelMode(mode);
+
+    // Sets the mode and clears what a now-abandoned Browse gesture had queued; reapplying the same mode keeps both.
+    private void ApplyWheelMode(string? mode)
     {
-        _wheelMode = Config.NormalizeGalleryWheelMode(mode);
+        string normalized = Config.NormalizeGalleryWheelMode(mode);
+        bool changed = normalized != _wheelMode;
+        _wheelMode = normalized;
         _wheelBrowseToggle.IsChecked = GalleryWheel.IsBrowse(_wheelMode);
+        if (changed)
+        {
+            _browseQueue.Clear();
+            _browseWheel.Reset();
+        }
     }
 
     // The menu row sits with the other view choices (after the filmstrip row, before "Full screen").
@@ -49,7 +59,7 @@ internal sealed partial class GalleryViewer
         _wheelBrowseToggle.IsChecked = GalleryWheel.IsBrowse(_wheelMode);
         _wheelBrowseToggle.Click += (_, _) =>
         {
-            _wheelMode = _wheelBrowseToggle.IsChecked == true ? Config.GalleryWheelModeBrowse : Config.GalleryWheelModeZoom;
+            ApplyWheelMode(_wheelBrowseToggle.IsChecked == true ? Config.GalleryWheelModeBrowse : Config.GalleryWheelModeZoom);
             WheelModeChanged?.Invoke(_wheelMode);
         };
     }
@@ -95,7 +105,9 @@ internal sealed partial class GalleryViewer
     internal void MoveQueuedBrowse()
     {
         if (_navigationPending || _terminalRetirement || _viewerInteractionStopped || !_interactionAvailable) return;
-        MoveByWheel(_browseQueue.Take());
+        int steps = _browseQueue.Take();
+        if (steps == 0) return;
+        MoveByWheel(steps);
     }
 
     private void MoveByWheel(int steps)

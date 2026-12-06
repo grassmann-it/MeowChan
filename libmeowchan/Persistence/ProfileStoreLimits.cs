@@ -7,7 +7,7 @@ namespace MeowChan.Persistence;
 /// <summary>What a refused write ran into; the desktop turns it into a localized sentence that names the setting.</summary>
 internal enum PrivateStoreLimitKind
 {
-    FavoriteEntries, FavoriteFile, Bookmarks, SavedSearches, ReaderGroups, PostFilterRules, HiddenPosts, TagQueueEntries, TagQueueFile, TagQueueGroups, TagQueueGroupName
+    FavoriteEntries, FavoriteFile, Bookmarks, SavedSearches, ReaderGroups, PostFilterRules, HiddenPosts, TagQueueEntries, TagQueueFile, TagQueueGroups, TagQueueGroupName, DeletionMarkEntries, DeletionMarkFile
 }
 
 /// <summary>
@@ -86,6 +86,17 @@ internal sealed class ProfileStoreLimits
     internal const int MinimumHiddenPosts = 1_000;
     internal const int HiddenPostCeiling = 100_000;
 
+    /// <summary>Gallery deletion marks. Default 4,096 (the former fixed value); lowering it only stops growth, unmarking always works.</summary>
+    internal const int DefaultDeletionMarkEntries = 4_096;
+    internal const int MinimumDeletionMarkEntries = 256;
+    /// <summary>Fixed technical ceiling of the entry count a deletion marks file may hold (reads and writes).</summary>
+    internal const int DeletionMarkEntryCeiling = 100_000;
+    /// <summary>Size of the deletion marks file. Default 2 MiB; a write that does not grow the file is always allowed.</summary>
+    internal const int DefaultDeletionMarkFileBytes = 2 * 1024 * 1024;
+    internal const int MinimumDeletionMarkFileBytes = 1024 * 1024;
+    /// <summary>Fixed technical ceiling of the deletion marks file (reads and writes).</summary>
+    internal const int DeletionMarkFileCeilingBytes = 32 * 1024 * 1024;
+
     /// <summary>Entries of the tagging queue. Default 2,000. The 64 MiB file and 50,000 entries are the fixed technical ceilings of a read.</summary>
     internal const int DefaultTagQueueEntries = 2_000;
     internal const int MinimumTagQueueEntries = 50;
@@ -113,6 +124,8 @@ internal sealed class ProfileStoreLimits
     private int _readerGroups = DefaultReaderGroups;
     private int _postFilterRules = DefaultPostFilterRules;
     private int _hiddenPosts = DefaultHiddenPosts;
+    private int _deletionMarkEntries = DefaultDeletionMarkEntries;
+    private long _deletionMarkFileBytes = DefaultDeletionMarkFileBytes;
     private int _tagQueueEntries = DefaultTagQueueEntries;
     private long _tagQueueFileBytes = DefaultTagQueueFileBytes;
     private int _tagQueueHistory = DefaultTagQueueHistory;
@@ -186,6 +199,20 @@ internal sealed class ProfileStoreLimits
     {
         get => Volatile.Read(ref _hiddenPosts);
         set => Volatile.Write(ref _hiddenPosts, Checked(value, MinimumHiddenPosts, HiddenPostCeiling));
+    }
+
+    /// <summary>Most gallery deletion marks a write may leave; a new mark at or above it is refused, unmarking always works.</summary>
+    internal int DeletionMarkEntries
+    {
+        get => Volatile.Read(ref _deletionMarkEntries);
+        set => Volatile.Write(ref _deletionMarkEntries, Checked(value, MinimumDeletionMarkEntries, DeletionMarkEntryCeiling));
+    }
+
+    /// <summary>Largest size a write may grow the deletion marks file to.</summary>
+    internal long DeletionMarkFileBytes
+    {
+        get => Interlocked.Read(ref _deletionMarkFileBytes);
+        set => Interlocked.Exchange(ref _deletionMarkFileBytes, Checked(value, MinimumDeletionMarkFileBytes, DeletionMarkFileCeilingBytes));
     }
 
     /// <summary>Most entries a write may leave in the tagging queue; adding is refused at it, removing and state changes always work.</summary>

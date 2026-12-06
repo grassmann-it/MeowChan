@@ -187,6 +187,11 @@ internal sealed partial class DesktopSessionHost
             return target < 0 ? stored : store.Move(key, target);
         }, CancellationToken.None);
 
+    internal Task<(TagQueueSnapshot Snapshot, bool Moved)> DropInTagQueueAsync(TagQueueKey source, TagQueueKey target, long revision) =>
+        TagQueueCommandAsync<(TagQueueSnapshot Snapshot, bool Moved)>(nameof(DropInTagQueueAsync),
+            store => store.MovePast(source, target, revision), CancellationToken.None,
+            result => result.Snapshot, result => result.Moved);
+
     /// <summary>Removes queue entries. An unreadable queue can be replaced only with explicit reset confirmation.</summary>
     internal Task<TagQueueSnapshot> ClearTagQueueAsync(bool finishedOnly = false, CancellationToken token = default, bool resetDamaged = false)
         => TagQueueCommandAsync(nameof(ClearTagQueueAsync), store => store.Clear(finishedOnly, token, resetDamaged), token);

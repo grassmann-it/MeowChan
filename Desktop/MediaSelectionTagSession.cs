@@ -21,6 +21,8 @@ internal sealed class MediaSelectionTagSession
     private readonly Func<PrivateTagLoadSnapshot> _load;
     private readonly Func<string, IReadOnlyList<MediaTagSubject>, long?, CancellationToken, Task<PrivateTagCommit>> _defineAndSet;
     private readonly Func<TagId, IReadOnlyList<MediaTagSubject>, bool, long?, CancellationToken, Task<PrivateTagCommit>> _set;
+    private readonly MediaSelectionTagServices? _services;
+    private (TagDialogChange Change, TagRuleCommit Commit)? _entryUndo;
     private readonly IReadOnlyList<MediaTagCandidate> _candidates;
     // The subject of each occurrence, fixed when the session starts (index = candidate index); null: cannot be tagged.
     private readonly MediaTagSubject?[] _subjects;
@@ -35,12 +37,16 @@ internal sealed class MediaSelectionTagSession
     {
     }
 
+    internal MediaSelectionTagSession(IReadOnlyList<MediaTagCandidate> candidates, MediaSelectionTagServices services)
+        : this(candidates, services.Load, services.DefineAndSetMany, services.SetMany) => _services = services;
+
     private MediaSelectionTagSession(IReadOnlyList<MediaTagCandidate> candidates, Func<PrivateTagLoadSnapshot> load,
         Func<string, IReadOnlyList<MediaTagSubject>, long?, CancellationToken, Task<PrivateTagCommit>> defineAndSet,
         Func<TagId, IReadOnlyList<MediaTagSubject>, bool, long?, CancellationToken, Task<PrivateTagCommit>> set,
-        IReadOnlyList<MediaTagSubject>? subjects)
+        IReadOnlyList<MediaTagSubject>? subjects, MediaSelectionTagServices? services = null)
     {
         _candidates = candidates;
+        _services = services;
         _subjects = subjects != null ? subjects.Cast<MediaTagSubject?>().ToArray() : candidates.Select(candidate => candidate.Subject).ToArray();
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _defineAndSet = defineAndSet ?? throw new ArgumentNullException(nameof(defineAndSet));
@@ -48,6 +54,9 @@ internal sealed class MediaSelectionTagSession
         _chosen = _subjects.Select(subject => subject != null).ToArray();
         Reload();
     }
+
+    internal static MediaSelectionTagSession ForSubjects(IEnumerable<MediaTagSubject> subjects, MediaSelectionTagServices services)
+        => new([], services.Load, services.DefineAndSetMany, services.SetMany, subjects.Distinct().ToArray(), services);
 
     private static IReadOnlyList<MediaTagCandidate> Copy(IReadOnlyList<MediaTagCandidate> candidates) =>
         (candidates ?? throw new ArgumentNullException(nameof(candidates))).ToArray();
@@ -188,6 +197,35 @@ internal sealed class MediaSelectionTagSession
 
     internal Task AddExistingAsync(TagId tag, CancellationToken token = default) => RunAsync(() => WriteAsync(tag, assigned: true, token));
 
+    internal Task AddEntryAsync(TagEntry entry, CancellationToken token = default) => RunAsync(async () =>
+    {
+        if (entry.TooMany) { MessageKey = "tags.entry.tooMany"; return false; }
+        if (entry.Invalid.Count > 0) throw new PrivateTagStoreException(PrivateTagStoreError.InvalidName);
+        if (entry.Items.Count == 0) return false;
+        var snapshot = Snapshot!;
+        if (_services is not { AddEntry: { } write } services) throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+        var subjects = ChosenSubjects().Select(subject => MediaTagSubjects.Freeze(subject, snapshot)).Distinct().ToArray();
+        TagRuleCommit result;
+        try
+        {
+            result = await write(entry.Items.Select(item => item.Name.Display).ToArray(), subjects,
+                snapshot.Revision, () => services.AllowsWrite?.Invoke(subjects) != false, token);
+        }
+        catch (Exception error) when (error is not (PrivateTagStoreException or TagRuleException or OperationCanceledException))
+        {
+            HasUnconfirmedWrites = true;
+            throw;
+        }
+        Adopt(result.Commit.Snapshot);
+        if (!result.Commit.Changed) return false;
+        TagDialogChange[] parts = result.Preview.Changes.GroupBy(change => change.Name).Select(group =>
+            new TagDialogChange(result.Commit.Snapshot.Resolve(group.Key, out _)!.Id, group.Key.Display, true,
+                group.Select(change => MediaTagSubjects.Freeze(change.Subject, result.Commit.Snapshot)).ToArray())).ToArray();
+        LastChange = TagDialogChange.Combine(parts);
+        _entryUndo = (LastChange, result);
+        return true;
+    });
+
     /// <summary>Takes the tag away from the chosen occurrences that carry it; the others are not touched.</summary>
     internal Task RemoveAsync(TagId tag, CancellationToken token = default) => RunAsync(() => WriteAsync(tag, assigned: false, token));
 
@@ -259,10 +297,17 @@ internal sealed class MediaSelectionTagSession
         ArgumentNullException.ThrowIfNull(change);
         return RunAsync(async () =>
         {
-            // An entry that gave several tags is one step: its tags go back newest first, each in one write bound to the revision
-            // the previous write left.
+            // Undo the atomic entry in one write. Other compound changes go back newest first.
             bool changed = false;
-            foreach (TagDialogChange part in change.Parts.Reverse())
+            if (_entryUndo is { } batch && ReferenceEquals(batch.Change, change) && _services is { UndoEntry: { } undo } services)
+            {
+                PrivateTagCommit commit = await undo(batch.Commit,
+                    () => services.AllowsWrite?.Invoke(change.Subjects) != false, token);
+                Adopt(commit.Snapshot);
+                _entryUndo = null;
+                changed = commit.Changed;
+            }
+            else foreach (TagDialogChange part in change.Parts.Reverse())
             {
                 PrivateTagCommit commit = await _set(part.Tag, part.Subjects, !part.Assigned, Snapshot!.Revision, token);
                 Adopt(commit.Snapshot);
@@ -282,7 +327,7 @@ internal sealed class MediaSelectionTagSession
         MessageKey = null;
         Undone = false;
         // Only the newest change can be undone; a new attempt retires the older one even when it fails.
-        if (!undo) LastChange = null;
+        if (!undo) { LastChange = null; _entryUndo = null; }
         Updated?.Invoke();
         try { if (await operation()) Changed = true; }
         catch (OperationCanceledException) { }

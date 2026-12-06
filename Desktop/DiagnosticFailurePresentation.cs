@@ -115,7 +115,8 @@ internal static class DiagnosticFailurePresentation
                 : failure.Kind == FailureKind.Storage ? Next("diagnostics.observed.checkStorage", retry)
                 : IsWaiting(progress) ? Next("diagnostics.observed.wait")
                 : failure.Kind == FailureKind.InvalidData
-                    || failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
+                    || (!IsProxyTunnel(failure)
+                        && failure.HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound)
                     ? Next("diagnostics.observed.checkSourceRetry", retry)
                 : Next("diagnostics.observed.retry", retry));
         return Redact(string.Join(Environment.NewLine, lines));
@@ -217,10 +218,17 @@ internal static class DiagnosticFailurePresentation
     /// The observed facts of one failure, each as its long sentence (Diagnostics, inspector) and its short label
     /// (rows, Sources). Orthogonal facts stay orthogonal; the first entry is the headline. Never empty.
     /// </summary>
+    private static bool IsProxyTunnel(FailureInfo failure) =>
+        failure.NetworkStage == FailureNetworkStage.ProxyTunnel
+        || failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode;
+
     private static List<Fact> Facts(FailureInfo failure, DiagnosticOperation operation)
     {
         if (failure.DiagnosticCode == BrowserChallengeException.Code)
             return [Of("work.browserChallenge", "work.browserChallenge")];
+        // An HTTP status on a typed tunnel failure describes the proxy, not the destination.
+        if (IsProxyTunnel(failure))
+            return [Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel")];
         List<Fact> facts = new();
         if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
             facts.Add(Of("work.responseEnded", "work.responseEnded"));

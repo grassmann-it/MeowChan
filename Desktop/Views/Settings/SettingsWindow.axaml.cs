@@ -22,12 +22,37 @@ public partial class SettingsWindow : Window
         AppCaption.Attach(this);
         ThemeLogo.Follow(this);
         Editor = new SettingsEditor(config, applySettings, closeOnDiscard: true);
+        Editor.WindowMaterialDraftChanged += UpdateWindowMaterial;
         EditorHost.Content = Editor;
         DataContext = Editor;
         Editor.Saved += OnFinished;
         Editor.Cancelled += OnFinished;
         DialogEscape.Attach(this, isBusy: () => Editor.IsBusy);
+        WindowsShellBorderColor.Apply(this, config);
+        UpdateWindowMaterial();
     }
+
+    private WindowMaterialPresentation? _windowMaterial;
+
+    private void UpdateWindowMaterial()
+    {
+        WindowMaterialPreferences settings = Editor.WindowMaterialDraft;
+        if (settings.WantsBackdrop)
+        {
+            _windowMaterial ??= new(this, SettingsWindowRoot, RefreshWindowMaterialStatus,
+                new(WindowMaterialZones.TitleBar, AppCaption.MaterialFrame), new(WindowMaterialZones.SettingsAndAbout, SettingsWindowBody));
+            var visible = WindowMaterialZones.SettingsAndAbout | (AppCaption.IsVisible ? WindowMaterialZones.TitleBar : WindowMaterialZones.None);
+            _windowMaterial.Update(settings, visible);
+        }
+        else
+        {
+            _windowMaterial?.Dispose();
+            _windowMaterial = null;
+        }
+        RefreshWindowMaterialStatus();
+    }
+
+    private void RefreshWindowMaterialStatus() => Editor.ShowWindowMaterialState(_windowMaterial?.State ?? WindowMaterialState.Opaque, _windowMaterial?.Tint ?? default);
 
     private bool _asking;
     private bool _allowClose;
@@ -67,6 +92,8 @@ public partial class SettingsWindow : Window
     }
     protected override void OnClosed(EventArgs e)
     {
+        _windowMaterial?.Dispose();
+        Editor.WindowMaterialDraftChanged -= UpdateWindowMaterial;
         Editor.Saved -= OnFinished;
         Editor.Cancelled -= OnFinished;
         Editor.EndLifetime();

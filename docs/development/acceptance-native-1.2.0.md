@@ -167,7 +167,7 @@ Alle 19 Szenen laufen über `scripts/run-desktop-smoke.py --registry --require-p
 | 10 | `settings-reader-display` | Reader-/Galerie-Anzeigeeinstellungen: Validierung, Speichern/Verwerfen/Fehler/Retry, Spracherhalt im Entwurf. |
 | 11 | `plugin-page-scale` | Pluginseite mit 21/500 virtuellen Zeilen, passiven Inventar-Reads, Scroll-Frames und Revisionskonflikt. |
 | 12 | `context-menu-layout` | Popup-Menüs (224–416 dip, keine abgeschnittenen Kürzel, gemeinsame Rechtskante ≥ 24 dip Abstand, Ellipsis + Tooltip) in Light/Dark × EN/DE. |
-| 13 | `downloads-inspector` | Downloads-Inspector (Post-/Verlauf-/Medien-Reiter, Splitter 288–600 dip, Vorschau-Overlay, Tastaturnavigation, Retry während Projektion). |
+| 13 | `downloads-inspector` | Downloads-Inspector (Post-/Verlauf-/Medien-Reiter, Splitter 288–720 dip, Doppelklick 320/560, Vorschau-Overlay, Tastaturnavigation, Retry während Projektion). |
 | 14 | `downloads-intake` | Inline-Warnung, On-Demand-Zulassungsbericht + Fokus-Rückweg, Zwischenablage-Einfügemodus (`PART_CheckBar`), URL-Drop, Inline-Aktivierung deaktivierter Quellen. |
 | 15 | `settings-search` | Einstellungssuche: Tippfehler-Ranking, Pfeiltasten, Enter in zugeklappte Abschnitte, Leerzustand, Escape-Stufen, Header-Ausrichtung bei 640–1600 dip. |
 

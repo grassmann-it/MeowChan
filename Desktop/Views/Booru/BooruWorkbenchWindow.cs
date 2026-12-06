@@ -49,11 +49,13 @@ internal sealed class BooruWorkbenchWindow : Window, IDisposable
     internal const string DetailsPrefix = BooruWorkbenchView.DetailsPrefix;
     internal const string MoreTagsPrefix = BooruWorkbenchView.MoreTagsPrefix;
     internal const string ShowInMediaPrefix = BooruWorkbenchView.ShowInMediaPrefix;
+    internal const string FindSimilarPrefix = BooruWorkbenchView.FindSimilarPrefix;
     internal const string WatcherShowInMediaPrefix = BooruWorkbenchView.WatcherShowInMediaPrefix;
     internal const string CatalogStorageName = BooruWorkbenchView.CatalogStorageName;
     // The context menu entry ids of the hit, watcher and tag menus (BooruWorkbenchView.CardMenus.cs).
     internal const string MenuLoad = BooruWorkbenchView.MenuLoad;
     internal const string MenuShowInMedia = BooruWorkbenchView.MenuShowInMedia;
+    internal const string MenuFindSimilar = BooruWorkbenchView.MenuFindSimilar;
     internal const string MenuOpenPost = BooruWorkbenchView.MenuOpenPost;
     internal const string MenuCopyLink = BooruWorkbenchView.MenuCopyLink;
     internal const string MenuCheck = BooruWorkbenchView.MenuCheck;
@@ -89,7 +91,7 @@ internal sealed class BooruWorkbenchWindow : Window, IDisposable
             DialogFrame.Build(header, new Border { Child = body, Classes = { "workspace-dialog-body" } },
                 BuildFooter(footer), DialogFrame.ErrorStrip(new TextBlock()), fillBody: true));
         DialogWindow.Frame(this, _view, modal: false);
-        _view.KeyDown += (_, e) => _view.TryCloseActiveTab(e);
+        _view.KeyDown += (_, e) => { if (!_view.TryHandleTabShortcut(e)) _view.TryCloseActiveTab(e); };
         _view.ChromeChanged += OnChromeChanged;
         OnChromeChanged();
         _close.Click += (_, _) => Close();
@@ -102,6 +104,8 @@ internal sealed class BooruWorkbenchWindow : Window, IDisposable
     internal BooruWorkbenchModel Model => _view.Model;
     internal Func<BooruPostKey, Func<bool>, Task<bool>>? ShowInMedia { get => _view.ShowInMedia; set => _view.ShowInMedia = value; }
     internal Func<BooruPostKey, bool>? IsPostSavedInMedia { get => _view.IsPostSavedInMedia; set => _view.IsPostSavedInMedia = value; }
+    internal Func<BooruPostKey, Func<bool>, Task<bool>>? FindSimilar { get => _view.FindSimilar; set => _view.FindSimilar = value; }
+    internal Func<BooruPostKey, (bool Available, string? Reason)>? CanFindSimilar { get => _view.CanFindSimilar; set => _view.CanFindSimilar = value; }
     internal void ApplyListProfile(Config config) => _view.ApplyListProfile(config);
     internal void ApplyWorkView(WorkView view, bool viewChanged) => _view.ApplyWorkView(view, viewChanged);
     internal void ShowQuery(string query) => _view.ShowQuery(query);

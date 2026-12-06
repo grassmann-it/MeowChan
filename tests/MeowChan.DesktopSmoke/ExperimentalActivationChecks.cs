@@ -689,7 +689,9 @@ internal static class ExperimentalActivationChecks
     private static SourceMediaIntegrityPolicyView Policy(DesktopSessionHost host) => host.GetSourceMediaIntegrityPolicies()
         .Single(row => row.Snapshot.PluginOwnerId == Owner && row.Snapshot.SourceId == Source);
     private static IEnumerable<ExperimentalActivationDialog> Dialogs() =>
-        ((IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!).Windows.OfType<ExperimentalActivationDialog>().Where(window => window.IsVisible);
+        (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
+            ?? throw new InvalidOperationException("Desktop smoke requires a classic desktop lifetime."))
+            .Windows.OfType<ExperimentalActivationDialog>().Where(window => window.IsVisible);
     private static async Task<ExperimentalActivationDialog> WaitDialogAsync()
     {
         await Program.WaitUntilAsync(() => Dialogs().Any());

@@ -80,6 +80,7 @@ public partial class SettingsEditor
         AddHandler(Avalonia.Controls.Primitives.ToggleButton.IsCheckedChangedEvent, OnSettingValueChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(Avalonia.Controls.Primitives.SelectingItemsControl.SelectionChangedEvent, OnSettingValueChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(NumericUpDown.ValueChangedEvent, OnSettingValueChanged, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(Avalonia.Controls.Primitives.RangeBase.ValueChangedEvent, OnSettingValueChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         _searchBox.QueryChanged += (_, _) => OnSearchQueryChanged();
         _searchBox.ExitRequested += (_, e) => { FocusSettingsContent(); e.Handled = true; };
         _searchBox.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Tunnel);
@@ -432,6 +433,8 @@ public partial class SettingsEditor
     private void JumpToSearchTarget(SearchTarget target, bool focus, string? inputName = null)
     {
         if (_isClosed) return;
+        if (IsModifiedFilterActive && IsHiddenByModifiedFilter(target.Element))
+            SetModifiedFilterActive(false);
         _searchJumping = true;
         try
         {
@@ -473,7 +476,12 @@ public partial class SettingsEditor
         // publish deferred TextChanged after _searchJumping has ended; formatting the
         // loaded value is not an edit and must not surrender the restoration ledger.
         // The owning setting reports actual changes through ValueChanged/SelectionChanged.
-        if (source.TemplatedParent != null) return;
+        if (source.TemplatedParent != null)
+        {
+            if (source.TemplatedParent is NumericUpDown) RefreshModifiedRows();
+            return;
+        }
+        RefreshModifiedRows();
         _conditionalReveal.NoteEdited(source);
         if (_searchGroups.OpenedCount == 0) return;
         _searchGroups.NoteEdited(source.GetSelfAndLogicalAncestors().OfType<Expander>());

@@ -1,16 +1,20 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Http;
 using MeowChan.Interfaces;
 using MeowChan.Lifecycle;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using Microsoft.Extensions.Time.Testing;
 using SkiaSharp;
@@ -21,7 +25,118 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaDiskReadMeteringTests
 {
     [Fact]
-    public async Task GalleryPreloadBudgetsVerificationAndDecoderInputWithoutHoldingTheForegroundGate()
+    public void GalleryOpensVerified100MiBPngWhenConfiguredFor128MiB() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        const string name = "large";
+        string directory = Directory.CreateDirectory(Path.Combine(temp.Path, name)).FullName;
+        string file = name + ".png";
+        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII=");
+        const int miB = 1 << 20;
+        // Put valid ancillary padding between IDAT and IEND. This exercises the real 100 MiB file size
+        // without requiring big pixel buffers or keeping the fixture in the repository.
+        await using (var output = File.Create(Path.Combine(directory, file)))
+        {
+            await output.WriteAsync(png.AsMemory(0, png.Length - 12));
+            byte[] chunk = new byte[miB];
+            BinaryPrimitives.WriteInt32BigEndian(chunk, miB - 12);
+            "skIp"u8.CopyTo(chunk.AsSpan(4));
+            BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(miB - 4), 0x4c852f9d);
+            for (int i = 0; i < 99; i++) await output.WriteAsync(chunk);
+            int last = miB - png.Length;
+            BinaryPrimitives.WriteInt32BigEndian(chunk, last - 12);
+            BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(last - 4), 0x48804d8a);
+            await output.WriteAsync(chunk.AsMemory(0, last));
+            await output.WriteAsync(png.AsMemory(png.Length - 12));
+        }
+        GalleryEntry entry = await RegisterImageEntryAsync(temp.Path, directory, name, file);
+        Assert.Equal(100L * miB, entry.Asset.Length);
+
+        Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+        await using GalleryViewer viewer = new();
+        Window window = new() { Width = 640, Height = 480, Content = viewer };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Image image = SidePanelDesignTests.ById<Image>(viewer, "GalleryImage");
+            Config settings = new() { GalleryImageFileMiB = 96 };
+            Config.MediaDecoderOptions.Configure(settings.GetMediaDecoderOptions());
+            await viewer.ShowAsync(entry, CancellationToken.None);
+            Assert.Null(image.Source);
+            Assert.True(viewer.FileOnlyShown);
+            Assert.Equal(Texts.T("gallery.image.error.configuredFileLimit", 96), viewer.FileOnlyTextValue);
+            Assert.False(GalleryPreload.Eligible(entry));
+
+            settings.GalleryImageFileMiB = 128;
+            Config.MediaDecoderOptions.Configure(settings.GetMediaDecoderOptions());
+            Assert.True(GalleryPreload.Eligible(entry));
+            await viewer.ShowAsync(entry, CancellationToken.None);
+            Assert.IsAssignableFrom<Bitmap>(image.Source);
+            Assert.False(viewer.FileOnlyShown);
+        }
+        finally
+        {
+            Config.MediaDecoderOptions.Configure(prior);
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void GalleryReportsTheImageLimitForAnOversizedStaticWebp() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        const string name = "static-webp";
+        const int miB = 1 << 20;
+        const long length = 129L * miB;
+        string directory = Directory.CreateDirectory(Path.Combine(temp.Path, name)).FullName;
+        string file = name + ".webp";
+        await using (var output = File.Create(Path.Combine(directory, file)))
+        {
+            // Only the bounded container probe is reached before the image-limit rejection.
+            // VP8X without the animation flag classifies this as a still WebP.
+            byte[] header = new byte[30];
+            "RIFF"u8.CopyTo(header);
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(4), checked((uint)(length - 8)));
+            "WEBP"u8.CopyTo(header.AsSpan(8));
+            "VP8X"u8.CopyTo(header.AsSpan(12));
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(16), 10);
+            output.SetLength(length);
+            output.Position = 0;
+            await output.WriteAsync(header);
+        }
+        GalleryEntry entry = await RegisterImageEntryAsync(temp.Path, directory, name, file);
+        Assert.Equal(length, entry.Asset.Length);
+
+        Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+        await using GalleryViewer viewer = new();
+        Window window = new() { Width = 640, Height = 480, Content = viewer };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            TextBlock status = SidePanelDesignTests.ById<TextBlock>(viewer, "GalleryStatus");
+            Image image = SidePanelDesignTests.ById<Image>(viewer, "GalleryImage");
+            Config settings = new() { GalleryImageFileMiB = 128, GalleryAnimationFileMiB = 64 };
+            Config.MediaDecoderOptions.Configure(settings.GetMediaDecoderOptions());
+            await viewer.ShowAsync(entry, CancellationToken.None);
+            Assert.Null(image.Source);
+            Assert.Equal(Texts.T("gallery.image.error.configuredFileLimit", 128), status.Text);
+            Assert.NotEqual(Texts.T("gallery.animation.fileLimit", 64), status.Text);
+        }
+        finally
+        {
+            Config.MediaDecoderOptions.Configure(prior);
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GalleryPreloadReadsAndBudgetsTheEncodedBytesOnceWithoutHoldingTheForegroundGate(bool sidebar)
     {
         using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         using TempDirectory temp = new();
@@ -37,20 +152,28 @@ public sealed class MediaDiskReadMeteringTests
         BandwidthLimiter limiter = new(1, clock);
         Func<long>? counted = null;
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
-        Task preload = preloader.Schedule(window, fit, measureBackgroundReads: () =>
+        Task preload = sidebar
+            ? Task.Run(async () =>
+            {
+                using IntegrityReadMeter.Scope scope = Measure();
+                (Bitmap bitmap, _) = await GalleryImageDecoder.DecodeBackgroundPreviewAsync(neighbor, fit, 1_000_000, timeout.Token);
+                bitmap.Dispose();
+            }, timeout.Token)
+            : preloader.Schedule(window, fit, measureBackgroundReads: Measure);
+
+        IntegrityReadMeter.Scope Measure()
         {
             IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure(limiter);
             counted = () => scope.Bytes;
             return scope;
-        });
+        }
 
         try
         {
-            await AssertBudgetPauseAsync(1, png.LongLength); // full verification hash
-            await AssertBudgetPauseAsync(2, 2 * png.LongLength); // separately read the verified input for Skia
+            await AssertBudgetPauseAsync(1, png.LongLength); // verification and decoder input share the same bytes
             await preload.WaitAsync(timeout.Token);
-            Assert.Equal(1, preloader.Decoded);
-            Assert.Equal(2 * png.LongLength, counted!());
+            Assert.Equal(sidebar ? 0 : 1, preloader.Decoded);
+            Assert.Equal(png.LongLength, counted!());
         }
         finally
         {
@@ -71,6 +194,47 @@ public sealed class MediaDiskReadMeteringTests
             using (image) Assert.Equal(new PixelSize(40, 20), image.PixelSize);
             Assert.False(preload.IsCompleted);
             clock.Advance(TimeSpan.FromSeconds(png.Length + 1));
+        }
+    }
+
+    [Fact]
+    public async Task BudgetedSidebarReadsOneOriginalOnColdAndWarmVerificationAndRejectsSameLengthReplacement()
+    {
+        using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
+        using TempDirectory temp = new();
+        byte[] png = EncodePng(40, 20);
+        GalleryEntry entry = await CreateImageEntryAsync(temp.Path, "sidebar", png);
+        string path = entry.Asset.Path;
+        bool supportsMemo;
+        using (FileStream opened = RegularProfileFile.OpenRead(path))
+            supportsMemo = OperatingSystem.IsWindows()
+                ? RegularProfileFile.TryGetStableWindowsHandleIdentity(opened, deniesWriters: true) != null
+                : RegularProfileFile.TryGetIdentity(opened) != null;
+
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+        GalleryDecodeRequest.Fit fit = new(40, 20);
+        Assert.Equal("verified", await DecodeAndMeasureAsync());
+        Assert.Equal(supportsMemo ? "remembered" : "verified", await DecodeAndMeasureAsync());
+
+        string replacement = path + ".replacement";
+        png[^1] ^= 1;
+        await File.WriteAllBytesAsync(replacement, png, timeout.Token);
+        File.SetLastWriteTimeUtc(replacement, File.GetLastWriteTimeUtc(path));
+        File.Move(replacement, path, overwrite: true);
+        using var rejectedReads = IntegrityReadMeter.Measure(new BandwidthLimiter(1L << 30));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, fit, 1_000_000, timeout.Token));
+        Assert.Equal(png.LongLength, rejectedReads.Bytes);
+
+        async Task<string> DecodeAndMeasureAsync()
+        {
+            using var diagnostics = PerformanceDiagnostics.BeginRun("sidebar-memo", "", "", countEveryEvent: true);
+            using var reads = IntegrityReadMeter.Measure(new BandwidthLimiter(1L << 30));
+            (Bitmap bitmap, _) = await GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, fit, 1_000_000, timeout.Token);
+            using (bitmap) Assert.Equal(new PixelSize(40, 20), bitmap.PixelSize);
+            Assert.Equal(png.LongLength, reads.Bytes);
+            return Assert.Single(diagnostics.Snapshot().Events, item => item.Phase == "media.original.verify"
+                && item.Asset == entry.Asset.AssetId && item.Outcome is "verified" or "remembered").Outcome;
         }
     }
 
@@ -459,6 +623,16 @@ public sealed class MediaDiskReadMeteringTests
         string directory = Directory.CreateDirectory(Path.Combine(profile, name)).FullName;
         string file = name + ".png";
         await File.WriteAllBytesAsync(Path.Combine(directory, file), png);
+        return await RegisterImageEntryAsync(profile, directory, name, file);
+    }
+
+    private static async Task<GalleryEntry> RegisterImageEntryAsync(string profile, string directory, string name, string file)
+    {
+        await using FileStream input = File.OpenRead(Path.Combine(directory, file));
+        long length = input.Length;
+        string sha256 = Convert.ToHexString(await SHA256.HashDataAsync(input));
+        input.Position = 0;
+        string md5 = Convert.ToBase64String(await MD5.HashDataAsync(input));
         await File.WriteAllTextAsync(Path.Combine(directory, MediaStore.ManifestFileName), JsonSerializer.Serialize(new
         {
             Version = 1,
@@ -469,9 +643,9 @@ public sealed class MediaDiskReadMeteringTests
                     MediaIdentifier = name,
                     SourceUrl = "https://offline.invalid/" + file,
                     FileName = file,
-                    Length = png.Length,
-                    Sha256 = Convert.ToHexString(SHA256.HashData(png)),
-                    Md5 = Convert.ToBase64String(MD5.HashData(png))
+                    Length = length,
+                    Sha256 = sha256,
+                    Md5 = md5
                 }
             }
         }));

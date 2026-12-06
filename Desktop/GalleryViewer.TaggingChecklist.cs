@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
-using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -82,35 +80,45 @@ internal sealed partial class GalleryViewer
             && TagQueueActions.ChecklistSatisfied(owner.ReadOwnTags(), owner.SubjectOf(entry, out _), names);
     }
 
-    private sealed record ChecklistChoice(string? Tag);
+    internal sealed record ChecklistChoice(string? Tag);
 
-    private static Task<ChecklistChoice?> ChooseChecklistTagAsync(Window owner, IReadOnlyList<string> names, bool canApply)
+    internal static Window BuildChecklistDialog(IReadOnlyList<string> names, bool canApply)
     {
         Window dialog = DialogWindow.Create(Texts.T("tagging.checklist.title"), DialogSize.S, modal: true, heightToContent: true);
         TextBlock hint = new()
         {
             Text = Texts.T(canApply ? "tagging.checklist.missing" : "tagging.checklist.unavailable"),
-            TextWrapping = TextWrapping.Wrap
+            TextWrapping = TextWrapping.Wrap,
+            Classes = { "workspace-help" }
         };
-        ComboBox suggestions = new() { ItemsSource = names, SelectedIndex = 0, IsEnabled = canApply };
-        AutomationProperties.SetName(suggestions, Texts.T("tagging.checklist.suggested"));
-        StackPanel body = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(hint);
-        body.Children.Add(suggestions);
+        ComboBox suggestions = new()
+        {
+            ItemsSource = names,
+            SelectedIndex = 0,
+            IsEnabled = canApply,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        StackPanel field = DialogSections.Field(Texts.T("tagging.checklist.suggested"), suggestions);
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Children = { hint, field } };
 
         Button apply = new() { Content = Texts.T("tagging.checklist.apply"), IsEnabled = canApply, Classes = { "primary" } };
         Button bypass = new() { Content = Texts.T("tagging.checklist.bypass") };
-        Button cancel = new() { Content = Texts.T("queue.ask.no") };
+        Button cancel = new() { Content = Texts.T("action.cancel") };
         apply.Click += (_, _) =>
         {
             if (suggestions.SelectedItem is string tag) dialog.Close(new ChecklistChoice(tag));
         };
         bypass.Click += (_, _) => dialog.Close(new ChecklistChoice(null));
         cancel.Click += (_, _) => dialog.Close(null);
-        DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(canApply ? apply : bypass,
-            canApply ? new Control[] { cancel, bypass } : new Control[] { cancel })), modal: true);
+        Border footer = canApply
+            ? DialogFooter.Build(apply, [cancel], leading: [bypass])
+            : DialogFooter.Build(bypass, [cancel]);
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(body), footer), modal: true);
         DialogEscape.Attach(dialog, close: () => dialog.Close(null));
         dialog.Opened += (_, _) => cancel.Focus();
-        return dialog.ShowDialog<ChecklistChoice?>(owner);
+        return dialog;
     }
+
+    private static Task<ChecklistChoice?> ChooseChecklistTagAsync(Window owner, IReadOnlyList<string> names, bool canApply) =>
+        BuildChecklistDialog(names, canApply).ShowDialog<ChecklistChoice?>(owner);
 }

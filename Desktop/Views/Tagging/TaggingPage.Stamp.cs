@@ -31,7 +31,8 @@ public sealed partial class TaggingPage
     private readonly TextBlock _stampSummary = new() { Name = "TaggingStampSummary", VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _stampPreview = new() { Name = "TaggingStampPreview",
         Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Flyout _stampFlyout = new() { Placement = PlacementMode.BottomEdgeAlignedLeft, OverlayDismissEventPassThrough = true };
+    private readonly Flyout _stampFlyout = new() { Placement = PlacementMode.BottomEdgeAlignedLeft, OverlayDismissEventPassThrough = true,
+        FlyoutPresenterClasses = { "workspace-popover" } };
     private readonly TrimTipTextBlock _stampHeading = new() { Name = "TaggingStampHeading", VerticalAlignment = VerticalAlignment.Center, Classes = { "card-title" } };
     private readonly HelpButton _stampHelp = new() { Name = "TaggingStampHelp", HelpKey = "help.taggingStamp" };
     private readonly Button _stampClose = new() { Name = "TaggingStampClose" };
@@ -96,13 +97,14 @@ public sealed partial class TaggingPage
             Children = { _stampHeading, _stampHelp, _stampClose } };
         Grid.SetColumn(_stampHelp, 1);
         Grid.SetColumn(_stampClose, 2);
-        PageHeader entry = new() { Name = "TaggingStampEditor", TitleMinWidth = StampTagInputMinWidth,
-            Children = { _stampInput, _stampAdd } };
-        PageHeader.SetRole(_stampAdd, PageHeaderRole.Actions);
+        // The input row: the field takes the width, the add button stands right of it (a plain grid, not a page header).
+        Grid entry = new() { Name = "TaggingStampEditor", ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = WorkspaceMetrics.Space8, Children = { _stampInput, _stampAdd } };
+        Grid.SetColumn(_stampAdd, 1);
         ScrollViewer chips = new() { Content = _stampChips, MaxHeight = 240, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         chips.Bind(IsVisibleProperty, _stampChips.GetObservable(IsVisibleProperty));
-        StackPanel body = new() { Name = "TaggingStampPopover", MinWidth = StampEditorMinWidth, MaxWidth = 432,
+        StackPanel body = new() { Name = "TaggingStampPopover", MinWidth = StampEditorMinWidth, MaxWidth = 406, // the popover frame (440) less its 16 dip inset and border
             Classes = { "workspace-section-header" }, Children = { header, _stampEmpty, chips, entry, _stampFeedback } };
         AutomationProperties.SetHeadingLevel(_stampHeading, 2);
         AutomationProperties.SetLiveSetting(_stampFeedback, AutomationLiveSetting.Polite);

@@ -76,7 +76,7 @@ public partial class ArchivePage
         try
         {
             await using ArchiveReader reader = await open(_lifetime.Token);
-            plan = await PlanThreadRevealAsync(reader, thread, visible, applied, eligible, CreateSearchRequest, PageSize, _lifetime.Token);
+            plan = await PlanThreadRevealAsync(reader, thread, visible, applied, eligible, CreateSearchRequest, _archivePageSize, _lifetime.Token);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return ThreadReveal.None; }
         catch (Exception exception)

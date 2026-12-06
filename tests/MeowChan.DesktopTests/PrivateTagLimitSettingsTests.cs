@@ -69,6 +69,33 @@ public sealed class PrivateTagLimitSettingsTests
     }
 
     [Fact]
+    public async Task TheCustomKindLimitAppliesLiveWithoutRemovingExistingKinds()
+    {
+        using TempDirectory directory = new();
+        Assert.Equal(16, new Config().PrivateTagCustomKindLimit);
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, PrivateTagCustomKindLimit = 2,
+            DownloadPath = Path.Combine(directory.Path, "media") }.SaveConfig(directory.Path);
+        await using DesktopSessionHost host = new(directory.Path, Array.Empty<IImageBoard>());
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        var first = await host.CreatePrivateTagKindAsync("Creators", host.GetPrivateTagSnapshot().Snapshot!.Revision);
+        var second = await host.CreatePrivateTagKindAsync("Roles", first.Snapshot.Revision);
+        var refused = await Assert.ThrowsAsync<PrivateTagStoreException>(() =>
+            host.CreatePrivateTagKindAsync("Too many", second.Snapshot.Revision));
+        Assert.Equal(PrivateTagStoreError.CustomKindLimitReached, refused.Error);
+        Config draft = host.Config.Clone();
+        Assert.Equal(2, draft.PrivateTagCustomKindLimit);
+        draft.PrivateTagCustomKindLimit = 1;
+        await host.ApplySettingsAsync(draft).WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(1, Config.LoadConfig(directory.Path).PrivateTagCustomKindLimit);
+        var renamed = await host.RenamePrivateTagKindAsync(second.Id, "Creator roles", second.Snapshot.Revision);
+        Assert.Equal([first.Id, second.Id], renamed.Snapshot.CustomKinds.Select(item => item.Id));
+        draft.PrivateTagCustomKindLimit = 3;
+        await host.ApplySettingsAsync(draft).WaitAsync(TimeSpan.FromSeconds(15));
+        var third = await host.CreatePrivateTagKindAsync("Third", renamed.Snapshot.Revision);
+        Assert.Equal(3, third.Snapshot.CustomKinds.Count);
+    }
+
+    [Fact]
     public async Task ALimitBelowTheCurrentCountKeepsTagsReadableAndRefusesANewTagWithTheSettingMessage()
     {
         using TempDirectory directory = new();
@@ -131,14 +158,15 @@ public sealed class PrivateTagLimitSettingsTests
     }
 
     [Fact]
-    public void SettingsMarkupHasBothBoundedFieldsBesideTheCatalogLimitWithAVisibleExplanation()
+    public void SettingsMarkupHasBoundedFieldsBesideTheCatalogLimitWithAVisibleExplanation()
     {
         XDocument markup = XDocument.Load(Path.Combine(RepositoryRoot(), "Desktop/Views/Settings/SettingsEditor.axaml"));
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         foreach ((string name, string binding, int minimum, int maximum) in new[]
         {
             ("PrivateTagLimit", "PrivateTagLimit", Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit),
-            ("PrivateTagFileMiB", "PrivateTagFileMiB", Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB)
+            ("PrivateTagFileMiB", "PrivateTagFileMiB", Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB),
+            ("PrivateTagCustomKindLimit", "PrivateTagCustomKindLimit", Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum)
         })
         {
             XElement field = Assert.Single(markup.Descendants(), e => (string?)e.Attribute(x + "Name") == name + "Input");

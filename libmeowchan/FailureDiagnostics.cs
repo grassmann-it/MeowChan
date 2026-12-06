@@ -7,7 +7,7 @@ using Newtonsoft.Json;
 namespace MeowChan;
 
 /// <summary>Transport evidence reported by a typed failure; not a phase timing or root cause.</summary>
-public enum FailureNetworkStage { NameResolution, Connection, SecureConnection }
+public enum FailureNetworkStage { NameResolution, Connection, SecureConnection, ProxyTunnel }
 
 /// <summary>
 /// Supplies passive failure evidence across adapter boundaries without a plugin SDK dependency.
@@ -21,6 +21,7 @@ public interface IFailureInfoProvider
 /// <summary>Projects exception facts only; never parses messages, performs I/O, or schedules retries.</summary>
 internal static class FailureDiagnostics
 {
+    internal const string ProxyTunnelCode = "http-proxy-tunnel";
     internal const string ResponseEndedCode = "http-response-ended";
 
     internal static FailureInfo FromException(Exception exception)
@@ -38,6 +39,8 @@ internal static class FailureDiagnostics
             TimeoutException => new FailureInfo(FailureKind.Timeout, exception.Message),
             Http.BrowserChallengeException challenge => new FailureInfo(FailureKind.Http, string.Empty, challenge.ObservedStatus)
                 { DiagnosticCode = Http.BrowserChallengeException.Code },
+            HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } request =>
+                FromProxyTunnel(request, request.StatusCode),
             HttpRequestException request when request.StatusCode != null =>
                 new FailureInfo(FailureKind.Http, request.Message, request.StatusCode),
             HttpRequestException request => FromHttp(request, request.HttpRequestError),
@@ -57,6 +60,7 @@ internal static class FailureDiagnostics
 
     private static FailureInfo FromHttp(Exception exception, HttpRequestError error)
     {
+        if (error == HttpRequestError.ProxyTunnelError) return FromProxyTunnel(exception);
         var stage = error switch
         {
             HttpRequestError.NameResolutionError => FailureNetworkStage.NameResolution,
@@ -97,6 +101,11 @@ internal static class FailureDiagnostics
             HttpRequestError.ResponseEnded ? FailureKind.Network : FailureKind.Unknown;
         return new FailureInfo(kind, exception.Message) { DiagnosticCode = HttpCode(error) };
     }
+
+    // Keep the existing failure category and HTTP status for consumers; add only passive evidence.
+    private static FailureInfo FromProxyTunnel(Exception exception, System.Net.HttpStatusCode? status = null) =>
+        new(status.HasValue ? FailureKind.Http : FailureKind.Unknown, exception.Message, status)
+        { NetworkStage = FailureNetworkStage.ProxyTunnel, DiagnosticCode = ProxyTunnelCode };
 
     private static string? HttpCode(HttpRequestError error) => error switch
     {

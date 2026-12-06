@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
@@ -9,7 +10,9 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -37,6 +40,7 @@ public partial class SettingsEditor
         LimitsQuickTag,
         LimitsBackgroundPolicy,
         LimitsWorkerBudgets,
+        LimitsMascot,
         Updates,
         Notifications,
         Behavior,
@@ -71,6 +75,7 @@ public partial class SettingsEditor
         "LimitsQuickTagGroupResetButton",
         "LimitsBackgroundPolicyGroupResetButton",
         "LimitsWorkerBudgetsGroupResetButton",
+        "LimitsMascotGroupResetButton",
     ];
 
     // I1b: every section's and group's Reset carries the rotate-ccw icon before its text (the same icon the "Reset all" menu entry has). The text stays
@@ -99,6 +104,7 @@ public partial class SettingsEditor
     public string ResetQuickTagGroupLabel => Texts.T("settings.reset.section", QuickTagGroupLabel);
     public string ResetBackgroundPolicyGroupLabel => Texts.T("settings.reset.section", BackgroundPolicyGroupLabel);
     public string ResetWorkerBudgetsGroupLabel => Texts.T("settings.reset.section", AdvancedBudgetsLabel);
+    public string ResetMascotGroupLabel => Texts.T("settings.reset.section", MascotGroupLabel);
     public string ResetUpdatesLabel => Texts.T("settings.reset.section", UpdatesTitle);
     public string ResetNotificationsLabel => Texts.T("settings.reset.section", NotificationsTitle);
     public string ResetBehaviorLabel => Texts.T("settings.reset.section", BehaviorTitle);
@@ -124,6 +130,7 @@ public partial class SettingsEditor
         SettingsResetScope.LimitsQuickTag => QuickTagGroupLabel,
         SettingsResetScope.LimitsBackgroundPolicy => BackgroundPolicyGroupLabel,
         SettingsResetScope.LimitsWorkerBudgets => AdvancedBudgetsLabel,
+        SettingsResetScope.LimitsMascot => MascotGroupLabel,
         SettingsResetScope.Updates => UpdatesTitle,
         SettingsResetScope.Notifications => NotificationsTitle,
         SettingsResetScope.Behavior => BehaviorTitle,
@@ -142,6 +149,7 @@ public partial class SettingsEditor
             nameof(ResetPreviewsGroupLabel), nameof(ResetImportGroupLabel), nameof(ResetFolderSourcesGroupLabel),
             nameof(ResetArchiveIndexGroupLabel), nameof(ResetLocalTaggerGroupLabel), nameof(ResetQuickTagGroupLabel),
             nameof(ResetBackgroundPolicyGroupLabel), nameof(ResetWorkerBudgetsGroupLabel),
+            nameof(ResetMascotGroupLabel),
             nameof(ResetUpdatesLabel), nameof(ResetNotificationsLabel), nameof(ResetBehaviorLabel)
         })
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
@@ -174,6 +182,7 @@ public partial class SettingsEditor
             "settings.group-reset.limits-quick-tag" => SettingsResetScope.LimitsQuickTag,
             "settings.group-reset.limits-background-policy" => SettingsResetScope.LimitsBackgroundPolicy,
             "settings.group-reset.limits-worker-budgets" => SettingsResetScope.LimitsWorkerBudgets,
+            "settings.group-reset.limits-mascot" => SettingsResetScope.LimitsMascot,
             "settings.updates" => SettingsResetScope.Updates,
             "settings.notifications" => SettingsResetScope.Notifications,
             "settings.behavior" => SettingsResetScope.Behavior,
@@ -191,49 +200,31 @@ public partial class SettingsEditor
         EndResetLifetime();
         _resetConfirmationOrigin = origin;
 
-        var question = new TextBlock { Text = ResetQuestion(scope), TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetLiveSetting(question, AutomationLiveSetting.Polite);
-        var confirm = new Button { Content = Texts.T("settings.reset.confirm"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        confirm.Classes.Add("danger");
-        AutomationProperties.SetAutomationId(confirm, "settings.reset.confirm");
-        AutomationProperties.SetName(confirm, Texts.T("settings.reset.confirm"));
-        var cancel = new Button { Content = Texts.T("settings.reset.cancel"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        cancel.Classes.Add("ghost");
-        AutomationProperties.SetAutomationId(cancel, "settings.reset.cancel");
-        AutomationProperties.SetName(cancel, Texts.T("settings.reset.cancel"));
-        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        actions.Children.Add(confirm);
-        actions.Children.Add(cancel);
-        var panel = new Border
-        {
-            Padding = new Thickness(12),
-            MaxWidth = 360,
-            Child = new StackPanel { Spacing = 12, Children = { question, actions } }
-        };
-        AutomationProperties.SetName(panel, ResetQuestion(scope));
-        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight, Content = panel };
+        // The shared confirmation (R15 E4): header with ×, the question, Cancel (calm, first focus) and the one danger button in the platform's order.
+        ConfirmPopover popover = new(Texts.T("settings.reset.confirm"), ResetQuestion(scope), Texts.T("settings.reset.confirm"),
+            Texts.T("settings.reset.cancel"), "settings.reset.confirm", "settings.reset.cancel");
+        Flyout flyout = popover.Flyout;
         _resetConfirmation = flyout;
-        confirm.Click += (_, _) =>
+        popover.Confirmed += () =>
         {
             ResetDraft(scope);
             flyout.Hide();
         };
-        cancel.Click += (_, _) => flyout.Hide();
-        flyout.Closed += (_, _) =>
+        popover.Closed += () =>
         {
-            panel.IsVisible = false;
+            popover.Content.IsVisible = false;
             if (!ReferenceEquals(_resetConfirmation, flyout)) return;
             _resetConfirmation = null;
             if (IsEffectivelyVisible && !_isClosed && !origin.Focus()) FocusSettingsContent();
         };
-        flyout.ShowAt(origin);
-        if (flyout.IsOpen) cancel.Focus();
+        popover.Show(origin);
     }
 
     // Internal for the tests (SettingsResetCoverageTests): they run every scope against the real controls.
     internal void ResetDraft(SettingsResetScope scope)
     {
         if (_isClosed || IsBusy || !IsAvailable) return;
+        using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
         bool sectionOrAll = true;
         switch (scope)
         {
@@ -252,6 +243,7 @@ public partial class SettingsEditor
             case SettingsResetScope.LimitsQuickTag: ResetLimitsQuickTagGroupDraft(); sectionOrAll = false; break;
             case SettingsResetScope.LimitsBackgroundPolicy: ResetLimitsBackgroundPolicyGroupDraft(); sectionOrAll = false; break;
             case SettingsResetScope.LimitsWorkerBudgets: ResetLimitsWorkerBudgetsGroupDraft(); sectionOrAll = false; break;
+            case SettingsResetScope.LimitsMascot: ResetCatalogRows(SettingsResetScope.LimitsMascot, ResetDefaults.Values); sectionOrAll = false; break;
             case SettingsResetScope.Updates: ResetUpdatesDraft(); break;
             case SettingsResetScope.Notifications: ResetNotificationsDraft(); break;
             case SettingsResetScope.Behavior: ResetBehaviorDraft(); break;
@@ -278,6 +270,7 @@ public partial class SettingsEditor
         SettingsResetStatus.Text = Texts.T("settings.reset.done");
         SettingsResetStatus.IsVisible = true;
         SweepGroups();
+        RefreshModifiedRows();
     }
 
     /// <summary>
@@ -292,27 +285,54 @@ public partial class SettingsEditor
         SettingsResetStatus.IsVisible = false;
     }
 
-    private void ResetInterfaceDraft()
+    private void ResetInterfaceDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
-        SelectedTheme = Choice(ThemeChoices, defaults.Theme);
-        SelectedAnimations = Choice(AnimationsChoices, defaults.Animations);
-        SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, defaults.Language, StringComparison.OrdinalIgnoreCase));
-        SelectedWorkspaceMode = Choice(WorkspaceChoices, defaults.WorkspaceMode);
-        CompactDensity = defaults.CompactDensity;
+        Config defaults = source ?? ResetDefaults.Values;
+        SelectedTheme = Choice(ThemeChoices, defaults.Theme) ?? ThemeChoices.FirstOrDefault();
+        SelectedIconPack = Choice(IconPackChoices, defaults.IconPreference);
+        LoadEffectsDraft(defaults, captureBaseline: false);
+        LoadWindowMaterialDraft(defaults);
+        LoadPlatformMannersDraft(defaults);
+        LoadDesignEffectsDraft(defaults);
+        SelectedAnimations = Choice(AnimationsChoices, defaults.Animations) ?? AnimationsChoices.FirstOrDefault();
+        LanguageInfo? selectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, defaults.Language, StringComparison.OrdinalIgnoreCase));
+        if (selectedLanguage == null && source != null && !string.IsNullOrWhiteSpace(defaults.Language))
+        {
+            List<LanguageInfo> languages = new(LanguageChoices)
+            {
+                new LanguageInfo(defaults.Language, Texts.T("settings.unavailableLanguage", defaults.Language))
+            };
+            LanguageChoices = languages;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(LanguageChoices)));
+            selectedLanguage = languages[^1];
+        }
+        SelectedLanguage = selectedLanguage;
+        SelectedWorkspaceMode = Choice(WorkspaceChoices, defaults.WorkspaceMode) ?? WorkspaceChoices.FirstOrDefault();
+        ResetPersonalAppearanceDraft(PersonalAppearanceArea.Shape);
+        if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Density))
+            CompactDensity = defaults.CompactDensity;
+        ResetPersonalAppearanceDraft(PersonalAppearanceArea.Font);
         ShrinkWindowForBarebones = defaults.ShrinkWindowForBarebones;
-        ResetFooterDraft();
+        ResetFooterDraft(source);
         // The header tagline (mode and fixed quip) and the header monitor switch are shown in this section. The monitor switch and the
         // "Header graph" choice of the Behavior section are one stored setting, so the graph choice is reset here too.
         RefreshHeaderTaglineChoices(defaults.HeaderTagline, defaults.HeaderTaglineFixedId);
         LoadHeaderTaglineIntervalDraft(defaults.HeaderTaglineIntervalMinutes);
+        LoadBottomDockDraft(defaults);
         RefreshStatsHeaderGraphChoices(defaults.StatsHeaderGraph);
+        ResetViewerBackdropInterfaceDraft(defaults);
+        LoadAccentEffectsDraft(defaults);
+        ResetMascotInterfaceDraft(defaults);
+        ResetCatalogRows(SettingsResetScope.Interface, defaults); // UIX-11: the page header title room
     }
 
-    private void ResetReadingMediaDraft()
+    private void ResetReadingMediaDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
-        SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
+        Config defaults = source ?? ResetDefaults.Values;
+        if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Reader))
+            SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
+        SetReaderFontDip(PersonalAppearance.ReaderFontDipDefault);
+        SetReaderLineHeightPercent(PersonalAppearance.ReaderLineHeightPercentDefault);
         SelectedReaderPostWidth = Choice(ReaderPostWidthChoices, defaults.ReaderPostWidth);
         SelectVideoDecoding(defaults.VideoHardwareDecoding);
         VideoAutoplay = defaults.VideoAutoplay;
@@ -323,6 +343,10 @@ public partial class SettingsEditor
         ShowShortcutHelp = defaults.ShowShortcutHelp;
 
         LoadReaderDraft(defaults);
+        ReaderFindHistoryLimit = defaults.ReaderFindHistoryLimit;
+        ResetNumber(ReaderFindHistoryLimitInput, defaults.ReaderFindHistoryLimit);
+        ReaderTagQuickSuggestionLimit = defaults.ReaderTagQuickSuggestionLimit;
+        ResetNumber(ReaderTagQuickSuggestionLimitInput, defaults.ReaderTagQuickSuggestionLimit);
         LoadBooruSearchDraft(defaults);
         GalleryPlaybackPreferences playback = GalleryPlaybackPreferences.FromConfig(defaults);
         SelectedGalleryPlaybackMode = Choice(GalleryPlaybackModeChoices, playback.Mode.ToString());
@@ -332,15 +356,17 @@ public partial class SettingsEditor
         GalleryOverlayControls = playback.OverlayControls;
         GalleryOverlayPostContext = playback.OverlayPostContext;
         LoadGalleryVideoDraft(playback);
-        LoadViewerDraft(defaults, layoutReset: true);
+        LoadViewerDraft(defaults, layoutReset: source == null, captureBaseline: false);
         // The tagging group is shown here (after the gallery). Draft only: "start in the card mode" keeps its loaded baseline.
         LoadTaggingDraft(defaults, captureBaseline: false);
     }
 
-    private void ResetDownloadsDraft()
+    private void ResetDownloadsDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
+        ResetCatalogRows(SettingsResetScope.DownloadsPerformance, defaults);
         DownloadPath = defaults.DownloadPath;
+        if (source != null) _downloadRootReselected = DestinationPathChanged(defaults.DownloadPath);
         ExportFilenameTemplate = defaults.ExportFilenameTemplate;
         RecheckTimer = defaults.RecheckTimer;
         LoadAdaptiveRecheckDraft(defaults);
@@ -350,7 +376,7 @@ public partial class SettingsEditor
         MaxParallelDownloads = defaults.MaxParallelDownloads;
         ParallelDownloadsSafetyLimit = defaults.ParallelDownloadsSafetyLimit;
         ParallelDownloadsPerSource = defaults.ParallelDownloadsPerSource;
-        BandwidthLimiterMB = ResetDefaults.BandwidthLimiterMiB;
+        BandwidthLimiterMB = source == null ? ResetDefaults.BandwidthLimiterMiB : defaults.BandwidthLimiter / (1024m * 1024m);
         ResetNumber(RecheckTimerInput, defaults.RecheckTimer);
         ResetNumber(ParallelDownloadsInput, defaults.MaxParallelDownloads);
         ResetNumber(ParallelDownloadsSafetyInput, defaults.ParallelDownloadsSafetyLimit);
@@ -369,6 +395,7 @@ public partial class SettingsEditor
     private void ResetDownloadsPerformanceGroupDraft()
     {
         Config defaults = ResetDefaults.Values;
+        ResetCatalogRows(SettingsResetScope.DownloadsPerformance, defaults);
         ParallelDownloadsSafetyLimit = defaults.ParallelDownloadsSafetyLimit;
         ParallelDownloadsPerSource = defaults.ParallelDownloadsPerSource;
         LoadMediaVerificationDraft(defaults);
@@ -385,10 +412,14 @@ public partial class SettingsEditor
     private void ResetLimitsCatalogsGroupDraft()
     {
         Config defaults = ResetDefaults.Values;
+        ResetCatalogRows(SettingsResetScope.LimitsCatalogs, defaults);
         BooruCatalogMiB = defaults.BooruCatalogLimitMiB;
         BooruRetryAfterCooldownHours = defaults.BooruRetryAfterCooldownHours;
         PrivateTagLimit = defaults.PrivateTagLimit;
         PrivateTagFileMiB = defaults.PrivateTagFileLimitMiB;
+        PrivateTagCustomKindLimit = defaults.PrivateTagCustomKindLimit;
+        PrivateTagParentLimit = defaults.PrivateTagParentLimit;
+        SavedMediaFilterLimit = defaults.SavedMediaFilterLimit;
         MediaIndexCacheMiB = defaults.MediaIndexCacheLimitMiB;
         JournalStartupCacheMiB = defaults.JournalStartupCacheMiB;
         ClipboardUrlLimit = defaults.ClipboardUrlLimit;
@@ -397,6 +428,9 @@ public partial class SettingsEditor
         ResetGroupNumber(BooruRetryAfterCooldownHoursInput, defaults.BooruRetryAfterCooldownHours);
         ResetGroupNumber(PrivateTagLimitInput, defaults.PrivateTagLimit);
         ResetGroupNumber(PrivateTagFileMiBInput, defaults.PrivateTagFileLimitMiB);
+        ResetGroupNumber(PrivateTagCustomKindLimitInput, defaults.PrivateTagCustomKindLimit);
+        ResetGroupNumber(PrivateTagParentLimitInput, defaults.PrivateTagParentLimit);
+        ResetGroupNumber(SavedMediaFilterLimitInput, defaults.SavedMediaFilterLimit);
         ResetGroupNumber(MediaIndexCacheMiBInput, defaults.MediaIndexCacheLimitMiB);
         ResetGroupNumber(JournalStartupCacheMiBInput, defaults.JournalStartupCacheMiB);
         ResetGroupNumber(ClipboardUrlLimitInput, defaults.ClipboardUrlLimit);
@@ -435,6 +469,7 @@ public partial class SettingsEditor
     private void ResetLimitsPreviewsGroupDraft()
     {
         Config defaults = ResetDefaults.Values;
+        ResetCatalogRows(SettingsResetScope.LimitsPreviews, defaults);
         ExportConfirmFiles = defaults.ExportConfirmFiles;
         ExportConfirmGiB = defaults.ExportConfirmGiB;
         PosterCacheLimitMiB = defaults.PosterCacheLimitMiB;
@@ -459,11 +494,13 @@ public partial class SettingsEditor
         ResetGroupNumber(GalleryPreloadBehindInput, defaults.GalleryPreloadBehind);
         ResetGroupNumber(ImageTileDiskCacheMiBInput, defaults.ImageTileDiskCacheMiB);
         ResetGroupNumber(PixelBufferReleaseSecondsInput, defaults.PixelBufferReleaseSeconds);
+        ResetViewerBackdropCacheGroupDraft(defaults);
     }
 
     private void ResetLimitsImportGroupDraft()
     {
         Config defaults = ResetDefaults.Values;
+        ResetCatalogRows(SettingsResetScope.LimitsImport, defaults);
         ImportMaxFilesPerBatch = defaults.ImportMaxFilesPerBatch;
         ImportMaxBatchGiB = defaults.ImportMaxBatchGiB;
         ImportMaxFileMiB = defaults.ImportMaxFileMiB;
@@ -478,6 +515,7 @@ public partial class SettingsEditor
         ResetGroupNumber(ImportCatalogLimitMiBInput, defaults.ImportCatalogLimitMiB);
         ResetGroupNumber(ImportMaxTagsPerBatchInput, defaults.ImportMaxTagsPerBatch);
         ResetGroupNumber(ImportMaxBatchesInput, defaults.ImportMaxBatches);
+        ResetYtDlpDraft(defaults);
     }
 
     private void ResetLimitsFolderSourcesGroupDraft()
@@ -564,9 +602,9 @@ public partial class SettingsEditor
         ResetCatalogRows(SettingsResetScope.LimitsWorkerBudgets, defaults);
     }
 
-    private void ResetWorkerBudgetsDraft()
+    private void ResetWorkerBudgetsDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
         // The budgets, caches, imports and folder-source limits come from the loader that the start, the discard and the save use too.
         LoadBudgetsDraft(defaults);
         // Shown in this section although the reader loader owns them.
@@ -575,33 +613,36 @@ public partial class SettingsEditor
         ResetNumber(PostFilterRuleLimitInput, defaults.PostFilterRuleLimit);
         ResetNumber(HiddenPostLimitInput, defaults.HiddenPostLimit);
         LoadQuickTagDraft(defaults);
-        LoadLimitNumbersDraft(defaults);
+        LoadLimitNumbersDraft(defaults, includeDownloads: false);
         // The tagging queue limits and the media-page widths; the widths keep their loaded baseline (the merge on save compares with it).
         LoadTagQueueDraft(defaults, captureBaseline: false);
         LoadBooruGalleryDraft(defaults);
         LoadBooruListDraft(defaults);
+        ResetYtDlpDraft(defaults);
     }
 
-    private void ResetUpdatesDraft()
+    private void ResetUpdatesDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
         AutomaticUpdateChecks = defaults.AutomaticUpdateChecks;
         IncludePrereleaseUpdates = defaults.IncludePrereleaseUpdates;
+        LoadUpdateScheduleDraft(defaults);
     }
 
-    private void ResetNotificationsDraft()
+    private void ResetNotificationsDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
         ShowInformationNotifications = defaults.ShowInformationNotifications;
         ShowWarningNotifications = defaults.ShowWarningNotifications;
         ShowErrorNotifications = defaults.ShowErrorNotifications;
         WorkViewSwitchNoticeSeconds = defaults.WorkViewSwitchNoticeSeconds;
         ResetNumber(WorkViewSwitchNoticeSecondsInput, defaults.WorkViewSwitchNoticeSeconds);
+        LoadSystemNotificationsDraft(defaults);
     }
 
-    private void ResetBehaviorDraft()
+    private void ResetBehaviorDraft(Config? source = null)
     {
-        Config defaults = ResetDefaults.Values;
+        Config defaults = source ?? ResetDefaults.Values;
         SaveUrlsOnExit = defaults.SaveUrlsOnExit;
         ShowBoardAdmissionWizard = defaults.ShowBoardAdmissionWizard;
         LoadBoardSuggestionDraft(defaults);
@@ -609,6 +650,7 @@ public partial class SettingsEditor
         SubmitUrlsOnPaste = defaults.SubmitUrlsOnPaste;
         MinimizeToTray = defaults.MinimizeToTray;
         CloseToTray = defaults.CloseToTray;
+        StartInTray = defaults.StartInTray;
         LoadShutdownLimitDraft(defaults);
         LoadStatisticsDraft(defaults);
         StatsHeaderIcons = defaults.StatsHeaderIcons;

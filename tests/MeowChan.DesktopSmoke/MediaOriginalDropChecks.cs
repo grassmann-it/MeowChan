@@ -122,7 +122,8 @@ internal static class MediaOriginalDropChecks
 
         public override void OnFrameworkInitializationCompleted()
         {
-            var desktop = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
+            var desktop = ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
+                ?? throw new InvalidOperationException("Desktop smoke requires a classic desktop lifetime.");
             int[] position = Read<int[]>(Directory, "position");
             Border surface = new() { Background = Brushes.DarkSlateBlue };
             Window window = new()

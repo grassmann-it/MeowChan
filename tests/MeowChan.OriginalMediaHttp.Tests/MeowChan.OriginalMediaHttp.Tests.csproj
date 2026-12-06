@@ -15,6 +15,7 @@
     <Compile Include="../../MeowChan.PluginHost/Http/BooruUserAgent.cs" Link="BooruUserAgent.cs" />
     <Compile Include="../../libmeowchan/Http/OriginalMediaUri.cs" Link="OriginalMediaUri.cs" />
     <Compile Include="../../libmeowchan/Http/RequestPolicyHandler.cs" Link="RequestPolicyHandler.cs" />
+    <Compile Include="../../libmeowchan/Http/HttpDeadlineSettings.cs" Link="HttpDeadlineSettings.cs" />
     <Compile Include="../../libmeowchan/Http/BrowserChallengeException.cs" Link="BrowserChallengeException.cs" />
     <Compile Include="../../libmeowchan/Http/ProviderHttpClientFactory.cs" Link="ProviderHttpClientFactory.cs" />
     <Compile Include="../../libmeowchan/Http/ConnectionTelemetry.cs" Link="ConnectionTelemetry.cs" />

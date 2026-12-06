@@ -65,7 +65,7 @@ public sealed class SettingsLimitsUiTests
         Assert.Contains("RaiseLimitsTextsChanged();", editor);
         Assert.Contains("NotifyLimitsHelpChanged();", validation);
         Assert.Contains("foreach (var field in LimitsNumericFields()) yield return field;", validation);
-        Assert.Contains("LoadLimitNumbersDraft(defaults);", reset);
+        Assert.Contains("LoadLimitNumbersDraft(defaults, includeDownloads: false);", reset);
         Assert.Contains("ShrinkWindowForBarebones = defaults.ShrinkWindowForBarebones;", reset);
         Assert.Contains("StatsHeaderIcons = defaults.StatsHeaderIcons;", reset);
         Assert.DoesNotContain("SaveConfig(", limits + reset);
