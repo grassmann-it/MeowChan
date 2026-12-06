@@ -1,4 +1,3 @@
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -75,7 +74,7 @@ public partial class MainWindow
     private void ApplyDownloadsDockLayout(bool active)
     {
         double height = _config.DownloadsPreviewDockHeight;
-        if (_pendingDownloadsPreviewDockHeight == null && height != _appliedDownloadsDockHeight)
+        if (_pendingDownloadsPreviewDockHeight == null && _windowPreferenceSave.IsCompleted && height != _appliedDownloadsDockHeight)
         {
             _appliedDownloadsDockHeight = height;
             DownloadsDock.SetWish(DownloadsDock.Wish with { Extent = height });

@@ -64,7 +64,7 @@ public partial class MainWindow
                     + " · " + InspectorSplitFileName(entry));
         };
 
-        InspectorSplitMedia = new ReaderMediaSidebar
+        InspectorSplitMedia = new ReaderMediaSidebar(keyboardActions: true)
         {
             Name = "InspectorSplitMedia", TitleKey = "detail.mediaPane", EmptyKey = "detail.mediaPaneEmpty",
             Focusable = true, UseGalleryCursor = true, DecisionKeyContext = "downloads"
@@ -583,7 +583,8 @@ public partial class MainWindow
                 e.Handled = true;
                 break;
             case Key.Tab:
-                e.Handled = InspectorSplitVideo.IsOffered && InspectorSplitVideo.Activator.Focus(NavigationMethod.Tab)
+                e.Handled = InspectorSplitMedia.InfoToggle.IsEffectivelyVisible && InspectorSplitMedia.InfoToggle.Focus(NavigationMethod.Tab)
+                    || InspectorSplitVideo.IsOffered && InspectorSplitVideo.Activator.Focus(NavigationMethod.Tab)
                     || InspectorSplitMedia.StripVisible && InspectorSplitMedia.Strip.Focus(NavigationMethod.Tab)
                     || FocusInspectorPreviewTabs();
                 break;
