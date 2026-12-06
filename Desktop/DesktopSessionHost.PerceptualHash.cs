@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -20,17 +21,22 @@ internal sealed partial class DesktopSessionHost
 {
     private readonly LocalMediaReadBudget _localMediaReads = new(TimeProvider.System);
     private readonly object _photoSync = new();
-    private VerifiedFileMemo _photoVerified = new(capacity: 131_072);
+    private readonly VerifiedFileMemo _photoVerified = new(capacity: 131_072);
     private readonly VerifiedFileMemo _posterVerified = new(capacity: global::MeowChan.Config.PosterCacheFileLimitMaximum);
     private readonly HashSet<CancellationTokenSource> _photoSearchTokens = [];
-    private readonly HashSet<Task<PhotoHashSearchResult>> _photoSearches = [];
+    private readonly HashSet<Task> _photoSearches = [];
+    private Task<(PerceptualHashStore?, PhotoFrame?)>? _photoPreparation;
+    // Only view acquisition, publication and SQLite writes share this gate. Never hold it while verifying or decoding originals.
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "Released after draining the photo worker and searches in engine shutdown.")]
     private readonly SemaphoreSlim _photoWork = new(1, 1);
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "Released after draining searches in engine shutdown.")]
+    private readonly SemaphoreSlim _photoRead = new(1, 1);
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "Released in StopPhotoHashAsync after draining the worker.")]
     private readonly SemaphoreSlim _photoWake = new(0, 1);
     private Config.PhotoHashOptions _photoOptions;
     private long _photoGeneration;
     private long _photoLibraryRevision;
+    private long _photoManifestRevision;
     private long _photoStarted;
     private long _photoActivity;
     private bool _photoDropStore;
@@ -43,14 +49,14 @@ internal sealed partial class DesktopSessionHost
     private Booru.BooruWorkspaceContent? _photoContent;
     private BooruCatalogStore? _photoCatalog;
 
-    // Access to these is serialized by _photoWork. Parallel decoders write only to the current batch.
+    // Frame/store replacement is serialized by _photoWork. Failure history is worker-owned.
     private MediaLibrarySnapshot? _photoSnapshot;
     private PhotoLibraryView? _photoLibraryView;
     private PerceptualHashStore? _photoStore;
     private int _photoStoreMiB;
-    private readonly ConcurrentDictionary<PhotoHashKey, byte> _photoSkipped = new();
+    private ImmutableHashSet<PhotoHashKey> _photoSkipped = ImmutableHashSet<PhotoHashKey>.Empty;
     private (int Pixels, int DecodeMiB) _photoSkipPolicy;
-    private PhotoManifestViews _photoManifests = new();
+    private readonly PhotoManifestViews _photoManifests = new();
     private VerifiedPhotoFailures _photoFailures = new();
 
     internal long PhotoHashContentGeneration => Interlocked.Read(ref _photoGeneration);
@@ -65,6 +71,7 @@ internal sealed partial class DesktopSessionHost
     internal Action<int>? PhotoReadReservedForTests { get; set; }
     internal Func<CancellationToken, Task>? AfterBackgroundPhotoPixelAdmissionForTests { get; set; }
     internal Action? PhotoSnapshotBuildingForTests { get; set; }
+    internal Func<CancellationToken, Task>? BeforePhotoSnapshotBuildForTests { get; set; }
     internal Action? PhotoManifestParsingForTests { get; set; }
     internal Action? PhotoBackgroundPassFinishedForTests { get; set; }
     internal Action<bool>? PhotoCachesDroppedForTests { get; set; }
@@ -72,28 +79,13 @@ internal sealed partial class DesktopSessionHost
     internal Task<PhotoHashSearchResult> FindSimilarPhotosAsync(MediaLibraryEntry source, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return QueuePhotoSearch(source.Thread, PhotoOccurrence.Of(source), token);
+        return QueuePhotoSearch(PhotoHashOccurrence.Of(source), token);
     }
 
     internal Task<PhotoHashSearchResult> FindSimilarPhotosAsync(GalleryEntry source, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return QueuePhotoSearch(source.Key.Thread, PhotoOccurrence.Of(source), token);
-    }
-
-    private readonly record struct PhotoOccurrence(ResourceId Thread, string? Directory, string? AssetId, string? Sha,
-        long? Length, string? Post, int? Position, string? Revision)
-    {
-        internal static PhotoOccurrence Of(MediaLibraryEntry entry) => new(entry.Thread, entry.Directory, entry.AssetId,
-            entry.Sha256?.ToLowerInvariant(), entry.Length, entry.PostId, entry.Position, entry.AttachmentRevisionKey);
-        internal static PhotoOccurrence Of(GalleryEntry entry) => new(entry.Key.Thread, entry.Manifest.Directory, entry.Asset.AssetId,
-            entry.Asset.Sha256.ToLowerInvariant(), entry.Asset.Length, entry.Post?.PostId, entry.Attachment?.Position,
-            entry.AttachmentResolution?.Binding?.Reference.RevisionKey);
-
-        internal bool Matches(MediaLibraryEntry entry) =>
-            Thread == entry.Thread && Directory == entry.Directory && AssetId == entry.AssetId && Length == entry.Length
-            && string.Equals(Sha, entry.Sha256, StringComparison.OrdinalIgnoreCase)
-            && Post == entry.PostId && Position == entry.Position && Revision == entry.AttachmentRevisionKey;
+        return QueuePhotoSearch(PhotoHashOccurrence.Of(source), token);
     }
 
     private static PhotoHashSearchResult PhotoStatus(PhotoHashSearchStatus status, long generation) => new(status, generation, [], 0, 0);
@@ -155,7 +147,7 @@ internal sealed partial class DesktopSessionHost
             }
             if (!_photoOptions.Enabled || _photoWorker != null) return;
             FolderSourcesChanged += WakePhotoLibrary;
-            _downloadQueue.MediaManifestPublished += WakePhotoLibrary;
+            _downloadQueue.MediaManifestPublished += InvalidatePhotoManifests;
             _photoWorker = Task.Run(() => RunPhotoWorkerAsync(_startupCancellation.Token));
         }
     }
@@ -202,10 +194,25 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
+    private void InvalidatePhotoManifests() => InvalidatePhotoManifests(expectedRevision: null);
+
+    private void InvalidatePhotoManifests(long? expectedRevision)
+    {
+        lock (_photoSync)
+        {
+            if (_photoStopped || !_photoOptions.Enabled || (expectedRevision != null && expectedRevision != _photoManifestRevision)) return;
+            Interlocked.Increment(ref _photoManifestRevision);
+            _photoLibraryRevision++;
+            WakePhotoLocked();
+        }
+    }
+
     private void RevokePhotoHashLocked()
     {
         Interlocked.Increment(ref _photoGeneration);
         _photoLibraryRevision++;
+        _photoPreparation = null;
+        Volatile.Write(ref _photoLibraryView, null);
         _ = _photoPass?.CancelAsync();
         foreach (CancellationTokenSource source in _photoSearchTokens) _ = source.CancelAsync();
         WakePhotoLocked();
@@ -235,13 +242,14 @@ internal sealed partial class DesktopSessionHost
                 _photoCatalog.ObservedPageFinished -= WakePhotoLibrary;
             }
             FolderSourcesChanged -= WakePhotoLibrary;
-            _downloadQueue.MediaManifestPublished -= WakePhotoLibrary;
+            _downloadQueue.MediaManifestPublished -= InvalidatePhotoManifests;
             RevokePhotoHashLocked();
             pending = [.. _photoSearches, _photoWorker ?? Task.CompletedTask];
         }
         SignalPhotoHashRevoked();
         await Task.WhenAll(pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         _photoWork.Dispose();
+        _photoRead.Dispose();
         _photoWake.Dispose();
         DropPhotoCaches(dropStore: true);
     }
@@ -249,7 +257,7 @@ internal sealed partial class DesktopSessionHost
     private bool PhotoHashReady => State == DesktopSessionState.Ready && _profileLease.Admission.Phase == ProfileAdmissionPhase.Ready;
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000", Justification = "The queued task owns the linked source until its finally removes it from the invalidation set and disposes it.")]
-    private Task<PhotoHashSearchResult> QueuePhotoSearch(ResourceId thread, PhotoOccurrence source, CancellationToken token)
+    private Task<PhotoHashSearchResult> QueuePhotoSearch(PhotoHashOccurrence source, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         lock (_photoSync)
@@ -260,17 +268,15 @@ internal sealed partial class DesktopSessionHost
                 return Task.FromResult(PhotoStatus(PhotoHashSearchStatus.Disabled, generation));
             var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _startupCancellation.Token);
             _photoSearchTokens.Add(linked);
-            _ = _photoPass?.CancelAsync();
             Task<PhotoHashSearchResult> search = Task.Run(async () =>
             {
                 try
                 {
-                    await _photoWork.WaitAsync(linked.Token).ConfigureAwait(false);
-                    try { return await SearchPhotosAsync(thread, source, options, generation, linked.Token).ConfigureAwait(false); }
+                    await _photoRead.WaitAsync(linked.Token).ConfigureAwait(false);
+                    try { return await SearchPhotosAsync(source, options, generation, linked.Token).ConfigureAwait(false); }
                     finally
                     {
-                        if (_backgroundWork.WindowHidden) DropPhotoCaches(dropStore: false);
-                        _photoWork.Release();
+                        _photoRead.Release();
                     }
                 }
                 finally
@@ -278,18 +284,66 @@ internal sealed partial class DesktopSessionHost
                     lock (_photoSync)
                     {
                         _photoSearchTokens.Remove(linked);
-                        WakePhotoLocked();
+                        DropHiddenPhotoViewsWhenIdleLocked();
                     }
                     linked.Dispose();
                 }
             }, CancellationToken.None); // The delegate must run its finally even if the request was already cancelled.
-            _photoSearches.Add(search);
-            _ = search.ContinueWith(completed =>
-            {
-                lock (_photoSync) _photoSearches.Remove(completed);
-            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            TrackPhotoTaskLocked(search);
             return search;
         }
+    }
+
+    private void TrackPhotoTaskLocked(Task task)
+    {
+        _photoSearches.Add(task);
+        _ = task.ContinueWith(completed =>
+        {
+            _ = completed.Exception; // Preparation may outlive its last cancelled reader.
+            lock (_photoSync)
+            {
+                _photoSearches.Remove(completed);
+                if (ReferenceEquals(_photoPreparation, completed)) _photoPreparation = null;
+            }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000", Justification = "The tracked preparation task removes and disposes its token in finally.")]
+    private Task<(PerceptualHashStore?, PhotoFrame?)> PrepareForegroundPhotos(Config.PhotoHashOptions options, long generation,
+        CancellationToken token)
+    {
+        lock (_photoSync)
+        {
+            CheckPhotoCurrent(generation, token);
+            if (_photoPreparation is { IsCompleted: false } pending) return pending;
+            // A newer picture can cancel its predecessor without restarting an in-flight
+            // cold build. Content revocation, unlike caller cancellation, stops the build.
+            var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_startupCancellation.Token);
+            _photoSearchTokens.Add(lifetime);
+            var preparation = Task.Run(async () =>
+            {
+                try { return await AcquirePhotoReadStateAsync(options, generation, background: false, lifetime.Token).ConfigureAwait(false); }
+                finally
+                {
+                    lock (_photoSync)
+                    {
+                        _photoSearchTokens.Remove(lifetime);
+                        DropHiddenPhotoViewsWhenIdleLocked();
+                    }
+                    lifetime.Dispose();
+                }
+            }, CancellationToken.None);
+            _photoPreparation = preparation;
+            TrackPhotoTaskLocked(preparation);
+            return preparation;
+        }
+    }
+
+    private void DropHiddenPhotoViewsWhenIdleLocked()
+    {
+        if (_photoSearchTokens.Count != 0 || !_backgroundWork.WindowHidden) return;
+        _photoDropViews = true;
+        WakePhotoLocked();
     }
 
     private async Task RunPhotoWorkerAsync(CancellationToken lifetime)
@@ -317,13 +371,17 @@ internal sealed partial class DesktopSessionHost
                     dropStore = _photoDropStore;
                     dropViews = _photoDropViews;
                     _photoDropStore = _photoDropViews = false;
-                    if (!dropStore && !dropViews && attempted != revision && PhotoHashReady && options.Enabled
-                        && _photoSearchTokens.Count == 0 && !PhotoBackgroundParked && _photoCatalog?.HasObservationsInProgress != true)
+                    if (!dropStore && !dropViews && PhotoHashReady && options.Enabled
+                        && !PhotoBackgroundParked && _photoCatalog?.HasObservationsInProgress != true)
                     {
-                        TimeSpan startup = TimeSpan.FromSeconds(options.StartupSeconds) - Stopwatch.GetElapsedTime(_photoStarted);
-                        TimeSpan idle = PhotoIdleRemaining;
-                        delay = startup > idle ? startup : idle;
-                        if (delay <= TimeSpan.Zero) _photoPass = pass = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+                        if (attempted != revision)
+                        {
+                            TimeSpan startup = TimeSpan.FromSeconds(options.StartupSeconds) - Stopwatch.GetElapsedTime(_photoStarted);
+                            TimeSpan idle = PhotoIdleRemaining;
+                            delay = startup > idle ? startup : idle;
+                            if (delay <= TimeSpan.Zero) _photoPass = pass = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+                        }
+                        else delay = TimeSpan.FromMinutes(1); // reconcile unannounced external manifest edits while idle
                     }
                 }
                 if (dropStore || dropViews)
@@ -338,13 +396,7 @@ internal sealed partial class DesktopSessionHost
                     using var disposePass = pass;
                     try
                     {
-                        await _photoWork.WaitAsync(pass.Token).ConfigureAwait(false);
-                        try { await BuildPhotoPassAsync(options, generation, cpu, pass.Token).ConfigureAwait(false); }
-                        finally
-                        {
-                            if (_backgroundWork.WindowHidden) DropPhotoCaches(dropStore: false);
-                            _photoWork.Release();
-                        }
+                        await BuildPhotoPassAsync(options, generation, cpu, pass.Token).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) { }
                     catch (Exception error) when (PhotoReadFailure(error))
@@ -357,7 +409,10 @@ internal sealed partial class DesktopSessionHost
                     }
                     continue;
                 }
-                await _photoWake.WaitAsync(delay, lifetime).ConfigureAwait(false);
+                if (!await _photoWake.WaitAsync(delay, lifetime).ConfigureAwait(false) && attempted == revision
+                    && !PhotoBackgroundDeferred && Volatile.Read(ref _photoLibraryView) is { } view
+                    && !SamePhotoManifests(view.Manifests, lifetime))
+                    InvalidatePhotoManifests(view.Frame.ManifestRevision);
             }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -371,15 +426,15 @@ internal sealed partial class DesktopSessionHost
     private void DropPhotoCaches(bool dropStore)
     {
         _photoSnapshot = null;
-        _photoLibraryView = null;
-        _photoManifests = new();
-        _photoVerified = new(capacity: 131_072);
+        Volatile.Write(ref _photoLibraryView, null);
+        _photoManifests.Clear();
+        _photoVerified.Clear();
         _posterVerified.Clear();
         if (dropStore)
         {
             _photoStore = null;
             _photoStoreMiB = 0;
-            _photoSkipped.Clear();
+            lock (_photoSync) Volatile.Write(ref _photoSkipped, ImmutableHashSet<PhotoHashKey>.Empty);
             _photoFailures = new();
         }
         PhotoCachesDroppedForTests?.Invoke(dropStore);
@@ -443,8 +498,8 @@ internal sealed partial class DesktopSessionHost
     private async Task BuildPhotoPassAsync(Config.PhotoHashOptions options, long generation, PhotoCpuGovernor cpu, CancellationToken token)
     {
         await WaitForPhotoBackgroundAsync(cpu, options.CpuPercent, token).ConfigureAwait(false);
-        if (LoadPhotoStore(options, token) is not { Full: false } store) return;
-        PhotoFrame frame = await ReadPhotoFrameAsync(generation, background: true, token).ConfigureAwait(false);
+        var (store, frame) = await AcquirePhotoReadStateAsync(options, generation, background: true, token).ConfigureAwait(false);
+        if (store == null || frame == null) return;
         _photoFailures.Configure(generation, options.FailureEntries);
         var pixelBudget = new PixelDecodeAdmission(options.DecodeBytes);
         bool canProbePosters = options.VideoPostersEnabled && SavedPhotoPoster.HasCacheDirectory(ProfileDirectory);
@@ -462,7 +517,7 @@ internal sealed partial class DesktopSessionHost
                 await Parallel.ForEachAsync(groups, new ParallelOptions { MaxDegreeOfParallelism = options.Parallelism, CancellationToken = token },
                     async (pair, cancel) =>
                 {
-                    if (FindPhotoKey(pair.Key) is { } known && (store.Hashes.ContainsKey(known) || _photoSkipped.ContainsKey(known))) return;
+                    if (FindPhotoKey(pair.Key) is { } known && (store.Hashes.ContainsKey(known) || Volatile.Read(ref _photoSkipped).Contains(known))) return;
                     await WaitForPhotoBackgroundAsync(cpu, options.CpuPercent, cancel).ConfigureAwait(false);
                     foreach (MediaLibraryEntry occurrence in pair.Value.Entries)
                         if (await VerifyPhotoAsync(frame, occurrence, pair.Key, options, store, pixelBudget,
@@ -471,11 +526,11 @@ internal sealed partial class DesktopSessionHost
             }
             finally
             {
-                // An idle/user-search preemption can keep already verified work, but never
+                // An idle-policy preemption can keep already verified work, but never
                 // write an obsolete content generation or extend shutdown admission.
                 if (!pending.IsEmpty && generation == PhotoHashContentGeneration && PhotoHashReady
                     && !_startupCancellation.IsCancellationRequested)
-                    CommitPhotoHashes(store, pending.ToArray(), generation, _startupCancellation.Token);
+                    await CommitPhotoHashesAsync(store, pending.ToArray(), generation, _startupCancellation.Token).ConfigureAwait(false);
             }
         }
     }
@@ -528,7 +583,7 @@ internal sealed partial class DesktopSessionHost
     {
         if (_photoSkipPolicy != (options.Megapixels, options.DecodeMiB))
         {
-            _photoSkipped.Clear();
+            lock (_photoSync) Volatile.Write(ref _photoSkipped, ImmutableHashSet<PhotoHashKey>.Empty);
             _photoSkipPolicy = (options.Megapixels, options.DecodeMiB);
         }
         if (_photoStoreMiB == options.CacheMiB) return _photoStore;
@@ -540,10 +595,36 @@ internal sealed partial class DesktopSessionHost
         return _photoStore;
     }
 
-    private sealed record PhotoFrame(MediaLibrarySnapshot Snapshot, MediaContentBoundary Boundary, Dictionary<string, string?> Generations);
+    private async Task<(PerceptualHashStore?, PhotoFrame?)> AcquirePhotoReadStateAsync(Config.PhotoHashOptions options,
+        long generation, bool background, CancellationToken token)
+    {
+        await _photoWork.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            CheckPhotoCurrent(generation, token);
+            PerceptualHashStore? store = LoadPhotoStore(options, token);
+            if (store == null || background && store.Full) return (store, null);
+            var published = TryReadPublishedPhotos(generation, token);
+            return (store, published?.Frame ?? await BuildPhotoFrameAsync(store, options, generation, background, token).ConfigureAwait(false));
+        }
+        finally { _photoWork.Release(); }
+    }
 
-    private sealed record PhotoLibraryView(long Generation, RegularProfileFileIdentity?[] Inputs, MediaLibrarySnapshot Snapshot,
-        Dictionary<string, string?> ManifestGenerations, MediaLibraryManifestState[] Manifests);
+    private sealed record PhotoFrame(MediaLibrarySnapshot Snapshot, MediaContentBoundary Boundary, Dictionary<string, string?> Generations,
+        PhotoHashReadView Index, long ManifestRevision, PhotoContentStamp Content);
+
+    private sealed record PhotoLibraryView(long Generation, RegularProfileFileIdentity?[] Inputs, PerceptualHashStore Store,
+        PhotoFrame Frame, MediaLibraryManifestState[] Manifests, long BuiltAt);
+
+    private readonly record struct PhotoContentStamp(RegularProfileFileIdentity? Catalog, RegularProfileFileIdentity? Profile,
+        RegularProfileFileIdentity? Pending, long Rating, long Observation, bool Observing);
+
+    private PhotoContentStamp ReadPhotoContentStamp() => new(
+        PhotoManifestViews.Probe(Path.Combine(ProfileDirectory, BooruCatalogStore.FileName)),
+        PhotoManifestViews.Probe(Path.Combine(ProfileDirectory, BooruContentProfileStore.FileName)),
+        PhotoManifestViews.Probe(Path.Combine(ProfileDirectory, BooruPendingContentStore.FileName)),
+        _photoCatalog?.LocalRatingRevision ?? 0, _photoCatalog?.ObservationsInProgressRevision ?? 0,
+        _photoCatalog?.HasObservationsInProgress == true);
 
     // Include the WALs: a catalog can change before SQLite checkpoints it into the main file.
     private static readonly string[] PhotoLibraryInputs =
@@ -554,7 +635,8 @@ internal sealed partial class DesktopSessionHost
     ];
 
     // Watch only the profile root, not the full download tree. Download publication and folder
-    // inventory have their own signals. On-demand search also probes manifests changed externally.
+    // inventory have their own signals. The original verifier checks touched manifests;
+    // the idle worker reconciles other external edits without a per-search directory scan.
     private FileSystemWatcher? WatchPhotoLibraryInputs()
     {
         FileSystemWatcher? watcher = null;
@@ -611,25 +693,34 @@ internal sealed partial class DesktopSessionHost
         return true;
     }
 
-    private async Task<PhotoFrame> ReadPhotoFrameAsync(long generation, bool background, CancellationToken token)
+    private PhotoLibraryView? TryReadPublishedPhotos(long generation, CancellationToken token)
     {
         CheckPhotoCurrent(generation, token);
+        PhotoLibraryView? view = Volatile.Read(ref _photoLibraryView);
+        if (view == null || view.Generation != generation || view.Frame.ManifestRevision != Interlocked.Read(ref _photoManifestRevision)
+            || !view.Frame.Snapshot.Complete && Stopwatch.GetElapsedTime(view.BuiltAt) >= TimeSpan.FromSeconds(5)
+            || view.Frame.Content != ReadPhotoContentStamp() || ReadPhotoLibraryInputs() is not { } inputs
+            || !view.Inputs.SequenceEqual(inputs)) return null;
+        CheckPhotoCurrent(generation, token);
+        return view;
+    }
+
+    private async Task<PhotoFrame> BuildPhotoFrameAsync(PerceptualHashStore store, Config.PhotoHashOptions options,
+        long generation, bool background, CancellationToken token)
+    {
+        long manifestRevision = Interlocked.Read(ref _photoManifestRevision);
+        PhotoContentStamp content = ReadPhotoContentStamp();
         RegularProfileFileIdentity?[]? inputs = ReadPhotoLibraryInputs();
         BooruContentProfileSnapshot profile = ReadLocalMediaContentProfile();
         var catalog = new Lazy<BooruCatalogSnapshot?>(ReadBooruCatalog);
         MediaContentBoundary boundary = new(profile.Filter, () => catalog.Value);
-        if (_photoLibraryView is { } view && view.Generation == generation && inputs != null
-            && view.Inputs.SequenceEqual(inputs) && SamePhotoManifests(view.Manifests, token))
-        {
-            CheckPhotoCurrent(generation, token);
-            return new(view.Snapshot, boundary, view.ManifestGenerations);
-        }
         Task<MediaAssetSnapshot> Open(string directory, CancellationToken cancellation)
         {
             CheckPhotoCurrent(generation, cancellation);
             return ReadPhotoManifestAsync(directory, open => OpenCurrentPhotoFile(open, generation, cancellation), background, cancellation);
         }
         PhotoSnapshotBuildingForTests?.Invoke();
+        if (BeforePhotoSnapshotBuildForTests is { } beforeBuild) await beforeBuild(token).ConfigureAwait(false);
         MediaManifestCache manifests = new(Open, token, identity: true, profileDirectory: ProfileDirectory);
         MediaLibrarySnapshot snapshot = await MediaLibraryIndexBuilder.BuildAsync(OpenArchiveReaderAsync, manifests, _photoSnapshot,
             cancellationToken: token, readBooruCatalog: () => catalog.Value, readImportCatalog: ReadManualImportCatalog,
@@ -642,10 +733,15 @@ internal sealed partial class DesktopSessionHost
         foreach (MediaLibraryManifestState manifest in states)
             if (!generations.TryAdd(manifest.Directory, manifest.Generation) && generations[manifest.Directory] != manifest.Generation)
                 generations[manifest.Directory] = null;
-        var after = snapshot.Complete && inputs != null ? ReadPhotoLibraryInputs() : null;
-        _photoLibraryView = after != null && inputs!.SequenceEqual(after)
-            ? new(generation, after, snapshot, generations, states) : null;
-        return new(snapshot, boundary, generations);
+        PhotoHashReadView index = new(snapshot.Entries, options.MaxFileBytes,
+            entry => GenerationOf(generations, entry) != null && boundary.Allows(entry), token);
+        CheckPhotoCurrent(generation, token);
+        var frame = new PhotoFrame(snapshot, boundary, generations, index, manifestRevision, content);
+        var after = inputs != null ? ReadPhotoLibraryInputs() : null;
+        Volatile.Write(ref _photoLibraryView, after != null && inputs!.SequenceEqual(after) && content == ReadPhotoContentStamp()
+            && manifestRevision == Interlocked.Read(ref _photoManifestRevision)
+            ? new(generation, after, store, frame, states, Stopwatch.GetTimestamp()) : null);
+        return frame;
     }
 
     private Task<MediaAssetSnapshot> ReadPhotoManifestAsync(string directory, Func<Func<FileStream>, FileStream> guard,
@@ -657,7 +753,6 @@ internal sealed partial class DesktopSessionHost
     {
         private List<MediaLibraryEntry>? _others;
         internal MediaLibraryEntry First { get; } = first;
-        internal int Count => 1 + (_others?.Count ?? 0);
         internal IEnumerable<MediaLibraryEntry> Entries
         {
             get
@@ -689,7 +784,7 @@ internal sealed partial class DesktopSessionHost
     }
 
     private Dictionary<PhotoInput, PhotoGroup> EnumeratePhotoGroups(IEnumerable<MediaLibraryEntry> entries, PhotoFrame frame, Config.PhotoHashOptions options,
-        Dictionary<PhotoHashKey, SavedPhotoPoster?> posters, bool canProbePosters, PhotoOccurrence? exclude, CancellationToken token)
+        Dictionary<PhotoHashKey, SavedPhotoPoster?> posters, bool canProbePosters, PhotoHashOccurrence? exclude, CancellationToken token)
     {
         Dictionary<PhotoInput, PhotoGroup> groups = new();
         foreach (MediaLibraryEntry entry in entries)
@@ -697,30 +792,35 @@ internal sealed partial class DesktopSessionHost
             token.ThrowIfCancellationRequested();
             bool video = options.VideoPostersEnabled && entry.Kind == SavedMediaKind.Video;
             if ((video ? VideoOriginalKey(entry) : PhotoHashKey.Of(entry, options.MaxFileBytes)) is not { } original
-                || !frame.Boundary.Allows(entry) || GenerationOf(frame, entry) == null) continue;
+                || !frame.Boundary.Allows(entry) || GenerationOf(frame.Generations, entry) == null) continue;
             SavedPhotoPoster? poster = video ? ProbePhotoPoster(original, posters, canProbePosters) : null;
             if (video && (poster == null || poster.Identity.Size > options.MaxFileBytes)
-                || exclude is { } chosen && chosen.Matches(entry)) continue;
+                || exclude is { } chosen && chosen == PhotoHashOccurrence.Of(entry)) continue;
             PhotoInput input = new(original, poster);
-            if (FindPhotoKey(input) is { } key && _photoSkipped.ContainsKey(key)) continue;
+            if (FindPhotoKey(input) is { } key && Volatile.Read(ref _photoSkipped).Contains(key)) continue;
             if (groups.TryGetValue(input, out PhotoGroup? group)) group.Add(entry);
             else groups.Add(input, new(entry));
         }
         return groups;
     }
 
-    private async Task<PhotoHashSearchResult> SearchPhotosAsync(ResourceId thread, PhotoOccurrence source, Config.PhotoHashOptions options,
+    private async Task<PhotoHashSearchResult> SearchPhotosAsync(PhotoHashOccurrence source, Config.PhotoHashOptions options,
         long generation, CancellationToken token)
     {
         try
         {
             CheckPhotoCurrent(generation, token);
-            if (source.Sha == null || !ReadLocalMediaBoundary().Allows(thread))
+            if (source.Sha == null || BooruMediaIdentity.IsBooruThread(source.Thread) && !ReadLocalMediaBoundary().Allows(source.Thread))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
-            if (LoadPhotoStore(options, token) is not { } store)
+            // Stable reads do not wait for the indexer's next SQLite transaction or a cold build.
+            var published = TryReadPublishedPhotos(generation, token);
+            var (store, frame) = published != null ? (published.Store, published.Frame)
+                : await PrepareForegroundPhotos(options, generation, token).WaitAsync(token).ConfigureAwait(false);
+            if (store == null || frame == null)
                 return PhotoStatus(PhotoHashSearchStatus.IndexUnavailable, generation);
-            PhotoFrame frame = await ReadPhotoFrameAsync(generation, background: false, token).ConfigureAwait(false);
-            MediaLibraryEntry? origin = frame.Snapshot.Entries.FirstOrDefault(source.Matches);
+            CheckPhotoFrameContent(frame, generation, token);
+            MediaLibraryEntry? origin = frame.Index.TryGetSource(source, out var found) ? found.Entry
+                : frame.Snapshot.Entries.FirstOrDefault(entry => entry.Kind == SavedMediaKind.Video && PhotoHashOccurrence.Of(entry) == source);
             if (origin == null || !frame.Boundary.Allows(origin))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
             bool video = origin.Kind == SavedMediaKind.Video;
@@ -737,7 +837,7 @@ internal sealed partial class DesktopSessionHost
                 EnumeratePhotoGroups(frame.Snapshot.Entries.Where(entry => entry.Kind == SavedMediaKind.Video), frame, options,
                     posters, canProbePosters, source, token);
                 VideoPosterCoverage missingCoverage = Coverage();
-                CheckPhotoCurrent(generation, token);
+                CheckPhotoFrameContent(frame, generation, token);
                 return PhotoStatus(PhotoHashSearchStatus.NoPoster, generation) with { VideoPosters = missingCoverage };
             }
             if (poster is { } sizeChecked && sizeChecked.Identity.Size > options.MaxFileBytes)
@@ -745,7 +845,7 @@ internal sealed partial class DesktopSessionHost
 
             PhotoInput input = new(original, poster);
             PhotoHashKey? before = FindPhotoKey(input);
-            if (before is { } known && _photoSkipped.ContainsKey(known))
+            if (before is { } known && Volatile.Read(ref _photoSkipped).Contains(known))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
             bool decode = before is not { } existing || !store.Hashes.ContainsKey(existing);
             if (store.Full && decode && (!video || before != null))
@@ -754,18 +854,35 @@ internal sealed partial class DesktopSessionHost
             if (!await VerifyPhotoAsync(frame, origin, input, options, store, pixelBudget,
                 decode, background: false, generation, token).ConfigureAwait(false))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
-            if (FindPhotoKey(input) is not { } key || !store.Hashes.TryGetValue(key, out ulong hash))
+            var hashes = store.Hashes;
+            var skipped = Volatile.Read(ref _photoSkipped);
+            if (FindPhotoKey(input) is not { } key || skipped.Contains(key) || !hashes.TryGetValue(key, out ulong hash))
                 return PhotoStatus(store.Full ? PhotoHashSearchStatus.IndexUnavailable : PhotoHashSearchStatus.SourceUnavailable, generation);
 
-            var groups = EnumeratePhotoGroups(frame.Snapshot.Entries, frame, options, posters, canProbePosters, source, token);
-            int indexed = 0, indexedTotal = 0;
-            int eligible = groups.Keys.Count(candidate => candidate.Poster == null);
+            var groups = options.VideoPostersEnabled
+                ? EnumeratePhotoGroups(frame.Snapshot.Entries, frame, options, posters, canProbePosters, source, token) : null;
+            int indexed = 0, indexedTotal = 0, eligible;
+            IReadOnlyList<PhotoHashMatch> ranked;
+            if (groups == null)
+            {
+                var ranking = frame.Index.Rank(source, origin, key, hash, options.Distance, options.MaxResults, hashes, skipped, token);
+                ranked = ranking.Matches;
+                indexed = ranking.Indexed;
+                eligible = ranking.Eligible;
+                indexedTotal = indexed;
+            }
+            else
+            {
+                eligible = groups.Keys.Count(candidate => candidate.Poster == null);
+                ranked = PerceptualHash.Rank(hash, options.Distance, options.MaxResults, Candidates(countIndexed: true), token);
+            }
+
             IEnumerable<(PhotoHashKey, ulong, MediaLibraryEntry, int)> Candidates(bool countIndexed)
             {
-                foreach (var (candidate, group) in groups)
+                foreach (var (candidate, group) in groups!)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (FindPhotoKey(candidate) is not { } knownKey || !store.Hashes.TryGetValue(knownKey, out ulong stored)) continue;
+                    if (FindPhotoKey(candidate) is not { } knownKey || !hashes.TryGetValue(knownKey, out ulong stored)) continue;
                     if (countIndexed)
                     {
                         indexedTotal++;
@@ -774,7 +891,6 @@ internal sealed partial class DesktopSessionHost
                     yield return (knownKey, stored, group.First, group.Count);
                 }
             }
-            IReadOnlyList<PhotoHashMatch> ranked = PerceptualHash.Rank(hash, options.Distance, options.MaxResults, Candidates(countIndexed: true), token);
             List<PhotoHashMatch> matches = new(ranked.Count);
             PhotoInput MatchInput(PhotoHashMatch match)
             {
@@ -786,7 +902,9 @@ internal sealed partial class DesktopSessionHost
                 PhotoInput candidate = MatchInput(match);
                 // The DB says nothing about the path. Try each admissible occurrence of the key
                 // before discarding it; an unchanged, memoized original needs no byte reads.
-                foreach (MediaLibraryEntry occurrence in groups[candidate].Entries)
+                IEnumerable<MediaLibraryEntry> occurrences = groups == null ? frame.Index.Occurrences(candidate.Original, origin)
+                    : groups[candidate].Entries;
+                foreach (MediaLibraryEntry occurrence in occurrences)
                 {
                     if (!await VerifyPhotoAsync(frame, occurrence, candidate, options, store, pixelBudget,
                         decode: false, background: false, generation, token).ConfigureAwait(false)) continue;
@@ -794,12 +912,15 @@ internal sealed partial class DesktopSessionHost
                     break;
                 }
             }
+            // If a candidate (or its siblings) no longer verifies, keep the exact rank order and fill from the tail.
             foreach (PhotoHashMatch match in ranked) await VerifyMatchAsync(match).ConfigureAwait(false);
             if (ranked.Count == options.MaxResults && matches.Count < options.MaxResults)
             {
                 PhotoHashMatch last = ranked[^1];
                 var after = (last.Distance, last.Key);
-                foreach (PhotoHashMatch match in PerceptualHash.RankAfter(hash, options.Distance, after, Candidates(countIndexed: false), token))
+                var tail = groups == null ? frame.Index.RankAfter(origin, key, hash, options.Distance, after, hashes, skipped, token)
+                    : PerceptualHash.RankAfter(hash, options.Distance, after, Candidates(countIndexed: false), token);
+                foreach (PhotoHashMatch match in tail)
                 {
                     await VerifyMatchAsync(match).ConfigureAwait(false);
                     if (matches.Count == options.MaxResults) break;
@@ -807,11 +928,11 @@ internal sealed partial class DesktopSessionHost
             }
             VideoPosterCoverage? coverage = options.VideoPostersEnabled ? Coverage() : null;
             if (coverage != null) matches.RemoveAll(match => MatchInput(match).Poster is { IsCurrent: false });
-            CheckPhotoCurrent(generation, token);
+            CheckPhotoFrameContent(frame, generation, token);
             if (poster is { IsCurrent: false })
                 return PhotoStatus(SavedPhotoPoster.Probe(ProfileDirectory, original.Sha256) == null
                     ? PhotoHashSearchStatus.NoPoster : PhotoHashSearchStatus.Indexing, generation) with { VideoPosters = coverage };
-            return new(indexedTotal < groups.Count || !frame.Snapshot.Complete ? PhotoHashSearchStatus.Indexing : PhotoHashSearchStatus.Ready,
+            return new(indexedTotal < (groups?.Count ?? eligible) || !frame.Snapshot.Complete ? PhotoHashSearchStatus.Indexing : PhotoHashSearchStatus.Ready,
                 generation, matches.AsReadOnly(), indexed, eligible, coverage);
 
             VideoPosterCoverage Coverage()
@@ -843,8 +964,26 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
-    private static string? GenerationOf(PhotoFrame frame, MediaLibraryEntry entry) =>
-        entry.FolderItemId is { } folder ? $"folder:{folder}:{entry.Sha256}" : frame.Generations.GetValueOrDefault(entry.Directory!);
+    private static string? GenerationOf(Dictionary<string, string?> generations, MediaLibraryEntry entry) =>
+        entry.FolderItemId is { } folder ? $"folder:{folder}:{entry.Sha256}" : generations.GetValueOrDefault(entry.Directory!);
+
+    private void CheckPhotoFrameContent(PhotoFrame frame, long generation, CancellationToken token)
+    {
+        CheckPhotoCurrent(generation, token);
+        if (frame.Content != ReadPhotoContentStamp())
+        {
+            // An external write or a publication not yet delivered to our observer. Do not
+            // return the old rank's counts even if every displayed match individually verifies.
+            bool revoked;
+            lock (_photoSync)
+            {
+                revoked = generation == PhotoHashContentGeneration;
+                if (revoked) RevokePhotoHashLocked();
+            }
+            if (revoked) SignalPhotoHashRevoked();
+        }
+        CheckPhotoCurrent(generation, token);
+    }
 
     private static bool IsPhotoBooruOccurrence(MediaLibraryEntry entry) =>
         entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread);
@@ -865,7 +1004,13 @@ internal sealed partial class DesktopSessionHost
     {
         PhotoHashKey key = input.Original;
         bool booru = IsPhotoBooruOccurrence(entry);
-        if (GenerationOf(frame, entry) is not { } expectedGeneration || !frame.Boundary.Allows(entry)) return false;
+        if (GenerationOf(frame.Generations, entry) is not { } expectedGeneration || !frame.Boundary.Allows(entry)) return false;
+        bool ManifestMatches(MediaAssetSnapshot manifest)
+        {
+            if (manifest.Generation == expectedGeneration) return true;
+            InvalidatePhotoManifests(frame.ManifestRevision);
+            return false;
+        }
         bool Allowed()
         {
             CheckPhotoCurrent(generation, token);
@@ -900,7 +1045,7 @@ internal sealed partial class DesktopSessionHost
         {
             if (!Allowed()) return false;
             MediaAssetSnapshot manifest = await ReadPhotoManifestAsync(entry.Directory!, GuardOpen, background, token).ConfigureAwait(false);
-            if (!Allowed() || manifest.Generation != expectedGeneration || AssetOf(manifest, entry, key) is not { } asset) return false;
+            if (!Allowed() || !ManifestMatches(manifest) || AssetOf(manifest, entry, key) is not { } asset) return false;
             if (BeforePhotoOriginalForTests is { } beforeOriginal)
             {
                 await beforeOriginal(entry, token).ConfigureAwait(false);
@@ -955,7 +1100,7 @@ internal sealed partial class DesktopSessionHost
                     byte[] png = await poster.ReadAsync(file, reserve, token).ConfigureAwait(false);
                     if (!Allowed()) return false;
                     key = key with { PosterSha256 = Convert.ToHexStringLower(SHA256.HashData(png)) };
-                    if (!store.Full && !store.Hashes.ContainsKey(key) && !_photoSkipped.ContainsKey(key))
+                    if (!store.Full && !store.Hashes.ContainsKey(key) && !Volatile.Read(ref _photoSkipped).Contains(key))
                     {
                         attemptedDecode = true;
                         if (VideoPosterCache.ValidStored(png))
@@ -974,7 +1119,7 @@ internal sealed partial class DesktopSessionHost
             if (!Allowed()) return false;
             manifest.RequireReadableOriginal(asset.Path);
             MediaAssetSnapshot after = await ReadPhotoManifestAsync(entry.Directory!, GuardOpen, background, token).ConfigureAwait(false);
-            if (!Allowed() || after.Generation != expectedGeneration || AssetOf(after, entry, input.Original)?.Path != asset.Path
+            if (!Allowed() || !ManifestMatches(after) || AssetOf(after, entry, input.Original)?.Path != asset.Path
                 || RegularProfileFile.TryGetIdentity(asset.Path) != before || input.Poster is { IsCurrent: false }) return false;
             if (!decode) return true;
         }
@@ -991,28 +1136,41 @@ internal sealed partial class DesktopSessionHost
             if (input.Poster is { } publishing)
             {
                 // Commit video posters under the current occurrence and cache-file checks.
-                using var admission = _profileLease.Admission.EnterOrdinaryWriter(token);
-                _profileLease.EnsureDirectoryIdentity();
-                if (!Allowed() || !publishing.IsCurrent) return false;
-                store.Remember(key, value);
+                if (!await CommitPhotoHashesAsync(store, [(key, value)], generation, token,
+                    () => Allowed() && publishing.IsCurrent).ConfigureAwait(false)) return false;
             }
             else if (collect != null) collect((key, value));
-            else CommitPhotoHashes(store, [(key, value)], generation, token);
+            else await CommitPhotoHashesAsync(store, [(key, value)], generation, token).ConfigureAwait(false);
         }
-        else if (attemptedDecode && _photoSkipped.Count < 131_072) _photoSkipped.TryAdd(key, 0);
+        else if (attemptedDecode)
+        {
+            lock (_photoSync)
+            {
+                CheckPhotoCurrent(generation, token);
+                if (_photoSkipped.Count < 131_072) Volatile.Write(ref _photoSkipped, _photoSkipped.Add(key));
+            }
+        }
         if (input.Poster is { } saved && key.PosterSha256 is { } sha)
             _posterVerified.Remember(saved.FilePath, saved.Identity, sha);
         return true;
     }
 
-    private void CommitPhotoHashes(PerceptualHashStore store, IReadOnlyList<(PhotoHashKey Key, ulong Hash)> batch,
-        long generation, CancellationToken token)
+    private async Task<bool> CommitPhotoHashesAsync(PerceptualHashStore store, IReadOnlyList<(PhotoHashKey Key, ulong Hash)> batch,
+        long generation, CancellationToken token, Func<bool>? stillCurrent = null)
     {
-        CheckPhotoCurrent(generation, token);
-        using var admission = _profileLease.Admission.EnterOrdinaryWriter(token);
-        _profileLease.EnsureDirectoryIdentity();
-        CheckPhotoCurrent(generation, token);
-        store.RememberBatch(batch);
+        await _photoWork.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            CheckPhotoCurrent(generation, token);
+            if (!ReferenceEquals(store, _photoStore)) return false;
+            using var admission = _profileLease.Admission.EnterOrdinaryWriter(token);
+            _profileLease.EnsureDirectoryIdentity();
+            CheckPhotoCurrent(generation, token);
+            if (stillCurrent?.Invoke() == false) return false;
+            store.RememberBatch(batch);
+            return true;
+        }
+        finally { _photoWork.Release(); }
     }
 
     private FileStream OpenCurrentPhotoFile(Func<FileStream> open, long generation, CancellationToken token)

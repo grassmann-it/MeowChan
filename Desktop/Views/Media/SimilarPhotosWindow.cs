@@ -134,6 +134,8 @@ internal static class SimilarPhotoFormatting
 /// </summary>
 internal sealed class SimilarPhotosWindow : Window, IDisposable
 {
+    private static readonly TimeSpan SearchQuietPeriod = TimeSpan.FromMilliseconds(120);
+    private bool _searchSuspended;
     private const double ThumbnailSize = 80;
 
     private readonly SimilarPhotosServices _services;
@@ -322,10 +324,27 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     /// <summary>Starts or restarts the similarity search under the current content generation.</summary>
     internal Task StartSearch()
     {
-        if (Volatile.Read(ref _disposed) != 0) return Task.CompletedTask;
+        if (Volatile.Read(ref _disposed) != 0 || !IsVisible || WindowState == WindowState.Minimized) return Task.CompletedTask;
         Task run = OpenActions.StartObserved(RunSearchAsync, "phash.search");
         _activeSearchTask = run;
         return run;
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != IsVisibleProperty && change.Property != WindowStateProperty || Volatile.Read(ref _disposed) != 0) return;
+        if (!IsVisible || WindowState == WindowState.Minimized)
+        {
+            if (_activeGeneration == null) return;
+            _searchSuspended = true;
+            ClearSearchResults();
+        }
+        else if (_searchSuspended)
+        {
+            _searchSuspended = false;
+            StartSearch();
+        }
     }
 
     /// <summary>
@@ -408,15 +427,22 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private void WithdrawDisplayedResults()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        _searchSuspended = false;
         Volatile.Write(ref _sourceName, null);
+        ClearSearchResults();
+        _state = SimilarPhotosViewState.Withdrawn;
+        UpdateWindowTitle();
+        ApplyStateText();
+    }
+
+    private void ClearSearchResults()
+    {
         _searchRevision++;
         CancelAndReplaceActiveRun(createNew: false);
         ClearRows();
         _lastResult = null;
         _activeGeneration = null;
-        _state = SimilarPhotosViewState.Withdrawn;
         ClearActionStatus();
-        ApplyStateText();
     }
 
     private async Task RunSearchAsync()
@@ -436,6 +462,13 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
         try
         {
+            await Task.Delay(SearchQuietPeriod, token);
+            if (!IsRunActive(revision, revocation, token) || !IsVisible || WindowState == WindowState.Minimized) return;
+            if (expectedGeneration != _services.ReadContentGeneration())
+            {
+                WithdrawDisplayedResults();
+                return;
+            }
             PhotoHashSearchResult result = await _services.SearchAsync(token);
             if (!OwnsRun(revision)) return;
             if (!IsRunCurrent(revision, revocation, expectedGeneration, token) || result.ContentGeneration != expectedGeneration)
@@ -452,9 +485,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 {
                     previewRevision = _previewRevision;
                     items = await PresentMatchesAsync(result.Matches, token);
-                    if (!OwnsRun(revision)) return;
-                    if (!IsRunCurrent(revision, revocation, expectedGeneration, token))
+                    if (!IsRunActive(revision, revocation, token)) return;
+                    if (expectedGeneration != _services.ReadContentGeneration() || items.Length != result.Matches.Count)
                     {
+                        // A presentation policy can see revocation before the window's event is delivered.
+                        // Counts cannot be repaired from just the ranked subset.
                         WithdrawDisplayedResults();
                         return;
                     }
@@ -591,9 +626,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
     private bool OwnsRun(long revision) => Volatile.Read(ref _disposed) == 0 && revision == _searchRevision;
 
+    private bool IsRunActive(long revision, long revocation, CancellationToken token) =>
+        OwnsRun(revision) && !token.IsCancellationRequested && revocation == Volatile.Read(ref _revocationVersion);
+
     private bool IsRunCurrent(long revision, long revocation, long expectedGeneration, CancellationToken token) =>
-        OwnsRun(revision) && !token.IsCancellationRequested && revocation == Volatile.Read(ref _revocationVersion)
-        && expectedGeneration == _services.ReadContentGeneration();
+        IsRunActive(revision, revocation, token) && expectedGeneration == _services.ReadContentGeneration();
 
     private Task OpenMatchAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
         RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.OpenEntryAsync, "Opening a similar photo match");
