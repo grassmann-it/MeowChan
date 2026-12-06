@@ -7235,6 +7235,24 @@
     "readerFind.badgeFilter": "Filtre",
     "readerFind.filterHit": "Message #{0} · correspond aux filtres",
     "readerFind.historyLimit": "Taille de l’historique de recherche",
-    "readerFind.historyLimitHint": "Nombre de recherches récentes mémorisées par la recherche dans le fil. 0 désactive l’historique."
+    "readerFind.historyLimitHint": "Nombre de recherches récentes mémorisées par la recherche dans le fil. 0 désactive l’historique.",
+    "tags.kind.label": "Type d’étiquette",
+    "tags.kind.general": "Général",
+    "tags.kind.artist": "Artiste",
+    "tags.kind.character": "Personnage",
+    "tags.kind.copyright": "Droits d’auteur",
+    "tags.kind.meta": "Métadonnées",
+    "tags.kind.artistNamed": "Artiste : {0}",
+    "tags.kind.characterNamed": "Personnage : {0}",
+    "tags.kind.copyrightNamed": "Droits d’auteur : {0}",
+    "tags.kind.metaNamed": "Métadonnées : {0}",
+    "tags.chipFilterHint": "Afficher les fils qui ont l’étiquette {0}",
+    "tags.closeBar": "Fermer les étiquettes",
+    "tags.removed": "« {0} » retirée",
+    "tags.undo": "Annuler",
+    "tags.undoHint": "Remettre l’étiquette {0} sur ce fil",
+    "tags.quickSuggestions": "Souvent utilisées :",
+    "tags.quickLimit": "Suggestions rapides d’étiquettes",
+    "tags.quickLimitHint": "Nombre d’étiquettes personnelles fréquemment utilisées que la barre d’étiquettes du fil propose pour un ajout en un clic. 0 les désactive."
   }
 }

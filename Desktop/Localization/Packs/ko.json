@@ -7102,6 +7102,24 @@
     "readerFind.badgeFilter": "필터",
     "readerFind.filterHit": "게시물 #{0} · 필터와 일치",
     "readerFind.historyLimit": "검색 기록 크기",
-    "readerFind.historyLimitHint": "스레드 검색이 기억하는 최근 검색 수입니다. 0이면 기록을 사용하지 않습니다."
+    "readerFind.historyLimitHint": "스레드 검색이 기억하는 최근 검색 수입니다. 0이면 기록을 사용하지 않습니다.",
+    "tags.kind.label": "태그 종류",
+    "tags.kind.general": "일반",
+    "tags.kind.artist": "작가",
+    "tags.kind.character": "캐릭터",
+    "tags.kind.copyright": "저작권",
+    "tags.kind.meta": "메타",
+    "tags.kind.artistNamed": "작가: {0}",
+    "tags.kind.characterNamed": "캐릭터: {0}",
+    "tags.kind.copyrightNamed": "저작권: {0}",
+    "tags.kind.metaNamed": "메타: {0}",
+    "tags.chipFilterHint": "태그 {0}이(가) 있는 스레드 표시",
+    "tags.closeBar": "태그 닫기",
+    "tags.removed": "“{0}” 제거됨",
+    "tags.undo": "실행 취소",
+    "tags.undoHint": "태그 {0}을(를) 이 스레드에 다시 붙이기",
+    "tags.quickSuggestions": "자주 쓰는 태그:",
+    "tags.quickLimit": "태그 빠른 제안",
+    "tags.quickLimitHint": "스레드 태그 바가 한 번 클릭으로 추가하도록 보여 주는 자주 쓰는 내 태그의 수입니다. 0이면 끕니다."
   }
 }

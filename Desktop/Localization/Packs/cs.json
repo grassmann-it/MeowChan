@@ -7307,6 +7307,24 @@
     "readerFind.badgeFilter": "Filtr",
     "readerFind.filterHit": "Příspěvek #{0} · odpovídá filtrům",
     "readerFind.historyLimit": "Velikost historie hledání",
-    "readerFind.historyLimitHint": "Kolik posledních hledání si hledání ve vlákně pamatuje. 0 historii vypne."
+    "readerFind.historyLimitHint": "Kolik posledních hledání si hledání ve vlákně pamatuje. 0 historii vypne.",
+    "tags.kind.label": "Typ štítku",
+    "tags.kind.general": "Obecný",
+    "tags.kind.artist": "Umělec",
+    "tags.kind.character": "Postava",
+    "tags.kind.copyright": "Autorská práva",
+    "tags.kind.meta": "Metaúdaje",
+    "tags.kind.artistNamed": "Umělec: {0}",
+    "tags.kind.characterNamed": "Postava: {0}",
+    "tags.kind.copyrightNamed": "Autorská práva: {0}",
+    "tags.kind.metaNamed": "Metaúdaje: {0}",
+    "tags.chipFilterHint": "Zobrazit vlákna se štítkem {0}",
+    "tags.closeBar": "Zavřít štítky",
+    "tags.removed": "„{0}“ odebráno",
+    "tags.undo": "Zpět",
+    "tags.undoHint": "Vrátit štítek {0} zpět k tomuto vláknu",
+    "tags.quickSuggestions": "Často používané:",
+    "tags.quickLimit": "Rychlé návrhy štítků",
+    "tags.quickLimitHint": "Kolik často používaných vlastních štítků nabízí lišta štítků vlákna k přidání jedním kliknutím. 0 je vypne."
   }
 }

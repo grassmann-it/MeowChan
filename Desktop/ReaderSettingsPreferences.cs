@@ -22,6 +22,7 @@ internal static class ReaderSettingsPreferences
         reader.ReaderFoldLinesPreference = config.ReaderFoldLines;
         reader.ReaderSpoilerModePreference = Spoilers(config);
         reader.ReaderFindHistoryLimitPreference = config.ReaderFindHistoryLimit;
+        reader.ReaderTagQuickSuggestionLimitPreference = config.ReaderTagQuickSuggestionLimit;
         reader.QuotePreviewMaxLines = config.ReaderPreviewLines;
         reader.QuotePreviewDelayMilliseconds = config.ReaderPreviewDelayMs;
         reader.QuotePreviewVideoAutoplay = config.ReaderQuotePreviewAutoplay;

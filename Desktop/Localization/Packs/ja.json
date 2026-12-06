@@ -7102,6 +7102,24 @@
     "readerFind.badgeFilter": "フィルター",
     "readerFind.filterHit": "投稿 #{0} · フィルターに一致",
     "readerFind.historyLimit": "検索履歴の件数",
-    "readerFind.historyLimitHint": "スレッド内検索が記憶する最近の検索の数です。0にすると履歴をオフにします。"
+    "readerFind.historyLimitHint": "スレッド内検索が記憶する最近の検索の数です。0にすると履歴をオフにします。",
+    "tags.kind.label": "タグの種類",
+    "tags.kind.general": "一般",
+    "tags.kind.artist": "作者",
+    "tags.kind.character": "キャラクター",
+    "tags.kind.copyright": "著作権",
+    "tags.kind.meta": "メタ",
+    "tags.kind.artistNamed": "作者: {0}",
+    "tags.kind.characterNamed": "キャラクター: {0}",
+    "tags.kind.copyrightNamed": "著作権: {0}",
+    "tags.kind.metaNamed": "メタ: {0}",
+    "tags.chipFilterHint": "タグ {0} が付いたスレッドを表示",
+    "tags.closeBar": "タグを閉じる",
+    "tags.removed": "「{0}」を外しました",
+    "tags.undo": "元に戻す",
+    "tags.undoHint": "タグ {0} をこのスレッドに付け直す",
+    "tags.quickSuggestions": "よく使うタグ:",
+    "tags.quickLimit": "タグのクイック候補",
+    "tags.quickLimitHint": "スレッドのタグバーが1クリックで追加できるよう表示する、よく使う自分のタグの数です。0にすると表示しません。"
   }
 }

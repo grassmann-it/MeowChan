@@ -13,7 +13,7 @@ public partial class ArchivePage
         ("ArchiveLayoutList", "list"), ("ArchiveLayoutTable", "columns"),
         ("ArchiveMediaLayoutTiles", "grid"), ("ArchiveMediaLayoutTable", "columns"),
         ("ArchiveAddSource", "plus"), ("ArchiveAddBoard", "plus"),
-        ("ArchiveTagManage", "sliders"), ("ReaderTagManage", "sliders"),
+        ("ArchiveTagManage", "sliders"), ("ReaderTagManage", "tag"),
         ("ArchiveUseDeviceZone", "check"),
         ("ArchiveRetrySearch", "refresh-cw"), ("ArchiveRetrySuggestions", "refresh-cw"),
         ("ArchiveFilterApply", "check"),

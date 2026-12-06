@@ -203,6 +203,8 @@ public partial class SettingsEditor
             Flag(ErrorNotificationsInput, () => ShowErrorNotifications, value => ShowErrorNotifications = value, config => config.ShowErrorNotifications),
             Number(ReaderFindHistoryLimitInput, () => ReaderFindHistoryLimit, value => ReaderFindHistoryLimit = value,
                 config => config.ReaderFindHistoryLimit),
+            Number(ReaderTagQuickSuggestionLimitInput, () => ReaderTagQuickSuggestionLimit, value => ReaderTagQuickSuggestionLimit = value,
+                config => config.ReaderTagQuickSuggestionLimit),
             Number(WorkViewSwitchNoticeSecondsInput, () => WorkViewSwitchNoticeSeconds, value => WorkViewSwitchNoticeSeconds = value,
                 config => config.WorkViewSwitchNoticeSeconds),
             Flag(ShowShortcutHelpInput, () => ShowShortcutHelp, value => ShowShortcutHelp = value, config => config.ShowShortcutHelp),

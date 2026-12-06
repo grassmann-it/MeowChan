@@ -321,6 +321,7 @@ namespace MeowChan
             LoadLimitsDraft(config);
             LoadWorkViewSwitchNoticeDraft(config);
             LoadReaderFindHistoryDraft(config);
+            LoadReaderTagQuickSuggestionDraft(config);
             LoadShutdownLimitDraft(config);
             LoadBulkRetryDraft(config);
             LoadAdaptiveRecheckDraft(config);
@@ -930,6 +931,7 @@ namespace MeowChan
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadReaderFindHistoryDraft(_config);
+            LoadReaderTagQuickSuggestionDraft(_config);
             LoadShutdownLimitDraft(_config);
             ShowWarningNotifications = _config.ShowWarningNotifications;
             ShowErrorNotifications = _config.ShowErrorNotifications;
@@ -949,6 +951,7 @@ namespace MeowChan
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadReaderFindHistoryDraft(_config);
+            LoadReaderTagQuickSuggestionDraft(_config);
             LoadShutdownLimitDraft(_config);
             LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
@@ -1115,6 +1118,7 @@ namespace MeowChan
                 RaiseLimitsTextsChanged();
                 RaiseWorkViewNoticeTextsChanged();
                 RaiseReaderFindTextsChanged();
+                RaiseReaderTagTextsChanged();
                 RaiseShutdownLimitTextsChanged();
                 RaiseBulkRetryTextsChanged();
                 RaiseAdaptiveRecheckTextsChanged();
@@ -1409,6 +1413,7 @@ namespace MeowChan
                 candidate.ShowInformationNotifications = ShowInformationNotifications;
                 ApplyWorkViewSwitchNoticeDraft(candidate);
                 ApplyReaderFindHistoryDraft(candidate);
+                ApplyReaderTagQuickSuggestionDraft(candidate);
                 ApplyShutdownLimitDraft(candidate);
                 ApplyBulkRetryDraft(candidate);
                 candidate.ShowWarningNotifications = ShowWarningNotifications;
@@ -1560,6 +1565,7 @@ namespace MeowChan
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadReaderFindHistoryDraft(_config);
+            LoadReaderTagQuickSuggestionDraft(_config);
             LoadShutdownLimitDraft(_config);
             ShowWarningNotifications = _config.ShowWarningNotifications;
             ShowErrorNotifications = _config.ShowErrorNotifications;
@@ -1579,6 +1585,7 @@ namespace MeowChan
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadReaderFindHistoryDraft(_config);
+            LoadReaderTagQuickSuggestionDraft(_config);
             LoadShutdownLimitDraft(_config);
             LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);

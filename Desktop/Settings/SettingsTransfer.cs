@@ -381,6 +381,7 @@ public static class SettingsTransfer
             WorkspaceMode = source.WorkspaceMode,
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds,
             ReaderFindHistoryLimit = source.ReaderFindHistoryLimit,
+            ReaderTagQuickSuggestionLimit = source.ReaderTagQuickSuggestionLimit,
             ShowBooruTools = source.ShowBooruTools,
             FooterPages = (string[])source.FooterPages.Clone(), // F1: the footer layout of the profile
             ShowFooterNetwork = source.ShowFooterNetwork,

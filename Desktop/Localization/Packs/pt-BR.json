@@ -7241,6 +7241,24 @@
     "readerFind.badgeFilter": "Filtro",
     "readerFind.filterHit": "Postagem #{0} · corresponde aos filtros",
     "readerFind.historyLimit": "Tamanho do histórico de busca",
-    "readerFind.historyLimitHint": "Quantas buscas recentes a busca no tópico lembra. 0 desativa o histórico."
+    "readerFind.historyLimitHint": "Quantas buscas recentes a busca no tópico lembra. 0 desativa o histórico.",
+    "tags.kind.label": "Tipo de tag",
+    "tags.kind.general": "Geral",
+    "tags.kind.artist": "Artista",
+    "tags.kind.character": "Personagem",
+    "tags.kind.copyright": "Direitos autorais",
+    "tags.kind.meta": "Metadados",
+    "tags.kind.artistNamed": "Artista: {0}",
+    "tags.kind.characterNamed": "Personagem: {0}",
+    "tags.kind.copyrightNamed": "Direitos autorais: {0}",
+    "tags.kind.metaNamed": "Metadados: {0}",
+    "tags.chipFilterHint": "Mostrar threads com a tag {0}",
+    "tags.closeBar": "Fechar tags",
+    "tags.removed": "“{0}” removida",
+    "tags.undo": "Desfazer",
+    "tags.undoHint": "Colocar a tag {0} de volta neste thread",
+    "tags.quickSuggestions": "Mais usadas:",
+    "tags.quickLimit": "Sugestões rápidas de tags",
+    "tags.quickLimitHint": "Quantas tags próprias muito usadas a barra de tags do thread oferece para adicionar com um clique. 0 desativa."
   }
 }

@@ -7285,6 +7285,24 @@
     "readerFind.badgeFilter": "Фильтр",
     "readerFind.filterHit": "Пост #{0} · соответствует фильтрам",
     "readerFind.historyLimit": "Размер истории поиска",
-    "readerFind.historyLimitHint": "Сколько последних поисков запоминает поиск по треду. 0 отключает историю."
+    "readerFind.historyLimitHint": "Сколько последних поисков запоминает поиск по треду. 0 отключает историю.",
+    "tags.kind.label": "Тип тега",
+    "tags.kind.general": "Обычный",
+    "tags.kind.artist": "Художник",
+    "tags.kind.character": "Персонаж",
+    "tags.kind.copyright": "Авторские права",
+    "tags.kind.meta": "Метаданные",
+    "tags.kind.artistNamed": "Художник: {0}",
+    "tags.kind.characterNamed": "Персонаж: {0}",
+    "tags.kind.copyrightNamed": "Авторские права: {0}",
+    "tags.kind.metaNamed": "Метаданные: {0}",
+    "tags.chipFilterHint": "Показать треды с тегом {0}",
+    "tags.closeBar": "Закрыть теги",
+    "tags.removed": "«{0}» удалён",
+    "tags.undo": "Отменить",
+    "tags.undoHint": "Вернуть тег {0} этому треду",
+    "tags.quickSuggestions": "Часто используемые:",
+    "tags.quickLimit": "Быстрые подсказки тегов",
+    "tags.quickLimitHint": "Сколько часто используемых собственных тегов панель тегов треда предлагает для добавления одним щелчком. 0 отключает подсказки."
   }
 }

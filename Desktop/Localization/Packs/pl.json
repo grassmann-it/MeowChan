@@ -7307,6 +7307,24 @@
     "readerFind.badgeFilter": "Filtr",
     "readerFind.filterHit": "Post #{0} · pasuje do filtrów",
     "readerFind.historyLimit": "Rozmiar historii wyszukiwania",
-    "readerFind.historyLimitHint": "Ile ostatnich wyszukiwań zapamiętuje wyszukiwanie w wątku. 0 wyłącza historię."
+    "readerFind.historyLimitHint": "Ile ostatnich wyszukiwań zapamiętuje wyszukiwanie w wątku. 0 wyłącza historię.",
+    "tags.kind.label": "Rodzaj tagu",
+    "tags.kind.general": "Ogólny",
+    "tags.kind.artist": "Artysta",
+    "tags.kind.character": "Postać",
+    "tags.kind.copyright": "Prawa autorskie",
+    "tags.kind.meta": "Metadane",
+    "tags.kind.artistNamed": "Artysta: {0}",
+    "tags.kind.characterNamed": "Postać: {0}",
+    "tags.kind.copyrightNamed": "Prawa autorskie: {0}",
+    "tags.kind.metaNamed": "Metadane: {0}",
+    "tags.chipFilterHint": "Pokaż wątki z tagiem {0}",
+    "tags.closeBar": "Zamknij tagi",
+    "tags.removed": "Usunięto „{0}”",
+    "tags.undo": "Cofnij",
+    "tags.undoHint": "Przywróć tag {0} w tym wątku",
+    "tags.quickSuggestions": "Często używane:",
+    "tags.quickLimit": "Szybkie podpowiedzi tagów",
+    "tags.quickLimitHint": "Ile często używanych własnych tagów pasek tagów wątku proponuje do dodania jednym kliknięciem. 0 wyłącza podpowiedzi."
   }
 }

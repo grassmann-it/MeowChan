@@ -484,19 +484,45 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    <!-- Own thread tags: inline like reader find, always bound to the open thread. -->
-                    <StackPanel x:Name="ReaderTagBar" AutomationProperties.AutomationId="ReaderTagBar" IsVisible="False">
-                        <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
-                            <desktop:IdentitySuggestionBox x:Name="ReaderTagInput" Width="240" />
-                            <Button x:Name="ReaderTagAdd" Click="OnAddThreadTag" />
-                            <Button x:Name="ReaderTagManage" Click="OnManageTags" />
-                        </WrapPanel>
-                    </StackPanel>
-                    </StackPanel>
-                    <StackPanel x:Name="ReaderTagDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
-                        <WrapPanel x:Name="ReaderTagChips" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" />
-                        <WrapPanel x:Name="ReaderTagSuggestions" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False" />
-                        <TextBlock x:Name="ReaderTagStatus" TextWrapping="Wrap" IsVisible="False" />
+                    <!-- Own thread tags (r15 v2): the same calm raised surface as reader find. Row 1 gives the input the width (220 up to 380) with the tag
+                         kind picker and Add beside it, Manage tags and the close cross sit right; below it the assigned chips (joined pill: text filters, the
+                         cross removes, with an inline undo), the quick suggestions and the status. -->
+                    <Border x:Name="ReaderTagSurface" IsVisible="{Binding #ReaderTagBar.IsVisible}" Padding="12,8" BorderThickness="1"
+                            Background="{DynamicResource Workspace.Card}" BorderBrush="{DynamicResource Workspace.Border}"
+                            CornerRadius="{StaticResource Workspace.Radius.Group}">
+                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                            <StackPanel x:Name="ReaderTagBar" AutomationProperties.AutomationId="ReaderTagBar" IsVisible="False">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <Grid ColumnSpacing="{StaticResource Workspace.Space.4}" HorizontalAlignment="Left">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" MinWidth="220" MaxWidth="380" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <desktop:IdentitySuggestionBox x:Name="ReaderTagInput" MinWidth="220" />
+                                        <ComboBox x:Name="ReaderTagKindBox" Grid.Column="1" AutomationProperties.AutomationId="ReaderTagKind" MinWidth="120" SelectedIndex="0" />
+                                        <Button x:Name="ReaderTagAdd" Grid.Column="2" Click="OnAddThreadTag" />
+                                    </Grid>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
+                                        <Button x:Name="ReaderTagManage" Classes="subtle" Click="OnManageTags" />
+                                        <Button x:Name="ReaderTagClose" AutomationProperties.AutomationId="ReaderTagClose" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                            <StackPanel x:Name="ReaderTagDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.8}">
+                                <WrapPanel x:Name="ReaderTagChips" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" />
+                                <Border x:Name="ReaderTagUndoBar" IsVisible="False" Padding="8,4" HorizontalAlignment="Left"
+                                        Background="{DynamicResource Workspace.Hover}" CornerRadius="{StaticResource Workspace.Radius.Control}">
+                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
+                                        <TextBlock x:Name="ReaderTagUndoText" Classes="workspace-meta" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                        <Button x:Name="ReaderTagUndo" Classes="link" AutomationProperties.AutomationId="ReaderTagUndo" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <WrapPanel x:Name="ReaderTagSuggestions" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False" />
+                                <TextBlock x:Name="ReaderTagStatus" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                     </StackPanel>
                     <WrapPanel x:Name="ReaderStatusLine" Orientation="Horizontal">
                         <TextBlock x:Name="ArchiveReaderStatus" wv:WorkViewElement.Id="reader.status.capture" Classes="workspace-meta" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" />

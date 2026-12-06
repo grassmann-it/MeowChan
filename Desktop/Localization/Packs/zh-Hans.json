@@ -7102,6 +7102,24 @@
     "readerFind.badgeFilter": "筛选",
     "readerFind.filterHit": "帖子 #{0} · 符合筛选条件",
     "readerFind.historyLimit": "搜索历史数量",
-    "readerFind.historyLimitHint": "主题内搜索记住的最近搜索数量。0 表示关闭历史。"
+    "readerFind.historyLimitHint": "主题内搜索记住的最近搜索数量。0 表示关闭历史。",
+    "tags.kind.label": "标签类型",
+    "tags.kind.general": "一般",
+    "tags.kind.artist": "画师",
+    "tags.kind.character": "角色",
+    "tags.kind.copyright": "版权",
+    "tags.kind.meta": "元数据",
+    "tags.kind.artistNamed": "画师: {0}",
+    "tags.kind.characterNamed": "角色: {0}",
+    "tags.kind.copyrightNamed": "版权: {0}",
+    "tags.kind.metaNamed": "元数据: {0}",
+    "tags.chipFilterHint": "显示带有标签 {0} 的主题",
+    "tags.closeBar": "关闭标签",
+    "tags.removed": "已移除“{0}”",
+    "tags.undo": "撤销",
+    "tags.undoHint": "把标签 {0} 重新加到此主题",
+    "tags.quickSuggestions": "常用标签：",
+    "tags.quickLimit": "标签快捷建议",
+    "tags.quickLimitHint": "主题标签栏提供的、可一键添加的常用自有标签数量。0 表示关闭。"
   }
 }

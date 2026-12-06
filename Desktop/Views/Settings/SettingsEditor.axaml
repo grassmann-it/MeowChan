@@ -381,6 +381,18 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ReaderTagQuickSuggestionLimitFieldLabel" Text="{Binding ReaderTagQuickSuggestionLimitLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ReaderTagQuickSuggestionLimitHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ReaderTagQuickSuggestionLimitInput" Value="{Binding ReaderTagQuickSuggestionLimit, Mode=TwoWay}" Minimum="{Binding ReaderTagQuickSuggestionLimitMinimum}" Maximum="{Binding ReaderTagQuickSuggestionLimitMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=ReaderTagQuickSuggestionLimitFieldLabel}" AutomationProperties.Name="{Binding ReaderTagQuickSuggestionLimitLabel}" AutomationProperties.HelpText="{Binding ReaderTagQuickSuggestionLimitHelp}" />
+                                <TextBlock x:Name="ReaderTagQuickSuggestionLimitInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <Expander x:Name="ReaderLongPostsSettings" Header="{Binding ReaderLongPostsTitle}" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                             <Border Classes="settings-divider">
