@@ -471,6 +471,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             || options.MaximumConsecutiveFailedStarts is < PluginWorkerOptions.ConsecutiveFailedStartsMinimum or > PluginWorkerOptions.ConsecutiveFailedStartsMaximum
             || options.RestartWindowMinutes is < PluginWorkerOptions.RestartWindowMinutesMinimum or > PluginWorkerOptions.RestartWindowMinutesMaximum
             || options.SharedCrashIsolationThreshold is < PluginWorkerOptions.SharedCrashIsolationThresholdMinimum or > PluginWorkerOptions.SharedCrashIsolationThresholdMaximum
+            || options.ExitDrainGraceSeconds is < PluginWorkerOptions.ExitDrainGraceSecondsMinimum or > PluginWorkerOptions.ExitDrainGraceSecondsMaximum
             || options.HandshakeTimeout <= TimeSpan.Zero || options.OperationTimeout <= TimeSpan.Zero
             || options.CancellationGrace <= TimeSpan.Zero || options.IdleTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(options), "Invalid or unbounded plugin runtime limits.");

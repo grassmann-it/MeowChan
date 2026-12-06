@@ -64,6 +64,9 @@ public sealed record PluginWorkerOptions
     public const int ConsecutiveFailedStartsDefault = 3;
     public const int ConsecutiveFailedStartsMinimum = 1;
     public const int ConsecutiveFailedStartsMaximum = 10;
+    public const int ExitDrainGraceSecondsDefault = 2;
+    public const int ExitDrainGraceSecondsMinimum = 1;
+    public const int ExitDrainGraceSecondsMaximum = 30;
     internal const int AutomaticRestartsDefault = 3;
     internal const int AutomaticRestartsMinimum = 0;
     internal const int AutomaticRestartsMaximum = 10;
@@ -85,6 +88,8 @@ public sealed record PluginWorkerOptions
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
     public TimeSpan OperationTimeout { get; init; } = TimeSpan.FromSeconds(45);
     public TimeSpan CancellationGrace { get; init; } = TimeSpan.FromSeconds(2);
+    /// <summary>Seconds to wait for the protocol pipe to close after a worker process exits before killing its process tree.</summary>
+    public int ExitDrainGraceSeconds { get; init; } = ExitDrainGraceSecondsDefault;
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(5);
     public int MaximumProductionWorkers { get; init; } = 4;
     /// <summary>Maximum compatible plugins sharing one multiplexed worker host when a sharing group is supplied; 1 uses dedicated processes.</summary>

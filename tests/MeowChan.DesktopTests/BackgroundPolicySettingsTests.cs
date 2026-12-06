@@ -306,6 +306,9 @@ public sealed class BackgroundPolicySettingsTests
         [nameof(Config.PluginConsecutiveFailedStartLimit)] = new(config => config.PluginConsecutiveFailedStartLimit,
             (config, value) => config.PluginConsecutiveFailedStartLimit = value, PluginWorkerOptions.ConsecutiveFailedStartsDefault,
             PluginWorkerOptions.ConsecutiveFailedStartsMinimum, PluginWorkerOptions.ConsecutiveFailedStartsMaximum),
+        [nameof(Config.PluginExitDrainGraceSeconds)] = new(config => config.PluginExitDrainGraceSeconds,
+            (config, value) => config.PluginExitDrainGraceSeconds = value, PluginWorkerOptions.ExitDrainGraceSecondsDefault,
+            PluginWorkerOptions.ExitDrainGraceSecondsMinimum, PluginWorkerOptions.ExitDrainGraceSecondsMaximum),
         [nameof(Config.DownloadTrimAfterJobs)] = new(config => config.DownloadTrimAfterJobs, (config, value) => config.DownloadTrimAfterJobs = value,
             Config.DownloadTrimAfterJobsDefault, Config.DownloadTrimAfterJobsMinimum, Config.DownloadTrimAfterJobsMaximum),
         [nameof(Config.TrayHostProbeMinutes)] = new(config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value,
@@ -344,6 +347,7 @@ public sealed class BackgroundPolicySettingsTests
         { nameof(Config.PluginSourcesPerWorker), 8, 1, 32 },
         { nameof(Config.PluginSharedCrashIsolationThreshold), 2, 2, 10 },
         { nameof(Config.PluginConsecutiveFailedStartLimit), 3, 1, 10 },
+        { nameof(Config.PluginExitDrainGraceSeconds), 2, 1, 30 },
         { nameof(Config.DownloadTrimAfterJobs), 32, 0, 4_096 },
         { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
         { nameof(Config.CompletionScanVisibleMilliseconds), 200, 50, 2_000 },
@@ -502,6 +506,8 @@ public sealed class BackgroundPolicySettingsTests
     [InlineData("budgets.pluginSharedCrashIsolationHint")]
     [InlineData("budgets.pluginConsecutiveFailedStarts")]
     [InlineData("budgets.pluginConsecutiveFailedStartsHint")]
+    [InlineData("budgets.pluginExitDrainGraceSeconds")]
+    [InlineData("budgets.pluginExitDrainGraceSecondsHint")]
     [InlineData("budgets.downloadTrimAfterJobs")]
     [InlineData("budgets.downloadTrimAfterJobsHint")]
     [InlineData("budgets.trayHostProbeMinutes")]
@@ -579,6 +585,17 @@ public sealed class BackgroundPolicySettingsTests
         await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None);
         Assert.Equal(expectedConsecutiveLimit, session.Runtime.Options.MaximumConsecutiveFailedStarts);
         Assert.Equal(expectedAutomaticRestarts, session.Runtime.Options.MaximumAutomaticRestarts);
+    }
+
+    [Fact]
+    public async Task PluginSessionAppliesExitDrainGraceSecondsToWorkerOptions()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        Config config = new() { DownloadPath = Path.Combine(profile.Path, "media"), PluginExitDrainGraceSeconds = 9 };
+        await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None);
+        Assert.Equal(9, session.Runtime.Options.ExitDrainGraceSeconds);
     }
 
     private static async Task Eventually(Func<bool> condition, string what)

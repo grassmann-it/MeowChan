@@ -303,6 +303,11 @@ namespace MeowChan
             PluginHost.Contracts.PluginWorkerOptions.ConsecutiveFailedStartsMinimum,
             PluginHost.Contracts.PluginWorkerOptions.ConsecutiveFailedStartsMaximum);
         [JsonInclude]
+        internal int PluginExitDrainGraceSeconds { get; set; } = PluginHost.Contracts.PluginWorkerOptions.ExitDrainGraceSecondsDefault;
+        internal static int ClampPluginExitDrainGraceSeconds(int value) => Math.Clamp(value,
+            PluginHost.Contracts.PluginWorkerOptions.ExitDrainGraceSecondsMinimum,
+            PluginHost.Contracts.PluginWorkerOptions.ExitDrainGraceSecondsMaximum);
+        [JsonInclude]
         internal int LocalTaggerManifestKiB { get; set; } = LocalTaggerModelSettings.ManifestKiBRange.Default;
         [JsonInclude]
         internal int LocalTaggerWeightsMiB { get; set; } = LocalTaggerModelSettings.WeightsMiBRange.Default;
@@ -1454,6 +1459,7 @@ namespace MeowChan
             PluginSourcesPerWorker = Math.Clamp(PluginSourcesPerWorker, PluginSourcesPerWorkerMinimum, PluginSourcesPerWorkerMaximum);
             PluginSharedCrashIsolationThreshold = ClampPluginCrashIsolationThreshold(PluginSharedCrashIsolationThreshold);
             PluginConsecutiveFailedStartLimit = ClampPluginConsecutiveFailedStartLimit(PluginConsecutiveFailedStartLimit);
+            PluginExitDrainGraceSeconds = ClampPluginExitDrainGraceSeconds(PluginExitDrainGraceSeconds);
             BooruHiddenTagTooltipLimit = Math.Clamp(BooruHiddenTagTooltipLimit, BooruHiddenTagTooltipLimitMinimum, BooruHiddenTagTooltipLimitMaximum);
             FollowUpJitterSeconds = Math.Clamp(FollowUpJitterSeconds, FollowUpJitterSecondsMinimum, FollowUpJitterSecondsMaximum);
             HostRecoverySeconds = Math.Clamp(HostRecoverySeconds, HostRecoverySecondsMinimum, HostRecoverySecondsMaximum);
@@ -2203,6 +2209,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(PluginSharedCrashIsolationThreshold));
             if (PluginConsecutiveFailedStartLimit != ClampPluginConsecutiveFailedStartLimit(PluginConsecutiveFailedStartLimit))
                 throw new ArgumentOutOfRangeException(nameof(PluginConsecutiveFailedStartLimit));
+            if (PluginExitDrainGraceSeconds != ClampPluginExitDrainGraceSeconds(PluginExitDrainGraceSeconds))
+                throw new ArgumentOutOfRangeException(nameof(PluginExitDrainGraceSeconds));
             if (!LocalTaggerModelSettings.ManifestKiBRange.Contains(LocalTaggerManifestKiB))
                 throw new ArgumentOutOfRangeException(nameof(LocalTaggerManifestKiB));
             if (!LocalTaggerModelSettings.WeightsMiBRange.Contains(LocalTaggerWeightsMiB))
@@ -2629,6 +2637,7 @@ namespace MeowChan
                 PluginSourcesPerWorker = PluginSourcesPerWorker,
                 PluginSharedCrashIsolationThreshold = PluginSharedCrashIsolationThreshold,
                 PluginConsecutiveFailedStartLimit = PluginConsecutiveFailedStartLimit,
+                PluginExitDrainGraceSeconds = PluginExitDrainGraceSeconds,
                 TagSuggestionConfidencePercent = TagSuggestionConfidencePercent,
                 TagSuggestionStoreMiB = TagSuggestionStoreMiB,
                 LocalTaggerManifestKiB = LocalTaggerManifestKiB,
@@ -3024,6 +3033,7 @@ namespace MeowChan
             PluginSourcesPerWorker = source.PluginSourcesPerWorker;
             PluginSharedCrashIsolationThreshold = source.PluginSharedCrashIsolationThreshold;
             PluginConsecutiveFailedStartLimit = source.PluginConsecutiveFailedStartLimit;
+            PluginExitDrainGraceSeconds = source.PluginExitDrainGraceSeconds;
             TagSuggestionConfidencePercent = source.TagSuggestionConfidencePercent;
             TagSuggestionStoreMiB = source.TagSuggestionStoreMiB;
             LocalTaggerManifestKiB = source.LocalTaggerManifestKiB;
@@ -3357,6 +3367,7 @@ namespace MeowChan
             PluginSourcesPerWorker = source.PluginSourcesPerWorker;
             PluginSharedCrashIsolationThreshold = source.PluginSharedCrashIsolationThreshold;
             PluginConsecutiveFailedStartLimit = source.PluginConsecutiveFailedStartLimit;
+            PluginExitDrainGraceSeconds = source.PluginExitDrainGraceSeconds;
             TagSuggestionConfidencePercent = source.TagSuggestionConfidencePercent;
             TagSuggestionStoreMiB = source.TagSuggestionStoreMiB;
             LocalTaggerManifestKiB = source.LocalTaggerManifestKiB;
@@ -3885,6 +3896,7 @@ namespace MeowChan
                     PluginSourcesPerWorkerMinimum, PluginSourcesPerWorkerMaximum);
                 config.PluginSharedCrashIsolationThreshold = ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold);
                 config.PluginConsecutiveFailedStartLimit = ClampPluginConsecutiveFailedStartLimit(config.PluginConsecutiveFailedStartLimit);
+                config.PluginExitDrainGraceSeconds = ClampPluginExitDrainGraceSeconds(config.PluginExitDrainGraceSeconds);
                 config.SqliteArchiveCacheMiB = Math.Clamp(config.SqliteArchiveCacheMiB,
                     SqliteArchiveCacheMiBMinimum, SqliteArchiveCacheMiBMaximum);
                 config.SqliteWorkCacheMiB = Math.Clamp(config.SqliteWorkCacheMiB,
