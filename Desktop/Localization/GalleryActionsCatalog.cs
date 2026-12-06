@@ -22,6 +22,8 @@ internal static class GalleryActionsCatalog
         ("gallery.actionFailed", "The action could not be carried out. Nothing was changed. Try again; details: {0}", "Die Aktion konnte nicht ausgeführt werden. Es wurde nichts geändert. Erneut versuchen; Details: {0}"),
         ("media.copyPath.done", "Path copied", "Pfad kopiert"),
         ("media.copyPath.failed", "The path could not be copied to the clipboard.", "Der Pfad konnte nicht in die Zwischenablage kopiert werden."),
+        ("media.copyFile.done", "File copied", "Datei kopiert"),
+        ("media.copyFile.failed", "The file could not be copied to the clipboard.", "Die Datei konnte nicht in die Zwischenablage kopiert werden."),
         ("post.copy.textDone", "Post text copied", "Post-Text kopiert"),
         ("post.copy.selection", "Copy", "Kopieren"),
         ("post.copy.selectionDone", "Selection copied", "Auswahl kopiert"),

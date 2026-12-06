@@ -105,6 +105,7 @@ public partial class MainWindow
         InitializeShortcutRouting();
         AddHandler(KeyDownEvent, OnShellKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnShellKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, OnShellPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         Deactivated += OnShellDeactivated;
         PositionChanged += OnShellPositionChanged;
         Resized += OnFullscreenRestoreResized;
@@ -125,6 +126,7 @@ public partial class MainWindow
         DisposeShortcutRouting();
         RemoveHandler(KeyDownEvent, OnShellKeyDown);
         RemoveHandler(KeyUpEvent, OnShellKeyUp);
+        RemoveHandler(PointerPressedEvent, OnShellPointerPressed);
         Deactivated -= OnShellDeactivated;
         PositionChanged -= OnShellPositionChanged;
         Resized -= OnFullscreenRestoreResized;

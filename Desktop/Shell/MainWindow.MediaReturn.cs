@@ -191,4 +191,46 @@ public partial class MainWindow
 
     private static bool OwnsArrowKeys(object? source) => CommandRouter.IsNativeInput(source, Key.None)
         || source is Visual visual && visual.GetSelfAndVisualAncestors().Any(v => v is Slider);
+
+    private void OnShellPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Handled || _isClosing || ShortcutService.IsCapturing) return;
+        TryRouteReaderMouseNavigation(e);
+    }
+
+    private bool TryRouteReaderMouseNavigation(PointerPressedEventArgs e)
+    {
+        if (e.Handled || _isClosing) return false;
+        if (_gallery != null && !_gallerySuspended) return false;
+        if (e.Pointer.Type != PointerType.Mouse || e.KeyModifiers != KeyModifiers.None) return false;
+        PointerUpdateKind kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (kind is not (PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton2Pressed)) return false;
+        if (_archivePage == null || _archivePage.IsArchiveCleanupOpen || _archivePage.IsReaderDialogOpen) return false;
+        if (!CommandRouter.IsRoutingContextActive(this, e.Source)) return false;
+        if (e.Source is not Visual source || !_archivePage.IsWithinReaderPane(source)) return false;
+        if (source.GetSelfAndVisualAncestors().Any(visual => visual is TextBox or ComboBox or Button or Slider)) return false;
+
+        if (kind == PointerUpdateKind.XButton1Pressed)
+        {
+            if (CanReturnFromReaderSettings)
+            {
+                ReturnFromReaderSettings();
+                e.Handled = true;
+                return true;
+            }
+            string? id = BackCommands.FirstOrDefault(CanRunBack);
+            if (id == null) return false;
+            e.Handled = true;
+            RunBack(id);
+            return true;
+        }
+
+        if (CanRunQuoteForward)
+        {
+            _archivePage.GoHistoryForwardByShortcut();
+            e.Handled = true;
+            return true;
+        }
+        return false;
+    }
 }

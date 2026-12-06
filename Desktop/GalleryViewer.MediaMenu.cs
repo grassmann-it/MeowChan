@@ -33,6 +33,7 @@ internal sealed partial class GalleryViewer
     internal Func<GalleryEntry, IEnumerable<string>?>? ReadMediaMenuOwnTags { get; init; }
     internal event Action<GalleryEntry>? ProviderPostOpenRequested;
     internal event Action<GalleryEntry>? ProviderPostCopyRequested;
+    internal event Action<GalleryEntry>? CopyFileRequested;
     /// <summary>The summary of actions the menu could not offer, shown by the shell when the menu's summary item is chosen.</summary>
     internal event Action<string>? MenuExplanationRequested;
     /// <summary>The post bookmark entry of the menu (and its key): the shell opens the add / edit dialog for the post the medium belongs to.</summary>
@@ -80,6 +81,7 @@ internal sealed partial class GalleryViewer
             QueueBlocked = TagQueueActions.BlockedReason(entry),
             FolderWired = ShowInFolderRequested != null,
             CopyPathWired = CopyPathRequested != null,
+            CopyFileWired = CopyFileRequested != null,
             HasFileNames = !string.IsNullOrWhiteSpace(MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path)),
             OpenExternalWired = OpenExternalRequested != null,
             OpenExternalBlocked = MediaFileActions.DefaultProgramBlockedReason(entry.Asset.Path),
@@ -122,6 +124,7 @@ internal sealed partial class GalleryViewer
             [MediaMenuAction.Queue] = Sync(() => QueueRequested?.Invoke(entry)),
             [MediaMenuAction.Export] = Sync(() => ExportOriginalRequested?.Invoke(entry)),
             [MediaMenuAction.ShowInFolder] = Sync(() => ShowInFolderRequested?.Invoke(entry)),
+            [MediaMenuAction.CopyFile] = Sync(() => CopyFileRequested?.Invoke(entry)),
             [MediaMenuAction.CopyPath] = Sync(() => CopyPathRequested?.Invoke(entry)),
             [MediaMenuAction.CopyFileName] = () => MenuClipboard.CopyAsync(owner, fileName!, MenuExplanationRequested),
             [MediaMenuAction.OpenExternal] = Sync(() => OpenExternalRequested?.Invoke(entry)),

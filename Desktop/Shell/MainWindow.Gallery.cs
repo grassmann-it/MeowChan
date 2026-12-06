@@ -307,6 +307,8 @@ public partial class MainWindow
         // Open actions nobody awaits (interaction audit): a failure is logged and shown, never an unobserved task (OpenActions).
         _gallery.ReadPostsRequested += () => OpenActions.Start(ReadEmptyGalleryPostsAsync, "gallery.readPosts");
         _gallery.MoveRequested += delta => OpenActions.Start(() => MoveGalleryAsync(delta), "gallery.move");
+        _gallery.BoundaryMoveRequested += last => OpenActions.Start(() => MoveGalleryToBoundaryAsync(last), "gallery.boundary");
+        _gallery.RetryMediaRequested += () => OpenActions.Start(ShowGalleryEntryAsync, "gallery.retry");
         _gallery.LoadMoreRequested += () => OpenActions.Start(
             () => ResolveNextGalleryEntryAsync(_galleryRequest, _galleryEntries.Count), "gallery.loadMore");
         _gallery.ReadPostRequested += entry => OpenActions.Start(() => ReadGalleryPostAsync(entry), "gallery.readPost");
@@ -557,6 +559,29 @@ public partial class MainWindow
         else
         {
             _galleryIndex = target;
+            await ShowGalleryEntryAsync();
+        }
+    }
+
+    private async Task MoveGalleryToBoundaryAsync(bool last)
+    {
+        if (_gallery == null || _galleryCancellation == null || _galleryResolvingRequest == _galleryRequest) return;
+        if (!last)
+        {
+            if (_galleryIndex <= 0) return;
+            _galleryIndex = 0;
+            await ShowGalleryEntryAsync();
+            return;
+        }
+        // Resolve the remaining threads first, so the last entry actually is the last known one.
+        if (_galleryThreadIndex < _galleryThreads.Count)
+        {
+            await ResolveNextGalleryEntryAsync(_galleryRequest, int.MaxValue - 1);
+            if (_gallery == null || _galleryEntries.Count == 0) return;
+        }
+        if (_galleryIndex != _galleryEntries.Count - 1)
+        {
+            _galleryIndex = _galleryEntries.Count - 1;
             await ShowGalleryEntryAsync();
         }
     }

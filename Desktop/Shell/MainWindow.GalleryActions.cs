@@ -11,6 +11,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Feedback;
@@ -129,6 +130,7 @@ public partial class MainWindow
             new[] { FavoriteExportAsset.From(entry.Key.Thread, entry.Manifest, entry.Asset) }, _gallery), entry.Key.ToString());
         _gallery.ShowInFolderRequested += ShowMediaFolder;
         _gallery.CopyPathRequested += entry => _ = RunGalleryActionAsync(() => CopyMediaPathAsync(entry), entry.Key.ToString());
+        _gallery.CopyFileRequested += entry => _ = RunGalleryActionAsync(() => CopyMediaFileAsync(entry), entry.Key.ToString());
         _gallery.OpenExternalRequested += entry => _ = RunGalleryActionAsync(() => OpenMediaFileExternallyAsync(entry), entry.Key.ToString());
         _gallery.DetailsRequested += entry => _ = RunGalleryActionAsync(() => ShowGalleryDetailsAsync(entry), entry.Key.ToString());
         _gallery.TagsRequested += entry => _ = RunGalleryActionAsync(() => { OpenGalleryTagPanel(); return Task.CompletedTask; }, entry.Key.ToString());
@@ -229,6 +231,41 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         { ShowNotification(Texts.T("notification.error"), Texts.T("media.copyPath.failed"), NotificationType.Warning, operation: "media.copy-path"); }
+    }
+
+    // Copies the saved original as a file reference (not a decoded bitmap), so a file manager can paste it.
+    private async Task CopyMediaFileAsync(GalleryEntry entry)
+    {
+        if (!_session.AllowsLocalMediaThread(entry.Key.Thread)) return;
+        try
+        {
+            // Verify the saved original before touching the clipboard: no preview, no unrecorded file.
+            await using Stream verified = await Task.Run(() => entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, CancellationToken.None));
+            if (CopyFileForTests is { } seam)
+            {
+                await seam(entry.Asset.Path);
+            }
+            else
+            {
+#pragma warning disable CA2000 // The clipboard owns the storage item after SetFileAsync succeeds.
+                IStorageFile? file = OperatingSystem.IsLinux()
+                    ? await StorageProvider.TryGetFileFromPathAsync(entry.Asset.Path)
+                    : await Task.Run(() => StorageProvider.TryGetFileFromPathAsync(entry.Asset.Path));
+#pragma warning restore CA2000
+                if (file == null || Clipboard is not { } clipboard)
+                {
+                    file?.Dispose();
+                    throw new InvalidOperationException("File clipboard unavailable.");
+                }
+                try { await clipboard.SetFileAsync(file); }
+                catch { file.Dispose(); throw; }
+            }
+            ShowNotification(Texts.T("media.copyFile.done"),
+                MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path) ?? entry.Asset.Path,
+                NotificationType.Information, operation: "media.copy-file");
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        { ShowNotification(Texts.T("notification.error"), Texts.T("media.copyFile.failed"), NotificationType.Warning, operation: "media.copy-file"); }
     }
 
     // Recheck the resolved local file at activation, including from menus opened before the file disappeared.
@@ -396,6 +433,7 @@ public partial class MainWindow
     internal Func<Uri, Task>? OpenProviderPageForTests { get; set; }
     internal Func<Uri, Task>? CopyProviderPageForTests { get; set; }
     internal Func<string, Task>? CopyTextForTests { get; set; }
+    internal Func<string, Task>? CopyFileForTests { get; set; }
 
     // Context lines of the gallery panel for a downloaded provider medium: source, post and the provider's own rating.
     private IReadOnlyList<string>? BooruGalleryContext(GalleryEntry entry)

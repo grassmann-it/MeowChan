@@ -117,7 +117,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 37;
+    public const int DefaultsRevision = 38;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose (the previous/next media-panel keys).
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -131,6 +131,7 @@ public sealed class EffectiveShortcutBindings
     /// saved binding can date from any earlier revision (including frozen "add another shortcut" lists).</summary>
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
+        ["gallery.first"] = 38, ["gallery.last"] = 38,
         ["booru.preview-privacy"] = 37,
         ["booru.tabs.reopen"] = 36,
         ["workspace.command-palette"] = 35,
@@ -463,6 +464,9 @@ public sealed class EffectiveShortcutBindings
             // of one step) come first and Alt+Home/Alt+End stay extras.
             "tagging.move-first" => Of("Primary+Alt+Up", "Alt+Home"),
             "tagging.move-last" => Of("Primary+Alt+Down", "Alt+End"),
+            // The gallery's first/last medium (Home/End need Fn on an Apple keyboard): ⌥⌘↑ / ⌥⌘↓ first, Home/End stay extras.
+            "gallery.first" => Of("Primary+Alt+Up", "Home"),
+            "gallery.last" => Of("Primary+Alt+Down", "End"),
             "tagging.stamp" => Of("Primary+Alt+S", "F9"),
             "settings.more" => Of("Control+Primary+M", "Primary+Shift+F10"),
             // Quick tagging: an Apple keyboard has no PageUp/PageDown (Fn+arrow), so the ⌘-arrow is the first gesture there.

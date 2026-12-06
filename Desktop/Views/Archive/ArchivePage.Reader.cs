@@ -415,6 +415,8 @@ public partial class ArchivePage
             ScrollViewer.SetBringIntoViewOnFocusChange(presenter, false);
     }
     internal bool ReaderShowsPosts => _showReader && ArchiveContentTabs.SelectedIndex == 0;
+    /// <summary>Whether <paramref name="source"/> is the reader pane or one of its visual descendants (no new event handler).</summary>
+    internal bool IsWithinReaderPane(Visual source) => source.GetSelfAndVisualAncestors().Contains(ArchiveReaderPane);
     // The post keys move through the list behind Media. The tab and its focus stay put until Posts is shown again.
     internal bool ReaderPostsInBackground => _showReader && ArchiveContentTabs.SelectedIndex == 1;
     /// <summary>The reader's current post (the identity the position, the counters and the next step start from); null without posts.</summary>
