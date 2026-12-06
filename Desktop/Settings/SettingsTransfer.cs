@@ -687,6 +687,12 @@ public static class SettingsTransfer
             ShowShortcutHelp = source.ShowShortcutHelp,
             MediaFocusHidesHeader = source.MediaFocusHidesHeader,
             TileHoverPreview = source.TileHoverPreview,
+            ToastActionSeconds = source.ToastActionSeconds,
+            ToastWarningSeconds = source.ToastWarningSeconds,
+            ToastMinimumSeconds = source.ToastMinimumSeconds,
+            ToastMaximumSeconds = source.ToastMaximumSeconds,
+            TileHoverDelayMilliseconds = source.TileHoverDelayMilliseconds,
+            TileHoverMaximumEdgePixels = source.TileHoverMaximumEdgePixels,
             ShortcutBindings = source.ShortcutBindings.Clone(),
             PluginEditorArguments = (string[])source.PluginEditorArguments.Clone(),
         };

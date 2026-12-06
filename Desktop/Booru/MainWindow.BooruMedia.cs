@@ -31,7 +31,8 @@ public partial class MainWindow
 
     private void ConfigureBooruMediaLinks(BooruWorkbenchView view)
     {
-        view.ConfigureTileHoverPreview(_session.Config.TileHoverPreview);
+        Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
+        view.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         view.ShowInMedia = (identity, isCurrent) => ShowBooruPostInMediaAsync(view, identity, isCurrent);
         view.IsPostSavedInMedia = IsSavedBooruPost;
         view.CanFindSimilar = CanFindSimilarBooruPost;

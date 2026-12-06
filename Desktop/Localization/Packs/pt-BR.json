@@ -7624,6 +7624,19 @@
     "budgets.admissionDuplicateLinkLimit": "Máximo de links “Mostrar na lista” para duplicatas",
     "budgets.admissionDuplicateLinkLimitHint": "Quantos links “Mostrar na lista” são oferecidos após uma adição quando alguns links já estavam sendo acompanhados. As demais duplicatas continuam sendo informadas no resultado, só que sem link. Padrão: {0}. Faixa: {1}–{2}.",
     "budgets.admissionRevealMilliseconds": "Duração do destaque de um acompanhamento recém-adicionado (ms)",
-    "budgets.admissionRevealMillisecondsHint": "Por quanto tempo o MeowChan espera para selecionar e rolar até a linha de um acompanhamento recém-adicionado enquanto a lista ainda está sendo montada. Depois disso, a lista não é alterada. Padrão: {0} ms. Faixa: {1}–{2} ms."
+    "budgets.admissionRevealMillisecondsHint": "Por quanto tempo o MeowChan espera para selecionar e rolar até a linha de um acompanhamento recém-adicionado enquanto a lista ainda está sendo montada. Depois disso, a lista não é alterada. Padrão: {0} ms. Faixa: {1}–{2} ms.",
+    "settings.unitPixels": "Pixéis",
+    "budgets.toastActionSeconds": "Notificação com ação (segundos)",
+    "budgets.toastActionSecondsHint": "Por quanto tempo uma notificação que oferece uma ação, como Desfazer, fica aberta antes de fechar sozinha. Aumente se costuma perder a ação; reduza para uma interface mais discreta. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.toastWarningSeconds": "Notificação de avisos (segundos)",
+    "budgets.toastWarningSecondsHint": "Por quanto tempo as notificações de aviso ficam abertas antes de fechar sozinhas. Notificações de erro ficam sempre abertas até serem fechadas manualmente. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.toastMinimumSeconds": "Tempo mínimo de leitura da notificação (segundos)",
+    "budgets.toastMinimumSecondsHint": "Menor tempo de exibição de uma notificação informativa; textos mais longos recebem tempo de leitura adicional. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.toastMaximumSeconds": "Tempo máximo de leitura da notificação (segundos)",
+    "budgets.toastMaximumSecondsHint": "Maior tempo de exibição de uma notificação informativa, independentemente do tamanho do texto. Um valor abaixo do tempo mínimo de leitura segue esse mínimo. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.tileHoverDelayMilliseconds": "Atraso da prévia dos blocos (ms)",
+    "budgets.tileHoverDelayMillisecondsHint": "Quanto tempo o ponteiro precisa ficar sobre um bloco antes de a prévia aparecer. Aumente para evitar prévias ao mover pelo grid; reduza para prévias mais rápidas. Padrão: {0} ms. Faixa: {1}–{2} ms.",
+    "budgets.tileHoverMaximumEdgePixels": "Prévia dos blocos, borda máxima (pixels)",
+    "budgets.tileHoverMaximumEdgePixelsHint": "Maior comprimento de borda da prévia; imagens maiores são reduzidas para caber. A prévia nunca é maior que o dobro do próprio bloco. Padrão: {0} px. Faixa: {1}–{2} px."
   }
 }

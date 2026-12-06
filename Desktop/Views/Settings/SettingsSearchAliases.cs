@@ -184,6 +184,12 @@ internal static class SettingsSearchAliases
         ["PhotoHashPassIntervalSeconds"] = "phash similar photos background pass interval pause seconds intervall sekunden",
         ["PhotoHashCandidateBatchSize"] = "phash similar photos background batch candidate page size stapel paket größe",
         ["PhotoHashPreviewParallelism"] = "phash similar photos preview thumbnail parallelism concurrent decode vorschau miniatur parallel",
+        ["ToastActionSeconds"] = "toast notification action seconds stay open undo benachrichtigung hinweis aktion sekunden rückgängig",
+        ["ToastWarningSeconds"] = "toast notification warning seconds stay open benachrichtigung warnung sekunden",
+        ["ToastMinimumSeconds"] = "toast notification minimum reading time seconds benachrichtigung hinweis mindestlesezeit sekunden",
+        ["ToastMaximumSeconds"] = "toast notification maximum reading time seconds benachrichtigung hinweis höchstlesezeit sekunden",
+        ["TileHoverDelayMilliseconds"] = "hover mouse pointer tile preview delay milliseconds maus zeiger kachel vorschau verzögerung millisekunden",
+        ["TileHoverMaximumEdgePixels"] = "hover tile preview maximum edge pixels size scale kachel vorschau kantenlänge pixel größe",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)

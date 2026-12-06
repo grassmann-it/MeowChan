@@ -69,6 +69,10 @@ internal sealed class InspectorMediaGrid : ListBox
         _largePreview.Configure(true);
     }
 
+    /// <summary>The shell applies the profile's hover limits here (f-H3), including after a settings save.</summary>
+    internal void ConfigureLargePreview(int delayMilliseconds, int maximumEdgePixels)
+        => _largePreview.Configure(true, delayMilliseconds, maximumEdgePixels);
+
     internal void DismissLargePreview() => _largePreview.Clear();
 
     internal bool AllowsLargePreview => _allowsLargePreview?.Invoke() == true;

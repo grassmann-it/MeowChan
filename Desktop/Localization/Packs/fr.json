@@ -7618,6 +7618,19 @@
     "budgets.admissionDuplicateLinkLimit": "Nombre maximal de liens « Afficher dans la liste » pour les doublons",
     "budgets.admissionDuplicateLinkLimitHint": "Nombre de liens « Afficher dans la liste » proposés après un ajout lorsque certains liens étaient déjà suivis. Les autres doublons restent signalés dans le résultat, simplement sans lien. Par défaut : {0}. Plage : {1}–{2}.",
     "budgets.admissionRevealMilliseconds": "Durée de mise en évidence d'un suivi ajouté (ms)",
-    "budgets.admissionRevealMillisecondsHint": "Durée pendant laquelle MeowChan attend pour sélectionner la ligne d'un suivi qui vient d'être ajouté et y faire défiler la liste, tant que celle-ci est encore en cours de construction. Passé ce délai, la liste n'est plus modifiée. Par défaut : {0} ms. Plage : {1}–{2} ms."
+    "budgets.admissionRevealMillisecondsHint": "Durée pendant laquelle MeowChan attend pour sélectionner la ligne d'un suivi qui vient d'être ajouté et y faire défiler la liste, tant que celle-ci est encore en cours de construction. Passé ce délai, la liste n'est plus modifiée. Par défaut : {0} ms. Plage : {1}–{2} ms.",
+    "settings.unitPixels": "Pixel",
+    "budgets.toastActionSeconds": "Notification avec action (secondes)",
+    "budgets.toastActionSecondsHint": "Durée pendant laquelle une notification offrant une action (comme Annuler) reste ouverte avant de se fermer d’elle-même. Augmentez-la si vous manquez souvent l’action ; réduisez-la pour une interface plus discrète. Par défaut : {0} s. Plage : {1}–{2} s.",
+    "budgets.toastWarningSeconds": "Notification d’avertissement (secondes)",
+    "budgets.toastWarningSecondsHint": "Durée pendant laquelle les notifications d’avertissement restent ouvertes avant de se fermer d’elles-mêmes. Les notifications d’erreur restent toujours ouvertes jusqu’à ce qu’on les ferme. Par défaut : {0} s. Plage : {1}–{2} s.",
+    "budgets.toastMinimumSeconds": "Durée minimale de lecture des notifications (secondes)",
+    "budgets.toastMinimumSecondsHint": "Durée minimale d’affichage d’une notification d’information ; les textes plus longs obtiennent du temps de lecture supplémentaire. Par défaut : {0} s. Plage : {1}–{2} s.",
+    "budgets.toastMaximumSeconds": "Durée maximale de lecture des notifications (secondes)",
+    "budgets.toastMaximumSecondsHint": "Durée maximale d’affichage d’une notification d’information, quelle que soit la longueur de son texte. Une valeur inférieure à la durée minimale de lecture suit cette durée minimale. Par défaut : {0} s. Plage : {1}–{2} s.",
+    "budgets.tileHoverDelayMilliseconds": "Délai de l’aperçu des vignettes (ms)",
+    "budgets.tileHoverDelayMillisecondsHint": "Durée pendant laquelle le pointeur doit rester sur une vignette avant que son aperçu n’apparaisse. Augmentez-la pour éviter les aperçus lors des déplacements dans la grille ; réduisez-la pour des aperçus plus rapides. Par défaut : {0} ms. Plage : {1}–{2} ms.",
+    "budgets.tileHoverMaximumEdgePixels": "Taille maximale de l’aperçu des vignettes (pixels)",
+    "budgets.tileHoverMaximumEdgePixelsHint": "Plus grande dimension de l’aperçu ; les images plus grandes sont réduites pour tenir. L’aperçu n’est jamais plus grand que le double de la vignette elle-même. Par défaut : {0} px. Plage : {1}–{2} px."
   }
 }

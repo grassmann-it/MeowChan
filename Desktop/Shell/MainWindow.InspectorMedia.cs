@@ -78,6 +78,11 @@ public partial class MainWindow
             () => !InspectorHidesMedia && _inspectorPostStamp is { } stamp
                 && CanActivateInspectorPost(stamp) && AllowsInspectorLargePreview(stamp.Capture.Thread),
             () => _config.TileHoverPreview);
+        // f-H3: the profile's hover limits reach both inspector grids as soon as the shell is built
+        // (later saves re-apply them through ConfigureMediaPanel).
+        Config.FeedbackLimitOptions feedback = _config.GetFeedbackLimitOptions().Clamped();
+        InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        InspectorOpeningMedia.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
         InspectorPreviewTabs.AddHandler(TappedEvent, OnInspectorPreviewTabTapped, RoutingStrategies.Bubble, handledEventsToo: true);
         InitializeInspectorPosts(gate);

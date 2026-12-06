@@ -276,7 +276,8 @@ public partial class MainWindow
         // Semi 12.1.0.1 has no template close button. Only the explicit content action acknowledges
         // a fault. Expiry, max-item eviction and CloseAll only return focus, never acknowledge it.
         manager.Show(content, feedback.Type,
-            ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, feedback.Actions is { Count: > 0 }),
+            ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, feedback.Actions is { Count: > 0 },
+                _config.GetFeedbackLimitOptions().Clamped()),
             onClose: () =>
             {
                 if (!_isClosing && !ShellHidden && content.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();

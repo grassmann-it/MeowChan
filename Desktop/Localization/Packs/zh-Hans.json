@@ -7481,6 +7481,19 @@
     "budgets.admissionDuplicateLinkLimit": "重复链接的“在列表中显示”链接数量上限",
     "budgets.admissionDuplicateLinkLimitHint": "当部分链接已在监视中时，添加后提供的“在列表中显示”链接数量。其余重复项仍会在结果中列出，只是没有链接。默认值：{0}。范围：{1}–{2}。",
     "budgets.admissionRevealMilliseconds": "新添加监视的高亮时长（毫秒）",
-    "budgets.admissionRevealMillisecondsHint": "列表仍在构建时，MeowChan 等待选中并滚动到新添加监视所在行的时间。超过该时间后不再改动列表。默认值：{0} 毫秒。范围：{1}–{2} 毫秒。"
+    "budgets.admissionRevealMillisecondsHint": "列表仍在构建时，MeowChan 等待选中并滚动到新添加监视所在行的时间。超过该时间后不再改动列表。默认值：{0} 毫秒。范围：{1}–{2} 毫秒。",
+    "settings.unitPixels": "像素",
+    "budgets.toastActionSeconds": "带操作的通知（秒）",
+    "budgets.toastActionSecondsHint": "提供操作（如撤销）的通知在自动关闭前保持显示的时间。如果经常错过操作就调大；想要更安静些就调小。默认：{0} 秒。范围：{1}–{2} 秒。",
+    "budgets.toastWarningSeconds": "警告通知（秒）",
+    "budgets.toastWarningSecondsHint": "警告通知在自动关闭前保持显示的时间。错误通知会一直保持显示，直到被手动关闭。默认：{0} 秒。范围：{1}–{2} 秒。",
+    "budgets.toastMinimumSeconds": "通知最短阅读时间（秒）",
+    "budgets.toastMinimumSecondsHint": "信息类通知保持显示的最短时间；较长的文本会获得额外的阅读时间。默认：{0} 秒。范围：{1}–{2} 秒。",
+    "budgets.toastMaximumSeconds": "通知最长阅读时间（秒）",
+    "budgets.toastMaximumSecondsHint": "信息类通知保持显示的最长时间，与文本长短无关。低于最短阅读时间的值按最短阅读时间处理。默认：{0} 秒。范围：{1}–{2} 秒。",
+    "budgets.tileHoverDelayMilliseconds": "磁贴预览延迟（毫秒）",
+    "budgets.tileHoverDelayMillisecondsHint": "指针需要在媒体磁贴上停留多久，预览才会出现。调大可避免在网格上移动时弹出预览；调小则预览出现更快。默认：{0} 毫秒。范围：{1}–{2} 毫秒。",
+    "budgets.tileHoverMaximumEdgePixels": "磁贴预览最大边长（像素）",
+    "budgets.tileHoverMaximumEdgePixelsHint": "预览的最大边长；更大的图片会缩小以适应。预览不会超过磁贴本身的两倍。默认：{0} 像素。范围：{1}–{2} 像素。"
   }
 }

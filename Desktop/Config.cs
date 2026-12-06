@@ -1525,6 +1525,14 @@ namespace MeowChan
             MediaBadgeMaxPerCorner = Math.Clamp(MediaBadgeMaxPerCorner, MediaBadgeMaxPerCornerMinimum, MediaBadgeMaxPerCornerMaximum);
             NormalizeYtDlp();
             PerfUnattributedReadMinutes = Math.Clamp(PerfUnattributedReadMinutes, PerfUnattributedReadMinutesMinimum, PerfUnattributedReadMinutesMaximum);
+            // f-H3: clamp every feedback limit to its own bounds so Validate never fails after loading; the
+            // pairing of the two reading-time bounds is handled by ToastDuration.For (effective maximum).
+            ToastActionSeconds = Math.Clamp(ToastActionSeconds, ToastActionSecondsMinimum, ToastActionSecondsMaximum);
+            ToastWarningSeconds = Math.Clamp(ToastWarningSeconds, ToastWarningSecondsMinimum, ToastWarningSecondsMaximum);
+            ToastMinimumSeconds = Math.Clamp(ToastMinimumSeconds, ToastMinimumSecondsMinimum, ToastMinimumSecondsMaximum);
+            ToastMaximumSeconds = Math.Clamp(ToastMaximumSeconds, ToastMaximumSecondsMinimum, ToastMaximumSecondsMaximum);
+            TileHoverDelayMilliseconds = Math.Clamp(TileHoverDelayMilliseconds, TileHoverDelayMillisecondsMinimum, TileHoverDelayMillisecondsMaximum);
+            TileHoverMaximumEdgePixels = Math.Clamp(TileHoverMaximumEdgePixels, TileHoverMaximumEdgePixelsMinimum, TileHoverMaximumEdgePixelsMaximum);
 
             // The new profiles win even if a hand-edited file places legacy active
             // preference fields after LayoutProfiles.
@@ -2205,6 +2213,21 @@ namespace MeowChan
             if (WorkViewSwitchNoticeSeconds is < WorkViewSwitchNoticeSecondsMinimum or > WorkViewSwitchNoticeSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(WorkViewSwitchNoticeSeconds), "The work-view switch notice duration must be between 0 and 60 seconds.");
             ValidateSystemNotificationSettings();
+            // f-H3: each feedback limit is validated on its own bounds. ToastMinimumSeconds above
+            // ToastMaximumSeconds is deliberately not an error (the editor has no cross-field message);
+            // ToastDuration.For treats the larger of the two as the effective maximum.
+            if (ToastActionSeconds is < ToastActionSecondsMinimum or > ToastActionSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ToastActionSeconds), "The action toast duration must be between 1 and 60 seconds.");
+            if (ToastWarningSeconds is < ToastWarningSecondsMinimum or > ToastWarningSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ToastWarningSeconds), "The warning toast duration must be between 1 and 60 seconds.");
+            if (ToastMinimumSeconds is < ToastMinimumSecondsMinimum or > ToastMinimumSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ToastMinimumSeconds), "The toast minimum reading time must be between 1 and 30 seconds.");
+            if (ToastMaximumSeconds is < ToastMaximumSecondsMinimum or > ToastMaximumSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ToastMaximumSeconds), "The toast maximum reading time must be between 1 and 60 seconds.");
+            if (TileHoverDelayMilliseconds is < TileHoverDelayMillisecondsMinimum or > TileHoverDelayMillisecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(TileHoverDelayMilliseconds), "The tile hover preview delay must be between 50 and 3000 milliseconds.");
+            if (TileHoverMaximumEdgePixels is < TileHoverMaximumEdgePixelsMinimum or > TileHoverMaximumEdgePixelsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(TileHoverMaximumEdgePixels), "The tile hover preview edge must be between 160 and 1200 pixels.");
             if (ShutdownTimeLimitSeconds is < ShutdownTimeLimitSecondsMinimum or > ShutdownTimeLimitSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ShutdownTimeLimitSeconds), "The shutdown time limit must be between 5 and 600 seconds.");
             if (BulkRetryConfirmTargets is < BulkRetryConfirmTargetsMinimum or > BulkRetryConfirmTargetsMaximum)
@@ -3072,6 +3095,12 @@ namespace MeowChan
                 ShowShortcutHelp = ShowShortcutHelp,
                 MediaFocusHidesHeader = MediaFocusHidesHeader,
                 TileHoverPreview = TileHoverPreview,
+                ToastActionSeconds = ToastActionSeconds,
+                ToastWarningSeconds = ToastWarningSeconds,
+                ToastMinimumSeconds = ToastMinimumSeconds,
+                ToastMaximumSeconds = ToastMaximumSeconds,
+                TileHoverDelayMilliseconds = TileHoverDelayMilliseconds,
+                TileHoverMaximumEdgePixels = TileHoverMaximumEdgePixels,
                 GalleryContextOpen = GalleryContextOpen,
                 GalleryThreadDockExpanded = GalleryThreadDockExpanded,
                 BottomDockDefaultHeight = BottomDockDefaultHeight,
@@ -3460,6 +3489,12 @@ namespace MeowChan
             ShowShortcutHelp = source.ShowShortcutHelp;
             MediaFocusHidesHeader = source.MediaFocusHidesHeader;
             TileHoverPreview = source.TileHoverPreview;
+            ToastActionSeconds = source.ToastActionSeconds;
+            ToastWarningSeconds = source.ToastWarningSeconds;
+            ToastMinimumSeconds = source.ToastMinimumSeconds;
+            ToastMaximumSeconds = source.ToastMaximumSeconds;
+            TileHoverDelayMilliseconds = source.TileHoverDelayMilliseconds;
+            TileHoverMaximumEdgePixels = source.TileHoverMaximumEdgePixels;
             GalleryContextOpen = source.GalleryContextOpen;
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             BottomDockDefaultHeight = source.BottomDockDefaultHeight;
@@ -3854,6 +3889,12 @@ namespace MeowChan
             ShowShortcutHelp = source.ShowShortcutHelp;
             MediaFocusHidesHeader = source.MediaFocusHidesHeader;
             TileHoverPreview = source.TileHoverPreview;
+            ToastActionSeconds = source.ToastActionSeconds;
+            ToastWarningSeconds = source.ToastWarningSeconds;
+            ToastMinimumSeconds = source.ToastMinimumSeconds;
+            ToastMaximumSeconds = source.ToastMaximumSeconds;
+            TileHoverDelayMilliseconds = source.TileHoverDelayMilliseconds;
+            TileHoverMaximumEdgePixels = source.TileHoverMaximumEdgePixels;
         }
 
         internal void ForgetReadingPositionFile()
