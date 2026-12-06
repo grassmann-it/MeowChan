@@ -169,7 +169,7 @@ internal sealed class FooterLayoutEditor : UserControl
             row.Children.Add(shortcut);
 
             string captured = id;
-            Button up = MoveButton("FooterMoveUp", "arrow-up", Texts.T("settings.footer.moveUp", label), index > 0);
+            Button up = MoveButton("FooterMoveUp", "arrow-up", Texts.T("settings.footer.moveUp", label), index > 0 && !pinned);
             Button down = MoveButton("FooterMoveDown", "arrow-down", Texts.T("settings.footer.moveDown", label), index < order.Count - 1);
             up.Click += (_, _) => Change(_layout.Move(captured, -1), captured, true, movedPage: captured);
             down.Click += (_, _) => Change(_layout.Move(captured, 1), captured, false, movedPage: captured);
