@@ -3,6 +3,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
@@ -14,6 +15,36 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
     private const double RegionGap = WorkspaceMetrics.Space8;
     private bool _wrap;
     private bool _wrapEdges;
+    private Button? _optionalAction;
+    private Action<bool>? _showOptionalAction;
+    private Func<bool>? _keepOptionalAction;
+    private bool _optionalActionOffered;
+    private double _optionalActionWidth;
+
+    internal void ConfigureOptionalAction(Button action, Action<bool> show, Func<bool> keep)
+    {
+        _optionalAction = action;
+        _showOptionalAction = show;
+        _keepOptionalAction = keep;
+        action.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Button.FontSizeProperty || e.Property == Button.FontFamilyProperty) InvalidateOptionalActionWidth();
+        };
+    }
+
+    internal void OfferOptionalAction(bool offered)
+    {
+        if (_optionalActionOffered == offered) return;
+        _optionalActionOffered = offered;
+        if (!offered) _showOptionalAction?.Invoke(false);
+        InvalidateMeasure();
+    }
+
+    internal void InvalidateOptionalActionWidth()
+    {
+        _optionalActionWidth = 0;
+        InvalidateMeasure();
+    }
 
     internal bool WrapWhenNarrow { get; init; }
 
@@ -31,11 +62,29 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
         Control right = Children[2];
         // Every fitted label of the right region: the action buttons' contents and the labelled Layout and slideshow buttons (Tom, 06.12.2026:
         // the pager stays on the toolbar's centre in every mode, so whatever carries a label gives it up before the pager moves).
-        var labels = right.GetLogicalDescendants().OfType<GalleryToolbarActionContent>()
+        GalleryToolbarActionContent[] Labels() => right.GetLogicalDescendants().OfType<GalleryToolbarActionContent>()
             .Where(label => label.IsEffectivelyVisible).ToArray();
         // Recover the icon-only width from either presentation. Keep pagination centred with an 8 DIP gap on each
         // side, then use the same budget on every measure so the result is independent of previous window sizes.
         double sideRoom = (availableSize.Width - Children[1].DesiredSize.Width) / 2 - RegionGap;
+        if (_optionalActionOffered && double.IsFinite(sideRoom) && _optionalAction is { } action && _keepOptionalAction?.Invoke() != true)
+        {
+            if (!action.IsVisible && _optionalActionWidth == 0)
+            {
+                _showOptionalAction!(true);
+                size = base.MeasureOverride(availableSize);
+            }
+            if (action.IsVisible) _optionalActionWidth = action.DesiredSize.Width + RegionGap;
+            double minimalWidth = right.DesiredSize.Width - Labels().Where(label => label.ShowLabel).Sum(label => label.LabelWidth);
+            if (!action.IsVisible) minimalWidth += _optionalActionWidth;
+            bool fits = minimalWidth <= sideRoom;
+            if (action.IsVisible != fits)
+            {
+                _showOptionalAction!(fits);
+                size = base.MeasureOverride(availableSize);
+            }
+        }
+        var labels = Labels();
         double iconWidth = right.DesiredSize.Width - labels.Where(label => label.ShowLabel).Sum(label => label.LabelWidth);
         double labelRoom = sideRoom >= Children[0].DesiredSize.Width ? sideRoom - iconWidth : 0;
 
@@ -57,6 +106,8 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
         bool centreDodges = WrapToKeepCentre && (Children[0].DesiredSize.Width > sideBudget || Children[2].DesiredSize.Width > sideBudget);
         _wrap = WrapWhenNarrow && (centreDodges || edges + Children[1].DesiredSize.Width + 2 * RegionGap > availableSize.Width);
         _wrapEdges = _wrap && edges + RegionGap > availableSize.Width;
+        KeyboardNavigation.SetTabIndex(Children[1], _wrap ? 2 : 1);
+        KeyboardNavigation.SetTabIndex(right, _wrap ? 1 : 2);
         if (!_wrap) return size;
         double height = _wrapEdges
             ? Children[0].DesiredSize.Height + Children[2].DesiredSize.Height + 2 * RegionGap

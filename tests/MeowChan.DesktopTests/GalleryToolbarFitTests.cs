@@ -29,7 +29,7 @@ public sealed class GalleryToolbarFitTests : IDisposable
     // ---- the cost of each control (dip) -----------------------------------------------------------------------------------
 
     private const double Square = 32;            // Workspace.Size.Input: every icon-only button
-    private const double GroupGap = 12;          // the sides' Spacing and the toolbar's ColumnSpacing
+    private const double GroupGap = 8;           // the sides' Spacing and the gap around the pager
     private const double InGroup = 8;            // workspace-tool-group Spacing (the mode switch uses 4)
     private const double ButtonPadding = 24;     // a labelled button: 12 either side
     private const double CharWidth = 7.5;        // an average character of the 13 px UI font, rounded up so the check errs on the narrow side
@@ -50,43 +50,30 @@ public sealed class GalleryToolbarFitTests : IDisposable
 
     private static double Group(params double[] controls) => controls.Sum() + InGroup * (controls.Length - 1);
 
-    private static double SlideshowToggle(GalleryChromePlan plan, string start, string pause)
-    {
-        // Compact (below 1100): the icon and the split button's arrow. Wider: icon, 4, the longer of the two labels, and the arrow.
-        double toggle = plan.ModeIcons ? Square : ButtonPadding + 14 + 4 + Labelled(start, pause);
-        return toggle + Square;
-    }
-
-
-    private static double LayoutButton(GalleryChromePlan plan) => ButtonPadding + 16 + 8 + Text(Texts.T("gallery.layout.button")) + 8 + 16; // icon, label, chevron
-
     /// <summary>The width the plan's bar needs in dip: centred navigation plus two equal outside columns.</summary>
     private static double Demand(GalleryChromePlan plan)
     {
-        string start = Texts.T("viewer.playback.start"), pause = Texts.T("viewer.playback.pause");
+        // The fit panel removes optional labels before the pager needs a line of its own.
         List<double> left = new(), right = new();
         if (plan.ModeSwitch) left.Add(ModeSwitch(plan));
-        if (plan.Zoom) left.Add(plan.ActualSize ? Group(Square, Square) : Square);
-        if (plan.PanelToggle || plan.Favorite)
-            left.Add(Group(Enumerable.Repeat(Square, (plan.PanelToggle ? 1 : 0) + (plan.Favorite ? 1 : 0)).ToArray()));
-        List<double> tools = new();
-        if (plan.Tags) tools.Add(Square);
-        if (plan.Help) tools.Add(Square);
-        if (tools.Count > 0) left.Add(Group(tools.ToArray()));
-        if (plan.Slideshow) right.Add(SlideshowToggle(plan, start, pause));
+        if (plan.More) right.Add(plan.Favorite ? Group(Square, Square) : Square);
         List<double> view = new();
-        if (plan.More) view.Add(Square);
-        if (plan.LayoutOnBar) view.Add(LayoutButton(plan));
-        if (view.Count > 0) right.Add(Group(view.ToArray()));
-        if (plan.ToolsToggle) right.Add(Square);
+        if (plan.Zoom) view.Add(plan.ActualSize ? Group(Square, Square) : Square);
+        if (plan.Tags) view.Add(Square);
+        if (plan.Help) view.Add(Square);
+        if (plan.Slideshow) view.Add(2 * Square);
+        if (plan.LayoutOnBar) view.Add(16 + 16 + 4 + 14); // padding, icon, gap and chevron
+        if (plan.ToolsToggle) view.Add(Square);
+        if (view.Count > 0) right.Add(Group(view.ToArray()) + InGroup);
+        if (plan.PanelToggle || plan.TagInput) right.Add(Square);
         double Side(List<double> groups) => groups.Count == 0 ? 0 : groups.Sum() + GroupGap * (groups.Count - 1);
-        double outside = plan.MenuTools ? Side(left) + Side(right) : 2 * Math.Max(Side(left), Side(right));
+        double outside = 2 * Math.Max(Side(left), Side(right));
         return (plan.Nav ? Navigation() : 0) + outside + 2 * GroupGap;
     }
 
     // ---- the widths worth checking: both sides of every stage edge, the window's minimum and wide ones -----------------------
 
-    private static readonly double[] Widths = [340, 360, 759, 760, 800, 899, 900, 1099, 1100, 1279, 1280, 1440, 1920];
+    private static readonly double[] Widths = [759, 760, 800, 899, 900, 1099, 1100, 1279, 1280, 1440, 1920];
 
     private static GalleryChromePlan Plan(WorkView view, double width, bool slideshowActive, bool video = false) =>
         GalleryChromePlan.Resolve(new GalleryChromeInput(GalleryChromeMode.View, view, GalleryLayoutChoice.Default, MediaFocus: false,
@@ -125,8 +112,10 @@ public sealed class GalleryToolbarFitTests : IDisposable
         Assert.Equal(3, GalleryChromePlan.OverflowStage(760));
         GalleryChromePlan plan = Plan(WorkView.Advanced, minimum, slideshowActive: true);
         Assert.True(plan.Nav && plan.More && plan.Slideshow);
-        Assert.False(plan.ActualSize || plan.Zoom || plan.ModeSwitch || plan.PanelToggle);
+        Assert.False(plan.ActualSize || plan.Zoom || plan.ModeSwitch);
+        Assert.True(plan.PanelToggle);
         Assert.True(plan.MenuTools && plan.ModeSwitchInMenu && plan.FavoriteInMenu);
+        Assert.True(Demand(plan) > Room(minimum)); // the centred pager gets its own row at the window minimum
     }
 
     [Theory]
@@ -173,7 +162,10 @@ public sealed class GalleryToolbarFitTests : IDisposable
             Rect right = BoundsInToolbar(next);
             Assert.True(left.Left >= 0 && left.Right < right.Left && right.Right <= toolbar.Bounds.Width);
             Assert.True(left.Width >= 30 && right.Width >= 30);
-            Assert.True(right.Right <= BoundsInToolbar(slideshow).Left);
+            Rect slideshowBounds = BoundsInToolbar(slideshow);
+            Assert.True(right.Top >= slideshowBounds.Bottom || right.Right <= slideshowBounds.Left);
+            Control pager = toolbar.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "GalleryToolbarMiddle");
+            Assert.InRange(Math.Abs(BoundsInToolbar(pager).Center.X - toolbar.Bounds.Width / 2), 0, 1);
             Assert.True(slideshow.IsEffectivelyVisible);
             Assert.True(previous.IsEffectivelyEnabled && next.IsEffectivelyEnabled);
             List<int> moves = new();

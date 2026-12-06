@@ -113,6 +113,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly Button _saveFrame;
     private readonly ToggleButton _favorite;
     private readonly ToggleButton _contextToggle;
+    private GalleryToolbarPanel _toolbar = null!;
     private readonly Button _helpButton;
     private Button _fullscreenButton = null!;
     // E4 overlay (Overlay surface, radius 8, the overlay shadow): the help floats over the picture like every in-window overlay.
@@ -417,13 +418,15 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // One non-wrapping line with a true window-centred navigation group. Unequal action groups at the edges must not move the
         // previous/position/next group away from the picture's centre; where the icon-only edges cannot leave it there, the bar wraps the
         // group onto its own centred row (WrapToKeepCentre) instead of letting it dodge.
-        GalleryToolbarPanel toolbar = new() { Name = "GalleryToolbar", VerticalAlignment = VerticalAlignment.Center, WrapWhenNarrow = true, WrapToKeepCentre = true };
+        GalleryToolbarPanel toolbar = _toolbar = new() { Name = "GalleryToolbar", VerticalAlignment = VerticalAlignment.Center, WrapWhenNarrow = true, WrapToKeepCentre = true };
         // R15: "Customize toolbar…" on the gallery bar: which movable tools stand on it or under "⋯", and their order under "⋯".
         ToolbarCustomizer.Attach(toolbar, ToolbarCustomizer.GalleryBarKey, () => _workView, () => WorkViewPolicy.GalleryMovableToolIds
             .Select(id => (Id: id, Control: _registeredWorkViewControls.GetValueOrDefault(id)!)).Where(pair => pair.Control != null));
         StackPanel Side(string name, HorizontalAlignment align)
         {
-            StackPanel side = new() { Name = name, Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space16, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center };
+            StackPanel side = new() { Name = name, Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8, HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center };
+            KeyboardNavigation.SetTabNavigation(side, KeyboardNavigationMode.Local);
+            KeyboardNavigation.SetTabIndex(side, toolbar.Children.Count);
             toolbar.Children.Add(side);
             return side;
         }
@@ -439,12 +442,14 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         InitializeModeSwitch(ToolGroup("GalleryModeTools", leftSide));
         StackPanel navigation = _navigationTools = ToolGroup("GalleryNavigationTools", middleSide);
         // Layout, media and view actions form the trailing task region. Navigation remains the sole centre owner.
-        StackPanel zoom = _zoomTools = ToolGroup("GalleryZoomTools", rightSide);
         StackPanel media = _mediaTools = ToolGroup("GalleryMediaTools", rightSide);
+        StackPanel view = _viewTools = ToolGroup("GalleryViewTools", rightSide);
+        view.Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0);
+        StackPanel panelSlot = ToolGroup("GalleryPanelSlot", rightSide);
+        StackPanel zoom = _zoomTools = ToolGroup("GalleryZoomTools", view);
         // The tools a work view brings onto the bar (rating, tags, slideshow numbers, mode, help): a group of its own, away from
         // the favourite and the way back; empty (hidden) in Barebones.
-        _workViewTools = ToolGroup("GalleryWorkViewTools", rightSide);
-        StackPanel view = _viewTools = ToolGroup("GalleryViewTools", rightSide);
+        _workViewTools = ToolGroup("GalleryWorkViewTools", view);
         // Frequent controls stay on the toolbar; the rare ones are rows of the "⋯" menu (GalleryViewer.Overflow.cs).
         // The way back is not a toolbar button: it floats at the top LEFT edge of the picture, before everything else (Tom's rule of
         // 14.11.: back and close come first, other buttons stand apart on the right), names where it returns to and is
@@ -467,19 +472,19 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _next = Command(navigation, "GalleryNext", Texts.T("gallery.viewer2"), () => Move(1));
         _fit = Command(zoom, "GalleryFit", Texts.T("gallery.fit"), Fit);
         _actual = Command(zoom, "GalleryActual", "1:1", ActualPixels);
-        _contextToggle = (ToggleButton)Command(media, "GalleryToggleContext", Texts.T("gallery.context"), ToggleContext);
+        _previous.Classes.Add("gallery-toolbar-action");
+        _next.Classes.Add("gallery-toolbar-action");
+        _contextToggle = (ToggleButton)Command(panelSlot, "GalleryToggleContext", Texts.T("gallery.context"), OpenOrClosePanelFromToolbar);
+        InitializeTagInputButton(panelSlot);
         _favorite = (ToggleButton)Command(media, "GalleryFavorite", Texts.T("viewer.favorite.add"), ToggleFavorite);
-        _trashCurrent = Command(media, "GalleryTrashCurrent", Texts.T("existingMediaTrash.action"), StartTrashCurrent);
-        IconButtons.Apply(_trashCurrent, "trash-2", Texts.T("existingMediaTrash.action"));
-        RefreshTrashAction();
+        InitializeAlbumDragControls(media);
+        media.Children.Add(_overflowButton);
         _readPosts = Command(view, "GalleryReadPosts", Texts.T("gallery.read"), () => { PauseSlideshow(); ReadPostsRequested?.Invoke(); });
         _readPosts.IsVisible = false;
-        view.Children.Add(_overflowButton);
         view.Children.Add(_layoutButton); // GL3 (Tom's E2): the Layout menu is a button of its own beside "More" (GalleryViewer.LayoutMenu.cs)
-        view.Children.Add(BuildAlbumDragControls());
         _zoomIn = Command(_overflowPanel, "GalleryPlus", "+", () => Zoom(1.1), overflow: true, keepOpen: true);
         _zoomOut = Command(_overflowPanel, "GalleryMinus", "−", () => Zoom(1 / 1.1), overflow: true, keepOpen: true);
-        // GL5d (S2 stage 4): below GalleryChromePlan.TinyWidth the 1:1 button of the bar is this row of "More" (the key 1 works everywhere).
+        // The 1:1 action remains available here when the zoom group moves off the toolbar.
         _actualRow = Command(_overflowPanel, "GalleryActualMenu", "1:1", ActualPixels, overflow: true, keepOpen: true);
         _actualRow.IsVisible = false;
         AddOverflowSeparator();
@@ -513,15 +518,17 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         };
         _saveFrame = Command(_overflowPanel, "GallerySaveFrame", CommandCatalog.Label("video.snapshot"), RequestSaveFrame, overflow: true);
         _saveFrame.IsEnabled = false; // Only a shown video has a frame to save.
-        _secondaryTools.AddRange(new Control[] { zoom, media, view });
-        _focusTools = ToolGroup("GalleryFocusTools", middleSide);
-        // The tools toggle is the far right of the bar in a group of its own: the secondary groups (with "More" and the layout button)
-        // go away in focus mode, the toggle must stay.
-        StackPanel toggleGroup = ToolGroup("GalleryToolsToggleGroup", rightSide);
+        _secondaryTools.AddRange(new Control[] { zoom, view });
+        _focusTools = ToolGroup("GalleryFocusTools", view);
+        StackPanel toggleGroup = ToolGroup("GalleryToolsToggleGroup", view);
         _toolsToggle = (ToggleButton)Command(toggleGroup, "GalleryToolsToggle", string.Empty, () => SetMediaFocus(!_mediaFocus));
+        toggleGroup.Bind(IsVisibleProperty, _toolsToggle.GetObservable(IsVisibleProperty));
         InitializeCompactTools();
         InitializePlaybackControls(toolbar, _focusTools);
         InitializeGifControls(_focusTools);
+        _focusTools.Bind(IsVisibleProperty, _gifPlayPause.GetObservable(IsVisibleProperty));
+        _focusTools.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateViewToolsVisibility(); };
+        _readPosts.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateViewToolsVisibility(); };
         AddOverflowSeparator();
         _slideshowLoan.PlaceAtHome(); // FP1: the one owner of the settings panel is "⋯"; placing it twice is a no-op (the flyout borrows it later)
         AddOverflowSeparator();
@@ -533,6 +540,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         InitializeOverflowMenu();
         InitializeOverflowHeadings();
         InitializeLayoutMenu();
+        InitializeTrashMenu();
         PlaceSlideshowToggle();
         UpdateMediaFocusPresentation();
         // Reserve navigation below the picture; secondary tools collapse only on request.
@@ -745,6 +753,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             { button.Content = Texts.T(key); AutomationProperties.SetName(button, Texts.T(key)); }
         }
         ApplyCloseLabel();
+        LocalizeAlbumDragControls();
         UpdateFavorite(); UpdateContextButton(); UpdateMediaFocusPresentation();
         PresentMovableTools();
         RefreshOverflowItems();
@@ -998,6 +1007,16 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private bool PresentToolbarAction(Button button, string name, string id)
     {
+        if (name is "GalleryPrevious" or "GalleryNext")
+        {
+            button.Content ??= CreateToolbarChevron(name == "GalleryPrevious" ? WorkspaceIcons.ChevronLeft : WorkspaceIcons.ChevronRight);
+            button.Classes.Set("command-icon", true);
+            button.Classes.Set("icon-only", true);
+            CommandBindings.BindExisting(button, id);
+            AutomationProperties.SetName(button, CommandCatalog.Label(id));
+            ToolTip.SetTip(button, CommandBindings.Tooltip(id));
+            return true;
+        }
         if (button.Tag is OverflowItem || name is not ("GalleryFit" or "GalleryActual" or "GalleryToggleContext"
             or "GalleryFavorite" or "GalleryTags" or "GalleryHelp" or "GalleryReadPosts")) return false;
 
@@ -1228,15 +1247,16 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private void UpdateContextButton()
     {
-        bool postOpen = PostContextVisible; // the tag panel in the slot does not make the post panel's toggle "open"
-        string label = Texts.T(postOpen ? "viewer.context.hide" : "viewer.context.show");
-        string tip = CommandBindings.Tooltip("gallery.context-toggle", visibleLabel: label);
-        _contextToggle.IsChecked = postOpen;
+        string label = _contextOpen ? Texts.T("gallery.toolbar.panelClose") : Texts.T("viewer.context.show");
+        string tip = _contextOpen && _tagPanelOpen ? label : CommandBindings.Tooltip("gallery.context-toggle", visibleLabel: label);
+        _contextToggle.IsChecked = _contextOpen;
         AutomationProperties.SetName(_contextToggle, label);
         AutomationProperties.SetHelpText(_contextToggle, tip);
         ToolTip.SetTip(_contextToggle, tip);
         SyncSidePanel();
     }
+
+    private void OpenOrClosePanelFromToolbar() => SetContextOpen(!_contextOpen);
 
     private void SetHelp(bool open, bool expanded = false)
     {

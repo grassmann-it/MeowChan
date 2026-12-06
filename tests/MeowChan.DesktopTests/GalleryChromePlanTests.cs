@@ -59,15 +59,15 @@ public sealed class GalleryChromePlanTests
     [InlineData(800)]
     [InlineData(1280)]
     [InlineData(1920)]
-    public void TrashHasADirectSlotOnlyForAnEligibleMediumWithToolsVisible(double width)
+    public void TrashIsInTheActionsMenuForAnEligibleMediumAcrossModesAndToolsStates(double width)
     {
         GalleryChromeInput input = Input(width: width) with { CanMoveToTrash = true };
         Assert.True(Plan(input).MoveToTrash);
         Assert.False(Plan(input with { CanMoveToTrash = false }).MoveToTrash);
-        Assert.False(Plan(input with { MediaFocus = true }).MoveToTrash);
+        Assert.True(Plan(input with { MediaFocus = true }).MoveToTrash);
         Assert.False(Plan(input with { ControlsHidden = true }).MoveToTrash);
-        Assert.False(Plan(input with { Choice = new(Tools: false) }).MoveToTrash);
-        Assert.False(Plan(input with { Mode = GalleryChromeMode.Tag, Walk = true }).MoveToTrash);
+        Assert.True(Plan(input with { Choice = new(Tools: false) }).MoveToTrash);
+        Assert.True(Plan(input with { Mode = GalleryChromeMode.Tag, Walk = true }).MoveToTrash);
     }
 
     [Theory]
@@ -209,7 +209,8 @@ public sealed class GalleryChromePlanTests
                     if (mode == GalleryChromeMode.Tag)
                     {
                         GalleryChromePlan tag = Plan(Input(mode, view, new(Tools: true), mediaFocus: focus) with { Walk = true });
-                        Assert.False(tag.Tools || tag.Zoom || tag.PanelToggle || tag.Tags || tag.Help);
+                        Assert.False(tag.Tools || tag.Zoom || tag.Tags || tag.Help);
+                        Assert.True(tag.PanelToggle);
                         Assert.True(tag.DecisionRow);
                         // Tag without a walk: the same Tag layout, but no decisions (they only exist for the tagging queue).
                         GalleryChromePlan free = Plan(Input(mode, view, new(Tools: true), mediaFocus: focus));
@@ -258,7 +259,8 @@ public sealed class GalleryChromePlanTests
         Assert.Equal(video, plan.Transport);
         Assert.True(plan.ModeSwitch || plan.ModeSwitchInMenu); // a walkable list raises it in Barebones too
         Assert.Equal(!tag, plan.ToolsToggle || plan.ToolsToggleInMenu);
-        Assert.Equal(!tag && !plan.MenuTools, plan.Zoom && plan.PanelToggle);
+        Assert.True(plan.PanelToggle);
+        Assert.Equal(!tag && width >= GalleryChromePlan.NarrowWidth, plan.Zoom);
         Assert.Equal(walk, plan.DecisionRow); // Back, Skip, Done & next and the progress only for a walk of the tagging queue
         // E1: in the mode (with or without a walk) the panel's decision row is the one favourite surface; without the panel the button comes back.
         Assert.Equal(tag && panel ? GalleryFavoriteSurface.Panel : GalleryFavoriteSurface.Bar, plan.FavoriteSurface);
@@ -290,21 +292,21 @@ public sealed class GalleryChromePlanTests
     public static IEnumerable<object[]> OverflowTable()
     {
         const string tags = "gallery.toolbar.tags", slideshow = "gallery.toolbar.slideshow", help = "gallery.toolbar.help";
-        // Advanced: stage 1 help to More, stage 2 Layout and the words, stage 3 tags and slideshow (and the scope), stage 4 1:1.
+        // Without destination actions: stage 1 help to More, stage 2 Layout and the words, stage 3 zoom and the other tools.
         yield return [WorkView.Advanced, 1920d, new[] { tags, slideshow, help }, true, false, true, true];
         yield return [WorkView.Advanced, 1279d, new[] { tags, slideshow }, true, false, true, true];
         yield return [WorkView.Advanced, 1099d, new[] { tags, slideshow }, false, true, true, true];
-        yield return [WorkView.Advanced, 899d, Array.Empty<string>(), false, true, true, false];
+        yield return [WorkView.Advanced, 899d, Array.Empty<string>(), false, true, false, false];
         yield return [WorkView.Advanced, 639d, Array.Empty<string>(), false, true, false, false];
         // Simple: no help and no Layout on the bar; stage 2 tags (and the words), stage 3 the slideshow (and the scope).
         yield return [WorkView.Simple, 1920d, new[] { tags, slideshow }, false, false, true, true];
         yield return [WorkView.Simple, 1279d, new[] { tags, slideshow }, false, false, true, true];
         yield return [WorkView.Simple, 1099d, new[] { slideshow }, false, true, true, true];
-        yield return [WorkView.Simple, 899d, Array.Empty<string>(), false, true, true, false];
+        yield return [WorkView.Simple, 899d, Array.Empty<string>(), false, true, false, false];
         yield return [WorkView.Simple, 639d, Array.Empty<string>(), false, true, false, false];
         // Barebones: only the core (arrows, zoom, post panel and favourite, More, tools toggle) at every stage; no scope at all.
         foreach (double width in new[] { 1920d, 1279d, 1099d, 899d, 639d })
-            yield return [WorkView.Barebones, width, Array.Empty<string>(), false, width < 1100, width >= 640, false];
+            yield return [WorkView.Barebones, width, Array.Empty<string>(), false, width < 1100, width >= 900, false];
     }
 
     [Theory, MemberData(nameof(OverflowTable))]
@@ -317,8 +319,26 @@ public sealed class GalleryChromePlanTests
         Assert.Equal(actual, plan.ActualSize);
         Assert.Equal(scope, plan.InfoScope);
         Assert.True(plan.Nav && plan.More);
-        Assert.Equal(!plan.MenuTools, plan.ToolsToggle && plan.Zoom && plan.PanelToggle && plan.Favorite);
-        Assert.Equal(plan.MenuTools, plan.ToolsToggleInMenu && plan.FavoriteInMenu);
+        Assert.True(plan.PanelToggle);
+        Assert.Equal(width >= GalleryChromePlan.CompactWidth, plan.ToolsToggle);
+        Assert.Equal(width < GalleryChromePlan.CompactWidth, plan.ToolsToggleInMenu);
+        Assert.Equal(!plan.MenuTools, plan.Favorite);
+        Assert.Equal(plan.MenuTools, plan.FavoriteInMenu);
+    }
+
+    [Theory]
+    [InlineData(800, false, false)]
+    [InlineData(1280, true, false)]
+    [InlineData(1920, true, true)]
+    public void DestinationsKeepPriorityOverZoomAndThePanelKeepsItsSlot(double width, bool collection, bool zoom)
+    {
+        GalleryChromePlan plan = Plan(Input(view: WorkView.Advanced, width: width) with
+        {
+            HasDestinations = true, SlideshowActive = true, SlideshowRunning = true
+        });
+        Assert.True(plan.More && plan.Nav && plan.PanelToggle && plan.Slideshow);
+        Assert.Equal(collection, plan.CollectionOnBar);
+        Assert.Equal(zoom, plan.Zoom && plan.ActualSize);
     }
 
     [Fact]
@@ -689,16 +709,17 @@ public sealed class GalleryChromePlanTests
     [InlineData(1920, true)]
     [InlineData(1100, true)]
     [InlineData(900, true)]
-    [InlineData(759, false)] // the mode switch is a row of "More" then, and so is the Tags row; the key works at every width
+    [InlineData(759, false)]
     [InlineData(340, false)]
-    public void AFreeTagModeWithACollapsedPanelOffersTheWayBackToTheInputOnTheBarWhereTheSwitchIs(double width, bool onBar)
+    public void AFreeTagModeWithACollapsedPanelKeepsTheTagInputInTheRightmostSlot(double width, bool modeOnBar)
     {
         foreach (WorkView view in Views)
         {
             GalleryChromeInput input = Input(GalleryChromeMode.Tag, view, width: width) with { TagInputClosed = true, TagAvailable = true };
             GalleryChromePlan plan = Plan(input);
-            Assert.Equal(onBar, plan.TagInput);
-            Assert.Equal(onBar, plan.ModeSwitch); // the button sits in the mode switch's group
+            Assert.True(plan.TagInput);
+            Assert.False(plan.PanelToggle);
+            Assert.Equal(modeOnBar, plan.ModeSwitch);
             Assert.False(plan.DecisionRow); // no walk: no decision strip and nothing to "skip" or "finish"
             Assert.False(plan.StripTwoRows);
             Assert.True(plan.Nav); // the gallery goes on in the mode

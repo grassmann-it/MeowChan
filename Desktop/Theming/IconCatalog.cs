@@ -43,6 +43,7 @@ internal static class IconCatalog
         [StarClear] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z M2.5,2.5 L13.5,13.5"),
         [Check] = new("M3,8.5 L6.5,12 L13,4.5"),
         [ChevronLeft] = new("M10,3.5 L5.5,8 L10,12.5"),
+        [ChevronRight] = new("M6,3.5 L10.5,8 L6,12.5"),
         [ChevronUp] = new("M3.5,10.25 L8,5.75 L12.5,10.25"),
         [ChevronDown] = new("M3.5,5.75 L8,10.25 L12.5,5.75"),
         [ArrowDown] = new("M8,3 L8,13 M3,8 L8,13 L13,8"),

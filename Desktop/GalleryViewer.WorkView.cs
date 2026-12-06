@@ -135,7 +135,7 @@ internal sealed partial class GalleryViewer
             button => AddOverflowItem(button, "media.tags.edit", label: TagsLabel)));
         _toolSlots.Add(new("gallery.toolbar.slideshow-seconds", _slideshowSeconds, _secondsSetting, null, null));
         _toolSlots.Add(new("gallery.toolbar.playback-mode", _playbackMode, _modeSetting, null, null));
-        _toolSlots.Add(new("gallery.toolbar.help", _helpButton, _overflowPanel, null,
+        _toolSlots.Add(new("gallery.toolbar.help", _helpButton, _overflowPanel, _trashMenuSeparator,
             button => AddOverflowItem(button, "viewer.shortcut-help", label: () => CommandCatalog.Label("viewer.shortcut-help"))));
         _toolSlots.Sort((a, b) => a.Order.CompareTo(b.Order));
     }

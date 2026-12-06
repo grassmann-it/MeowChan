@@ -250,7 +250,7 @@ public sealed partial class MenuIconLayoutTests
         {
             string[] languages = ["en", "de", "cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"];
             Button more = viewer.OverflowButton;
-            Assert.False(more.Focusable);
+            Assert.True(more.Focusable && more.IsTabStop);
             BooruResultActionsTests.Click(more);
             Assert.True(viewer.IsOverflowOpen);
             Assert.Contains(viewer.OverflowMenuContent, Assert.IsAssignableFrom<Visual>(Focused(more)).GetVisualAncestors());
@@ -284,7 +284,7 @@ public sealed partial class MenuIconLayoutTests
             Assert.False(viewer.IsOverflowOpen);
             Assert.Same(viewer, Focused(viewer));
 
-            Assert.False(viewer.LayoutButton.Focusable);
+            Assert.True(viewer.LayoutButton.Focusable && viewer.LayoutButton.IsTabStop);
             WorkspacePopupToggleTests.PressCommand(window, GalleryLayoutMenu.OpenCommandId);
             Assert.True(viewer.IsLayoutMenuOpen);
             LayoutMenuPanel panel = viewer.LayoutMenuRows;

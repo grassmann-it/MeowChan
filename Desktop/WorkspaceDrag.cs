@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Xaml.Interactions.DragAndDrop;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop;
 
@@ -26,6 +27,7 @@ internal static class WorkspaceDrag
     internal static void Source(Control control, Func<PointerPressedEventArgs, Visual, Offer?> resolve)
     {
         (IPointer Pointer, Point Start, Offer Offer)? pending = null;
+        TopLevel? inputRoot = null;
         Window? window = null;
         Control? highlighted = null;
         bool active = false;
@@ -43,13 +45,14 @@ internal static class WorkspaceDrag
         {
             var previous = pending;
             pending = null;
-            if (window is { } owner)
+            if (window is { } owner) owner.Deactivated -= Cancel;
+            if (inputRoot is { } root)
             {
-                owner.Deactivated -= Cancel;
-                owner.RemoveHandler(InputElement.PointerMovedEvent, Move);
-                owner.RemoveHandler(InputElement.PointerReleasedEvent, Release);
-                owner.RemoveHandler(InputElement.KeyDownEvent, KeyDown);
+                root.RemoveHandler(InputElement.PointerMovedEvent, Move);
+                root.RemoveHandler(InputElement.PointerReleasedEvent, Release);
+                root.RemoveHandler(InputElement.KeyDownEvent, KeyDown);
             }
+            inputRoot = null;
             window = null;
             if (!active) return;
             active = false;
@@ -61,8 +64,8 @@ internal static class WorkspaceDrag
 
         Drop? Find(Point point)
         {
-            if (window is not { IsActive: true } owner || pending is not { } press || !press.Offer.Current()
-                || !new Rect(owner.Bounds.Size).Contains(point) || owner.InputHitTest(point) is not Visual hit) return null;
+            if (window is not { IsActive: true } || inputRoot is not { } root || pending is not { } press || !press.Offer.Current()
+                || !new Rect(root.Bounds.Size).Contains(point) || root.InputHitTest(point) is not Visual hit) return null;
             foreach (var ancestor in hit.GetSelfAndVisualAncestors())
                 if (ancestor is Control target && target.IsEffectivelyEnabled && Targets.TryGetValue(target, out var resolveTarget)
                     && resolveTarget(press.Offer.Value, hit) is { } result) return result;
@@ -79,9 +82,9 @@ internal static class WorkspaceDrag
 
         void Move(object? sender, PointerEventArgs e)
         {
-            if (pending is not { } press || e.Pointer != press.Pointer || window is not { } owner) return;
-            if (!e.GetCurrentPoint(owner).Properties.IsLeftButtonPressed || !press.Offer.Current()) { Finish(); return; }
-            Point point = e.GetPosition(owner);
+            if (pending is not { } press || e.Pointer != press.Pointer || inputRoot is not { } root) return;
+            if (!e.GetCurrentPoint(root).Properties.IsLeftButtonPressed || !press.Offer.Current()) { Finish(); return; }
+            Point point = e.GetPosition(root);
             if (!active)
             {
                 Vector distance = point - press.Start;
@@ -89,7 +92,7 @@ internal static class WorkspaceDrag
                 if (drag.IsDragging) { Finish(); return; }
                 press.Pointer.Capture(control);
                 active = true;
-                drag.Begin(owner, press.Offer.Value, Format, DragDropEffects.Move, point);
+                drag.Begin(root, press.Offer.Value, Format, DragDropEffects.Move, point);
                 press.Offer.State?.Invoke(true);
             }
             e.Handled = true;
@@ -101,10 +104,10 @@ internal static class WorkspaceDrag
         {
             if (pending is not { } press || e.Pointer != press.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
             Drop? drop = null;
-            if (active && window is { } owner)
+            if (active && inputRoot is { } root)
             {
                 e.Handled = true;
-                drop = Find(e.GetPosition(owner));
+                drop = Find(e.GetPosition(root));
             }
             Finish();
             // Do not open a dialog or change a virtualized list inside the pointer delivery.
@@ -115,15 +118,17 @@ internal static class WorkspaceDrag
         {
             if (active) return;
             Finish();
-            if (drag.IsDragging || e.Pointer.Type != PointerType.Mouse || TopLevel.GetTopLevel(control) is not Window { IsActive: true } owner
+            if (drag.IsDragging || e.Pointer.Type != PointerType.Mouse || TopLevel.GetTopLevel(control) is not { } root
+                || MenuLayout.HostTopLevel(control) is not Window { IsActive: true } owner
                 || e.GetCurrentPoint(control).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed
                 || e.Source is not Visual hit || resolve(e, hit) is not { } offer) return;
-            pending = (e.Pointer, e.GetPosition(owner), offer);
+            pending = (e.Pointer, e.GetPosition(root), offer);
+            inputRoot = root;
             window = owner;
             owner.Deactivated += Cancel;
-            owner.AddHandler(InputElement.PointerMovedEvent, Move, RoutingStrategies.Tunnel, handledEventsToo: true);
-            owner.AddHandler(InputElement.PointerReleasedEvent, Release, RoutingStrategies.Tunnel, handledEventsToo: true);
-            owner.AddHandler(InputElement.KeyDownEvent, KeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+            root.AddHandler(InputElement.PointerMovedEvent, Move, RoutingStrategies.Tunnel, handledEventsToo: true);
+            root.AddHandler(InputElement.PointerReleasedEvent, Release, RoutingStrategies.Tunnel, handledEventsToo: true);
+            root.AddHandler(InputElement.KeyDownEvent, KeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         }, RoutingStrategies.Tunnel);
         control.AddHandler(InputElement.PointerCaptureLostEvent, (_, e) =>
         {

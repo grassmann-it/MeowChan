@@ -941,11 +941,13 @@ internal sealed partial class GalleryViewer
     private void ObserveFooterActivity(long now, bool active, bool captured, bool popup)
     {
         if (IsPictureOnlySlideshow || !OverlayControlsEffective || !_playbackPreferences.AutoHideControls) return;
+        // The top-edge peek can expose just the filmstrip while the footer is hidden.
+        bool filmstripHoldsFooter = FilmstripHolds && (!_filmstripPeek || !_overlayHidden);
         var activity = new GalleryOverlayActivity(OverlayControlsEffective, _playbackPreferences.AutoHideControls,
             _interactionAvailable, active, FooterHasFocus, captured || _video?.IsSeekInteracting == true, popup,
             WorkHoldsFooter || IsFavoriteConfirmOpen || HasSelectedPostText || HasSelectedControlsText,
             Hovered: _overlayFooter.IsPointerOver || _controlsHot || _pointerInControls || _pointerInPost
-                || _pointerOnControlsIndicator || _pointerOnPostIndicator || _panelSplitter.IsPointerOver || _overlayGrip.IsPointerOver || FilmstripHolds
+                || _pointerOnControlsIndicator || _pointerOnPostIndicator || _panelSplitter.IsPointerOver || _overlayGrip.IsPointerOver || filmstripHoldsFooter
                 || _close.IsPointerOver || _favoriteIndicator.IsPointerOver || _nativeFavoriteIndicator.IsPointerOver || RatingBadgePointerOver);
         bool canHide = activity.CanHideAfterHold(now, _controlsIdleHideMs, ref _lastOverlayActivity, ref _overlayActivityHeld);
         if (_overlayHidden && active && _interactionAvailable && activity.InUse) SetOverlayHidden(false);

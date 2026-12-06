@@ -57,7 +57,7 @@ internal static partial class GalleryToolbarLayoutChecks
             await UntilAsync(() => !ratingSaved.IsVisible);
             viewer.StatusDwellMs = Config.GalleryStatusDwellMsDefault;
             foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
-            foreach ((int width, int height) in new[] { (760, 500), (1099, 500), (1100, 920), (1440, 920) })
+            foreach ((int width, int height) in new[] { (760, 500), (800, 600), (1099, 500), (1100, 920), (1280, 920), (1440, 920), (1920, 1080) })
             foreach (string lang in new[] { "en", "de" })
             {
                 Application.Current.RequestedThemeVariant = variant;
@@ -115,13 +115,13 @@ internal static partial class GalleryToolbarLayoutChecks
                 if (tag.StartsWith("760x500-dark-en"))
                 {
                     // A zoom step keeps the menu open.
-                    Click(Find<Button>(viewer, "GalleryActual"));
+                    Click(Find<Button>(viewer, "GalleryActualMenu"));
                     double actualZoom = viewer.CaptureState().PhysicalZoom;
                     Click(Find<Button>(viewer, "GalleryPlus"));
                     Require(viewer.IsOverflowOpen && viewer.CaptureState().PhysicalZoom > actualZoom,
                         "Zoom in from the menu did not zoom or closed the menu.");
                     Click(Find<Button>(viewer, "GalleryMinus"));
-                    Click(Find<Button>(viewer, "GalleryFit"));
+                    Click(viewer.OverflowItems.Single(button => AutomationProperties.GetAutomationId(button) == "gallery.fit"));
                     viewer.SetOverflowOpen(false);
                     // Opening a command row (full screen is not safe here; the overlay choice is) closes the menu.
                     await OpenOverflowFromPictureAsync(window, viewer);
@@ -177,7 +177,7 @@ internal static partial class GalleryToolbarLayoutChecks
                 await LayoutAsync(window);
             }
             Require(viewer.CaptureState().Key == start.Key, "The gallery selection changed during the layout checks.");
-            Console.WriteLine("SMOKE gallery toolbar: GL5 threshold matrix 760/1099/1100/1440 DIP (500/500/920/920 high), Light and Dark, EN and DE; real bounds/focus geometry receipts emitted.");
+            Console.WriteLine("SMOKE gallery toolbar: 760/800/1099/1100/1280/1440/1920 DIP, Light and Dark, EN and DE; real bounds and focus geometry recorded.");
         }
         finally
         {
@@ -190,8 +190,7 @@ internal static partial class GalleryToolbarLayoutChecks
 
     private static readonly string[] Primary =
     {
-        "GalleryPrevious", "GalleryCompactPosition", "GalleryNext", "GalleryFit", "GalleryActual",
-        "GalleryToggleContext", "GalleryFavorite", "GalleryMore", "GalleryToolsToggle"
+        "GalleryPrevious", "GalleryCompactPosition", "GalleryNext", "GalleryToggleContext", "GalleryFavorite", "GalleryMore"
     };
     private static readonly string[] Rare =
     {
@@ -209,7 +208,17 @@ internal static partial class GalleryToolbarLayoutChecks
         Point middleOrigin = middle.TranslatePoint(default, toolbar) ?? throw new InvalidOperationException($"{tag}: toolbar centre has no geometry.");
         Require(Math.Abs(middleOrigin.X + middle.Bounds.Width / 2 - toolbar.Bounds.Width / 2) <= 0.75,
             $"{tag}: pagination is not geometrically centred (toolbar {toolbar.Bounds}, middle {middleOrigin}/{middle.Bounds.Size}).");
-        foreach (string name in Primary)
+        List<string> direct = [.. Primary];
+        foreach (var (name, expected) in new[]
+        {
+            ("GalleryFit", viewer.ChromePlan.Zoom), ("GalleryActual", viewer.ChromePlan.ActualSize),
+            ("GalleryToolsToggle", viewer.ChromePlan.ToolsToggle)
+        })
+        {
+            Require(Find<Button>(viewer, name).IsEffectivelyVisible == expected, $"{tag}: wrong placement for {name}.");
+            if (expected) direct.Add(name);
+        }
+        foreach (string name in direct)
         {
             Control control = Find<Control>(viewer, name);
             Point? point = control.TranslatePoint(default, viewer);
@@ -251,7 +260,7 @@ internal static partial class GalleryToolbarLayoutChecks
 
     private static async Task OpenOverflowFromPictureAsync(MainWindow window, GalleryViewer viewer)
     {
-        Require(!viewer.OverflowButton.Focusable, "The gallery More button is a tab stop.");
+        Require(viewer.OverflowButton.Focusable && viewer.OverflowButton.IsTabStop, "The gallery More button is missing its tab stop.");
         Require(viewer.Focus(NavigationMethod.Tab), "The picture could not take keyboard focus.");
         PressKey(viewer, Key.F10, KeyModifiers.Shift);
         await UntilAsync(() => viewer.MediaMenu?.IsOpen == true);

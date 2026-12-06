@@ -202,7 +202,7 @@ public sealed partial class MenuIconLayoutTests
             window.SetRenderScaling(1.5);
             BooruReviewTestPlatform.Resize(window, 760);
             Assert.True(viewer.IsCompactToolbar);
-            Assert.False(viewer.OverflowButton.Focusable);
+            Assert.True(viewer.OverflowButton.Focusable && viewer.OverflowButton.IsTabStop);
             Assert.True(viewer.Focus(NavigationMethod.Tab));
             WorkspacePopupToggleTests.PressCommand(window, GalleryLayoutMenu.OpenCommandId);
             Assert.True(viewer.IsOverflowOpen);

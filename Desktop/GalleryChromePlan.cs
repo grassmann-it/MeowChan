@@ -79,6 +79,7 @@ internal sealed record GalleryChromeInput(GalleryChromeMode Mode, WorkView View,
     /// </summary>
     public bool TagInputClosed { get; init; }
     public bool CanMoveToTrash { get; init; }
+    public bool HasDestinations { get; init; }
     public ToolbarLayoutSet ToolbarLayout { get; init; } = ToolbarLayoutSet.Empty;
 }
 
@@ -88,11 +89,13 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
 {
     /// <summary>From this viewer width on, every tool the view offers fits on the bar.</summary>
     internal const double WideWidth = 1280;
+    /// <summary>At this width the zoom group can sit alongside both destination actions.</summary>
+    internal const double DirectZoomWithDestinationsWidth = 1440;
     /// <summary>Single source of truth: below this width the labelled controls show only their icons and two tools leave the bar (forwarded by <see cref="GalleryViewer.CompactToolbarWidth"/>).</summary>
     internal const double CompactWidth = 1100;
     /// <summary>Single source of truth: below this width every tool with a menu row leaves the bar (apart from an active slideshow's toggle) and the side panel overlays the picture (forwarded by <see cref="GalleryViewer.CompactPostWidth"/>).</summary>
     internal const double NarrowWidth = 900;
-    /// <summary>Below this width the 1:1 button leaves the bar (its key stays). The way back has no stage of its own: it shows only its arrow where its measured label no longer fits (<see cref="GalleryBackLabel"/>).</summary>
+    /// <summary>Below this width the gallery uses its most compact overflow stage.</summary>
     internal const double TinyWidth = 640;
     internal const double MenuToolsWidth = 760;
     /// <summary>Single source of truth: below this viewer height the filmstrip stays away (forwarded by <see cref="GalleryViewer.FilmstripMinimumHeight"/>).</summary>
@@ -105,8 +108,9 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     /// </summary>
     internal static IReadOnlyList<string> Priority { get; } = Array.AsReadOnly(new[]
     {
-        "gallery.position", "gallery.toolbar.more", "gallery.toolbar.tools-toggle", "gallery.toolbar.layout", "gallery.mode", "gallery.toolbar.fit",
-        "gallery.toolbar.post-panel", "gallery.toolbar.tags", "gallery.favorite", "gallery.toolbar.slideshow",
+        "gallery.position", "gallery.toolbar.more", "gallery.toolbar.post-panel", "gallery.mode", "gallery.albums.add",
+        "gallery.toolbar.layout", "gallery.favorite", "gallery.collections.check", "gallery.toolbar.tools-toggle", "gallery.toolbar.fit",
+        "gallery.toolbar.tags", "gallery.toolbar.slideshow",
         "gallery.toolbar.help"
     });
 
@@ -149,6 +153,7 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     /// <summary>The mode switch shows icons instead of words (S2 stage 2: the bar is narrower than <see cref="CompactWidth"/>).</summary>
     public bool ModeIcons { get; init; }
     public bool PanelToggle { get; init; }
+    public bool CollectionOnBar { get; init; }
     public bool MoveToTrash { get; init; }
     public bool Favorite { get; init; }
     public bool Tags { get; init; }
@@ -162,9 +167,7 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     public bool LayoutOnBar { get; init; }
     public bool ModeSwitch { get; init; }
     /// <summary>
-    /// Q1-L: the button that opens the tag input again for the shown medium (Tag mode without a walk, panel collapsed). It sits beside the
-    /// mode switch on the bar; below <see cref="MenuToolsWidth"/> the switch is a row of "More" and so is the same command, the Tags row
-    /// (it opens the input again while the panel is collapsed). The key works at every width.
+    /// The rightmost panel action opens the tag input again in free Tag mode with a collapsed panel.
     /// </summary>
     public bool TagInput { get; init; }
     public bool MenuTools { get; init; }
@@ -251,8 +254,12 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             .OrderBy(id => ToolbarCustomization.Priority(input.ToolbarLayout, id, WorkViewPolicy.Get(id).OverflowOrder))
             .Take(slots).ToArray();
         bool toolsToggle = bar && (!tag || input.MediaFocus);
+        bool toolsToggleOnBar = toolsToggle && stage < 2;
+        bool zoomOnBar = bar && tools && stage < 3
+            && (!input.HasDestinations || input.Width <= 0 || input.Width >= DirectZoomWithDestinationsWidth);
         bool modeSwitch = bar && ViewOffers("gallery.mode", tag || input.TagAvailable) && (tag || !input.MediaFocus);
         bool favorite = bar && (tools || tag && !input.MediaFocus && (!input.PanelOpen || !input.PanelDecisions));
+        bool tagInput = bar && tag && !input.Walk && input.TagInputClosed;
 
         GalleryFavoriteSurface favoriteSurface = tag && input.PanelOpen && input.PanelDecisions ? GalleryFavoriteSurface.Panel
             : input.MediaFocus || !bar ? GalleryFavoriteSurface.KeysOnly : GalleryFavoriteSurface.Bar;
@@ -271,7 +278,7 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             // Only a walk of the tagging queue has decisions; Tag in any other gallery is the tag panel alone.
             DecisionRow: tag && input.Walk && bar,
             // The way back to hidden tools; in the tagging mode there are no optional tools to hide (unless they are hidden already).
-            ToolsToggle: toolsToggle && !menuTools,
+            ToolsToggle: toolsToggleOnBar,
             FilmstripPeek: filmstrip && dock == GalleryFilmstripDock.Top && input.Overlay,
             BarPriority: Priority)
         {
@@ -279,13 +286,13 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             Nav = bar,
             More = bar,
             LayoutOnBar = bar && ViewOffers("gallery.toolbar.layout") && (input.Width <= 0 || input.Width >= CompactWidth),
-            Zoom = bar && tools && !menuTools,
-            // S2 stage 4: below TinyWidth the 1:1 button is a row of "More" (the key 1 stays); Fit stays on the bar.
-            ActualSize = bar && tools && !menuTools && stage < 4,
+            Zoom = zoomOnBar,
+            ActualSize = zoomOnBar,
             // S2 stage 2: below CompactWidth the mode switch shows its icons (eye | tag) instead of its words.
             ModeIcons = UseIcons(input.Width, input.ToolbarLayout),
-            PanelToggle = bar && tools && !menuTools,
-            MoveToTrash = bar && tools && input.CanMoveToTrash,
+            PanelToggle = bar && !tagInput,
+            CollectionOnBar = bar && !input.MediaFocus && stage < 2,
+            MoveToTrash = bar && input.CanMoveToTrash,
             // E1: with the panel's decision row on the screen, the panel is the one favourite surface; without it (panel closed) the
             // button comes back in the tagging mode too, so changing the favourite is never only a key away while the tools show.
             Favorite = favorite && !menuTools,
@@ -301,8 +308,8 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             MenuTools = menuTools,
             ModeSwitchInMenu = modeSwitch && menuTools,
             // Only the collapsed free Tag mode: with the panel open the input is there, in a walk the strip and the panel's key are.
-            TagInput = bar && tag && !input.Walk && input.TagInputClosed && !menuTools,
-            ToolsToggleInMenu = toolsToggle && menuTools,
+            TagInput = tagInput,
+            ToolsToggleInMenu = toolsToggle && !toolsToggleOnBar,
             InfoQuality = info,
             // The queue decisions/status keep their own row so the gallery toolbar retains the same full-width geometry in both modes.
             StripTwoRows = tag && input.Walk

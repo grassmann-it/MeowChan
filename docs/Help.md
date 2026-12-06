@@ -3867,16 +3867,28 @@ beginnt beim aktuellen Medium und spielt jedes geladene Medium einmal. Aktiviere
 Mauszeiger auszublenden. **Esc** oder ein Klick aufs Bild pausiert die Diashow
 und bringt die Bedienelemente zurück.
 
-**Auto-hide controls overlay** is one paired option, independent of media focus.
-It reveals controls from the bottom edge and collapses them after the pointer
-leaves their panel. The former separate auto-hide command remains a compatibility
-alias for the same choice. Moving in the middle of the picture does not reopen
-panels: it only briefly shows subtle bottom/right chevrons. These hints have no
-box or border and disappear after mouse inactivity. Navigation shortcuts work
-on the first press even while controls are hidden. A pointer click on
-Start does not pin the controls; keyboard focus, active gestures and menus do.
-Keyboard access remains available. **Hide controls after** sets the idle delay
-for the gallery overlay and reader navigation cross (initially 2000 ms, 500–30000).
+**Auto-hide controls overlay** is independent of media focus. In View, the
+gallery hides its overlay controls after the idle delay. Moving the pointer
+over the picture, pressing Tab or using the bottom edge shows them again.
+While you tag or keep the side panel open, the controls stay visible. A menu,
+keyboard focus on a control, or an active drag also holds them open.
+**Hide controls after** sets the delay for the gallery and Reader navigation.
+The default is 2000 ms, with a range of 500–30000 ms. Turn off the overlay
+option to keep the controls docked.
+
+The toolbar places the mode switch on the left and the pager in the middle.
+**Album…** adds the file to an album. **Collection…** checks the file against
+a saved collection. At compact widths, the collection action is under **⋯**.
+The rightmost control opens or closes the side panel, or returns to the tag
+input in free Tag mode.
+
+**Overlay-Bedienelemente automatisch ausblenden** blendet die Steuerung im
+Ansichtsmodus nach der eingestellten Ruhezeit aus. Mausbewegung über dem Bild,
+Tab oder der untere Rand blenden sie wieder ein. Beim Taggen oder mit offenem
+Seitenpanel bleibt sie sichtbar. **Steuerung ausblenden nach** gilt auch für
+die Reader-Navigation. Der Standardwert ist 2000 ms, der Bereich 500–30000 ms.
+Bei ausgeschalteter Overlay-Option bleibt die Steuerung angedockt.
+
 The post panel closes with its top-right × or Esc; Esc closes only the topmost
 local layer first. Shortcut help uses the separate, modeless
 [Keyboard shortcuts window](#customizing-shortcuts). **Post overlay** reveals at the right edge,

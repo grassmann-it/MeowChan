@@ -1063,6 +1063,10 @@
         <x:Double x:Key="Workspace.Size.Caption">44</x:Double>
         <x:Double x:Key="Workspace.Size.Icon">16</x:Double>
         <x:Double x:Key="Workspace.Size.IconCaption">10</x:Double>
+        <x:Double x:Key="Workspace.Size.Chevron">14</x:Double>
+        <x:Double x:Key="Workspace.Size.ChevronCompact">12</x:Double>
+        <x:Double x:Key="Workspace.Size.ChevronShortAxis">7</x:Double>
+        <x:Double x:Key="Workspace.Size.ChevronCompactShortAxis">6</x:Double>
         <!-- ControlCompact 24: inline buttons inside content (reader post number and quote buttons, pager buttons); same height as a Chip. -->
         <x:Double x:Key="Workspace.Size.ControlCompact">24</x:Double>
         <!-- Card (PT4, card mode of the tagging mode): the big decision targets under the picture, 48 high and at least 120 wide. -->
@@ -2972,6 +2976,29 @@
     <Style Selector="Path.glyph-icon.disclosure-chevron">
         <Setter Property="Width" Value="10" /><Setter Property="Height" Value="10" />
         <Setter Property="Stretch" Value="Uniform" />
+    </Style>
+    <Style Selector="Path.glyph-icon.gallery-chevron">
+        <Setter Property="Width" Value="{StaticResource Workspace.Size.Chevron}" />
+        <Setter Property="Height" Value="{StaticResource Workspace.Size.ChevronShortAxis}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Path.glyph-icon.gallery-chevron.gallery-chevron-sideways">
+        <Setter Property="Width" Value="{StaticResource Workspace.Size.ChevronShortAxis}" />
+        <Setter Property="Height" Value="{StaticResource Workspace.Size.Chevron}" />
+    </Style>
+    <Style Selector=":is(Panel).compact Path.glyph-icon.gallery-chevron">
+        <Setter Property="Width" Value="{StaticResource Workspace.Size.ChevronCompact}" />
+        <Setter Property="Height" Value="{StaticResource Workspace.Size.ChevronCompactShortAxis}" />
+    </Style>
+    <Style Selector=":is(Panel).compact Path.glyph-icon.gallery-chevron.gallery-chevron-sideways">
+        <Setter Property="Width" Value="{StaticResource Workspace.Size.ChevronCompactShortAxis}" />
+        <Setter Property="Height" Value="{StaticResource Workspace.Size.ChevronCompact}" />
+    </Style>
+    <Style Selector="Button:pointerover Path.glyph-icon.gallery-chevron">
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="Button:disabled Path.glyph-icon.gallery-chevron">
+        <Setter Property="Opacity" Value="0.75" />
     </Style>
     <!-- Uniform scales the 2:1 path into the top 5 DIP of its 10-DIP slot. Center the ink in
          the intake chip without moving the slot, the other disclosure glyphs or any hit target. -->

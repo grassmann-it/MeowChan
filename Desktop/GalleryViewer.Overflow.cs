@@ -169,7 +169,6 @@ internal sealed partial class GalleryViewer
 
     private void InitializeOverflowMenu()
     {
-        InitializeMoveToTrash();
         InitializeFitModeMenu();
         _overflowButton.Content = OverflowGlyph();
         _overflowFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
@@ -180,6 +179,7 @@ internal sealed partial class GalleryViewer
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         PopupToggle.BindFlyout(_overflowButton, _overflowFlyout);
+        _overflowButton.Focusable = true;
         KeyboardNavigation.SetTabNavigation(_overflowPanel, KeyboardNavigationMode.Cycle);
         _overflowPanel.AddHandler(KeyDownEvent, OnOverflowKeyDown, RoutingStrategies.Tunnel);
         _overflowPanel.AddHandler(Button.ClickEvent, OnOverflowItemClick);
@@ -334,12 +334,10 @@ internal sealed partial class GalleryViewer
     }
 
     /// <summary>Re-reads labels and shortcut texts of the menu rows; cheap, and safe before the viewer was shown.</summary>
-    private Button _compactContext = null!, _compactFavorite = null!, _compactMode = null!, _compactTools = null!;
+    private Button _compactFavorite = null!, _compactMode = null!, _compactTools = null!;
 
     private void InitializeCompactTools()
     {
-        _compactContext = AddCompactTool("gallery.context-toggle", ToggleContext, _contextToggle,
-            () => CompactLabelFor("GalleryToggleContext")!);
         _compactFavorite = AddCompactTool("favorites.toggle", ToggleFavorite, _favorite,
             () => CompactLabelFor("GalleryFavorite")!);
         _compactMode = AddCompactTool("gallery.mode-toggle", () => RequestGalleryMode(!IsTagMode),
@@ -358,7 +356,6 @@ internal sealed partial class GalleryViewer
 
     private void ApplyCompactTools(GalleryChromePlan plan)
     {
-        _compactContext.IsVisible = plan.MenuTools && plan.More && plan.Tools;
         _compactFavorite.IsVisible = plan.FavoriteInMenu;
         _compactMode.IsVisible = plan.ModeSwitchInMenu;
         _compactTools.IsVisible = plan.ToolsToggleInMenu;
@@ -404,8 +401,14 @@ internal sealed partial class GalleryViewer
         ApplyOverflowButtonText();
     }
 
-    private static string? OverflowShortcut(string id) =>
-        id == "gallery.post-overlay-toggle" ? Commands.ShortcutHelp.GalleryPostPanelKeys() : CommandCatalog.ShortcutDisplay(id);
+    private string? OverflowShortcut(string id) =>
+        id switch
+        {
+            "gallery.post-overlay-toggle" => Commands.ShortcutHelp.GalleryPostPanelKeys(),
+            "media.trash.move" => TrashKeyLabel(),
+            CommandCatalog.MoveMediaToTrash => CommandCatalog.ShortcutTooltipDisplay(id, TrashKeyContext),
+            _ => CommandCatalog.ShortcutDisplay(id)
+        };
 
     /// <summary>The visible text of a toolbar button or menu row (smokes and tests).</summary>
     internal static string? LabelOf(Button button) => button.Tag is OverflowItem item ? item.Label.Text : button.Content as string;
@@ -441,7 +444,7 @@ internal sealed partial class GalleryViewer
             _slideshowToggle.Classes.Set("gallery-toolbar-action", true);
             _slideshowToggle.Content = name;
             _slideshowSplit.Children.Insert(0, _slideshowToggle);
-            _viewTools.Children.Insert(_viewTools.Children.IndexOf(_overflowButton), _slideshowSplit);
+            _viewTools.Children.Insert(_viewTools.Children.IndexOf(_layoutButton), _slideshowSplit);
         }
         else
         {
@@ -507,6 +510,7 @@ internal sealed partial class GalleryViewer
         bool compact = GalleryChromePlan.UseIcons(DockWidth, ToolbarCustomization.Current);
         if (compact == _compactToolbar) return;
         _compactToolbar = compact;
+        _toolbar.Classes.Set("compact", compact);
         PresentLayoutButton();
         PresentSlideshowIcon();
         PresentModeSwitch();

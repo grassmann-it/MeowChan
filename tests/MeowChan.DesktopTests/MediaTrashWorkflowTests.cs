@@ -111,7 +111,11 @@ public sealed class MediaTrashWorkflowTests
         ContentControl galleryHost = window.FindControl<ContentControl>("GalleryHost")!;
         var viewer = Assert.IsType<GalleryViewer>(galleryHost.Content);
         Assert.Equal(target.EntryKey, viewer.CurrentEntry?.EntryKey);
-        Assert.Contains(viewer.GetGalleryVisualDescendants().OfType<Button>(), button => button.Name == "GalleryTrashCurrent" && button.IsVisible);
+        Button trash = Assert.Single(viewer.OverflowItems, button => button.Name == "GalleryTrashCurrent" && button.IsVisible);
+        Assert.Same(trash, Assert.IsAssignableFrom<Panel>(viewer.OverflowMenuContent).Children.Last(control => control.IsVisible));
+        var shortcut = Assert.IsType<GalleryViewer.OverflowItem>(trash.Tag);
+        Assert.Equal(Texts.T("gallery.toolbar.trash"), shortcut.Label.Text);
+        Assert.False(string.IsNullOrWhiteSpace(shortcut.Gesture.Text));
 
         viewer.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
         await BooruTestSupport.WaitAsync(() => viewer.MediaMenu is { IsOpen: true }, "gallery context menu");

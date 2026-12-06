@@ -6,7 +6,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -14,12 +16,244 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Avalonia global state")]
 public sealed class GalleryFooterInteractionTests
 {
+    [Fact]
+    public void EnteringWorkRevealsAnIdleFooterAndItStaysThroughFreeTaggingWithACollapsedPanel() =>
+        WithGallery((viewer, host, footer) =>
+        {
+            using TempDirectory temp = new();
+            using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+            IGalleryTagPanelOwner owner = GalleryRatingKeyTests.LayoutOwner(new PrivateTagStore(temp.Path, lease));
+            ShowPortrait(viewer, owner.Entries);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences());
+            host.MouseMove(new Point(230, 160));
+            Tick(viewer, age: true);
+            Assert.False(footer.IsVisible);
+
+            viewer.StartFreeTagMode(owner);
+            host.UpdateLayout();
+            Assert.True(footer.IsVisible);
+            Assert.True(viewer.IsFilmstripVisible);
+            GalleryEntry? selected = viewer.CurrentEntry;
+            Rect photo = InViewer(Find<Image>(viewer, "GalleryImage"), viewer);
+            host.MouseMove(Center(Find<Button>(viewer, "GalleryNext"), host));
+            host.MouseMove(Center(Find<Border>(viewer, "GalleryContext"), host));
+            Tick(viewer, age: true);
+            Tick(viewer, age: true);
+            host.UpdateLayout();
+            Assert.True(footer.IsVisible && viewer.IsFilmstripVisible);
+            Assert.Same(selected, viewer.CurrentEntry);
+            AssertRect(photo, InViewer(Find<Image>(viewer, "GalleryImage"), viewer));
+
+            // The rightmost switch closes the Tags segment. The free Tag mode still holds the footer.
+            BooruResultActionsTests.Click(Find<Button>(viewer, "GalleryToggleContext"));
+            Assert.False(viewer.CaptureState().ContextOpen);
+            Assert.True(viewer.IsTagMode);
+            Assert.True(viewer.TagInputButton.IsEffectivelyVisible);
+            host.MouseMove(new Point(230, 160));
+            Tick(viewer, age: true);
+            Assert.True(footer.IsVisible);
+
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false));
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences());
+            Assert.True(footer.IsVisible);
+            viewer.EndFreeTagMode();
+            viewer.FocusGallerySurface();
+            Tick(viewer);
+            Assert.True(footer.IsVisible);
+            Tick(viewer, age: true);
+            Assert.False(footer.IsVisible);
+
+            viewer.Configure(contextOpen: true, showShortcutHelp: true, videoAutoplay: false, videoStartMuted: false, videoVolume: 50);
+            Assert.True(footer.IsVisible);
+            Tick(viewer, age: true);
+            Assert.True(footer.IsVisible);
+        });
+
+    [Theory]
+    [InlineData(800, false)]
+    [InlineData(1920, false)]
+    [InlineData(800, true)]
+    [InlineData(1920, true)]
+    public void RealIdleTransitionsKeepTheViewportImageAndFilmstripAnchor(double width, bool top) =>
+        WithGallery((viewer, host, footer) =>
+        {
+            using TempDirectory temp = new();
+            using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+            IGalleryTagPanelOwner owner = GalleryRatingKeyTests.LayoutOwner(new PrivateTagStore(temp.Path, lease));
+            GalleryEntry entry = owner.Entries[0];
+            GalleryEntry[] entries = [entry, .. Enumerable.Range(1, 48)
+                .Select(index => entry with { Key = entry.Key with { AssetId = $"idle-{index}" } })];
+            BooruReviewTestPlatform.Resize(host, width);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences());
+            viewer.SetLayoutChoice(GalleryChromeMode.View, new GalleryLayoutChoice(Filmstrip: true,
+                FilmstripDock: top ? GalleryFilmstripDock.Top : GalleryFilmstripDock.Bottom));
+            ShowPortrait(viewer, entries);
+            viewer.FocusGallerySurface();
+            host.MouseMove(new Point(230, 180));
+            host.UpdateLayout();
+            Assert.True(viewer.IsFilmstripVisible);
+            viewer.Filmstrip.ScrollTo(160);
+            host.UpdateLayout();
+            Assert.True(viewer.Filmstrip.ScrollOffset > 0);
+
+            Control viewport = Find<Grid>(viewer, "GalleryViewport");
+            Image image = Find<Image>(viewer, "GalleryImage");
+            for (int pass = 0; pass < 3; pass++)
+            {
+                if (pass == 1)
+                {
+                    GalleryViewerState state = viewer.CaptureState();
+                    viewer.RestoreState(state with
+                    {
+                        ManualZoom = true, PhysicalZoom = Math.Max(2, 2 * state.PhysicalZoom), PanX = 21, PanY = 37
+                    });
+                    host.UpdateLayout();
+                }
+                Rect beforeViewport = InViewer(viewport, viewer);
+                Rect beforeImage = InViewer(image, viewer);
+                Assert.True(beforeImage.Width > 0 && beforeImage.Height > 0);
+                GalleryViewerState before = viewer.CaptureState();
+                double stripOffset = viewer.Filmstrip.ScrollOffset;
+
+                Tick(viewer, age: true);
+                host.UpdateLayout();
+                Assert.True(viewer.ControlsHiddenNow);
+                Assert.False(footer.IsVisible || footer.IsHitTestVisible || viewer.IsFilmstripVisible);
+                AssertStable();
+
+                host.MouseMove(new Point(245 + pass * 15, 195));
+                host.UpdateLayout();
+                Assert.False(viewer.ControlsHiddenNow);
+                Assert.True(footer.IsVisible && footer.IsHitTestVisible && viewer.IsFilmstripVisible);
+                AssertStable();
+
+                void AssertStable()
+                {
+                    AssertRect(beforeViewport, InViewer(viewport, viewer));
+                    AssertRect(beforeImage, InViewer(image, viewer));
+                    Assert.Equal(before, viewer.CaptureState());
+                    Assert.Equal(stripOffset, viewer.Filmstrip.ScrollOffset);
+                }
+            }
+        });
+
+    [Theory]
+    [InlineData(800, "ru")]
+    [InlineData(1280, "de")]
+    [InlineData(1920, "en")]
+    public void ToolbarKeepsThePagerCentredAndTheCollectionReachableAtEachWidth(double width, string language) =>
+        WithGallery((viewer, host, _) =>
+        {
+            string oldLanguage = Texts.Language;
+            using TempDirectory temp = new();
+            using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+            IGalleryTagPanelOwner owner = GalleryRatingKeyTests.LayoutOwner(new PrivateTagStore(temp.Path, lease));
+            try
+            {
+                Texts.SetLanguage(language);
+                BooruReviewTestPlatform.Resize(host, width);
+                viewer.ConfigurePlayback(new GalleryPlaybackPreferences(Mode: GalleryPlaybackMode.Slideshow,
+                    ImageSeconds: 60, OverlayControls: false, OverlayPostContext: true));
+                ShowPortrait(viewer, owner.Entries);
+                viewer.SetPosition(Texts.T("reader.sidebar.position", 99999, 999999), previous: true, next: true);
+                GalleryEntry? albumEntry = null;
+                var collectionEntries = new List<GalleryEntry>();
+                // A chooser cancelled by the user returns with the gallery and its selection still present.
+                viewer.AddGalleryEntryToAlbum = entry => { albumEntry = entry; return Task.CompletedTask; };
+                viewer.CheckGalleryEntryInCollection = entry => { collectionEntries.Add(entry); return Task.CompletedTask; };
+                host.UpdateLayout();
+
+                var toolbar = Find<GalleryToolbarPanel>(viewer, "GalleryToolbar");
+                var album = Find<Button>(viewer, "GalleryAlbumDrag");
+                var collection = Find<Button>(viewer, "GalleryCollectionDrag");
+                var panel = Find<Button>(viewer, "GalleryToggleContext");
+                Assert.Single(toolbar.GetVisualDescendants().OfType<Button>(), button => button.Name == "GalleryMore" && button.IsEffectivelyVisible);
+                Assert.Equal(width >= 1280, collection.IsEffectivelyVisible);
+                Assert.Equal(width >= 1280, viewer.LayoutButton.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("gallery.toolbar.album"), album.Content);
+                Assert.Equal(Texts.T("media.albums.addToAlbum"), AutomationProperties.GetName(album));
+                Assert.Equal(Texts.T("drop.collection.check"), AutomationProperties.GetName(collection));
+                AssertBefore(album, viewer.OverflowButton);
+                AssertBefore(viewer.OverflowButton, panel);
+                Assert.InRange(Math.Abs(Bounds(panel).Right - toolbar.Bounds.Width), 0, 1);
+                Assert.True(panel.Focusable && panel.IsTabStop);
+                if (width >= 1280)
+                {
+                    AssertBefore(album, collection);
+                    AssertBefore(collection, viewer.OverflowButton);
+                    AssertBefore(viewer.OverflowButton, viewer.LayoutButton);
+                    AssertBefore(viewer.LayoutButton, panel);
+                }
+
+                Assert.True(album.Focus(NavigationMethod.Tab));
+                host.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+                host.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+                Assert.Same(width >= 1280 ? collection : viewer.OverflowButton, host.FocusManager!.GetFocusedElement());
+                BooruResultActionsTests.Click(album);
+                Assert.Same(owner.Entries[0], albumEntry);
+                BooruResultActionsTests.Click(panel);
+                Assert.True(viewer.CaptureState().ContextOpen);
+                Assert.Equal(Texts.T("gallery.toolbar.panelClose"), AutomationProperties.GetName(panel));
+                AssertPagerCentred();
+                BooruResultActionsTests.Click(panel);
+                Assert.False(viewer.CaptureState().ContextOpen);
+
+                BooruComponentDispatcher.Wait(viewer.ExecutePlaybackActionAsync("gallery.slideshow-toggle"));
+                host.UpdateLayout();
+                Assert.True(Assert.IsAssignableFrom<ToggleButton>(viewer.SlideshowSplit.Children[0]).IsChecked == true);
+                Assert.True(viewer.SlideshowSplit.IsEffectivelyVisible);
+                AssertPagerCentred();
+
+                if (collection.IsEffectivelyVisible) BooruResultActionsTests.Click(collection);
+                else
+                {
+                    viewer.SetOverflowOpen(true);
+                    Assert.True(viewer.IsOverflowOpen);
+                    Button row = Assert.Single(viewer.OverflowItems, button => button.Name == "GalleryCollectionMenu");
+                    Assert.True(row.IsEffectivelyVisible && row.Focusable && row.IsTabStop);
+                    BooruResultActionsTests.Click(row);
+
+                    viewer.SetOverflowOpen(true);
+                    Assert.True(viewer.IsOverflowOpen);
+                    TopLevel popup = TopLevel.GetTopLevel(row)!;
+                    popup.UpdateLayout();
+                    Point start = Center(row, popup);
+                    popup.MouseDown(start, MouseButton.Left);
+                    popup.MouseMove(start + new Vector(8, 0), RawInputModifiers.LeftMouseButton);
+                    popup.UpdateLayout();
+                    Button drop = Assert.Single(viewer.OverflowMenuContent.GetVisualDescendants().OfType<Button>(),
+                        button => button.Name == "GalleryCollectionMenuDrop");
+                    Assert.True(drop.IsEffectivelyVisible);
+                    Point target = Center(drop, popup);
+                    popup.MouseMove(target, RawInputModifiers.LeftMouseButton);
+                    Assert.Contains("workspace-drop-target", drop.Classes);
+                    popup.MouseUp(target, MouseButton.Left);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(2, collectionEntries.Count);
+                }
+                Assert.NotEmpty(collectionEntries);
+                Assert.All(collectionEntries, item => Assert.Same(owner.Entries[0], item));
+                Assert.Same(owner.Entries[0], viewer.CurrentEntry);
+                Assert.True(viewer.IsEffectivelyVisible);
+
+                Rect Bounds(Control control) => new(control.TranslatePoint(default, toolbar)!.Value, control.Bounds.Size);
+                void AssertBefore(Control first, Control second) => Assert.True(
+                    Bounds(second).Left - Bounds(first).Right >= WorkspaceMetrics.Space8 - 1);
+                void AssertPagerCentred() => Assert.InRange(Math.Abs(
+                    Bounds(toolbar.Children[1]).Center.X - toolbar.Bounds.Width / 2), 0, 1);
+            }
+            finally { Texts.SetLanguage(oldLanguage); }
+        });
+
     [Fact]
     public void TooltipIsPassiveAndHoverSurvivesLayoutAndIdlePolling() => WithGallery((viewer, host, footer) =>
     {
@@ -167,6 +401,25 @@ public sealed class GalleryFooterInteractionTests
     private static string? Label(Button button) => Assert.IsType<GalleryToolbarActionContent>(button.Content) is { ShowLabel: true } content
         ? Assert.IsType<TextBlock>(content.Children[1]).Text : null;
 
+    private static void ShowPortrait(GalleryViewer viewer, IReadOnlyList<GalleryEntry> entries)
+    {
+        viewer.DecodeImageAsync = (_, _, _) => Task.FromResult<(Bitmap, GalleryImageInfo)>(
+            (new RenderTargetBitmap(new PixelSize(480, 960)), new(480, 960, "PNG", false)));
+        BooruComponentDispatcher.Wait(viewer.ShowAsync(entries[0], entries, 1, CancellationToken.None));
+        viewer.SetPosition($"1 of {entries.Count}", previous: false, next: true);
+    }
+
+    private static Rect InViewer(Control control, GalleryViewer viewer) =>
+        new Rect(control.Bounds.Size).TransformToAABB(control.TransformToVisual(viewer)!.Value);
+
+    private static void AssertRect(Rect expected, Rect actual)
+    {
+        Assert.InRange(Math.Abs(expected.Left - actual.Left), 0, 1);
+        Assert.InRange(Math.Abs(expected.Right - actual.Right), 0, 1);
+        Assert.InRange(Math.Abs(expected.Top - actual.Top), 0, 1);
+        Assert.InRange(Math.Abs(expected.Bottom - actual.Bottom), 0, 1);
+    }
+
     private static void WithGallery(Action<GalleryViewer, Window, Control> test) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -201,7 +454,7 @@ public sealed class GalleryFooterInteractionTests
     private static T Find<T>(GalleryViewer viewer, string name) where T : Control =>
         Assert.Single(viewer.GetVisualDescendants().OfType<T>(), control => control.Name == name);
 
-    private static Point Center(Control control, Window window) =>
+    private static Point Center(Control control, TopLevel window) =>
         control.TranslatePoint(new Rect(control.Bounds.Size).Center, window)!.Value;
 
     private static void Tick(GalleryViewer viewer, bool age = false)

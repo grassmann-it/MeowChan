@@ -87,17 +87,14 @@ internal sealed partial class GalleryViewer
     {
         AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
-        _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId), string.Empty)
-        {
-            LabelGap = WorkspaceMetrics.Space8
-        };
+        _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId), string.Empty);
         _layoutButton.Content = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
+            Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 _layoutButtonLabel,
-                ChevronDown()
+                CreateToolbarChevron(WorkspaceIcons.ChevronDown)
             }
         };
         _layoutPanel = new LayoutMenuPanel("GalleryLayoutMenu", LayoutMenuNow, ApplyLayoutRow);
@@ -111,9 +108,12 @@ internal sealed partial class GalleryViewer
         _layoutSectionPanel = new LayoutMenuPanel("GalleryLayoutSectionRows", LayoutMenuNow, ApplyLayoutRow);
         _layoutSectionPanel.CloseRequested += () => _overflowFlyout.Hide();
         _layoutSection.Children.Add(_layoutSectionPanel);
+        _overflowPanel.Children.Remove(_compactTools);
+        _layoutSection.Children.Add(_compactTools);
         _overflowPanel.Children.Insert(_overflowPanel.Children.IndexOf(_overlayToggle), _layoutSection);
         _overflowFlyout.Opening += (_, _) => { if (_layoutSection.IsVisible) _layoutSectionPanel.Refresh(); };
         PopupToggle.BindFlyout(_layoutButton, _layoutFlyout);
+        _layoutButton.Focusable = true;
         _layoutPanel.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (!e.Handled && TryToggleLayoutFromMenu(e, _layoutFlyout)) return;
