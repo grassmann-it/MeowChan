@@ -171,7 +171,7 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
                 };
                 input.KeyDown += (_, e) =>
                 {
-                    if (!ItemActivation.IsPrimaryKey(e) || !_save.IsEnabled) return;
+                    if (!ItemActivation.IsPrimaryKey(e) || !_save.IsEnabled || ItemActivation.IsComposing(input)) return;
                     e.Handled = true;
                     OpenActions.Start(SaveAsync, "booru.accounts.save");
                 };

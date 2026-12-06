@@ -98,6 +98,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private Action? _cancelValidationViewportReveal;
     private bool _saving;
     private bool _syncingFilters;
+    private bool _focusMovingToCancel;
     private Action<bool>? _closeDecision;
 
     public ShortcutBindingsEditor() : this(new ShortcutDraftSession(new ShortcutBindingsSection())) { }
@@ -146,7 +147,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _capture.AcceptableKeys = Enum.GetValues<Key>().Where(k => k is not Key.Tab and not Key.Escape).ToList();
         _capture.AddHandler(KeyDownEvent, CaptureKey, RoutingStrategies.Tunnel);
         _capture.PropertyChanged += (_, e) => { if (e.Property == KeyGestureInput.GestureProperty) OnCaptureGestureChanged(); };
-        _capture.LostFocus += (_, _) => StopCapture();
+        _capture.LostFocus += (_, e) =>
+        {
+            _focusMovingToCancel = _cancelRecording != null && ReferenceEquals(e.NewFocusedElement, _cancelRecording);
+            try { StopCapture(); }
+            finally { _focusMovingToCancel = false; }
+        };
         _explicit.IsCheckedChanged += (_, _) => { if (_capture.Gesture is { Key: not Key.None }) ReadCapture(); };
         _session.Changed += OnSessionChanged;
         _errors.LostFocus += (_, _) => CancelValidationViewportReveal();
@@ -777,6 +783,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         ToolTip.SetShowOnDisabled(_applyRecording, true);
         ToolTip.SetShowOnDisabled(_takeOver, true);
         ToolTip.SetShowOnDisabled(_cancelRecording, true);
+        _cancelRecording.LostFocus += (_, _) => RefreshDetailButtonStates();
         _detail.Children.Add(commit);
         _detailTexts.Add(RefreshDetailButtonStates);
         RefreshDetailButtonStates();
@@ -944,6 +951,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _pending = null;
         if (_session.TryAdd(_selected, pending, takeOver, _replaceRecording) == ShortcutAddResult.Limit)
         { _pending = pending; SetPendingText(() => Texts.T("settings.shortcutsEditor.gestureLimit")); }
+        else
+        {
+            // An unchanged assignment raises no Changed event, so nothing else would clear the recorded gesture.
+            _capture.Gesture = null;
+            SetPendingText(null);
+        }
         RefreshDetailButtonStates();
     }
 
@@ -988,7 +1001,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         if (_cancelRecording != null)
         {
-            _cancelRecording.IsEnabled = IsRecording || _pending != null || _pendingText != null;
+            // A pointer press focuses Cancel before Click and ends capture via LostFocus (before GotFocus sets IsFocused).
+            // Staying enabled while focus is moving to or resting on the button lets Click run CancelCapture() and restore focus.
+            bool cancelFocused = _focusMovingToCancel
+                || _cancelRecording.IsFocused
+                || ReferenceEquals(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement(), _cancelRecording);
+            _cancelRecording.IsEnabled = IsRecording || _pending != null || _pendingText != null || cancelFocused;
             ToolTip.SetTip(_cancelRecording, null);
         }
     }

@@ -92,9 +92,10 @@ internal partial class FirstRunSetupWindow : Window
         MeowChan.Desktop.Controls.DialogEscape.Attach(this,
             tryCancelLocal: () =>
             {
-                if (_checkWait is { IsCancellationRequested: false } wait)
+                // A cancelled check stays registered until CheckAsync unwinds; Escape must not close the dialog in that window.
+                if (_checkWait is { } wait)
                 {
-                    wait.Cancel();
+                    if (!wait.IsCancellationRequested) wait.Cancel();
                     return true;
                 }
                 return false;
