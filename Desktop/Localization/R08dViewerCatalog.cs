@@ -31,7 +31,7 @@ internal static class R08dViewerCatalog
         ("gallery.video.loopOff", "Repeat off", "Wiederholen aus"),
         ("settings.galleryVideoSeekStep", "Video jump width of the , and . keys", "Sprungweite der Tasten , und . im Video"),
         ("settings.galleryVideoSeekStepHint", "How many seconds the , key jumps back and the . key forward in a video of the gallery. Both keys can be changed in the shortcuts window. Default {0}, from {1} to {2}.", "Wie viele Sekunden die Taste , in einem Video der Galerie zurück- und die Taste . vorspringt. Beide Tasten lassen sich im Fenster „Tastenkürzel“ ändern. Standard {0}, von {1} bis {2}."),
-        ("viewer.video.menu", "Player options", "Player-Optionen"),
+        ("viewer.video.menu", "Video options", "Video-Optionen"),
         ("viewer.video.audioTrack", "Audio track", "Tonspur"),
         ("viewer.video.audioTrack.item", "Track {0}", "Spur {0}"),
         ("viewer.video.volumeHelp", "Point at it for the volume; mouse wheel ±5", "Zeigen öffnet die Lautstärke; Mausrad ±5"),
