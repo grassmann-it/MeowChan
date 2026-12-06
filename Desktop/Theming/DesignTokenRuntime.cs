@@ -145,7 +145,8 @@ internal static class DesignTokenRuntime
                 layout.Target(layout.Preset == DensityPreset.Comfortable ? 64 : WorkspaceMetrics.TwoLineRowHeight),
                 Math.Ceiling(2 * type.Body.LineHeightDip + 1)));
         double listPadding = Math.Max(0, (layout.ActiveRowHeight - WorkspaceMetrics.Space24) / 2);
-        resources["Workspace.Inset.ListItem"] = new Thickness(10, listPadding, 12, listPadding);
+        double listLeft = Math.Max(0, WorkspaceMetrics.Space12 - tokens.AccentRole.SelectionBarWidthDip);
+        resources["Workspace.Inset.ListItem"] = new Thickness(listLeft, listPadding, WorkspaceMetrics.Space12, listPadding);
         resources["Workspace.Layout.ListRowHeightAdjustment"] =
             layout.ActiveRowHeight - DesignTokenCatalog.BuiltIn(tokens.Theme).Layout.RowHeightNormal;
         resources[WorkspaceTokens.InsetPage] = layout.PageInset;
