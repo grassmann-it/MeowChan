@@ -237,6 +237,7 @@ public sealed class PageHeaderToolbarTests
         {
             page.AttachManagedImages(() => Task.CompletedTask,
                 (_, _, _) => throw new InvalidOperationException("This test only inspects the header."));
+            page.AttachMediaTrash(() => Task.CompletedTask, (_, _, _) => Task.CompletedTask);
             page.IsAvailable = true;
             PageHeader header = Assert.IsType<PageHeader>(page.FindControl<Control>("MediaTitleBar"));
             Assert.Contains(PageHeader.ToolbarHeaderClass, header.Classes);
@@ -249,7 +250,10 @@ public sealed class PageHeaderToolbarTests
             ActionToolBar actions = Assert.IsType<ActionToolBar>(page.FindControl<Control>("MediaHeaderActions"));
             Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(actions));
             Button managed = page.FindControl<Button>("MediaManagedImages")!;
-            Assert.Same(managed, Assert.Single(actions.Items.OfType<Button>()));
+            Button trash = page.FindControl<Button>("OpenMediaTrash")!;
+            Assert.Collection(actions.Items.OfType<Button>(), first => Assert.Same(trash, first), second => Assert.Same(managed, second));
+            Assert.Equal(Texts.T("legacyTrash.title"), trash.Content);
+            Assert.Equal(OverflowMode.AsNeeded, ToolBar.GetOverflowMode(trash));
             Assert.Contains("primary", managed.Classes);
             Assert.Equal(OverflowMode.AsNeeded, ToolBar.GetOverflowMode(managed));
         }

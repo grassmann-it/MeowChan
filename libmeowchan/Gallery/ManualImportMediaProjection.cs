@@ -128,7 +128,7 @@ internal static class ManualImportMediaProjection
         && asset.MediaIdentifier == item.MediaIdentifier && asset.Variant == ManualImportIdentity.Variant
         && asset.Length == item.Length && string.Equals(asset.Sha256, item.Sha256, StringComparison.OrdinalIgnoreCase) ? asset : null;
 
-    private static MediaLibraryEntry EntryOf(ManualImportBatch batch, ManualImportItem item, MediaAssetReference? asset)
+    internal static MediaLibraryEntry EntryOf(ManualImportBatch batch, ManualImportItem item, MediaAssetReference? asset)
     {
         ResourceId thread = batch.Thread;
         DateTimeOffset last = batch.CompletedAtUtc ?? batch.CreatedAtUtc;

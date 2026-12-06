@@ -241,7 +241,7 @@ public sealed partial class MediaPage : UserControl
             ThumbnailTreatment = BooruPreviewTreatmentForTile,
             HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release, ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread,
             TagFilter = FilterToTag, TagExclude = ExcludeTag, ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync,
-            CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null, InTagQueue = IsInTagQueue, IsRejected = IsEntryRejected, Appearance = _tileAppearance,
+            CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null, InTagQueue = IsInTagQueue, Appearance = _tileAppearance,
             StretchToCell = true, EditTags = EditTagsOfTile, OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null });
         ScrollViewer.SetHorizontalScrollBarVisibility(_grid, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         // UIX-13: each ListBoxItem fills its cell flush (no container padding or margin) so the tile's own symmetric
@@ -313,6 +313,7 @@ public sealed partial class MediaPage : UserControl
         {
             _available = value;
             _managedImages.IsEnabled = value;
+            _openTrash.IsEnabled = value;
             if (!value)
             {
                 DismissStampAsk();
@@ -335,7 +336,6 @@ public sealed partial class MediaPage : UserControl
         UpdateSearchTip();
         WarmBooruCatalog();
         RefreshTagQueue(load: true);
-        EnsureMediaRejectsLoaded();
         // A known change may have happened after the in-flight build read its inputs.
         if (_building != null && !rebuild) return BuildTask;
         return BuildTask = BuildAsync(force: false);
@@ -508,11 +508,6 @@ public sealed partial class MediaPage : UserControl
         internal RowStateCounter? RowStates { get; init; }
         /// <summary>P-058: the published presentation a pure tag delta may be patched onto (null: full path).</summary>
         internal PresentBase? TagBase { get; init; }
-        internal bool RejectsOnly { get; init; }
-        internal long? RejectRevision { get; init; }
-        internal Func<CancellationToken, Task<long>>? LoadRejects { get; init; }
-        internal Func<MediaLibraryEntry, MediaContentBoundary, bool>? IsRejected { get; init; }
-        internal MediaContentBoundary? RejectBoundary { get; init; }
     }
 
     private sealed record PresentResult(IReadOnlyList<MediaLibraryTile> Tiles, MediaLibraryEntry[] Shown, int[] PresentPositions,
@@ -546,8 +541,7 @@ public sealed partial class MediaPage : UserControl
         // Source tags read the Booru catalog: its first read (tens of MiB) never happens on the UI thread (see WarmBooruCatalog).
         if (inputs.ResolveAlbum is null && inputs.All.Count < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
             && inputs.OrientationMatches == null
-            && !(inputs.PageTerms?.NeedsSourceTags == true && ReadBooruCatalog != null && !_booruCatalogWarm)
-            && inputs.LoadRejects == null)
+            && !(inputs.PageTerms?.NeedsSourceTags == true && ReadBooruCatalog != null && !_booruCatalogWarm))
         {
             _presentPending = false;
             PresentTask = Task.CompletedTask;
@@ -566,7 +560,7 @@ public sealed partial class MediaPage : UserControl
         if ((boundaryChanged || newCollectionCheck) && _tiles.Count != 0)
         {
             // Retire the old rows and sidebar before the worker reads the newly restricted catalog or album.
-            PresentInputs cleared = inputs with { All = [], Holder = null, KeepView = false, TagBase = null, RejectsOnly = inputs.RejectsOnly && inputs.RejectRevision != null, LoadRejects = null };
+            PresentInputs cleared = inputs with { All = [], Holder = null, KeepView = false, TagBase = null };
             ApplyPresent(cleared, ComputePresent(cleared, CancellationToken.None,
                 cleared.ResolveAlbum is null ? null : new ScopedAlbumMembers([], 0)));
         }
@@ -586,22 +580,7 @@ public sealed partial class MediaPage : UserControl
                     (IReadOnlyList<MediaLibraryEntry> admitted, int hidden) = inputs.Holder?.Visible ?? (inputs.All, 0);
                     album = await resolve(admitted, hidden, presenting.Token).ConfigureAwait(false);
                 }
-                bool rejectsLoadFailed = false;
-                PresentInputs effective = inputs;
-                if (effective.LoadRejects is { } loadRejects)
-                {
-                    try
-                    {
-                        long loadedRevision = await loadRejects(presenting.Token).ConfigureAwait(false);
-                        effective = effective with { RejectRevision = loadedRevision };
-                    }
-                    catch (OperationCanceledException) when (presenting.Token.IsCancellationRequested) { throw; }
-                    catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
-                    {
-                        rejectsLoadFailed = true;
-                    }
-                }
-                PresentResult computed = ComputePresent(effective, presenting.Token, album, rejectsLoadFailed);
+                PresentResult computed = ComputePresent(inputs, presenting.Token, album);
                 if (gate != null) await gate(run, presenting.Token).ConfigureAwait(false);
                 return computed;
             }, presenting.Token);
@@ -643,7 +622,6 @@ public sealed partial class MediaPage : UserControl
         MediaPageTermFilter? pageTerms = MediaPageTermFilter.From(_terms);
         Func<BooruCatalogSnapshot?>? readBooru = ReadBooruCatalog;
         MediaSourceTagIndexCache sourceTagCache = _sourceTagCache;
-        long? rejectRevision = _rejectsOnly ? ReadMediaRejectRevision?.Invoke() : null;
         return new PresentInputs(snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>(), snapshot == null ? null : _presentIndex, filter, invalid,
             Sort, SortDirection, HasField(MediaFilterField.Missing), _seed, _userData, snapshot == null ? null : _userOrder,
             _audio, _untagged, _tiles, _grid.Selection.SelectedIndexes.ToArray(), _selectionStamp)
@@ -657,11 +635,6 @@ public sealed partial class MediaPage : UserControl
             PreviousRows = _grid.ItemsSource as MediaLibraryTileRow[],
             PreviousRowData = _rowsUserData,
             RowStates = _rowStates,
-            RejectsOnly = _rejectsOnly,
-            RejectRevision = rejectRevision,
-            LoadRejects = _rejectsOnly && rejectRevision == null ? LoadMediaRejectsAsync : null,
-            IsRejected = _rejectsOnly ? IsMediaRejected : null,
-            RejectBoundary = _rejectsOnly ? (_presentIndex?.Boundary ?? CaptureRejectBoundary()) : null,
             SourceTags = pageTerms?.NeedsSourceTags != true ? null : () =>
             {
                 try
@@ -679,7 +652,7 @@ public sealed partial class MediaPage : UserControl
 
     // Filter, group and order (the index), and make the rows. Touches no control and no page state, so it may run on any thread.
     private static PresentResult ComputePresent(PresentInputs input, CancellationToken token,
-        ScopedAlbumMembers? album = null, bool rejectsLoadFailed = false)
+        ScopedAlbumMembers? album = null)
     {
         // P-058: a change of the own tags alone is patched onto the published presentation when that is exact (MediaPage.RasterRows.cs).
         if (album is null && TryPatchTagDelta(input, input.RowStates, token) is { } patched) return patched;
@@ -722,7 +695,7 @@ public sealed partial class MediaPage : UserControl
             {
                 MediaLibraryFilter filter = input.Filter!;
                 filterActive = album is not null || input.CollectionMembers is not null || !filter.IsEmpty
-                    || input.PageTerms != null || input.OrientationMatches != null || input.RejectsOnly;
+                    || input.PageTerms != null || input.OrientationMatches != null;
                 // P-058: the scan itself looks at the token, so a replaced filter revision stops inside the loop.
                 MediaLibraryFilterResult result = MediaLibraryFilterEngine.Evaluate(all, filter, input.UserData, input.Audio, token);
                 passing = result.Passing;
@@ -742,24 +715,7 @@ public sealed partial class MediaPage : UserControl
                     passing = passing.Where(entry => orientationMatches.Matches(entry, token)).ToArray();
                     if (tally != null) tally = tally.Where(item => orientationMatches.Matches(item.Entry, token)).ToArray();
                 }
-                if (input.RejectsOnly)
-                {
-                    if (rejectsLoadFailed || input.IsRejected == null || input.RejectRevision == null)
-                    {
-                        tally = null;
-                        errorKey = MediaRejectMenu.UnavailableErrorKey;
-                        passing = Array.Empty<MediaLibraryEntry>();
-                    }
-                    else
-                    {
-                        // Filter occurrences before byte-identity grouping so a marked occurrence in a duplicate group becomes tile.Entry.
-                        MediaContentBoundary boundary = input.Holder?.Boundary ?? input.RejectBoundary ?? new MediaContentBoundary(null, null);
-                        Func<MediaLibraryEntry, MediaContentBoundary, bool> isRejected = input.IsRejected;
-                        passing = passing.Where(entry => isRejected(entry, boundary)).ToArray();
-                        if (tally != null) tally = tally.Where(item => isRejected(item.Entry, boundary)).ToArray();
-                    }
-                }
-                if (errorKey == null && album is null && boundaryHidden > 0 && !input.RejectsOnly)
+                if (errorKey == null && album is null && boundaryHidden > 0)
                 {
                     // Count the same query before the content cap, while retaining only the admitted projection for actions.
                     IReadOnlyList<MediaLibraryEntry> beforeCap = filterActive
@@ -891,13 +847,11 @@ public sealed partial class MediaPage : UserControl
         _untagged = result.Untagged;
         _userOrder = result.UserOrder;
         _audioUnknown = result.AudioUnknown;
-        if (input.RejectsOnly && result.ErrorKey == null && ReadMediaRejectRevision?.Invoke() is { } rejectRevision)
-            _knownRejectRevision = rejectRevision;
         _filterErrorKey = result.ErrorKey;
         _filterError.Text = result.ErrorKey == null ? null : Texts.T(result.ErrorKey);
         _filterError.IsVisible = result.ErrorKey != null;
         _filterRetry.Content = Texts.T("media.filter.retry");
-        _filterRetry.IsVisible = result.ErrorKey is "media.filter.error.queue" or "media.filter.error.sourceTags" or MediaRejectMenu.UnavailableErrorKey;
+        _filterRetry.IsVisible = result.ErrorKey is "media.filter.error.queue" or "media.filter.error.sourceTags";
         _filterRetry.IsEnabled = true;
         AutomationProperties.SetName(_filterRetry, Texts.T("media.filter.retry"));
         UpdateAudioNote();
@@ -952,7 +906,6 @@ public sealed partial class MediaPage : UserControl
         UpdateStatusText();
         bool boundaryEmpty = !_filterActive && _boundaryHidden > 0;
         _empty.Text = boundaryEmpty ? MediaLibraryCatalog.ContentBoundaryCount(_boundaryHidden)
-            : IsOnlyRejectsFilterActive() ? Texts.T("gallery.deleteMark.noneMarked")
             : Texts.T(_filterActive ? "media.filter.noMatch" : "media.empty");
         // A refused filter explains itself above the grid; the grid stays empty.
         bool showEmpty = _snapshot != null && _shown.Count == 0 && _building == null && !_filterFailed && !_presentPending;
@@ -1193,7 +1146,7 @@ public sealed partial class MediaPage : UserControl
     private async void OnGridKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
-        if (OnSelectionKey(e)) return;
+        if (TryTrashSelectionKey(e) || OnSelectionKey(e)) return;
         try
         {
             // The gallery's own "show in thread" command (T by default): one tile with a post; otherwise it does nothing.
@@ -1477,7 +1430,7 @@ public sealed partial class MediaPage : UserControl
     private void OnGridPageShortcut(object? sender, KeyEventArgs e)
     {
         if (e.Handled || DismissStampOnEscape(e) || RouteMediaStampKey(e)) return;
-        if (IsPageMediaShortcut(e)) OnGridKeyDown(sender, e);
+        if (MediaTrashKeys.Matches(e, OperatingSystem.IsMacOS()) || IsPageMediaShortcut(e)) OnGridKeyDown(sender, e);
     }
 
     // Toolbar/sidebar focus uses the selection, not the panel's displayed medium.
@@ -1827,7 +1780,7 @@ public sealed partial class MediaPage : UserControl
         }
         if (QueueGroupMenu(session, queueEntries, Run) is { } groups) context.Add(groups);
         AddOwnedMediaMenuItems(context, session, entry, several, Run);
-        AddMediaRejectMenuItem(context, session, entry, several, Run);
+        AddMediaTrashMenuItem(context, session, entry, queueTiles, Run);
         if (panel) AddMd5BatchItems(context, session, queueEntries, Run);
         // The media panel's menu of a video starts with the playback group (play / pause, mute, repeat), as the reader's menu of a video does.
         // While the index is being built every action of the menu refuses (the guard above), like the selection bar's: the menu says why, on top.

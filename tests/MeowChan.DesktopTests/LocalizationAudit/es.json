@@ -154,5 +154,6 @@
   "perf.span.seconds": {"text": "−{0} s", "reason": "Minus sign, count and the SI second symbol “s”."},
   "perf.duration.hoursMinutes": {"text": "{0} h {1} min", "reason": "Hour symbol “h” and minute abbreviation “min” are identical in this language."},
   "perf.duration.minutesSeconds": {"text": "{0} min {1} s", "reason": "Minute abbreviation “min” and SI second symbol “s” are identical in this language."},
-  "perf.duration.seconds": {"text": "{0} s", "reason": "Count and the SI second symbol “s”."}
+  "perf.duration.seconds": {"text": "{0} s", "reason": "Count and the SI second symbol “s”."},
+  "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."}
 }

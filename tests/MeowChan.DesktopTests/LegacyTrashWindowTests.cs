@@ -271,6 +271,7 @@ public sealed class LegacyTrashWindowTests
             prompt = await PromptAsync(dialog, "LegacyTrashPurgeConfirm");
             rows.Add(newArrival);
             Click(Find<Button>(prompt, "LegacyTrashPurgeAccept"));
+            await ConfirmFinalPurgeAsync(dialog, parked);
             await BooruTestSupport.WaitAsync(() => empty.IsEffectivelyEnabled && purged.Count == 1, "confirmed one purge and refreshed");
             Assert.Same(parked, Assert.Single(purged));
             Assert.Equal(new[] { conflict, newArrival }, rows);
@@ -555,7 +556,7 @@ public sealed class LegacyTrashWindowTests
     });
 
     [Fact]
-    public void ParkedBooruDownloadIsHiddenAndCountedNeutrallyAfterLoweringRatingLimit() => BooruComponentDispatcher.Run(async () =>
+    public void ParkedBooruDownloadDoesNotLeakItsExistenceAfterLoweringRatingLimit() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using var temp = new TempDirectory();
@@ -608,12 +609,12 @@ public sealed class LegacyTrashWindowTests
         Task shown = main.OpenLegacyTrashAsync();
         var dialog = (LegacyTrashWindow)await PromptAsync(main, "LegacyTrashWindow");
         ListBox list = Find<ListBox>(dialog, "LegacyTrashEntries");
-        TextBlock hiddenNotice = Find<TextBlock>(dialog, "LegacyTrashHiddenCount");
+        TextBlock usage = Find<TextBlock>(dialog, "MediaTrashUsage");
         Button restore = Find<Button>(dialog, "LegacyTrashRestore");
-        await BooruTestSupport.WaitAsync(() => hiddenNotice.IsVisible && restore.IsVisible && restore.IsEffectivelyEnabled,
-            "general Booru entry shown with neutral hidden count");
+        await BooruTestSupport.WaitAsync(() => usage.IsVisible && restore.IsVisible && restore.IsEffectivelyEnabled,
+            "only the allowed Booru entry is shown");
         Assert.Equal(1, list.ItemCount);
-        Assert.Equal(MediaLibraryCatalog.ContentBoundaryCount(1), hiddenNotice.Text);
+        Assert.Equal(Texts.T("mediaTrash.usage", 1, SizeText.Format(generalBytes.Length)), usage.Text);
         Assert.Equal(generalPath, Find<SelectableTextBlock>(dialog, "LegacyTrashOriginalPath").Text);
         Assert.All(dialog.GetVisualDescendants().OfType<TextBlock>(), text =>
         {
@@ -625,14 +626,14 @@ public sealed class LegacyTrashWindowTests
         Click(restore);
         Window confirmation = await PromptAsync(dialog, "LegacyTrashRestoreConfirm");
         Click(Find<Button>(confirmation, "LegacyTrashRestoreConfirm.accept"));
-        await BooruTestSupport.WaitAsync(() => !list.IsVisible && hiddenNotice.IsVisible && Find<Button>(dialog, "LegacyTrashClose").IsEffectivelyEnabled,
+        await BooruTestSupport.WaitAsync(() => !list.IsVisible && !usage.IsVisible && Find<Button>(dialog, "LegacyTrashClose").IsEffectivelyEnabled,
             "only hidden Booru entry remains after restoring the visible one");
         Assert.Equal(generalBytes, File.ReadAllBytes(generalPath));
         Assert.False(File.Exists(explicitPath));
         Assert.Null(list.SelectedItem);
-        Assert.False(Find<TextBlock>(dialog, "LegacyTrashEmpty").IsVisible);
-        Assert.True(hiddenNotice.IsVisible);
-        Assert.Equal(MediaLibraryCatalog.ContentBoundaryCount(1), hiddenNotice.Text);
+        Assert.True(Find<TextBlock>(dialog, "LegacyTrashEmpty").IsVisible);
+        Assert.False(usage.IsVisible);
+        Assert.Null(usage.Text);
         Assert.False(restore.IsVisible);
         Assert.False(Find<Button>(dialog, "LegacyTrashPurge").IsEnabled);
         Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
@@ -694,10 +695,10 @@ public sealed class LegacyTrashWindowTests
             Task shown = dialog.ShowDialog(owner);
             ListBox list = Find<ListBox>(dialog, "LegacyTrashEntries");
             Button emptyBin = Find<Button>(dialog, "LegacyTrashPurge");
-            TextBlock hiddenNotice = Find<TextBlock>(dialog, "LegacyTrashHiddenCount");
+            TextBlock usage = Find<TextBlock>(dialog, "MediaTrashUsage");
             await BooruTestSupport.WaitAsync(() => list.ItemCount == 2 && emptyBin.IsEffectivelyEnabled,
                 "both parked entries visible under Explicit ceiling");
-            Assert.False(hiddenNotice.IsVisible);
+            Assert.Equal(Texts.T("mediaTrash.usage", 2, SizeText.Format(MediaTrashPolicy.Size(rows))), usage.Text);
 
             // Lower the ceiling while the dialog is still open, then invoke bulk Empty directly.
             ceiling = BooruPostClaimRating.General;
@@ -707,12 +708,13 @@ public sealed class LegacyTrashWindowTests
             Assert.Contains(regularDownload.OriginalPath, listedPaths, StringComparison.Ordinal);
             Assert.DoesNotContain(explicitBooru.OriginalPath, listedPaths, StringComparison.Ordinal);
             Click(Find<Button>(prompt, "LegacyTrashPurgeAccept"));
-            await BooruTestSupport.WaitAsync(() => purged.Count == 1 && !list.IsVisible && hiddenNotice.IsVisible
+            await ConfirmFinalPurgeAsync(dialog, regularDownload);
+            await BooruTestSupport.WaitAsync(() => purged.Count == 1 && !list.IsVisible && !usage.IsVisible
                 && Find<Button>(dialog, "LegacyTrashClose").IsEffectivelyEnabled,
-                "only allowed entry purged and hidden entry counted neutrally");
+                "only allowed entry purged and no hidden counts shown");
             Assert.Same(regularDownload, Assert.Single(purged));
             Assert.Same(explicitBooru, Assert.Single(rows));
-            Assert.Equal(MediaLibraryCatalog.ContentBoundaryCount(1), hiddenNotice.Text);
+            Assert.Null(usage.Text);
             Assert.False(emptyBin.IsEnabled);
             Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
                 block => block.Name == "LegacyTrashOriginalPath");
@@ -724,13 +726,13 @@ public sealed class LegacyTrashWindowTests
                 "explicit entry visible again after raising ceiling");
             Click(emptyBin);
             prompt = await PromptAsync(dialog, "LegacyTrashPurgeConfirm");
-            ceiling = BooruPostClaimRating.General;
             Click(Find<Button>(prompt, "LegacyTrashPurgeAccept"));
-            await BooruTestSupport.WaitAsync(() => !list.IsVisible && hiddenNotice.IsVisible && Find<Button>(dialog, "LegacyTrashClose").IsEffectivelyEnabled,
+            await ConfirmFinalPurgeAsync(dialog, explicitBooru, () => ceiling = BooruPostClaimRating.General);
+            await BooruTestSupport.WaitAsync(() => !list.IsVisible && !usage.IsVisible && Find<Button>(dialog, "LegacyTrashClose").IsEffectivelyEnabled,
                 "explicit entry skipped on post-confirmation recheck");
             Assert.Single(purged);
             Assert.Same(explicitBooru, Assert.Single(rows));
-            Assert.Equal(MediaLibraryCatalog.ContentBoundaryCount(1), hiddenNotice.Text);
+            Assert.Null(usage.Text);
             Click(Find<Button>(dialog, "LegacyTrashClose"));
             await shown;
         }
@@ -794,6 +796,58 @@ public sealed class LegacyTrashWindowTests
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected original release."),
         CanPurge: true,
         InspectConflict: (_, _) => Task.FromResult(default(LegacyTrashConflictObservation)));
+
+    [Fact]
+    public void PermanentDeletionTargetsTheSelectedRowAndRequiresFinalConsent() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var first = Entry("first.bin", LegacyTrashPhase.Parked);
+        var second = Entry("second.bin", LegacyTrashPhase.Parked);
+        var rows = new List<LegacyTrashEntry> { first, second };
+        var actions = ReadOnly(() => rows.ToArray()) with { Purge = (entry, _) =>
+        {
+            Assert.Same(second, entry);
+            Assert.True(rows.Remove(entry));
+            return Task.CompletedTask;
+        } };
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(actions) { Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            var list = Find<ListBox>(dialog, "LegacyTrashEntries");
+            var delete = Find<Button>(dialog, "MediaTrashPurgeSelected");
+            await BooruTestSupport.WaitAsync(() => list.ItemCount == 2 && delete.IsEffectivelyEnabled, "trash ready");
+            list.SelectedItem = second;
+            Click(delete);
+            Window prompt = await PromptAsync(dialog, "LegacyTrashPurgeConfirm");
+            Assert.Equal(second.OriginalPath, Find<SelectableTextBlock>(prompt, "LegacyTrashPurgePaths").Text);
+            Click(Find<Button>(prompt, "LegacyTrashPurgeAccept"));
+            await ConfirmFinalPurgeAsync(dialog, second, () => Assert.Equal(2, rows.Count));
+            await BooruTestSupport.WaitAsync(() => rows.Count == 1 && delete.IsEffectivelyEnabled, "selected file deleted");
+            Assert.Same(first, Assert.Single(rows));
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+        }
+        finally { owner.Close(); }
+    });
+
+    private static async Task ConfirmFinalPurgeAsync(Window owner, LegacyTrashEntry expected, Action? beforeConfirm = null)
+    {
+        Window final = await PromptAsync(owner, "MediaTrashFinalConfirm");
+        Assert.Equal(expected.OriginalPath, Find<SelectableTextBlock>(final, "LegacyTrashPurgePaths").Text);
+        Assert.Contains(final.GetVisualDescendants().OfType<TextBlock>(), line =>
+            line.Text == Texts.T("mediaTrash.purgeReview", 1, SizeText.Format(expected.Snapshot.Evidence.Length)));
+        Button accept = Find<Button>(final, "MediaTrashFinalAccept");
+        var consent = Find<CheckBox>(final, "MediaTrashPurgeConsent");
+        Assert.NotEqual(true, consent.IsChecked);
+        Assert.False(accept.IsEnabled);
+        accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(final.IsVisible);
+        beforeConfirm?.Invoke();
+        consent.IsChecked = true;
+        Click(accept);
+    }
 
     private static Window OpenOwner()
     {

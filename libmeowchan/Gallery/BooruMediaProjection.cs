@@ -285,7 +285,7 @@ internal static class BooruMediaProjection
     internal static bool IsTheOriginalOf(MediaAssetReference asset, BooruPostKey identity) =>
         asset.Variant == BooruOriginalDownloadPlan.Variant && asset.MediaIdentifier == BooruMediaKey.Original(identity).StorageId;
 
-    private static MediaLibraryEntry EntryOf(BooruPostRecord record, string? directory, MediaAssetReference? asset)
+    internal static MediaLibraryEntry EntryOf(BooruPostRecord record, string? directory, MediaAssetReference? asset)
     {
         string postId = record.PostId;
         ResourceId thread = BooruMediaIdentity.Thread(record.Identity);

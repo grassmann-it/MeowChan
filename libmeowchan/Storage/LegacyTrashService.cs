@@ -151,6 +151,35 @@ internal sealed class LegacyTrashService
         return true;
     });
 
+    internal IReadOnlyList<LegacyTrashEntry> PurgeExpired(IEnumerable<LegacyTrashEntry> visible,
+        Func<MediaTrashPolicy> readPolicy, DateTimeOffset now, Action<LegacyTrashEntry, LegacyTrashEntry> authorize,
+        Action<Exception> onFailure, ProfileAdmissionToken admission, CancellationToken token)
+    {
+        if (!CanPurge) return [];
+        var policy = readPolicy();
+        List<LegacyTrashEntry> purged = new();
+        foreach (var approved in visible.Where(entry => policy.IsExpired(entry, now)).OrderBy(entry => entry.DeletedAt))
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                Purge(approved.Id, current =>
+                {
+                    if (!readPolicy().IsExpired(current, now))
+                        throw new InvalidDataException("This entry is no longer past the trash retention limit.");
+                    authorize(approved, current);
+                }, admission, token);
+                purged.Add(approved);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+                or InvalidOperationException or NotSupportedException or Microsoft.Data.Sqlite.SqliteException)
+            {
+                onFailure(error);
+            }
+        }
+        return purged;
+    }
+
     internal LegacyTrashReturnPreview PrepareReturn(Guid id, long displayedRecoveryRevision, string newName, CancellationToken token)
         => _lease.RunExclusive(() =>
     {

@@ -235,6 +235,7 @@ public partial class MainWindow
             var booruViewerBounds = _booruPage?.View.OpenViewerBounds;
             _isClosing = true;
             StopPluginRecoveryNotices();
+            StopMediaTrashRetention();
             _shutdownRunning = true;
             ClearInspectorPreviews();
             budget.Run("clipboard-monitor", StopClipboardMonitor);

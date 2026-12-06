@@ -105,5 +105,7 @@
   "gallery.post.associationPost": {"text": "#{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "gallery.quality.zoomPercent": {"text": "{0}%", "reason": "Number formatted with a percent sign matching locale convention."},
   "gallery.quality.dimensions": {"text": "{0} × {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
-  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."}
+  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "mediaTrash.deleteKey": {"text": "Delete", "reason": "Name printed on the Delete key."},
+  "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."}
 }

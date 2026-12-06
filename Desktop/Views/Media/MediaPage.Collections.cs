@@ -153,7 +153,6 @@ public sealed partial class MediaPage
             _terms.AddRange(terms.Where(term => term.Field is not (MediaFilterField.Name or MediaFilterField.In)));
             _threadTitle = thread is null ? null : _snapshot?.Entries.FirstOrDefault(entry => entry.Thread == thread)?.ThreadTitle
                 ?? "#" + thread.Thread;
-            ResetRejectsFilterState();
             SyncFilterControls();
         }
         finally { _localizing = false; }

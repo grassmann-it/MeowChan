@@ -5628,14 +5628,19 @@ an error. To make a new copy, select the same source file with **Import as manag
   permanent deletion the dialog reports the measured change in database size
   when available.
 
-To move a saved original instead of making a copy, open the context menu of an
-eligible file in **Media**, choose **Move existing file to trash…**, review
-the path and references, and confirm **Move to recycle bin**. MeowChan moves
-the file to a private folder on the same drive, so it still uses disk space.
-A file shared by multiple recorded occurrences stays in place. Use
-**Media → Managed images → Trash → Recycle bin for downloads and imports**,
-select the file and choose **Restore**. If its original path is occupied, the
-file stays in the recycle bin and nothing is overwritten.
+In **Media**, select one or more files and choose **Move to trash** in the
+selection bar or context menu. In the gallery, the trash button and the media
+context menu act on the displayed or right-clicked file. With the grid or gallery
+focused, press **Delete** or **⌘⌫** on macOS. Review the selection and confirm.
+The files still use space in a private folder on the same drive. Files shared
+by multiple recorded occurrences and files in protected folders stay in place.
+
+Use **Undo** in the notification, or open **Media → Trash**. The list shows
+where each file came from, its size and when it was moved. **Restore** returns
+the file to its original path if the path is free. The thread shows **In trash**
+until the file is restored or permanently deleted. **Previous entries to review**
+contains entries carried over from older versions. Review and move each file,
+or choose **Keep original** to remove its entry and leave the file in place.
 
 On Linux and macOS, if a file is replaced during the move and the replacement
 cannot be returned safely, MeowChan preserves both files. Select the conflict
@@ -5648,17 +5653,24 @@ Once the original is back in place, **Check and
 release original path…**, when offered, verifies the file and the empty parking
 folder before releasing the reservation.
 
-On Windows, **Empty recycle bin…** tries to permanently delete the parked files
-on the confirmed list. If a file’s original path is now occupied, that file stays
-in the bin, but others on the same list can still be deleted. Each successfully
-deleted file’s former path stays reserved. See [what that means for deleting
-archived threads](#permanently-deleting-archived-threads). Permanent deletion in
-this bin is unavailable on Linux and macOS.
+On Windows, choose **Delete permanently** for a selected file or **Empty recycle
+bin…** for the files shown. Both actions first show the count, total size and
+paths. Choose **Continue**, then acknowledge that the files cannot be restored
+and confirm. If an original path is occupied, that file stays in the trash.
+After permanent deletion, the former path remains reserved. See
+[what that means for deleting archived threads](#permanently-deleting-archived-threads).
+
+Under **Settings → Storage and limits**, set the trash size limit (20 GiB by
+default, 1–1024 GiB) and warning threshold (80% by default, 1–100%). The limit
+stops further moves when there is too little space in the trash. Windows checks
+for expired files periodically while MeowChan runs. The default is 30 days,
+the range is 0–365 days and 0 disables automatic deletion. Linux and macOS
+support moving and restoring files from this trash.
 
 **Settings → Storage and limits → Profile backups → Create a backup on next
 startup** includes managed images, including their Trash. Back up downloads and
 files parked on the original drive separately. The original profile retains
-control of its downloads-and-imports recycle bin after a restore. An unfinished
+control of its trash for saved originals after a restore. An unfinished
 move can defer the scheduled backup.
 
 ### Verwaltete Bilder und Papierkörbe
@@ -5684,14 +5696,21 @@ wähle dieselbe Quelldatei mit **Verwaltet importieren…** aus.
   unveränderten Originalbytes. Nach Kompression oder endgültiger Löschung
   meldet der Dialog die gemessene Änderung der Datenbankgröße, sofern verfügbar.
 
-Um eine vorhandene Datei zu verschieben, wähle bei einer geeigneten Fundstelle
-in **Medien** im Kontextmenü **Vorhandene Datei in den Papierkorb…**. Prüfe den
-Pfad und die Verweise und bestätige **In den Papierkorb verschieben**. Die Datei
-belegt im privaten Ordner auf demselben Datenträger weiterhin Speicherplatz.
-Eine Datei mit weiteren erfassten Fundstellen bleibt am bisherigen Ort.
-Öffne **Medien → Verwaltete Bilder → Papierkorb → Papierkorb für Downloads und
-Importe**, wähle die Datei und dann **Wiederherstellen**. Ist ihr ursprünglicher
-Pfad belegt, bleibt die Datei im Papierkorb und nichts wird überschrieben.
+Wähle in **Medien** eine oder mehrere Dateien aus und dann **In den Papierkorb**
+in der Auswahlzeile oder im Kontextmenü. In der Galerie gilt die Papierkorbtaste
+für das gezeigte Medium und das Kontextmenü für das angeklickte Medium. Mit Fokus
+auf dem Raster oder der Galerie geht es auch mit **Entf** beziehungsweise **⌘⌫**
+unter macOS. Prüfe die Auswahl und bestätige. Die Dateien belegen in einem
+privaten Ordner auf demselben Datenträger weiterhin Speicherplatz. Gemeinsam
+genutzte Dateien und Dateien in geschützten Ordnern bleiben am bisherigen Ort.
+
+Nutze **Rückgängig** im Hinweis oder öffne **Medien → Papierkorb**. Die Liste
+zeigt Herkunft, Größe und Löschdatum. **Wiederherstellen** bringt eine Datei an
+ihren ursprünglichen Ort zurück, wenn der Pfad frei ist. Im Thread erscheint
+**Im Papierkorb**, bis die Datei wiederhergestellt oder endgültig gelöscht
+wurde. Unter **Frühere Einträge zur Prüfung** findest du Einträge aus älteren
+Versionen. Prüfe und verschiebe die Datei oder entferne den Eintrag mit
+**Original behalten**.
 
 Wird die Datei unter Linux oder macOS beim Verschieben ausgetauscht und lässt
 sich die Ersatzdatei nicht sicher zurückgeben, bleiben beide Dateien erhalten.
@@ -5705,19 +5724,28 @@ Sobald das Original wieder am alten Pfad liegt, kann
 **Ursprünglichen Pfad prüfen und freigeben…** angeboten werden. Die Aktion prüft
 die Originaldatei und den leeren Ablageordner vor der Freigabe.
 
-Unter Windows versucht **Papierkorb leeren…**, die geparkten Dateien auf der
-bestätigten Liste endgültig zu löschen. Ist der ursprüngliche Pfad einer Datei
-inzwischen belegt, bleibt sie im Papierkorb, andere Dateien derselben Liste
-können aber gelöscht werden. Der frühere Pfad jeder erfolgreich gelöschten
-Datei bleibt reserviert. Siehe [Auswirkungen auf das Löschen von
-Archivthreads](#permanently-deleting-archived-threads). Unter Linux und macOS
-ist das endgültige Löschen in diesem Papierkorb nicht verfügbar.
+Unter Windows wählst du **Endgültig löschen** für eine ausgewählte Datei
+oder **Papierkorb leeren…** für die angezeigten Dateien. Prüfe Anzahl,
+Gesamtgröße und Pfade. Wähle **Weiter**, bestätige das Kontrollkästchen und
+dann die Löschaktion. Ist ein ursprünglicher Pfad inzwischen belegt, bleibt
+die betreffende Datei im Papierkorb. Nach erfolgreicher Löschung bleibt
+ihr früherer Pfad reserviert. Siehe [Auswirkungen auf das Löschen von
+Archivthreads](#permanently-deleting-archived-threads).
+
+Unter **Einstellungen → Speicher und Grenzen** stehen die maximale
+Papierkorbgröße (Standard 20 GiB, 1–1024 GiB) und die Warnschwelle (Standard
+80 %, 1–100 %). Reicht der Platz bis zur Größenobergrenze nicht aus, wird
+das weitere Verschieben gestoppt. Unter Windows prüft MeowChan regelmäßig
+während des Betriebs, welche Dateien das eingestellte Alter erreicht haben.
+Standard sind 30 Tage, der Bereich ist 0–365 Tage und 0 schaltet das
+automatische Löschen aus. Linux und macOS unterstützen das Verschieben und
+Wiederherstellen in diesem Papierkorb.
 
 **Einstellungen → Speicher und Grenzen → Profilsicherungen → Sicherung beim
 nächsten Start anlegen** sichert verwaltete Bilder samt ihrem Papierkorb.
 Sichere Downloads und geparkte Dateien auf dem ursprünglichen Datenträger
 separat. Das ursprüngliche Profil behält auch nach einer Wiederherstellung
-die Kontrolle über seinen Papierkorb für Downloads und Importe. Ein noch
+die Kontrolle über seinen Papierkorb für gespeicherte Originale. Ein noch
 ungeklärter Verschiebevorgang kann die Sicherung aufschieben.
 
 ## Clean up small archive threads

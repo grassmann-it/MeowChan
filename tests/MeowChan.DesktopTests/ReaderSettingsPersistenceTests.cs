@@ -26,6 +26,9 @@ public sealed class ReaderSettingsPersistenceTests
         yield return new object[] { nameof(Config.HiddenPostLimit), 10000, 1000, 100000 };
         yield return new object[] { nameof(Config.DeletionMarkLimit), 4096, 256, 100000 };
         yield return new object[] { nameof(Config.DeletionMarkFileLimitMiB), 2, 1, 32 };
+        yield return new object[] { nameof(Config.MediaTrashDays), 30, 0, 365 };
+        yield return new object[] { nameof(Config.MediaTrashGiB), 20, 1, 1024 };
+        yield return new object[] { nameof(Config.MediaTrashWarning), 80, 1, 100 };
         yield return new object[] { nameof(Config.ReadingHistoryLimit), 50, 10, 500 };
         yield return new object[] { nameof(Config.ReadingHistoryMenuEntries), 10, 3, 25 };
         yield return new object[] { nameof(Config.ReaderTextlessMediaWidth), 360, 120, 960 };

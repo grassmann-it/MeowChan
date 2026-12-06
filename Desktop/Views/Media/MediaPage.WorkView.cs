@@ -100,6 +100,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_filterAdd, "media.filter.add"); // M2: "+ Filter" behind the chips, shown with the row
         WorkViewElement.SetId(_untaggedLink, "media.status.untagged");
         WorkViewElement.SetId(_selectionText, "media.selection.status");
+        WorkViewElement.SetId(_selTrash, "media.selection.trash");
         WorkViewElement.SetId(_selGallery, "media.selection.gallery");
         WorkViewElement.SetId(_selSimilar, "media.selection.similar");
         WorkViewElement.SetId(_selCompare, CompareAction);

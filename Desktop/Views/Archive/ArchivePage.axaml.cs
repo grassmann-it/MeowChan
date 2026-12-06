@@ -48,6 +48,7 @@ public partial class ArchivePage : UserControl
     {
         internal TaskCompletionSource<IReadOnlyList<ArchiveAssetRow>> Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool Incomplete { get; set; }
+        internal IReadOnlyList<MediaLibraryEntry> Parked { get; set; } = [];
     }
 
     private MediaRead _mediaRead = new();
@@ -512,6 +513,14 @@ public partial class ArchivePage : UserControl
         }
     }
 
+    internal Func<ResourceId, CancellationToken, Task<IReadOnlyList<MediaLibraryEntry>>>? ReadParkedMedia { get; set; }
+
+    internal void RefreshParkedMedia(IEnumerable<ResourceId?> resources)
+    {
+        if (!_ended && _thread?.Summary.Id is { } resource && resources.Contains(resource))
+            OpenActions.Start(() => LoadThreadAsync(resource, resetPage: false), "media-trash.thread-refresh");
+    }
+
     private async Task LoadMediaAsync(ArchivedThreadView thread)
     {
         int request = ++_mediaRequest;
@@ -523,7 +532,7 @@ public partial class ArchivePage : UserControl
         try
         {
             RenderMedia();
-            (List<ArchiveAssetRow> assets, List<string> warnings) loaded = await Task.Run(async () =>
+            var loaded = await Task.Run(async () =>
             {
                 // A cancelled NAS operation may still be waiting in the OS. Keep at most one scan
                 // running; changing threads cancels queued scans without blocking local post reading.
@@ -532,6 +541,7 @@ public partial class ArchivePage : UserControl
                 {
                     List<ArchiveAssetRow> assets = new List<ArchiveAssetRow>();
                     List<string> warnings = new List<string>();
+                    bool hasReservedAssets = false;
                     foreach (string directory in thread.MediaDirectories.DistinctBy(CanonicalMediaDirectory, StringComparer.Ordinal))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
@@ -540,18 +550,26 @@ public partial class ArchivePage : UserControl
                             MediaAssetSnapshot manifest = await _openMedia(directory, cancellationToken).ConfigureAwait(false);
                             cancellationToken.ThrowIfCancellationRequested();
                             if (manifest.Warning != null) warnings.Add(manifest.Warning);
+                            hasReservedAssets |= manifest.HasReservedAssets;
                             for (int offset = 0; offset < manifest.Count; offset += 500)
                                 assets.AddRange(manifest.GetPage(offset, 500).Select(asset => new ArchiveAssetRow(manifest, asset)));
                         }
                         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                         catch (Exception exception) { warnings.Add(directory + ": " + exception.Message); }
                     }
-                    return (assets, warnings);
+                    IReadOnlyList<MediaLibraryEntry> parked = [];
+                    if (hasReservedAssets && ReadParkedMedia is { } readParked)
+                    {
+                        try { parked = await readParked(thread.Summary.Id, cancellationToken).ConfigureAwait(false); }
+                        catch (Exception error) when (DesktopSessionHost.IsMediaTrashError(error)) { }
+                    }
+                    return (assets, warnings, parked);
                 }
                 finally { _mediaGate.Release(); }
             }, cancellationToken);
             if (_ended || request != _mediaRequest) return;
             _assets = loaded.assets.AsReadOnly();
+            attempt.Parked = loaded.parked;
             attempt.Incomplete = loaded.warnings.Count > 0;
             OperationMessage("media", string.Join(Environment.NewLine, loaded.warnings), attempt.Incomplete);
         }
@@ -880,6 +898,8 @@ public partial class ArchivePage : UserControl
             MediaReadAttempt attempt = read.Attempt;
             IReadOnlyList<ArchiveAssetRow> assets = await attempt.Ready.Task.WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            if (attempt.Parked.Any(occurrence => LegacyTrashSelection.MatchesAttachment(occurrence, postId, attachment)))
+                throw new ArchiveAttachmentNotSavedException("mediaTrash.inTrash");
             ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(assets.Select(asset => asset.Manifest).Distinct(), resource, postId, attachment);
             if (resolved != null)
                 return (assets.First(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset), resolved.Binding);

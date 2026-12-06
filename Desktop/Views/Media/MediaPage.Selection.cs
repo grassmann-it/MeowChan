@@ -89,7 +89,7 @@ public sealed partial class MediaPage
         _selectionText.FontWeight = FontWeight.SemiBold;
         BuildSelectionEnd();
         // MP2: "Add to tagging queue" comes before "Tag together": choosing and queueing is the way into the Tagging page.
-        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selSimilar, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet, _selCopyTable, _checkCollection, _selInvert, _selMore })
+        foreach (Control control in new Control[] { _selTrash, _selQueue, _selTag, _selGallery, _selSimilar, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet, _selCopyTable, _checkCollection, _selInvert, _selMore })
         { control.VerticalAlignment = VerticalAlignment.Center; _selectionActions.Children.Add(control); }
         _selectionContext = new MatchContextLine(_selectionReason, () => !_selectionReason.IsVisible);
         Avalonia.Controls.Grid.SetColumn(_selectionContext, 1);
@@ -344,6 +344,7 @@ public sealed partial class MediaPage
             count == 1 ? "media.selection.editTags.hint" : "media.selection.tag.hint", PlatformKeyNames.MediaSelectionHowTo());
         UpdateQueueActions(ready, reason);
         SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
+        SetAction(_selTrash, ready && _moveTrash != null, reason, _moveTrash != null, "mediaTrash.moveHint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
         UpdateSelectionSimilar(count, ready, reason);
         UpdateSelectionCompare(count, ready, reason);
