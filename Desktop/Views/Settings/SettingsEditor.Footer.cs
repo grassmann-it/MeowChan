@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Avalonia.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -27,10 +28,10 @@ public partial class SettingsEditor
     public string FooterDisplaysLabel => Texts.T("settings.footer.displays");
     public string FooterNetworkLabel => IoStatsDisplay.NetworkTitle();
     public string FooterDiskLabel => IoStatsDisplay.DiskTitle();
-    public string FooterStatusLabel => Texts.T("settings.footer.statusLines");
+    public string FooterStatusLabel => Texts.T("settings.footer.statistics");
     public string FooterNetworkHint => Texts.T("settings.footer.network.hint");
     public string FooterDiskHint => Texts.T("settings.footer.disk.hint");
-    public string FooterStatusHint => Texts.T("settings.footer.statusLines.hint");
+    public string FooterStatusHint => Texts.T("settings.footer.statistics.hint");
     public string FooterIconsOnlyLabel => Texts.T("settings.footer.iconsOnly");
     public string FooterIconsOnlyHint => Texts.T("settings.footer.iconsOnly.hint");
     public string FooterStatusMinWidthLabel => Texts.T("settings.footer.statusMinWidth");
@@ -39,7 +40,7 @@ public partial class SettingsEditor
     public decimal FooterStatusMinWidthMinimum => Config.FooterStatusMinWidthMinimum;
     public decimal FooterStatusMinWidthMaximum => Config.FooterStatusMinWidthMaximum;
 
-    private bool _showFooterNetwork, _showFooterDisk, _showFooterStatus, _footerIconsOnly;
+    private bool _showFooterNetwork, _showFooterDisk, _footerIconsOnly;
     private decimal? _footerStatusMinWidth = Config.FooterStatusMinWidthDefault;
     public bool FooterIconsOnly
     {
@@ -66,10 +67,20 @@ public partial class SettingsEditor
         set => SetField(ref _showFooterDisk, value, nameof(ShowFooterDisk));
     }
 
-    public bool ShowFooterStatus
+    public IReadOnlyList<SettingsChoice> FooterStatisticsChoices { get; private set; } = [];
+    private SettingsChoice? _selectedFooterStatistics;
+    public SettingsChoice? SelectedFooterStatistics
     {
-        get => _showFooterStatus;
-        set => SetField(ref _showFooterStatus, value, nameof(ShowFooterStatus));
+        get => _selectedFooterStatistics;
+        set => SetField(ref _selectedFooterStatistics, value, nameof(SelectedFooterStatistics));
+    }
+
+    private FooterStatisticsMode FooterStatisticsSelection =>
+        Enum.TryParse(SelectedFooterStatistics?.Value, out FooterStatisticsMode mode) ? mode : _footerDisplaysBaseline.StatisticsMode;
+
+    private void SelectFooterStatistics(FooterStatisticsMode mode)
+    {
+        if (FooterStatisticsChoices.Count != 0) SelectedFooterStatistics = FooterStatisticsChoices[(int)mode];
     }
 
     // "Show Booru actions": the profile's Config.ShowBooruTools (the master of the Booru page and the Danbooru tools). It used to be the check box
@@ -119,7 +130,7 @@ public partial class SettingsEditor
     {
         ShowFooterNetwork = displays.Network;
         ShowFooterDisk = displays.Disk;
-        ShowFooterStatus = displays.Status;
+        SelectFooterStatistics(displays.StatisticsMode);
         FooterIconsOnly = displays.IconsOnly;
     }
 
@@ -142,13 +153,13 @@ public partial class SettingsEditor
         {
             if (ShowFooterNetwork == _footerDisplaysBaseline.Network) ShowFooterNetwork = displays.Network;
             if (ShowFooterDisk == _footerDisplaysBaseline.Disk) ShowFooterDisk = displays.Disk;
-            if (ShowFooterStatus == _footerDisplaysBaseline.Status) ShowFooterStatus = displays.Status;
+            if (FooterStatisticsSelection == _footerDisplaysBaseline.StatisticsMode) SelectFooterStatistics(displays.StatisticsMode);
             if (FooterIconsOnly == _footerDisplaysBaseline.IconsOnly) FooterIconsOnly = displays.IconsOnly;
         }
         _footerDisplaysBaseline = displays;
         RefreshToggleGroupBaseline(ShowFooterNetworkInput, displays.Network);
         RefreshToggleGroupBaseline(ShowFooterDiskInput, displays.Disk);
-        RefreshToggleGroupBaseline(ShowFooterStatusInput, displays.Status);
+        RefreshGroupBaseline(FooterStatisticsInput, ((int)displays.StatisticsMode).ToString(CultureInfo.InvariantCulture));
         RefreshToggleGroupBaseline(FooterIconsOnlyInput, displays.IconsOnly);
         QueueGroupSweep();
     }
@@ -171,7 +182,10 @@ public partial class SettingsEditor
         candidate.ShowBooruTools = ShowBooruActions;
         candidate.ShowFooterNetwork = ShowFooterNetwork;
         candidate.ShowFooterDisk = ShowFooterDisk;
-        candidate.ShowFooterStatus = ShowFooterStatus;
+        FooterStatisticsMode mode = FooterStatisticsSelection;
+        candidate.ShowFooterStatus = mode != FooterStatisticsMode.Off;
+        candidate.FooterStatisticsDetailed = mode == FooterStatisticsMode.Detailed
+            || mode == FooterStatisticsMode.Off && !_resetFooterDisplaysRequested && _footerDisplaysBaseline.Detailed;
         candidate.FooterIconsOnly = FooterIconsOnly;
         candidate.FooterStatusMinWidth = GetInteger(FooterStatusMinWidth, FooterStatusMinWidthLabel,
             Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum);
@@ -182,6 +196,19 @@ public partial class SettingsEditor
     {
         yield return (FooterStatusMinWidthInput, FooterStatusMinWidth, FooterStatusMinWidthLabel, Texts.T("settings.unitDip"),
             Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum, true);
+    }
+
+    private void RefreshFooterStatisticsChoices()
+    {
+        FooterStatisticsMode mode = FooterStatisticsSelection;
+        FooterStatisticsChoices =
+        [
+            new(nameof(FooterStatisticsMode.Off), Texts.T("settings.footer.statistics.off")),
+            new(nameof(FooterStatisticsMode.Compact), Texts.T("settings.footer.statistics.compact")),
+            new(nameof(FooterStatisticsMode.Detailed), Texts.T("settings.footer.statistics.detailed"))
+        ];
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(FooterStatisticsChoices)));
+        SelectFooterStatistics(mode);
     }
 
     private void RaiseFooterTextsChanged()

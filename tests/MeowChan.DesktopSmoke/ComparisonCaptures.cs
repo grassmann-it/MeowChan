@@ -572,9 +572,11 @@ internal static class ComparisonCaptures
             Point? position = first?.TranslatePoint(new Point(20, first.Bounds.Height / 2), window);
             Visual? hit = position.HasValue ? window.InputHitTest(position.Value) as Visual : null;
             DataGridRow? hitRow = hit as DataGridRow ?? hit?.FindAncestorOfType<DataGridRow>();
+            string summary = Texts.T("downloads.statusSummary", rows.Length, 0,
+                rows.Sum(row => (long)row.Queued), rows.Sum(row => (long)row.Active));
             return first?.Bounds.Height > 0 && ReferenceEquals(hitRow?.DataContext, rows[0])
-                && window.FindControl<TextBlock>("WorkspaceCounts")!.Text == Texts.T("downloads.statusSummary",
-                    rows.Length, 0, rows.Sum(row => (long)row.Queued), rows.Sum(row => (long)row.Active));
+                && ToolTip.GetTip(window.FindControl<Button>("WorkspaceStatisticsButton")!) is string tip
+                && tip.Split(Environment.NewLine).Contains(summary);
         });
         if (!window.UrlList.SequenceEqual(rows) || !ReferenceEquals(grid.SelectedItem, rows[0]))
             throw new InvalidOperationException("Changing the comparison view replaced its passive rows or selection.");

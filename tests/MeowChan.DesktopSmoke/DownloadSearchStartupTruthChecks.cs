@@ -207,7 +207,9 @@ internal static class DownloadSearchStartupTruthChecks
         TextBlock summary = C<TextBlock>(window, "DownloadSearchSummary");
         Require(summary.Text == expected, "Pending search claims a result: " + summary.Text);
         Require(AutomationProperties.GetName(summary) == expected, "Automation summary disagrees with pending search.");
-        Require(C<TextBlock>(window, "WorkspaceCounts").Text == expected, "Pending session claims complete totals.");
+        Require(ToolTip.GetTip(C<Button>(window, "WorkspaceStatisticsButton")) is string tip
+            && tip.Split(Environment.NewLine)[0] == expected
+            && !C<Control>(window, "WorkspaceCounts").IsVisible, "Pending session claims complete totals.");
         Require(Equals(C<TabItem>(window, "ThreadsTab").Header, Texts.T("downloads.threads"))
             && Equals(C<TabItem>(window, "BoardsTab").Header, Texts.T("downloads.boards")), "Pending tab claims a count.");
         foreach (string name in new[] { "ThreadsEmptyState", "BoardsEmptyState" })

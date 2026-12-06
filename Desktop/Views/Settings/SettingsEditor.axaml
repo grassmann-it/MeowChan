@@ -437,9 +437,13 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="ShowFooterStatusFieldLabel" Text="{Binding FooterStatusLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock x:Name="FooterStatisticsFieldLabel" Text="{Binding FooterStatusLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding FooterStatusHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ToggleSwitch x:Name="ShowFooterStatusInput" IsChecked="{Binding ShowFooterStatus, Mode=TwoWay}" AutomationProperties.Name="{Binding FooterStatusLabel}" AutomationProperties.HelpText="{Binding FooterStatusHint}" ToolTip.Tip="{Binding FooterStatusHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=ShowFooterStatusFieldLabel}" />
+                            <ComboBox x:Name="FooterStatisticsInput" ItemsSource="{Binding FooterStatisticsChoices}" SelectedItem="{Binding SelectedFooterStatistics, Mode=TwoWay}" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=FooterStatisticsFieldLabel}" AutomationProperties.Name="{Binding FooterStatusLabel}" AutomationProperties.HelpText="{Binding FooterStatusHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">

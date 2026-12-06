@@ -153,13 +153,13 @@ public sealed class DownloadsLayoutPolishTests
     {
         XDocument window = LoadMainWindow();
 
-        foreach (string name in new[] { "WorkspaceStatus", "WorkspaceStoreWarning", "WorkspaceCounts", "FooterNetworkRate", "FooterDiskRate" })
+        foreach (string name in new[] { "WorkspaceStatus", "WorkspaceStatusProgress", "WorkspaceStoreWarning", "FooterNetworkRate", "FooterDiskRate" })
         {
             XElement element = Named(window, name);
             Assert.Equal("{DynamicResource Workspace.Text.Meta}", (string?)element.Attribute("FontSize"));
         }
 
-        foreach (string name in new[] { "WorkspaceStatus", "WorkspaceStoreWarningButton", "WorkspaceCounts", "FooterNetworkRate", "FooterDiskRate", "WorkspaceModeComboBox" })
+        foreach (string name in new[] { "WorkspaceStatisticsButton", "WorkspaceStoreWarningButton", "FooterNetworkRate", "FooterDiskRate", "WorkspaceModeComboBox" })
         {
             XElement element = Named(window, name);
             Assert.Contains("tip-above", ClassesOf(element));

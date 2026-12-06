@@ -183,14 +183,17 @@ public partial class SettingsEditor
         RefreshGroupHeaders();
     }
 
-    private void RefreshToggleGroupBaseline(ToggleButton input, bool confirmed)
+    private void RefreshToggleGroupBaseline(ToggleButton input, bool confirmed) =>
+        RefreshGroupBaseline(input, ToggleValue(confirmed));
+
+    private void RefreshGroupBaseline(Control input, string value)
     {
         if (_groupSlots == null) return;
         foreach (GroupSlot slot in _groupSlots)
         {
             int index = Array.IndexOf(slot.Inputs, input);
             if (index < 0) continue;
-            slot.Baseline[index] = ToggleValue(confirmed);
+            slot.Baseline[index] = value;
             return;
         }
     }

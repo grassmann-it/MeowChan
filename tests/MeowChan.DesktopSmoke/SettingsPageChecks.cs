@@ -391,7 +391,7 @@ internal static class SettingsPageChecks
                 body.Offset = new Vector(0, 0);
                 Border footer = editor.FindControl<Grid>("SettingsFooter")!.Parent as Border
                     ?? throw new InvalidOperationException("The settings footer lost its border.");
-                Border status = (Border)window.FindControl<TextBlock>("WorkspaceStatus")!.Parent!.Parent!;
+                Border status = window.FindControl<Border>("WorkspaceStatusBar")!;
                 await Program.WaitUntilAsync(() => InViewport(window, editor.FindControl<Button>("SaveSettingsButton")!)
                     && InViewport(window, editor.FindControl<Button>("CancelSettingsButton")!));
                 window.UpdateLayout();

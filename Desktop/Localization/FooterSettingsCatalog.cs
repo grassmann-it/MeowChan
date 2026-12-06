@@ -1,18 +1,19 @@
 namespace MeowChan.Desktop.Localization;
 
-// Texts of the footer group on the settings page (F1, Settings › Appearance › Footer): the heading, the explanation, the Booru hint, the check
-// box of a page, the move buttons, "Reset to default" and the announcements. Prefix reserved for this catalog: settings.footer.*. Counts and page
-// names stand in placeholders, so no language needs plural variants.
+// Settings › Appearance › Footer, and the activity summary in the footer itself.
 internal static class FooterSettingsCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("settings.footer.title", "Footer", "Fußleiste"),
         ("settings.footer.displays", "Footer displays", "Fußleistenanzeigen"),
-        ("settings.footer.statusLines", "Status lines", "Statuszeilen"),
+        ("settings.footer.statistics", "Footer statistics", "Statistik in der Fußleiste"),
+        ("settings.footer.statistics.hint", "Compact shows current activity as icons and counts. Detailed adds labels where space allows and shows active media limits.", "Kompakt zeigt laufende Vorgänge als Symbole und Zahlen. Ausführlich ergänzt bei Platz die Beschriftungen und zeigt wirksame Medienlimits."),
+        ("settings.footer.statistics.off", "Off", "Aus"),
+        ("settings.footer.statistics.compact", "Compact", "Kompakt"),
+        ("settings.footer.statistics.detailed", "Detailed", "Ausführlich"),
         ("settings.footer.network.hint", "Show download and upload rates in the footer.", "Zeigt Download- und Uploadraten in der Fußleiste an."),
         ("settings.footer.disk.hint", "Show disk read and write rates in the footer.", "Zeigt die Lese- und Schreibraten des Datenträgers in der Fußleiste an."),
-        ("settings.footer.statusLines.hint", "Show the current download status and activity counts in the footer.", "Zeigt den aktuellen Downloadstatus und die Aktivitätszähler in der Fußleiste an."),
         ("settings.footer.iconsOnly", "Footer buttons as icons only", "Fußleistenknöpfe nur als Symbole"),
         ("settings.footer.iconsOnly.hint", "Shows only icons in the bottom band, like a compact tool bar. Names and keyboard shortcuts stay in the tooltips and for screen readers.", "Zeigt im unteren Band nur Symbole, wie in einer schmalen Werkzeugleiste. Namen und Tastenkürzel bleiben in den Kurzinfos und für Bildschirmleser erhalten."),
         ("settings.footer.statusMinWidth", "Minimum width of the status area", "Mindestbreite des Statusbereichs"),
@@ -30,5 +31,12 @@ internal static class FooterSettingsCatalog
         ("settings.footer.reset.hint", "Sets the footer buttons and their order back to the default.", "Setzt die Knöpfe der Fußleiste und ihre Reihenfolge auf den Standard zurück."),
         ("settings.footer.position", "{0}: position {1} of {2}", "{0}: Position {1} von {2}"),
         ("settings.footer.shortcut", "{0} shortcut: {1}", "Tastenkürzel für {0}: {1}"),
+        ("footer.statistics.open", "Open {0}", "{0} öffnen"),
+        ("footer.statistics.storage", "Checking storage", "Speicherprüfung"),
+        ("footer.statistics.progress", "{0:N0}/{1:N0}", "{0:N0}/{1:N0}"),
+        ("footer.statistics.problems", "Problems", "Probleme"),
+        ("footer.statistics.active", "Active downloads", "Aktive Downloads"),
+        ("footer.statistics.queued", "Queued", "Wartend"),
+        ("footer.statistics.limit", "Media limit", "Medienlimit"),
     };
 }

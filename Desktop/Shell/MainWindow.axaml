@@ -768,13 +768,21 @@
                  switches the third column between Auto and Star so navigation is centered whenever both wings have room. -->
             <Grid x:Name="WorkspaceBandGrid" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
             <Border x:Name="WorkspaceStatusBar" Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Stretch" ClipToBounds="True">
-                <!-- Narrow-window sweep (16.11.2026): one row that never runs past the window. The state stays at the left and takes the room left
-                     over (FillFirst), the update notice, the limit warning and the counters stand at the right; when the row is too wide the
-                     widest of them shortens first and ends in an ellipsis with its full text as tooltip (ShrinkRowPanel). A grid with Auto columns
-                     let a long counter line push the state to zero and run past the window edge. MainWindow.Updates inserts the update notice
-                     as the second item. -->
                 <controls:ShrinkRowPanel x:Name="WorkspaceStatusRow" FillFirst="True" Spacing="{StaticResource Workspace.Space.12}" VerticalAlignment="Center">
-                    <TextBlock x:Name="WorkspaceStatus" Classes="muted tip-above" FontSize="{DynamicResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Button x:Name="WorkspaceStatisticsButton" Classes="nav footer-statistics tip-above" Padding="4,2" MinWidth="0" MinHeight="0"
+                            HorizontalAlignment="Left" VerticalAlignment="Center" ToolTip.ShowOnDisabled="True" Click="OnFooterStatisticsClick">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.4}" IsHitTestVisible="False"
+                              AutomationProperties.AccessibilityView="Raw">
+                            <ContentControl x:Name="WorkspaceStatisticsIcon" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <controls:FooterStatisticsLine x:Name="WorkspaceOperation" IsVisible="False">
+                                    <TextBlock x:Name="WorkspaceStatusProgress" Classes="tnum" FontSize="{DynamicResource Workspace.Text.Meta}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="WorkspaceStatus" FontSize="{DynamicResource Workspace.Text.Meta}" VerticalAlignment="Center" />
+                                </controls:FooterStatisticsLine>
+                                <controls:FooterStatisticsLine x:Name="WorkspaceCounts" IsVisible="False" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
                     <!-- Warns from 75 percent of the favorites, thread favorites and ratings limits and names the setting. -->
                     <!-- A link button (dead-affordance audit): a click opens the setting that raises the limit, Settings > Storage and limits. The text keeps its name. -->
                     <Button x:Name="WorkspaceStoreWarningButton" Classes="link tip-above" IsVisible="False" MaxWidth="560" Padding="0" MinHeight="0" VerticalAlignment="Center"
@@ -782,7 +790,6 @@
                         <TextBlock x:Name="WorkspaceStoreWarning" FontSize="{DynamicResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource Workspace.Warning}" AutomationProperties.LiveSetting="Polite" />
                     </Button>
-                    <TextBlock x:Name="WorkspaceCounts" Classes="muted tnum tip-above" FontSize="{DynamicResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <TextBlock x:Name="FooterNetworkRate" Classes="muted tnum tip-above" FontSize="{DynamicResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="False" />
                     <TextBlock x:Name="FooterDiskRate" Classes="muted tnum tip-above" FontSize="{DynamicResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="False" />
                 </controls:ShrinkRowPanel>

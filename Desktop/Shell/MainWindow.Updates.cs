@@ -30,9 +30,8 @@ public partial class MainWindow
     private void InitializeUpdates()
     {
         // A compact, keyboard-accessible status action is present in every workspace mode.
-        // The status row (ShrinkRowPanel) shortens its widest item first: the notice stands second, after the state and before the
-        // limit warning and the counters. (The former grid gave the notice the warning's column, so the two overlapped.)
-        if (this.FindControl<TextBlock>("WorkspaceStatus")?.Parent is Panel status)
+        // The notice follows the statistics button and precedes the storage-limit warning.
+        if (this.FindControl<Panel>("WorkspaceStatusRow") is { } status)
         {
             _updateNotice = new Button
             {
