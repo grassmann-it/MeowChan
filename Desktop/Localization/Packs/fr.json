@@ -7213,6 +7213,14 @@
     "budgets.photoHashDecodeMiB": "Similarité photo : budget de tampon du décodeur (MiB)",
     "budgets.photoHashDecodeMiBHint": "Mémoire tampon native estimée maximale réservée pour l’ensemble des tâches de similarité photo en cours. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similarité photo : limite du cache d’index (MiB)",
-    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "budgets.filenameSearchPageSize": "Recherche par nom de fichier : lignes par page",
+    "budgets.filenameSearchPageSizeHint": "Nombre de correspondances de noms d’origine que la recherche de noms d’archive affiche à la fois avant pagination. Les grandes pages demandent plus de mémoire pendant la navigation. Par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "Recherche par hash de média : lignes par page",
+    "budgets.mediaHashSearchPageSizeHint": "Lignes que la recherche de hash SHA-256 des médias affiche à la fois avant pagination. Par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "Alternatives de médias : entrées par page",
+    "budgets.mediaConflictsPageSizeHint": "Nombre d’alternatives de médias enregistrées (conflits) que la fenêtre charge par page. Les grandes pages chargent plus de lignes à la fois. Par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "Vérification locale des fichiers : constats par page",
+    "budgets.archiveLocalFileCheckPageSizeHint": "Nombre de constats de la vérification locale des fichiers d’archive listés par page. Par défaut : {0}. Plage : {1}–{2}."
   }
 }

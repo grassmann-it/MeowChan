@@ -7080,6 +7080,14 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "budgets.filenameSearchPageSize": "파일 이름 검색: 페이지당 행 수",
+    "budgets.filenameSearchPageSizeHint": "아카이브 파일 이름 검색이 페이지를 넘기기 전에 한 번에 표시하는 원본 이름 일치 행 수입니다. 큰 페이지는 탐색 중에 더 많은 메모리를 사용합니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "미디어 해시 검색: 페이지당 행 수",
+    "budgets.mediaHashSearchPageSizeHint": "미디어 SHA-256 해시 검색이 페이지를 넘기기 전에 한 번에 표시하는 행 수입니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "미디어 대안: 페이지당 항목 수",
+    "budgets.mediaConflictsPageSizeHint": "대화상자가 한 페이지에 읽어들이는 기록된 미디어 대안(충돌) 수입니다. 큰 페이지는 한 번에 더 많은 행을 읽어들입니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "로컬 파일 검사: 페이지당 결과 수",
+    "budgets.archiveLocalFileCheckPageSizeHint": "아카이브 로컬 파일 검사의 결과를 한 페이지에 나열하는 수입니다. 기본값: {0}. 범위: {1}–{2}."
   }
 }

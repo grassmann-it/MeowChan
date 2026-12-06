@@ -7080,6 +7080,14 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "budgets.filenameSearchPageSize": "ファイル名検索:1ページの行数",
+    "budgets.filenameSearchPageSizeHint": "アーカイブのファイル名検索がページ分割前に一度に表示する元ファイル名の一致行数。大きなページはスクロール中により多くのメモリーを使います。既定:{0}。範囲:{1}–{2}。",
+    "budgets.mediaHashSearchPageSize": "メディアハッシュ検索:1ページの行数",
+    "budgets.mediaHashSearchPageSizeHint": "メディアのSHA-256ハッシュ検索がページ分割前に一度に表示する行数。既定:{0}。範囲:{1}–{2}。",
+    "budgets.mediaConflictsPageSize": "メディアの代替:1ページの項目数",
+    "budgets.mediaConflictsPageSizeHint": "記録されたメディアの代替(コンフリクト)をダイアログが1ページに読み込む件数。大きなページは一度に多くの行を読み込みます。既定:{0}。範囲:{1}–{2}。",
+    "budgets.archiveLocalFileCheckPageSize": "ローカルファイル検査:1ページの件数",
+    "budgets.archiveLocalFileCheckPageSizeHint": "アーカイブのローカルファイル検査の結果を1ページに一覧する件数。既定:{0}。範囲:{1}–{2}。"
   }
 }

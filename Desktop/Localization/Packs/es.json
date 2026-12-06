@@ -7213,6 +7213,14 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "budgets.filenameSearchPageSize": "Búsqueda por nombre de archivo: filas por página",
+    "budgets.filenameSearchPageSizeHint": "Cuántas coincidencias de nombres originales muestra a la vez la búsqueda de nombres del archivo antes de paginar. Las páginas más grandes necesitan más memoria al navegar. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "Búsqueda por hash de medio: filas por página",
+    "budgets.mediaHashSearchPageSizeHint": "Filas que muestra a la vez la búsqueda de hashes SHA-256 de medios antes de paginar. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "Alternativas de medios: entradas por página",
+    "budgets.mediaConflictsPageSizeHint": "Cuántas alternativas de medios registradas (conflictos) carga el cuadro de diálogo por página. Las páginas más grandes cargan más filas a la vez. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "Comprobación local de archivos: resultados por página",
+    "budgets.archiveLocalFileCheckPageSizeHint": "Cuántos resultados de la comprobación local de archivos del archivo se enumeran por página. Predeterminado: {0}. Rango: {1}–{2}."
   }
 }

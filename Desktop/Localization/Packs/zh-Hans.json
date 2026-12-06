@@ -7080,6 +7080,14 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "budgets.filenameSearchPageSize": "文件名搜索：每页行数",
+    "budgets.filenameSearchPageSizeHint": "归档文件名搜索在翻页前一次显示的原始文件名匹配行数。较大的页面在浏览时占用更多内存。默认：{0}。范围：{1}–{2}。",
+    "budgets.mediaHashSearchPageSize": "媒体哈希搜索：每页行数",
+    "budgets.mediaHashSearchPageSizeHint": "媒体 SHA-256 哈希搜索在翻页前一次显示的行数。默认：{0}。范围：{1}–{2}。",
+    "budgets.mediaConflictsPageSize": "媒体替代项：每页条目数",
+    "budgets.mediaConflictsPageSizeHint": "对话框每页加载的已记录媒体替代项（冲突）数量。较大的页面一次加载更多行。默认：{0}。范围：{1}–{2}。",
+    "budgets.archiveLocalFileCheckPageSize": "本地文件检查：每页结果数",
+    "budgets.archiveLocalFileCheckPageSizeHint": "归档本地文件检查每页列出的结果数量。默认：{0}。范围：{1}–{2}。"
   }
 }

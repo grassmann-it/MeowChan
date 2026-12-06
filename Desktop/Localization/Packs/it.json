@@ -7219,6 +7219,14 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.filenameSearchPageSize": "Ricerca per nome file: righe per pagina",
+    "budgets.filenameSearchPageSizeHint": "Quante corrispondenze di nomi originali mostra insieme la ricerca dei nomi nell'archivio prima di passare alla pagina successiva. Le pagine più grandi richiedono più memoria durante lo scorrimento. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.mediaHashSearchPageSize": "Ricerca per hash dei media: righe per pagina",
+    "budgets.mediaHashSearchPageSizeHint": "Righe che la ricerca degli hash SHA-256 dei media mostra insieme prima di passare alla pagina successiva. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.mediaConflictsPageSize": "Alternative dei media: voci per pagina",
+    "budgets.mediaConflictsPageSizeHint": "Quante alternative dei media registrate (conflitti) carica la finestra per pagina. Le pagine più grandi caricano più righe insieme. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.archiveLocalFileCheckPageSize": "Verifica locale dei file: risultati per pagina",
+    "budgets.archiveLocalFileCheckPageSizeHint": "Quanti risultati della verifica locale dei file archiviati vengono elencati per pagina. Predefinito: {0}. Intervallo: {1}–{2}."
   }
 }
