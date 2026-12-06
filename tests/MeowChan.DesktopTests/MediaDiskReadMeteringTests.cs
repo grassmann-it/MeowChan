@@ -83,6 +83,56 @@ public sealed class MediaDiskReadMeteringTests
         }
     });
 
+    [Fact]
+    public void GalleryReportsTheImageLimitForAnOversizedStaticWebp() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        const string name = "static-webp";
+        const int miB = 1 << 20;
+        const long length = 129L * miB;
+        string directory = Directory.CreateDirectory(Path.Combine(temp.Path, name)).FullName;
+        string file = name + ".webp";
+        await using (var output = File.Create(Path.Combine(directory, file)))
+        {
+            // Only the bounded container probe is reached before the image-limit rejection.
+            // VP8X without the animation flag classifies this as a still WebP.
+            byte[] header = new byte[30];
+            "RIFF"u8.CopyTo(header);
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(4), checked((uint)(length - 8)));
+            "WEBP"u8.CopyTo(header.AsSpan(8));
+            "VP8X"u8.CopyTo(header.AsSpan(12));
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(16), 10);
+            output.SetLength(length);
+            output.Position = 0;
+            await output.WriteAsync(header);
+        }
+        GalleryEntry entry = await RegisterImageEntryAsync(temp.Path, directory, name, file);
+        Assert.Equal(length, entry.Asset.Length);
+
+        Config.MediaDecoderOptions prior = Config.MediaDecoderOptions.Current;
+        await using GalleryViewer viewer = new();
+        Window window = new() { Width = 640, Height = 480, Content = viewer };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            TextBlock status = SidePanelDesignTests.ById<TextBlock>(viewer, "GalleryStatus");
+            Image image = SidePanelDesignTests.ById<Image>(viewer, "GalleryImage");
+            Config settings = new() { GalleryImageFileMiB = 128, GalleryAnimationFileMiB = 64 };
+            Config.MediaDecoderOptions.Configure(settings.GetMediaDecoderOptions());
+            await viewer.ShowAsync(entry, CancellationToken.None);
+            Assert.Null(image.Source);
+            Assert.Equal(Texts.T("gallery.image.error.configuredFileLimit", 128), status.Text);
+            Assert.NotEqual(Texts.T("gallery.animation.fileLimit", 64), status.Text);
+        }
+        finally
+        {
+            Config.MediaDecoderOptions.Configure(prior);
+            window.Close();
+        }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

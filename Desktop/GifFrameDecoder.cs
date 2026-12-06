@@ -202,8 +202,9 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     private static async Task<GifFrameDecoder?> OpenWebpAnimationAsync(GalleryEntry entry, DecoderLimits limits, CancellationToken token, bool allowStillFallback)
     {
         // Still WebP follows the image file limit; only animations are subject to the playback limit.
-        if (entry.Asset.Length < 0 || entry.Asset.Length > Math.Max(limits.ImageBytes, limits.AnimationBytes))
-            ValidateSourceLength(entry.Asset.Length, limits);
+        // Keep the bounded header probe ahead of the limit choice so an oversized still image is
+        // reported by the image decoder with its own configured limit.
+        if (entry.Asset.Length < 0) ValidateSourceLength(entry.Asset.Length, limits);
         bool gateHeld = false;
         try
         {
