@@ -59,7 +59,6 @@ internal partial class FirstRunSetupWindow : Window
         SetupEmptyState.IsCompact = true;
         DialogFooter.Fill(DialogFrameFooter, SetupAcceptButton, [SetupLaterButton], SetupStatus);
         CommandBindings.ShowIconBeforeText(SetupBrowseButton, "folder");
-        CommandBindings.ShowIconBeforeText(SetupEmptyAction, "folder");
         CommandBindings.ShowIconBeforeText(SetupCheckButton, "search");
         CommandBindings.ShowIconBeforeText(SetupCancelCheckButton, "x-circle", wrapLabel: true);
         CommandBindings.ShowIconBeforeText(SetupLaterButton, "skip-forward", wrapLabel: true);
@@ -159,12 +158,6 @@ internal partial class FirstRunSetupWindow : Window
         if (!_initializing && !_closed) SynchronizeDraft();
     }
 
-    private void OnEmptyStateFolderFocus(object? sender, RoutedEventArgs e)
-    {
-        SetupFolderInput.Focus();
-        SetupFolderInput.SelectAll();
-    }
-
     private void RefreshPreview()
     {
         DownloadDestinationResult syntax = DownloadDestinationValidator.Normalize(_draft.Current.Folder, _baseline.DownloadPathBaseDirectory);
@@ -174,6 +167,10 @@ internal partial class FirstRunSetupWindow : Window
         SetupBandwidthUnlimited.IsVisible = FirstRunSetupCoordinator.TryParseBandwidth(_draft.Current.Bandwidth,
             _inputCulture, out long bandwidth) && bandwidth == 0;
         RefreshParallelLimitPreview();
+        // A-FR: the compact welcome band is the empty state of the path draft. It yields as
+        // soon as a path text exists, so the empty path keeps exactly one focusable entry to
+        // fill it (the auto-focused input) beside the named Browse and Check actions.
+        SetupEmptyState.IsVisible = string.IsNullOrWhiteSpace(_draft.Current.Folder);
     }
 
     private void RefreshParallelLimitPreview()
@@ -200,7 +197,6 @@ internal partial class FirstRunSetupWindow : Window
         SetupEmptyState.Title = Texts.T("emptyState.welcome.title");
         SetupEmptyDescription.Text = Texts.T("emptyState.welcome.description");
         SetupEmptyState.RefreshAutomation();
-        SetActionLabel(SetupEmptyAction, "emptyState.welcome.action");
         SetupFolderLabel.Text = Texts.T("settings.downloadPath");
         SetupBandwidthLabel.Text = Texts.T("setup.bandwidth");
         SetupBandwidthHint.Text = Texts.T("settings.bandwidthHint");
