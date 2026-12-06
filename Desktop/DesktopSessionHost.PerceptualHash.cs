@@ -539,18 +539,24 @@ internal sealed partial class DesktopSessionHost
 
     private void DropPhotoCaches(bool dropStore)
     {
-        _photoPostersCompleted = default;
-        DropPhotoProjection();
-        _photoManifests.Clear();
-        _photoVerified.Clear();
-        _posterVerified.Clear();
-        _photoStore?.ClearWarm();
-        lock (_photoSync) _photoSkipped.Clear();
-        _photoFailures = new();
-        if (dropStore)
+        lock (_photoSync)
         {
-            _photoStore = null;
-            _photoStoreBudget = default;
+            // A search in the tray can be starting just as the worker handles the hide.
+            // Its finally queues the drop again when all readers have gone.
+            if (!dropStore && _photoSearchTokens.Count != 0) return;
+            _photoPostersCompleted = default;
+            DropPhotoProjection();
+            _photoManifests.Clear();
+            _photoVerified.Clear();
+            _posterVerified.Clear();
+            _photoStore?.ClearWarm();
+            _photoSkipped.Clear();
+            _photoFailures = new();
+            if (dropStore)
+            {
+                _photoStore = null;
+                _photoStoreBudget = default;
+            }
         }
         PhotoCachesDroppedForTests?.Invoke(dropStore);
     }
@@ -970,11 +976,12 @@ internal sealed partial class DesktopSessionHost
             if (source.Sha == null || BooruMediaIdentity.IsBooruThread(source.Thread) && !ReadLocalMediaBoundary().Allows(source.Thread))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
             var published = TryReadPublishedPhotos(generation, token);
-            var (store, frame) = published != null ? (published.Store, published.Frame)
+            using var publishedLease = published?.Frame.Index.TryRetain();
+            var (store, frame) = publishedLease != null ? (published!.Store, published.Frame)
                 : await PrepareForegroundPhotos(options, generation, token).WaitAsync(token).ConfigureAwait(false);
             if (store == null || frame == null) return PhotoStatus(PhotoHashSearchStatus.IndexUnavailable, generation);
-            using var projection = frame.Index.TryRetain();
-            if (projection == null)
+            using var preparedLease = publishedLease == null ? frame.Index.TryRetain() : null;
+            if (publishedLease == null && preparedLease == null)
             {
                 CheckPhotoCurrent(generation, token);
                 return PhotoStatus(PhotoHashSearchStatus.IndexUnavailable, generation);
