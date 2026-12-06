@@ -43,10 +43,10 @@ internal sealed record SimilarPhotosServices(
     Func<Action, IDisposable>? SubscribeContentChanged,
     Func<MediaLibraryEntry, bool>? AllowsEntry,
     Func<MediaLibraryEntry, BooruPreviewTreatment>? PreviewTreatment,
-    Func<MediaLibraryEntry, CancellationToken, Task<Bitmap?>>? DecodeThumbnailAsync,
+    Func<MediaLibraryEntry, long, CancellationToken, Task<Bitmap?>>? DecodeThumbnailAsync,
     Action<Bitmap>? ReleaseThumbnail,
-    Func<MediaLibraryEntry, Task>? OpenEntryAsync,
-    Func<MediaLibraryEntry, Task>? ShowInThreadAsync,
+    Func<MediaLibraryEntry, long, CancellationToken, Task>? OpenEntryAsync,
+    Func<MediaLibraryEntry, long, CancellationToken, Task>? ShowInThreadAsync,
     Action? OpenSettings,
     string? SourceName = null);
 
@@ -132,6 +132,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _thumbnailGate = new(4, 4);
     private readonly List<SimilarPhotoRowView> _rows = new();
+    private string? _sourceName;
     private CancellationTokenSource? _activeRunCts;
     private IDisposable? _contentChangedSubscription;
     private int _disposed;
@@ -211,6 +212,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     internal SimilarPhotosWindow(SimilarPhotosServices services)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
+        _sourceName = _services.SourceName;
         Name = "SimilarPhotosWindow";
         AutomationProperties.SetAutomationId(this, Name);
         DialogWindow.Configure(this, DialogSize.L, modal: false);
@@ -339,6 +341,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private void OnContentChanged()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        Volatile.Write(ref _sourceName, null);
         Interlocked.Increment(ref _revocationVersion);
         CancelActiveRunTokenOnly();
         if (Dispatcher.UIThread.CheckAccess())
@@ -350,6 +353,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private void WithdrawDisplayedResults()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        Volatile.Write(ref _sourceName, null);
         _searchRevision++;
         CancelAndReplaceActiveRun(createNew: false);
         ClearRows();
@@ -358,6 +362,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _state = SimilarPhotosViewState.Withdrawn;
         _actionStatus.IsVisible = false;
         _actionStatus.Text = string.Empty;
+        UpdateWindowTitle();
         ApplyStateText();
     }
 
@@ -399,6 +404,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 PhotoHashSearchStatus.IndexUnavailable => SimilarPhotosViewState.IndexUnavailable,
                 _ => SimilarPhotosViewState.Failed
             };
+            if (result.Status == PhotoHashSearchStatus.SourceUnavailable)
+            {
+                Volatile.Write(ref _sourceName, null);
+                UpdateWindowTitle();
+            }
 
             if (result.Status is PhotoHashSearchStatus.Ready or PhotoHashSearchStatus.Indexing && result.Matches.Count > 0)
             {
@@ -417,8 +427,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                         _services.ReleaseThumbnail,
                         canOpen: _services.OpenEntryAsync != null,
                         canShowInThread: !match.Entry.IsCatalogMedium && match.Entry.PostId != null && _services.ShowInThreadAsync != null,
-                        open: () => OpenMatchAsync(match.Entry, result.ContentGeneration, revision, revocation),
-                        showInThread: () => ShowMatchInThreadAsync(match.Entry, result.ContentGeneration, revision, revocation),
+                        open: () => OpenMatchAsync(match.Entry, result.ContentGeneration, revision, revocation, token),
+                        showInThread: () => ShowMatchInThreadAsync(match.Entry, result.ContentGeneration, revision, revocation, token),
                         canRevealPreview: () => IsRunCurrent(revision, revocation, result.ContentGeneration, token)
                             && _services.AllowsEntry?.Invoke(match.Entry) != false
                             && TreatmentFor(match.Entry) == BooruPreviewTreatment.Blur);
@@ -479,7 +489,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             acquired = true;
             if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token)) return;
 
-            bitmap = await decode(entry, token);
+            bitmap = await decode(entry, expectedGeneration, token);
             if (bitmap == null)
             {
                 if (IsRunCurrent(revision, revocation, expectedGeneration, token) && !row.IsDisposed)
@@ -539,17 +549,17 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private BooruPreviewTreatment TreatmentFor(MediaLibraryEntry entry) =>
         _services.PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show;
 
-    private Task OpenMatchAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation) =>
-        RunRowActionAsync(entry, expectedGeneration, revision, revocation, _services.OpenEntryAsync);
+    private Task OpenMatchAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
+        RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.OpenEntryAsync);
 
-    private Task ShowMatchInThreadAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation) =>
-        RunRowActionAsync(entry, expectedGeneration, revision, revocation, _services.ShowInThreadAsync);
+    private Task ShowMatchInThreadAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
+        RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.ShowInThreadAsync);
 
     private async Task RunRowActionAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation,
-        Func<MediaLibraryEntry, Task>? action)
+        CancellationToken token, Func<MediaLibraryEntry, long, CancellationToken, Task>? action)
     {
         if (action == null || Volatile.Read(ref _disposed) != 0) return;
-        if (revision != _searchRevision || revocation != Volatile.Read(ref _revocationVersion)
+        if (token.IsCancellationRequested || revision != _searchRevision || revocation != Volatile.Read(ref _revocationVersion)
             || expectedGeneration != _services.ReadContentGeneration() || _services.AllowsEntry?.Invoke(entry) == false)
         {
             WithdrawDisplayedResults();
@@ -560,7 +570,10 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _actionStatus.Text = string.Empty;
         try
         {
-            await action(entry);
+            await action(entry, expectedGeneration, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
+        {
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -577,13 +590,20 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private void OnLanguageChanged(object? sender, EventArgs e) =>
         Dispatcher.UIThread.Post(() => { if (Volatile.Read(ref _disposed) == 0) Localize(); });
 
+    private void UpdateWindowTitle()
+    {
+        string? sourceName = Volatile.Read(ref _sourceName);
+        string title = string.IsNullOrWhiteSpace(sourceName)
+            ? Texts.T("phash.window.titleUnnamed")
+            : Texts.T("phash.window.title", sourceName);
+        Title = title;
+        AutomationProperties.SetName(this, title);
+        AutomationProperties.SetName(_rowsPanel, title);
+    }
+
     private void Localize()
     {
-        Title = string.IsNullOrWhiteSpace(_services.SourceName)
-            ? Texts.T("phash.window.titleUnnamed")
-            : Texts.T("phash.window.title", _services.SourceName);
-        AutomationProperties.SetName(this, Title);
-        AutomationProperties.SetName(_rowsPanel, Title);
+        UpdateWindowTitle();
 
         _refreshButton.Content = Texts.T("phash.action.refresh");
         AutomationProperties.SetName(_refreshButton, Texts.T("phash.action.refresh"));

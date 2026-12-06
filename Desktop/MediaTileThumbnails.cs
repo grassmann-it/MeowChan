@@ -249,4 +249,97 @@ internal static class MediaTileThumbnails
     internal static MediaAssetReference? Matching(MediaAssetSnapshot manifest, MediaLibraryEntry entry) =>
         manifest.FindById(entry.AssetId!) is { } asset && asset.Length == entry.Length
         && (entry.FolderItemId != null && entry.Sha256 == null || string.Equals(asset.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase)) ? asset : null;
+
+    /// <summary>
+    /// Loads and leases a verified local image preview bound to one concrete occurrence and its live authorization check.
+    /// Unlike <see cref="LoadAsync"/>, a cache miss never joins the byte-keyed <see cref="Inflight"/> table with another
+    /// view's token: cancelling <paramref name="token"/> or failing <paramref name="allowsOccurrence"/> stops the decode
+    /// before the occurrence's file is opened, even while another view waits on identical bytes.
+    /// </summary>
+    internal static Task<Bitmap?> LoadAuthorizedImageAsync(
+        MediaLibraryEntry entry,
+        ManifestOpener openManifest,
+        Func<bool> allowsOccurrence,
+        CancellationToken token) =>
+        LoadAuthorizedImageAsync(
+            Cache,
+            entry,
+            openManifest,
+            allowsOccurrence,
+            (manifest, asset, decodeToken) => ArchivePage.DecodeThumbnailAsync(
+                new ArchiveAssetRow(manifest, asset),
+                decodeToken,
+                verifiedFiles: Verified,
+                persistTile: true,
+                allowsMedia: allowsOccurrence),
+            token);
+
+    internal static async Task<T?> LoadAuthorizedImageAsync<T>(
+        MediaThumbnailCache<T> cache,
+        MediaLibraryEntry entry,
+        ManifestOpener openManifest,
+        Func<bool> allowsOccurrence,
+        Func<MediaAssetSnapshot, MediaAssetReference, CancellationToken, Task<T?>> decode,
+        CancellationToken token) where T : class, IDisposable
+    {
+        ArgumentNullException.ThrowIfNull(cache);
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(openManifest);
+        ArgumentNullException.ThrowIfNull(allowsOccurrence);
+        ArgumentNullException.ThrowIfNull(decode);
+
+        token.ThrowIfCancellationRequested();
+        if (!allowsOccurrence() || entry.Kind != SavedMediaKind.Image
+            || entry.Directory == null || entry.AssetId == null)
+            return null;
+
+        MediaAssetSnapshot manifest = await openManifest(entry.Directory, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (!allowsOccurrence() || manifest.Status != MediaManifestStatus.Available)
+            return null;
+
+        MediaAssetReference? asset = Matching(manifest, entry);
+        if (asset == null || asset.PreviewOnly
+            || SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Image
+            || ((entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread))
+                && (entry.BooruIdentity is not { } booruIdentity
+                    || !BooruMediaProjection.IsTheOriginalOf(asset, booruIdentity)
+                    || asset.IsCurrent == entry.Historical)))
+            return null;
+
+        string? key = MediaLibraryGrouping.ByteKey(entry);
+        if (key != null)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!allowsOccurrence()) return null;
+            if (cache.TryAcquire(key) is { } cached)
+            {
+                if (token.IsCancellationRequested || !allowsOccurrence())
+                {
+                    cache.Release(cached);
+                    token.ThrowIfCancellationRequested();
+                    return null;
+                }
+                return cached;
+            }
+        }
+
+        token.ThrowIfCancellationRequested();
+        if (!allowsOccurrence()) return null;
+
+        T? decoded = await decode(manifest, asset, token).ConfigureAwait(false);
+        if (decoded == null) return null;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            if (!allowsOccurrence()) return null;
+            T result = key != null ? cache.Add(key, decoded) : decoded;
+            decoded = null;
+            return result;
+        }
+        finally
+        {
+            decoded?.Dispose();
+        }
+    }
 }
