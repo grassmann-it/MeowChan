@@ -154,12 +154,36 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
             inputs[index] = new TaggerMediaInput("item-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), item.Kind,
                 item.MimeType, item.Length, item.MediaSha256, token, item.PixelWidth, item.PixelHeight, item.DurationMilliseconds);
         }
+        using BatchServicesLifetime services = new(cancellationToken);
+        BatchAssetReader reader = new(byToken, settings, grant, services.Token);
+        if (grant.HashFields != TaggerHashFields.None)
+        {
+            Task prepare = Task.Run(async () =>
+            {
+                for (int index = 0; index < inputs.Length; index++)
+                    inputs[index] = await TaggerFingerprints.AddAsync(inputs[index], grant.HashFields, reader, cancellationToken)
+                        .ConfigureAwait(false);
+            }, cancellationToken);
+            try
+            {
+                await prepare.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                ObserveLateFailure(prepare);
+                throw;
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                registration.Binding.Log.Write(PluginLogLevel.Warning, "A tagger batch could not prepare its fingerprints.");
+                return new BatchOutcome(null);
+            }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
         TaggerBatchRequest request = new(tagger.Key, Guid.NewGuid().ToString("N"), inputs, TagSuggestionSettings.ConfidenceFloor,
             settings.MaximumSuggestionsPerItem, taggerSettings, registration.Binding.Configuration.Revision);
         SdkValidation.ThrowIfInvalid(SdkValidation.ValidateTaggerRequest(request, tagger));
 
-        using BatchServicesLifetime services = new(cancellationToken);
-        BatchAssetReader reader = new(byToken, settings, grant, services.Token);
         IHostHttp http = new TaggerHttp(registration, grant, settings.BatchHttpRequests, services.Token);
         BatchResources resources = new(registration.Binding.Resources, grant, services.Token);
         PluginCallContext context = new(registration.Binding.Configuration, http, reader, resources, QuietLog.Instance);
@@ -167,6 +191,7 @@ internal sealed class TaggerJobRunner(TaggerRegistry registry, TagSuggestionStor
         Task<TaggerBatchResult> invocation = Task.Run(() =>
         {
             grant.Token.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
             return registration.Invoke(request, context, progress, services.Token);
         }, cancellationToken);
         TaggerBatchResult result;

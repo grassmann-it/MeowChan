@@ -37,16 +37,21 @@ public static partial class SdkValidation
     {
         private const TaggerMediaKind KnownMedia = TaggerMediaKind.Image | TaggerMediaKind.Animation
             | TaggerMediaKind.Video | TaggerMediaKind.Audio;
+        private const TaggerHashFields KnownHashes = TaggerHashFields.Md5 | TaggerHashFields.OsHash;
 
         private void Taggers(PluginDescription description, string path)
         {
             if (description.Taggers is null) return;
             if (description.Taggers.Count > 0 && description.SdkVersion == "1.0.0")
                 Add(path + ".sdkVersion", "incompatible_sdk", "Taggers require SDK 1.1.0 or later.");
+            bool hasBooruSource = description.Sources?.Any(source => source is not null
+                && source.Capabilities.HasFlag(SourceCapabilities.PostSearch)) == true;
             HashSet<string> keys = new HashSet<string>(StringComparer.Ordinal);
             List(description.Taggers, path + ".taggers", (tagger, itemPath) =>
             {
                 Tagger(tagger, itemPath);
+                if (hasBooruSource && tagger is { RequestedHashes: not TaggerHashFields.None })
+                    Add(itemPath + ".requestedHashes", "mixed_capability", "A plugin declaring Booru post search cannot request tagger fingerprints.");
                 if (tagger is not null && !keys.Add(tagger.Key)) Add(itemPath + ".key", "duplicate_tagger", "Tagger key is duplicated.");
             }, TaggerLimits.MaximumTaggersPerPlugin);
         }
@@ -58,7 +63,13 @@ public static partial class SdkValidation
             Text(tagger.Name, path + ".name", 256, required: true);
             Text(tagger.Description, path + ".description", 16384, required: true);
             if (!TaggerContract.IsSupported(tagger.ContractVersion))
-                Add(path + ".contractVersion", "incompatible_tagger_contract", $"This host supports tagger contract {TaggerContract.Version}.");
+                Add(path + ".contractVersion", "incompatible_tagger_contract", $"This host supports tagger contracts 1.0.0 and {TaggerContract.Version}.");
+            if ((tagger.RequestedHashes & ~KnownHashes) != 0)
+                Add(path + ".requestedHashes", "unknown_hash", "Declare only supported tagger fingerprint fields.");
+            if (tagger.RequestedHashes != TaggerHashFields.None && tagger.ContractVersion != "1.1.0")
+                Add(path + ".requestedHashes", "incompatible_tagger_contract", "Tagger fingerprints require contract 1.1.0.");
+            if (tagger.RequestedHashes.HasFlag(TaggerHashFields.OsHash) && !tagger.SupportedMedia.HasFlag(TaggerMediaKind.Video))
+                Add(path + ".requestedHashes", "unsupported_media", "OSHASH requires video support.");
             if (tagger.SupportedMedia == TaggerMediaKind.None || (tagger.SupportedMedia & ~KnownMedia) != 0)
                 Add(path + ".supportedMedia", "unknown_media", "Declare supported tagger media kinds.");
             List(tagger.SupportedMimeTypes, path + ".supportedMimeTypes", (mime, itemPath) => Text(mime, itemPath, 256, required: true), 64);
@@ -120,11 +131,24 @@ public static partial class SdkValidation
                 if (item.Kind is TaggerMediaKind.Image or TaggerMediaKind.Animation && item.Length > SdkLimits.MaximumImageBytes)
                     Add(itemPath + ".length", "image_size_limit", "Image bytes must fit the image byte budget.");
                 Sha256(item.ContentSha256, itemPath + ".contentSha256", required: true);
+                TaggerHash(item.ContentMd5, 32, TaggerHashFields.Md5, tagger, itemPath + ".contentMd5");
+                TaggerHash(item.OsHash, 16, TaggerHashFields.OsHash, tagger, itemPath + ".osHash");
+                if (item.OsHash is not null && (item.Kind != TaggerMediaKind.Video || item.Length <= 8))
+                    Add(itemPath + ".osHash", "unsupported_media", "OSHASH is only available for videos larger than 8 bytes.");
                 Identity(item.AssetToken, itemPath + ".assetToken");
                 if (item.PixelWidth is <= 0 || item.PixelHeight is <= 0) Add(itemPath, "invalid_dimensions", "Pixel dimensions must be positive when given.");
                 if (item.DurationMilliseconds is < 0 or > TaggerLimits.MaximumTimeRangeMilliseconds)
                     Add(itemPath + ".durationMilliseconds", "out_of_range", "Duration must be between 0 and 24 hours when given.");
             }, batchCeiling);
+        }
+
+        private void TaggerHash(string? value, int digits, TaggerHashFields field, TaggerDescription tagger, string path)
+        {
+            if (value is null) return;
+            if (tagger.ContractVersion != "1.1.0" || !tagger.RequestedHashes.HasFlag(field))
+                Add(path, "unexpected_hash", "The tagger did not declare this fingerprint in a compatible contract.");
+            if (value.Length != digits || value.Any(c => c is not (>= '0' and <= '9' or >= 'a' and <= 'f')))
+                Add(path, "invalid_hash", $"The fingerprint must be {digits} lowercase hexadecimal digits.");
         }
 
         internal void TaggerResult(TaggerBatchRequest request, TaggerBatchResult? result, TaggerDescription tagger)

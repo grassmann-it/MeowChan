@@ -110,14 +110,16 @@ public sealed class ApiReleaseReviewTests
     }
 
     [Theory]
-    [InlineData("1.0.0", "1.0.0", "incompatible_sdk")]
-    [InlineData("1.1.0", "1.0.0", null)]
-    [InlineData("1.1.0", "1.1.0", "incompatible_tagger_contract")]
-    public void TaggerContractAndSdkVersionHaveSeparateGates(string sdk, string taggerContract, string? error)
+    [InlineData("1.0.0", "1.0.0", true, "incompatible_sdk")]
+    [InlineData("1.0.0", "1.1.0", true, "incompatible_sdk")]
+    [InlineData("1.1.0", "1.0.0", true, null)]
+    [InlineData("1.1.0", "1.1.0", true, null)]
+    [InlineData("1.1.0", "1.2.0", false, "incompatible_tagger_contract")]
+    public void TaggerContractAndSdkVersionHaveSeparateGates(string sdk, string taggerContract, bool supportedContract, string? error)
     {
         var tagger = TaggerContractTests.Tagger() with { ContractVersion = taggerContract };
         PluginDescription description = TestContracts.Plugin() with { SdkVersion = sdk, Sources = [], Taggers = [tagger] };
-        Assert.Equal(taggerContract == "1.0.0", TaggerContract.IsSupported(taggerContract));
+        Assert.Equal(supportedContract, TaggerContract.IsSupported(taggerContract));
         IReadOnlyList<ValidationIssue> issues = SdkValidation.ValidateDescription(description);
         if (error is null) Assert.Empty(issues);
         else Assert.Equal(error, Assert.Single(issues).Code);
