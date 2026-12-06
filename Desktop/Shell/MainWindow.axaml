@@ -37,9 +37,9 @@
                     <!-- The tagline's star column. Its width, reported by SizeChanged, decides which form of the tagline the text block shows
                          (MainWindow.Tagline.cs); the text block carries no localization tag because the form is set from code. -->
                     <Panel x:Name="WorkspaceTaglineHost" Grid.Column="1" ClipToBounds="True">
-                        <!-- The column clips at its own edge. The italic ink may extend beyond the text block's advance width. -->
+                        <!-- The column clips at its own edge. -->
                         <TextBlock x:Name="WorkspaceSubtitle" Classes="muted" FontSize="{StaticResource Workspace.Text.Meta}"
-                                   HorizontalAlignment="Left" VerticalAlignment="Center" FontStyle="Italic" TextAlignment="Left"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center" TextAlignment="Left"
                                    TextWrapping="NoWrap" TextTrimming="None" ClipToBounds="False" IsVisible="False" />
                     </Panel>
                     <StackPanel x:Name="WorkspaceHeaderTools" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
@@ -338,7 +338,7 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate x:DataType="desktop:ThreadRow">
                                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="Medium" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
+                                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
                                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                                                 <!-- A drawn up arrow (P6) on a quiet button (dead-affordance audit): a click restores normal priority, the row menu's "Normal priority" for this one thread.
                                                      The button has its own automation peer, so the accessible name is the row description plus the action. -->

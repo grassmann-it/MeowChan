@@ -15,6 +15,8 @@
   Downloads, Boards, Archive, Sources and Plugins are normal buttons, so a view
   has one filled primary action, and "Chan" in the title bar is no longer
   accent-coloured.
+- Typography now follows one scale: only the regular and semi-bold weights, tabular
+  figures on counters and tables, and the title-bar tagline is no longer italic.
 - Choose which bundled sources to enable during setup. If a bundled plugin needs
   repair, review it from the startup warning and confirm it for the next start.
 - Search and filter sources and plugins in one place, and open their details

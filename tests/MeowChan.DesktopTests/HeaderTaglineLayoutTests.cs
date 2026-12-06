@@ -666,7 +666,7 @@ public sealed class HeaderTaglineLayoutTests
             Assert.Equal(scale, window.RenderScaling);
             Panel host = window.FindControl<Panel>("WorkspaceTaglineHost")!;
             TextBlock subtitle = window.FindControl<TextBlock>("WorkspaceSubtitle")!;
-            Assert.Equal(FontStyle.Italic, subtitle.FontStyle);
+            Assert.Equal(FontStyle.Normal, subtitle.FontStyle);
             Assert.True(host.ClipToBounds);
 
             // Drive the same preference handler the Settings page uses, with the real header and star column.
@@ -709,7 +709,7 @@ public sealed class HeaderTaglineLayoutTests
                 string offline = Texts.T("shell.tagline.quip.offline"), englishLead = Texts.T("shell.tagline.lead");
                 Assert.Equal(HeaderTaglineStage.Full, window.TaglineStage);
 
-                // A column as wide as the untrimmed advance still lacks room for the reserve and italic ink.
+                // A column as wide as the untrimmed advance still lacks room for the reserve.
                 host.MaxWidth = subtitle.TextLayout.WidthIncludingTrailingWhitespace;
                 window.UpdateLayout();
                 Assert.Equal(HeaderTaglineStage.Quip, window.TaglineStage);

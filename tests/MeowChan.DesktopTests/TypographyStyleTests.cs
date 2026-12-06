@@ -72,6 +72,8 @@ public sealed class TypographyStyleTests
             {
                 Assert.DoesNotContain("FontWeight.Bold", text);
                 Assert.DoesNotContain("FontWeight=\"Bold\"", text);
+                Assert.DoesNotContain("FontWeight.Medium", text);
+                Assert.DoesNotContain("FontWeight=\"Medium\"", text);
             }
         }
         string[] allowed = { "Views/About/AboutWindow.axaml: FontSize=\"2", "Views/Archive/ArchivePage.axaml: Property=\"FontSize\" Value=\"1" };
