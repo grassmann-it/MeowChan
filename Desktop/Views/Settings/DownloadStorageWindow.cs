@@ -38,11 +38,11 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private readonly TextBlock _priority = TextLine();
     private readonly StackPanel _selection = new() { Spacing = 4 };
     private readonly StackPanel _choices = new() { Spacing = 8 };
-    private readonly TextBlock _target = TextLine();
+    private readonly SelectableTextBlock _target = SelectableLine();
     private readonly TextBlock _volumeStatus = TextLine("DownloadStorageVolumeStatus");
     private readonly Button _checkVolume = IconButtons.WithText(Action("CheckVolume", "downloadStorage.checkVolume"), "hard-drive");
-    private readonly TextBlock _previewText = TextLine("DownloadStoragePreview");
-    private readonly TextBlock _statusText = TextLine("DownloadStorageStatus");
+    private readonly SelectableTextBlock _previewText = SelectableLine("DownloadStoragePreview");
+    private readonly SelectableTextBlock _statusText = SelectableLine("DownloadStorageStatus");
     private readonly TextBlock _error = TextLine("DownloadStorageError");
     private readonly TextBlock _working = TextLine();
     private readonly TextBlock _destinationBlocked = TextLine();
@@ -121,7 +121,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _save.Classes.Add("primary");
         _move.Classes.Add("danger");
         DialogWindow.Frame(this, DialogFrame.Build(null, body,
-            DialogFooter.Build(_save, [close, _copy, _move], _working, statusAbove: true), DialogFrame.ErrorStrip(_error)), modal: true);
+            DialogFooter.Build(_save, [close], _working, statusAbove: true, leading: [_copy, _move]), DialogFrame.ErrorStrip(_error)), modal: true);
         DialogEscape.Attach(this, isBusy: () => _committingSettings);
         Closing += (_, e) => { if (_committingSettings && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true; };
         Closed += (_, _) =>
@@ -503,6 +503,13 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private static TextBlock TextLine(string? id = null, string? text = null)
     {
         TextBlock result = new() { TextWrapping = TextWrapping.Wrap, Text = text };
+        if (id != null) AutomationProperties.SetAutomationId(result, id);
+        return result;
+    }
+
+    private static SelectableTextBlock SelectableLine(string? id = null, string? text = null)
+    {
+        SelectableTextBlock result = new() { TextWrapping = TextWrapping.Wrap, Text = text, Focusable = true };
         if (id != null) AutomationProperties.SetAutomationId(result, id);
         return result;
     }

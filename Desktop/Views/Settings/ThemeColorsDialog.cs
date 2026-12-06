@@ -130,7 +130,7 @@ internal sealed class ThemeColorsDialog : Window
         Grid.SetColumn(preview, 1);
         body.Children.Add(preview);
         // The reason Apply is off is a full-width line above the actions, so a long sentence never squeezes the buttons.
-        Border footer = DialogFooter.Build(_apply, new Control[] { _resetAll, _cancel }, _status, statusAbove: true);
+        Border footer = DialogFooter.Build(_apply, [_cancel], _status, statusAbove: true, leading: [_resetAll]);
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true, captionName: "ThemeColorsChrome");
 
         _variant.SelectedIndex = initialVariant == ThemeTokenTheme.Light ? 0 : 1;
@@ -148,6 +148,7 @@ internal sealed class ThemeColorsDialog : Window
         _try.IsCheckedChanged += (_, _) => _trial?.SetOn(_try.IsChecked == true);
         AutomationProperties.SetControlTypeOverride(_presetRow, Avalonia.Automation.Peers.AutomationControlType.Group);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        ToolTip.SetShowOnDisabled(_apply, true);
         DialogEscape.Attach(this, TryCancelLocal, () => _busy);
         Texts.Changed += OnLanguageChanged;
         Closed += (_, _) =>
@@ -336,6 +337,7 @@ internal sealed class ThemeColorsDialog : Window
         _status.Text = block ?? string.Empty;
         _status.IsVisible = block != null;
         _apply.IsEnabled = !_busy && block == null && (_namedTheme?.NameError != null || _model.IsDirty);
+        ToolTip.SetTip(_apply, _apply.IsEnabled ? null : block);
         AutomationProperties.SetHelpText(_apply, block ?? string.Empty);
     }
 
