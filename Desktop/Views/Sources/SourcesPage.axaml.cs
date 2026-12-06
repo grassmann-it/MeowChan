@@ -9,6 +9,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -254,10 +255,18 @@ public partial class SourcesPage : UserControl
 
         void AddCapability(string label, string state)
         {
-            StackPanel labels = new StackPanel { Spacing = 4 };
+            StackPanel labels = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
             TextBlock capabilityLabel = new() { Text = Texts.T(label) }; capabilityLabel.Classes.Add("workspace-field-label"); labels.Children.Add(capabilityLabel);
             TextBlock value = new TextBlock { Text = Texts.T(state) }; value.Classes.Add("workspace-meta"); labels.Children.Add(value);
-            Border card = new Border { Child = labels, Padding = new Thickness(0, 4, 12, 4), Width = 205 };
+            Border card = new Border
+            {
+                Child = labels,
+                [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
+                BorderThickness = 0,
+                [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control"),
+                Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8),
+                Width = 205
+            };
             capabilities.Children.Add(card);
         }
         SourceCaptureAvailability.IsVisible = !row.IsBooruOnly;

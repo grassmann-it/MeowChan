@@ -8,6 +8,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -154,11 +155,10 @@ public partial class SourcesPage
             Control rowContent;
             if (_narrow)
             {
-                var stacked = new StackPanel { Spacing = 4, Children = { name, reason } };
+                var stacked = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { name, reason } };
                 if (button != null)
                 {
                     button.HorizontalAlignment = HorizontalAlignment.Left;
-                    button.Margin = new Thickness(0, 2, 0, 0);
                     stacked.Children.Add(button);
                 }
                 rowContent = stacked;
@@ -166,7 +166,7 @@ public partial class SourcesPage
             else
             {
                 // Keep wide rows aligned in a readable measure (150 dip name + up to 680 dip reason + action button).
-                var grid = new Grid { ColumnDefinitions = new("150,*,Auto"), ColumnSpacing = 12, Children = { name, reason } };
+                var grid = new Grid { ColumnDefinitions = new("150,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space12, Children = { name, reason } };
                 grid.ColumnDefinitions[1].MaxWidth = 680;
                 name.VerticalAlignment = reason.VerticalAlignment = VerticalAlignment.Center;
                 Grid.SetColumn(reason, 1);
@@ -180,7 +180,8 @@ public partial class SourcesPage
             }
             panel.Children.Add(new Border
             {
-                Child = rowContent, MinHeight = 44, Padding = new Thickness(0, 8),
+                [!Layoutable.MinHeightProperty] = new DynamicResourceExtension("Workspace.Layout.RowHeight.Comfortable"),
+                Child = rowContent, Padding = new Thickness(0, WorkspaceMetrics.Space8),
                 Classes = { "source-overview-row" }
             });
         }
