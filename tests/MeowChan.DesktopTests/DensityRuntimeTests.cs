@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Theming;
+using MeowChan.Tests.Shared;
 using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
@@ -127,7 +128,7 @@ public sealed class DensityRuntimeTests
                     fixture.Layout();
                     Assert.True(grid.IsEffectivelyVisible);
                     Assert.Equal(expected, grid.RowHeight);
-                    object item = grid.ItemsSource.Cast<object>().Single();
+                    object item = grid.ItemsSource!.Cast<object>().Single();
                     DataGridRow row = Assert.Single(grid.GetVisualDescendants().OfType<DataGridRow>(),
                         row => ReferenceEquals(row.DataContext, item));
                     Assert.InRange(row.Bounds.Height, expected, expected + 1);
