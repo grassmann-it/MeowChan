@@ -23,7 +23,7 @@ internal sealed partial class BooruWorkbenchView
     private BooruResultActionRow CreateListActionRow(BooruResultRowView row, ResultActions result, Button gallery, Border card)
     {
         string postId = result.PostId;
-        BooruResultActionRow actions = new(postId, _listActionWidths, CreateListStatus(row), () => card.Focus(NavigationMethod.Tab));
+        BooruResultActionRow actions = new(postId, _listActionWidths, CreateListStatus(row), method => card.Focus(method));
         bool primary = true;
         var commands = result.Commands(row).ToArray();
         bool saved = commands.Any(command => command.Action == ResultAction.ShowInMedia);
@@ -149,7 +149,8 @@ internal sealed class BooruResultActionRow : Panel
         {
             if (_widths.TryGetValue((label, font), out double width)) return width;
             FormattedText text = new(label, Texts.Culture, font.Direction, font.Face, font.Size, null);
-            width = Math.Max(HeightDip, Math.Ceiling(text.Width + IconSize + Gap + 2 * LabelInset + font.Borders));
+            width = Math.Max(HeightDip, Math.Ceiling(text.Width + IconLabel.SlotForFont(font.Size)
+                + WorkspaceMetrics.IconTextGap + 2 * LabelInset + font.Borders));
             _widths.Add((label, font), width);
             return width;
         }
@@ -163,7 +164,7 @@ internal sealed class BooruResultActionRow : Panel
     private Entry[] _overflow = [];
     private Rect[] _slots = [];
 
-    internal BooruResultActionRow(string postId, LabelWidths labels, TextBlock status, Action returnFocus)
+    internal BooruResultActionRow(string postId, LabelWidths labels, TextBlock status, Action<NavigationMethod> returnFocus)
     {
         _postId = postId;
         Name = "BooruResultActions:" + postId;
@@ -316,7 +317,7 @@ internal sealed class BooruResultActionRow : Panel
         return finalSize;
     }
 
-    private void ToggleOverflow(Action returnFocus)
+    private void ToggleOverflow(Action<NavigationMethod> returnFocus)
     {
         if (PopupToggle.ConsumeActivation(_more)) return;
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(AutomationProperties.GetName(_more) ?? string.Empty);
@@ -327,8 +328,9 @@ internal sealed class BooruResultActionRow : Panel
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(_more.ContextMenu, menu)) _more.ContextMenu = null;
-            if (_more.IsAttachedToVisualTree() && (!_more.IsEffectivelyVisible || !_more.Focus(NavigationMethod.Tab)))
-                returnFocus();
+            NavigationMethod method = WorkspaceFocusInput.Current;
+            if (_more.IsAttachedToVisualTree() && (!_more.IsEffectivelyVisible || !_more.Focus(method)))
+                returnFocus(method);
         };
         menu.Open(_more);
     }

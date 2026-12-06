@@ -20,6 +20,7 @@ internal class IconLabel : Panel
     static IconLabel() => AffectsMeasure<IconLabel>(LabelGapProperty);
 
     private bool _showLabel = true;
+    private bool _textFirst;
     private Control? _tipOwner;
     private IDisposable? _tip;
     private string? _tipText;
@@ -43,6 +44,16 @@ internal class IconLabel : Panel
 
     public double LabelGap { get => GetValue(LabelGapProperty); set => SetValue(LabelGapProperty, value); }
     public bool SlotThenCenter { get; set; }
+    internal bool TextFirst
+    {
+        get => _textFirst;
+        set
+        {
+            if (_textFirst == value) return;
+            _textFirst = value;
+            InvalidateArrange();
+        }
+    }
     internal double IconOnlyBelowWidth { get; init; }
     internal Thickness LabelInset { get; init; }
     internal Control Icon { get => IconSlot.Child!; set => IconSlot.Child = value; }
@@ -113,8 +124,9 @@ internal class IconLabel : Panel
         double Round(double offset) => LayoutHelper.RoundLayoutValue(offset, scale);
         double x = Round(left + (fill ? 0 : (finalSize.Width - left - right - contentWidth) / 2));
         double centerY = Round(finalSize.Height / 2);
-        IconSlot.Arrange(new Rect(x, centerY - slot / 2, slot, slot));
-        x += slot;
+        double labelStart = TextFirst ? x : x + slot + LeadingGap;
+        double iconStart = TextFirst && _labelFits ? x + textWidth + LeadingGap : x;
+        IconSlot.Arrange(new Rect(Round(iconStart), centerY - slot / 2, slot, slot));
         double textHeight = label.DesiredSize.Height;
         if (_labelFits)
         {
@@ -122,10 +134,9 @@ internal class IconLabel : Panel
             _hiddenLabel = null;
         }
         else _hiddenLabel ??= label.SetValue(OpacityProperty, 0, BindingPriority.Animation);
-        label.Arrange(_labelFits ? new Rect(Round(x + LeadingGap), centerY - textHeight / 2, textWidth, textHeight) : default);
-        x += _labelFits ? LeadingGap + textWidth : 0;
+        label.Arrange(_labelFits ? new Rect(Round(labelStart), centerY - textHeight / 2, textWidth, textHeight) : default);
         if (trailing != null)
-            trailing.Arrange(new Rect(Round(x + LabelGap), centerY - trailing.DesiredSize.Height / 2,
+            trailing.Arrange(new Rect(Round(x + contentWidth - trailing.DesiredSize.Width), centerY - trailing.DesiredSize.Height / 2,
                 trailing.DesiredSize.Width, trailing.DesiredSize.Height));
 
         TextBlock? text = label as TextBlock ?? (label as ContentPresenter)?.Child as TextBlock;
@@ -158,7 +169,7 @@ internal class IconLabel : Panel
         _tip = string.IsNullOrEmpty(text) ? null : _tipOwner.SetValue(ToolTip.TipProperty, text, BindingPriority.Style);
     }
 
-    private static double SlotForFont(double fontSize) => fontSize switch
+    internal static double SlotForFont(double fontSize) => fontSize switch
     {
         <= 12 => WorkspaceMetrics.IconCompact,
         <= 13 => WorkspaceMetrics.IconNormal,

@@ -113,7 +113,7 @@ internal sealed class GalleryDecisionRow : StackPanel
         double favoriteWidth = 2 + 2 * labelPadding + _favoriteContent.SlotWidth + Math.Ceiling(_favoriteContent.MeasureLabelWidth());
         const double galleryLabelWidth = Config.GalleryPanelWidthDefault
             - 2 * WorkspaceMetrics.SectionInset - WorkspaceMetrics.PanelScrollGutter - 2;
-        const double clearWidthWithGaps = WorkspaceMetrics.InputHeight + 2 * WorkspaceMetrics.Space8;
+        double clearWidthWithGaps = _clear.Width + _group.ColumnDefinitions[1].Width.Value + WorkspaceMetrics.Space8;
         bool labelFits = availableSize.Width >= width * _stars.Length + clearWidthWithGaps + favoriteWidth
             && (!_gallerySidebarChrome || availableSize.Width >= galleryLabelWidth);
         _favoriteContent.ShowLabel = labelFits;

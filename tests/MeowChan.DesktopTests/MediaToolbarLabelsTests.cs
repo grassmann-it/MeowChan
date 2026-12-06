@@ -48,8 +48,8 @@ public sealed class MediaToolbarLabelsTests
             Dispatcher.UIThread.RunJobs();
             var tags = Assert.IsType<MediaToolbarLabels.SidebarContent>(page.BooruModeButton.Content);
             var media = Assert.IsType<MediaToolbarLabels.SidebarContent>(page.PanelToggleButton.Content);
-            Control tagsIcon = Assert.IsAssignableFrom<Control>(tags.Children.OfType<ContentControl>().Single().Content);
-            Control mediaIcon = Assert.IsType<Border>(media.Children.OfType<ContentControl>().Single().Content);
+            Control tagsIcon = Assert.IsAssignableFrom<Control>(Assert.IsType<Viewbox>(tags.Children[0]).Child);
+            Control mediaIcon = Assert.IsType<Border>(Assert.IsType<Viewbox>(media.Children[0]).Child);
             var tagsLabel = Assert.Single(tags.Children.OfType<TextBlock>());
             var mediaLabel = Assert.Single(media.Children.OfType<TextBlock>());
             var tagsParent = tagsIcon.GetVisualParent();

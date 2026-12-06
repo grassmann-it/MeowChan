@@ -5,8 +5,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Media;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -23,8 +21,6 @@ internal sealed class MenuStateChip : TemplatedControl
     public static readonly StyledProperty<bool> ShowCheckProperty =
         AvaloniaProperty.Register<MenuStateChip, bool>(nameof(ShowCheck));
 
-    private static readonly StyledProperty<IBrush?> TextBrushProperty = AvaloniaProperty.Register<MenuStateChip, IBrush?>("TextBrush");
-    private static readonly StyledProperty<IBrush?> MutedProperty = AvaloniaProperty.Register<MenuStateChip, IBrush?>("Muted");
     private IDisposable? _maskTint;
 
     public MenuStateChip()
@@ -35,8 +31,6 @@ internal sealed class MenuStateChip : TemplatedControl
         IsHitTestVisible = false;
         IsVisible = false;
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
-        this[!TextBrushProperty] = new DynamicResourceExtension("Workspace.Text");
-        this[!MutedProperty] = new DynamicResourceExtension("Workspace.Muted");
     }
 
     public object? Content { get => GetValue(ContentProperty); set => SetValue(ContentProperty, value); }
@@ -55,8 +49,7 @@ internal sealed class MenuStateChip : TemplatedControl
                 ? mask.Bind(Border.BackgroundProperty, this.GetObservable(ForegroundProperty), BindingPriority.Animation)
                 : null;
         }
-        if (change.Property == ContentProperty || change.Property == ToggleTypeProperty || change.Property == IsCheckedProperty
-            || change.Property == IsEffectivelyEnabledProperty || change.Property == TextBrushProperty || change.Property == MutedProperty)
+        if (change.Property == ContentProperty || change.Property == ToggleTypeProperty || change.Property == IsCheckedProperty)
             UpdateAppearance();
     }
 
@@ -67,6 +60,5 @@ internal sealed class MenuStateChip : TemplatedControl
         IsVisible = showIcon || isToggle;
         SetValue(ShowIconProperty, showIcon);
         SetValue(ShowCheckProperty, isToggle && IsChecked);
-        Foreground = GetValue(IsEffectivelyEnabled ? TextBrushProperty : MutedProperty);
     }
 }

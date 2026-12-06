@@ -19,6 +19,46 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class IconTextAlignmentTests
 {
+    [Fact]
+    public void RenderedHeartHelpStatusAndStarsStayCenteredInTheirSlots() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        FilterToggleButton filter = new();
+        filter.Show("Filter", 2, "Filter, 2");
+        IconLabel help = new(CommandBindings.NamedIcon("help-circle"), new TextBlock { Text = "Help" });
+        IconLabel status = new(CommandBindings.NamedIcon("info"), new TextBlock { Text = "Status" });
+        GalleryDecisionRow decisions = new("CenteredDecision", compact: true);
+        decisions.Show(new GalleryDecisionView(3, GalleryDecisionCoverage.All, null, false, true));
+        Window window = MakeWindow(new StackPanel { Children = { filter, new Button { Content = help }, new Button { Content = status }, decisions } });
+        try
+        {
+            Show(window, scaling: 2);
+            foreach (IconLabel content in new[] { Content(filter), help, status, Content(decisions.FavoriteButton) })
+            {
+                Rect slot = Bounds(content.Children[0], window);
+                AssertCentered(content.Icon, slot, 1);
+                Near(slot.Center.Y, Bounds(content.Label, window).Center.Y);
+            }
+            foreach (Button button in decisions.StarButtons)
+            {
+                Border glyph = Assert.IsType<Border>(button.Content);
+                Rect slot = Bounds(button, window);
+                Near(slot.Center.X, Bounds(glyph, window).Center.X);
+                Near(slot.Center.Y, Bounds(glyph, window).Center.Y);
+                AssertCentered(glyph, slot, 1);
+            }
+        }
+        finally { window.Close(); }
+
+        void AssertCentered(Control icon, Rect slot, double tolerance)
+        {
+            IconInkProbe.Ink ink = CaptureInk(window, icon, slot.Inflate(0.25));
+            Assert.True(slot.Inflate(0.25).Contains(ink.Bounds), $"Icon ink {ink.Bounds} exceeds {slot}.");
+            Assert.InRange(Math.Abs(ink.OpticalCenter.X - slot.Center.X), 0, tolerance);
+            Assert.InRange(Math.Abs(ink.OpticalCenter.Y - slot.Center.Y), 0, tolerance);
+        }
+    });
+
     [Theory, InlineData(1), InlineData(1.25), InlineData(1.5), InlineData(2)]
     public void EqualGalleryActionsLineUpAndCenterTheLabelInTheAvailableField(double scaling) => BooruComponentDispatcher.Run(() =>
     {
