@@ -7263,6 +7263,12 @@
     "budgets.photoHashDecodeMiB": "Схожесть фото: лимит буфера декодера (MiB)",
     "budgets.photoHashDecodeMiBHint": "Максимальный расчётный объём нативной памяти буфера декодера, резервируемый для всех текущих задач схожести фото. По умолчанию: {0} MiB. Диапазон: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Схожесть фото: лимит кеша индекса (MiB)",
-    "budgets.photoHashCacheMiBHint": "Максимальный размер на диске производной локальной базы схожести фото в этом профиле; исходные медиафайлы не затрагиваются. По умолчанию: {0} MiB. Диапазон: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Максимальный размер на диске производной локальной базы схожести фото в этом профиле; исходные медиафайлы не затрагиваются. По умолчанию: {0} MiB. Диапазон: {1}–{2} MiB.",
+    "downloads.statusFilter.all": "Все",
+    "downloads.statusFilter.active": "Активные",
+    "downloads.statusFilter.waiting": "Ожидающие",
+    "downloads.statusFilter.problems": "Проблемы",
+    "downloads.statusFilter.chip": "{0} ({1})",
+    "downloads.statusFilter.reset": "Показать все записи"
   }
 }

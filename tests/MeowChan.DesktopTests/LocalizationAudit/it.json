@@ -28,6 +28,7 @@
   "command.navigation.tagging": {"text": "Tagging", "reason": "Existing tagging feature label in the Italian preview."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "diagnostics.resource": {"text": "Thread / board", "reason": "Existing Italian diagnostics label for the imageboard resource."},
+  "downloads.statusFilter.chip": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "downloads.watcher.account": {"text": "Account…", "reason": "“Account” is conventional Italian UI terminology."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "feedback.severity.announce": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},

@@ -26,6 +26,7 @@
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "diagnostics.message": {"text": "Message", "reason": "Same-spelling French term “Message” in this context."},
   "diagnostics.session": {"text": "Session", "reason": "Same-spelling French term “Session” in this context."},
+  "downloads.statusFilter.chip": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "downloads.watcher.state.Waiting": {"text": "Active", "reason": "“Active” is the French feminine adjective for an active surveillance."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "export.format": {"text": "Format", "reason": "Same-spelling French term “Format” in this context."},

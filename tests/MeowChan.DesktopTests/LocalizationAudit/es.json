@@ -17,6 +17,7 @@
   "command.gallery.export-original.compact": {"text": "Original", "reason": "Same-spelling Spanish term “Original” in this context."},
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
+  "downloads.statusFilter.chip": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "feedback.severity.announce": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "gallery.actual": {"text": "1:1", "reason": "Aspect-ratio notation."},

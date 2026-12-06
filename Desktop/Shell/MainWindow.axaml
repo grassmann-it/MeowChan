@@ -289,6 +289,24 @@
                                 </desktop:ActionToolBar>
                             </Grid>
                         </Border>
+                        <StackPanel Grid.Row="1">
+                            <WrapPanel x:Name="DownloadStatusFilterBar" AutomationProperties.AutomationId="DownloadStatusFilterBar"
+                                       Orientation="Horizontal" Margin="8,4,8,4"
+                                       ItemSpacing="{StaticResource Workspace.Space.4}" LineSpacing="{StaticResource Workspace.Space.4}"
+                                       IsVisible="False">
+                                <ToggleButton x:Name="DownloadStatusFilterAll" AutomationProperties.AutomationId="DownloadStatusFilterAll" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="All" />
+                                <ToggleButton x:Name="DownloadStatusFilterActive" AutomationProperties.AutomationId="DownloadStatusFilterActive" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="Active" />
+                                <ToggleButton x:Name="DownloadStatusFilterWaiting" AutomationProperties.AutomationId="DownloadStatusFilterWaiting" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="Waiting" />
+                                <ToggleButton x:Name="DownloadStatusFilterProblems" AutomationProperties.AutomationId="DownloadStatusFilterProblems" Classes="breakdown-chip" Click="OnDownloadStatusFilterClick" Tag="Problems" />
+                            </WrapPanel>
+                            <controls:HeaderBar x:Name="DownloadSearchBar" Margin="8,2,8,8" IsVisible="False">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <controls:SearchBox x:Name="DownloadSearchInput" AutomationProperties.AutomationId="DownloadSearchInput" MinWidth="100" TextChanged="OnDownloadSearchChanged" />
+                                    <controls:TrimTipTextBlock x:Name="DownloadSearchSummary" Grid.Column="1" VerticalAlignment="Center" MaxWidth="220" />
+                                </Grid>
+                                <Button x:Name="DownloadSearchClear" controls:HeaderBar.IsEnd="True" Classes="localized subtle" Tag="downloads.searchClear" Click="OnDownloadSearchClear" />
+                            </controls:HeaderBar>
+                        </StackPanel>
                                 <Grid x:Name="ThreadsResultPanel" Grid.Row="2">
 <controls:RowFocusDataGrid x:Name="ThreadsDataGrid" Classes="row-focus"
                               ItemsSource="{Binding VisibleThreads}"
@@ -446,13 +464,6 @@
                                                 IsVisible="False" Click="OnDownloadSearchEmptyAction" />
                                     </controls:WorkspaceEmptyState>
                                 </Grid>
-                        <controls:HeaderBar x:Name="DownloadSearchBar" Grid.Row="1" Margin="8,2,8,8" IsVisible="False">
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <controls:SearchBox x:Name="DownloadSearchInput" AutomationProperties.AutomationId="DownloadSearchInput" MinWidth="100" TextChanged="OnDownloadSearchChanged" />
-                                <controls:TrimTipTextBlock x:Name="DownloadSearchSummary" Grid.Column="1" VerticalAlignment="Center" MaxWidth="220" />
-                            </Grid>
-                            <Button x:Name="DownloadSearchClear" controls:HeaderBar.IsEnd="True" Classes="localized subtle" Tag="downloads.searchClear" Click="OnDownloadSearchClear" />
-                        </controls:HeaderBar>
                         <Grid x:Name="DownloadsWatcherPanel" Grid.Row="2" RowDefinitions="Auto,*" IsVisible="False">
                             <StackPanel Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.4}">
                                 <Grid x:Name="DownloadsWatcherFilterBar" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
