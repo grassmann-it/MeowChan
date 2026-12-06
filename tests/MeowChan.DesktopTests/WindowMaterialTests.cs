@@ -1,8 +1,11 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Styling;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
@@ -97,6 +100,7 @@ public sealed class WindowMaterialTests
         Assert.True(new WindowMaterialPreferences(WindowMaterialMode.Mica, 80, true, true).WantsBackdrop);
         Assert.False(new WindowMaterialPreferences(WindowMaterialMode.Mica, 100, true, true).WantsBackdrop);
         Assert.True(new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, true, true).WantsBackdrop);
+        Assert.False(new WindowMaterialPreferences(WindowMaterialMode.Automatic, 80, true, true, WindowMaterialZones.None).WantsBackdrop);
     }
 
     [Theory]
@@ -132,6 +136,8 @@ public sealed class WindowMaterialTests
         Assert.Equal(WindowMaterialPreferences.OpacityDefault, config.WindowMaterialOpacity);
         Assert.True(config.WindowMaterialGrain);
         Assert.True(config.DisableEffectsOnBatteryOrRdp);
+        Assert.Equal(WindowMaterialZones.TitleBar | WindowMaterialZones.Navigation | WindowMaterialZones.Popups,
+            WindowMaterialPreferences.FromConfig(config).Zones);
     }
 
     [Theory]
@@ -169,7 +175,8 @@ public sealed class WindowMaterialTests
     [Fact]
     public void MaterialSurvivesAllConfigCopiesAndPortableExport()
     {
-        var expected = new WindowMaterialPreferences(WindowMaterialMode.Blur, 87, true, false);
+        var expected = new WindowMaterialPreferences(WindowMaterialMode.Blur, 87, true, false,
+            WindowMaterialZones.Docks | WindowMaterialZones.SettingsAndAbout);
         Config source = new();
         expected.ApplyTo(source);
         Config fullCopy = new(), settingsCopy = new();
@@ -179,6 +186,21 @@ public sealed class WindowMaterialTests
         Config portable = SettingsTransfer.Export(source, "1.2.0").Deserialize(ConfigJsonContext.Default.Config)!;
         foreach (Config copy in new[] { source.Clone(), fullCopy, settingsCopy, serialized, portable })
             Assert.Equal(expected, WindowMaterialPreferences.FromConfig(copy));
+    }
+
+    [Theory]
+    [InlineData("{}", "TitleBar, Navigation, Popups")]
+    [InlineData("""{"WindowMaterialZones":" Docks, titleBAR, future, Docks "}""", "TitleBar, Docks")]
+    [InlineData("""{"WindowMaterialZones":"None"}""", "None")]
+    [InlineData("""{"WindowMaterialZones":"31"}""", "TitleBar, Navigation, Popups")]
+    [InlineData("""{"WindowMaterialZones":null}""", "TitleBar, Navigation, Popups")]
+    [InlineData("""{"WindowMaterialZones":{}}""", "TitleBar, Navigation, Popups")]
+    public void ZoneSelectionNormalizesAndRoundTrips(string json, string expected)
+    {
+        Config config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
+        Assert.Equal(expected, config.WindowMaterialZones);
+        string serialized = JsonSerializer.Serialize(config, ConfigJsonContext.Default.Config);
+        Assert.Equal(expected, JsonSerializer.Deserialize(serialized, ConfigJsonContext.Default.Config)!.WindowMaterialZones);
     }
 
     [Fact]
@@ -218,6 +240,124 @@ public sealed class WindowMaterialTests
 public sealed class WindowMaterialEditorTests
 {
     [Fact]
+    public void ActiveMaterialOnlyPaintsSelectedVisibleSurfacesAndRestoresTheirBrushes() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var bodyBrush = new SolidColorBrush(Colors.Black);
+        var chromeBrush = new SolidColorBrush(Color.FromRgb(25, 28, 32));
+        var title = new Border { Background = chromeBrush };
+        var navigation = new Border { Background = chromeBrush };
+        var dock = new Border { Background = chromeBrush };
+        var settings = new Border { Background = chromeBrush };
+        var content = new Border { Background = bodyBrush };
+        var root = new Grid { Background = bodyBrush, Children = { title, navigation, dock, settings, content } };
+        var window = new Window { Content = root, Background = bodyBrush, RequestedThemeVariant = ThemeVariant.Dark };
+        window.Resources["Workspace.Background"] = bodyBrush;
+        window.Resources["Workspace.Text"] = Brushes.White;
+        window.Resources["Workspace.Muted"] = Brushes.White;
+        window.Resources["Workspace.Accent"] = Brushes.White;
+        try
+        {
+            using var material = new WindowMaterialPresentation(window, root, () => { },
+                new(WindowMaterialZones.TitleBar, title), new(WindowMaterialZones.Navigation, navigation),
+                new(WindowMaterialZones.Docks, dock), new(WindowMaterialZones.SettingsAndAbout, settings))
+                { ReadEnvironment = static _ => default };
+            window.Show();
+            var preferences = new WindowMaterialPreferences(WindowMaterialMode.Automatic, 80, true, false);
+            material.Update(preferences);
+            window.PlatformImpl!.TransparencyLevelChanged!(WindowTransparencyLevel.AcrylicBlur);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WindowTransparencyLevel.AcrylicBlur, material.WindowLevel);
+            Assert.IsType<DrawingBrush>(title.Background);
+            Assert.Same(title.Background, navigation.Background);
+            Assert.Same(chromeBrush, dock.Background);
+            Assert.Same(chromeBrush, settings.Background);
+            Assert.Same(bodyBrush, content.Background);
+
+            material.Update(preferences with { Zones = WindowMaterialZones.Docks | WindowMaterialZones.SettingsAndAbout, Grain = false },
+                WindowMaterialZones.Docks);
+            Assert.Same(chromeBrush, title.Background);
+            Assert.Same(chromeBrush, navigation.Background);
+            Assert.InRange(Assert.IsType<SolidColorBrush>(dock.Background).Color.A, (byte)204, (byte)254);
+            Assert.Same(chromeBrush, settings.Background);
+            Assert.Same(bodyBrush, content.Background);
+
+            material.Update(preferences with { Zones = WindowMaterialZones.Popups });
+            Assert.Equal(WindowTransparencyLevel.None, material.WindowLevel);
+            Assert.Equal([WindowTransparencyLevel.None], window.TransparencyLevelHint);
+            Assert.Same(chromeBrush, dock.Background);
+            Assert.Same(bodyBrush, root.Background);
+
+            material.Update(preferences);
+            window.PlatformImpl!.TransparencyLevelChanged!(WindowTransparencyLevel.AcrylicBlur);
+            Dispatcher.UIThread.RunJobs();
+            window.PlatformImpl!.TransparencyLevelChanged!(WindowTransparencyLevel.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(material.State.Fallback);
+            Assert.Same(chromeBrush, title.Background);
+            Assert.Same(bodyBrush, root.Background);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void PopupOnlyMaterialKeepsTheOwnerOpaqueAndRestoresAnOpenFlyoutWhenToggledOff() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter(overlayPopups: false);
+        WindowMaterialPopups.Install();
+        var opaque = new SolidColorBrush(Colors.Black);
+        var anchor = new Button { Content = "Open", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
+        var root = new Grid { Background = opaque, Children = { anchor } };
+        var window = new Window { Content = root, Background = opaque };
+        window.Resources["Workspace.Background"] = opaque;
+        window.Resources["Workspace.Text"] = Brushes.White;
+        window.Resources["Workspace.Muted"] = Brushes.White;
+        window.Resources["Workspace.Accent"] = Brushes.White;
+        var flyout = new Flyout { Content = new TextBlock { Text = "Popup" } };
+        try
+        {
+            using var material = new WindowMaterialPresentation(window, root, () => { }) { ReadEnvironment = static _ => default };
+            window.Show();
+            flyout.ShowAt(anchor);
+            Dispatcher.UIThread.RunJobs();
+            var plate = Assert.IsType<FlyoutPresenter>(Assert.Single(window.OpenedPopups).Child);
+            var native = Assert.IsType<PopupRoot>(TopLevel.GetTopLevel(plate));
+            IBrush? original = plate.Background;
+
+            var preferences = new WindowMaterialPreferences(WindowMaterialMode.Automatic, 80, false, false, WindowMaterialZones.Popups);
+            material.Update(preferences);
+            native.PlatformImpl!.TransparencyLevelChanged!(WindowTransparencyLevel.AcrylicBlur);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WindowTransparencyLevel.AcrylicBlur, material.State.Level);
+            Assert.Equal(WindowTransparencyLevel.None, material.WindowLevel);
+            Assert.Same(opaque, root.Background);
+            Assert.InRange(Assert.IsType<SolidColorBrush>(plate.Background).Color.A, (byte)204, (byte)254);
+
+            material.Update(preferences with { Zones = WindowMaterialZones.None });
+            Assert.Same(original, plate.Background);
+            Assert.Equal(WindowMaterialState.Opaque, material.State);
+        }
+        finally
+        {
+            flyout.Hide();
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void PopupPlatesAreRecognizedWithoutTreatingMediaPreviewBordersAsChrome() => BooruComponentDispatcher.Run(() =>
+    {
+        Assert.True(WindowMaterialPopups.IsMaterialSurface(new FlyoutPresenter(), null));
+        Assert.True(WindowMaterialPopups.IsMaterialSurface(new MenuFlyoutPresenter(), null));
+        Assert.True(WindowMaterialPopups.IsMaterialSurface(new Border(), new ComboBox()));
+        Assert.True(WindowMaterialPopups.IsMaterialSurface(new Border(), new MenuItem()));
+        Assert.False(WindowMaterialPopups.IsMaterialSurface(new Border { Child = new Image() }, null));
+    });
+
+    [Fact]
     public void DraftTracksChangesAndUnavailableModesStayUnselectable() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable scope = AvaloniaLocator.EnterScope();
@@ -247,8 +387,18 @@ public sealed class WindowMaterialEditorTests
             editor.DisableEffectsOnBatteryOrRdp = false;
             Assert.Equal(3, changes);
             Assert.Equal(new WindowMaterialPreferences(WindowMaterialMode.Blur, 95, false, false), editor.WindowMaterialDraft);
+            Assert.True(editor.WindowMaterialTitleBar);
+            Assert.True(editor.WindowMaterialNavigation);
+            Assert.True(editor.WindowMaterialPopups);
+            Assert.False(editor.WindowMaterialDocks);
+            Assert.False(editor.WindowMaterialSettingsAndAbout);
+            editor.WindowMaterialTitleBar = false;
+            editor.WindowMaterialDocks = true;
+            Assert.Equal(WindowMaterialZones.Navigation | WindowMaterialZones.Docks | WindowMaterialZones.Popups, editor.WindowMaterialDraft.Zones);
+            Assert.Equal(5, changes);
             Assert.Equal("Blur", config.WindowMaterial);
             Assert.Equal(87, config.WindowMaterialOpacity);
+            Assert.Equal(WindowMaterialPreferences.DefaultZones, config.WindowMaterialZoneMask);
 
             editor.ShowWindowMaterialState(new WindowMaterialState(WindowTransparencyLevel.Transparent, Fallback: true));
             Assert.Equal("Active: Transparent (fallback)", editor.WindowMaterialStatus);
@@ -257,7 +407,9 @@ public sealed class WindowMaterialEditorTests
 
             Texts.SetLanguage("de");
             Assert.Contains("Akkubetrieb", editor.WindowMaterialStatus);
-            Assert.Equal(new WindowMaterialPreferences(WindowMaterialMode.Blur, 95, false, false), editor.WindowMaterialDraft);
+            Assert.Equal("Material-Zonen", editor.WindowMaterialZonesLabel);
+            Assert.Equal(new WindowMaterialPreferences(WindowMaterialMode.Blur, 95, false, false,
+                WindowMaterialZones.Navigation | WindowMaterialZones.Docks | WindowMaterialZones.Popups), editor.WindowMaterialDraft);
 
             editor.CancelChanges();
             Assert.Equal(WindowMaterialPreferences.FromConfig(config), editor.WindowMaterialDraft);
