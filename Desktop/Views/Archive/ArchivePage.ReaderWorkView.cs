@@ -54,7 +54,7 @@ public partial class ArchivePage
     private void InitializeReaderLabelTiers() => ReaderToolbar.UseLabelTiers(
         (ArchiveReadPosts, 1), (ArchiveOpenGallery, 1), (ReaderSettingsOpen, 1),
         (ArchiveTransferPreview, 1), (ArchiveTransferExport, 1), (ArchiveCleanupOpen, 1),
-        (ReaderLeadingSidebarToggles, 2), (ReaderSidebarToggles, 2), (ReaderFindOpen, 3), (ReaderThreadOpen, 3));
+        (ReaderSidebarToggles, 2), (ReaderFindOpen, 3), (ReaderThreadOpen, 3));
 
     private Button _readerSearchOptions = null!;
     private StackPanel _readerSearchOptionRows = null!;

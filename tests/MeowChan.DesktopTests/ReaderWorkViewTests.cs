@@ -50,22 +50,25 @@ public sealed class ReaderWorkViewTests
             {
                 string label = name + "/" + (string?)item.Attribute(X + "Name");
                 string id = Id(item) ?? throw new Xunit.Sdk.XunitException(label + " has no wv:WorkViewElement.Id.");
-                Assert.Equal(WorkViewPage.Reader, WorkViewPolicy.Get(id).Page);
+                Assert.Equal(id.StartsWith("archive.header.", StringComparison.Ordinal) ? WorkViewPage.Archive : WorkViewPage.Reader,
+                    WorkViewPolicy.Get(id).Page);
                 Assert.DoesNotContain(item.Attributes(), attribute => attribute.Name.LocalName == "ToolBar.OverflowMode");
             }
         }
         XElement readerToolbar = Bar("ReaderToolbar");
         XNamespace toolbarNamespace = readerToolbar.Name.Namespace;
         XElement[] toolbar = Items(readerToolbar);
-        XElement[] viewGroup = toolbar.Where(item => (bool?)item.Attribute(toolbarNamespace + "ActionToolBar.End") == true).ToArray();
-        Assert.Equal(new[] { "reader.toolbar.unread-return", "reader.toolbar.history-back", "reader.toolbar.history-forward", "reader.toolbar.fullscreen", null }, viewGroup.Select(Id));
+        XElement[] viewGroup = toolbar.Where(item => (bool?)item.Attribute(toolbarNamespace + "ActionToolBar.End") == true
+            || (string?)item.Attribute(toolbarNamespace + "ActionToolBar.PanelSlot") == "Right").ToArray();
+        Assert.Equal(new[] { "ArchiveReaderPageMenu", "ReaderUnreadReturn", "ArchiveHistoryBack", "ArchiveHistoryForward",
+            "ArchiveReaderFullscreen", "ReaderSidebarToggles" }, viewGroup.Select(item => (string?)item.Attribute(X + "Name")));
         Assert.Equal(new[] { "reader.toolbar.thread-list", "reader.toolbar.media-sidebar" }, viewGroup[^1].Elements().Select(Id));
         Assert.Equal(viewGroup, toolbar.TakeLast(viewGroup.Length));
         Assert.NotNull(Assert.Single(viewGroup.Select(item => (int?)item.Attribute(toolbarNamespace + "ActionToolBar.Group")).Distinct()));
     }
 
     [Fact]
-    public void OnlyTheSidebarGroupSetsAnInitialOverflowMode()
+    public void SidebarGroupStaysInlineAndTheArchiveMenuUsesReaderOverflow()
     {
         // The containing group owns placement. It stays on the toolbar and gives up its labels before either switch.
         XElement group = Assert.Single(ReaderBars.SelectMany(name => Items(Bar(name)))
@@ -74,6 +77,12 @@ public sealed class ReaderWorkViewTests
         Assert.Equal("Never", group.Attributes().Single(attribute => attribute.Name.LocalName == "ToolBar.OverflowMode").Value);
         Assert.All(group.Elements(), segment => Assert.All(WorkViewSetting.All,
             view => Assert.Equal(Presence.Required, WorkViewPolicy.Resolve(Id(segment)!, view))));
+        WorkViewEntry archiveMenu = WorkViewPolicy.Get("archive.header.reader-menu");
+        Assert.All(WorkViewSetting.All, view =>
+        {
+            Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve(archiveMenu.Id, view));
+            Assert.False(ToolbarCustomization.IsCustomizable(archiveMenu, view));
+        });
     }
 
     [Theory]

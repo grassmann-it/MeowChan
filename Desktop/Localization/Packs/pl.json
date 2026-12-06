@@ -2015,7 +2015,7 @@
     "archive.reader.header.posts.one": "{0} post",
     "archive.reader.header.posts.few": "{0} posty",
     "archive.media": "Zapisane media",
-    "archive.mediaCount": "Zapisane media {0}",
+    "archive.mediaCount": "Zapisane media ({0})",
     "archive.postsCount": "{0} przechwyconych postów",
     "archive.postsCount.few": "{0} przechwycone posty",
     "archive.mediaOnly": "Tylko media · nie przechwycono postów",

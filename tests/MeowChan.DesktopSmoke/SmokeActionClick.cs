@@ -1,6 +1,7 @@
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using MeowChan.Desktop;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -14,9 +15,16 @@ internal static class SmokeActionClick
         return menu.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, id));
     }
 
-    internal static Button ArchiveMenu(ArchivePage page) =>
-        new[] { page.FindControl<Button>("ArchivePageMenu")!, page.FindControl<Button>("ArchiveReaderPageMenu")! }
-            .Single(button => button.IsEffectivelyVisible);
+    internal static Button ArchiveMenu(ArchivePage page)
+    {
+        Button listMenu = page.FindControl<Button>("ArchivePageMenu")!;
+        if (listMenu.IsEffectivelyVisible) return listMenu;
+        Button readerMenu = page.FindControl<Button>("ArchiveReaderPageMenu")!;
+        ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
+        if (bar.OverflowHost?.Children.Contains(readerMenu) == true)
+            bar.More!.IsChecked = true;
+        return readerMenu;
+    }
 
     internal static void SetArchiveView(ArchivePage page, string layout) => Execute(ArchiveViewChoice(page, layout));
 

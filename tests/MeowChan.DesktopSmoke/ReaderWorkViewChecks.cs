@@ -25,13 +25,21 @@ internal static class ReaderWorkViewChecks
         foreach (Control item in items.Where(item => item.IsVisible))
         {
             bool under = overflowed.Contains(item);
+            if (ActionToolBar.IsOmitted(item))
+            {
+                if (under || toolbar.DirectHost?.Children.Contains(item) == true)
+                    throw new InvalidOperationException($"{view}: {item.Name} is assigned to a separate menu but stayed on the toolbar: " + describe());
+                continue;
+            }
             if (PresenceOf(item) == Presence.Required && under)
                 throw new InvalidOperationException($"{view}: Required {item.Name} moved under More: " + describe());
-            if (PresenceOf(item) == Presence.Overflow && !under && !item.GetValue(ActionToolBar.PreferOverflowProperty))
+            bool singleArchiveMenu = Id(item) == "archive.header.reader-menu"
+                && toolbar.More?.IsEffectivelyVisible != true && toolbar.DirectHost?.Children.Contains(item) == true;
+            if (PresenceOf(item) == Presence.Overflow && !under && !item.GetValue(ActionToolBar.PreferOverflowProperty) && !singleArchiveMenu)
                 throw new InvalidOperationException($"{view}: {item.Name} belongs under More in this view: " + describe());
         }
         // The width race: among the visible items the view keeps on the bar, the moved ones are the lowest-ranked tail.
-        Control[] racing = items.Where(item => item.IsVisible && PresenceOf(item) is Presence.Direct)
+        Control[] racing = items.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item) && PresenceOf(item) is Presence.Direct)
             .OrderBy(item => WorkViewPolicy.Get(Id(item)).OverflowOrder).ToArray();
         int firstMoved = Array.FindIndex(racing, overflowed.Contains);
         if (firstMoved >= 0 && racing.Skip(firstMoved).Any(item => !overflowed.Contains(item)))

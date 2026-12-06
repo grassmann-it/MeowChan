@@ -38,20 +38,19 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
     {
         XElement[] items = ToolbarItems();
         string[] all = items.Select(Name).ToArray();
-        Assert.Equal(["ReaderLeadingSidebarToggles", "ArchiveCurrentThreadFavorite", "ReaderSkipUnavailableGroupMember", "ArchiveReadPosts", "ArchiveOpenGallery", "ReaderFindOpen",
+        Assert.Equal(["ArchiveCurrentThreadFavorite", "ReaderSkipUnavailableGroupMember", "ArchiveReadPosts", "ArchiveOpenGallery", "ReaderFindOpen",
             "ReaderThreadDayOpen", "ReaderTagsOpen", "ExportArchiveButton", "ReaderThreadInfoOpen", "ReaderThreadOpen", "ReaderSettingsOpen",
+            "ArchivePostLinkOpen", "ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton", "ReaderCopyPostLink", "ArchiveReaderPageMenu",
             "ReaderUnreadReturn", "ArchiveHistoryBack", "ArchiveHistoryForward", "ArchiveReaderFullscreen", "ReaderSidebarToggles"], all);
         Dictionary<string, int> groups = items.ToDictionary(Name, Group);
-        Assert.All(items.Take(3), item => Assert.Equal(0, Group(item)));
-        Assert.All(items.Skip(3).Take(4), item => Assert.Equal(1, Group(item)));
+        Assert.All(items.Take(2), item => Assert.Equal(0, Group(item)));
+        Assert.All(items.Skip(2).Take(4), item => Assert.Equal(1, Group(item)));
         Assert.Equal(2, groups["ReaderTagsOpen"]); Assert.Equal(2, groups["ExportArchiveButton"]);
         // R15: the thread overview stands with the Thread menu and the gear (the thread group), no longer beside Find.
         Assert.Equal(3, groups["ReaderSettingsOpen"]); Assert.Equal(3, groups["ReaderThreadOpen"]); Assert.Equal(3, groups["ReaderThreadInfoOpen"]);
-        Assert.All(items.TakeLast(5), item => Assert.Equal(4, Group(item)));
+        Assert.All(items.Skip(11), item => Assert.Equal(4, Group(item)));
         Assert.Equal(4, GroupsOf(all, groups).Zip(GroupsOf(all, groups).Skip(1)).Count(pair => pair.First != pair.Second));
-        Assert.Equal("ArchiveThreadListToggle", Name(Assert.Single(items[0].Elements())));
-        Assert.Equal("ReaderMediaSidebarToggle", Name(Assert.Single(items[^1].Elements())));
-        Assert.Equal("Left", items[0].Attributes().Single(att => att.Name.LocalName == "ActionToolBar.PanelSlot").Value);
+        Assert.Equal(["ArchiveThreadListToggle", "ReaderMediaSidebarToggle"], items[^1].Elements().Select(Name));
         Assert.Equal("Right", items[^1].Attributes().Single(att => att.Name.LocalName == "ActionToolBar.PanelSlot").Value);
     }
 

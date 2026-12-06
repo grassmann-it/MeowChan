@@ -356,7 +356,7 @@
                          apart from it by a gap and a thin separator (HeaderBar back slot), first in the row's tab order: the state returns,
                          the narrow "Back to thread list" and the large reader's "Back to {origin}". The toolbar below keeps only the
                          reader's own actions. -->
-                    <controls:HeaderBar x:Name="ReaderHeaderBar" ConstrainEnd="True">
+                    <controls:HeaderBar x:Name="ReaderHeaderBar">
                         <Button x:Name="ArchiveGalleryReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.gallery-return" Content="Back to gallery" IsVisible="False" Click="OnGalleryReturnClick" />
                         <!-- MEDIA103-NAV: shown instead of the gallery return while a "show in thread" from the Medien page can go back. -->
                         <Button x:Name="ArchiveMediaReturn" controls:HeaderBar.IsBack="True" wv:WorkViewElement.Id="reader.toolbar.media-return" Content="Back to media" IsVisible="False" Click="OnMediaReturnClick" />
@@ -379,9 +379,9 @@
                                     </Border>
                                 </DockPanel>
                             </DockPanel>
-                        </controls:ReaderHeaderDetails>
-                        <!-- Native tab selection, with the selected page presented below the toolbar. -->
-                        <TabControl x:Name="ArchiveContentTabs" controls:HeaderBar.IsEnd="True" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
+                            <!-- Keep native tab selection while presenting the selected page below the toolbar. -->
+                            <TabControl x:Name="ArchiveContentTabs" AutomationProperties.AutomationId="ArchiveContentTabs"
+                                        IsVisible="False" Margin="8,0,0,0">
                                 <TabControl.ItemsPanel>
                                     <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
                                 </TabControl.ItemsPanel>
@@ -393,27 +393,15 @@
                                     </ControlTemplate>
                                 </TabControl.Template>
                                 <TabControl.Styles>
-                                    <Style Selector="TabItem.reader-tab">
+                                    <Style Selector="TabItem">
                                         <Setter Property="Padding" Value="8,4" />
                                         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
-                                        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
-                                        <Setter Property="BorderThickness" Value="1" />
-                                        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
-                                        <Setter Property="FontWeight" Value="SemiBold" />
                                     </Style>
-                                    <Style Selector="TabItem.reader-tab:selected">
-                                        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-                                        <Setter Property="ZIndex" Value="1" />
-                                    </Style>
-                                    <Style Selector="TabItem.reader-tab.segment-first">
-                                        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" />
-                                    </Style>
-                                    <Style Selector="TabItem.reader-tab.segment-last">
-                                        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlEnd}" />
-                                        <Setter Property="Margin" Value="-1,0,0,0" />
+                                    <Style Selector="TabItem:selected:not(:pointerover)">
+                                        <Setter Property="Background" Value="Transparent" />
                                     </Style>
                                 </TabControl.Styles>
-                                <TabItem x:Name="ArchivePostsTab" Classes="reader-tab segment-first" AutomationProperties.AutomationId="ArchivePostsTab" wv:WorkViewElement.Id="reader.tabs.posts" Header="Posts">
+                                <TabItem x:Name="ArchivePostsTab" AutomationProperties.AutomationId="ArchivePostsTab" wv:WorkViewElement.Id="reader.tabs.posts" Header="Posts">
                                     <Grid RowDefinitions="Auto,*,Auto">
                                         <Border x:Name="ReaderNewPostsBar" IsVisible="False" Margin="8,4"
                                                 Background="{DynamicResource Workspace.Card}"
@@ -775,7 +763,7 @@
                                         </Border>
                                     </Grid>
                                 </TabItem>
-                                <TabItem x:Name="ArchiveMediaTab" Classes="reader-tab segment-last" AutomationProperties.AutomationId="ArchiveMediaTab" wv:WorkViewElement.Id="reader.tabs.media" Header="Saved media">
+                                <TabItem x:Name="ArchiveMediaTab" AutomationProperties.AutomationId="ArchiveMediaTab" wv:WorkViewElement.Id="reader.tabs.media" Header="Saved media">
                                     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}" Margin="{StaticResource Workspace.Inset.MediaTab}">
                                         <!-- WV3: one bar instead of a wrapping row; what the view does not show directly sits under More.
                                              An active favourites/rating filter or all versions stays on the bar (R6). -->
@@ -866,7 +854,7 @@
                                     </Grid>
                                 </TabItem>
                                 <!-- Only present while there are captured replies to show: LoadBacklinksAsync shows it with its count. -->
-                                <TabItem x:Name="ArchiveReferencesTab" Classes="reader-tab" Margin="8,0,0,0" AutomationProperties.AutomationId="ArchiveReferencesTab" wv:WorkViewElement.Id="reader.tabs.references" IsVisible="False">
+                                <TabItem x:Name="ArchiveReferencesTab" AutomationProperties.AutomationId="ArchiveReferencesTab" wv:WorkViewElement.Id="reader.tabs.references" IsVisible="False">
                                     <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="8" RowSpacing="{StaticResource Workspace.Space.8}">
                                         <StackPanel Spacing="{StaticResource Workspace.Space.2}">
                                             <TextBlock x:Name="ArchiveReferencesHelp" Tag="archive.referencesHelp" Classes="muted localized" TextWrapping="Wrap" />
@@ -885,9 +873,9 @@
                                         </Grid>
                                     </Grid>
                                 </TabItem>
-                        </TabControl>
+                            </TabControl>
+                        </controls:ReaderHeaderDetails>
                     </controls:HeaderBar>
-                    <!-- The panel switches stay on the edge where their panels open. -->
                     <desktop:ActionToolBar x:Name="ReaderToolbar" AutomationProperties.AutomationId="ReaderToolbar" PrioritizedOverflow="True">
                         <desktop:ActionToolBar.Styles>
                             <Style Selector="ursa|ToolBar#ReaderToolbar > :is(Button), ursa|ToolBar#ReaderToolbar > controls|SidebarToggleGroup > :is(ToggleButton)">
@@ -897,10 +885,14 @@
                             <Style Selector="Button.reader-icon-action:not(:in-overflow) TextBlock">
                                 <Setter Property="IsVisible" Value="False" />
                             </Style>
+                            <Style Selector="Button#ArchiveReaderPageMenu:not(:in-overflow)">
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="Width" Value="{DynamicResource Workspace.Size.Input}" />
+                            </Style>
+                            <Style Selector="Button#ArchiveReaderPageMenu:in-overflow controls|IconLabel > Border">
+                                <Setter Property="IsVisible" Value="False" />
+                            </Style>
                         </desktop:ActionToolBar.Styles>
-                    <controls:SidebarToggleGroup x:Name="ReaderLeadingSidebarToggles" desktop:ActionToolBar.PanelSlot="Left">
-                        <ToggleButton x:Name="ArchiveThreadListToggle" wv:WorkViewElement.Id="reader.toolbar.thread-list" IsVisible="False" />
-                    </controls:SidebarToggleGroup>
                     <desktop:ArchiveThreadFavoriteButton x:Name="ArchiveCurrentThreadFavorite" wv:WorkViewElement.Id="reader.toolbar.thread-favorite" />
                     <!-- URSA-12: explicit skip preserves the displayed post on missing group targets. -->
                     <Button x:Name="ReaderSkipUnavailableGroupMember" wv:WorkViewElement.Id="reader.toolbar.skip-unavailable" IsVisible="False" Click="OnSkipUnavailableGroupMember" />
@@ -931,14 +923,15 @@
                             IsVisible="False" Click="OnReaderCopyPostLinkClick" />
                     <Button x:Name="ArchiveReaderPageMenu" AutomationProperties.AutomationId="ArchiveReaderPageMenu"
                             wv:WorkViewElement.Id="archive.header.reader-menu"
-                            desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" Classes="bar-flat icon-square"
-                            ursa:ToolBar.OverflowMode="Never" IsVisible="False" Click="OnArchivePageMenuClick" />
+                            desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" Classes="bar-flat reader-icon-action"
+                            IsVisible="False" Click="OnArchivePageMenuClick" />
                     <Button x:Name="ReaderUnreadReturn" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.unread-return" IsVisible="False" Click="OnReaderUnreadReturnClick" />
                     <Button x:Name="ArchiveHistoryBack" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.history-back" Click="OnHistoryBack" IsVisible="False" />
                     <Button x:Name="ArchiveHistoryForward" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.history-forward" Click="OnHistoryForward" IsVisible="False" />
                     <Button x:Name="ArchiveReaderFullscreen" Classes="bar-flat icon-square" desktop:ActionToolBar.Group="4" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.toolbar.fullscreen" Click="OnReaderFullscreenClick" />
                     <controls:SidebarToggleGroup x:Name="ReaderSidebarToggles" desktop:ActionToolBar.Group="4"
                                                  desktop:ActionToolBar.PanelSlot="Right" ursa:ToolBar.OverflowMode="Never">
+                        <ToggleButton x:Name="ArchiveThreadListToggle" wv:WorkViewElement.Id="reader.toolbar.thread-list" IsVisible="False" />
                         <ToggleButton x:Name="ReaderMediaSidebarToggle" wv:WorkViewElement.Id="reader.toolbar.media-sidebar" />
                     </controls:SidebarToggleGroup>
                     </desktop:ActionToolBar>

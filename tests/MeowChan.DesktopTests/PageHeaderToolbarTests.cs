@@ -163,8 +163,25 @@ public sealed class PageHeaderToolbarTests
             page.ArchiveThreadListHiddenPreference = true;
             Settle();
             Assert.False(more.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("archive.header.actions"), AutomationProperties.GetName(readerMore));
+            if (!bar.More!.IsEffectivelyVisible)
+            {
+                Assert.Contains(readerMore, bar.DirectHost!.Children);
+                Assert.Same(readerMore, page.ActionOriginFocusTarget(readerMore));
+                AssertMenu(readerMore, listOnly: false);
+                // Force a second overflow entry to exercise the shared opener at wide widths too.
+                Ursa.Controls.ToolBar.SetOverflowMode(refresh, Ursa.Controls.OverflowMode.Always);
+                Settle();
+            }
+            Assert.True(bar.More.IsEffectivelyVisible);
+            Assert.Contains(readerMore, bar.OverflowHost!.Children);
+            Assert.DoesNotContain(readerMore, bar.DirectHost!.Children);
+            Assert.Same(bar.More, page.ActionOriginFocusTarget(readerMore));
+            bar.More.IsChecked = true;
+            Settle();
             Assert.True(readerMore.IsEffectivelyVisible);
             AssertMenu(readerMore, listOnly: false);
+            bar.More.IsChecked = false;
 
             page.ArchiveThreadListHiddenPreference = false;
             BooruReviewTestPlatform.Resize(window, 800);

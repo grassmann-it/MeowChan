@@ -220,6 +220,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             Assert.True(button.IsEnabled);
             Assert.False(button.IsChecked);
             Assert.Equal("Media", button.Content);
+            Assert.Equal("panel-right", IconButtons.KeyOf(button));
             Assert.Equal("Media sidebar: Off", AutomationProperties.GetName(button));
             Assert.StartsWith("Media sidebar", Assert.IsType<string>(ToolTip.GetTip(button)));
             ToggleButton threads = page.FindControl<ToggleButton>("ArchiveThreadListToggle")!;
@@ -264,7 +265,7 @@ public sealed class ReaderMediaSidebarLayoutTests
                 return Task.CompletedTask;
             };
             ToggleButton button = page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!;
-            Assert.Equal("grid", IconButtons.KeyOf(button));
+            Assert.Equal("panel-right", IconButtons.KeyOf(button));
             bool initial = largeReader;
             Assert.Equal(initial, button.IsChecked);
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

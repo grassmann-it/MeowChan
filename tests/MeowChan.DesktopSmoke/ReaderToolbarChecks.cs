@@ -70,8 +70,10 @@ internal static class ReaderToolbarChecks
                 Require((!list.IsEffectivelyVisible || list.TranslatePoint(default, root)?.Y == 0)
                     && reader.TranslatePoint(default, root)?.Y == 0,
                     $"The archive panes do not start at the content top at {width} DIP.");
-                Require(Named(page, "ArchivePageMenu").IsEffectivelyVisible != Named(page, "ArchiveReaderPageMenu").IsEffectivelyVisible,
-                    $"The archive needs one page menu at {width} DIP.");
+                Button archiveMenu = Named(page, "ArchiveReaderPageMenu");
+                Require(Named(page, "ArchivePageMenu").IsEffectivelyVisible != archiveMenu.IsVisible
+                    && (!archiveMenu.IsVisible || OnBar(toolbar, archiveMenu) != (UnderMore(toolbar, archiveMenu)
+                        && toolbar.More?.IsEffectivelyVisible == true)), $"The archive needs one page menu at {width} DIP.");
                 Require(page.FindControl<TrimTipTextBlock>("ArchiveReaderTitle")?.Text == page.CurrentThread!.DisplayTitle,
                     $"The reader has no thread title at {width} DIP.");
             }
@@ -551,16 +553,18 @@ internal static class ReaderToolbarChecks
             && Equals(ToolTip.GetTip(fullscreen), tip) && AutomationProperties.GetHelpText(fullscreen) == tip,
             $"Full screen must stay square and retain its icon, accessible name and shortcut at {context}.");
         ActionToolBarPanel panel = PanelOf(bar, fullscreen);
-        double rightEdge = bar.More is { IsEffectivelyVisible: true } more
-            ? more.TranslatePoint(default, bar)!.Value.X - more.Margin.Left
-            : bar.Bounds.Width;
         Require(media.Parent is SidebarToggleGroup group && panel.Children.Contains(group)
             && Math.Abs(group.Bounds.Left - fullscreen.Bounds.Right - ActionToolBarPanel.ItemGap) <= 1
             && Math.Abs(group.Bounds.Center.Y - fullscreen.Bounds.Center.Y) <= 1
             && media.TranslatePoint(new Point(media.Bounds.Width, 0), bar) is { } edge
-            && Math.Abs(edge.X - rightEdge) <= 1,
+            && Math.Abs(edge.X - bar.Bounds.Width) <= 1,
             $"Full screen must immediately precede the sidebar group and Media must end the row at {context}. "
             + $"Toolbar: {string.Join(", ", panel.Children.Where(item => item.IsVisible).Select(item => $"{item.Name} {item.Bounds}"))}.");
+        Button threads = Named(page, "ArchiveThreadListToggle");
+        Require(ReferenceEquals(threads.Parent, media.Parent) && (!threads.IsVisible
+            || threads.Classes.Contains("segment-first") && media.Classes.Contains("segment-last")
+            && Math.Abs(threads.Bounds.Right - media.Bounds.Left) <= 1),
+            $"The Threads and Media switches need a shared edge when both are shown at {context}.");
     }
 
     private static async Task CheckOrderAsync(ArchivePage page, Window window)
@@ -646,10 +650,10 @@ internal static class ReaderToolbarChecks
     {
         ActionToolBarPanel panel = PanelOf(bar, anchor);
         Control[] shown = panel.Children.Where(child => child.IsVisible && child.Bounds.Width > 0).ToArray();
-        if (ActionToolBar.GetEnd(shown[^1]))
+        if (ActionToolBar.IsEnd(shown[^1]))
             Require(Math.Abs(panel.Bounds.Width - shown[^1].Bounds.Right) <= 1, "The view group is off the right edge in " + describe());
         IReadOnlyList<int> starts = ActionToolBarPanel.GroupStarts(shown.Select(ActionToolBar.GetGroup).ToArray(), shown.Select(_ => true).ToArray());
-        int[] separated = starts.Where(index => !ActionToolBar.GetEnd(shown[index])
+        int[] separated = starts.Where(index => !ActionToolBar.IsEnd(shown[index])
             || shown[index].Bounds.Left - shown[index - 1].Bounds.Right <= ActionToolBarPanel.GroupGap + 0.5).ToArray();
         Require(panel.GroupSeparators.Count == separated.Length, "The bar draws " + panel.GroupSeparators.Count + " lines for " + separated.Length + " adjacent group changes in " + describe()
             + ": " + string.Join(", ", shown.Select(item => item.Name + "/" + ActionToolBar.GetGroup(item))));
@@ -959,11 +963,13 @@ internal static class ReaderToolbarChecks
     {
         Control pane = page.FindControl<Control>("ArchiveReaderPane")!;
         Control header = page.FindControl<Control>("ReaderHeaderBar")!;
+        Control title = page.FindControl<Control>("ArchiveReaderTitle")!;
         Control tabs = page.FindControl<Control>("ArchiveContentTabs")!;
         Rect tabBox = new(tabs.TranslatePoint(default, header)!.Value, tabs.Bounds.Size);
+        Rect titleBox = new(title.TranslatePoint(default, header)!.Value, title.Bounds.Size);
         Require(tabs.IsEffectivelyVisible && tabBox.Height > 0 && tabBox.Top >= 0
-            && tabBox.Bottom <= header.Bounds.Height + 1 && Math.Abs(tabBox.Right - header.Bounds.Width) <= 1,
-            "The Reader tabs left the title row.");
+            && tabBox.Bottom <= header.Bounds.Height + 1 && titleBox.Right <= tabBox.Left && tabBox.Right <= header.Bounds.Width + 1,
+            "The Reader tabs left their place beside the title.");
         return (header.Bounds.Height, Bar(page).TranslatePoint(default, pane)!.Value.Y,
             page.FindControl<Control>("ReaderTabContent")!.TranslatePoint(default, pane)!.Value.Y);
     }

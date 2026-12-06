@@ -2016,7 +2016,7 @@
     "archive.reader.header.posts.one": "{0} příspěvek",
     "archive.reader.header.posts.few": "{0} příspěvky",
     "archive.media": "Uložená média",
-    "archive.mediaCount": "Uložená média {0}",
+    "archive.mediaCount": "Uložená média ({0})",
     "archive.postsCount": "{0} zachycených příspěvků",
     "archive.postsCount.few": "{0} zachycené příspěvky",
     "archive.mediaOnly": "Jen média · žádné zachycené příspěvky",

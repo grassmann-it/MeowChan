@@ -2516,7 +2516,7 @@
     "archive.reader.header.posts": "{0} messages",
     "archive.reader.header.posts.one": "{0} message",
     "archive.media": "Médias enregistrés",
-    "archive.mediaCount": "Médias enregistrés {0}",
+    "archive.mediaCount": "Médias enregistrés ({0})",
     "archive.postsCount": "{0} messages capturés",
     "archive.mediaOnly": "Médias uniquement · aucun message capturé",
     "archive.captured": "Dernière capture : {0} · {1} messages",

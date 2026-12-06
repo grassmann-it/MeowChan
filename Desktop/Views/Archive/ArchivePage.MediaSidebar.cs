@@ -534,14 +534,7 @@ public partial class ArchivePage
 
     // ---- switch and commands -------------------------------------------------------------------------------------------------
 
-    private (bool Enabled, string Content, string Icon, string Name, string Tip)? _mediaSidebarTogglePresentation;
-
-    /// <summary>
-    /// A3 (polish plan 04.12.2026): the reader toolbar's "Media" switch draws the grid of the Media page. The "Threads" switch beside it keeps the
-    /// left panel half; with the media sidebar on its default left side both switches showed the same panel icon. The picture icon belongs to
-    /// "Open in gallery" in the same toolbar (rule 2.3). The catalog entry (menus, shortcut help) still names the side the sidebar sits in.
-    /// </summary>
-    internal const string ReaderMediaSidebarToggleIcon = "panel-right";
+    private (bool Enabled, string Content, string Name, string Tip)? _mediaSidebarTogglePresentation;
 
     private void RefreshMediaSidebarToggle()
     {
@@ -550,13 +543,13 @@ public partial class ArchivePage
         bool enabled = CanToggleMediaSidebar;
         bool on = ReaderMediaSidebarRules.IsOn(media, _largeReader);
         string content = Texts.T("reader.sidebar.compact");
-        string icon = ReaderMediaSidebarToggleIcon;
         string name = CommandCatalog.Label("reader.sidebar.toggle");
         string tip = CommandBindings.Tooltip("reader.sidebar.toggle", MediaSidebarHint());
-        var presentation = (enabled, content, icon, name, tip);
+        var presentation = (enabled, content, name, tip);
         if (button.IsChecked != on) button.IsChecked = on;
         if (_mediaSidebarTogglePresentation == presentation) return;
-        if (_mediaSidebarTogglePresentation?.Icon != icon) CommandBindings.ShowIconBeforeText(button, icon);
+        // The paired toolbar glyphs identify Threads and Media even when both panels are set to open on the left.
+        CommandBindings.EnsureIconBeforeText(button, CommandCatalog.IconForState("reader.sidebar.toggle", "right"));
         _mediaSidebarTogglePresentation = presentation;
         button.IsEnabled = enabled;
         button.Content = content;
