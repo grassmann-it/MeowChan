@@ -101,4 +101,11 @@ internal sealed class WheelSteps
         _rest -= steps;
         return steps;
     }
+
+    /// <summary>Drops a half-finished gesture (the rest and its timing), so a mode change never carries one over.</summary>
+    internal void Reset()
+    {
+        _rest = 0;
+        _last = DateTime.MinValue;
+    }
 }
