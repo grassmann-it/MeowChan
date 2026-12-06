@@ -176,9 +176,6 @@ internal sealed class ManagedMediaDialog : Window
     {
         WorkspaceEmptyState state = WorkspaceEmptyState.Create(id, Texts.T(key), sentenceName: id + "Text");
         state.IsVisible = false;
-        state.HorizontalAlignment = HorizontalAlignment.Center;
-        state.VerticalAlignment = VerticalAlignment.Center;
-        state.Margin = new Thickness(WorkspaceMetrics.Space16);
         return state;
     }
 

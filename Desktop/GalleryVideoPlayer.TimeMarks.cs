@@ -72,7 +72,8 @@ internal sealed partial class GalleryVideoPlayer
 
         ListBox list = new() { MinHeight = 100 };
         AutomationProperties.SetName(list, Texts.T("gallery.video.timeMarks.list"));
-        TextBlock empty = new() { Text = Texts.T("gallery.video.timeMarks.empty"), IsVisible = false };
+        WorkspaceEmptyState empty = WorkspaceEmptyState.Create("GalleryVideoMarksEmpty", Texts.T("gallery.video.timeMarks.empty"));
+        empty.IsVisible = false;
         TextBox name = new()
         {
             PlaceholderText = Texts.T("gallery.video.timeMarks.name"),
@@ -94,16 +95,23 @@ internal sealed partial class GalleryVideoPlayer
         {
             Text = Texts.T("gallery.video.timeMarks.pause"),
             TextWrapping = TextWrapping.Wrap,
+            Classes = { "workspace-help" },
             IsVisible = addPosition == null
         };
-        StackPanel addForm = new() { Spacing = 8, IsVisible = addPosition.HasValue, Children = { name, add } };
-        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 12) };
+        // Name and Add side by side: the name takes the width, Add stays at its natural size.
+        Grid addForm = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, IsVisible = addPosition.HasValue };
+        Grid.SetColumn(add, 1);
+        addForm.Children.Add(name);
+        addForm.Children.Add(add);
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8 };
         body.Children.Add(list);
         body.Children.Add(empty);
         StackPanel editor = new() { Spacing = 8, Children = { addForm, pause } };
         Grid.SetRow(editor, 1);
         body.Children.Add(editor);
-        DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(jump, new Control[] { close, remove, undo }),
+        // Remove and Undo manage the list: they stand at the left edge (rule 2.1), Close and Jump keep the platform order.
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(body),
+            DialogFooter.Build(jump, new Control[] { close }, leading: new Control[] { remove, undo }),
             DialogFrame.ErrorStrip(error), fillBody: true), modal: true);
         DialogEscape.Attach(dialog, close: () => dialog.Close(null));
 

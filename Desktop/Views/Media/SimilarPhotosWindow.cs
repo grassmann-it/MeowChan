@@ -236,9 +236,6 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
         _rowsPanel.ItemsSource = _rowItems;
         _emptyPanel = WorkspaceEmptyState.Create("SimilarPhotosEmptyPanel", string.Empty, _disabledSettingsButton, "SimilarPhotosEmptyMessage");
-        _emptyPanel.Margin = new Thickness(WorkspaceMetrics.Space16);
-        _emptyPanel.HorizontalAlignment = HorizontalAlignment.Center;
-        _emptyPanel.VerticalAlignment = VerticalAlignment.Center;
         _emptyPanel.IsVisible = false;
         AutomationProperties.SetAutomationId(_emptyPanel, _emptyPanel.Name!);
         if (_emptyPanel.Sentence is { } emptySentence) AutomationProperties.SetAutomationId(emptySentence, "SimilarPhotosEmptyMessage");
