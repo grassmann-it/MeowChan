@@ -89,9 +89,10 @@ public sealed class ReaderFindHighlightTests
         int end = xaml.IndexOf("x:Name=\"ReaderTagBar\"", start, StringComparison.Ordinal);
         string find = xaml[start..end];
         Assert.DoesNotContain("Width=\"240\"", find);
-        Assert.Contains("MinWidth=\"220\" MaxWidth=\"420\"", find);
+        Assert.Contains("<ColumnDefinition Width=\"*\" MinWidth=\"180\" />", find);
+        Assert.Contains("x:Name=\"ReaderFindQuery\" AutomationProperties.AutomationId=\"ReaderFindQuery\" MinWidth=\"180\"", find);
         Assert.Contains("Padding=\"12,8\"", find);
-        Assert.Contains("Workspace.Radius.Group", find);
+        Assert.Contains("Workspace.Shape.Radius.Card", find);
         Assert.Contains("{DynamicResource Workspace.Card}", find);
         Assert.Contains("{DynamicResource Workspace.AccentSurface}", find);
         Assert.Contains("MinWidth=\"130\" MaxWidth=\"200\"", find);

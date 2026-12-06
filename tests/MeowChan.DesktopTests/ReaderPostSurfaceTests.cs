@@ -71,7 +71,7 @@ public sealed class ReaderPostSurfaceTests
         Assert.Equal("{DynamicResource Reader.Card}", Setting(style, "Background"));
         Assert.Equal("{DynamicResource Reader.Edge}", Setting(style, "BorderBrush"));
         Assert.Equal("1", Setting(style, "BorderThickness"));
-        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", Setting(style, "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Shape.Radius.Card}", Setting(style, "CornerRadius"));
         if (selector == "ListBoxItem")
         {
             Assert.Equal("8,4", Setting(style, "Margin"));
@@ -277,7 +277,7 @@ public sealed class ReaderPostSurfaceTests
         Assert.Equal("False", (string?)host.Attribute("IsHitTestVisible"));
         XElement line = Assert.Single(host.Elements());
         Assert.Equal(A + "Grid", line.Name);
-        Assert.Equal("{DynamicResource Workspace.Background}", (string?)line.Attribute("Background"));
+        Assert.Equal("{DynamicResource Reader.Canvas}", (string?)line.Attribute("Background"));
         XElement label = Assert.Single(line.Elements(A + "TextBlock"));
         Assert.Equal("{Binding UnreadLabel}", (string?)label.Attribute("Text"));
         Assert.Equal("{DynamicResource Workspace.Accent}", (string?)label.Attribute("Foreground"));
