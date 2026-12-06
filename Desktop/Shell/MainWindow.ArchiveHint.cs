@@ -98,7 +98,7 @@ public partial class MainWindow
         foreach (string name in new[] { "DownloadSearchButton", "DownloadsColumnsButton", "CopyAllUrlsButton" })
             WorkspaceControl<Button>(name).IsVisible = tools;
         // The inspector's own close button remains when it is already open.
-        DetailsToggleButton.IsVisible = tools || (watchers && SelectedDownloadsWatcher is not null) || WorkspaceInspector.IsVisible;
+        DetailsToggleButton.IsVisible = tools || (watchers && SelectedDownloadsWatcher is not null) || DownloadsDetailsVisible;
         WorkspaceListActions.IsVisible = tools || DetailsToggleButton.IsVisible;
     }
 }

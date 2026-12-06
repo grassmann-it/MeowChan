@@ -119,6 +119,7 @@ public partial class MainWindow
         _taggingPage?.ConfigurePanelFit(fit);
         ConfigureGalleryScrubPreview(); // the panel's timeline hover preview uses the profile's scrub cache (the gallery's)
         ConfigureTaggingPanelVideo();
+        ConfigureInspectorSplitMedia();
     }
 
     private void InitializeMediaHostAutomation()

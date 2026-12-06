@@ -34,6 +34,7 @@ internal sealed class BottomDockHost : Decorator
     private readonly Grid _dockGrid;
     private readonly BottomDockTabStrip _tabStrip;
     private readonly Border _headerRule;
+    private readonly Border _header = new() { IsVisible = false };
     private readonly Border _bodyHost;
     private readonly BottomDockGrip _grip;
 
@@ -104,13 +105,14 @@ internal sealed class BottomDockHost : Decorator
 
         _dockGrid = new Grid
         {
-            RowDefinitions = new RowDefinitions("0,Auto,0,*"),
-            Children = { _grip, _tabStrip, _headerRule, _bodyHost }
+            RowDefinitions = new RowDefinitions("0,Auto,Auto,0,*"),
+            Children = { _grip, _header, _tabStrip, _headerRule, _bodyHost }
         };
         Grid.SetRow(_grip, 0);
-        Grid.SetRow(_tabStrip, 1);
-        Grid.SetRow(_headerRule, 2);
-        Grid.SetRow(_bodyHost, 3);
+        Grid.SetRow(_header, 1);
+        Grid.SetRow(_tabStrip, 2);
+        Grid.SetRow(_headerRule, 3);
+        Grid.SetRow(_bodyHost, 4);
 
         _dockFrame = new Border
         {
@@ -143,6 +145,16 @@ internal sealed class BottomDockHost : Decorator
     {
         get => _mainSlot.Child;
         set => _mainSlot.Child = value;
+    }
+
+    internal Control? OpenHeader
+    {
+        get => _header.Child;
+        set
+        {
+            _header.Child = value;
+            _header.IsVisible = value != null && Plan.IsBodyOpen;
+        }
     }
 
     internal BottomDockLimits Limits
@@ -576,7 +588,7 @@ internal sealed class BottomDockHost : Decorator
             bool wasHidden = _wish.Mode == DockMode.Hidden;
             if (wasHidden) _wish = _wish with { Mode = DockMode.Rail };
             changed = wasHidden || !_overlayOpen;
-            if (FitContext != null)
+            if (FitContext != null || KeepOverlayOnUnpin?.Invoke() == true)
             {
                 changed |= _wish.Mode != DockMode.Pinned;
                 _wish = _wish with { Mode = DockMode.Pinned };
@@ -675,7 +687,8 @@ internal sealed class BottomDockHost : Decorator
         _grip.IsVisible = Plan.ShowsGrip;
         _dockGrid.RowDefinitions[0].Height = new GridLength(Plan.ShowsGrip ? BottomDockPlan.GripHeight : 0);
         _headerRule.IsVisible = Plan.IsBodyOpen;
-        _dockGrid.RowDefinitions[2].Height = new GridLength(Plan.IsBodyOpen ? 1 : 0);
+        _dockGrid.RowDefinitions[3].Height = new GridLength(Plan.IsBodyOpen ? 1 : 0);
+        _header.IsVisible = _header.Child != null && Plan.IsBodyOpen;
 
         _activeTabId = ResolveActiveTabId(_activeTabId);
         _tabStrip.UpdateState(Plan.Placement.Mode, _activeTabId);

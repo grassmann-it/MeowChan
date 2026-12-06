@@ -276,6 +276,13 @@ internal sealed class InspectorRecentPostList : ListBox
         }
     }
 
+    internal bool TrySelectPost(string id)
+    {
+        if (Find(id) is not { } post) return false;
+        SelectSplitPost(post);
+        return true;
+    }
+
     internal void SetThumbnails(IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>>? thumbnails)
     {
         if (ReferenceEquals(_thumbnails, thumbnails)) return;

@@ -324,6 +324,8 @@ public static class SettingsTransfer
             InspectorQuoteLines = source.InspectorQuoteLines,
             InspectorReplyRefs = source.InspectorReplyRefs,
             DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth,
+            ThreadPreviewPlacement = source.ThreadPreviewPlacement,
+            DownloadsPreviewDockHeight = source.DownloadsPreviewDockHeight,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             StartInTray = source.StartInTray,

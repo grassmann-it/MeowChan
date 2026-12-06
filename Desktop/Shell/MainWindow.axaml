@@ -497,6 +497,17 @@
                 <Border x:Name="WorkspaceInspector" Grid.Column="2" ClipToBounds="True">
                     <Border x:Name="DownloadsInspectorSurface" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid x:Name="InspectorLayout" RowDefinitions="Auto,*,Auto,0,Auto">
+                        <Grid x:Name="DownloadsDockHeader" ColumnDefinitions="*,*,Auto" Margin="12,2,8,2" IsVisible="False"
+                              ColumnSpacing="{StaticResource Workspace.Space.8}">
+                            <controls:ShrinkRowPanel FillFirst="True" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="DownloadsDockTitle" Classes="section-title" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <Border x:Name="DownloadsDockStatusChip" Classes="workspace-status-chip" VerticalAlignment="Center" IsVisible="False">
+                                    <TextBlock x:Name="DownloadsDockStatus" TextTrimming="CharacterEllipsis" />
+                                </Border>
+                            </controls:ShrinkRowPanel>
+                            <Grid x:Name="DownloadsDockActions" Grid.Column="1" />
+                            <StackPanel x:Name="DownloadsDockPreviewActions" Grid.Column="2" Orientation="Horizontal" />
+                        </Grid>
                         <controls:HeaderBar Margin="12,8,8,4">
                             <TextBlock x:Name="InspectorHeading" Tag="detail.title" Classes="localized section-title" Text="Details" VerticalAlignment="Center" />
                             <controls:ShrinkRowPanel x:Name="DownloadsWatcherHeading" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
@@ -544,35 +555,37 @@
                                     </StackPanel>
                                 </Border>
                                 <!-- Reading, checking or repair follows the current selection. The remaining object actions share its menu. -->
-                                <controls:ActionLabelRow x:Name="InspectorActionRow" AutomationProperties.AutomationId="InspectorActionRow">
-                                    <StackPanel x:Name="InspectorLocalActions" wv:WorkViewElement.Id="downloads.inspector.local-actions"
-                                                Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.BarGap}">
-                                        <Button x:Name="InspectorReadPosts" Classes="ghost detail-action" Click="OnInspectorReadPosts" />
-                                    </StackPanel>
-                                    <Button x:Name="InspectorCheckButton" wv:WorkViewElement.Id="downloads.inspector.check"
-                                            Classes="subtle detail-action" Click="OnCheckSelectionClick" />
-                                    <Button x:Name="InspectorRetryAction" Classes="subtle detail-action"
-                                            IsVisible="False" Click="OnInspectorRetryActionClick" />
-                                    <Button x:Name="InspectorMoreActions" Classes="ghost icon-square">
-                                        <Button.Flyout>
-                                            <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnInspectorMoreActionsOpening">
-                                                <MenuItem x:Name="InspectorReadMenu" Click="OnInspectorMoreItemClick" />
-                                                <MenuItem x:Name="InspectorCheckMenu" Click="OnInspectorMoreItemClick" />
-                                                <MenuItem x:Name="InspectorRetryMenu" Click="OnInspectorMoreItemClick" />
-                                                <MenuItem x:Name="InspectorGallery" Click="OnInspectorMoreItemClick" />
-                                                <MenuItem x:Name="InspectorHtmlExport" Click="OnInspectorMoreItemClick" />
-                                                <MenuItem x:Name="InspectorOpenFolderButton" wv:WorkViewElement.Id="downloads.inspector.folder" Click="OnInspectorMoreItemClick" />
-                                                <MenuItem x:Name="InspectorOpenBrowserButton" wv:WorkViewElement.Id="downloads.inspector.browser" Click="OnInspectorMoreItemClick" />
-                                                <MenuItem x:Name="InspectorSourceDetailsMenu" Click="OnInspectorMoreItemClick" />
-                                                <MenuItem x:Name="InspectorCopyUrlMenu" Click="OnInspectorMoreItemClick" />
-                                                <MenuItem x:Name="InspectorCopyDirectoryMenu" Click="OnInspectorMoreItemClick" />
-                                                <MenuItem x:Name="InspectorPriorityMenu" />
-                                                <Separator />
-                                                <MenuItem x:Name="InspectorRemoveButton" wv:WorkViewElement.Id="downloads.inspector.remove" Click="OnInspectorMoreItemClick" />
-                                            </MenuFlyout>
-                                        </Button.Flyout>
-                                    </Button>
-                                </controls:ActionLabelRow>
+                                <StackPanel x:Name="InspectorActionSlot">
+                                    <controls:ActionLabelRow x:Name="InspectorActionRow" AutomationProperties.AutomationId="InspectorActionRow">
+                                        <StackPanel x:Name="InspectorLocalActions" wv:WorkViewElement.Id="downloads.inspector.local-actions"
+                                                    Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.BarGap}">
+                                            <Button x:Name="InspectorReadPosts" Classes="ghost detail-action" Click="OnInspectorReadPosts" />
+                                        </StackPanel>
+                                        <Button x:Name="InspectorCheckButton" wv:WorkViewElement.Id="downloads.inspector.check"
+                                                Classes="subtle detail-action" Click="OnCheckSelectionClick" />
+                                        <Button x:Name="InspectorRetryAction" Classes="subtle detail-action"
+                                                IsVisible="False" Click="OnInspectorRetryActionClick" />
+                                        <Button x:Name="InspectorMoreActions" Classes="ghost icon-square">
+                                            <Button.Flyout>
+                                                <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnInspectorMoreActionsOpening">
+                                                    <MenuItem x:Name="InspectorReadMenu" Click="OnInspectorMoreItemClick" />
+                                                    <MenuItem x:Name="InspectorCheckMenu" Click="OnInspectorMoreItemClick" />
+                                                    <MenuItem x:Name="InspectorRetryMenu" Click="OnInspectorMoreItemClick" />
+                                                    <MenuItem x:Name="InspectorGallery" Click="OnInspectorMoreItemClick" />
+                                                    <MenuItem x:Name="InspectorHtmlExport" Click="OnInspectorMoreItemClick" />
+                                                    <MenuItem x:Name="InspectorOpenFolderButton" wv:WorkViewElement.Id="downloads.inspector.folder" Click="OnInspectorMoreItemClick" />
+                                                    <MenuItem x:Name="InspectorOpenBrowserButton" wv:WorkViewElement.Id="downloads.inspector.browser" Click="OnInspectorMoreItemClick" />
+                                                    <MenuItem x:Name="InspectorSourceDetailsMenu" Click="OnInspectorMoreItemClick" />
+                                                    <MenuItem x:Name="InspectorCopyUrlMenu" Click="OnInspectorMoreItemClick" />
+                                                    <MenuItem x:Name="InspectorCopyDirectoryMenu" Click="OnInspectorMoreItemClick" />
+                                                    <MenuItem x:Name="InspectorPriorityMenu" />
+                                                    <Separator />
+                                                    <MenuItem x:Name="InspectorRemoveButton" wv:WorkViewElement.Id="downloads.inspector.remove" Click="OnInspectorMoreItemClick" />
+                                                </MenuFlyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                    </controls:ActionLabelRow>
+                                </StackPanel>
                                 <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
                                            IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 <TextBlock x:Name="InspectorCopyDirectoryStatus" Classes="localized workspace-meta"
@@ -631,6 +644,9 @@
                                                     </controls:HeaderBar>
                                                     <ScrollViewer MaxHeight="360" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                                            <TextBlock x:Name="InspectorPreviewPlacementLabel" Classes="localized workspace-meta" Tag="detail.previewPlacement" />
+                                                            <ComboBox x:Name="InspectorPreviewPlacementChoice" HorizontalAlignment="Stretch"
+                                                                      AutomationProperties.LabeledBy="{Binding ElementName=InspectorPreviewPlacementLabel}" />
                                                             <TextBlock x:Name="InspectorSplitModeLabel" Classes="workspace-meta" />
                                                             <ComboBox x:Name="InspectorSplitModeChoice" HorizontalAlignment="Stretch"
                                                                       AutomationProperties.LabeledBy="{Binding ElementName=InspectorSplitModeLabel}" />
@@ -674,16 +690,7 @@
                                                  ScrollViewer.VerticalScrollBarVisibility="Auto" />
                                         <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Column="1" Orientation="Vertical" ResizeDirection="Columns"
                                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="False" />
-                                        <Grid x:Name="InspectorSplitPane" Grid.Column="2" RowDefinitions="*,Auto" IsVisible="False" ClipToBounds="True">
-                                            <controls:InspectorPostMediaView x:Name="InspectorSplitMedia" IsVisible="False"
-                                                                             FocusAdorner="{StaticResource Workspace.FocusAdorner}" />
-                                            <TextBlock x:Name="InspectorSplitEmpty" Classes="workspace-meta" Margin="8"
-                                                       TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
-                                            <TextBlock x:Name="InspectorSplitPosition" Grid.Row="1" Classes="workspace-meta tnum"
-                                                       HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
-                                            <TextBlock x:Name="InspectorSplitAnnouncement" Grid.Row="1" Height="0" Opacity="0" IsHitTestVisible="False"
-                                                       AutomationProperties.LiveSetting="Polite" />
-                                        </Grid>
+                                        <Grid x:Name="InspectorSplitPane" Grid.Column="2" IsVisible="False" ClipToBounds="True" />
                                     </Grid>
                                 </Grid>
                                 <Grid x:Name="InspectorMediaBody" RowDefinitions="Auto,*" Margin="12,4,12,8" IsVisible="False">

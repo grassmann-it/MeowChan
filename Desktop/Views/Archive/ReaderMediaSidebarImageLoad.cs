@@ -72,16 +72,17 @@ internal sealed class ReaderMediaSidebarImageLoad
 
     internal async Task<ReaderMediaSidebarContent.Picture> ReadImageAsync(GalleryEntry entry, GalleryDecodeRequest.Fit target,
         CancellationToken token, Action<bool>? verificationChanged = null,
-        Func<GalleryEntry, GalleryDecodeRequest, CancellationToken, Task<(Bitmap Bitmap, GalleryImageInfo Info)>>? decodeForTests = null)
+        Func<GalleryEntry, GalleryDecodeRequest, CancellationToken, Task<(Bitmap Bitmap, GalleryImageInfo Info)>>? decodeForTests = null, ThumbnailDecodeGate? gate = null)
     {
         bool verified = false;
+        int maximumPixels = _fit.PreviewMaximumPixels;
         try
         {
-            int maximumPixels = _fit.PreviewMaximumPixels;
             (Bitmap bitmap, GalleryImageInfo info) = decodeForTests != null
                 ? await decodeForTests(entry, target, token)
                 : await GalleryImageCache.DecodeThrough(GalleryImageCache.Shared,
-                    (saved, request, ct) => GalleryImageDecoder.DecodePreviewAsync(saved, request, maximumPixels, () => verified = true, ct),
+                    (saved, request, ct) => gate == null ? Decode(saved, request, ct)
+                        : gate.RunAsync(ThumbnailDecodePriority.Image, () => Decode(saved, request, ct), ct),
                     entry, target, token);
             // A cache hit proves the requested occurrence. Apply the sidebar's setting to cached images too.
             verified = true;
@@ -102,6 +103,9 @@ internal sealed class ReaderMediaSidebarImageLoad
                 verificationChanged?.Invoke(verified);
             }
         }
+
+        Task<(Bitmap, GalleryImageInfo)> Decode(GalleryEntry saved, GalleryDecodeRequest request, CancellationToken ct) =>
+            GalleryImageDecoder.DecodePreviewAsync(saved, request, maximumPixels, () => verified = true, ct);
     }
 
     internal async Task RunAsync(Func<CancellationToken, Task<ReaderMediaSidebarContent>> load,

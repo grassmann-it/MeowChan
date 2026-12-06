@@ -41,7 +41,7 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         index >= 0 && (verdicts == null || verdicts[index].Visibility == ReaderPostVisibility.Shown);
 
     internal static InspectorPostProjection Build(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts, int limit,
-        ReaderDateStyle dateStyle, ReaderSpoilerMode spoilers, CancellationToken token, bool complete = true)
+        ReaderDateStyle dateStyle, ReaderSpoilerMode spoilers, CancellationToken token, bool complete = true, string? includePostId = null)
     {
         string? openingId = ArchivePresentation.OpeningPostId(thread);
         int openingIndex = openingId == null ? -1 : thread.FindPostIndex(openingId);
@@ -67,14 +67,23 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         {
             token.ThrowIfCancellationRequested();
             if (index == openingIndex || !IsShown(verdicts, index)) continue;
-            CapturedPost post = thread.Posts[index];
-            string number = Texts.T("reader.postNumber", post.PostId);
-            string date = Posted(post);
-            recent.Add(DockRow(post, date.Length == 0 ? number : number + " · " + date,
-                () => BodyDocument(thread, verdicts, post, complete)));
+            recent.Add(RecentRow(thread.Posts[index]));
         }
 
+        if (includePostId != null && opening?.Post.PostId != includePostId && recent.All(post => post.Id != includePostId))
+        {
+            int index = thread.FindPostIndex(includePostId);
+            if (IsShown(verdicts, index)) recent.Add(RecentRow(thread.Posts[index]));
+        }
         return new InspectorPostProjection(opening, recent);
+
+        InspectorRecentPost RecentRow(CapturedPost post)
+        {
+            string number = Texts.T("reader.postNumber", post.PostId);
+            string date = Posted(post);
+            return DockRow(post, date.Length == 0 ? number : number + " · " + date,
+                () => BodyDocument(thread, verdicts, post, complete));
+        }
 
         InspectorRecentPost DockRow(CapturedPost post, string metadata, Func<ReaderBodyDocument> body)
         {

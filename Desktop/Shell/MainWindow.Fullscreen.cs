@@ -884,9 +884,9 @@ public partial class MainWindow
             { _pluginsPage.CancelDiscardConfirmation(); e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Sources && _gallery == null && !_largeReaderOpen && _sourcesPage?.TryDismissMergedLayer() == true)
             { e.Handled = true; return; }
-            if (_selectedPage == WorkspacePage.Downloads)
+            if (_selectedPage == WorkspacePage.Downloads && _gallery == null && !_largeReaderOpen)
             {
-                if (WorkspaceInspector.IsKeyboardFocusWithin
+                if (InspectorSplitMedia?.InvalidateTagEditor() == true || TryDismissDownloadsDock(e) || WorkspaceInspector.IsKeyboardFocusWithin
                     && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorRecentList.FoldOpenPost()))
                 {
                     e.Handled = true;
