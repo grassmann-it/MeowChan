@@ -34,6 +34,78 @@ public sealed class GalleryChromePlanTests
     private static GalleryChromePlan Plan(GalleryChromeInput input) => GalleryChromePlan.Resolve(input);
 
     [Theory]
+    [InlineData(800)]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void NavigationVideoTransportAndTaggingDecisionsFollowAutoHide(double width)
+    {
+        foreach (WorkView view in Views)
+        {
+            GalleryChromeInput input = Input(view: view, width: width, overlay: true, video: true, panelOpen: true);
+            GalleryChromePlan shown = Plan(input);
+            GalleryChromePlan hidden = Plan(input with { ControlsHidden = true });
+            Assert.True(shown.Nav && shown.More && shown.Transport);
+            Assert.True(hidden.Transport);
+            Assert.False(hidden.Nav);
+            Assert.False(hidden.More);
+            Assert.Equal(shown, Plan(input with { ControlsHidden = false }));
+            GalleryChromePlan tagging = Plan(input with { Mode = GalleryChromeMode.Tag, Walk = true, PanelCoupled = true });
+            Assert.True(tagging.DecisionRow && tagging.Nav && tagging.Transport);
+            Assert.False(tagging.Tools);
+        }
+    }
+
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void TrashHasADirectSlotOnlyForAnEligibleMediumWithToolsVisible(double width)
+    {
+        GalleryChromeInput input = Input(width: width) with { CanMoveToTrash = true };
+        Assert.True(Plan(input).MoveToTrash);
+        Assert.False(Plan(input with { CanMoveToTrash = false }).MoveToTrash);
+        Assert.False(Plan(input with { MediaFocus = true }).MoveToTrash);
+        Assert.False(Plan(input with { ControlsHidden = true }).MoveToTrash);
+        Assert.False(Plan(input with { Choice = new(Tools: false) }).MoveToTrash);
+        Assert.False(Plan(input with { Mode = GalleryChromeMode.Tag, Walk = true }).MoveToTrash);
+    }
+
+    [Theory]
+    [InlineData(ShortcutPlatform.Windows)]
+    [InlineData(ShortcutPlatform.MacOS)]
+    [InlineData(ShortcutPlatform.Linux)]
+    public void TheGalleryTrashGestureLeavesPlainBackspaceForTaggingUndo(ShortcutPlatform platform)
+    {
+        var bindings = EffectiveShortcutBindings.Build(null, platform);
+        KeyEventArgs trash = platform == ShortcutPlatform.MacOS
+            ? new() { Key = Key.Back, KeyModifiers = KeyModifiers.Meta }
+            : new() { Key = Key.Delete };
+        KeyEventArgs back = new() { Key = Key.Back };
+        Assert.True(bindings.Matches(trash, CommandCatalog.MoveMediaToTrash, "gallery"));
+        Assert.True(bindings.Matches(trash, CommandCatalog.MoveMediaToTrash, "gallery-tagging"));
+        Assert.False(bindings.Matches(back, CommandCatalog.MoveMediaToTrash, "gallery-tagging"));
+        Assert.False(bindings.Matches(trash, "tags.queue.back", "gallery-tagging"));
+        Assert.True(bindings.Matches(back, "tags.queue.back", "gallery-tagging"));
+    }
+
+    [Fact]
+    public void GalleryKeepsThePinnedActionLastAndRespectsAnExplicitMenuPlacementOnResize()
+    {
+        const string help = "gallery.toolbar.help", tags = "gallery.toolbar.tags", slideshow = "gallery.toolbar.slideshow";
+        ToolbarLayoutSet layout = ToolbarLayoutSet.Empty.With(ToolbarCustomizer.GalleryBarKey,
+            new(ToolbarLabels.Icons, [slideshow, help, tags], [new(help, ToolbarPlacement.Bar, true), new(tags, ToolbarPlacement.Menu, false)]));
+        GalleryChromeInput input = Input(view: WorkView.Advanced, width: 800) with { ToolbarLayout = layout };
+        GalleryChromePlan narrow = Plan(input);
+        Assert.Equal([help], narrow.BarToolIds);
+        Assert.True(narrow.Nav && narrow.More);
+        Assert.Equal([slideshow, help], Plan(input with { Width = 1280 }).BarToolIds);
+        Assert.Equal([slideshow, help], Plan(input with { Width = 1920 }).BarToolIds);
+        Assert.True(Plan(input with { Width = 1920 }).ModeIcons);
+        Assert.Equal(narrow, Plan(input with { ToolbarLayout = ToolbarLayoutSet.Parse(layout.Format()) }));
+        Assert.Empty(Plan(input with { MediaFocus = true }).BarToolIds);
+    }
+
+    [Theory]
     [InlineData(1440, 900, true)]
     [InlineData(760, 680, true)]
     [InlineData(760, 400, false)]

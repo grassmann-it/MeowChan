@@ -59,6 +59,8 @@ internal sealed partial class GalleryVideoPlayer
     private MenuItem _playerMenuSaveFrame = null!;
     private MenuItem _playerMenuRepeat = null!;
     private MenuItem _playerMenuRotate = null!;
+    private MenuItem _playerMenuFrameStep = null!;
+    private MenuItem _playerMenuAbLoop = null!;
     private string? _playerMenuLanguage;
 
     // The speaker and, above it, the volume as a vertical slider. The slider is drawn on a zero-size canvas so opening it
@@ -186,13 +188,23 @@ internal sealed partial class GalleryVideoPlayer
 
         BuildSpeedMenus();
         BuildPlayerMenu();
+        _transportPanel.SizeChanged += (_, e) => ApplyTransportDensity(e.NewSize.Width);
         UpdateTransportExtrasEnabled();
+    }
+
+    private void ApplyTransportDensity(double width)
+    {
+        bool showExtras = width >= GalleryChromePlan.NarrowWidth;
+        if (!showExtras && _speed.IsVisible && _speedMenu.IsOpen) _speedMenu.Close();
+        if (!showExtras && (_speed.IsKeyboardFocusWithin || _frameStep.IsKeyboardFocusWithin || _abLoopButton.IsKeyboardFocusWithin))
+            _playerMenuButton.Focus(NavigationMethod.Tab);
+        _speed.IsVisible = _frameStep.IsVisible = _abLoopButton.IsVisible = showExtras;
     }
 
     // ---- volume ----------------------------------------------------------------------------------------------------
 
     // Below this width the row splits in two (timeline above, controls below); an inline volume slider needs 80 dip more.
-    private double CompactTransportWidth => _volumeAsPopup ? 560 : 660;
+    private double CompactTransportWidth => _volumeAsPopup ? 400 : 500;
 
     // The popup is intentionally drawn above the compact transport and therefore can sit
     // outside the host Grid's arranged bounds. Keep it alive from the actual popup/slider
@@ -453,6 +465,10 @@ internal sealed partial class GalleryVideoPlayer
         foreach (var (item, _) in _speedMenuRates) _speedMenu.Items.Add(item);
         foreach (var (item, _) in _playerMenuRates) _playerMenuSpeed.Items.Add(item);
         _speedMenu.Opening += (_, _) => RefreshRateItems(_speedMenuRates);
+        _speedMenu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_playerMenuButton.ContextMenu, _speedMenu)) _playerMenuButton.ContextMenu = null;
+        };
         _speed.ContextMenu = _speedMenu;
     }
 
@@ -477,10 +493,17 @@ internal sealed partial class GalleryVideoPlayer
     internal void OpenSpeedMenu()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (IsDisposed || !_speed.IsEnabled || !_speed.IsEffectivelyVisible) return;
+        if (IsDisposed || !_speed.IsEnabled || !_playerMenuButton.IsEffectivelyVisible) return;
+        if (_playerMenu.IsOpen) { _playerMenu.Hide(); return; }
+        if (_speedMenu.IsOpen) { _speedMenu.Close(); return; }
         // ContextMenu.Open does not raise Opening: compose the checkmarks, labels and enabled state first.
         RefreshRateItems(_speedMenuRates);
-        _speedMenu.Open(_speed);
+        if (_speed.IsEffectivelyVisible) _speedMenu.Open(_speed);
+        else
+        {
+            _playerMenuButton.ContextMenu = _speedMenu;
+            _speedMenu.Open(_playerMenuButton);
+        }
     }
 
     private bool CanSaveFrame => !IsDisposed && !_lifetime.HasCleanupPending && _playPause.IsEnabled && SaveFrameRequested != null;
@@ -496,17 +519,29 @@ internal sealed partial class GalleryVideoPlayer
         _playerMenuRepeat = CommandBindings.CreateMenuItem("video.loop", ToggleLoop, () => _loop.IsEnabled,
             () => _repeatOwnedBySlideshow ? _repeatOwnedReason : null);
         _playerMenuRepeat.ToggleType = MenuItemToggleType.CheckBox;
+        _playerMenuFrameStep = CommandBindings.CreateMenuItem("video.frame-step", () => OpenActions.Start(StepFrameAsync, "video.frame-step"),
+            () => _frameStep.IsEnabled);
+        _playerMenuAbLoop = CommandBindings.CreateMenuItem("video.ab-loop", ToggleAbLoop, () => _abLoopButton.IsEnabled,
+            () => _repeatOwnedBySlideshow ? _repeatOwnedReason : null);
+        _playerMenuAbLoop.ToggleType = MenuItemToggleType.CheckBox;
         _playerMenu.Items.Add(_playerMenuSpeed);
         _playerMenu.Items.Add(_playerMenuAudio);
         _playerMenu.Items.Add(_playerMenuSaveFrame);
         _playerMenu.Items.Add(_playerMenuRotate);
         _playerMenu.Items.Add(_playerMenuRepeat);
-        _playerMenu.Opening += (_, _) => RefreshPlayerMenu();
+        _playerMenu.Opening += (_, _) =>
+        {
+            if (_speedMenu.IsOpen) _speedMenu.Close();
+            RefreshPlayerMenu();
+        };
         _playerMenuButton.Flyout = _playerMenu;
     }
 
     private void RefreshPlayerMenu()
     {
+        // Frame stepping and A–B are meaningful only on a seekable timeline.
+        SetTimelineMenuItem(_playerMenuFrameStep);
+        SetTimelineMenuItem(_playerMenuAbLoop);
         _playerMenuSpeed.IsEnabled = _speed.IsEnabled;
         // The audio track entry exists only for a medium with more than one track.
         _playerMenuAudio.Items.Clear();
@@ -524,8 +559,18 @@ internal sealed partial class GalleryVideoPlayer
         _playerMenuAudio.IsEnabled = _playPause.IsEnabled;
         RefreshPlayerMenuLabels();
         _playerMenuRepeat.IsChecked = _intent.LoopEnabled;
+        _playerMenuAbLoop.IsChecked = _abLoop.IsSet;
         _playerMenuVideoMarks.IsVisible = _videoMarkStore != null && _videoMarkEntry != null;
         _playerMenuVideoMarks.IsEnabled = CanSeekNow && _playback?.Generation == _generation;
+
+        void SetTimelineMenuItem(MenuItem item)
+        {
+            if (CanSeekNow)
+            {
+                if (!_playerMenu.Items.Contains(item)) _playerMenu.Items.Add(item);
+            }
+            else _playerMenu.Items.Remove(item);
+        }
     }
 
     private void RefreshPlayerMenuLabels()
@@ -542,6 +587,8 @@ internal sealed partial class GalleryVideoPlayer
         CommandBindings.Refresh(_playerMenuSaveFrame);
         CommandBindings.Refresh(_playerMenuRotate);
         CommandBindings.Refresh(_playerMenuRepeat);
+        CommandBindings.Refresh(_playerMenuFrameStep);
+        CommandBindings.Refresh(_playerMenuAbLoop);
         string marksLabel = Texts.T("gallery.video.timeMarks.open");
         _playerMenuVideoMarks.Header = marksLabel;
         AutomationProperties.SetName(_playerMenuVideoMarks, marksLabel);
@@ -575,6 +622,7 @@ internal sealed partial class GalleryVideoPlayer
         ToolTip.SetTip(_fullscreen, fullscreenTip);
         string menu = Texts.T("viewer.video.menu");
         AutomationProperties.SetName(_playerMenuButton, menu);
+        AutomationProperties.SetHelpText(_playerMenuButton, menu);
         ToolTip.SetTip(_playerMenuButton, menu);
         if (_volumeAsPopup && _minimalBar == null && ToolTip.GetTip(_mute) is string muteTip)
         {
@@ -586,6 +634,8 @@ internal sealed partial class GalleryVideoPlayer
 
     private void ResetTransportExtras()
     {
+        if (_playerMenu.IsOpen) _playerMenu.Hide();
+        if (_speedMenu.IsOpen) _speedMenu.Close();
         if (_playerMenu.IsOpen) _playerMenu.Hide();
         _abLoop.Clear(); _abLoopNotice = null;
         _loopJumpTimer.Stop();

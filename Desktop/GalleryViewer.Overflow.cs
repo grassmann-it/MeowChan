@@ -57,6 +57,7 @@ internal sealed partial class GalleryViewer
     private readonly Flyout _overflowFlyout = new() { Placement = PlacementMode.TopEdgeAlignedRight };
     private readonly List<Button> _overflowButtons = new();
     private readonly TextBlock _playbackHeading = MenuGroupHeading("GalleryMenuPlayback");
+    private readonly TextBlock _slideshowHeading = MenuGroupHeading("GalleryMenuSlideshow");
     private readonly TextBlock _viewHeading = MenuGroupHeading("GalleryMenuView");
     // Section headings of the "⋯" menu: each logical group names itself instead of running on as one list.
     private readonly List<(TextBlock Heading, string Key)> _menuHeadings = new();
@@ -167,6 +168,7 @@ internal sealed partial class GalleryViewer
 
     private void InitializeOverflowMenu()
     {
+        InitializeMoveToTrash();
         InitializeFitModeMenu();
         _overflowButton.Content = OverflowGlyph();
         _overflowFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
@@ -183,6 +185,9 @@ internal sealed partial class GalleryViewer
         _overflowFlyout.Opening += (_, _) =>
         {
             _overflowHadFocus = false;
+            CloseLayoutMenu();
+            CloseSlideshowMenu();
+            if (MediaMenu?.IsOpen == true) InvalidateMediaMenu();
             HoldSlideshowAdvance();
             if (_overflowFlyout.Content is ScrollViewer scroller)
                 scroller.MaxHeight = Math.Max(160, Bounds.Height - 72);
@@ -193,7 +198,11 @@ internal sealed partial class GalleryViewer
             RevealOverlayControls();
             RefreshPlaybackControls();
             // Move the focus into the menu so the keyboard continues there (the first usable entry).
-            Dispatcher.UIThread.Post(() => OverflowFocusables().FirstOrDefault()?.Focus(NavigationMethod.Tab), DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_overflowFlyout.IsOpen && !_overflowPanel.IsKeyboardFocusWithin)
+                    OverflowFocusables().FirstOrDefault()?.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Loaded);
         };
         _overflowFlyout.Closed += (_, _) =>
         {
@@ -220,6 +229,7 @@ internal sealed partial class GalleryViewer
         name ??= Texts.T("gallery.overflow.label");
         string help = Texts.T("gallery.overflow.help");
         AutomationProperties.SetName(_overflowButton, name);
+        AutomationProperties.SetName(_overflowPanel, name);
         AutomationProperties.SetHelpText(_overflowButton, help);
         ToolTip.SetTip(_overflowButton, name + " · " + help);
     }
@@ -280,11 +290,20 @@ internal sealed partial class GalleryViewer
 
     private void InitializeOverflowHeadings()
     {
+        // Keep the existing rows and their handlers together by task.
+        _overflowPanel.Children.Remove(_viewHeading);
+        _overflowPanel.Children.Insert(0, _viewHeading);
+        foreach (Button button in new Button[] { _overlayToggle, _postOverlayToggle, _fullscreenButton })
+        {
+            _overflowPanel.Children.Remove(button);
+            _overflowPanel.Children.Insert(_overflowPanel.Children.IndexOf(_manageRatingsButton) - 1, button);
+        }
         AddMenuHeading("GalleryMenuZoom", "viewer.playback.group.zoom", _fitModeRows.Count > 0 ? _fitModeRows[0].Button : _zoomIn);
         AddMenuHeading("GalleryMenuRotate", "viewer.playback.group.rotate", _rotate);
         AddMenuHeading("GalleryMenuSpread", "viewer.playback.group.spread", _spreadSingle, _spreadSingle);
         AddMenuHeading("GalleryMenuTags", "viewer.playback.group.tags", _manageRatingsButton);
         AddMenuHeading("GalleryMenuFile", "viewer.playback.group.file", _exportOriginal);
+        _slideshowHome.Children.Insert(_slideshowHome.Children.IndexOf(_modeSetting), _slideshowHeading);
     }
 
     /// <summary>While the slideshow flyout borrows the settings panel it is "Slideshow" and the video repeat row (a video option) stays home.</summary>
@@ -294,7 +313,15 @@ internal sealed partial class GalleryViewer
         _slideshowHomeLent = lent;
         if (lent) { _repeatRowWasVisible = _videoRepeatToggle.IsVisible; _videoRepeatToggle.IsVisible = false; }
         else _videoRepeatToggle.IsVisible = _repeatRowWasVisible;
-        _playbackHeading.Text = GalleryPlaybackCatalog.Get(lent ? "viewer.playback.slideshow" : "viewer.playback.group.playback");
+        PresentSlideshowHeadings();
+    }
+
+    private void PresentSlideshowHeadings()
+    {
+        string slideshow = GalleryPlaybackCatalog.Get("viewer.playback.slideshow");
+        _playbackHeading.Text = _slideshowHomeLent ? slideshow : GalleryPlaybackCatalog.Get("viewer.playback.group.playback");
+        _slideshowHeading.Text = slideshow;
+        _slideshowHeading.IsVisible = !_slideshowHomeLent;
     }
 
     private static TextBlock MenuGroupHeading(string id)
@@ -364,7 +391,7 @@ internal sealed partial class GalleryViewer
         ToolTip.SetTip(_fitLimitPercent, capRange);
         AutomationProperties.SetHelpText(_fitLimitPercent, capRange);
         _flipHorizontal.IsEnabled = CanFlipView;
-        _playbackHeading.Text = GalleryPlaybackCatalog.Get(_slideshowHomeLent ? "viewer.playback.slideshow" : "viewer.playback.group.playback");
+        PresentSlideshowHeadings();
         foreach (var (heading, key) in _menuHeadings) heading.Text = GalleryPlaybackCatalog.Get(key);
         _viewHeading.Text = GalleryPlaybackCatalog.Get("viewer.playback.group.view");
         SetSettingLabel(_modeCaption, GalleryPlaybackCatalog.Get("viewer.playback.menu.mode"));
@@ -412,7 +439,6 @@ internal sealed partial class GalleryViewer
             _slideshowToggle.Classes.Set("split-main", true); // the main half of the split button: same height and joined edge as the menu button
             _slideshowToggle.Classes.Set("gallery-toolbar-action", true);
             _slideshowToggle.Content = name;
-            // G2: one split control (the toggle and its menu button), immediately before More on the right side of the bar.
             _slideshowSplit.Children.Insert(0, _slideshowToggle);
             _viewTools.Children.Insert(_viewTools.Children.IndexOf(_overflowButton), _slideshowSplit);
         }
@@ -438,6 +464,7 @@ internal sealed partial class GalleryViewer
     // selection and trap the keyboard); Enter, Space or F4 still open a choice box. Escape closes the menu.
     private void OnOverflowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (ConsumeRecentlyClosedPlaybackMenuEscape(e)) return;
         if (!e.Handled && _layoutSection.IsVisible && TryToggleLayoutFromMenu(e, _overflowFlyout)) return;
         OnMenuKeyDown(e, _overflowPanel, _overflowFlyout);
     }
@@ -476,7 +503,7 @@ internal sealed partial class GalleryViewer
 
     private void UpdateToolbarDensity()
     {
-        bool compact = Bounds.Width > 0 && Bounds.Width < CompactToolbarWidth;
+        bool compact = GalleryChromePlan.UseIcons(DockWidth, ToolbarCustomization.Current);
         if (compact == _compactToolbar) return;
         _compactToolbar = compact;
         PresentLayoutButton();

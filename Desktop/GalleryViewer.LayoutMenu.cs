@@ -85,6 +85,8 @@ internal sealed partial class GalleryViewer
 
     private void InitializeLayoutMenu()
     {
+        AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
+        _nativeVideoOverlay.AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
         _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId), string.Empty)
         {
             LabelGap = WorkspaceMetrics.Space8
@@ -108,9 +110,8 @@ internal sealed partial class GalleryViewer
         // The section of "More" for the placements without the button (UX spec S4 GL3+a): a caption line, the same rows, the same apply.
         _layoutSectionPanel = new LayoutMenuPanel("GalleryLayoutSectionRows", LayoutMenuNow, ApplyLayoutRow);
         _layoutSectionPanel.CloseRequested += () => _overflowFlyout.Hide();
-        _layoutSection.Children.Add(OverflowSeparator());
         _layoutSection.Children.Add(_layoutSectionPanel);
-        _overflowPanel.Children.Add(_layoutSection);
+        _overflowPanel.Children.Insert(_overflowPanel.Children.IndexOf(_overlayToggle), _layoutSection);
         _overflowFlyout.Opening += (_, _) => { if (_layoutSection.IsVisible) _layoutSectionPanel.Refresh(); };
         PopupToggle.BindFlyout(_layoutButton, _layoutFlyout);
         _layoutPanel.AddHandler(KeyDownEvent, (_, e) =>
@@ -132,7 +133,11 @@ internal sealed partial class GalleryViewer
             RevealOverlayControls();
             RefreshPlaybackControls();
             // The keyboard continues in the menu: the first usable row.
-            Dispatcher.UIThread.Post(() => MenuFocusables(_layoutPanel).FirstOrDefault()?.Focus(NavigationMethod.Tab), DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_layoutFlyout.IsOpen && !_layoutPanel.IsKeyboardFocusWithin)
+                    MenuFocusables(_layoutPanel).FirstOrDefault()?.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Loaded);
         };
         _layoutFlyout.Closed += (_, _) =>
         {
@@ -150,6 +155,18 @@ internal sealed partial class GalleryViewer
         foreach (Control area in new Control[] { _dockStack, _overlayFooter, _filmstrip })
             area.AddHandler(ContextRequestedEvent, OnDockContextRequested, RoutingStrategies.Bubble);
         PresentLayoutButton();
+    }
+
+    private void OnGalleryModeEscape(object? sender, KeyEventArgs e)
+    {
+        // The panel is dismissed by the host. Once it is closed, Escape exits Tag before taking the gallery's return route.
+        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !IsTagMode || _contextOpen
+            || _helpOpen || IsFavoriteConfirmOpen || IsPictureOnlySlideshow || _video?.IsVolumePopupOpen == true
+            || sender is not Control owner || !CanRouteGalleryShortcut(owner, e) || QuickTagFieldOwnsKey(e))
+            return;
+        if (ConsumeRecentlyClosedPlaybackMenuEscape(e)) return;
+        RequestGalleryMode(tag: false);
+        e.Handled = true;
     }
 
     // Name, tooltip and help of the button, from the current language, the shortcut and the density: with the labelled bar it shows its name,
@@ -180,6 +197,7 @@ internal sealed partial class GalleryViewer
     {
         if (_overflowFlyout.IsOpen) _overflowFlyout.Hide();
         CloseSlideshowMenu();
+        if (MediaMenu?.IsOpen == true) InvalidateMediaMenu();
         _layoutContextHost?.Close();
         if (_layoutFlyout.IsOpen) _layoutFlyout.Hide();
     }

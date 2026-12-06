@@ -78,6 +78,8 @@ internal sealed record GalleryChromeInput(GalleryChromeMode Mode, WorkView View,
     /// block of the plan then; it needs no walk, no queue and no write.
     /// </summary>
     public bool TagInputClosed { get; init; }
+    public bool CanMoveToTrash { get; init; }
+    public ToolbarLayoutSet ToolbarLayout { get; init; } = ToolbarLayoutSet.Empty;
 }
 
 /// <summary>The answer (GL0 members first, G1's single tools as init members). A record: an equal plan needs no new layout pass.</summary>
@@ -116,6 +118,9 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     internal static int OverflowStage(double width) =>
         width <= 0 || width >= WideWidth ? 0 : width >= CompactWidth ? 1 : width >= NarrowWidth ? 2 : width >= TinyWidth ? 3 : 4;
 
+    internal static bool UseIcons(double width, ToolbarLayoutSet layouts) =>
+        layouts.For(ToolbarCustomizer.GalleryBarKey).Labels == ToolbarLabels.Icons || width > 0 && width < CompactWidth;
+
     /// <summary>
     /// The overflow table of S2 for the movable tools: the first stage at which the tool is under "More" in <paramref name="view"/> (the tool
     /// is on the bar below this stage). Advanced: help (?) at 1, tags and the slideshow at 3. Simple: tags at 2, the slideshow at 3. Barebones offers none of them on the bar; every other id leaves at 3.
@@ -144,6 +149,7 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     /// <summary>The mode switch shows icons instead of words (S2 stage 2: the bar is narrower than <see cref="CompactWidth"/>).</summary>
     public bool ModeIcons { get; init; }
     public bool PanelToggle { get; init; }
+    public bool MoveToTrash { get; init; }
     public bool Favorite { get; init; }
     public bool Tags { get; init; }
     public bool Slideshow { get; init; }
@@ -228,11 +234,22 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
         hints &= !input.PanelCoupled;
 
         int stage = OverflowStage(input.Width);
-        bool Fits(string id) => stage < LeaveStage(input.View, id);
-        bool ViewOffers(string id, bool raised = false) => WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, input.View, raised));
-        bool Movable(string id) => bar && tools && ViewOffers(id) && Fits(id);
+        bool ViewOffers(string id, bool raised = false) => raised || WorkViewPolicy.OnSurface(
+            ToolbarCustomization.Customize(input.ToolbarLayout, id, WorkViewPolicy.Get(id).For(input.View)));
 
         bool menuTools = input.Width > 0 && input.Width < MenuToolsWidth;
+        const string slideshowId = "gallery.toolbar.slideshow";
+        bool keepSlideshow = input.SlideshowActive && (!tag || input.SlideshowRunning);
+        string[] candidates = bar && tools
+            ? OverflowOrder.Where(id => ViewOffers(id) && !(keepSlideshow && id == slideshowId)).ToArray()
+            : [];
+        int slots = candidates.Count(id => stage < LeaveStage(input.View, id));
+        if (stage == 3 && !menuTools && candidates.Any(id => input.ToolbarLayout.ChoiceOf(id) is { Pinned: true }))
+            slots = 1;
+        string[] movable = candidates.Where(id => stage < LeaveStage(input.View, id)
+                || input.ToolbarLayout.ChoiceOf(id) is { Pinned: true })
+            .OrderBy(id => ToolbarCustomization.Priority(input.ToolbarLayout, id, WorkViewPolicy.Get(id).OverflowOrder))
+            .Take(slots).ToArray();
         bool toolsToggle = bar && (!tag || input.MediaFocus);
         bool modeSwitch = bar && ViewOffers("gallery.mode", tag || input.TagAvailable) && (tag || !input.MediaFocus);
         bool favorite = bar && (tools || tag && !input.MediaFocus && (!input.PanelOpen || !input.PanelDecisions));
@@ -266,18 +283,18 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             // S2 stage 4: below TinyWidth the 1:1 button is a row of "More" (the key 1 stays); Fit stays on the bar.
             ActualSize = bar && tools && !menuTools && stage < 4,
             // S2 stage 2: below CompactWidth the mode switch shows its icons (eye | tag) instead of its words.
-            ModeIcons = input.Width > 0 && input.Width < CompactWidth,
+            ModeIcons = UseIcons(input.Width, input.ToolbarLayout),
             PanelToggle = bar && tools && !menuTools,
+            MoveToTrash = bar && tools && input.CanMoveToTrash,
             // E1: with the panel's decision row on the screen, the panel is the one favourite surface; without it (panel closed) the
             // button comes back in the tagging mode too, so changing the favourite is never only a key away while the tools show.
             Favorite = favorite && !menuTools,
             FavoriteInMenu = favorite && menuTools,
             FavoriteSurface = favoriteSurface,
-            Tags = Movable("gallery.toolbar.tags"),
-            Help = Movable("gallery.toolbar.help"),
+            Tags = movable.Contains("gallery.toolbar.tags"),
+            Help = movable.Contains("gallery.toolbar.help"),
             // R6: a chosen or running slideshow keeps its pause one click away (with hidden tools too); in the tagging mode only while it runs.
-            Slideshow = bar && (input.SlideshowActive && (!tag || input.SlideshowRunning)
-                || tools && ViewOffers("gallery.toolbar.slideshow") && Fits("gallery.toolbar.slideshow")),
+            Slideshow = bar && (keepSlideshow || movable.Contains(slideshowId)),
             // Barebones (the reduced bar) leaves the switch to its key; the mode and a walkable list raise it (R6).
             // In the tagging mode it is the way out and stays even with hidden tools.
             ModeSwitch = modeSwitch && !menuTools,
