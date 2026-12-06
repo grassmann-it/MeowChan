@@ -203,6 +203,105 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
     });
 
     [Fact]
+    public void MediaConflictsDialogRecoversFromInternalOperationCanceledExceptionWhileOpen() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        int initialLoadCalls = 0;
+        MediaConflictsDialog emptyDialog = new(
+            (_, _, _) =>
+            {
+                initialLoadCalls++;
+                return Task.FromException<MediaConflictPage>(new OperationCanceledException("internal load timeout"));
+            },
+            (_, _, _) => Task.FromResult(MediaConflictActionOutcome.Applied),
+            _ => Task.FromResult(new MediaReclaimSummary(0, 0)),
+            _ => Task.FromResult(new MediaReclaimSummary(0, 0)));
+        emptyDialog.Show();
+        try
+        {
+            WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(emptyDialog, "MediaConflictsEmpty");
+            Button reclaim = Find<Button>(emptyDialog, "MediaConflictsReclaim");
+            WaitUntil(emptyDialog, () => initialLoadCalls == 1 && reclaim.IsEnabled
+                && emptyDialog.ErrorForTests.Text == Texts.T("transfer.conflicts.error.read"),
+                "initial load internal cancellation recovery");
+            Assert.False(empty.IsVisible);
+            Assert.True(Find<Control>(emptyDialog, DialogFrame.ErrorStripName).IsVisible);
+        }
+        finally { emptyDialog.Close(); }
+
+        string active = new('a', 64), candidate = new('b', 64);
+        MediaConflictRow row = new(candidate, new ResourceId("4chan", "g", "100"), active, candidate,
+            100, 200, MediaConflictUserStatus.Open);
+        int loadCalls = 0, decideCalls = 0, previewCalls = 0, reclaimCalls = 0;
+        MediaConflictsDialog populated = new(
+            (offset, _, _) =>
+            {
+                loadCalls++;
+                if (offset > 0)
+                    return Task.FromException<MediaConflictPage>(new OperationCanceledException("internal page timeout"));
+                return Task.FromResult(new MediaConflictPage(2, [row]));
+            },
+            (_, _, _) =>
+            {
+                decideCalls++;
+                return Task.FromException<MediaConflictActionOutcome>(new OperationCanceledException("internal decide timeout"));
+            },
+            _ =>
+            {
+                previewCalls++;
+                if (previewCalls == 1)
+                    return Task.FromException<MediaReclaimSummary>(new OperationCanceledException("internal preview timeout"));
+                return Task.FromResult(new MediaReclaimSummary(2, 4096));
+            },
+            _ =>
+            {
+                reclaimCalls++;
+                return Task.FromException<MediaReclaimSummary>(new OperationCanceledException("internal reclaim timeout"));
+            });
+        populated.Show();
+        try
+        {
+            Button more = Find<Button>(populated, "MediaConflictsMore");
+            Button reclaim = Find<Button>(populated, "MediaConflictsReclaim");
+            WaitUntil(populated, () => loadCalls == 1 && populated.RowsForTests.Children.Count == 1 && more.IsVisible && more.IsEnabled,
+                "initial populated page");
+
+            // Paging LoadAsync(append: true) throws an internal OperationCanceledException while dialog stays open.
+            Click(more);
+            WaitUntil(populated, () => loadCalls == 2 && more.IsEnabled && reclaim.IsEnabled
+                && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.error.read"),
+                "paging load internal cancellation recovery");
+            Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
+
+            // DecideAsync throws an internal OperationCanceledException while dialog stays open.
+            Click(Find<Button>(populated, "MediaConflictKeep"));
+            WaitUntil(populated, () => decideCalls == 1 && loadCalls == 3 && more.IsEnabled && reclaim.IsEnabled
+                && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.error.action"),
+                "decide internal cancellation recovery");
+            Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
+
+            // ReclaimAsync preview throws an internal OperationCanceledException while dialog stays open.
+            Click(reclaim);
+            WaitUntil(populated, () => previewCalls == 1 && reclaim.IsEnabled && more.IsEnabled
+                && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.reclaim.error"),
+                "reclaim preview internal cancellation recovery");
+            Assert.DoesNotContain("danger", reclaim.Classes);
+            Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
+
+            // ReclaimAsync confirmed execution throws an internal OperationCanceledException while dialog stays open.
+            Click(reclaim);
+            WaitUntil(populated, () => previewCalls == 2 && reclaim.IsEnabled && reclaim.Classes.Contains("danger"),
+                "reclaim confirmation armed");
+            Click(reclaim);
+            WaitUntil(populated, () => reclaimCalls == 1 && reclaim.IsEnabled && !reclaim.Classes.Contains("danger")
+                && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.reclaim.error"),
+                "reclaim execution internal cancellation recovery");
+            Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
+        }
+        finally { populated.Close(); }
+    });
+
+    [Fact]
     public void ArchiveCleanupDialogMovesRefreshToLeadingHidesCloseWhileBusyShowsEmptyStatesAndDisabledTooltips() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

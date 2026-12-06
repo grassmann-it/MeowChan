@@ -139,7 +139,7 @@ internal sealed class MediaConflictsDialog : Window
             _readFailed = false;
             _statusBoard.ListRead(_loaded.Count);
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { return; }
         catch (Exception) { _hasLoaded = true; _readFailed = _loaded.Count == 0; _statusBoard.ListReadFailed(); }
         finally { _busy = false; }
         if (!_closed) Render();
@@ -157,7 +157,7 @@ internal sealed class MediaConflictsDialog : Window
                 _statusBoard.DecisionFailed(MediaConflictStatus.Failure(outcome == MediaConflictActionOutcome.Unavailable
                     ? "transfer.conflicts.error.promoteUnavailable" : "transfer.conflicts.error.action"));
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { return; }
         catch (Exception) { _statusBoard.DecisionFailed(MediaConflictStatus.Failure("transfer.conflicts.error.action")); }
         finally { _busy = false; _confirming = null; _confirmingPromote = null; }
         if (!_closed) await LoadAsync(append: false);
@@ -183,7 +183,7 @@ internal sealed class MediaConflictsDialog : Window
                 _statusBoard.Reclaim(MediaConflictStatus.Reclaimed(done.Bytes));
             }
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { return; }
         catch (Exception) { _reclaimQuote = null; _statusBoard.Reclaim(MediaConflictStatus.Failure("transfer.conflicts.reclaim.error")); }
         finally { _busy = false; }
         if (!_closed) Render();
