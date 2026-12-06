@@ -31,11 +31,13 @@ public partial class MainWindow
         RestoreDownloadsMenuFocus(DownloadFilterButton);
         RestoreDownloadsMenuFocus(InspectorMoreActions);
         DownloadFilterButtonContent.Children.Insert(0, CommandBindings.ButtonIcon("filter", 16, DownloadFilterButtonLabel, byKey: true));
-        DownloadFilterButton.Flyout!.Opened += (_, _) =>
+        DownloadFilterButton.Flyout!.Opened += (_, _) => Dispatcher.UIThread.Post(() =>
         {
+            // Avalonia applies its standard flyout focus after raising Opened.
+            if (DownloadFilterButton.Flyout?.IsOpen != true) return;
             DownloadStatusFilterBar.Children.OfType<RadioButton>()
                 .FirstOrDefault(row => row.IsChecked == true)?.Focus(NavigationMethod.Tab);
-        };
+        }, DispatcherPriority.Loaded);
         DownloadStatusFilterBar.AddHandler(KeyDownEvent, OnDownloadStatusFilterKeyDown, RoutingStrategies.Tunnel);
         DownloadsTabs.SelectionChanged += (_, e) =>
         {
