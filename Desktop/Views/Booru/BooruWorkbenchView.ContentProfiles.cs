@@ -1,12 +1,7 @@
 using System;
-using System.Linq;
 using System.Threading.Tasks;
-using Avalonia.Automation;
-using Avalonia.Controls;
-using Avalonia.Controls.Templates;
-using Avalonia.Media;
 using MeowChan.Booru;
-using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Booru;
@@ -24,8 +19,6 @@ internal sealed partial class BooruWorkbenchView
 {
     internal const string MenuTagBlacklist = "booru.menu.tag-blacklist";
 
-    private readonly ComboBox _contentProfiles = new() { MinWidth = 100, MaxWidth = 180, IsVisible = false };
-    private BooruNamedContentProfileDialog.Choice[] _contentProfileChoices = [];
     private bool _switchingContentProfile;
 
     internal Func<Guid, long, Task>? SwitchContentProfile { get; set; }
@@ -55,66 +48,43 @@ internal sealed partial class BooruWorkbenchView
             SetLinkNote(note, revision);
     }
 
-    private void InitializeContentProfiles()
+    private BooruContentProfileSnapshot? SwitchableProfiles =>
+        SwitchContentProfile is not null && _model.Services.Content?.Snapshot is
+            { State: BooruContentProfileState.Ready, Profiles.Count: > 1 } snapshot ? snapshot : null;
+
+    private void AddContentProfilesToMenu(ContextMenuBuilder menu, Func<bool> current)
     {
-        AutomationProperties.SetAutomationId(_contentProfiles, "BooruContentProfileQuickSelect");
-        // Keep long profile names inside the bounded header width with an ellipsis instead of running under the dropdown chevron.
-        _contentProfiles.SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TextBlock
+        if (SwitchableProfiles is not { } snapshot) return;
+        ContextMenuBuilder choices = new();
+        string title = Texts.T("booru.content.profiles.title");
+        foreach (var profile in snapshot.Profiles)
         {
-            Text = value?.ToString(),
-            TextTrimming = TextTrimming.CharacterEllipsis
-        });
-        _contentProfiles.SelectionChanged += (_, _) => TrySwitchContentProfile();
-        _contentProfiles.DropDownClosed += (_, _) => Dispatcher.Post(TrySwitchContentProfile);
+            string label = BooruNamedContentProfileDialog.DisplayName(profile);
+            bool active = profile.Id == snapshot.ActiveProfileId;
+            if (active) title += " · " + label;
+            choices.Radio("BooruContentProfiles", "BooruContentProfile:" + profile.Id, label, active,
+                () => SwitchProfileFromMenu(profile.Id, snapshot, current), available: !_switchingContentProfile);
+        }
+        menu.Section().Submenu("BooruContentProfileQuickSelect", title, choices.ToModel());
     }
 
-    private void TrySwitchContentProfile()
+    private void SwitchProfileFromMenu(Guid id, BooruContentProfileSnapshot snapshot, Func<bool> current)
     {
-        if (_applying || _switchingContentProfile || _closed || ShortcutServiceCapturing()
-            || _contentProfiles.IsDropDownOpen
-            || _contentProfiles.SelectedItem is not BooruNamedContentProfileDialog.Choice choice
-            || _model.Services.Content?.Snapshot is not { State: BooruContentProfileState.Ready } snapshot
-            || snapshot.ActiveProfileId == choice.Id || SwitchContentProfile is not { } switchProfile
-            || !CommandRouter.IsRoutingContextActive(_contentProfiles, _contentProfiles))
+        if (_switchingContentProfile || !current() || ShortcutServiceCapturing()
+            || SwitchableProfiles is not { } live || live.Revision != snapshot.Revision
+            || live.ActiveProfileId == id || SwitchContentProfile is not { } switchProfile)
             return;
-        bool hadFocus = _contentProfiles.IsKeyboardFocusWithin;
+
         OpenActions.Start(async () =>
         {
             _switchingContentProfile = true;
-            _contentProfiles.IsEnabled = false;
-            try { await switchProfile(choice.Id, snapshot.Revision); }
+            DismissActionMenus();
+            try { await switchProfile(id, snapshot.Revision); }
             finally
             {
                 _switchingContentProfile = false;
-                if (!_closed)
-                {
-                    Render(force: false);
-                    if (hadFocus && _contentProfiles.IsEffectivelyVisible && _contentProfiles.IsEffectivelyEnabled
-                        && TopLevel.GetTopLevel(_contentProfiles)?.FocusManager?.GetFocusedElement() is null)
-                        _contentProfiles.Focus();
-                }
+                if (!_closed) Render(force: false);
             }
         }, "booru.content.profiles.switch");
-    }
-
-    private void RenderContentProfiles()
-    {
-        BooruContentProfileSnapshot? snapshot = _model.Services.Content?.Snapshot;
-        bool available = snapshot is { State: BooruContentProfileState.Ready, Profiles.Count: > 1 };
-        _contentProfiles.IsVisible = available;
-        if (!available || snapshot is null) return;
-        string title = Texts.T("booru.content.profiles.title");
-        AutomationProperties.SetName(_contentProfiles, title);
-        ToolTip.SetTip(_contentProfiles, title);
-        _contentProfiles.IsEnabled = !_switchingContentProfile && SwitchContentProfile is not null;
-        var choices = snapshot.Profiles.Select(profile => new BooruNamedContentProfileDialog.Choice(
-            profile.Id, BooruNamedContentProfileDialog.DisplayName(profile))).ToArray();
-        if (!_contentProfileChoices.SequenceEqual(choices))
-        {
-            _contentProfileChoices = choices;
-            _contentProfiles.ItemsSource = choices;
-        }
-        if (!_contentProfiles.IsDropDownOpen)
-            _contentProfiles.SelectedItem = _contentProfileChoices.FirstOrDefault(choice => choice.Id == snapshot.ActiveProfileId);
     }
 }

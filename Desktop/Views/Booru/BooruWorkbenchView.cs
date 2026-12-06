@@ -232,16 +232,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // Every key of the workbench, on the Danbooru page and in its window, runs in the "booru" context (S3 P2-4): a default that a saved binding took
         // away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _keyContextHost = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "booru");
-        Header = BuildHeader();
+        Header = BuildHeader(workspaceHeader);
         _watchersContent = BuildWatchersTab();
         _watchersContent.IsVisible = false;
         SearchContent = BuildSearchTab();
         Body = BuildBody();
-        Body.SizeChanged += (_, e) =>
-        {
-            if (e.WidthChanged && !_closed && (e.NewSize.Width >= ViewToggleLabelsMinimumWidth) != _wideViewToggle)
-                RenderViewToggleLabels(e.NewSize.Width);
-        };
         InitializeSearchTabs();
         Footer = BuildFooter();
         Content = buildLayout is null ? BuildLayout(Header, Body, Footer) : buildLayout(Header, Body, Footer);
@@ -409,82 +404,39 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal Func<IBooruSearchPort, bool>? CanNavigateWatcher { get; set; }
     internal Func<IBooruSearchPort, string, bool>? ShowWatcherFindings { get; set; }
 
-    private Control BuildHeader()
+    private Control BuildHeader(bool workspaceHeader)
     {
         _searchHelp.Source = () => BuildSearchHelp(_model.Search.View);
-        CommandBindings.EnsureIconBeforeText(_openWatchers, "eye");
         _openWatchers.Click += (_, _) =>
         {
             if (ReferenceEquals(_tabs.SelectedItem, _watchersTab)) CloseWatchers();
             else ShowWatchers();
         };
-        InitializeContentProfiles();
         _tabLimitHost.Child = _tabLimitText;
         AutomationProperties.SetLiveSetting(_tabLimitText, AutomationLiveSetting.Polite);
-        Control heading = _workspaceHeader ? BuildWorkspaceHeader() : BuildDialogHeader();
-        return new StackPanel { Spacing = WorkspaceTokens.Space(_workspaceHeader ? 8 : 4), Children = { heading, _tabLimitHost } };
-    }
-
-    private Grid BuildWorkspaceHeader()
-    {
         _title.Height = 0;
         _title.Opacity = 0;
         _title.IsHitTestVisible = false;
         AutomationProperties.SetHeadingLevel(_title, 1);
         AutomationProperties.SetAccessibilityView(_title, AccessibilityView.Content);
-        _tabs.Classes.Add("booru-page-tabs");
-        _tabs.VerticalAlignment = VerticalAlignment.Center;
+        if (workspaceHeader) AutomationProperties.SetName(this, Texts.T("nav.booru"));
 
-        StackPanel actions = new()
-        {
-            Name = "BooruPageActions", Classes = { "workspace-toolbar" }, VerticalAlignment = VerticalAlignment.Center,
-            Children = { _openWatchers, _contentProfiles, _previewPrivacyButton, _more, _searchHelp }
-        };
-        foreach (Control action in actions.Children) action.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(actions, 1);
-        return new Grid
-        {
-            Name = "BooruPageToolbar", ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceTokens.Space(8),
-            Children = { _title, _tabs, actions }
-        };
+        AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
+        AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);
+        return BuildToolbarHeader();
     }
 
-    private PageHeader BuildDialogHeader()
+    private Control BuildBody() => new Grid
     {
-        StackPanel details = new() { Classes = { "workspace-page-header" }, VerticalAlignment = VerticalAlignment.Top, Children = { _title } };
-        WrapPanel actions = new()
-        {
-            Classes = { "workspace-toolbar" }, VerticalAlignment = VerticalAlignment.Top,
-            Children = { _openWatchers, _contentProfiles, _previewPrivacyButton, _more }
-        };
-        PageHeader.SetRole(actions, PageHeaderRole.Actions);
-        PageHeader.SetRole(_searchHelp, PageHeaderRole.Help);
-        return new PageHeader { Children = { details, actions, _searchHelp } };
-    }
-
-    private Control BuildBody()
-    {
-        // Selection changes which pane is visible. The search toolbar and result scroll stay attached.
-        Grid body = new()
-        {
-            [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
-            Children = { SearchContent, _watchersContent }
-        };
-        if (!_workspaceHeader)
-        {
-            body.RowDefinitions = new RowDefinitions("Auto,*");
-            Grid.SetRow(SearchContent, 1);
-            Grid.SetRow(_watchersContent, 1);
-            body.Children.Insert(0, _tabs);
-        }
-        return body;
-    }
+        [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
+        Children = { SearchContent, _watchersContent }
+    };
 
     private Control BuildFooter()
     {
         AutomationProperties.SetAutomationId(_linkNote, LinkNoteName);
         AutomationProperties.SetLiveSetting(_linkNote, AutomationLiveSetting.Polite);
-        return new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _linkNote } };
+        return new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = WorkspaceTokens.Space(4), Children = { _tabLimitHost, _linkNote } };
     }
 
     private Control BuildSearchTab()
@@ -525,9 +477,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             e.Handled = true;
             await SubmitSearchAsync(alternate);
         }, RoutingStrategies.Tunnel);
-        _submit.Classes.Add("primary");
-        CommandBindings.EnsureIconBeforeText(_submit, "search");
-        CommandBindings.EnsureIconBeforeText(_cancel, CardMenuIcons.Cancel);
         CommandBindings.EnsureIconBeforeText(_retry, CardMenuIcons.Retry);
         _submit.Click += async (_, _) =>
         {
@@ -539,7 +488,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _previous.Click += async (_, _) => { if (IsCurrentSearchSurface()) await ChangePageAsync(-1, fromPagerButton: true); };
         _next.Click += async (_, _) => { if (IsCurrentSearchSurface()) await ChangePageAsync(1, fromPagerButton: true); };
 
-        SearchToolbar searchToolbar = BuildSearchToolbar();
         StackPanel status = new() { Spacing = WorkspaceTokens.Space(8) };
         status.Children.Add(_statusText);
         status.Children.Add(_retry);
@@ -559,34 +507,27 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _noticeHost.Child = _noticeText;
         AutomationProperties.SetLiveSetting(_noticeText, AutomationLiveSetting.Polite);
 
-        StackPanel tab = new() { Spacing = WorkspaceTokens.Space(8) };
-        if (!_workspaceHeader) tab.Margin = new Thickness(0, WorkspaceTokens.Space(12), 0, 0);
-        // Keep the live region in the search surface so its automation peer survives popup dismissal.
-        AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
-        AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);
-        tab.Children.Add(new Panel { Children = { searchToolbar, _localTagStatus, BuildLocalTagPopup() } });
-        tab.Children.Add(_contentLimit);
         AutomationProperties.SetLiveSetting(_inputIssue, AutomationLiveSetting.Polite);
-        tab.Children.Add(_inputIssue);
-        tab.Children.Add(_noticeHost);
         Control resultTools = BuildResultTools();
-        tab.Children.Add(BuildBulkStatus());
-        tab.Children.Add(BuildDisabledSourcePanel());
-        tab.Children.Add(_statusHost);
-        tab.Children.Add(resultTools);
+        StackPanel statusLines = new()
+        {
+            Spacing = WorkspaceTokens.Space(4),
+            Children = { _inputIssue, _noticeHost, BuildBulkStatus(), BuildDisabledSourcePanel(), _statusHost }
+        };
         Grid.SetIsSharedSizeScope(_results, true);
         AutomationProperties.SetAutomationId(_resultScroll, _resultScroll.Name);
         _resultScroll.Content = _results;
         Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll, BuildEmptySearchResults() } };
         Control footer = BuildBottomBar();
-        Grid.SetRow(footer, 1);
-        hits.Children.Add(footer);
+        statusLines.Children.Add(footer);
+        Grid.SetRow(statusLines, 1);
+        hits.Children.Add(statusLines);
         Grid layout = new()
         {
             ColumnDefinitions = new ColumnDefinitions("*,0,0"), RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = WorkspaceTokens.Space(8), Children = { tab, hits }
+            RowSpacing = WorkspaceTokens.Space(8), Children = { resultTools, hits }
         };
-        Grid.SetColumnSpan(tab, 3);
+        Grid.SetColumnSpan(resultTools, 3);
         Grid.SetRow(hits, 1);
         InstallMediaSidebar(layout);
         return layout;
@@ -991,10 +932,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         string pageName = Texts.T("nav.booru");
         TitleText = BooruWorkbenchModel.TitleSourceName(watchersShown, DisplayedWatcherBinding.Source.ProviderName,
             titleView.ProviderName, _model.Search.IsBound(titleView)) ?? pageName;
-        _title.Text = _workspaceHeader ? pageName : TitleText;
-        if (_workspaceHeader) AutomationProperties.SetName(this, pageName);
+        _title.Text = pageName;
+        AutomationProperties.SetName(this, pageName);
         AutomationProperties.SetName(_tabs, Texts.T("booru.tabs.searchTabs"));
-        RenderContentProfiles();
         RenderPreviewPrivacyButton();
         if ((_linkNoteScope is { } scope && !IsCurrentResultLink(scope)) || _watcherLinkNoteCurrent?.Invoke() == false)
         {
@@ -1002,7 +942,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _watcherLinkNoteCurrent = null;
             _linkNoteState = null;
         }
-        Footer.IsVisible = _linkNote.IsVisible = _linkNoteState is not null;
+        _linkNote.IsVisible = _linkNoteState is not null;
+        Footer.IsVisible = _linkNote.IsVisible || _tabLimitHost.IsVisible;
         _linkNote.Text = _linkNoteState is { } note ? Texts.T(note.Key, note.Argument) : string.Empty;
         _linkNote.Classes.Set("workspace-error", _linkNoteState is { Problem: true });
         ChromeChanged?.Invoke();
@@ -1046,7 +987,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
         RenderSearchActions(view);
         RenderSearchToolbar(view);
-        _cancel.Content = Texts.T("booru.ui.cancel");
+        string cancel = Texts.T("booru.ui.cancel");
+        _cancelLabel.Text = cancel;
+        AutomationProperties.SetName(_cancel, cancel);
+        ToolTip.SetTip(_cancel, cancel);
+        _submit.Classes.Set("primary", view.ExecutedQuery is null && view.ExecutedPostId is null && view.Status == BooruSearchStatus.Idle);
 
         string help = string.Join(Environment.NewLine, new[]
         {

@@ -129,7 +129,7 @@ internal sealed class BooruPage : UserControl, IDisposable
         Grid layout = new()
         {
             Name = "BooruPageLayout", RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage)
+            Margin = new Thickness(WorkspaceTokens.Space(12), WorkspaceTokens.Space(4), WorkspaceTokens.Space(12), 0)
         };
         Border heading = new()
         {

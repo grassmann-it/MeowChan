@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -63,7 +64,9 @@ internal sealed partial class BooruWorkbenchView
         if (_closed) return null;
         object? tab = _tabs.SelectedItem;
         BooruWorkspaceContent? content = _model.Services.Content;
-        bool Current() => !_closed && IsEffectivelyVisible && ReferenceEquals(tab, _tabs.SelectedItem);
+        BooruContentProfileSnapshot? snapshot = content?.Snapshot;
+        bool Current() => !_closed && IsEffectivelyVisible && Header.IsEffectivelyEnabled
+            && ReferenceEquals(tab, _tabs.SelectedItem) && ReferenceEquals(snapshot, _model.Services.Content?.Snapshot);
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(AutomationProperties.GetName(_more) ?? TitleText);
         if (content is not null && EditContent is not null)
             menu.Command("rules.edit-scope", () => EditContent?.Invoke(),
@@ -80,6 +83,7 @@ internal sealed partial class BooruWorkbenchView
             }, DispatcherPriority.Input), label: Texts.T("plugins.list.accountFor", account.View.ProviderName),
                 showShortcut: false, availableWhen: AccountCurrent);
         }
+        AddContentProfilesToMenu(menu, Current);
         if (CanToggleCatalogUsage())
             menu.Check("booru.catalog.usage", Texts.T("budgets.booruCatalog"), _catalogUsageRevealed,
                 () => { if (Current() && CanToggleCatalogUsage()) ToggleCatalogUsage(); }, icon: "info");
@@ -94,7 +98,6 @@ internal sealed partial class BooruWorkbenchView
         if (!_workViewRegistered || _closed) return;
 
         WorkViewGate.Apply(_input, _workView);
-        WorkViewGate.Apply(_mode, _workView);
         bool searching = _model.Search.View.IsBusy;
         bool returnFocus = searching ? _submit.IsFocused : _cancel.IsFocused;
         WorkViewGate.Apply(_submit, _workView, stateVisible: !searching);
@@ -111,7 +114,7 @@ internal sealed partial class BooruWorkbenchView
             WorkViewGate.Apply(button, _workView, WorkViewElement.GetStateVisible(button));
 
         _more.IsVisible = (_model.Services.Content is not null && EditContent is not null) || CanToggleCatalogUsage()
-            || (IsSearchItem(_tabs.SelectedItem) && _renderedSearchAccount is not null);
+            || SwitchableProfiles is not null || (IsSearchItem(_tabs.SelectedItem) && _renderedSearchAccount is not null);
         string name = Texts.T("workview.page.booru") + " · " + Texts.T("booru.tabs.moreActions");
         IconButtons.Apply(_more, "more-horizontal", name);
         if (!_more.IsVisible) _pageMenu.Close();
