@@ -65,20 +65,22 @@ public sealed class GhostButtonStyleTests
     [Fact]
     public void TheDownloadsInspectorKeepsCheckNowOutlinedAndQuietensTheNavigationActions()
     {
-        XElement[] buttons = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")).Descendants(A + "Button").ToArray();
+        XDocument window = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"));
+        XElement[] buttons = window.Descendants(A + "Button").ToArray();
         string[] Classes(string name) => ((string?)buttons.Single(button => (string?)button.Attribute(X + "Name") == name).Attribute("Classes") ?? "").Split(' ');
-        foreach (string name in new[] { "InspectorReadPosts", "InspectorGallery", "InspectorOpenFolderButton", "InspectorOpenBrowserButton" })
-            Assert.Contains("ghost", Classes(name));
+        Assert.Contains("ghost", Classes("InspectorReadPosts"));
         Assert.Contains("subtle", Classes("InspectorCheckButton"));
         // The details row shows icon and label while it has room (ActionLabelRow), so its actions are detail-action, not the fixed icon-square.
-        foreach (string name in new[] { "InspectorReadPosts", "InspectorGallery", "InspectorCheckButton", "InspectorOpenFolderButton", "InspectorOpenBrowserButton" })
+        foreach (string name in new[] { "InspectorReadPosts", "InspectorCheckButton", "InspectorRetryAction" })
         {
             Assert.Contains("detail-action", Classes(name));
             Assert.DoesNotContain("icon-square", Classes(name));
         }
         Assert.Contains("primary", Classes("InspectorMediaRetryButton"));
-        Assert.Contains(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")).Descendants(A + "MenuItem"),
-            item => (string?)item.Attribute(X + "Name") == "InspectorHtmlExport" && item.Ancestors(A + "MenuFlyout").Any());
+        XElement more = Assert.Single(buttons, button => (string?)button.Attribute(X + "Name") == "InspectorMoreActions");
+        XElement menu = Assert.Single(more.Descendants(A + "MenuFlyout"));
+        foreach (string name in new[] { "InspectorGallery", "InspectorOpenFolderButton", "InspectorOpenBrowserButton", "InspectorHtmlExport" })
+            Assert.Single(menu.Elements(A + "MenuItem"), item => (string?)item.Attribute(X + "Name") == name);
         // The post-capture switch left the reader bar for the Thread menu (R2): no button of that name remains.
         Assert.DoesNotContain(XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Descendants(A + "Button"),
             button => (string?)button.Attribute(X + "Name") == "CapturePostsButton");

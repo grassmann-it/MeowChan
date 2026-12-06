@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.Media.TextFormatting;
@@ -47,10 +48,9 @@ internal static class HtmlExportButtonLabelChecks
                 owner.Width = 1440; owner.Height = 920;
                 await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(owner, 1440, 920));
                 if (!owner.FindControl<Border>("WorkspaceInspector")!.IsVisible)
-                    SmokeActionClick.Execute(owner.FindControl<Button>("DetailsToggleButton")!);
+                    SmokeActionClick.Execute(owner.FindControl<ToggleButton>("DetailsToggleButton")!);
                 Button more = owner.FindControl<Button>("InspectorMoreActions")!;
-                Button exportAction = owner.FindControl<Button>("InspectorExportAction")!;
-                MenuItem inspector = owner.FindControl<MenuItem>("InspectorHtmlExport")!;
+                MenuFlyout menu = (MenuFlyout)more.Flyout!;
                 foreach (string code in new[] { "en", "de", "es", "fr", "ru" })
                 {
                     Texts.SetLanguage(code);
@@ -59,21 +59,22 @@ internal static class HtmlExportButtonLabelChecks
                         Require(CommandCatalog.Label("export.open-html-dialog") != "Export",
                             code + ": HTML export command silently fell back to English; bundled pack coverage is not exercised.");
                     await SettleAsync(owner);
-                    if (MeowChan.Desktop.Controls.ActionLabelRow.OnRow(exportAction))
-                    {
-                        CheckButton(exportAction, CommandCatalog.Label("export.open-html-dialog"), code + "/inspector-row");
-                        Require(Equals(ToolTip.GetTip(exportAction), CommandBindings.Tooltip("export.open-html-dialog")), "Inspector tooltip changed.");
-                        Program.CaptureWindow(owner, "smoke-html-label-inspector-" + code + ".png");
-                        continue;
-                    }
                     more.BringIntoView();
-                    more.Flyout!.ShowAt(more);
-                    await SettleAsync(owner);
-                    Require(inspector.IsEffectivelyVisible && Equals(inspector.Header, CommandCatalog.Label("export.open-html-dialog")),
-                        code + ": the inspector overflow lost its full export label.");
-                    Require(Equals(ToolTip.GetTip(inspector), CommandBindings.Tooltip("export.open-html-dialog")), "Inspector tooltip changed.");
-                    Program.CaptureWindow(owner, "smoke-html-label-inspector-" + code + ".png");
-                    more.Flyout.Hide();
+                    menu.ShowAt(more);
+                    try
+                    {
+                        await Program.WaitUntilAsync(() => menu.IsOpen);
+                        await SettleAsync(owner);
+                        MenuItem inspector = menu.Items.OfType<MenuItem>().Single(item => item.Name == "InspectorHtmlExport");
+                        string label = CommandCatalog.Label("export.open-html-dialog");
+                        Require(inspector.IsEffectivelyVisible && Equals(inspector.Header, label)
+                            && AutomationProperties.GetName(inspector) == label,
+                            code + ": the inspector menu lost its full export label.");
+                        Require(Equals(ToolTip.GetTip(inspector), CommandBindings.Tooltip("export.open-html-dialog")), "Inspector tooltip changed.");
+                        Program.CaptureWindow(owner, "smoke-html-label-inspector-" + code + ".png");
+                    }
+                    finally { menu.Hide(); }
+                    await Program.WaitUntilAsync(() => !menu.IsOpen);
                 }
             }
 
@@ -161,7 +162,7 @@ internal static class HtmlExportButtonLabelChecks
             Texts.SetLanguage(language);
             owner.Width = width; owner.Height = height; owner.WindowState = state;
             if (!inspectorWasVisible && owner.FindControl<Border>("WorkspaceInspector")!.IsVisible)
-                SmokeActionClick.Execute(owner.FindControl<Button>("DetailsToggleButton")!);
+                SmokeActionClick.Execute(owner.FindControl<ToggleButton>("DetailsToggleButton")!);
             owner.Activate();
             // No recursive cleanup: retain this small diagnostic fixture in the private smoke temp root.
         }

@@ -30,11 +30,10 @@ internal static class SelectionChecks
         await Program.WaitUntilAsync(() => window.IsActive && PresentationChecks.MatchesRequestedSize(window, 1280, 900)
             && window.UrlList.Count == 5 && window.VisibleThreads.Count == 5 && !window.SessionRowsApplying);
         DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
-        Button inspectorRemove = window.FindControl<Button>("InspectorRemoveButton")!;
-        Require(AutomationProperties.GetName(inspectorRemove) == "Stop watching", "The inspector does not name the watch action.");
         ThreadRow[] rows = window.UrlList.OrderBy(row => row.ThreadId).ToArray();
         await WaitRow(grid, rows[4]);
         await PressAsync(window, Row(grid, rows[0]));
+        await CheckInspectorRemoveLabelAsync(window, "Stop watching");
         await PressAsync(window, Row(grid, rows[2]), CommandModifier);
         Require(grid.SelectedItems.Count == 2, "Command-click did not extend the native watch selection.");
         await PressAsync(window, Row(grid, rows[2]), right: true);
@@ -92,7 +91,7 @@ internal static class SelectionChecks
         Require(grid.SelectedItems.Count == 5, "List Select All did not select all watches.");
         long[] selectedIds = grid.SelectedItems.Cast<ThreadRow>().Select(row => row.WatchId).Order().ToArray();
         Texts.SetLanguage("de");
-        await Program.WaitUntilAsync(() => AutomationProperties.GetName(inspectorRemove) == "Beobachtung beenden (5)");
+        await CheckInspectorRemoveLabelAsync(window, "Beobachtung beenden (5)");
         await PresentationChecks.SwitchModeAsync(window, "Barebones");
         Require(grid.SelectedItems.Cast<ThreadRow>().Select(row => row.WatchId).Order().SequenceEqual(selectedIds), "Language or mode lost selected watch identities.");
         window.Width = 640; window.Height = 480;
@@ -224,6 +223,33 @@ internal static class SelectionChecks
         Program.CaptureWindow(window, "smoke-selection-archive.png");
         await ArchiveDeletionChecks.RunAsync(window, table);
         Console.WriteLine("SMOKE selection archive: native range/right-click, stable EN/DE IDs, table/cards preservation, page-boundary pruning and absent-watch Delete guard passed.");
+    }
+
+    private static async Task CheckInspectorRemoveLabelAsync(MainWindow window, string expected)
+    {
+        Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
+        ToggleButton toggle = window.FindControl<ToggleButton>("DetailsToggleButton")!;
+        bool wasVisible = inspector.IsVisible;
+        if (!wasVisible) Click(toggle);
+        Button more = window.FindControl<Button>("InspectorMoreActions")!;
+        MenuFlyout menu = (MenuFlyout)more.Flyout!;
+        try
+        {
+            await Program.WaitUntilAsync(() => more.IsEffectivelyVisible && window.IsActive);
+            more.BringIntoView();
+            menu.ShowAt(more);
+            await Program.WaitUntilAsync(() => menu.IsOpen);
+            MenuItem remove = menu.Items.OfType<MenuItem>().Single(item => item.Name == "InspectorRemoveButton");
+            await Program.WaitUntilAsync(() => remove.IsEffectivelyVisible && Equals(remove.Header, expected)
+                && AutomationProperties.GetName(remove) == expected,
+                () => "Wrong inspector stop-watching label for the selected rows: " + remove.Header);
+        }
+        finally
+        {
+            menu.Hide();
+            if (!wasVisible && inspector.IsVisible) Click(toggle);
+        }
+        await Program.WaitUntilAsync(() => !menu.IsOpen && window.IsActive);
     }
 
     private static async Task CheckHeader(MainWindow window, string image)
