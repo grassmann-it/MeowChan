@@ -258,28 +258,23 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
                     throw new InvalidDataException($"The profile file '{name}' has an invalid format marker.");
                 return inspection.Version;
             }
-            try
+            bool detectEncoding = primary is "settings.json" or "saved_urls.json";
+            bool readUtf8Bom = primary.ToLowerInvariant() is ("private-tags.json" or "local-imports.json" or "booru-search-tabs.json")
+                && HasUtf8Bom(stream);
+            using StreamReader reader = new(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
+            using JsonDocument contents = ParseInspectedDocument(stream, reader, detectEncoding || readUtf8Bom);
+            JsonElement root = contents.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            int? result = null;
+            foreach (JsonProperty property in root.EnumerateObject())
             {
-                bool detectEncoding = primary is "settings.json" or "saved_urls.json";
-                bool readUtf8Bom = primary.ToLowerInvariant() is ("private-tags.json" or "local-imports.json" or "booru-search-tabs.json")
-                    && HasUtf8Bom(stream);
-                using StreamReader reader = new(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding, leaveOpen: true);
-                using JsonDocument contents = detectEncoding || readUtf8Bom
-                    ? JsonDocument.Parse(reader.ReadToEnd()) : JsonDocument.Parse(stream);
-                JsonElement root = contents.RootElement;
-                if (root.ValueKind != JsonValueKind.Object) return null;
-                int? result = null;
-                foreach (JsonProperty property in root.EnumerateObject())
-                {
-                    if (!property.Name.Equals("version", StringComparison.OrdinalIgnoreCase)
-                        && !property.Name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (result is not null || property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out int value))
-                        throw new InvalidDataException($"The profile file '{Path.GetFileName(path)}' has an invalid format marker.");
-                    result = value;
-                }
-                return result;
+                if (!property.Name.Equals("version", StringComparison.OrdinalIgnoreCase)
+                    && !property.Name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase)) continue;
+                if (result is not null || property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out int value))
+                    throw new InvalidDataException($"The profile file '{Path.GetFileName(path)}' has an invalid format marker.");
+                result = value;
             }
-            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
+            return result;
         }
         catch (JsonException) { return null; }
         catch (Exception error) when (optionalTabs && error is IOException or UnauthorizedAccessException
@@ -371,6 +366,12 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "PRAGMA user_version";
         return checked((int)(long)command.ExecuteScalar()!);
+    }
+
+    private static JsonDocument ParseInspectedDocument(FileStream stream, StreamReader reader, bool useReader)
+    {
+        try { return useReader ? JsonDocument.Parse(reader.ReadToEnd()) : JsonDocument.Parse(stream); }
+        finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
     }
 }
 

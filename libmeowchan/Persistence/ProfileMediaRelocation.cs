@@ -197,17 +197,13 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             try
             {
                 using FileStream file = RegularProfileFile.OpenRead(path);
-                try
-                {
-                    using StreamReader reader = new(file, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
-                    using JsonDocument document = JsonDocument.Parse(reader.ReadToEnd());
-                    JsonElement settings = document.RootElement;
-                    if (settings.ValueKind != JsonValueKind.Object) continue;
-                    hasSettings = true;
-                    if (settings.TryGetProperty("DownloadPath", out JsonElement value)) values.Add(name, value.Clone());
-                    else useLegacyDefault = true;
-                }
-                finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
+                using StreamReader reader = new(file, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                using JsonDocument document = ParseStreamJson(file, reader);
+                JsonElement settings = document.RootElement;
+                if (settings.ValueKind != JsonValueKind.Object) continue;
+                hasSettings = true;
+                if (settings.TryGetProperty("DownloadPath", out JsonElement value)) values.Add(name, value.Clone());
+                else useLegacyDefault = true;
             }
             catch (FileNotFoundException) { }
             catch (JsonException) { } // The settings store owns recovery of unreadable documents.
@@ -290,40 +286,31 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             bool detectEncoding = name == "saved_urls.json";
             if (!detectEncoding && ProfileManifest.HasUtf8Bom(file))
                 file.Position = System.Text.Encoding.UTF8.Preamble.Length;
-            long start = file.Position;
             using var bounded = name == BooruCatalogStore.FileName ? new ProfileBooruCatalogReadStream(file) : null;
-            try
-            {
-                using StreamReader? reader = detectEncoding ? new StreamReader(file, System.Text.Encoding.UTF8,
-                    detectEncodingFromByteOrderMarks: true, leaveOpen: true) : null;
-                using JsonDocument document = reader is null
-                    ? JsonDocument.Parse(bounded ?? (Stream)file) : JsonDocument.Parse(reader.ReadToEnd());
-                JsonElement root = document.RootElement;
-                if (root.ValueKind != JsonValueKind.Object) return;
+            using StreamReader? reader = detectEncoding ? new StreamReader(file, System.Text.Encoding.UTF8,
+                detectEncodingFromByteOrderMarks: true) : null;
+            using JsonDocument document = ParseDocumentRoot(file, bounded, reader);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return;
 
-                if (name == "saved_urls.json")
+            if (name == "saved_urls.json")
+            {
+                if ((root.TryGetProperty("DownloadDirectories", out JsonElement assignments)
+                    || root.TryGetProperty("downloadDirectories", out assignments)) && assignments.ValueKind == JsonValueKind.Object)
+                    foreach (JsonProperty assignment in assignments.EnumerateObject()) AddRoot(assignment.Value);
+                return;
+            }
+
+            var (collection, field) = PathField(name);
+            if (collection is not null && root.TryGetProperty(collection, out JsonElement rows) && rows.ValueKind == JsonValueKind.Array)
+                foreach (JsonElement row in rows.EnumerateArray())
                 {
-                    if ((root.TryGetProperty("DownloadDirectories", out JsonElement assignments)
-                        || root.TryGetProperty("downloadDirectories", out assignments)) && assignments.ValueKind == JsonValueKind.Object)
-                        foreach (JsonProperty assignment in assignments.EnumerateObject()) AddRoot(assignment.Value);
-                    return;
+                    if (row.ValueKind != JsonValueKind.Object) continue;
+                    if (row.TryGetProperty(field!, out JsonElement value)) AddRoot(value);
+                    // Bound originals can outlive both copies of the configured download path.
+                    if (name == BooruCatalogStore.FileName && row.TryGetProperty(OriginalOutputRoot, out JsonElement outputRoot))
+                        AddRoot(outputRoot);
                 }
-
-                var (collection, field) = PathField(name);
-                if (collection is not null && root.TryGetProperty(collection, out JsonElement rows) && rows.ValueKind == JsonValueKind.Array)
-                    foreach (JsonElement row in rows.EnumerateArray())
-                    {
-                        if (row.ValueKind != JsonValueKind.Object) continue;
-                        if (row.TryGetProperty(field!, out JsonElement value)) AddRoot(value);
-                        // Bound originals can outlive both copies of the configured download path.
-                        if (name == BooruCatalogStore.FileName && row.TryGetProperty(OriginalOutputRoot, out JsonElement outputRoot))
-                            AddRoot(outputRoot);
-                    }
-            }
-            finally
-            {
-                if (bounded is null) RegularProfileFile.CountLocalDiskRead(file.Position - start);
-            }
         }
         catch (FileNotFoundException) { }
         catch (JsonException) { } // The store owns document recovery.
@@ -643,5 +630,27 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             }
         }
         catch (SqliteException) { } // The catalog owner reports damage independently of profile startup.
+    }
+
+    private static JsonDocument ParseStreamJson(FileStream file, StreamReader reader)
+    {
+        try { return JsonDocument.Parse(reader.ReadToEnd()); }
+        finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
+    }
+
+    private static JsonDocument ParseDocumentRoot(FileStream file, ProfileBooruCatalogReadStream? bounded, StreamReader? reader)
+    {
+        // The BOM probe was already counted, and some callers skip it before parsing.
+        long start = file.Position;
+        try
+        {
+            return reader is null
+                ? JsonDocument.Parse(bounded ?? (Stream)file)
+                : JsonDocument.Parse(reader.ReadToEnd());
+        }
+        finally
+        {
+            if (bounded is null) RegularProfileFile.CountLocalDiskRead(file.Position - start);
+        }
     }
 }
