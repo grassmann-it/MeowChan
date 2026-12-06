@@ -1,7 +1,9 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Legal;
 using MeowChan.Desktop.Localization;
@@ -385,6 +387,132 @@ public sealed class ThemeColorPickerUiTests
                     Assert.False(editor.CanResetAccentColor);
                     Assert.Equal(accent, editor.AccentColorHex);
                     Assert.Equal(Texts.T("settings.accentColor.classicHint"), editor.AccentColorHint);
+                }
+            }
+            finally
+            {
+                window.Close();
+                Texts.SetLanguage("en");
+            }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AccentFlyoutKeepsItsOpeningBoundsAndFooterAsTheDraftChanges(bool nearWindowEdge) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter(overlayPopups: false);
+            using TempDirectory profile = new();
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+            using SettingsEditor editor = new(new Config { Theme = ThemePreference.Light, DownloadPath = profile.Path },
+                _ => Task.CompletedTask) { IsAvailable = true };
+            Window window = new() { Width = 1100, Height = 800, Content = editor };
+            try
+            {
+                window.Show();
+                Layout();
+                Assert.Equal(800d, window.ClientSize.Height);
+                Button anchor = editor.FindControl<Button>("AccentColorPickerButton")!;
+                Point originalAnchor = BoundsInWindow(anchor).BottomLeft;
+                Point openingAnchor = nearWindowEdge ? new Point(1000, 680) : new Point(480, 160);
+                anchor.RenderTransform = new TranslateTransform(openingAnchor.X - originalAnchor.X, openingAnchor.Y - originalAnchor.Y);
+                Layout();
+                Rect anchorBounds = BoundsInWindow(anchor);
+                Flyout flyout = editor.AccentColorFlyout!;
+                flyout.ShowAt(anchor);
+                Layout();
+
+                Assert.True(flyout.IsOpen);
+                Assert.True(flyout.Popup.IsUsingOverlayLayer);
+                Control presenter = flyout.Popup.Child!;
+                ThemeColorPicker picker = editor.AccentColorPicker!;
+                TextBlock status = editor.AccentColorStatusText!;
+                Control statusSlot = status.GetVisualParent<Control>()!;
+                Button apply = editor.AccentColorApplyButton!;
+                Button cancel = presenter.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "AccentColorPickerCancel");
+                ScrollViewer scroll = picker.FindAncestorOfType<ScrollViewer>()!;
+
+                Rect popupBounds = BoundsInWindow(presenter);
+                Rect applyBounds = BoundsInWindow(apply);
+                Rect cancelBounds = BoundsInWindow(cancel);
+                Rect statusBounds = BoundsInWindow(statusSlot);
+                Assert.True(new Rect(window.ClientSize).Contains(popupBounds));
+                Assert.True(popupBounds.Contains(applyBounds));
+                Assert.True(popupBounds.Contains(cancelBounds));
+                Assert.True(apply.IsEffectivelyVisible && cancel.IsEffectivelyVisible);
+                Assert.True(applyBounds.Height > 0 && cancelBounds.Height > 0);
+                Assert.Equal(status.LineHeight * 2, statusBounds.Height, 1);
+                Assert.True(BoundsInWindow(scroll).Bottom <= Math.Min(applyBounds.Top, cancelBounds.Top));
+                if (nearWindowEdge)
+                {
+                    Assert.True(popupBounds.Left < anchorBounds.Left);
+                    Assert.True(popupBounds.Top < anchorBounds.Bottom);
+                    Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+                    scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
+                    Layout();
+                    Assert.True(scroll.Offset.Y > 0);
+                    AssertStableBounds();
+                    scroll.Offset = default;
+                    Layout();
+                }
+                else
+                {
+                    Assert.Equal(anchorBounds.Left, popupBounds.Left, 0.5);
+                    Assert.Equal(anchorBounds.Bottom, popupBounds.Top, 0.5);
+                }
+
+                Size hexSize = picker.HexText.DesiredSize;
+                Size componentsSize = picker.ComponentsText.DesiredSize;
+                Assert.Contains("tnum", picker.HexText.Classes);
+                Assert.Contains("tnum", picker.ComponentsText.Classes);
+                foreach ((string hex, bool blocked) in new[]
+                {
+                    ("#EFECE6", true), ("#1C5C36", false), ("#FFFFFF", true), ("#1C5C36", false)
+                })
+                {
+                    picker.ColorView.Color = ThemeCustomization.ParseHex(hex);
+                    Assert.True(presenter.IsMeasureValid && presenter.IsArrangeValid);
+                    Layout();
+
+                    Assert.Equal(hex, picker.HexText.Text);
+                    Assert.Equal(blocked, status.IsVisible);
+                    Assert.Equal(!blocked, apply.IsEnabled);
+                    Assert.Equal(hexSize, picker.HexText.DesiredSize);
+                    Assert.Equal(componentsSize, picker.ComponentsText.DesiredSize);
+                    if (blocked)
+                    {
+                        Assert.Equal(2, status.MaxLines);
+                        Assert.Equal(TextTrimming.CharacterEllipsis, status.TextTrimming);
+                        Assert.Equal(status.Text, ToolTip.GetTip(status));
+                    }
+                    AssertStableBounds();
+                }
+
+                anchor.RenderTransform = new TranslateTransform(380 - originalAnchor.X, 160 - originalAnchor.Y);
+                Layout();
+                AssertStableBounds();
+                flyout.Hide();
+                flyout.ShowAt(anchor);
+                Layout();
+                Assert.Equal(BoundsInWindow(anchor).Left, BoundsInWindow(presenter).Left, 0.5);
+                Assert.Equal(BoundsInWindow(anchor).Bottom, BoundsInWindow(presenter).Top, 0.5);
+
+                void AssertStableBounds()
+                {
+                    Assert.Equal(popupBounds, BoundsInWindow(presenter));
+                    Assert.Equal(statusBounds, BoundsInWindow(statusSlot));
+                    Assert.Equal(applyBounds, BoundsInWindow(apply));
+                    Assert.Equal(cancelBounds, BoundsInWindow(cancel));
+                }
+
+                Rect BoundsInWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+
+                void Layout()
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
                 }
             }
             finally

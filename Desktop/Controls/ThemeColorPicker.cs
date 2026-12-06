@@ -34,6 +34,27 @@ internal static class ThemeColorsMetrics
     internal const double ColumnGap = 16;
 }
 
+// Text updates can remeasure the glyphs inside a slot without changing the desired size reported to the picker.
+internal sealed class ThemeColorPickerText : TextBlock
+{
+    internal ThemeColorPickerText(string lineHeightResource, int lines = 1)
+    {
+        MaxLines = lines;
+        TextWrapping = lines == 1 ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        TextTrimming = TextTrimming.CharacterEllipsis;
+        this[!LineHeightProperty] = new DynamicResourceExtension(lineHeightResource);
+    }
+
+    protected override Type StyleKeyOverride => typeof(TextBlock);
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        Size textSize = base.MeasureOverride(availableSize);
+        double lineHeight = double.IsNaN(LineHeight) ? FontSize * 1.4 : LineHeight;
+        return new Size(double.IsFinite(availableSize.Width) ? availableSize.Width : textSize.Width, lineHeight * MaxLines);
+    }
+}
+
 /// <summary>
 /// Avalonia 12.2 <see cref="ColorView"/>-backed colour picker (styled by Semi.Avalonia.ColorPicker): spectrum, curated Light/Dark
 /// palette (<see cref="ThemeColorPalette"/>), Hex/RGB/HSV component editing (opaque only; alpha is disabled and hidden), a live
@@ -52,12 +73,13 @@ internal sealed class ThemeColorPicker : StackPanel
         Height = ThemeColorsMetrics.PickerSample,
         BorderThickness = new Thickness(1)
     };
-    private readonly TextBlock _hexText = new() { Name = "ThemeColorPickerHex", Classes = { "workspace-field-label" } };
-    private readonly TextBlock _componentsText = new() { Name = "ThemeColorPickerComponents", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _hexText = new ThemeColorPickerText("Workspace.LineHeight.Body")
+        { Name = "ThemeColorPickerHex", Classes = { "workspace-field-label", "tnum" } };
+    private readonly TextBlock _componentsText = new ThemeColorPickerText("Workspace.LineHeight.Small")
+        { Name = "ThemeColorPickerComponents", Classes = { "muted", "tnum" } };
     private readonly ColorView _colorView = new()
     {
         Name = "ThemeColorPickerView",
-        Width = ThemeColorsMetrics.PickerWidth,
         Height = ThemeColorsMetrics.PickerViewHeight,
         IsAlphaEnabled = false,
         IsAlphaVisible = false,
@@ -98,8 +120,10 @@ internal sealed class ThemeColorPicker : StackPanel
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly TextBlock _contrastText = new() { Name = "ThemeColorPickerContrast", TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _contrastAgainst = new() { Name = "ThemeColorPickerContrastAgainst", TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+    private readonly TextBlock _contrastText = new ThemeColorPickerText("Workspace.LineHeight.Body", lines: 2)
+        { Name = "ThemeColorPickerContrast", Classes = { "tnum" } };
+    private readonly TextBlock _contrastAgainst = new ThemeColorPickerText("Workspace.LineHeight.Small")
+        { Name = "ThemeColorPickerContrastAgainst", Classes = { "muted" } };
     private readonly Button _reset = new() { Name = "ThemeColorPickerReset", HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = false };
     private readonly Button _done = new() { Name = "ThemeColorPickerDone", HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Grid _actionsRow;
@@ -115,6 +139,7 @@ internal sealed class ThemeColorPicker : StackPanel
     {
         Spacing = 10;
         Width = ThemeColorsMetrics.PickerWidth;
+        _colorView[!WidthProperty] = this[!WidthProperty];
 
         _sample[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
         _sample[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
@@ -331,6 +356,7 @@ internal sealed class ThemeColorPicker : StackPanel
         _sample.Background = new SolidColorBrush(_color);
         _hexText.Text = hex;
         _componentsText.Text = ThemeColorsText.PickerComponents(_color);
+        ToolTip.SetTip(_componentsText, _componentsText.Text);
         AutomationProperties.SetName(_sample, Texts.T("theme.colors.picker.sample") + " " + hex);
     }
 
@@ -347,10 +373,12 @@ internal sealed class ThemeColorPicker : StackPanel
         WcagContrastLevel level = ThemeColorMath.WcagLevel(ratio, _contrast.Minimum);
         bool passes = level != WcagContrastLevel.Fail;
         _contrastText.Text = ThemeColorsText.PickerContrast(ratio, _contrast.Minimum, _contrast.IsTextPair);
+        ToolTip.SetTip(_contrastText, _contrastText.Text);
         SetClass(_contrastText, "workspace-error", !passes);
         string counterpartName = ThemeColorsText.RoleName(_contrast.CounterpartRoleId);
         string against = ThemeColorsText.PickerAgainst(counterpartName, _contrast.CounterpartColor);
         _contrastAgainst.Text = against;
+        ToolTip.SetTip(_contrastAgainst, against);
         AutomationProperties.SetHelpText(_contrastText, against);
         Color background = _contrast.ColorIsBackground ? _color : _contrast.CounterpartColor;
         Color foreground = _contrast.ColorIsBackground ? _contrast.CounterpartColor : _color;
