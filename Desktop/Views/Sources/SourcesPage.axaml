@@ -132,8 +132,8 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                     <WrapPanel Classes="workspace-toolbar">
-                        <Button x:Name="SourceBooruWatchersButton" Classes="bar-flat" AutomationProperties.AutomationId="SourceBooruWatchersButton" Click="OnBooruWatchersClick" IsVisible="False" />
-                        <Button x:Name="SourceOpenWatchButton" Tag="diagnostics.openWatch" Classes="localized bar-flat" Click="OnOpenWatchClick" />
+                        <Button x:Name="SourceBooruWatchersButton" Classes="bar-flat" AutomationProperties.AutomationId="SourceBooruWatchersButton" Click="OnBooruWatchersClick" IsVisible="False" ToolTip.ShowOnDisabled="True" />
+                        <Button x:Name="SourceOpenWatchButton" Tag="diagnostics.openWatch" Classes="localized bar-flat" Click="OnOpenWatchClick" ToolTip.ShowOnDisabled="True" />
                         <Button x:Name="SourceAllWatchesButton" Classes="bar-flat" Click="OnAllWatchesClick" IsVisible="False" />
                     </WrapPanel>
                     <Border x:Name="SourcePluginBlock" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Workspace.Border}" Padding="0,12,0,0" IsVisible="False">
