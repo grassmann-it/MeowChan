@@ -305,7 +305,11 @@ internal static class ThemeRuntime
         if (!host.TryApplyConfiguration(document, overrides, config.PersonalDesignTokens,
             ReadSystemSignals(config.Animations), out result)) return false;
         s_motionSetting = config.Animations;
-        if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
+        if (!ReferenceEquals(previous, host.Generated))
+        {
+            if (Application.Current is { } app) ReaderFonts.Apply(app, Localization.Texts.Language);
+            Applied?.Invoke();
+        }
         if (host.PersonalMotionOff != motionOff) MotionPolicy.Refresh();
         if (result != null) LogRejected(result);
         return true;
@@ -323,7 +327,11 @@ internal static class ThemeRuntime
         if (s_host is not { } host) return;
         ResourceDictionary? previous = host.Generated;
         host.RefreshSystemSignals(ReadSystemSignals(s_motionSetting));
-        if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
+        if (!ReferenceEquals(previous, host.Generated))
+        {
+            if (Application.Current is { } app) ReaderFonts.Apply(app, Localization.Texts.Language);
+            Applied?.Invoke();
+        }
     }
 
     /// <summary>

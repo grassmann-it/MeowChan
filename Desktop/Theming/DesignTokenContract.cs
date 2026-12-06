@@ -480,7 +480,7 @@ internal sealed record TypographyRoleTokens(
     };
 }
 
-/// <summary>Resolved typography scale across all seven roles, with separate theme and personal scale factors.</summary>
+/// <summary>Resolved typography scale across all seven roles, with separate theme and personal scale factors, font families and reader typography.</summary>
 internal sealed record TypographyTokens(
     double ThemeScale,
     double PersonalScale,
@@ -492,7 +492,12 @@ internal sealed record TypographyTokens(
     TypographyRoleTokens Subtitle,
     TypographyRoleTokens Title,
     TypographyRoleTokens Display,
-    string TabularFeatures)
+    string TabularFeatures,
+    string? UiFontFamily = null,
+    string? ReadingFontFamily = null,
+    string? MonoFontFamily = null,
+    double ReaderFontDip = ThemeCustomization.DefaultReaderFontDip,
+    double ReaderLineHeightScale = PersonalAppearance.DefaultReaderLineHeightFactor)
 {
     internal TypographyRoleTokens For(TypographyRole role) => role switch
     {
@@ -823,7 +828,12 @@ internal static class DesignTokenCatalog
             Subtitle: ReadTypeRole(shared, TypographyRole.Subtitle, tabular: false),
             Title: ReadTypeRole(shared, TypographyRole.Title, tabular: false),
             Display: ReadTypeRole(shared, TypographyRole.Display, tabular: false),
-            TabularFeatures: String(shared, DesignTokenKeys.TypeTabularFeatures));
+            TabularFeatures: String(shared, DesignTokenKeys.TypeTabularFeatures),
+            UiFontFamily: null,
+            ReadingFontFamily: null,
+            MonoFontFamily: null,
+            ReaderFontDip: ThemeCustomization.DefaultReaderFontDip,
+            ReaderLineHeightScale: PersonalAppearance.DefaultReaderLineHeightFactor);
 
         MotionTokens motion = new(
             Scale: Double(shared, DesignTokenKeys.MotionScale),

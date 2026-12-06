@@ -19,6 +19,8 @@ internal static class ReaderSettingsPreferences
         reader.ApplyReaderDisplayPreferences(config.ReaderThumbnailWidth, DateStyle(config),
             config.ReaderThreadingDepth, ReaderMediaPreferences.From(config));
         reader.ApplyReaderColorScheme(config.ReaderColorScheme);
+        reader.ReadingFontSizePreference = config.EffectiveReaderFontDip;
+        reader.ReaderLineHeightFactorPreference = config.EffectiveReaderLineHeightFactor;
         reader.ReaderFoldLinesPreference = config.ReaderFoldLines;
         reader.ReaderSpoilerModePreference = Spoilers(config);
         reader.QuotePreviewMaxLines = config.ReaderPreviewLines;

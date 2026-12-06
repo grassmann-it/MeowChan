@@ -1428,6 +1428,7 @@ public partial class MainWindow : Window
         WindowsShellBorderColor.Apply(this, _config);
         MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
         Texts.SetLanguage(_config.Language);
+        if (app != null) ReaderFonts.Apply(app, Texts.Language);
         UpdateWindowMaterial();
         NotifyThemeContrastFallback(applied);
         ApplyWorkspacePreferences();

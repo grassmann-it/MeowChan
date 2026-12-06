@@ -42,7 +42,9 @@ public partial class Config
         ElevationProfile: OverlayDepth == OverlayDepthDefault ? null : (ElevationProfile)OverlayDepth,
         TypePersonalScale: UiTextPercent == UiTextPercentDefault ? null : UiTextPercent / 100d,
         MotionScale: MotionDurationPercent == MotionDurationPercentDefault ? null : MotionDurationPercent / 100d,
-        DensityPreset: CompactDensity ? DensityPreset.Compact : null), PersonalAppearance);
+        DensityPreset: CompactDensity ? DensityPreset.Compact : null,
+        ReaderFontDip: string.Equals(ReadingFontSize, ThemeCustomization.DefaultReadingFontSize, StringComparison.Ordinal)
+            ? null : ThemeCustomization.LegacyReaderFontDip(ReadingFontSize)), PersonalAppearance);
 
     private PersonalAppearance _personalAppearance = PersonalAppearance.Default;
 
@@ -56,6 +58,11 @@ public partial class Config
     /// <summary>The reader text size in DIP: the personal size when set, else the legacy Small/Normal/Large choice (13/15/18) unchanged.</summary>
     [JsonIgnore]
     internal double EffectiveReaderFontDip => ThemeCustomization.EffectiveReaderFontDip(ReadingFontSize, PersonalAppearance.ReaderFontDip);
+
+    /// <summary>The reader body line-height factor (1.15–1.85): the personal percentage when set, else the built-in 1.45.</summary>
+    [JsonIgnore]
+    internal double EffectiveReaderLineHeightFactor =>
+        ThemeCustomization.EffectiveReaderLineHeightFactor(PersonalAppearance.ReaderLineHeightPercent);
 
     /// <summary>Resets one area to "the theme decides". The legacy settings of the area (compact flag, Small/Normal/Large, reader palette) go with it.</summary>
     internal void ResetPersonalAppearance(PersonalAppearanceArea area)

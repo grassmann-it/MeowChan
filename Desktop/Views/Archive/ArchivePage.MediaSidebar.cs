@@ -983,6 +983,7 @@ public partial class ArchivePage
             Padding = new Thickness(8),
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             [!TemplatedControl.FontSizeProperty] = ArchivePosts[!TemplatedControl.FontSizeProperty],
+            [!ReaderBodyTextBlock.LineHeightFactorProperty] = ArchivePosts[!ReaderBodyTextBlock.LineHeightFactorProperty],
             [!ReaderBodyTextBlock.SpoilerModeProperty] = ArchivePosts[!ReaderBodyTextBlock.SpoilerModeProperty]
         };
         ScrollViewer detail = new()

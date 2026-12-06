@@ -27,6 +27,10 @@ internal static class DesignTokenRuntime
     {
         tokens.WriteThemeResources(resources);
         tokens.WriteSharedResources(resources);
+        string language = Localization.Texts.Language;
+        resources[ReaderFonts.UiFamilyResource] = new FontFamily(ReaderFonts.UiFamily(language, tokens.Typography.UiFontFamily));
+        resources[ReaderFonts.ReadingFamilyResource] = new FontFamily(ReaderFonts.ReadingFamily(language, tokens.Typography.ReadingFontFamily));
+        resources[ReaderFonts.MonoFamilyResource] = new FontFamily(ReaderFonts.MonoFamily(language, tokens.Typography.MonoFontFamily));
         resources[DesignTokenKeys.TypeTabularFontFeatures] = FontFeatureCollection.Parse(tokens.Typography.TabularFeatures);
         MotionTokens motion = tokens.Motion;
         var curve = motion.Easing;

@@ -13,6 +13,7 @@ public partial class ArchivePage
     private int _inlineReplyPageSize = ReaderDisplayLimits.ReplyStepDefault;
     private int _replyCardMaxLines = ReaderDisplayLimits.ReplyLinesDefault;
     private int _readerFoldLines = ReaderDisplayLimits.FoldLinesDefault;
+    private double _readerLineHeightFactor = ReaderBodyTextBlock.DefaultLineHeightFactor;
     private ReaderSpoilerMode _readerSpoilerMode = ReaderSpoilerMode.Hide;
 
     /// <summary>Lines of the quoted post in the hover preview.</summary>
@@ -63,6 +64,18 @@ public partial class ArchivePage
         {
             _readerFoldLines = ReaderDisplayLimits.ClampFoldLines(value);
             ArchivePosts.SetValue(ReaderBodyTextBlock.FoldThresholdLinesProperty, _readerFoldLines);
+        }
+    }
+
+    /// <summary>Reader post body line-height factor (1.15–1.85; default 1.45). Reaches every body through inheritance.</summary>
+    internal double ReaderLineHeightFactorPreference
+    {
+        get => _readerLineHeightFactor;
+        set
+        {
+            _readerLineHeightFactor = ReaderBodyTextBlock.ClampLineHeightFactor(value);
+            ArchivePosts.SetValue(ReaderBodyTextBlock.LineHeightFactorProperty, _readerLineHeightFactor);
+            ReaderReferenceBody.SetValue(ReaderBodyTextBlock.LineHeightFactorProperty, _readerLineHeightFactor);
         }
     }
 
