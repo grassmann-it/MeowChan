@@ -1571,6 +1571,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                         if (await TryAdoptGifAsync(entry, session, generation, linked.Token, apng: true)) return;
                         keepFallback = true;
                     }
+                    catch (InvalidDataException error) when (GalleryImageDecoder.IsLimitError(error))
+                    {
+                        // The verified default image already passed the image budget. An animation-only
+                        // file limit must not discard that successfully decoded still frame.
+                        keepFallback = true;
+                    }
                     finally
                     {
                         if (!keepFallback) DisposeBitmap(bitmap, entry.Key, decodeId, mappingRevision);
