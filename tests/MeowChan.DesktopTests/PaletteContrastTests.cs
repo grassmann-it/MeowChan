@@ -185,7 +185,7 @@ public sealed class PaletteContrastTests
         });
         XElement saved = Assert.Single(window.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding CompletedMedia}");
         Assert.Equal("mono", (string?)saved.Attribute("Classes"));
-        Assert.Equal("{StaticResource Workspace.Text.Meta}", (string?)saved.Attribute("FontSize"));
+        Assert.Equal("{DynamicResource Workspace.Text.Meta}", (string?)saved.Attribute("FontSize"));
         Assert.Equal("SemiBold", (string?)saved.Attribute("FontWeight"));
     }
 

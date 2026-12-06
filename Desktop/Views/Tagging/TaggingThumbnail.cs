@@ -62,6 +62,7 @@ internal sealed class TaggingThumbnails
 /// </summary>
 internal sealed class TaggingThumbnail : Border
 {
+    private const double PictureCornerRadiusDip = 2;
     private static readonly SemaphoreSlim Gate = new(4, 4);
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
     private readonly TextBlock _placeholder = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -78,10 +79,15 @@ internal sealed class TaggingThumbnail : Border
     {
         _showText = showText;
         Classes.Add("tagging-thumbnail");
-        ClipToBounds = true;
-        CornerRadius = new CornerRadius(5);
+        this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control");
         _presentation = new(_image, () => CurrentTreatment == BooruPreviewTreatment.Blur);
-        Child = new Grid { Children = { _presentation, _placeholder } };
+        var pictureMask = new Border
+        {
+            ClipToBounds = true,
+            CornerRadius = new CornerRadius(PictureCornerRadiusDip),
+            Child = _presentation
+        };
+        Child = new Grid { Children = { pictureMask, _placeholder } };
         AttachedToVisualTree += (_, _) =>
         {
             if (_source is { } source) source.PreviewPresentationChanged += OnPreviewPresentationChanged;

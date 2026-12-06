@@ -102,6 +102,11 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         AvaloniaProperty.RegisterAttached<ReaderBodyTextBlock, Control, double>("LineHeightFactor", DefaultLineHeightFactor,
             inherits: true, coerce: (_, value) => ClampLineHeightFactor(value));
 
+    internal static readonly AttachedProperty<int> LineHeightPercentProperty =
+        AvaloniaProperty.RegisterAttached<ReaderBodyTextBlock, Control, int>("LineHeightPercent", PersonalAppearance.ReaderLineHeightPercentDefault,
+            inherits: true, coerce: (_, value) => Math.Clamp(value, PersonalAppearance.ReaderLineHeightPercentMinimum,
+                PersonalAppearance.ReaderLineHeightPercentMaximum));
+
     /// <summary>
     /// The outline of a hidden spoiler: the interactive outline colour of the theme (Light/Dark review 2026-11-13, item 8).
     /// Bound to <c>Workspace.ControlBorder</c> in the constructor, so a theme switch repaints it.
@@ -329,8 +334,10 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     // Reading line height follows the reading size and personal line-height factor (default 1.45: 13/15/18 px -> 19/22/26 px).
     internal static double ReadingLineHeight(double fontSize) => ReadingLineHeight(fontSize, DefaultLineHeightFactor);
     internal static double ReadingLineHeight(double fontSize, double factor) => Math.Round(fontSize * ClampLineHeightFactor(factor));
+    // At 145%, the original 13/15/18 DIP sizes still have 19/22/26 DIP lines.
+    internal static double ReadingLineHeight(double fontSize, int percent) =>
+        Math.Round(fontSize * (percent / 100d));
 
-    private static readonly FontFamily CodeFont = new("monospace");
     private ReaderBodySegment? _pressedQuote;
     private ArchiveQuoteRow? _hoverQuote;
     private bool _linkCursor;
@@ -396,7 +403,8 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsTextOnlyProperty || change.Property == FontSizeProperty || change.Property == LineHeightFactorProperty) UpdateReadingMetrics();
+        if (change.Property == IsTextOnlyProperty || change.Property == FontSizeProperty
+            || change.Property == LineHeightFactorProperty || change.Property == LineHeightPercentProperty) UpdateReadingMetrics();
         if (change.Property == SpoilerOutlineBrushProperty)
             _spoilerOutlinePen = change.GetNewValue<IBrush?>() is { } outline ? new ImmutablePen(outline.ToImmutable(), 1) : null;
         if (change.Property == DocumentProperty) ShowDocument(change.GetNewValue<ReaderBodyDocument?>());
@@ -413,7 +421,10 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         // Roughly 80 typical Latin characters at the configured reading size.
         MaxWidth = IsTextOnly ? FontSize * 44 : double.PositiveInfinity;
         HorizontalAlignment = IsTextOnly ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-        LineHeight = ReadingLineHeight(FontSize, GetValue(LineHeightFactorProperty));
+        double factor = GetValue(LineHeightFactorProperty);
+        LineHeight = factor == DefaultLineHeightFactor
+            ? ReadingLineHeight(FontSize, GetValue(LineHeightPercentProperty))
+            : ReadingLineHeight(FontSize, factor);
     }
 
     private void ShowDocument(ReaderBodyDocument? document)
@@ -474,7 +485,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
             }
             if ((segment.Style & ArchiveTextStyle.Code) != 0)
             {
-                run.FontFamily = CodeFont;
+                run[!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource);
                 run[!TextElement.FontFamilyProperty] = new DynamicResourceExtension(ReaderFonts.MonoFamilyResource);
                 run[!TextElement.BackgroundProperty] = new DynamicResourceExtension("Reader.Code");
             }

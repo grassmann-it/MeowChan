@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
 
@@ -672,7 +673,9 @@ public static class SettingsTransfer
             ThemeFontsMiB = source.ThemeFontsMiB,
             ThemeFontFileKiB = source.ThemeFontFileKiB,
             ThemeFontFiles = source.ThemeFontFiles,
-            PersonalAppearance = source.PersonalAppearance, // immutable record
+            IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx,
+            IconCacheBudgetMiB = source.IconCacheBudgetMiB,
+            IconPreference = source.IconPreference == IconRuntime.Feather ? IconRuntime.Feather : IconRuntime.UseTheme,
             Animations = source.Animations,
             AccentColorMode = source.AccentColorMode,
             MediaAccentTransitionMs = source.MediaAccentTransitionMs,
@@ -681,6 +684,8 @@ public static class SettingsTransfer
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp,
             UiTextPercent = source.UiTextPercent,
             MotionDurationPercent = source.MotionDurationPercent,
+            MotionEasing = source.MotionEasing,
+            MotionCategories = source.MotionCategories,
             OverlayDepth = source.OverlayDepth,
             Language = source.Language,
             WorkspaceMode = source.WorkspaceMode,

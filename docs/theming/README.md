@@ -83,3 +83,64 @@ Unter **Oberfläche › Farben anpassen** öffnet das Theme-Studio. Es hat siebe
 | Reihenfolge | Eingebaute Basis, Theme, persönliche Werte, Systemsignale. Das Studio schreibt nur die persönliche Ebene und verändert keine Themefarben. |
 
 Jeder Tab ist eine eigene Datei (`ThemeColorsDialog.Tab*.cs`). Ein Dimensionspaket (TS-20 Form, TS-21 Dichte, TS-22 Schrift, TS-25 Bewegung, TS-30 Maskottchen, TS-31 Icons) erweitert nur seine Datei und schaltet sein Steuerelement über `ThemeStudioCapabilities` frei. Bis dahin sind Rundung, Dichtefaktor, Maskottchen und Icon-Paket sichtbar, aber gesperrt und nennen den Grund. Das eingebaute Icon-Set und die eingebauten Katzen bleiben der Standard. Material (Transluzenz) bleibt eine Geräteeinstellung und gehört nicht zum Theme. Fensterrahmen, Titelleiste und Fensterknöpfe sind keine Tokens und bleiben eckig.
+Shape, density, font and reader choices of the user are stored in the profile (`Config.PersonalAppearance`), never inside a theme. They
+sit above the selected theme variant, so switching from theme A to theme B keeps them; `null` means "the theme decides". Each of the four
+areas (shape, density, font, reader) resets on its own. Bounds: shape 0-150 %, density 80-125 %, reader size 11-24 DIP, reader line height
+115-185 %. `CompactDensity` and `ReadingFontSize` (Small/Normal/Large = 13/15/18 DIP) stay as they are and keep their meaning; a personal
+density scale or reader size outranks them. Personal font choices take precedence over the font for the same role in the theme.
+
+## Theme-Pakete
+
+Ein `.meowpack` ist ein ZIP-Archiv mit `manifest.json` und `theme.json` auf der obersten Ebene. `manifest.json` enthält `{"format":"meowchan-theme-pack","version":1}`. `theme.json` enthält ein Theme der Formatversion 2 mit Pflichtfeld `meta.license`. `meta.author` nennt den Urheber. Beispielsweise kann eine Lizenzdatei unter `LICENSE.txt` oder `LICENSE.md` beigelegt werden.
+
+`pack:`-Referenzen beziehen sich auf Pfade ab der Wurzel des Archivs. Schriftreferenzen bezeichnen eine Datei, Symbol- und Maskottchenreferenzen eine Datei oder einen Ordner. `builtin:feather`, `builtin:mila` und `builtin:simba` bleiben im Export Referenzen auf die eingebauten Assets.
+
+Zulässige Dateiendungen sind `.json`, `.png`, `.ttf`, `.otf`, `.txt` und `.md`. Das Archiv unterstützt gespeicherte und per Deflate komprimierte Einträge bis zu einem Verhältnis von 20:1 pro Eintrag. Relative Pfade verwenden ASCII-Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich und Schrägstrich. Verweise auf Elternordner, Links, kollidierende Pfade und unzulässige Dateitypen werden abgelehnt.
+
+Unter **Oberfläche → Eigene Themes** öffnet **Theme importieren…** die Vorschau. **Übernehmen** installiert das Paket und wählt es aus. Im Profil liegt der unveränderte Paketinhalt unter `distribution/themes/<Paket-ID>/` und verwendet die Pfade aus dem ZIP. Die Bibliothek führt die lokal bearbeitete Theme-Variante. **Theme-Paket exportieren…** kombiniert deren Dokument mit den installierten Dateien. Für ein bislang eigenständiges Theme ohne Lizenzangabe fragt der Paketexport nach einer Lizenz. Mit **Theme exportieren…** lassen sich eigenständige Themes weiterhin als JSON weitergeben.
+
+### Schriften in Theme-Paketen
+
+Die drei Rollen unter `type` heißen `ui`, `reading` und `mono`. Eine Rolle mit `source: "bundled"` gibt den Familiennamen aus der Schriftdatei, die Datei und ihre eigene Lizenz an. `faces` ergänzt weitere Schnitte derselben Familie. Die Paketlizenz in `meta.license` gilt unabhängig davon.
+
+```json
+{
+  "ui": {
+    "source": "bundled",
+    "family": "Example Sans",
+    "asset": "pack:fonts/ExampleSans-Regular.ttf",
+    "license": "fonts/OFL.txt",
+    "faces": [
+      {"asset": "pack:fonts/ExampleSans-SemiBold.ttf", "license": "fonts/OFL.txt"}
+    ]
+  }
+}
+```
+
+Jede Schriftdatei muss unter `fonts/` liegen und im Theme deklariert sein. Als Lizenz dient eine SPDX-Kennung oder der relative Pfad zu einer UTF-8-Lizenzdatei im Paket (`.txt` oder `.md`). Die Prüfung akzeptiert TrueType-SFNT (`.ttf`) und OpenType-CFF/CFF2 (`.otf`) mit passendem Familiennamen. Proprietäre Systemschriftfamilien werden als Paketdateien abgelehnt. Die App wählt die Schnitte für 400 und 600. Sie greift bei einem fehlenden Gewicht auf den nächstliegenden verfügbaren Schnitt zurück.
+
+Die Vorschau prüft die Schriftmetriken, Grundzeichen und eine Probe der Anzeigesprache. Bei einem fehlenden Glyphen verwendet MeowChan die Schrift-Fallbackkette und zeigt einen Hinweis. Fehlt eine Datei, verwendet die betroffene Rolle Ersatzschriften. Beschädigte Schriften werden bei der Paketvorschau abgewiesen. Wird eine installierte Datei später unlesbar oder überschreitet sie ein abgesenktes Limit, bleibt der Bibliothekseintrag erhalten und die betroffene Rolle verwendet eine verfügbare Alternative.
+
+## Symbolpakete (TS-31)
+
+Ein Theme-Paket kann unter `assets.icons` mit `pack:icons` auf den Ordner `icons/` oder mit `pack:icons/icons.json` direkt auf dessen Manifest zeigen. In **Oberfläche → Symbolsatz** lässt sich der Satz des aktuellen Themes, das integrierte Feather oder ein bereits installiertes Symbolpaket wählen. Die persönliche Wahl gilt auch nach einem Themewechsel. Änderungen greifen in geöffneten Fenstern und in den nativen Menüs einschließlich des Tray-Menüs. Unter **Über → Mitwirkende** stehen Name, Urheber und Lizenz des aktiven Pakets.
+
+Beispiel für `icons/icons.json`:
+
+```json
+{
+  "format": "meowchan-icon-pack",
+  "version": 1,
+  "meta": {"id": "paper", "name": "Paper", "author": "Example", "license": "CC0-1.0"},
+  "icons": {
+    "search": {"file": "masks/search.png"},
+    "check": {"path": "M3,8.5 L6.5,12 L13,4.5", "viewBox": 16, "strokeWidth": 1.5}
+  }
+}
+```
+
+- Stabile Rollen stehen im [Symbolkatalog](../../Desktop/Theming/IconCatalog.cs). Beispiele sind `search`, `check`, `chevron-down`, `heart-filled` und `star-half`. Die vorhandenen Namen `close`, `refresh` und `more` sind Aliase für `x`, `refresh-cw` und `more-horizontal`. Fehlende Rollen verwenden die integrierte Darstellung.
+- PNG-Dateien liegen relativ zum Manifest und enthalten eine statische Graustufenmaske mit Transparenz. Die Oberfläche färbt die Deckkraftmaske mit dem jeweiligen Vordergrund ein. Der Laufzeitcache nutzt eine normierte Größe von 48 × 48 px, native Menübilder 24 × 24 px.
+- Pfade unterstützen explizite absolute Befehle `M`, `L`, `Q`, `C` und `Z`. Der quadratische `viewBox` liegt zwischen 1 und 256, die Koordinaten darin. Eine positive Strichbreite bis zu einem Viertel der Kantenlänge zeichnet einen Strich mit runden Kappen und Verbindungen. Ohne Strichbreite wird die Fläche gefüllt. Pro Rolle sind bis zu 2.048 Pfadzeichen zulässig.
+- Die Prüfung berücksichtigt die Silhouetten und Füllzustände der Herzen für Favoriten und der Sterne für Bewertungen. Dateipfade, doppelte Rollen, ungültige Masken und unzulässige Pfade werden beim Import vor der Installation abgewiesen.
+- Unter **Speicher und Grenzen** begrenzt die maximale Kantenlänge die PNG-Quelle (Standard 128 px, Bereich 32–256 px). Der Symbolcache ist auf standardmäßig 8 MiB begrenzt (Bereich 2–32 MiB). Die bestehenden Manifest- und Paketgrenzen gelten auch für eingebettete Symbolpakete.

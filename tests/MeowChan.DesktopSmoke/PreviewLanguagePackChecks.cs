@@ -20,6 +20,7 @@ internal static class PreviewLanguagePackChecks
 {
     internal static async Task RunAsync(MainWindow window)
     {
+        CheckEmojiShaping();
         var session = window.SessionHost;
         string profile = session.ProfileDirectory;
         CultureInfo processCulture = CultureInfo.CurrentCulture;
@@ -110,6 +111,30 @@ internal static class PreviewLanguagePackChecks
         Texts.SetLanguage(Config.LoadConfig(profile).Language);
         Require(Texts.Language == bundled[^1] && Texts.Warnings.Count == 0, "Saved preview preference cannot be loaded again.");
         Console.WriteLine("SMOKE preview limits: managed/routed input on this Linux desktop; screenshots for accents/layout and CJK glyph/font-family evidence under the installed Noto Sans CJK; no native linguistic, whole-UI, Windows/macOS or process restart acceptance.");
+    }
+
+    private static void CheckEmojiShaping()
+    {
+        string emoji = ReaderFonts.EmojiFamilies(ReaderFonts.CurrentPlatform)[0];
+        if (!FontManager.Current.SystemFonts.Any(font => string.Equals(font.Name, emoji, StringComparison.OrdinalIgnoreCase)))
+        {
+            Require(Environment.GetEnvironmentVariable("MEOWCHAN_REQUIRE_EMOJI_FONT") != "1", "Install " + emoji + " for the emoji shaping smoke.");
+            Console.WriteLine("SMOKE emoji shaping skipped: " + emoji + " is unavailable.");
+            return;
+        }
+
+        var typeface = new Typeface(new FontFamily(ReaderFonts.ReadingFamily("en")));
+        using var sample = new TextLayout("A😀 A →A", typeface, 15, Brushes.Black);
+        using var reference = new TextLayout("AA A →A", typeface, 15, Brushes.Black);
+        ShapedTextRun[] runs = sample.TextLines.Single().TextRuns.OfType<ShapedTextRun>().ToArray();
+        ShapedTextRun emojiRun = runs.Single(run => run.Text.ToString().Contains("😀", StringComparison.Ordinal));
+        ShapedTextRun symbolRun = runs.Single(run => run.Text.ToString().Contains('→'));
+        Require(emojiRun.GlyphRun.GlyphTypeface.FamilyName == emoji, "Supplementary emoji did not use " + emoji + ".");
+        Require(symbolRun.GlyphRun.GlyphTypeface.FamilyName != emoji
+            && symbolRun.GlyphRun.GlyphInfos.All(glyph => glyph.GlyphIndex != 0), "The BMP arrow did not shape in a text font.");
+        double space = sample.HitTestTextRange(3, 1).Single().Width;
+        double textSpace = reference.HitTestTextRange(2, 1).Single().Width;
+        Require(textSpace > 0 && Math.Abs(space - textSpace) <= 0.1, $"Space after emoji is {space:F2} DIP. Text space is {textSpace:F2} DIP.");
     }
 
     /// <summary>

@@ -166,8 +166,8 @@ public sealed class HelpPopoverTests : IDisposable
         Assert.Equal("360", Assert.Single(styles.Descendants(X + "Double"), e => (string?)e.Attribute(X + "Key") == "ToolTipMaxWidth").Value.Trim());
         Assert.Equal("360", Setter(styles, "ToolTip", "MaxWidth"));
         Assert.Equal("Wrap", Setter(styles, "ToolTip TextBlock", "TextWrapping"));
-        Assert.Equal("{StaticResource Workspace.Size.Control}", Setter(styles, "Button.help-round", "Width"));
-        Assert.Equal("{StaticResource Workspace.Size.Control}", Setter(styles, "Button.help-round", "Height"));
+        Assert.Equal("{DynamicResource Workspace.Size.Control}", Setter(styles, "Button.help-round", "Width"));
+        Assert.Equal("{DynamicResource Workspace.Size.Control}", Setter(styles, "Button.help-round", "Height"));
         Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", Setter(styles, "Button.help-round", "CornerRadius"));
         Assert.Equal("Transparent", Setter(styles, "Button.help-round", "Background"));
         Assert.Equal("Transparent", Setter(styles, "Button.help-round", "BorderBrush"));
@@ -210,14 +210,16 @@ public sealed class HelpPopoverTests : IDisposable
         Assert.Equal("{StaticResource Workspace.Space.8}", Setter(styles, "StackPanel.help-popover-body", "Spacing"));
         Assert.Equal("{StaticResource Workspace.Space.4}", Setter(styles, "StackPanel.help-text-list", "Spacing"));
         Assert.Equal("{StaticResource Workspace.Space.8}", Setter(styles, "Grid.help-text-bullet-row", "ColumnSpacing"));
-        Assert.Equal("{StaticResource Workspace.LineHeight.Body}", Setter(styles, "TextBlock.help-text-paragraph, TextBlock.help-text-bullet", "LineHeight"));
+        Assert.Equal("{DynamicResource Workspace.LineHeight.Body}", Setter(styles, "TextBlock.help-text-paragraph, TextBlock.help-text-bullet", "LineHeight"));
         Assert.Equal("Wrap", Setter(styles, "TextBlock.help-text-paragraph, TextBlock.help-text-bullet", "TextWrapping"));
         // About 1.4 x the body size, and the dot sits in the middle of the first line.
         double body = double.Parse(Token(styles, "Workspace.Text.Body"), System.Globalization.CultureInfo.InvariantCulture);
         double line = double.Parse(Token(styles, "Workspace.LineHeight.Body"), System.Globalization.CultureInfo.InvariantCulture);
         Assert.InRange(line / body, 1.35, 1.45);
         double dot = double.Parse(Setter(styles, "Border.help-popover-dot", "Height")!, System.Globalization.CultureInfo.InvariantCulture);
-        Assert.Equal("0," + ((line - dot) / 2).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",0,0", Setter(styles, "Border.help-popover-dot", "Margin"));
+        Assert.Equal("{DynamicResource Workspace.LineHeight.HelpBulletInset}", Setter(styles, "Border.help-popover-dot", "Margin"));
+        Assert.Equal("0," + ((line - dot) / 2).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",0,0",
+            Token(styles, "Workspace.LineHeight.HelpBulletInset"));
         // Text never sits closer than 16 dip to the popover edge, and the presenter is exactly column + inset + border wide.
         Assert.Equal("16", Assert.Single(styles.Descendants(A + "Thickness"), e => (string?)e.Attribute(X + "Key") == "Workspace.Inset.Popover").Value.Trim());
         Assert.Equal((HelpPopover.MaxContentWidth + 2 * 16 + 2).ToString(System.Globalization.CultureInfo.InvariantCulture), Setter(styles, "FlyoutPresenter.help-popover", "MaxWidth"));

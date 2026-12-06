@@ -9,7 +9,7 @@ namespace MeowChan.Desktop;
 
 internal sealed record ArtistOverviewRow(string Name, int MediaCount, MediaFilterTerm Filter)
 {
-    internal bool IsSource => Filter.Field == MediaFilterField.SourceArtist;
+    internal bool IsSource => Filter.Field == MediaFilterField.SourceCategory && Filter.Scope == "artist";
 }
 
 internal static class ArtistOverviewSession

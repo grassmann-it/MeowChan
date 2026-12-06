@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 using static MeowChan.Desktop.QuickSetting;
 

@@ -60,6 +60,9 @@ internal sealed partial class ThemeColorsDialog : Window
     private readonly HelpButton _help = new() { Name = "ThemeColorsHelp", HelpKey = "help.themeColors", VerticalAlignment = VerticalAlignment.Top };
     private readonly CheckBox _try = new() { Name = "ThemeColorsTry" };
     private readonly ThemeTrialSession? _trial;
+    private readonly ThemeFontCollection? _fonts;
+    private readonly Func<ThemeTokenTheme, TypographyTokens>? _previewTypography;
+    private readonly TextBlock? _fontNotices;
     private ThemeTokenTheme _theme;
     private bool _busy, _asking, _closeConfirmed, _closed;
 
@@ -83,12 +86,15 @@ internal sealed partial class ThemeColorsDialog : Window
     internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant,
         Func<string?, ThemeColorOverrides?, ThemeStudioDimensions?, Task> commit,
         NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant,
-        Func<ThemeColorOverrides, bool>? tryApplyDocument, ThemeStudioHost? studio, string? readerPaletteName = null)
+        Func<ThemeColorOverrides, bool>? tryApplyDocument, ThemeStudioHost? studio, string? readerPaletteName = null,
+        ThemeFontCollection? fonts = null, Func<ThemeTokenTheme, TypographyTokens>? previewTypography = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _commit = commit ?? throw new ArgumentNullException(nameof(commit));
         _namedTheme = namedTheme;
         _readerPaletteName = namedTheme?.ReaderPaletteName ?? readerPaletteName;
+        _fonts = fonts;
+        _previewTypography = previewTypography;
         if (applyLive != null) _trial = new ThemeTrialSession(model, applyLive, ScheduleTrialApply, applyTrialVariant, tryApplyDocument);
         _theme = initialVariant;
         InitializeStudioState(studio);
@@ -164,6 +170,13 @@ internal sealed partial class ThemeColorsDialog : Window
         {
             _alternatePreview = new ThemeColorPreviewCard { Name = "ThemePackAlternatePreview" };
             previewContent = new StackPanel { Spacing = 12, Children = { _preview, _alternatePreview } };
+        }
+        if (fonts != null)
+        {
+            _fontNotices = new TextBlock { Name = "ThemeFontNotices", Width = ThemeColorsMetrics.PreviewWidth,
+                TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+            AutomationProperties.SetLiveSetting(_fontNotices, AutomationLiveSetting.Polite);
+            previewContent = new StackPanel { Spacing = 12, Children = { previewContent, _fontNotices } };
         }
         Control preview = _namedTheme == null ? previewContent : new ScrollViewer
         {
@@ -357,6 +370,16 @@ internal sealed partial class ThemeColorsDialog : Window
             string paths = string.Join(", ", diagnostics.Select(issue => issue.TokenPath).Distinct(StringComparer.Ordinal).Take(4));
             _intro.Text += " " + Texts.T("settings.userThemes.importWarnings", diagnostics.Count, paths);
         }
+        if (_fonts != null && _previewTypography != null && _fontNotices != null)
+        {
+            string language = Texts.Language;
+            _preview.ShowFonts(_previewTypography(_theme), language);
+            _alternatePreview?.ShowFonts(_previewTypography(_theme == ThemeTokenTheme.Dark ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark), language);
+            string fontNotices = string.Join("\n", _fonts.Diagnostics(language).Select(issue =>
+                Texts.T(ThemeColorsCatalog.FontDiagnosticKey(issue.Code) ?? "settings.userThemes.importSize", issue.TokenPath, issue.Message)));
+            _fontNotices.Text = fontNotices;
+            _fontNotices.IsVisible = fontNotices.Length != 0;
+        }
         _nameLabel.Text = Texts.T("settings.userThemes.name");
         AutomationProperties.SetName(_name, _nameLabel.Text);
         _presetsLabel.Text = Texts.T("theme.colors.presets");
@@ -449,7 +472,7 @@ internal sealed partial class ThemeColorsDialog : Window
         }
         catch (ThemeFileException error) when (error.Diagnostic is { } diagnostic)
         {
-            _error.Text = Texts.T("settings.userThemes.invalidToken", diagnostic.TokenPath);
+            _error.Text = Texts.T(ThemeColorsCatalog.FontDiagnosticKey(diagnostic.Code) ?? "settings.userThemes.invalidToken", diagnostic.TokenPath);
         }
         catch (ThemeFileException error) when (error.Reason == ThemeFileError.TooLarge)
         {

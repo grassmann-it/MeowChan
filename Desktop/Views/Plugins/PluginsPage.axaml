@@ -9,7 +9,7 @@
       <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*" Margin="{StaticResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
+  <Grid RowDefinitions="Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
     <StackPanel>
       <controls:PageHeader x:Name="PluginsPageHeader" StackBelowWidth="876">
         <StackPanel x:Name="PluginsTitleStack" Classes="workspace-page-header">

@@ -3168,7 +3168,10 @@ namespace MeowChan
                 ThemeFontsMiB = ThemeFontsMiB,
                 ThemeFontFileKiB = ThemeFontFileKiB,
                 ThemeFontFiles = ThemeFontFiles,
-                SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides, FollowSystemAccent),
+                IconMaskMaxDimensionPx = IconMaskMaxDimensionPx,
+                IconCacheBudgetMiB = IconCacheBudgetMiB,
+                IconPreference = IconPreference,
+                SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides, FollowSystemAccent) { IconPreference = IconPreference },
                 Animations = Animations,
                 AccentColorMode = AccentColorMode,
                 MediaAccentTransitionMs = MediaAccentTransitionMs,
@@ -3177,6 +3180,8 @@ namespace MeowChan
                 DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
                 UiTextPercent = UiTextPercent,
                 MotionDurationPercent = MotionDurationPercent,
+                MotionEasing = MotionEasing,
+                MotionCategories = MotionCategories,
                 OverlayDepth = OverlayDepth,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
@@ -3621,12 +3626,17 @@ namespace MeowChan
             ThemeFontsMiB = source.ThemeFontsMiB;
             ThemeFontFileKiB = source.ThemeFontFileKiB;
             ThemeFontFiles = source.ThemeFontFiles;
+            IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx;
+            IconCacheBudgetMiB = source.IconCacheBudgetMiB;
+            IconPreference = source.IconPreference;
             Animations = source.Animations;
             CopyAccentEffectsFrom(source);
             ElevationAndFocusGlow = source.ElevationAndFocusGlow;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             UiTextPercent = source.UiTextPercent;
             MotionDurationPercent = source.MotionDurationPercent;
+            MotionEasing = source.MotionEasing;
+            MotionCategories = source.MotionCategories;
             OverlayDepth = source.OverlayDepth;
             Language = source.Language;
             WorkspaceMode = source.WorkspaceMode;
@@ -4050,12 +4060,17 @@ namespace MeowChan
             ThemeFontsMiB = source.ThemeFontsMiB;
             ThemeFontFileKiB = source.ThemeFontFileKiB;
             ThemeFontFiles = source.ThemeFontFiles;
+            IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx;
+            IconCacheBudgetMiB = source.IconCacheBudgetMiB;
+            IconPreference = source.IconPreference;
             Animations = source.Animations;
             CopyAccentEffectsFrom(source);
             ElevationAndFocusGlow = source.ElevationAndFocusGlow;
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             UiTextPercent = source.UiTextPercent;
             MotionDurationPercent = source.MotionDurationPercent;
+            MotionEasing = source.MotionEasing;
+            MotionCategories = source.MotionCategories;
             OverlayDepth = source.OverlayDepth;
             Language = source.Language;
             foreach (string mode in new[] { "Barebones", "Simple", "Advanced" })

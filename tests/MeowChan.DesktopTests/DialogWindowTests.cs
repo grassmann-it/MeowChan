@@ -199,7 +199,6 @@ public sealed class DialogWindowTests
         Grid headerless = DialogFrame.Build(header: null, new TextBlock(), DialogFooter.Build(new Button()));
         Assert.DoesNotContain(headerless.Children, child => child.Name == DialogFrame.HeaderName);
         Assert.Contains(headerless.Children, child => child.Name == DialogFrame.FooterName);
-        Assert.Equal(16d, headerless.Margin.Top); // the body starts one header inset below the title bar
 
         Grid bare = DialogFrame.Build(header: null, new TextBlock(), footer: null);
         Assert.DoesNotContain(bare.Children, child => child.Name == DialogFrame.FooterName);
@@ -225,6 +224,7 @@ public sealed class DialogWindowTests
             window.UpdateLayout();
 
             // Padding audit §2, rank 6: the frame owns the 16 dip top inset and the 8 dip gap after a heading.
+            Assert.Equal(withHeader ? 0 : 16, frame.Margin.Top);
             Border laidOut = SidePanelDesignTests.ById<Border>(window, "DialogBodyContent");
             Assert.Equal(new Point(16, withHeader ? 16 + 24 + 8 : 16), laidOut.TranslatePoint(default, window)!.Value);
             Assert.Equal(16, window.ClientSize.Width - 16 - laidOut.Bounds.Width);

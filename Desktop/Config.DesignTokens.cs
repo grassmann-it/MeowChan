@@ -1,5 +1,6 @@
 using System;
 using System.Text.Json.Serialization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
@@ -18,6 +19,11 @@ public partial class Config
     private int _uiTextPercent = UiTextPercentDefault;
     private int _motionDurationPercent = MotionDurationPercentDefault;
     private int _overlayDepth = OverlayDepthDefault;
+    private string _motionEasing = MotionEasingTheme;
+    private MotionCategorySwitches _motionCategories = MotionCategorySwitches.Default;
+
+    /// <summary>"theme": the theme (or the built-in standard curve) decides; otherwise one of the allowlisted presets, which beats the theme.</summary>
+    internal const string MotionEasingTheme = "theme";
 
     public int UiTextPercent
     {
@@ -31,6 +37,25 @@ public partial class Config
         set => _motionDurationPercent = Math.Clamp(value, MotionDurationPercentMinimum, MotionDurationPercentMaximum);
     }
 
+    /// <summary>TS-25: the personal easing preset (<c>theme</c>, <c>standard</c>, <c>cubicOut</c>, <c>linear</c>); unknown values mean <c>theme</c>.</summary>
+    public string MotionEasing
+    {
+        get => _motionEasing;
+        set => _motionEasing = NormalizeMotionEasing(value);
+    }
+
+    /// <summary>TS-25: which groups of decorative motion run (all on by default). The system, the environment and a factor of 0 % still win.</summary>
+    public MotionCategorySwitches MotionCategories
+    {
+        get => _motionCategories;
+        set => _motionCategories = value ?? MotionCategorySwitches.Default;
+    }
+
+    internal static string NormalizeMotionEasing(string? value) =>
+        MotionEasingCurve.TryParsePreset(value, out MotionEasingPreset preset)
+            ? MotionEasingCurve.For(preset).Name
+            : MotionEasingTheme;
+
     public int OverlayDepth
     {
         get => _overlayDepth;
@@ -42,6 +67,7 @@ public partial class Config
         ElevationProfile: OverlayDepth == OverlayDepthDefault ? null : (ElevationProfile)OverlayDepth,
         TypePersonalScale: UiTextPercent == UiTextPercentDefault ? null : UiTextPercent / 100d,
         MotionScale: MotionDurationPercent == MotionDurationPercentDefault ? null : MotionDurationPercent / 100d,
+        MotionEasing: MotionEasing != MotionEasingTheme && MotionEasingCurve.TryParsePreset(MotionEasing, out MotionEasingPreset easing) ? easing : null,
         DensityPreset: CompactDensity ? DensityPreset.Compact : null,
         ReaderFontDip: string.Equals(ReadingFontSize, ThemeCustomization.DefaultReadingFontSize, StringComparison.Ordinal)
             ? null : ThemeCustomization.LegacyReaderFontDip(ReadingFontSize)), PersonalAppearance);
@@ -105,6 +131,9 @@ public partial class Config
             || !string.Equals(ReaderPalette.Normalize(ReaderColorScheme), ReaderPalette.AppTheme, StringComparison.Ordinal),
         _ => false,
     };
+
+    [JsonIgnore]
+    internal int EffectiveReaderLineHeightPercent => PersonalAppearance.ReaderLineHeightPercent ?? PersonalAppearance.ReaderLineHeightPercentDefault;
 
     /// <summary>Resets one area to "the theme decides". The legacy settings of the area (compact flag, Small/Normal/Large, reader palette) go with it.</summary>
     internal void ResetPersonalAppearance(PersonalAppearanceArea area)

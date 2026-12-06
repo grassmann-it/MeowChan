@@ -11,7 +11,7 @@
     </UserControl.Styles>
     <Grid>
     <ScrollViewer x:Name="StatisticsScroll" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="StatisticsContent" Margin="{StaticResource Workspace.Inset.Page}" Spacing="{StaticResource Workspace.Space.8}">
+        <StackPanel x:Name="StatisticsContent" Margin="{DynamicResource Workspace.Inset.Page}" Spacing="{StaticResource Workspace.Space.8}">
             <StackPanel x:Name="StatisticsHeader" Classes="workspace-page-header">
                 <TextBlock x:Name="StatisticsTitle" Classes="page-title" Text="Statistics" />
                 <TextBlock x:Name="StatisticsSubtitle" Classes="muted" TextWrapping="Wrap" />
@@ -175,7 +175,7 @@
                     <TextBlock x:Name="SourcesEmpty" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
                     <controls:RowFocusDataGrid x:Name="StatisticsGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                               CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeColumns="False"
-                              GridLinesVisibility="Horizontal" HeadersVisibility="Column" RowHeight="34" ColumnHeaderHeight="72"
+                              GridLinesVisibility="Horizontal" HeadersVisibility="Column" ColumnHeaderHeight="72"
                               HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Width="*" MinWidth="140">

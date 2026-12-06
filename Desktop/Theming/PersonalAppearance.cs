@@ -17,8 +17,8 @@ public sealed record PersonalAppearance
 {
     public const int ShapePercentDefault = 100, ShapePercentMinimum = 0, ShapePercentMaximum = 150;
     public const int DensityPercentDefault = 100, DensityPercentMinimum = 80, DensityPercentMaximum = 125;
-    public const int ReaderFontDipMinimum = 11, ReaderFontDipMaximum = 24;
-    public const int ReaderLineHeightPercentMinimum = 115, ReaderLineHeightPercentMaximum = 185;
+    public const int ReaderFontDipDefault = 15, ReaderFontDipMinimum = 11, ReaderFontDipMaximum = 24;
+    public const int ReaderLineHeightPercentDefault = 145, ReaderLineHeightPercentMinimum = 115, ReaderLineHeightPercentMaximum = 185;
     public const double DefaultReaderLineHeightFactor = 1.45;
     public const int FontFamilyMaxLength = 128;
 

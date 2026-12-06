@@ -290,6 +290,7 @@ public partial class SettingsEditor
         Config defaults = source ?? ResetDefaults.Values;
         SelectedTheme = Choice(ThemeChoices, defaults.Theme) ?? ThemeChoices.FirstOrDefault();
         FollowSystemAccent = defaults.FollowSystemAccent;
+        SelectedIconPack = Choice(IconPackChoices, defaults.IconPreference);
         LoadEffectsDraft(defaults, captureBaseline: false);
         LoadWindowMaterialDraft(defaults);
         LoadDesignEffectsDraft(defaults);
@@ -329,6 +330,8 @@ public partial class SettingsEditor
         Config defaults = source ?? ResetDefaults.Values;
         if (!ResetPersonalAppearanceDraft(PersonalAppearanceArea.Reader))
             SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
+        SetReaderFontDip(PersonalAppearance.ReaderFontDipDefault);
+        SetReaderLineHeightPercent(PersonalAppearance.ReaderLineHeightPercentDefault);
         SelectedReaderPostWidth = Choice(ReaderPostWidthChoices, defaults.ReaderPostWidth);
         SelectVideoDecoding(defaults.VideoHardwareDecoding);
         VideoAutoplay = defaults.VideoAutoplay;

@@ -15,5 +15,3 @@ glyph-icon	Desktop/Views/Media/BooruMediaDetailsDialog.cs	1	"×(U+00D7)"
 glyph-icon	Desktop/Views/Statistics/StatisticsPage.axaml.cs	1	"−(U+2212)"
 page-inset	Desktop/Views/Media/MediaPage.cs	1	no reference to Workspace.Inset.Page
 page-inset	Desktop/Views/Settings/SettingsEditor.axaml	1	Grid no inset
-row-height-literal	Desktop/Views/Diagnostics/DiagnosticsPage.axaml	1	RowHeight="44"
-row-height-literal	Desktop/Views/Statistics/StatisticsPage.axaml	1	RowHeight="34"

@@ -400,7 +400,7 @@ public sealed class MediaFilterGridTests : IDisposable
         Assert.Contains("WorkspaceChips.MarkRowItem(_filterAdd)", row);
         Assert.DoesNotContain("MinHeight = 32", row);
         Assert.Contains("flag.VerticalAlignment = VerticalAlignment.Center;", grid);
-        Assert.Contains("Height = FilterFieldHeight", grid);
+        Assert.Contains("[!MinHeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput)", grid);
         Assert.DoesNotContain("flag.VerticalAlignment = VerticalAlignment.Bottom;", grid);
     }
 

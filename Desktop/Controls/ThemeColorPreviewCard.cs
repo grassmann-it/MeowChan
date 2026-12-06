@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -78,6 +79,16 @@ internal sealed partial class ThemeColorPreviewCard : Border
     internal Path RatingMark => _rating;
     /// <summary>The palette the card is painted with, or null before the first <see cref="Show"/>.</summary>
     internal ThemePalette? Palette => _palette;
+
+    internal void ShowFonts(TypographyTokens type, string language)
+    {
+        var resources = new ResourceDictionary();
+        ReaderFonts.WriteThemeFamilies(resources, type, language);
+        TextElement.SetFontFamily(this, (FontFamily)resources[ReaderFonts.UiFamilyResource]!);
+        _text.FontFamily = (FontFamily)resources[ReaderFonts.ReadingFamilyResource]!;
+        _muted.FontFamily = (FontFamily)resources[ReaderFonts.MonoFamilyResource]!;
+        _buttonText.FontWeight = FontWeight.SemiBold;
+    }
 
     /// <summary>Paints the card with <paramref name="palette"/>; <paramref name="variantName"/> is the localized name of its variant (Light or Dark).</summary>
     internal void Show(ThemePalette palette, string variantName)

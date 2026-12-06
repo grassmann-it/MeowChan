@@ -8,20 +8,11 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
-/// <summary>
-/// The drawn icons that are not command icons: marks a button or a menu row needs without a command of its own (close, more,
-/// the favourite heart, the rating star, a check, a chevron). They replace font glyphs ("×", "⋯", "♥", "★", "✓", "‹"), which draw differently with every
-/// font and are read aloud as their character names. Command icons stay with <c>CommandBindings.Icon</c> (the feather catalog);
-/// this table only holds what that catalog cannot give a fixed colour or fill state.
-/// <para>Rules: every icon sits on a 16 dip grid (the small cross on 10) and is drawn with the stroke weight of its class
-/// (<c>glyph-icon</c> 1.5, <c>glyph-thin</c> 1, <c>glyph-heavy</c> 2); no other weights. The geometry is built when the icon is
-/// first shown, never in a static initializer, because <see cref="Geometry.Parse(string)"/> needs the render platform and a type
-/// initializer that runs in a unit test without one would fail.</para>
-/// </summary>
+/// <summary>Creates workspace glyph controls with their existing layout, foreground and accessibility behavior.</summary>
 internal static class WorkspaceIcons
 {
     internal const string Close = "close";
@@ -61,52 +52,13 @@ internal static class WorkspaceIcons
     /// <summary>Stroke weights an icon may have; the style classes above are the only way to choose one.</summary>
     internal static readonly IReadOnlyList<double> StrokeWeights = [1.0, 1.5, 2.0];
 
-    private sealed record Definition(string Data, string? ExtraClass = null);
-
-    private static readonly Dictionary<string, Definition> Definitions = new()
-    {
-        [Close] = new("M4,4 L12,12 M12,4 L4,12"),
-        [CloseSmall] = new("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5", SmallClass),
-        // Three dots as very short round-capped strokes, so they scale with the stroke weight like every other icon.
-        [More] = new("M3.5,8 L3.6,8 M8,8 L8.1,8 M12.4,8 L12.5,8", HeavyClass),
-        [Star] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z"),
-        [StarFilled] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z"),
-        // Feather's heart scaled from its 24 grid to the 16 grid (two thirds), outline and filled share the path like the star pair.
-        [Heart] = new("M13.89,3.07 A3.67,3.67 0 0 0 8.7,3.07 L8,3.78 L7.29,3.07 A3.67,3.67 0 0 0 2.1,8.26 L2.81,8.97 L8,14.16 L13.19,8.97 L13.9,8.26 A3.67,3.67 0 0 0 13.89,3.07 Z"),
-        [HeartFilled] = new("M13.89,3.07 A3.67,3.67 0 0 0 8.7,3.07 L8,3.78 L7.29,3.07 A3.67,3.67 0 0 0 2.1,8.26 L2.81,8.97 L8,14.16 L13.19,8.97 L13.9,8.26 A3.67,3.67 0 0 0 13.89,3.07 Z"),
-        [StarClear] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z M2.5,2.5 L13.5,13.5"),
-        [Check] = new("M3,8.5 L6.5,12 L13,4.5"),
-        [ChevronLeft] = new("M10,3.5 L5.5,8 L10,12.5", HeavyClass),
-        [ChevronUp] = new("M3.5,10.25 L8,5.75 L12.5,10.25", HeavyClass),
-        [ChevronDown] = new("M3.5,5.75 L8,10.25 L12.5,5.75", HeavyClass),
-        [ArrowDown] = new("M8,3 L8,13 M3,8 L8,13 L13,8"),
-        [ArrowUp] = new("M8,13 L8,3 M3,8 L8,3 L13,8"),
-        [Refresh] = new("M13.5,8 A5.5,5.5 0 1 1 11.9,4.1 M11.9,1.5 L11.9,4.1 L9.3,4.1"),
-        // A question mark without a circle (the arc, the curl down to the stem, the dot). Curl circle and dot share the axis x = 8 (the
-        // middle of the 16 dip grid; it was 7.92); the glyph sits a quarter dip below the geometric middle, because the open curl carries
-        // its weight at the top and a geometrically centred "?" looks high in the round button. The dot is a 0.3 dip stroke, a little
-        // taller than the stroke weight, so it does not read thinner than the curl. Drawn about 1.2 times its first size (12 of 16 dip high) so the bare mark reads
-        // as large as the other icons now that no circle frames it.
-        [Help] = new("M4.6,4.66 A3.6,3.6 0 0 1 11.6,5.86 C11.6,8.26 8,9.46 8,9.46 M8,13.96 L8,14.26"),
-        // A frame split into a narrow left column with three list lines and a wide right part (the grid).
-        [TagList] = new("M2,2.5 L14,2.5 L14,13.5 L2,13.5 Z M7,2.5 L7,13.5 M3.8,5.5 L5.2,5.5 M3.8,8 L5.2,8 M3.8,10.5 L5.2,10.5"),
-        // Circle with a cross (error), triangle with a stroke and a dot (warning), circle with an "i" (information), circle with a tick (success).
-        [SeverityError] = new("M14.2,8 A6.2,6.2 0 1 1 1.8,8 A6.2,6.2 0 1 1 14.2,8 Z M5.9,5.9 L10.1,10.1 M10.1,5.9 L5.9,10.1"),
-        [SeverityWarning] = new("M8,2 L14.6,13.6 L1.4,13.6 Z M8,6.4 L8,9.4 M8,11.5 L8.1,11.5"),
-        [SeverityInfo] = new("M14.2,8 A6.2,6.2 0 1 1 1.8,8 A6.2,6.2 0 1 1 14.2,8 Z M8,7.3 L8,11.3 M8,4.9 L8.1,4.9"),
-        [SeveritySuccess] = new("M14.2,8 A6.2,6.2 0 1 1 1.8,8 A6.2,6.2 0 1 1 14.2,8 Z M5.1,8.2 L7.1,10.2 L10.9,6")
-    };
-
     private static readonly ConditionalWeakTable<Dispatcher, Dictionary<string, Geometry>> Built = new();
 
     /// <summary>The icon keys, for tests and the lint of the style file.</summary>
-    internal static IReadOnlyCollection<string> Keys => Definitions.Keys;
+    internal static IReadOnlyCollection<string> Keys => IconCatalog.GlyphRoles;
 
-    /// <summary>The path data of an icon as text (no platform needed).</summary>
-    internal static string DataOf(string key) =>
-        Definitions.TryGetValue(key, out Definition? definition) ? definition.Data : throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown icon.");
+    internal static string DataOf(string key) => IconCatalog.Glyph(key).Data;
 
-    /// <summary>The geometry of an icon, parsed once per UI dispatcher because the geometry belongs to its creating thread.</summary>
     internal static Geometry GeometryOf(string key)
     {
         Dictionary<string, Geometry> icons = Built.GetOrCreateValue(Dispatcher.CurrentDispatcher);
@@ -136,7 +88,7 @@ internal static class WorkspaceIcons
     /// <summary>Turns an existing <see cref="Path"/> (declared in XAML or built by the caller) into the icon <paramref name="key"/>.</summary>
     internal static void Attach(Path path, string key, bool inheritForeground = true)
     {
-        Definition definition = Definitions.TryGetValue(key, out Definition? found) ? found : throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown icon.");
+        IconCatalog.Definition definition = IconCatalog.Glyph(key);
         path.Tag = key;
         path.IsHitTestVisible = false; // The style says so too; a control that holds the icon owns the input.
         if (!path.Classes.Contains(StyleClass)) path.Classes.Add(StyleClass);
@@ -148,8 +100,7 @@ internal static class WorkspaceIcons
             if (key is StarFilled or HeartFilled) path.Bind(Shape.FillProperty, path.GetObservable(TextElement.ForegroundProperty));
         }
         // Built once the icon is shown: the geometry needs the render platform, a constructor or static initializer must not.
-        path.AttachedToVisualTree += (_, _) => path.Data ??= GeometryOf(key);
-        if (path.IsAttachedToVisualTree()) path.Data ??= GeometryOf(key);
+        IconRole.Follow(path, key, () => GeometryOf(key));
     }
 
     /// <summary>The key of the icon a button or content shows, or null when it shows something else.</summary>

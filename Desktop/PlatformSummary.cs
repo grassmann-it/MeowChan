@@ -38,13 +38,13 @@ internal static class PlatformSummary
     }
 
     internal sealed record Facts(string App, string Os, string Runtime, string Backend, string Render, string Scaling,
-        string Chrome, string Motion, string UiFont, string PostFont, string Cjk);
+        string Chrome, string Motion, string UiFont, string PostFont, string MonoFont, string Cjk, string Emoji);
 
     internal static string Format(Facts f) => Sanitize(string.Join(" | ", new[]
     {
         "MeowChan " + f.App, "os=" + f.Os, "runtime=" + f.Runtime, "backend=" + f.Backend, "render=" + f.Render,
         "scaling=" + f.Scaling, "chrome=" + f.Chrome, "motion=" + f.Motion, "font.ui=" + f.UiFont,
-        "font.post=" + f.PostFont, "cjk=" + f.Cjk
+        "font.post=" + f.PostFont, "font.mono=" + f.MonoFont, "cjk=" + f.Cjk, "emoji=" + f.Emoji
     }));
 
     /// <summary>One line, and no home directory even if a part of the platform text contained one.</summary>
@@ -71,20 +71,28 @@ internal static class PlatformSummary
         return text.Length <= 80 ? text : text[..80];
     }
 
-    internal static Facts Collect(Window window) => new(
-        App: Safe(() => InstallChannelDetector.Current.FormatVersion(
-            typeof(PlatformSummary).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+', 2)[0] ?? "?")),
-        Os: Safe(() => ShortOs(RuntimeInformation.OSDescription) + " " + RuntimeInformation.OSArchitecture),
-        Runtime: Safe(() => RuntimeInformation.FrameworkDescription.Replace(".NET ", ".NET") + ", Avalonia " + typeof(Application).Assembly.GetName().Version?.ToString(3)),
-        Backend: Safe(() => Backend(window)),
-        Render: Safe(Render),
-        Scaling: Safe(() => Scaling(window)),
-        Chrome: Safe(() => WindowChrome.Mode.ToString()),
-        Motion: Safe(MotionPolicy.DescribeSource),
-        UiFont: Safe(() => ResolvedFamily(window.FontFamily)),
-        PostFont: Safe(() => Application.Current is { } app && app.TryGetResource("Workspace.Font.Reading", app.ActualThemeVariant, out object? resource)
-            && resource is FontFamily reading ? ResolvedFamily(reading) : "resource missing"),
-        Cjk: Safe(Cjk));
+    internal static Facts Collect(Window window)
+    {
+        var installed = new Lazy<HashSet<string>>(() => FontManager.Current.SystemFonts.Select(family => family.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase));
+        return new(
+            App: Safe(() => InstallChannelDetector.Current.FormatVersion(
+                typeof(PlatformSummary).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+', 2)[0] ?? "?")),
+            Os: Safe(() => ShortOs(RuntimeInformation.OSDescription) + " " + RuntimeInformation.OSArchitecture),
+            Runtime: Safe(() => RuntimeInformation.FrameworkDescription.Replace(".NET ", ".NET") + ", Avalonia " + typeof(Application).Assembly.GetName().Version?.ToString(3)),
+            Backend: Safe(() => Backend(window)),
+            Render: Safe(Render),
+            Scaling: Safe(() => Scaling(window)),
+            Chrome: Safe(() => WindowChrome.Mode.ToString()),
+            Motion: Safe(MotionPolicy.DescribeSource),
+            UiFont: Safe(() => ResolvedFamily(window.FontFamily)),
+            PostFont: Safe(() => Application.Current is { } app && app.TryGetResource("Workspace.Font.Reading", app.ActualThemeVariant, out object? resource)
+                && resource is FontFamily reading ? ResolvedFamily(reading) : "resource missing"),
+            MonoFont: Safe(() => Application.Current is { } app && app.TryGetResource(ReaderFonts.MonoFamilyResource, app.ActualThemeVariant, out object? monoResource)
+                && monoResource is FontFamily mono ? ResolvedFamily(mono) : "resource missing"),
+            Cjk: Safe(() => Coverage(ReaderFonts.CjkFallbackFamilies(), installed.Value)),
+            Emoji: Safe(() => Coverage(ReaderFonts.EmojiFamilies(ReaderFonts.CurrentPlatform), installed.Value)));
+    }
 
     private static string Safe(Func<string> read)
     {
@@ -123,10 +131,6 @@ internal static class PlatformSummary
         return "not found (asked " + requested.Name + ")";
     }
 
-    // The CJK families the reader asks for in order, and which of them this machine really has.
-    private static string Cjk()
-    {
-        HashSet<string> installed = FontManager.Current.SystemFonts.Select(family => family.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return string.Join(",", ReaderFonts.CjkFallbackFamilies().Select(family => family + (installed.Contains(family) ? "=yes" : "=missing")));
-    }
+    private static string Coverage(IEnumerable<string> requested, HashSet<string> installed) =>
+        string.Join(",", requested.Select(family => family + (installed.Contains(family) ? "=yes" : "=missing")));
 }

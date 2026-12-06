@@ -4,6 +4,7 @@ using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
@@ -17,7 +18,44 @@ public partial class SettingsEditor
     public const decimal DensityPercentMin = PersonalAppearance.DensityPercentMinimum, DensityPercentMax = PersonalAppearance.DensityPercentMaximum;
 
     private decimal? _uiTextPercent, _motionDurationPercent, _shapePercent, _densityPercent;
-    private SettingsChoice? _selectedOverlayDepth;
+    private SettingsChoice? _selectedOverlayDepth, _selectedMotionEasing;
+    private bool _motionFeedback = true, _motionSurfaces = true, _motionContent = true;
+
+    public SettingsChoice? SelectedMotionEasing
+    {
+        get => _selectedMotionEasing;
+        set => SetField(ref _selectedMotionEasing, value, nameof(SelectedMotionEasing));
+    }
+
+    public IReadOnlyList<SettingsChoice> MotionEasingChoices { get; private set; } = [];
+
+    public bool MotionFeedback
+    {
+        get => _motionFeedback;
+        set => SetField(ref _motionFeedback, value, nameof(MotionFeedback));
+    }
+
+    public bool MotionSurfaces
+    {
+        get => _motionSurfaces;
+        set => SetField(ref _motionSurfaces, value, nameof(MotionSurfaces));
+    }
+
+    public bool MotionContent
+    {
+        get => _motionContent;
+        set => SetField(ref _motionContent, value, nameof(MotionContent));
+    }
+
+    public string MotionEasingLabel => Texts.T("settings.motion.easing");
+    public string MotionEasingHint => Texts.T("settings.motion.easingHint");
+    public string MotionFeedbackLabel => Texts.T("settings.motion.feedback");
+    public string MotionFeedbackHint => Texts.T("settings.motion.feedbackHint");
+    public string MotionSurfacesLabel => Texts.T("settings.motion.surfaces");
+    public string MotionSurfacesHint => Texts.T("settings.motion.surfacesHint");
+    public string MotionContentLabel => Texts.T("settings.motion.content");
+    public string MotionContentHint => Texts.T("settings.motion.contentHint");
+    public string MotionCategoriesHint => Texts.T("settings.motion.categoriesHint");
     private PersonalAppearance? _personalAppearanceDraft;
     private PersonalAppearance? _personalAppearanceBaseline;
     private bool _syncingPersonalAppearanceDraft;
@@ -101,15 +139,33 @@ public partial class SettingsEditor
         ResetNumber(DensityPercentInput, config.PersonalAppearance.DensityPercent ?? PersonalAppearance.DensityPercentDefault);
         ResetNumber(UiTextPercentInput, config.UiTextPercent);
         ResetNumber(MotionDurationPercentInput, config.MotionDurationPercent);
+        MotionFeedback = config.MotionCategories.Feedback;
+        MotionSurfaces = config.MotionCategories.Surfaces;
+        MotionContent = config.MotionCategories.Content;
+        string easing = config.MotionEasing;
         string depth = config.OverlayDepth.ToString(CultureInfo.InvariantCulture);
+        if (MotionEasingChoices.Count == 0) RefreshDesignTokenLabels(depth, easing);
+        else SelectedMotionEasing = Choice(MotionEasingChoices, easing);
         if (OverlayDepthChoices.Count == 0) RefreshDesignTokenLabels(depth);
         else SelectedOverlayDepth = Choice(OverlayDepthChoices, depth);
         RaisePersonalAppearanceResetAvailability();
     }
 
-    private void RefreshDesignTokenLabels(string? depth = null)
+    private void RefreshDesignTokenLabels(string? depth = null, string? easing = null)
     {
         depth ??= SelectedOverlayDepth?.Value;
+        easing ??= SelectedMotionEasing?.Value;
+        MotionEasingChoices =
+        [
+            new(Config.MotionEasingTheme, Texts.T("settings.motion.easingTheme")),
+            new(MotionEasingCurve.Standard.Name, Texts.T("settings.motion.easingStandard")),
+            new(MotionEasingCurve.CubicOut.Name, Texts.T("settings.motion.easingCubicOut")),
+            new(MotionEasingCurve.Linear.Name, Texts.T("settings.motion.easingLinear"))
+        ];
+        Raise([nameof(MotionEasingChoices), nameof(MotionEasingLabel), nameof(MotionEasingHint), nameof(MotionFeedbackLabel),
+            nameof(MotionFeedbackHint), nameof(MotionSurfacesLabel), nameof(MotionSurfacesHint), nameof(MotionContentLabel),
+            nameof(MotionContentHint), nameof(MotionCategoriesHint)]);
+        SelectedMotionEasing = Choice(MotionEasingChoices, easing ?? Config.MotionEasingTheme);
         OverlayDepthChoices =
         [
             new(Config.OverlayDepthMinimum.ToString(CultureInfo.InvariantCulture), Texts.T("settings.designTokens.depthOff")),
@@ -140,10 +196,13 @@ public partial class SettingsEditor
             ShapePercent = AppearanceOverride(shape, candidate.PersonalAppearance.ShapePercent, PersonalAppearance.ShapePercentDefault),
             DensityPercent = AppearanceOverride(density, candidate.PersonalAppearance.DensityPercent, PersonalAppearance.DensityPercentDefault)
         };
+        candidate.MotionEasing = SelectedMotionEasing?.Value ?? candidate.MotionEasing;
+        candidate.MotionCategories = new MotionCategorySwitches(MotionFeedback, MotionSurfaces, MotionContent);
         if (int.TryParse(SelectedOverlayDepth?.Value, CultureInfo.InvariantCulture, out int depth))
             candidate.OverlayDepth = depth;
         candidate.PersonalAppearance = PersonalAppearanceDraft;
         candidate.SettingsBaselinePersonalAppearance = PersonalAppearanceBaseline;
+        ApplyFontPickerDraft(candidate);
     }
 
     internal bool ResetPersonalAppearanceDraft(PersonalAppearanceArea area)

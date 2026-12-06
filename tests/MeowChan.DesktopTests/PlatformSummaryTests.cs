@@ -9,13 +9,13 @@ public sealed class PlatformSummaryTests
 {
     private static PlatformSummary.Facts Sample(string os = "Linux 6.1 X64") => new("1.2.0 · appimage · official · 3e826a6", os, ".NET10, Avalonia 12.1.4",
         "Avalonia.X11 12.1.4 (XID)", "software", "1.5 (screens 1: 1.5)", "Custom", "animations ON, decided by the setting (On)",
-        "Inter", "Noto Sans", "Yu Gothic UI=yes,Microsoft YaHei UI=missing");
+        "Inter", "Noto Sans", "Noto Sans Mono", "Yu Gothic UI=yes,Microsoft YaHei UI=missing", "Noto Color Emoji=yes");
 
     [Fact]
     public void TheLineHasEveryFieldTheChecklistAsksFor()
     {
         string line = PlatformSummary.Format(Sample());
-        foreach (string key in new[] { "MeowChan 1.2.0 · appimage · official · 3e826a6", "os=", "runtime=", "backend=", "render=", "scaling=", "chrome=", "motion=", "font.ui=", "font.post=", "cjk=" })
+        foreach (string key in new[] { "MeowChan 1.2.0 · appimage · official · 3e826a6", "os=", "runtime=", "backend=", "render=", "scaling=", "chrome=", "motion=", "font.ui=", "font.post=", "font.mono=", "cjk=", "emoji=" })
             Assert.Contains(key, line);
         Assert.DoesNotContain('\n', line);
         Assert.DoesNotContain('\r', line);

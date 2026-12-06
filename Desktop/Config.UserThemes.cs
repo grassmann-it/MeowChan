@@ -1,10 +1,14 @@
 using System;
+using System.Linq;
 using System.Text.Json.Serialization;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
-internal sealed record SettingsThemeBaseline(string Preference, UserThemeLibrary Library, ThemeColorOverrides Overrides, bool FollowSystemAccent);
+internal sealed record SettingsThemeBaseline(string Preference, UserThemeLibrary Library, ThemeColorOverrides Overrides, bool FollowSystemAccent)
+{
+    internal string IconPreference { get; init; } = IconRuntime.UseTheme;
+}
 
 public partial class Config
 {
@@ -46,6 +50,10 @@ public partial class Config
         else if (!live.ThemeOverrides.Equals(baseline.Overrides) && !live.ThemeOverrides.Equals(ThemeOverrides))
             throw new InvalidOperationException("The built-in theme colors have changed since the settings were opened.");
         if (FollowSystemAccent == baseline.FollowSystemAccent) FollowSystemAccent = live.FollowSystemAccent;
+        if (IconPreference == baseline.IconPreference) IconPreference = live.IconPreference;
+        if (Guid.TryParseExact(IconPreference, "N", out Guid packId)
+            && !merged.Themes.Any(theme => theme.PackageId == packId))
+            IconPreference = IconRuntime.UseTheme;
         UserThemes = merged;
         Theme = selection;
     }

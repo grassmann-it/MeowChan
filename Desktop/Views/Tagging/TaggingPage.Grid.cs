@@ -14,6 +14,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Tags;
 
 namespace MeowChan;
@@ -56,6 +57,9 @@ public sealed partial class TaggingPage
     private void InitializeGrid()
     {
         ApplyTileAppearance(force: true);
+        ThemeRuntime.FollowApplied(this, () => ApplyTileAppearance());
+        ActualThemeVariantChanged += (_, _) => ApplyTileAppearance();
+        AttachedToVisualTree += (_, _) => ApplyTileAppearance();
         ScrollViewer.SetHorizontalScrollBarVisibility(_grid, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         _grid.Styles.Add(new Style(selector => selector.OfType<ListBoxItem>())
         {
@@ -101,7 +105,8 @@ public sealed partial class TaggingPage
 
     private void ApplyTileAppearance(bool force = false)
     {
-        MediaTileAppearance next = MediaTileMetrics.ForTagging(ReadMediaTileSize?.Invoke() ?? _currentTileSize);
+        double captionLineHeight = DesignTokenRuntime.Current(ActualThemeVariant).Typography.Small.LineHeightDip;
+        MediaTileAppearance next = MediaTileMetrics.ForTagging(ReadMediaTileSize?.Invoke() ?? _currentTileSize, captionLineHeight);
         if (!force && next == _tileAppearance) return;
         // The row at the top of the view stays at the top of the view while the cells grow or shrink (the panel and the tiles are made again).
         (int Index, double Offset)? anchor = force ? null : _grid.GetVisualDescendants().OfType<MediaTilePanel>().FirstOrDefault()?.CaptureAnchor();
@@ -112,7 +117,7 @@ public sealed partial class TaggingPage
             ItemHeight = _tileAppearance.CellHeight,
             NavigateAcrossRowEdges = true
         });
-        _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueTileView(_thumbnails, TagCountOf, _tileAppearance, DecisionOf));
+        _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueTileView(_thumbnails, TagCountOf, next, DecisionOf, captionLineHeight));
         _grid.InvalidateMeasure();
         if (anchor is { } kept)
             Dispatcher.UIThread.Post(() =>

@@ -112,24 +112,27 @@ public sealed class ShellMenuAndTitleOffsetTests
     {
         // Archive, Plugins/Sources and Rules put their head in a grid with the page margin; Rules used to add 12 on top (title at 77 instead of 64).
         foreach (string file in new[] { "Desktop/Views/Archive/ArchivePage.axaml", "Desktop/Views/Plugins/PluginsPage.axaml", "Desktop/Views/Rules/RulesPage.axaml" })
-            Assert.Contains("Margin=\"{StaticResource Workspace.Inset.Page}\"", File.ReadAllText(Root(file)));
+            Assert.Contains("Margin=\"{DynamicResource Workspace.Inset.Page}\"", File.ReadAllText(Root(file)));
         XElement rules = Assert.Single(XDocument.Load(Root("Desktop/Views/Rules/RulesPage.axaml")).Descendants(), e => (string?)e.Attribute(X + "Name") == "RulesHeader");
         Assert.Equal(0d, Top((string?)rules.Attribute("Margin") ?? "0"));
     }
 
     [Theory]
-    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader")]
-    [InlineData("Desktop/Views/Settings/SettingsEditor.axaml", "SettingsHeader")]
-    public void ThePagesThatSetTheirOwnHeadMarginStartTheTitleAtTheOneOffset(string file, string name)
+    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader", "Workspace.Inset.PageHeader")]
+    [InlineData("Desktop/Views/Settings/SettingsEditor.axaml", "SettingsHeader", "Workspace.Inset.SettingsHeading")]
+    public void ThePagesThatSetTheirOwnHeadMarginStartTheTitleAtTheOneOffset(string file, string name, string token)
     {
         XElement head = Assert.Single(XDocument.Load(Root(file)).Descendants(), e => (string?)e.Attribute(X + "Name") == name);
-        Assert.Equal(PageHeader.PageTopOffset, Top((string)head.Attribute("Margin")!));
+        Assert.Equal("{DynamicResource " + token + "}", (string?)head.Attribute("Margin"));
+        XElement resources = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Element(A + "Styles.Resources")!;
+        string inset = (string)Assert.Single(resources.Descendants(A + "Thickness").Where(e => (string?)e.Attribute(X + "Key") == token));
+        Assert.Equal(PageHeader.PageTopOffset, Top(inset));
     }
 
     [Fact]
-    public void TheTaggingPageHeadStartsAtTheOneOffsetFromTheConstant()
+    public void TheTaggingPageHeadFollowsTheSharedInset()
     {
         string code = File.ReadAllText(Root("Desktop/Views/Tagging/TaggingPage.cs"));
-        Assert.Contains("Margin = new Thickness(WorkspaceMetrics.Space12, PageHeader.PageTopOffset, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)", code);
+        Assert.Contains("[!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading)", code);
     }
 }

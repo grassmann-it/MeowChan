@@ -162,8 +162,9 @@ internal static partial class ReaderIdeaChecks
         Require(site.TextDecorations == null && RunWith("https://example.org/b").TextDecorations == TextDecorations.Underline,
             "External links were not underlined, or a label that is no address was.");
         Run code = RunWith("x = 1;");
-        Require(code.FontFamily.Name == "monospace" && (code.Background as ISolidColorBrush)?.Color == Token(body, "Reader.Code"),
-            "Code did not use monospace on its surface.");
+        Require(code.FontFamily.Name == ReaderFonts.MonoFamilies(ReaderFonts.CurrentPlatform)[0]
+            && (code.Background as ISolidColorBrush)?.Color == Token(body, "Reader.Code"),
+            "Code did not use the Workspace.Font.Mono family on its surface.");
         Color spoiler = Token(body, "Reader.Spoiler");
         Run secret = RunWith("the secret");
         Require((secret.Foreground as ISolidColorBrush)?.Color == spoiler && (secret.Background as ISolidColorBrush)?.Color == spoiler && body.HasHiddenSpoilers,

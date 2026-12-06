@@ -989,6 +989,7 @@ public partial class ArchivePage
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             [!TemplatedControl.FontSizeProperty] = ArchivePosts[!TemplatedControl.FontSizeProperty],
             [!ReaderBodyTextBlock.LineHeightFactorProperty] = ArchivePosts[!ReaderBodyTextBlock.LineHeightFactorProperty],
+            [!ReaderBodyTextBlock.LineHeightPercentProperty] = ArchivePosts[!ReaderBodyTextBlock.LineHeightPercentProperty],
             [!ReaderBodyTextBlock.SpoilerModeProperty] = ArchivePosts[!ReaderBodyTextBlock.SpoilerModeProperty]
         };
         ScrollViewer detail = new()

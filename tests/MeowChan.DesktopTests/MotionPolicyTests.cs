@@ -153,7 +153,8 @@ public sealed class MotionPolicyTests
                     || selector.StartsWith(":is(TopLevel):not(.motion-off) ListBoxItem ", StringComparison.Ordinal)
                     || selector.StartsWith(":is(TopLevel):not(.motion-off) DataGridRow ", StringComparison.Ordinal), selector);
             else
-                Assert.StartsWith(":is(TopLevel):not(.motion-off) ", selector);
+                // TS-25: a rule may additionally be gated by exactly one category switch; nothing else may sit between the two.
+                Assert.Matches(@"^:is\(TopLevel\):not\(\.motion-off\)(:not\(\.motion-off-(feedback|surfaces|content)\))? ", selector);
         }
     }
 
@@ -162,7 +163,7 @@ public sealed class MotionPolicyTests
     {
         string[] selectors = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Elements(A + "Style")
             .Select(style => (string?)style.Attribute("Selector") ?? "").ToArray();
-        int global = Array.IndexOf(selectors, ":is(TopLevel):not(.motion-off) ToggleButton /template/ ContentPresenter#PART_ContentPresenter");
+        int global = Array.IndexOf(selectors, ":is(TopLevel):not(.motion-off):not(.motion-off-feedback) ToggleButton /template/ ContentPresenter#PART_ContentPresenter");
         Assert.True(global > 0);
         foreach (string container in new[] { "ListBoxItem Button", "ListBoxItem ToggleButton", "DataGridRow Button", "DataGridRow ToggleButton" })
             Assert.True(Array.IndexOf(selectors, ":is(TopLevel):not(.motion-off) " + container + " /template/ ContentPresenter#PART_ContentPresenter") > global, container);

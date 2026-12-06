@@ -76,6 +76,16 @@ public partial class ArchivePage
         get => _readingFontSizePreference;
         set { _readingFontSizePreference = value; ArchivePosts.FontSize = value; }
     }
+
+    internal void ApplyReaderTypography(double size, int lineHeightPercent)
+    {
+        if (size == ArchivePosts.FontSize && lineHeightPercent == ArchivePosts.GetValue(ReaderBodyTextBlock.LineHeightPercentProperty)) return;
+        Func<Task>? keepSelected = CaptureReaderCountLayoutCorrection();
+        ReadingFontSizePreference = size;
+        ArchivePosts.SetValue(ReaderBodyTextBlock.LineHeightPercentProperty, lineHeightPercent);
+        ReaderReferenceBody.SetValue(ReaderBodyTextBlock.LineHeightPercentProperty, lineHeightPercent);
+        if (keepSelected != null) _ = keepSelected();
+    }
     // "Fit": a post card is as wide as its content, left-aligned, up to ReaderNavigationLayout.CardMaxWidth (a style on the
     // list sets alignment and maximum on the containers, so a change is one class switch and costs no extra layout pass per
     // scroll). "Column": cards stretch up to the same cap and the column is centred. "Full": cards use the whole list.

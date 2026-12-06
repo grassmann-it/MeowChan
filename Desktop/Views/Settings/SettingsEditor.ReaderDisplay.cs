@@ -625,6 +625,8 @@ public partial class SettingsEditor
 
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> ReaderNumericFields()
     {
+        yield return (ReaderFontDipInput, ReaderFontDip, ReaderFontDipLabel, "DIP", ReaderFontDipMin, ReaderFontDipMax, true);
+        yield return (ReaderLineHeightPercentInput, ReaderLineHeightPercent, ReaderLineHeightPercentLabel, "%", ReaderLineHeightPercentMin, ReaderLineHeightPercentMax, true);
         yield return (ReaderThumbnailWidthInput, ReaderThumbnailWidth, ReaderThumbnailWidthLabel, string.Empty, Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum, true);
         yield return (ReaderFoldLinesInput, ReaderFoldLines, ReaderFoldLinesLabel, string.Empty, Config.ReaderFoldLinesMinimum, Config.ReaderFoldLinesMaximum, true);
         yield return (ReaderPreviewLinesInput, ReaderPreviewLines, ReaderPreviewLinesLabel, string.Empty, Config.ReaderPreviewLinesMinimum, Config.ReaderPreviewLinesMaximum, true);
@@ -686,6 +688,10 @@ public partial class SettingsEditor
                             ? (Choice(ReadingFontSizeChoices, effectiveReadingFontSize) ?? SelectedReadingFontSize)
                             : null);
                     RaisePersonalAppearanceResetAvailability();
+                    SetField(ref _selectedReadingFontSize, Choice(ReadingFontSizeChoices, _config.ReadingFontSize) ?? SelectedReadingFontSize, nameof(SelectedReadingFontSize));
+                    bool sizeUnedited = ReaderFontDip == _loadedReaderFontDip;
+                    _loadedReaderFontDip = (int)_config.EffectiveReaderFontDip;
+                    if (sizeUnedited) SetReaderFontDip(_loadedReaderFontDip);
                     break;
                 case SettingsFieldId.ReaderPostWidth:
                     SelectedReaderPostWidth = ReaderPostWidthChoices.FirstOrDefault(item => item.Value == _config.ReaderPostWidth) ?? SelectedReaderPostWidth;
@@ -825,6 +831,8 @@ public partial class SettingsEditor
     private void RaiseReaderTextsChanged() => Raise(new[]
     {
         nameof(ReaderDisplayTitle), nameof(ReaderLongPostsTitle),
+        nameof(ReaderFontDipLabel), nameof(ReaderFontDipHint), nameof(ReaderFontDipHelp),
+        nameof(ReaderLineHeightPercentLabel), nameof(ReaderLineHeightPercentHint), nameof(ReaderLineHeightPercentHelp),
         nameof(ReaderThumbnailWidthLabel), nameof(ReaderThumbnailWidthHint), nameof(ReaderThumbnailWidthHelp),
         nameof(ReaderFoldLinesLabel), nameof(ReaderFoldLinesHint), nameof(ReaderFoldLinesHelp),
         nameof(ReaderPreviewLinesLabel), nameof(ReaderPreviewLinesHint), nameof(ReaderPreviewLinesHelp),
@@ -876,6 +884,7 @@ public partial class SettingsEditor
     });
     private void NotifyReaderHelpChanged() => Raise(new[]
     {
+        nameof(ReaderFontDipHelp), nameof(ReaderLineHeightPercentHelp),
         nameof(ReaderThumbnailWidthHelp),
         nameof(ReaderFoldLinesHelp),
         nameof(ReaderPreviewLinesHelp),

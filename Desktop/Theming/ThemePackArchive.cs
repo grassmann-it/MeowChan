@@ -16,7 +16,8 @@ namespace MeowChan.Desktop.Theming;
 /// <summary>A validated, detached package. Its file paths are also the paths in the installed staging layout.</summary>
 internal sealed record ThemePack(ThemeFileData Theme, IReadOnlyDictionary<string, byte[]> Files)
 {
-    internal bool HasReferencedAssets => Theme.Document is { } document && document.PackageAssetPaths().Any();
+    internal bool HasReferencedAssets => Theme.Document is { } document &&
+        document.PackageAssetPaths().Any();
 }
 
 internal static class ThemePackArchive
@@ -76,6 +77,8 @@ internal static class ThemePackArchive
             byte[] content = Expand(entry);
             if (!entry.Directory) files.Add(entry.Name, content);
         }
+        ThemeFontValidator.ValidatePack(theme.Document!, files, token);
+        ValidateIconPack(theme, files, limits, token);
         return new ThemePack(theme, files);
 
         byte[] Expand(ZipEntry entry)
@@ -145,7 +148,17 @@ internal static class ThemePackArchive
             paths.Add(name, directory: false);
             Admit(budget, limits, name, bytes.Length);
         }
-        return ValidateLayout(files, limits, files.Keys);
+        ThemeFileData theme = ValidateLayout(files, limits, files.Keys);
+        ThemeFontValidator.ValidatePack(theme.Document!, files, CancellationToken.None);
+        ValidateIconPack(theme, files, limits, CancellationToken.None);
+        return theme;
+    }
+
+    private static void ValidateIconPack(ThemeFileData theme, IReadOnlyDictionary<string, byte[]> files,
+        ThemePackageLimits limits, CancellationToken token)
+    {
+        _ = IconPack.Read(theme.Document?.Assets?.Icons, limits, (name, _) =>
+            files.TryGetValue(name, out byte[]? bytes) ? bytes : throw Invalid(), token);
     }
 
     internal static void Admit(ThemePackageLimits.Budget budget, ThemePackageLimits limits, string name, long length)

@@ -234,7 +234,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         // The first row uses the shared page-title inset (LY-03).
         StackPanel header = new() { Name = "TaggingSections",
             [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.16"),
-            Margin = new Thickness(WorkspaceMetrics.Space12, PageHeader.PageTopOffset, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8) };
+            [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading) };
         // A confirmation belongs immediately after its trigger row, before the next major section.
         StackPanel queueControls = new() { Name = "TaggingQueueControls",
             [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),

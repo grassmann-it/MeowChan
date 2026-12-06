@@ -163,7 +163,6 @@ public partial class MainWindow
             _settingsEditor?.RefreshConfirmedSettings(fields);
         };
         _archivePage.FullscreenRequested = ToggleFullscreen;
-        _archivePage.ReadingFontSizePreference = ReadingFontSize();
         _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
         ReaderSettingsPreferences.Apply(_archivePage, _config);
         _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
@@ -371,7 +370,7 @@ public partial class MainWindow
         _archivePage.MediaTilesPreference = _config.ArchiveMediaTiles;
         _archivePage.ArchiveLayoutPreference = _config.ArchiveThreadLayout;
         _archivePage.ArchiveSplitPreference = _config.GetLayoutProfile(_config.WorkspaceMode).ArchiveSplitWidthOverride;
-        _archivePage.ReadingFontSizePreference = ReadingFontSize();
+        _archivePage.ApplyReaderTypography(_config.EffectiveReaderFontDip, _config.EffectiveReaderLineHeightPercent);
         _archivePage.ReaderLineHeightFactorPreference = _config.EffectiveReaderLineHeightFactor;
     }
 
@@ -701,8 +700,9 @@ public partial class MainWindow
             double separatorWidth = separatorAfter["navigation.status"].Width + separatorAfter["navigation.status"].Margin.Left + separatorAfter["navigation.status"].Margin.Right;
             double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
             Grid layoutGrid = (Grid)panel.Parent!;
-            // The work view selector is the only fixed item next to the buttons (the former "Show Booru" check box moved to Settings, F1).
-            double fixedFooterWidth = modes.Width + 2 * layoutGrid.ColumnSpacing;
+            // Account for the localized selector at the current text scale before deciding which buttons fit.
+            modes.Measure(unconstrained);
+            double fixedFooterWidth = modes.DesiredSize.Width + 2 * layoutGrid.ColumnSpacing;
             double available = width - footer.Padding.Left - footer.Padding.Right - fixedFooterWidth;
             // A page the layout or work view moved to More needs the More button; one that is unavailable does not.
             bool NeedsMore() => destinations.Where((destination, index) => destination.Available && !direct[index]).Any();

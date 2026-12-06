@@ -651,7 +651,10 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
         switch (row.Editor)
         {
             case ComboBox box:
-                box.SelectedItem = (box.ItemsSource as IEnumerable<ChoiceItem>)?.FirstOrDefault(item => item.Value == value);
+                ChoiceItem? selected = (box.ItemsSource as IEnumerable<ChoiceItem>)?.FirstOrDefault(item => item.Value == value);
+                if (row.Field is QuickChoiceField { UnlistedValueLabel: { } label })
+                    box.PlaceholderText = selected == null ? label(config) : null;
+                box.SelectedItem = selected;
                 break;
             case NumericUpDown input when int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number):
                 if (input.Value != number) input.Value = number;

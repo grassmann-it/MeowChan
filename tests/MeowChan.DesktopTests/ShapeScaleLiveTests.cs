@@ -1,0 +1,194 @@
+using System.Text.RegularExpressions;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Theming;
+using MeowChan.DesktopTests.DesignLint;
+using SkiaSharp;
+
+namespace MeowChan.DesktopTests;
+
+/// <summary>TS-20: shape.scale reaches every radius role, the Semi mirror and the open window; window chrome never rounds.</summary>
+[Collection("Avalonia global state")]
+public sealed class ShapeScaleLiveTests
+{
+    private static ResourceDictionary Published(int shapePercent)
+    {
+        var config = new Config { PersonalAppearance = new() { ShapePercent = shapePercent } };
+        ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Light, config.PersonalDesignTokens).Tokens!;
+        var resources = new ResourceDictionary();
+        DesignTokenRuntime.WriteResources(resources, tokens);
+        return resources;
+    }
+
+    private static IEnumerable<string> RoleKeys(ResourceDictionary resources) =>
+        resources.Keys.OfType<string>().Where(k => resources[k] is CornerRadius && k != DesignTokenKeys.ShapeRadiusPill);
+
+    [Fact]
+    public void ScaleZeroPublishesOnlySquareRoleAndSemiRadii()
+    {
+        ResourceDictionary resources = Published(0);
+        string[] keys = RoleKeys(resources).ToArray();
+        Assert.Contains(DesignTokenKeys.RadiusCard, keys);
+        Assert.Contains(DesignTokenKeys.RadiusTabTop, keys);
+        Assert.Contains("TextBoxDefaultCornerRadius", keys);
+        Assert.Contains("MenuFlyoutCornerRadius", keys);
+        Assert.All(keys, key => Assert.Equal(default, (CornerRadius)resources[key]!));
+    }
+
+    [Fact]
+    public void DefaultScalePublishesTheDesignDirectionRadii()
+    {
+        ResourceDictionary resources = Published(100);
+        Assert.Equal(new CornerRadius(6), resources[DesignTokenKeys.RadiusCard]);
+        Assert.Equal(new CornerRadius(2), resources[DesignTokenKeys.RadiusMicro]);
+        Assert.Equal(new CornerRadius(4, 4, 0, 0), resources[DesignTokenKeys.RadiusTabTop]);
+        Assert.Equal(new CornerRadius(0, 0, 4, 4), resources[DesignTokenKeys.RadiusControlBottom]);
+        Assert.Equal(new CornerRadius(4, 0, 0, 4), resources["Workspace.Radius.ControlStart"]);
+        Assert.Equal(new CornerRadius(0, 4, 4, 0), resources["Workspace.Radius.ControlEnd"]);
+        foreach (string key in DesignTokenRuntime.SemiControlRadiusKeys) Assert.Equal(new CornerRadius(4), resources[key]);
+        foreach (string key in DesignTokenRuntime.SemiCardRadiusKeys) Assert.Equal(new CornerRadius(6), resources[key]);
+        foreach (string key in DesignTokenRuntime.SemiOverlayRadiusKeys) Assert.Equal(new CornerRadius(8), resources[key]);
+    }
+
+    [Fact]
+    public void MaximumScaleGrowsRolesAndKeepsSidesConsistent()
+    {
+        ResourceDictionary resources = Published(150);
+        Assert.Equal(new CornerRadius(6, 6, 0, 0), resources[DesignTokenKeys.RadiusTabTop]);
+        Assert.Equal(new CornerRadius(9), resources[DesignTokenKeys.RadiusCard]);
+        Assert.Equal(new CornerRadius(12), resources["MenuFlyoutCornerRadius"]);
+    }
+
+    [Theory, InlineData(0), InlineData(50), InlineData(100), InlineData(150)]
+    public void OuterWindowAndBandsStayZeroAtEveryScale(int percent)
+    {
+        var config = new Config { PersonalAppearance = new() { ShapePercent = percent } };
+        ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!;
+        Assert.Equal(default, tokens.Shape.Outer);
+        Assert.Equal(default, tokens.Shape.Band);
+        Assert.Equal(0, DesignTokenContract.OuterWindowCornerRadiusDip);
+        ResourceDictionary resources = Published(percent);
+        Assert.Equal(default, (CornerRadius)resources[DesignTokenKeys.ShapeRadiusOuter]!);
+        Assert.Equal(default, (CornerRadius)resources[DesignTokenKeys.ShapeRadiusBand]!);
+    }
+
+    [Fact]
+    public void RolesFollowAChangeInAnOpenWindowWithoutRebuildingIt() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var card = new Border();
+        card[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(DesignTokenKeys.RadiusCard);
+        var tab = new Border();
+        tab[!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(DesignTokenKeys.RadiusTabTop);
+        var window = new Window { Width = 200, Height = 120, Content = new StackPanel { Children = { card, tab } } };
+        try
+        {
+            window.Show();
+            Publish(window, 100);
+            Assert.Equal(new CornerRadius(6), card.CornerRadius);
+            Assert.Equal(new CornerRadius(4, 4, 0, 0), tab.CornerRadius);
+            Publish(window, 0);
+            Assert.Equal(default, card.CornerRadius);
+            Assert.Equal(default, tab.CornerRadius);
+            Publish(window, 150);
+            Assert.Equal(new CornerRadius(9), card.CornerRadius);
+        }
+        finally { window.Close(); }
+
+        static void Publish(Window w, int percent)
+        {
+            foreach ((object key, object? value) in Published(percent))
+                w.Resources[key] = value;
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
+
+    private static string Root()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (dir != null && !File.Exists(Path.Combine(dir, "Desktop", "WorkspaceStyles.axaml"))) dir = Path.GetDirectoryName(dir);
+        return dir ?? throw new InvalidOperationException("Repository root not found.");
+    }
+
+    [Fact]
+    public void TheDisplayedTaggingThumbnailKeepsItsTwoDipMaskWhenShapeChanges() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var pixels = new SKBitmap(32, 32);
+        pixels.Erase(SKColors.Red);
+        using SKData png = pixels.Encode(SKEncodedImageFormat.Png, 100);
+        using Stream stream = png.AsStream();
+        using var source = new Bitmap(stream);
+        var thumbnail = new TaggingThumbnail(showText: false) { Width = 32, Height = 32 };
+        var window = new Window { Width = 200, Height = 120, Content = thumbnail };
+        try
+        {
+            window.Show();
+            Assert.Single(thumbnail.GetVisualDescendants().OfType<Image>()).Source = source;
+            SKColor[]? baseline = null;
+            foreach ((int percent, int frameRadius) in new[] { (100, 4), (0, 0), (150, 6) })
+            {
+                foreach ((object key, object? value) in Published(percent)) window.Resources[key] = value;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.Equal(new CornerRadius(frameRadius), thumbnail.CornerRadius);
+                using var render = new RenderTargetBitmap(new PixelSize(32, 32));
+                render.Render(thumbnail);
+                using var renderedPng = new MemoryStream();
+                render.Save(renderedPng, PngBitmapEncoderOptions.Default);
+                renderedPng.Position = 0;
+                using SKBitmap actual = SKBitmap.Decode(renderedPng);
+                Assert.True(actual.GetPixel(0, 0).Alpha < 250, "The image corner was not clipped.");
+                Assert.Equal(SKColors.Red, actual.GetPixel(2, 0));
+                Assert.Equal(SKColors.Red, actual.GetPixel(0, 2));
+                baseline ??= actual.Pixels;
+                Assert.Equal(baseline, actual.Pixels);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void WorkspaceStylesBindEveryRadiusToARoleExceptNamedCircles()
+    {
+        string styles = File.ReadAllText(Path.Combine(Root(), "Desktop", "WorkspaceStyles.axaml"));
+        // Static bindings freeze the radius at startup; only the constant 0 role may stay static.
+        foreach (Match m in Regex.Matches(styles, @"\{StaticResource Workspace\.Radius\.(?<k>\w+)\}"))
+            Assert.Equal("None", m.Groups["k"].Value);
+        // Numeric setters: 0 (square) and the 26 dip circle of the tile favourite (radius 13 = half its fixed size).
+        string[] literals = Regex.Matches(styles, @"Property=""CornerRadius""\s+Value=""(?<v>[0-9][^""]*)""")
+            .Select(m => m.Groups["v"].Value).Where(v => v != "0").ToArray();
+        Assert.Equal(new[] { "13" }, literals);
+    }
+
+    [Fact]
+    public void CodeBuiltControlsHaveNoLiteralRadiusOutsideCircles()
+    {
+        string[] allowed = { "GalleryVideoPlayer.cs" };
+        var offenders = new List<string>();
+        foreach (string path in Directory.EnumerateFiles(Path.Combine(Root(), "Desktop"), "*.cs", SearchOption.AllDirectories))
+        {
+            if (path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) || allowed.Contains(Path.GetFileName(path))) continue;
+            foreach (Match m in Regex.Matches(File.ReadAllText(path), @"new\s+CornerRadius\s*\(\s*(?:[0-9.]+[dDfF]?\s*,?\s*)+\)"))
+                if (Regex.IsMatch(m.Value, @"[1-9]")) offenders.Add(Path.GetFileName(path) + ": " + m.Value);
+        }
+        Assert.Empty(offenders);
+    }
+
+    [Fact]
+    public void LintRuleFlagsLiteralRadiiButNotZeroOrComputedGeometry()
+    {
+        IReadOnlyList<DesignViolation> found = DesignLintScanner.ScanFile("Desktop/Views/X.axaml.cs",
+            "var a = new CornerRadius(4); var b = new CornerRadius(0); var c = new CornerRadius(size / 2); var d = new CornerRadius(4, 4, 0, 0);");
+        Assert.Equal(new[] { "CornerRadius(4)", "CornerRadius(4, 4, 0, 0)" },
+            found.Where(v => v.Rule == DesignRules.RadiusLiteral).Select(v => v.Snippet).ToArray());
+        IReadOnlyList<DesignViolation> xaml = DesignLintScanner.ScanFile("Desktop/Views/X.axaml",
+            "<Border CornerRadius=\"6\" /><Border CornerRadius=\"0\" /><Border CornerRadius=\"{DynamicResource Workspace.Radius.Card}\" />");
+        Assert.Equal("CornerRadius=\"6\"", Assert.Single(xaml, v => v.Rule == DesignRules.RadiusLiteral).Snippet);
+    }
+}

@@ -244,6 +244,7 @@ internal static class MotionPolicy
         MotionLevel level = Level;
         target.Classes.Set(OffClass, DecorationsOff);
         target.Classes.Set(ReducedClass, level == MotionLevel.Reduced);
+        MotionRuntime.ApplyClasses(target);
     }
 
     /// <summary>

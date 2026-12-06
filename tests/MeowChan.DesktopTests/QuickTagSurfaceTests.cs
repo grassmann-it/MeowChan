@@ -10,6 +10,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -55,6 +56,42 @@ public sealed class QuickTagSurfaceTests : IDisposable
         Assert.True(PrivateTagName.TryCreate(text, out PrivateTagName? name, out _));
         return name!;
     }
+
+    [Fact]
+    public void TheQuickTagKeycapFitsItsShapedCaptionAtMaximumUiScale() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        TagId tag = store.Define("surface").Tag;
+        using var session = new QuickTagSession(QuickTagTarget.For(Single(store, Entry("a", 'a'))));
+        using var surface = new QuickTagSurface(session, platform: ShortcutPlatform.Linux)
+        {
+            Suggestions = new DelegateQuickTagSuggestions(request =>
+                [new(request.Snapshot.Find(tag)!.Name, tag, 9, QuickTagReason.Thread, 4)])
+        };
+        var window = new Window { Width = 480, Height = 220, Content = surface };
+        try
+        {
+            var config = new Config { UiTextPercent = 150 };
+            DesignTokenRuntime.WriteResources(window.Resources,
+                ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
+            window.Show();
+            window.UpdateLayout();
+            Button suggestion = Assert.Single(surface.SuggestionButtons);
+            Border keycap = Assert.Single(suggestion.GetVisualDescendants().OfType<Border>(),
+                border => border.Classes.Contains("chip-key") && border.IsEffectivelyVisible);
+            var label = Assert.IsType<TextBlock>(keycap.Child);
+            Assert.Equal(16.5, label.FontSize);
+            Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
+            Point top = label.TranslatePoint(default, keycap)!.Value;
+            Assert.InRange(top.Y, 0, keycap.Bounds.Height);
+            Assert.InRange(top.Y + label.TextLayout.Height, 16.5, keycap.Bounds.Height + 0.01);
+            Assert.InRange(top.X + label.TextLayout.Width, 1, keycap.Bounds.Width + 0.01);
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void GalleryHeaderCounterKeepsLiveTextVisibilityAndAccessibleNameInTheSidebar()

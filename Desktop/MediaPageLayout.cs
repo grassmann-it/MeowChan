@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
 
@@ -259,7 +260,7 @@ internal static class MediaTileMetrics
     /// <summary>The medium media tile with every caption part.</summary>
     internal static MediaTileAppearance Standard { get; } = For(MediaTileSize.Medium, MediaTileCaption.All);
     internal static MediaTileAppearance StandardTagging { get; } = ForTagging(MediaTileSize.Medium);
-    internal const double TaggingCaptionLineHeight = WorkspaceMetrics.Space16;
+    internal static double DefaultTaggingCaptionLineHeight => DesignTokenCatalog.BuiltIn(ThemeTokenTheme.Dark).Typography.Small.LineHeightDip;
 
     internal static MediaTileAppearance For(MediaTileSize size, MediaTileCaption caption)
     {
@@ -269,11 +270,11 @@ internal static class MediaTileMetrics
         return new MediaTileAppearance(width, height, preview, caption & MediaTileCaption.All);
     }
 
-    internal static MediaTileAppearance ForTagging(MediaTileSize size)
+    internal static MediaTileAppearance ForTagging(MediaTileSize size, double? captionLineHeight = null)
     {
         (double width, double preview) = DimensionsFor(size);
         // The file name and group each follow a 4 DIP gap. The content has 8 DIP on all sides.
-        double height = preview + 2 * (WorkspaceMetrics.Space8 + WorkspaceMetrics.Space4 + TaggingCaptionLineHeight);
+        double height = preview + 2 * (WorkspaceMetrics.Space8 + WorkspaceMetrics.Space4 + (captionLineHeight ?? DefaultTaggingCaptionLineHeight));
         return new MediaTileAppearance(width, height, preview, MediaTileCaption.All);
     }
 

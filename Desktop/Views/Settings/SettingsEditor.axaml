@@ -80,7 +80,7 @@
         </Style>
     </UserControl.Styles>
     <Grid x:Name="SettingsRoot" RowDefinitions="Auto,*,Auto">
-        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header" Margin="16,12,16,12" MaxWidth="1088" HorizontalAlignment="Center">
+        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1088" HorizontalAlignment="Center">
             <Button x:Name="SettingsReaderReturn" Classes="subtle" IsVisible="False" IsEnabled="{Binding IsEditable}"
                     Content="{Binding SettingsReturnLabel}" HorizontalAlignment="Left" Click="OnSettingsReturnClick" />
             <StackPanel x:Name="SettingsTitleBlock" Classes="workspace-page-header">
@@ -156,6 +156,18 @@
                                           IsChecked="{Binding FollowSystemAccent, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" OnContent="{x:Null}" OffContent="{x:Null}"
                                           AutomationProperties.LabeledBy="{Binding ElementName=FollowSystemAccentFieldLabel}" AutomationProperties.Name="{Binding FollowSystemAccentLabel}"
                                           AutomationProperties.HelpText="{Binding FollowSystemAccentHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <TextBlock x:Name="IconPackFieldLabel" Classes="workspace-field-label settings-label"
+                                       VerticalAlignment="Center" Text="{Binding IconPackLabel}" TextWrapping="Wrap" />
+                            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=IconPackFieldLabel}"
+                                      AutomationProperties.Name="{Binding IconPackLabel}" IsEnabled="{Binding IsEditable}"
+                                      ItemsSource="{Binding IconPackChoices}" SelectedItem="{Binding SelectedIconPack, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider" x:Name="AccentColor">
@@ -449,6 +461,54 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="MotionEasingFieldLabel" Text="{Binding MotionEasingLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MotionEasingHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="MotionEasingInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" ItemsSource="{Binding MotionEasingChoices}" SelectedItem="{Binding SelectedMotionEasing, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=MotionEasingFieldLabel}" AutomationProperties.Name="{Binding MotionEasingLabel}" AutomationProperties.HelpText="{Binding MotionEasingHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="{Binding MotionCategoriesHint}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,4,0,4" />
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="MotionFeedbackFieldLabel" Text="{Binding MotionFeedbackLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MotionFeedbackHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="MotionFeedbackInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding MotionFeedback, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=MotionFeedbackFieldLabel}"
+                                          AutomationProperties.Name="{Binding MotionFeedbackLabel}" AutomationProperties.HelpText="{Binding MotionFeedbackHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="MotionSurfacesFieldLabel" Text="{Binding MotionSurfacesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MotionSurfacesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="MotionSurfacesInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding MotionSurfaces, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=MotionSurfacesFieldLabel}"
+                                          AutomationProperties.Name="{Binding MotionSurfacesLabel}" AutomationProperties.HelpText="{Binding MotionSurfacesHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="MotionContentFieldLabel" Text="{Binding MotionContentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MotionContentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="MotionContentInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          OnContent="{x:Null}" OffContent="{x:Null}" IsChecked="{Binding MotionContent, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=MotionContentFieldLabel}"
+                                          AutomationProperties.Name="{Binding MotionContentLabel}" AutomationProperties.HelpText="{Binding MotionContentHint}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="UiTextPercentFieldLabel" Text="{Binding UiTextPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding UiTextPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
@@ -519,6 +579,40 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="UiFontFieldLabel" Text="{Binding UiFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding UiFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="UiFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding UiFontChoices}" SelectedItem="{Binding SelectedUiFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=UiFontFieldLabel}" AutomationProperties.Name="{Binding UiFontLabel}" AutomationProperties.HelpText="{Binding UiFontHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ReadingFontFieldLabel" Text="{Binding ReadingFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ReadingFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="ReadingFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding ReadingFontChoices}" SelectedItem="{Binding SelectedReadingFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=ReadingFontFieldLabel}" AutomationProperties.Name="{Binding ReadingFontLabel}" AutomationProperties.HelpText="{Binding ReadingFontHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="MonoFontFieldLabel" Text="{Binding MonoFontLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding MonoFontHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="MonoFontInput" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" DropDownOpened="OnFontPickerDropDownOpened" ItemsSource="{Binding MonoFontChoices}" SelectedItem="{Binding SelectedMonoFont, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=MonoFontFieldLabel}" AutomationProperties.Name="{Binding MonoFontLabel}" AutomationProperties.HelpText="{Binding MonoFontHint}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="{Binding FontPickerNote}" Classes="workspace-help" TextWrapping="Wrap" Margin="0,4,0,4" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
@@ -694,6 +788,34 @@
                             <ComboBox x:Name="ReadingFontSizeInput" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=ReadingFontSizeFieldLabel}" AutomationProperties.Name="{Binding ReadingFontSizeLabel}" Grid.Column="1" ItemsSource="{Binding ReadingFontSizeChoices}" SelectedItem="{Binding SelectedReadingFontSize, Mode=TwoWay}" HorizontalAlignment="Stretch">
                                 <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
                             </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ReaderFontDipFieldLabel" Text="{Binding ReaderFontDipLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ReaderFontDipHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ReaderFontDipInput" Value="{Binding ReaderFontDip, Mode=TwoWay}"
+                                    Minimum="{x:Static local:SettingsEditor.ReaderFontDipMin}" Maximum="{x:Static local:SettingsEditor.ReaderFontDipMax}" Increment="1"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=ReaderFontDipFieldLabel}" AutomationProperties.Name="{Binding ReaderFontDipLabel}" AutomationProperties.HelpText="{Binding ReaderFontDipHelp}" />
+                                <TextBlock x:Name="ReaderFontDipInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ReaderLineHeightPercentFieldLabel" Text="{Binding ReaderLineHeightPercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ReaderLineHeightPercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ReaderLineHeightPercentInput" Value="{Binding ReaderLineHeightPercent, Mode=TwoWay}"
+                                    Minimum="{x:Static local:SettingsEditor.ReaderLineHeightPercentMin}" Maximum="{x:Static local:SettingsEditor.ReaderLineHeightPercentMax}" Increment="1"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=ReaderLineHeightPercentFieldLabel}" AutomationProperties.Name="{Binding ReaderLineHeightPercentLabel}" AutomationProperties.HelpText="{Binding ReaderLineHeightPercentHelp}" />
+                                <TextBlock x:Name="ReaderLineHeightPercentInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">

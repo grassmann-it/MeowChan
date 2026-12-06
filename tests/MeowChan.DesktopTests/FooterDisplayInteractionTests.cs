@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -66,8 +67,9 @@ public sealed class FooterDisplayInteractionTests
         TextBlock status = Find<TextBlock>(window, "WorkspaceStatus");
         TextBlock counts = Find<TextBlock>(window, "WorkspaceCounts");
         TextBlock warning = Find<TextBlock>(window, "WorkspaceStoreWarning");
-        Grid footerGrid = Assert.IsType<Grid>(strip.Child);
-        ShrinkRowPanel row = Assert.Single(footerGrid.Children.OfType<ShrinkRowPanel>());
+        ShrinkRowPanel row = Assert.IsType<ShrinkRowPanel>(strip.Child);
+        Assert.True(navigation.Focusable); // the band is the keyboard anchor of the footer displays menu (UIX-01..05 review)
+        Assert.Same(navigation, strip.GetVisualAncestors().OfType<Border>().First(border => border.Name == "WorkspaceNavigation"));
         Assert.Collection(row.Children,
             item => Assert.Same(status, item),
             item => Assert.Equal("UpdateNoticeButton", Assert.IsType<Button>(item).Name),
@@ -186,7 +188,9 @@ public sealed class FooterDisplayInteractionTests
         Choose(navigation, "footer.status");
         await BooruTestSupport.WaitAsync(() => !strip.IsVisible, "empty strip collapsed");
         Layout(window);
-        Assert.Equal(0, root.RowDefinitions[2].ActualHeight);
+        // The collapsed status strip leaves no row behind, the navigation keeps the one 40 dip band row.
+        Assert.Equal(3, root.RowDefinitions.Count);
+        Assert.Equal(40, root.RowDefinitions[2].ActualHeight);
         Assert.True(navigation.Bounds.Height > 0);
         Assert.Equal(new FooterDisplayPreferences(false, false, false), FooterDisplayPreferences.FromConfig(Config.LoadConfig(session.ProfileDirectory)));
 

@@ -21,6 +21,7 @@ internal static class ReaderSettingsPreferences
         Config.DialogPageLimitOptions pageLimits = config.GetDialogPageLimitOptions().Clamped();
         reader.FilenameSearchPageSize = pageLimits.FilenameSearchPageSize;
         reader.MediaHashSearchPageSize = pageLimits.MediaHashSearchPageSize;
+        reader.ApplyReaderTypography(config.EffectiveReaderFontDip, config.EffectiveReaderLineHeightPercent);
         reader.ApplyReaderColorScheme(config.ReaderColorScheme);
         reader.ReadingFontSizePreference = config.EffectiveReaderFontDip;
         reader.ReaderLineHeightFactorPreference = config.EffectiveReaderLineHeightFactor;

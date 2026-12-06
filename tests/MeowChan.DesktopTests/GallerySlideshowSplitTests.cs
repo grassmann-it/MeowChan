@@ -142,12 +142,12 @@ public sealed class GallerySlideshowSplitTests : IDisposable
         string? Setting(string selector, string property) => (string?)styles.Single(style => (string?)style.Attribute("Selector") == selector).Elements(a + "Setter")
             .Single(setter => (string?)setter.Attribute("Property") == property).Attribute("Value");
         const string Shared = "Button.split-main, ToggleButton.split-main, Button.split-menu";
-        Assert.Equal("{StaticResource Workspace.Size.Control}", Setting(Shared, "Height"));
+        Assert.Equal("{DynamicResource Workspace.Size.Control}", Setting(Shared, "Height"));
         Assert.Equal("{DynamicResource Workspace.ControlBorder}", Setting(Shared, "BorderBrush"));
-        Assert.Equal("{StaticResource Workspace.Size.Control}", Setting("Button.split-menu", "Width"));
+        Assert.Equal("{DynamicResource Workspace.Size.Control}", Setting("Button.split-menu", "Width"));
         Assert.Equal("-1,0,0,0", Setting("Button.split-menu", "Margin"));
-        Assert.Equal("5,0,0,5", Setting("Button.split-main, ToggleButton.split-main", "CornerRadius"));
-        Assert.Equal("0,5,5,0", Setting("Button.split-menu", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Radius.ControlStart}", Setting("Button.split-main, ToggleButton.split-main", "CornerRadius"));
+        Assert.Equal("{DynamicResource Workspace.Radius.ControlEnd}", Setting("Button.split-menu", "CornerRadius"));
         string overflow = ReadSource("Desktop/GalleryViewer.Overflow.cs");
         Assert.Contains("_slideshowToggle.Classes.Set(\"split-main\", true);", overflow);
         Assert.Contains("_slideshowToggle.Classes.Set(\"split-main\", false);", overflow);

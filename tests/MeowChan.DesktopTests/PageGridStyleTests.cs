@@ -70,7 +70,7 @@ public sealed class PageGridStyleTests
         Assert.DoesNotContain("ColumnSpacing=\"32\"", rules);
         XElement page = XDocument.Load(Root("Desktop/Views/Rules/RulesPage.axaml")).Root!.Elements(A + "Grid").Single();
         XElement area = page.Elements(A + "Grid").Single();
-        Assert.Equal("{StaticResource Workspace.Inset.Page}", (string?)area.Attribute("Margin"));
+        Assert.Equal("{DynamicResource Workspace.Inset.Page}", (string?)area.Attribute("Margin"));
         Assert.Null(page.Attribute("Margin"));
         Assert.Equal("1", (string?)page.Elements(A + "Border").Single(border => ((string?)border.Attribute("Classes") ?? "").Contains("workspace-dialog-footer")).Attribute("Grid.Row"));
     }

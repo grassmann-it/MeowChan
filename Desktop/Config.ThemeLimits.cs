@@ -48,7 +48,29 @@ public partial class Config
         set => _themeFontFiles = Math.Clamp(value, ThemePackageLimits.FontFilesMinimum, ThemePackageLimits.FontFilesMaximum);
     }
 
+    private int _iconMaskMaxDimensionPx = ThemePackageLimits.IconMaskDefault;
+    public int IconMaskMaxDimensionPx
+    {
+        get => _iconMaskMaxDimensionPx;
+        set => _iconMaskMaxDimensionPx = Math.Clamp(value, ThemePackageLimits.IconMaskMinimum, ThemePackageLimits.IconMaskMaximum);
+    }
+
+    private int _iconCacheBudgetMiB = ThemePackageLimits.IconCacheDefault;
+    public int IconCacheBudgetMiB
+    {
+        get => _iconCacheBudgetMiB;
+        set => _iconCacheBudgetMiB = Math.Clamp(value, ThemePackageLimits.IconCacheMinimum, ThemePackageLimits.IconCacheMaximum);
+    }
+
+    private string _iconPreference = IconRuntime.UseTheme;
+    public string IconPreference
+    {
+        get => _iconPreference;
+        set => _iconPreference = value == IconRuntime.Feather ? IconRuntime.Feather
+            : Guid.TryParseExact(value, "N", out Guid id) && id != Guid.Empty ? id.ToString("N") : IconRuntime.UseTheme;
+    }
+
     [JsonIgnore]
     internal ThemePackageLimits ThemeLimits => new(ThemeManifestKiB, ThemeTokenEntries, ThemePackMiB,
-        ThemeFontsMiB, ThemeFontFileKiB, ThemeFontFiles);
+        ThemeFontsMiB, ThemeFontFileKiB, ThemeFontFiles, IconMaskMaxDimensionPx, IconCacheBudgetMiB);
 }

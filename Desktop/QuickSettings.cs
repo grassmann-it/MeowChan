@@ -68,6 +68,7 @@ internal sealed class QuickChoiceField : QuickSettingField
     }
 
     internal IReadOnlyList<QuickSettingChoice> Choices { get; }
+    internal Func<Config, string?>? UnlistedValueLabel { get; init; }
     internal override QuickSettingKind Kind => QuickSettingKind.Choice;
     internal override string Read(Config config) => _get(config);
 

@@ -37,9 +37,13 @@ internal sealed class ThemeRuntimeHost
     private ResourceDictionary? _generated;
     private ResolvedDesignTokens? _darkTokens, _lightTokens;
     private ThemeTokenDocument? _document;
+    private ThemeFontCollection? _fonts;
+    internal ThemeFontCollection? InstalledFonts { get; set; }
+    internal ThemeFontSelection? InstalledFontSelection { get; set; }
     private PersonalDesignOverrides _personal = PersonalDesignOverrides.Empty;
     private SystemDesignSignals _system = SystemDesignSignals.None;
     private ThemeColorOverrides _legacy = ThemeColorOverrides.Empty;
+    private CjkScript _fontScript;
 
     internal ThemeRuntimeHost(IResourceDictionary target, ThemePaletteBase dark, ThemePaletteBase light)
     {
@@ -75,15 +79,17 @@ internal sealed class ThemeRuntimeHost
     internal ResolvedDesignTokens? CurrentTokens(ThemeTokenTheme theme) => theme == ThemeTokenTheme.Dark ? _darkTokens : _lightTokens;
     internal bool PersonalMotionOff => _personal.MotionScale is 0;
 
-    internal bool NeedsApply(ThemeTokenDocument? document, ThemeColorOverrides overrides, PersonalDesignOverrides personal, SystemDesignSignals system, Color? systemAccent = null) =>
-        _darkTokens == null || !ReferenceEquals(document, _document) || personal != _personal || system != _system
+    internal bool NeedsApply(ThemeTokenDocument? document, ThemeColorOverrides overrides, PersonalDesignOverrides personal,
+        SystemDesignSignals system, ThemeFontCollection? fonts = null, Color? systemAccent = null) =>
+        _darkTokens == null || !ReferenceEquals(document, _document) || !ReferenceEquals(fonts, _fonts)
+        || personal != _personal || system != _system
         || (document == null && NeedsApply(overrides, systemAccent));
 
     internal bool TryApplyConfiguration(ThemeTokenDocument? document, ThemeColorOverrides overrides,
-        PersonalDesignOverrides personal, SystemDesignSignals system, out ThemeOverridesApplyResult? result, Color? systemAccent = null)
+        PersonalDesignOverrides personal, SystemDesignSignals system, out ThemeOverridesApplyResult? result, ThemeFontCollection? fonts = null, Color? systemAccent = null)
     {
         result = null;
-        if (!NeedsApply(document, overrides, personal, system, systemAccent)) return true;
+        if (!NeedsApply(document, overrides, personal, system, fonts, systemAccent)) return true;
 
         if (document == null)
         {
@@ -95,6 +101,7 @@ internal sealed class ThemeRuntimeHost
             }
             if (_document != null) _requested.Clear();
             _document = null;
+            _fonts = null;
             _personal = personal;
             _system = system;
             _legacy = overrides;
@@ -102,11 +109,12 @@ internal sealed class ThemeRuntimeHost
             return true;
         }
 
-        ThemeResolution resolution = ThemeResolver.Resolve(document, BaseOf, personal, system);
+        ThemeResolution resolution = ThemeResolver.Resolve(document, BaseOf, personal, system, fonts);
         if (resolution is not { Dark: { } dark, Light: { } light }) return false;
 
         _requested.Clear();
         _document = document;
+        _fonts = fonts;
         _personal = personal;
         _system = system;
         _darkTokens = dark.Tokens;
@@ -119,12 +127,19 @@ internal sealed class ThemeRuntimeHost
 
     internal void RefreshSystemSignals(SystemDesignSignals system)
     {
-        if (system != _system) TryApplyConfiguration(_document, _legacy, _personal, system, out _, _systemAccent);
+        if (system != _system) TryApplyConfiguration(_document, _legacy, _personal, system, out _, _fonts, _systemAccent);
+    }
+
+    internal bool RefreshLocaleFonts(string? language)
+    {
+        if (_fontScript == ReaderFonts.PreferredScript(language)) return false;
+        Publish();
+        return true;
     }
 
     /// <summary>TS-40: puts a new personal layer (studio trial or rollback) on the running theme; colours and the document stay as they are.</summary>
     internal bool ApplyPersonal(PersonalDesignOverrides personal) =>
-        TryApplyConfiguration(_document, _legacy, personal, _system, out _, _systemAccent);
+        TryApplyConfiguration(_document, _legacy, personal, _system, out _, _fonts, _systemAccent);
 
     /// <summary>The built-in base of a theme as read at startup.</summary>
     internal ThemePaletteBase BaseOf(ThemeTokenTheme theme) => _bases[theme];
@@ -158,7 +173,7 @@ internal sealed class ThemeRuntimeHost
     {
         ThemeOverridesApplyResult? result = null;
         if (_document != null || NeedsApply(overrides, systemAccent))
-            TryApplyConfiguration(null, overrides, _personal, _system, out result, systemAccent);
+            TryApplyConfiguration(null, overrides, _personal, _system, out result, systemAccent: systemAccent);
         return result ?? new(new(ThemeTokenTheme.Dark, ThemeApplyStatus.Unchanged, null),
             new(ThemeTokenTheme.Light, ThemeApplyStatus.Unchanged, null));
     }
@@ -222,6 +237,7 @@ internal sealed class ThemeRuntimeHost
 
     private void Publish()
     {
+        _fontScript = ReaderFonts.PreferredScript(Localization.Texts.Language);
         var next = new ResourceDictionary();
         foreach (var (key, palette) in _palettes)
             next.ThemeDictionaries[ThemeRuntime.Variant(key)] = WithTokens(palette);
@@ -264,7 +280,11 @@ internal sealed class ThemeRuntimeHost
     private ResourceDictionary WithTokens(ThemePalette palette)
     {
         ResourceDictionary resources = ToDictionary(palette);
-        if (CurrentTokens(palette.Theme) is { } tokens) DesignTokenRuntime.WriteResources(resources, tokens);
+        if (CurrentTokens(palette.Theme) is { } tokens)
+        {
+            DesignTokenRuntime.WriteResources(resources, tokens);
+            ThemeRuntime.WriteOverlayShadows(resources, tokens.Elevation.E4Shadow);
+        }
         return resources;
     }
 
@@ -279,6 +299,16 @@ internal sealed class ThemeRuntimeHost
     }
 }
 
+internal sealed record ThemeFontSelection(string Profile, Guid Package, ThemePackageLimits Limits)
+{
+    internal static ThemeFontSelection? For(Config config) => config.ActiveUserTheme is { PackageId: { } id, Document: { } document }
+        && config.ProfileDirectory is { } profile && ThemeFontValidator.Slots(document).Any()
+        ? new(profile, id, config.ThemeLimits) : null;
+
+    internal ThemeFontCollection Open(ThemeTokenDocument document) => ThemeFontCollection.Open(document, Limits,
+        (name, ceiling) => ThemePackStore.ReadOptionalAsset(Profile, Package, name, ceiling), preview: false);
+}
+
 /// <summary>Reads the built-in palettes and publishes colours and typed tokens together, with separate fixed palettes for Sepia and Klassisch.</summary>
 internal static class ThemeRuntime
 {
@@ -288,6 +318,16 @@ internal static class ThemeRuntime
     private static string s_motionSetting = MotionPolicy.System;
 
     internal static bool IsInstalled => s_host != null;
+
+    /// <summary>
+    /// D6: every own-surface popup shadow (menu, flyout, drop-down, suggestion, toast and the overlay seed) is the profile-resolved E4 shadow,
+    /// so Flat, Subtle and Standard change all of them at once. Nothing else in the application carries a shadow.
+    /// </summary>
+    internal static void WriteOverlayShadows(ResourceDictionary target, BoxShadows e4Shadow)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        foreach (string key in ThemePalette.ShadowKeys) target[key] = e4Shadow;
+    }
 
     /// <summary>Reads the built-in bases from the application's styles and applies them unchanged. Idempotent.</summary>
     internal static void Install(Application application)
@@ -389,31 +429,59 @@ internal static class ThemeRuntime
     /// <summary>Whether <see cref="ApplyOverrides"/> would change anything; false when not installed.</summary>
     internal static bool NeedsApply(ThemeColorOverrides overrides, bool followSystemAccent = false) => s_host != null &&
         ((s_appearance != null) != followSystemAccent || s_host.NeedsApply(overrides, s_appearance?.Accent));
-    internal static bool NeedsApply(Config config) => s_host != null &&
-        ((s_appearance != null) != config.UsesSystemAccent || s_host.NeedsApply(config.ActiveUserTheme?.Document,
-            config.EffectiveThemeOverrides, config.PersonalDesignTokens, ReadSystemSignals(config.Animations), s_appearance?.Accent));
+    internal static bool NeedsApply(Config config) => IconRuntime.NeedsApply(config) || (s_host is { } host &&
+        ((s_appearance != null) != config.UsesSystemAccent || host.InstalledFontSelection != ThemeFontSelection.For(config)
+            || host.NeedsApply(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config.PersonalDesignTokens,
+                ReadSystemSignals(config.Animations), host.InstalledFonts, s_appearance?.Accent)));
 
     internal static bool TryApplyConfiguration(Config config, out ThemeOverridesApplyResult? result) =>
-        TryApplyConfiguration(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config, out result);
+        TryApplyConfiguration(config.ActiveUserTheme?.Document, config.EffectiveThemeOverrides, config, out result, applyInstalledAssets: true);
 
     /// <param name="personal">TS-40: the personal layer to use instead of the profile's (the studio's trial); null uses the profile's.</param>
     internal static bool TryApplyConfiguration(ThemeTokenDocument? document, ThemeColorOverrides overrides,
-        Config config, out ThemeOverridesApplyResult? result, PersonalDesignOverrides? personal = null)
+        Config config, out ThemeOverridesApplyResult? result, PersonalDesignOverrides? personal = null, bool applyInstalledAssets = false, ThemeFontCollection? previewFonts = null)
     {
         result = null;
-        if (s_host is not { } host) return true;
+        if (s_host is not { } host)
+        {
+            if (applyInstalledAssets) IconRuntime.Apply(config);
+            return true;
+        }
         ResourceDictionary? previous = host.Generated;
         bool motionOff = host.PersonalMotionOff;
+        ThemeFontSelection? selection = applyInstalledAssets ? ThemeFontSelection.For(config) : null;
+        bool replaceFonts = applyInstalledAssets && selection != host.InstalledFontSelection;
+        ThemeFontCollection? fonts = replaceFonts ? selection?.Open(document!) : applyInstalledAssets ? host.InstalledFonts : previewFonts;
+        bool accepted = false;
         if (document == null) ConfigureSystemAccent(overrides, config.UsesSystemAccent);
-        if (!host.TryApplyConfiguration(document, overrides, personal ?? config.PersonalDesignTokens,
-            ReadSystemSignals(config.Animations), out result, document == null ? s_appearance?.Accent : null)) return false;
-        if (document != null) StopFollowingSystemAccent();
-        s_motionSetting = config.Animations;
-        if (!ReferenceEquals(previous, host.Generated))
+        try
         {
-            if (Application.Current is { } app) ReaderFonts.Apply(app, Localization.Texts.Language);
-            Applied?.Invoke();
+            accepted = host.TryApplyConfiguration(document, overrides, personal ?? config.PersonalDesignTokens,
+                ReadSystemSignals(config.Animations), out result, fonts, document == null ? s_appearance?.Accent : null);
         }
+        finally
+        {
+            if (replaceFonts && !accepted) fonts?.Close();
+        }
+        if (!accepted) return false;
+        if (document != null) StopFollowingSystemAccent();
+        ThemeFontCollection? retired = null;
+        if (replaceFonts)
+        {
+            retired = host.InstalledFonts;
+            host.InstalledFonts = fonts;
+            host.InstalledFontSelection = selection;
+            if (fonts != null)
+                foreach (ThemeTokenDiagnostic diagnostic in fonts.Diagnostics(config.Language))
+                    Log.Warning("Theme font {Role}: {Diagnostic}.", diagnostic.TokenPath, diagnostic.Code);
+        }
+        s_motionSetting = config.Animations;
+        try
+        {
+            if (applyInstalledAssets) IconRuntime.Apply(config);
+            if (!ReferenceEquals(previous, host.Generated)) Applied?.Invoke();
+        }
+        finally { retired?.Close(); }
         if (host.PersonalMotionOff != motionOff) MotionPolicy.Refresh();
         if (result != null) LogRejected(result);
         return true;
@@ -434,6 +502,19 @@ internal static class ThemeRuntime
 
     internal static bool PersonalMotionOff => s_host?.PersonalMotionOff == true;
     internal static ResolvedDesignTokens? CurrentTokens(ThemeTokenTheme theme) => s_host?.CurrentTokens(theme);
+
+    internal static void ReleaseInstalledFonts()
+    {
+        if (s_host is not { } host) return;
+        host.InstalledFonts?.Close();
+        host.InstalledFonts = null;
+        host.InstalledFontSelection = null;
+    }
+
+    internal static void RefreshLocaleFonts(string? language)
+    {
+        if (s_host?.RefreshLocaleFonts(language) == true) Applied?.Invoke();
+    }
 
     private static SystemDesignSignals ReadSystemSignals(string setting) => new(
         ReducedMotion: MotionPolicy.Resolve(MotionPolicy.FromEnvironment(Environment.GetEnvironmentVariable), setting, MotionPolicy.OsReduced),

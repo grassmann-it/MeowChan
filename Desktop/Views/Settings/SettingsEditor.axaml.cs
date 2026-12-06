@@ -265,11 +265,11 @@ namespace MeowChan
             InitializeResetIcons();
             CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "droplet", wrapLabel: true);
             CommandBindings.EnsureIconBeforeText(SettingsReaderReturn, "arrow-left");
-            CommandBindings.ShowIconBeforeText(CreateThemeButton, "plus");
-            CommandBindings.ShowIconBeforeText(ImportThemeButton, "download-cloud");
-            CommandBindings.ShowIconBeforeText(ExportThemeButton, "upload");
-            CommandBindings.ShowIconBeforeText(ExportThemePackButton, "upload");
-            CommandBindings.ShowIconBeforeText(RemoveThemeButton, "minus");
+            CommandBindings.ShowIconBeforeText(CreateThemeButton, "plus", wrapLabel: true);
+            CommandBindings.ShowIconBeforeText(ImportThemeButton, "download-cloud", wrapLabel: true);
+            CommandBindings.ShowIconBeforeText(ExportThemeButton, "upload", wrapLabel: true);
+            CommandBindings.ShowIconBeforeText(ExportThemePackButton, "upload", wrapLabel: true);
+            CommandBindings.ShowIconBeforeText(RemoveThemeButton, "minus", wrapLabel: true);
             CommandBindings.EnsureIconBeforeText(ManageDownloadStorageButton, "hard-drive");
             CommandBindings.EnsureIconBeforeText(MarketplaceSettingsButton, CommandCatalog.Get("navigation.sources").Icon);
             CommandBindings.EnsureIconBeforeText(GalleryLayoutResetButton, "rotate-ccw");
@@ -328,6 +328,7 @@ namespace MeowChan
 
             LoadStatisticsDraft(config);
             LoadReaderDraft(config);
+            LoadReaderTypographyDraft(config);
             LoadBooruSearchDraft(config);
             LoadYtDlpDraft(config);
             LoadTagQueueDraft(config);
@@ -1028,6 +1029,7 @@ namespace MeowChan
 
             LoadStatisticsDraft(_config);
             LoadReaderDraft(_config);
+            LoadReaderTypographyDraft(_config);
             LoadBooruSearchDraft(_config);
             LoadYtDlpDraft(_config);
             LoadTagQueueDraft(_config);
@@ -1055,6 +1057,7 @@ namespace MeowChan
             LoadBottomDockDraft(_config);
             LoadAccentEffectsDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
+            if (SelectedIconPack?.Value != _config.IconPreference) RefreshIconPackChoices(_config.IconPreference);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
@@ -1510,6 +1513,7 @@ namespace MeowChan
                 candidate.StartInTray = StartInTray;
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
                 if (FollowSystemAccent != _initialFollowSystemAccent) candidate.FollowSystemAccent = FollowSystemAccent;
+                candidate.IconPreference = SelectedIconPack?.Value ?? _config.IconPreference;
                 candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
@@ -1526,6 +1530,7 @@ namespace MeowChan
                 candidate.SettingsBaselineCompactDensity = _initialCompactDensity;
                 if (_readingFontSizeEdited && SelectedReadingFontSize?.Value is { } selectedReadingFontSize)
                     candidate.ChooseReadingFontSize(selectedReadingFontSize);
+                ApplyReaderTypographyDraft(candidate);
                 candidate.SettingsBaselineReadingFontSize = _initialReadingFontSize;
                 candidate.SettingsBaselineWorkspaceMode = _initialWorkspaceMode;
                 candidate.ReaderPostWidth = SelectedReaderPostWidth?.Value ?? _config.ReaderPostWidth;
@@ -1723,6 +1728,7 @@ namespace MeowChan
 
             LoadStatisticsDraft(_config);
             LoadReaderDraft(_config);
+            LoadReaderTypographyDraft(_config);
             LoadBooruSearchDraft(_config);
             LoadYtDlpDraft(_config);
             LoadTagQueueDraft(_config);
@@ -1750,6 +1756,7 @@ namespace MeowChan
             LoadBottomDockDraft(_config);
             LoadAccentEffectsDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
+            if (SelectedIconPack?.Value != _config.IconPreference) RefreshIconPackChoices(_config.IconPreference);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads!.Value);
             ResetNumber(ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit!.Value);
@@ -1826,7 +1833,7 @@ namespace MeowChan
             {
                 field = value;
                 bool rebindingChoice = _refreshingLanguageLabels && propertyName is
-                    nameof(SelectedTheme) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedAccentColorMode) or nameof(SelectedOverlayDepth) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
+                    nameof(SelectedTheme) or nameof(SelectedIconPack) or nameof(SelectedWindowBorderColor) or nameof(SelectedAnimations) or nameof(SelectedAccentColorMode) or nameof(SelectedOverlayDepth) or nameof(SelectedMotionEasing) or nameof(SelectedWorkspaceMode) or nameof(SelectedLanguage) or
                     nameof(SelectedReadingFontSize) or nameof(SelectedReaderPostWidth) or nameof(SelectedGalleryPlaybackMode) or nameof(SelectedStatsHeaderGraph) or nameof(SelectedHeaderTagline) or nameof(SelectedHeaderTaglineFixed) or nameof(SelectedReaderDateStyle) or nameof(SelectedReaderColorScheme) or nameof(SelectedReaderSpoilers) or nameof(SelectedGalleryFitUpscale)
                     or nameof(SelectedGallerySlideshowVideoRule) or nameof(SelectedVideoDecoding) or nameof(SelectedReaderMediaSidebarSide) or nameof(SelectedReaderMediaSidebarScope) or nameof(SelectedReaderMediaClick) or nameof(SelectedReaderNavigationMode) or nameof(SelectedGalleryFilmstripFlagUntagged) or nameof(SelectedGalleryWheelMode) or nameof(SelectedViewerBackdropMode)
                     or nameof(SelectedTaggingCard1) or nameof(SelectedTaggingCard2) or nameof(SelectedTaggingCard3) or nameof(SelectedTaggingCard4) or nameof(SelectedTaggingCard5)

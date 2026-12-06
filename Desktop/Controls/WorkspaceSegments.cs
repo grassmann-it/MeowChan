@@ -11,6 +11,24 @@ using MeowChan.Desktop.Commands;
 
 namespace MeowChan.Desktop.Controls;
 
+/// <summary>The segment rules every segmented control shares: one tab stop on the selected segment and the Group role.</summary>
+internal static class SegmentOperation
+{
+    /// <summary>Gives the group its accessible role (the selected segment is the one tab stop, the arrows move between segments).</summary>
+    internal static void Describe(Control group) =>
+        AutomationProperties.SetControlTypeOverride(group, AutomationControlType.Group);
+
+    /// <summary>Checks the selected segment and leaves only it in the tab order.</summary>
+    internal static void ApplySelection(System.Collections.Generic.IReadOnlyList<ToggleButton> buttons, int selected)
+    {
+        for (int i = 0; i < buttons.Count; i++)
+        {
+            buttons[i].IsChecked = i == selected;
+            KeyboardNavigation.SetIsTabStop(buttons[i], i == selected);
+        }
+    }
+}
+
 /// <summary>A joined group with one selected segment, one tab stop and directional keyboard navigation.</summary>
 internal abstract class WorkspaceSegments : StackPanel
 {
@@ -20,7 +38,7 @@ internal abstract class WorkspaceSegments : StackPanel
     protected WorkspaceSegments(int count)
     {
         Orientation = Orientation.Horizontal;
-        AutomationProperties.SetControlTypeOverride(this, AutomationControlType.Group);
+        SegmentOperation.Describe(this);
         _buttons = new ToggleButton[count];
         for (int index = 0; index < count; index++)
         {
@@ -88,12 +106,7 @@ internal abstract class WorkspaceSegments : StackPanel
         index = Math.Clamp(index, 0, _buttons.Length - 1);
         bool changed = index != _selected;
         _selected = index;
-        for (int i = 0; i < _buttons.Length; i++)
-        {
-            ToggleButton button = _buttons[i];
-            button.IsChecked = i == index;
-            KeyboardNavigation.SetIsTabStop(button, i == index);
-        }
+        SegmentOperation.ApplySelection(_buttons, index);
         if (changed) SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
