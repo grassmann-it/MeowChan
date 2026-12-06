@@ -1,0 +1,18 @@
+{
+  "format": "meowchan-mascot",
+  "version": 1,
+  "meta": {
+    "id": "example.square-cat",
+    "name": "Square Cat",
+    "version": "1.0.0",
+    "author": "MeowChan",
+    "license": "CC0-1.0",
+    "credit": "Square Cat artwork for the MeowChan theme examples"
+  },
+  "slots": {
+    "light": "square-cat.png",
+    "dark": "square-cat.png",
+    "trayLight": "square-cat-tray.png",
+    "trayDark": "square-cat-tray.png"
+  }
+}
