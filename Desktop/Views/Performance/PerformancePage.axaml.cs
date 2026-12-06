@@ -45,6 +45,8 @@ public partial class PerformancePage : UserControl, IDisposable
         InitializeComponent();
         _pageMargin = PerformanceContent.Margin;
         PerformanceHelpButton.Source = () => new HelpContent(Texts.T("nav.performance"), [Texts.T("perf.footnote")], []);
+        ToolTip.SetShowOnDisabled(ExportTsvButton, true);
+        ToolTip.SetShowOnDisabled(ClearHistoryButton, true);
         ApplyIcons();
         ApplyLanguage();
         ApplyEmptyValues();
@@ -168,7 +170,9 @@ public partial class PerformancePage : UserControl, IDisposable
         {
             CpuCardTitle, MemoryCardTitle, DiskCardTitle, VerificationCardTitle,
             WorkersCardTitle, DownloadsCardTitle, ThreadsCardTitle,
-            MemoryRssCaption, MemoryHeapCaption, DiskReadCaption, DiskWriteCaption
+            CpuCaption, MemoryRssCaption, MemoryHeapCaption, DiskReadCaption, DiskWriteCaption,
+            RecheckRateCaption, RecheckPendingCaption, RecheckRoundCaption, RecheckBudgetCaption,
+            WorkersCountCaption, WorkersRamCaption, DownloadsActiveCaption, ThreadsProcessCaption
         })
             ToolTip.SetTip(label, label.Text);
 
@@ -181,6 +185,7 @@ public partial class PerformancePage : UserControl, IDisposable
             end.Text = now;
 
         if (_formatStatus is { } formatStatus) PerformanceStatus.Text = formatStatus();
+        RefreshActionTooltips();
     }
 
     private void ApplyEmptyValues()
@@ -197,10 +202,26 @@ public partial class PerformancePage : UserControl, IDisposable
         RecheckBudgetProgress.Value = 0;
         SetVerificationBadge(Texts.T("perf.recheck.state.idle"), BadgeTone.Neutral);
         PhasesSummaryText.Text = Texts.T("perf.phases.none");
-        ExportTsvButton.IsEnabled = false;
-        ClearHistoryButton.IsEnabled = false;
+        ApplyActionStates(canExport: false, canClear: false);
         string span = PerformanceUnits.HistorySpanAxis(Config.PerfHistorySamplesDefault, Config.PerfSampleIntervalMsDefault);
         ApplyAxisSpan(span);
+    }
+
+    private void ApplyActionStates(bool canExport, bool canClear)
+    {
+        ExportTsvButton.IsEnabled = !_exporting && canExport;
+        ClearHistoryButton.IsEnabled = !_exporting && canClear;
+        RefreshActionTooltips();
+    }
+
+    private void RefreshActionTooltips()
+    {
+        string? exportReason = !ExportTsvButton.IsEnabled && !_exporting ? Texts.T("perf.export.empty") : null;
+        string? clearReason = !ClearHistoryButton.IsEnabled && !_exporting ? Texts.T("perf.recording.waiting") : null;
+        ToolTip.SetTip(ExportTsvButton, exportReason);
+        AutomationProperties.SetHelpText(ExportTsvButton, exportReason);
+        ToolTip.SetTip(ClearHistoryButton, clearReason);
+        AutomationProperties.SetHelpText(ClearHistoryButton, clearReason);
     }
 
     /// <summary>Updates all live numbers, verification progress indicators, and sparklines from a hub snapshot.</summary>
@@ -213,15 +234,14 @@ public partial class PerformancePage : UserControl, IDisposable
         string span = PerformanceUnits.HistorySpanAxis(snapshot.HistoryCapacity, snapshot.SampleIntervalMs);
         ApplyAxisSpan(span);
 
-        ExportTsvButton.IsEnabled = !_exporting && snapshot.CanExport;
-        ClearHistoryButton.IsEnabled = !_exporting && (snapshot.HasBaseline || snapshot.SampleCount > 0 || snapshot.CompletedMinutesCount > 0);
-
         if (!snapshot.HasBaseline)
         {
             ApplyEmptyValues();
             ApplyAxisSpan(span);
             return;
         }
+
+        ApplyActionStates(snapshot.CanExport, snapshot.HasBaseline || snapshot.SampleCount > 0 || snapshot.CompletedMinutesCount > 0);
 
         PerformanceLiveSample latest = snapshot.Latest;
         RecordingSummaryText.Text = Texts.T(
@@ -513,8 +533,7 @@ public partial class PerformancePage : UserControl, IDisposable
         }
 
         _exporting = true;
-        ExportTsvButton.IsEnabled = false;
-        ClearHistoryButton.IsEnabled = false;
+        ApplyActionStates(canExport: false, canClear: false);
         CancelAndDisposeExport();
         _exportCancellation = new CancellationTokenSource();
         CancellationToken token = _exportCancellation.Token;
@@ -545,8 +564,7 @@ public partial class PerformancePage : UserControl, IDisposable
                 if (_canApplySnapshot?.Invoke() != false) Apply(latest);
                 else
                 {
-                    ExportTsvButton.IsEnabled = latest.CanExport;
-                    ClearHistoryButton.IsEnabled = latest.HasBaseline || latest.SampleCount > 0 || latest.CompletedMinutesCount > 0;
+                    ApplyActionStates(latest.CanExport, latest.HasBaseline || latest.SampleCount > 0 || latest.CompletedMinutesCount > 0);
                 }
             }
         }
