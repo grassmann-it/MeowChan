@@ -11,65 +11,126 @@ namespace MeowChan.DesktopTests;
 public sealed class WindowMaterialTests
 {
     [Theory]
-    [InlineData("Off", "Windows", "None")]
-    [InlineData("Automatic", "Windows", "Mica,AcrylicBlur,Blur,Transparent,None")]
-    [InlineData("Mica", "Windows", "Mica,AcrylicBlur,Blur,Transparent,None")]
-    [InlineData("MicaAlt", "Windows", "Mica,AcrylicBlur,Blur,Transparent,None")]
-    [InlineData("Acrylic", "Windows", "AcrylicBlur,Blur,Transparent,None")]
-    [InlineData("Blur", "Windows", "Blur,Transparent,None")]
-    [InlineData("Transparent", "Windows", "Transparent,None")]
-    [InlineData("Automatic", "Mac", "AcrylicBlur,Transparent,None")]
-    [InlineData("Blur", "Mac", "AcrylicBlur,Transparent,None")]
-    [InlineData("Transparent", "Mac", "Transparent,None")]
-    [InlineData("MicaAlt", "Linux", "Blur,Transparent,None")]
-    [InlineData("Acrylic", "Linux", "Blur,Transparent,None")]
-    [InlineData("Automatic", "Other", "Transparent,None")]
-    public void OrderedHintsAndVideoOverride(string mode, string platform, string expected)
+    [InlineData("Off", "Windows", false, false, false, false, "None")]
+    [InlineData("Mica", "Windows", true, true, false, false, "Mica,AcrylicBlur,Blur,None")]
+    [InlineData("Mica", "Windows", false, true, false, false, "None")]
+    [InlineData("Acrylic", "Windows", true, true, false, false, "AcrylicBlur,Blur,None")]
+    [InlineData("Acrylic", "Windows", false, true, false, false, "AcrylicBlur,Blur,None")]
+    [InlineData("Acrylic", "Windows", false, false, false, false, "None")]
+    [InlineData("Blur", "Windows", false, true, false, false, "Blur,None")]
+    [InlineData("Blur", "Mac", false, false, false, false, "AcrylicBlur,None")]
+    [InlineData("Transparent", "Linux", false, false, false, true, "Transparent,None")]
+    [InlineData("Transparent", "Linux", false, false, false, false, "None")]
+    [InlineData("Automatic", "Windows", true, true, false, false, "Mica,AcrylicBlur,Blur,None")]
+    [InlineData("Automatic", "Windows", false, true, false, false, "AcrylicBlur,Blur,None")]
+    [InlineData("Automatic", "Windows", false, false, false, false, "Blur,None")]
+    [InlineData("Automatic", "Mac", false, false, false, false, "AcrylicBlur,None")]
+    [InlineData("Automatic", "Linux", false, false, true, false, "Blur,None")]
+    [InlineData("Automatic", "Linux", false, false, false, false, "None")]
+    [InlineData("MicaAlt", "Windows", true, true, false, false, "None")]
+    [InlineData("Mica", "Mac", false, false, false, false, "None")]
+    [InlineData("Mica", "Linux", false, false, true, true, "None")]
+    public void OrderedHintsHonorAvailability(string mode, string platform, bool windows11, bool acrylic, bool kwin, bool composited, string expected)
     {
-        var requested = Enum.Parse<WindowMaterialMode>(mode);
-        var system = Enum.Parse<WindowMaterialPlatform>(platform);
-        Assert.Equal(expected, string.Join(",", WindowMaterialPolicy.Hints(requested, system, hasVideo: false)));
-        Assert.Equal(WindowTransparencyLevel.None, Assert.Single(WindowMaterialPolicy.Hints(requested, system, hasVideo: true)));
+        var capabilities = new WindowMaterialCapabilities(Enum.Parse<WindowMaterialPlatform>(platform), windows11, acrylic, kwin, composited);
+        IReadOnlyList<WindowTransparencyLevel> hints = WindowMaterialPolicy.Hints(Enum.Parse<WindowMaterialMode>(mode), capabilities);
+        Assert.Equal(expected, string.Join(",", hints));
     }
 
     [Fact]
-    public void ActualLevelDistinguishesUnavailableMicaAltAndNativeMacBlur()
+    public void EffectiveLevelIgnoresUnrequestedTranslucency()
     {
-        Assert.False(WindowMaterialPolicy.IsFallback(WindowMaterialMode.Mica, WindowMaterialPlatform.Windows, WindowTransparencyLevel.Mica));
-        Assert.True(WindowMaterialPolicy.IsFallback(WindowMaterialMode.MicaAlt, WindowMaterialPlatform.Windows, WindowTransparencyLevel.Mica));
-        Assert.False(WindowMaterialPolicy.IsFallback(WindowMaterialMode.Blur, WindowMaterialPlatform.Mac, WindowTransparencyLevel.AcrylicBlur));
-        Assert.True(WindowMaterialPolicy.IsFallback(WindowMaterialMode.Acrylic, WindowMaterialPlatform.Mac, WindowTransparencyLevel.AcrylicBlur));
-        Assert.True(WindowMaterialPolicy.IsFallback(WindowMaterialMode.Automatic, WindowMaterialPlatform.Linux, WindowTransparencyLevel.Transparent));
-        Assert.True(WindowMaterialPolicy.IsFallback(WindowMaterialMode.Transparent, WindowMaterialPlatform.Linux, WindowTransparencyLevel.None));
-        Assert.False(WindowMaterialPolicy.IsTranslucent(WindowTransparencyLevel.None));
+        var mica = WindowMaterialPolicy.Hints(WindowMaterialMode.Mica, new WindowMaterialCapabilities(WindowMaterialPlatform.Windows, Windows11: true, WindowsAcrylic: true));
+        Assert.Equal(WindowTransparencyLevel.Mica, WindowMaterialPolicy.EffectiveLevel(mica, WindowTransparencyLevel.Mica));
+        Assert.Equal(WindowTransparencyLevel.None, WindowMaterialPolicy.EffectiveLevel(mica, WindowTransparencyLevel.Transparent));
+        Assert.Equal(WindowTransparencyLevel.None, WindowMaterialPolicy.EffectiveLevel(mica, WindowTransparencyLevel.None));
+
+        var transparent = WindowMaterialPolicy.Hints(WindowMaterialMode.Transparent, new WindowMaterialCapabilities(WindowMaterialPlatform.Linux, X11Composited: true));
+        Assert.Equal(WindowTransparencyLevel.Transparent, WindowMaterialPolicy.EffectiveLevel(transparent, WindowTransparencyLevel.Transparent));
+        Assert.Equal(WindowTransparencyLevel.None, WindowMaterialPolicy.EffectiveLevel(transparent, WindowTransparencyLevel.Mica));
     }
 
     [Fact]
-    public void TintChangesShellColorNotContentOpacity()
+    public void UnavailableExplainsEachGrayedOutLevel()
     {
-        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 80, 30);
-        Assert.Equal(Color.FromArgb(204, 60, 30, 0), WindowMaterialPolicy.ShellTint(Colors.Black, Color.FromRgb(200, 100, 0), settings));
-        Assert.Equal(Colors.Black, WindowMaterialPolicy.ShellTint(Colors.Black, Colors.Red, settings with { Tint = 0, Opacity = 100 }));
+        var win11 = new WindowMaterialCapabilities(WindowMaterialPlatform.Windows, Windows11: true, WindowsAcrylic: true);
+        var win10 = new WindowMaterialCapabilities(WindowMaterialPlatform.Windows);
+        var mac = new WindowMaterialCapabilities(WindowMaterialPlatform.Mac);
+        var linux = new WindowMaterialCapabilities(WindowMaterialPlatform.Linux, KWinBlur: true, X11Composited: true);
+        var linuxPlain = new WindowMaterialCapabilities(WindowMaterialPlatform.Linux);
+        var other = new WindowMaterialCapabilities(WindowMaterialPlatform.Other);
+
+        Assert.Equal(WindowMaterialUnavailable.None, win11.Unavailable(WindowMaterialMode.Off));
+        Assert.Equal(WindowMaterialUnavailable.LaterRelease, win11.Unavailable(WindowMaterialMode.MicaAlt));
+        Assert.Equal(WindowMaterialUnavailable.Windows11, win10.Unavailable(WindowMaterialMode.Mica));
+        Assert.Equal(WindowMaterialUnavailable.WindowsComposition, win10.Unavailable(WindowMaterialMode.Acrylic));
+        Assert.Equal(WindowMaterialUnavailable.MacVibrancyOnly, mac.Unavailable(WindowMaterialMode.Mica));
+        Assert.Equal(WindowMaterialUnavailable.None, mac.Unavailable(WindowMaterialMode.Blur));
+        Assert.Equal(WindowMaterialUnavailable.NeedsKWin, linuxPlain.Unavailable(WindowMaterialMode.Blur));
+        Assert.Equal(WindowMaterialUnavailable.NeedsCompositor, linuxPlain.Unavailable(WindowMaterialMode.Transparent));
+        Assert.Equal(WindowMaterialUnavailable.None, linux.Unavailable(WindowMaterialMode.Blur));
+        Assert.Equal(WindowMaterialUnavailable.Platform, other.Unavailable(WindowMaterialMode.Mica));
+    }
+
+    [Fact]
+    public void PreferencesOnlyWantBackdropWhenNotOffAndNotFullyOpaque()
+    {
+        Assert.False(new WindowMaterialPreferences(WindowMaterialMode.Off, 80, true, true).WantsBackdrop);
+        Assert.True(new WindowMaterialPreferences(WindowMaterialMode.Mica, 80, true, true).WantsBackdrop);
+        Assert.False(new WindowMaterialPreferences(WindowMaterialMode.Mica, 100, true, true).WantsBackdrop);
+        Assert.True(new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, true, true).WantsBackdrop);
     }
 
     [Theory]
-    [InlineData("{}", "Off", 90, 8)]
-    [InlineData("""{"WindowMaterial":" micaALT ","WindowMaterialOpacity":0,"WindowMaterialTint":999}""", "MicaAlt", 80, 30)]
-    [InlineData("""{"WindowMaterial":"2","WindowMaterialOpacity":101,"WindowMaterialTint":-1}""", "Off", 100, 0)]
-    [InlineData("""{"WindowMaterial":{},"WindowMaterialOpacity":null,"WindowMaterialTint":"15","VideoVolume":59}""", "Off", 90, 8)]
-    public void ConfigDefaultsAndNormalizesWithoutInvalidatingTheProfile(string json, string mode, int opacity, int tint)
+    [InlineData(" micaALT ", "MicaAlt")]
+    [InlineData("2", "Off")]
+    [InlineData(null, "Off")]
+    [InlineData("bogus", "Off")]
+    [InlineData("", "Off")]
+    public void ParseOnlyAcceptsNamedModes(string? input, string expected) =>
+        Assert.Equal(expected, WindowMaterialPreferences.Parse(input).ToString());
+
+    [Fact]
+    public void EnvironmentPausesFullscreenContrastSaverThenBatteryOrRemote()
+    {
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 80, true, DisableOnBatteryOrRdp: true);
+        Assert.Equal(WindowMaterialPause.Fullscreen, new WindowMaterialEnvironment(false, false, false, false).Pause(settings, fullscreen: true));
+        Assert.Equal(WindowMaterialPause.HighContrast, new WindowMaterialEnvironment(true, true, true, true).Pause(settings, fullscreen: false));
+        Assert.Equal(WindowMaterialPause.PowerSaver, new WindowMaterialEnvironment(false, true, true, true).Pause(settings, fullscreen: false));
+        Assert.Equal(WindowMaterialPause.Battery, new WindowMaterialEnvironment(false, false, true, true).Pause(settings, fullscreen: false));
+        Assert.Equal(WindowMaterialPause.RemoteSession, new WindowMaterialEnvironment(false, false, false, true).Pause(settings, fullscreen: false));
+        Assert.Equal(WindowMaterialPause.None, new WindowMaterialEnvironment(false, false, false, false).Pause(settings, fullscreen: false));
+
+        var keepOnBattery = settings with { DisableOnBatteryOrRdp = false };
+        Assert.Equal(WindowMaterialPause.None, new WindowMaterialEnvironment(false, false, true, true).Pause(keepOnBattery, fullscreen: false));
+    }
+
+    [Fact]
+    public void ConfigDefaultsAreOptInAndClampToConceptBounds()
+    {
+        var config = new Config();
+        Assert.Equal("Off", config.WindowMaterial);
+        Assert.Equal(WindowMaterialPreferences.OpacityDefault, config.WindowMaterialOpacity);
+        Assert.True(config.WindowMaterialGrain);
+        Assert.True(config.DisableEffectsOnBatteryOrRdp);
+    }
+
+    [Theory]
+    [InlineData("""{"WindowMaterial":" micaALT ","WindowMaterialOpacity":0,"WindowMaterialGrain":false}""", "MicaAlt", 50, false)]
+    [InlineData("""{"WindowMaterial":"2","WindowMaterialOpacity":101}""", "Off", 100, true)]
+    [InlineData("""{"WindowMaterial":{}}""", "Off", 80, true)]
+    public void ConfigNormalizesInvalidMaterialWithoutInvalidatingTheProfile(string json, string mode, int opacity, bool grain)
     {
         Config config = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
         Assert.Equal(mode, config.WindowMaterial);
         Assert.Equal(opacity, config.WindowMaterialOpacity);
-        Assert.Equal(tint, config.WindowMaterialTint);
-        if (json.Contains("VideoVolume", StringComparison.Ordinal)) Assert.Equal(59, config.VideoVolume);
+        Assert.Equal(grain, config.WindowMaterialGrain);
     }
 
     [Fact]
     public void MaterialSurvivesAllConfigCopiesAndPortableExport()
     {
-        var expected = new WindowMaterialPreferences(WindowMaterialMode.Blur, 87, 12);
+        var expected = new WindowMaterialPreferences(WindowMaterialMode.Blur, 87, true, false);
         Config source = new();
         expected.ApplyTo(source);
         Config fullCopy = new(), settingsCopy = new();
@@ -79,6 +140,21 @@ public sealed class WindowMaterialTests
         Config portable = SettingsTransfer.Export(source, "1.2.0").Deserialize(ConfigJsonContext.Default.Config)!;
         foreach (Config copy in new[] { source.Clone(), fullCopy, settingsCopy, serialized, portable })
             Assert.Equal(expected, WindowMaterialPreferences.FromConfig(copy));
+    }
+
+    [Fact]
+    public void ContrastSafeAlphaTurnsOffMaterialAtFullOpacityAndNeverUnderfillsTheFloor()
+    {
+        var full = new WindowMaterialPreferences(WindowMaterialMode.Mica, 100, true, true);
+        Assert.Equal((byte)255, WindowMaterialPolicy.ContrastSafeAlpha(Colors.Black, full, Colors.White));
+
+        var half = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, false, true);
+        byte alpha = WindowMaterialPolicy.ContrastSafeAlpha(Colors.Black, half, Colors.White);
+        Assert.InRange(alpha, (byte)128, (byte)255);
+
+        // Grain widens the effective backdrop range, so it may raise (never lower) the required opacity.
+        byte grainy = WindowMaterialPolicy.ContrastSafeAlpha(Colors.Black, half with { Grain = true }, Colors.White);
+        Assert.True(grainy >= alpha, "grain must not reduce the required opacity");
     }
 
     [Theory]
@@ -102,7 +178,7 @@ public sealed class WindowMaterialTests
 public sealed class WindowMaterialEditorTests
 {
     [Fact]
-    public void DraftIsLiveWithoutMutatingConfigAndSurvivesLocalizationUntilDiscarded() => BooruComponentDispatcher.Run(() =>
+    public void DraftTracksChangesAndUnavailableModesStayUnselectable() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable scope = AvaloniaLocator.EnterScope();
         AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
@@ -111,30 +187,40 @@ public sealed class WindowMaterialEditorTests
         Texts.SetLanguage("en");
         try
         {
-            Config config = new() { WindowMaterial = "Blur", WindowMaterialOpacity = 87, WindowMaterialTint = 12 };
+            Config config = new() { WindowMaterial = "Blur", WindowMaterialOpacity = 87, WindowMaterialGrain = true, DisableEffectsOnBatteryOrRdp = true };
             using SettingsEditor editor = new(config) { IsAvailable = true };
+
+            // The saved mode stays in the draft even when the current machine cannot render it.
+            Assert.Equal(WindowMaterialMode.Blur, editor.WindowMaterialDraft.Mode);
+            Assert.Equal(87, editor.WindowMaterialDraft.Opacity);
+
+            var micaAlt = editor.WindowMaterialChoices.Single(choice => choice.Value == "MicaAlt");
+            Assert.False(micaAlt.IsEnabled);
+            editor.SelectedWindowMaterial = micaAlt;
+            Assert.NotEqual(WindowMaterialMode.MicaAlt, editor.WindowMaterialDraft.Mode);
+
             int changes = 0;
             editor.WindowMaterialDraftChanged += () => changes++;
-            editor.SelectedWindowMaterial = editor.WindowMaterialChoices.Single(choice => choice.Value == "MicaAlt");
             editor.WindowMaterialOpacity = 95;
-            editor.WindowMaterialTint = 20;
+            editor.WindowMaterialGrain = false;
+            editor.DisableEffectsOnBatteryOrRdp = false;
             Assert.Equal(3, changes);
-            Assert.True(editor.HasUnsavedChanges);
+            Assert.Equal(new WindowMaterialPreferences(WindowMaterialMode.Blur, 95, false, false), editor.WindowMaterialDraft);
             Assert.Equal("Blur", config.WindowMaterial);
-            editor.ShowWindowMaterialLevel(WindowTransparencyLevel.Transparent, hasVideo: false);
+            Assert.Equal(87, config.WindowMaterialOpacity);
+
+            editor.ShowWindowMaterialState(new WindowMaterialState(WindowTransparencyLevel.Transparent, Fallback: true));
             Assert.Equal("Active: Transparent (fallback)", editor.WindowMaterialStatus);
-            editor.ShowWindowMaterialLevel(WindowTransparencyLevel.Transparent, hasVideo: true);
-            Assert.Equal("Opaque for video · Avalonia reports: Transparent", editor.WindowMaterialStatus);
+            editor.ShowWindowMaterialState(new WindowMaterialState(WindowTransparencyLevel.None, Pause: WindowMaterialPause.Battery));
+            Assert.Equal("Opaque · Battery power", editor.WindowMaterialStatus);
 
             Texts.SetLanguage("de");
-            Assert.Equal(3, changes);
-            Assert.Equal(new WindowMaterialPreferences(WindowMaterialMode.MicaAlt, 95, 20), editor.WindowMaterialDraft);
-            Assert.Contains("Für Video deckend", editor.WindowMaterialStatus);
+            Assert.Contains("Akkubetrieb", editor.WindowMaterialStatus);
+            Assert.Equal(new WindowMaterialPreferences(WindowMaterialMode.Blur, 95, false, false), editor.WindowMaterialDraft);
+
             editor.CancelChanges();
             Assert.Equal(WindowMaterialPreferences.FromConfig(config), editor.WindowMaterialDraft);
             Assert.False(editor.HasUnsavedChanges);
-            editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
-            Assert.Equal(WindowMaterialPreferences.FromConfig(new Config()), editor.WindowMaterialDraft);
         }
         finally { Texts.Initialize(); Texts.SetLanguage("en"); }
     });
