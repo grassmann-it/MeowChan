@@ -101,6 +101,7 @@ public sealed class StatusStripTooltipPolishTests : IDisposable
         DownloadWindowFixture.Run(fixture =>
         {
             MainWindow window = fixture.Window;
+            window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
             Border inspector = fixture.Find<Border>("WorkspaceInspector");
             GridSplitter splitter = fixture.Find<GridSplitter>("WorkspaceInspectorSplitter");
 

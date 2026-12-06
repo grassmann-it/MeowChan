@@ -41,11 +41,13 @@ public partial class MainWindow
         _workspaceInspectorWidth = _config.DownloadsInspectorDockWidth;
         _workspaceInitialized = true;
         _workspaceRefresh = new CoalescedUiUpdate(RefreshWorkspace);
+        InitializeDownloadsDock();
         UrlList.CollectionChanged += OnWorkspaceCollectionChanged;
         BoardsList.CollectionChanged += OnWorkspaceCollectionChanged;
         Texts.Changed += OnWorkspaceLanguageChanged;
         SizeChanged += OnWorkspaceSizeChanged;
         WorkspaceBody.SizeChanged += OnWorkspaceBodySizeChanged;
+        WorkspaceContentGrid.SizeChanged += OnWorkspaceContentSizeChanged;
         ThemeRuntime.FollowApplied(this, UpdateWorkspaceLayout);
         ActualThemeVariantChanged += OnWorkspaceThemeVariantChanged;
         DownloadsListHeader.SizeChanged += OnDownloadsWatcherHeaderSizeChanged;
@@ -96,6 +98,7 @@ public partial class MainWindow
         Texts.Changed -= OnWorkspaceLanguageChanged;
         SizeChanged -= OnWorkspaceSizeChanged;
         WorkspaceBody.SizeChanged -= OnWorkspaceBodySizeChanged;
+        WorkspaceContentGrid.SizeChanged -= OnWorkspaceContentSizeChanged;
         ActualThemeVariantChanged -= OnWorkspaceThemeVariantChanged;
         DownloadsListHeader.SizeChanged -= OnDownloadsWatcherHeaderSizeChanged;
         ShellActionErrorBanner.PropertyChanged -= OnShellFeedbackVisibilityChanged;
@@ -118,6 +121,11 @@ public partial class MainWindow
     {
         UpdateWorkspaceLayout();
         KeepSelectedDownloadVisible();
+    }
+
+    private void OnWorkspaceContentSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) UpdateWorkspaceLayout();
     }
 
     private void OnDownloadsWatcherHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
@@ -228,6 +236,7 @@ public partial class MainWindow
                 }
                 _appliedWorkspaceMode = mode;
                 InspectorPreviewTabs.SelectedIndex = _config.GetLayoutProfile(mode).InspectorShowsMedia ? 1 : 0;
+                if (_downloadsDockActive) DownloadsDock.SelectTab(DockPreviewTab(InspectorPreviewTabs.SelectedIndex));
                 _workViews.Set(view);
                 ApplyArchiveModePreferences();
             }
@@ -426,7 +435,7 @@ public partial class MainWindow
 
     private void RefreshDetailsToggleIcon()
     {
-        bool visible = WorkspaceInspector.IsVisible;
+        bool visible = DownloadsDetailsVisible;
         DetailsToggleButton.IsChecked = visible;
         CommandBindings.ApplyLabeled(DetailsToggleButton, "thread.details", Texts.T("detail.title"),
             tip => visible ? Texts.T("action.hideDetails") + " · " + EscapeKeyDisplay() : tip);
@@ -469,6 +478,7 @@ public partial class MainWindow
         {
             InspectorSummaryScroll.IsVisible = InspectorFooter.IsVisible = false;
             InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorPreviewHeader.IsVisible = _inspectorPostsWanted = false;
+            ApplyInspectorSplit();
             SetInspectorRepliesVisible(false);
             SizeInspectorSummary();
             ClearInspectorPreviews();
@@ -493,7 +503,7 @@ public partial class MainWindow
         BoardRow[] boards = selected is BoardRow ? SelectedBoards() : [];
         int count = threads.Length + boards.Length;
         bool single = count == 1;
-        if (!WorkspaceInspector.IsVisible)
+        if (!DownloadsDetailsVisible)
         {
             RefreshInspectorPreviews(selected, single);
             return;
@@ -507,11 +517,14 @@ public partial class MainWindow
         RefreshInspectorPreviews(selected, single);
         if (selected == null)
         {
+            RefreshDownloadsDockHeading(Texts.T("detail.title"), string.Empty);
+            InspectorActionRow.IsVisible = false;
             BindInspectorCopyValues(null, null, null);
             RefreshInspectorOptions([], false);
             return;
         }
 
+        InspectorActionRow.IsVisible = true;
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
         InspectorSourceDetails.IsVisible = single && (_inspectorSourceDetailsOpen || !isThread);
@@ -543,6 +556,9 @@ public partial class MainWindow
             source = status = error = context = string.Empty;
         }
         if (single && _session.Projection.IsPaused) status = Texts.T("work.paused");
+        string dockTitle = single && selected is ThreadRow lead && !string.IsNullOrWhiteSpace(lead.Title)
+            ? title + " · #" + lead.ThreadId : title;
+        RefreshDownloadsDockHeading(dockTitle, status);
         InspectorTitle.Text = title;
         ToolTip.SetTip(InspectorTitle, title);
         InspectorSource.Text = source;
@@ -636,10 +652,13 @@ public partial class MainWindow
     private void SetInspectorStatusTone(bool error, ThreadRow? thread)
     {
         InspectorStatusTone tone = ResolveInspectorStatusTone(_session.Projection.IsPaused || _isClosing, error, thread);
-        InspectorStatusChip.Classes.Set("workspace-status-error", tone == InspectorStatusTone.Error);
-        InspectorStatusChip.Classes.Set("workspace-status-warning", tone == InspectorStatusTone.Warning);
-        InspectorStatusChip.Classes.Set("workspace-status-success", tone == InspectorStatusTone.Success);
-        InspectorStatusChip.Classes.Set("workspace-status-accent", tone == InspectorStatusTone.Accent);
+        foreach (Border chip in new[] { InspectorStatusChip, DownloadsDockStatusChip })
+        {
+            chip.Classes.Set("workspace-status-error", tone == InspectorStatusTone.Error);
+            chip.Classes.Set("workspace-status-warning", tone == InspectorStatusTone.Warning);
+            chip.Classes.Set("workspace-status-success", tone == InspectorStatusTone.Success);
+            chip.Classes.Set("workspace-status-accent", tone == InspectorStatusTone.Accent);
+        }
     }
 
     private void OnWorkspaceThemeVariantChanged(object? sender, EventArgs e) => UpdateWorkspaceLayout();
@@ -653,7 +672,7 @@ public partial class MainWindow
             Grid content = WorkspaceContentGrid;
             Border inspector = WorkspaceInspector;
             GridSplitter splitter = WorkspaceInspectorSplitter;
-            bool narrow = Bounds.Width > 0 && Bounds.Width < 1120;
+            bool narrow = Bounds.Width > 0 && Bounds.Width < ThreadPreviewRules.NarrowWidth;
             bool shortWindow = Bounds.Height > 0 && Bounds.Height < 760;
             WorkView view = ConfiguredWorkView;
             bool barebones = WorkViewDensity.Compact(view);
@@ -690,8 +709,20 @@ public partial class MainWindow
             content.MinHeight = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + headerHeight + ThreadsDataGrid.RowHeight + 2 : 0;
             ColumnDefinition inspectorColumn = content.ColumnDefinitions[2];
             _workspaceNarrowLayout = narrow;
-            bool visible = IsDownloadsWatcherTab ? _downloadsWatcherDetailsOpen
-                : narrow ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
+            ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(_config.ThreadPreviewPlacement, Bounds.Width,
+                UseNarrowInspectorVisibility ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible, IsDownloadsWatcherTab);
+            if (IsDownloadsWatcherTab)
+            {
+                ApplyDownloadsDockLayout(active: false);
+                DownloadsDock.Suppressed = true;
+            }
+            else
+            {
+                DownloadsDock.Suppressed = false;
+                ApplyDownloadsDockLayout(slot == ThreadPreviewSlot.Bottom);
+            }
+            bool visible = IsDownloadsWatcherTab ? _downloadsWatcherDetailsOpen : slot == ThreadPreviewSlot.Right
+                || (_downloadsDockActive && !narrow && !_summaryInDownloadsDock && !DownloadsDock.Plan.IsFull && !DownloadsDock.Plan.IsOverlay);
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;
@@ -731,12 +762,12 @@ public partial class MainWindow
             Grid.SetColumn(inspector, narrow ? 0 : 2);
             Grid.SetColumnSpan(inspector, narrow ? 3 : 1);
             inspector.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-            inspector.Width = narrow ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0, 320) : double.NaN;
+            inspector.Width = narrow ? Math.Clamp(Bounds.Width - body.Margin.Left - body.Margin.Right, 0, Config.DownloadsInspectorDockWidthDefault) : double.NaN;
             // Watcher Details stays clickable in the tabs row when its inspector is open.
             inspector.Margin = narrow && IsDownloadsWatcherTab ? new Thickness(0, DownloadsListHeader.Bounds.Height, 0, 0) : default;
             content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);
             inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
-            inspectorColumn.MaxWidth = docked ? Config.DownloadsInspectorDockWidthMaximum : double.PositiveInfinity;
+            inspectorColumn.MaxWidth = docked ? ThreadPreviewRules.MaximumDockWidth(content.Bounds.Width) : double.PositiveInfinity;
             inspectorColumn.Width = new GridLength(docked ? _workspaceInspectorWidth : 0);
             content.RowDefinitions[1].Height = new GridLength(0);
             RefreshDetailsToggleIcon();
@@ -744,24 +775,27 @@ public partial class MainWindow
         finally { _updatingWorkspaceLayout = false; }
     }
 
-    // MR-06: double-click on the dock grip alternates the compact default and the wide reading step.
-    // Any other dragged width jumps to Wide first; the column change feeds the shared width persistence.
-    internal static double NextInspectorDockWidth(double current) =>
-        Math.Abs(current - Config.DownloadsInspectorDockWidthWide) < 0.5
-            ? Config.DownloadsInspectorDockWidthDefault
-            : Config.DownloadsInspectorDockWidthWide;
+    internal static double NextInspectorDockWidth(double current, double contentWidth)
+    {
+        double maximum = ThreadPreviewRules.MaximumDockWidth(contentWidth);
+        double wide = Math.Min(Config.DownloadsInspectorDockWidthWide, maximum);
+        double reading = Math.Min(Config.DownloadsInspectorDockWidthReading, maximum);
+        if (reading > wide && Math.Abs(current - wide) < 0.5) return reading;
+        if (Math.Abs(current - reading) < 0.5 || Math.Abs(current - Config.DownloadsInspectorDockWidthReading) < 0.5) return Math.Min(Config.DownloadsInspectorDockWidthDefault, maximum);
+        return wide;
+    }
 
     private void OnInspectorSplitterDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (!WorkspaceInspectorSplitter.IsEffectivelyVisible) return;
         e.Handled = true;
-        WorkspaceContentGrid.ColumnDefinitions[2].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth));
+        WorkspaceContentGrid.ColumnDefinitions[2].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth, WorkspaceContentGrid.Bounds.Width));
     }
 
     private void OpenWorkspaceDetails()
     {
         if (!_workspaceInitialized || GetWorkspaceSelection() == null) return;
-        if (_workspaceNarrowLayout) _workspaceNarrowInspectorVisible = true;
+        if (UseNarrowInspectorVisibility) _workspaceNarrowInspectorVisible = true;
         else _workspaceInspectorVisible = true;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
@@ -777,7 +811,7 @@ public partial class MainWindow
 
     private void ToggleWorkspaceDetails()
     {
-        bool closing = WorkspaceInspector.IsVisible;
+        bool closing = DownloadsDetailsVisible;
         if (IsDownloadsWatcherTab)
         {
             if (!closing) ShowDownloadsWatcherDetails();
@@ -792,9 +826,10 @@ public partial class MainWindow
             }
             return;
         }
-        if (closing && WorkspaceInspector.IsKeyboardFocusWithin) DownloadList(DownloadsTabs.SelectedIndex == 1).Focus();
-        if (_workspaceNarrowLayout) _workspaceNarrowInspectorVisible = !_workspaceNarrowInspectorVisible;
-        else _workspaceInspectorVisible = !_workspaceInspectorVisible;
+        if (closing && (WorkspaceInspector.IsKeyboardFocusWithin || DownloadsDock.IsFocusWithinDock))
+            DownloadList(DownloadsTabs.SelectedIndex == 1).Focus();
+        if (UseNarrowInspectorVisibility) _workspaceNarrowInspectorVisible = !closing;
+        else _workspaceInspectorVisible = !closing;
         UpdateWorkspaceLayout();
         RefreshWorkspace();
         if (!closing) RequestInspectorPostFocus();

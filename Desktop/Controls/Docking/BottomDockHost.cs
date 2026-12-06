@@ -1,5 +1,4 @@
 using System;
-using Avalonia.Data;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -8,12 +7,10 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
@@ -37,6 +34,7 @@ internal sealed class BottomDockHost : Decorator
     private readonly Grid _dockGrid;
     private readonly BottomDockTabStrip _tabStrip;
     private readonly Border _headerRule;
+    private readonly Border _header = new() { IsVisible = false };
     private readonly Border _bodyHost;
     private readonly BottomDockGrip _grip;
 
@@ -107,13 +105,14 @@ internal sealed class BottomDockHost : Decorator
 
         _dockGrid = new Grid
         {
-            RowDefinitions = new RowDefinitions("0,Auto,0,*"),
-            Children = { _grip, _tabStrip, _headerRule, _bodyHost }
+            RowDefinitions = new RowDefinitions("0,Auto,Auto,0,*"),
+            Children = { _grip, _header, _tabStrip, _headerRule, _bodyHost }
         };
         Grid.SetRow(_grip, 0);
-        Grid.SetRow(_tabStrip, 1);
-        Grid.SetRow(_headerRule, 2);
-        Grid.SetRow(_bodyHost, 3);
+        Grid.SetRow(_header, 1);
+        Grid.SetRow(_tabStrip, 2);
+        Grid.SetRow(_headerRule, 3);
+        Grid.SetRow(_bodyHost, 4);
 
         _dockFrame = new Border
         {
@@ -146,6 +145,16 @@ internal sealed class BottomDockHost : Decorator
     {
         get => _mainSlot.Child;
         set => _mainSlot.Child = value;
+    }
+
+    internal Control? OpenHeader
+    {
+        get => _header.Child;
+        set
+        {
+            _header.Child = value;
+            _header.IsVisible = value != null && Plan.IsBodyOpen;
+        }
     }
 
     internal BottomDockLimits Limits
@@ -510,7 +519,7 @@ internal sealed class BottomDockHost : Decorator
     private void RefreshText()
     {
         _tabStrip.RefreshText();
-        _grip.RefreshText();
+        _grip.SetText(Texts.T("bottomDock.resize"), Texts.T("bottomDock.resizeHint"));
     }
 
     private void OnTabStripActivated(string tabId)
@@ -579,7 +588,7 @@ internal sealed class BottomDockHost : Decorator
             bool wasHidden = _wish.Mode == DockMode.Hidden;
             if (wasHidden) _wish = _wish with { Mode = DockMode.Rail };
             changed = wasHidden || !_overlayOpen;
-            if (FitContext != null)
+            if (FitContext != null || KeepOverlayOnUnpin?.Invoke() == true)
             {
                 changed |= _wish.Mode != DockMode.Pinned;
                 _wish = _wish with { Mode = DockMode.Pinned };
@@ -678,7 +687,8 @@ internal sealed class BottomDockHost : Decorator
         _grip.IsVisible = Plan.ShowsGrip;
         _dockGrid.RowDefinitions[0].Height = new GridLength(Plan.ShowsGrip ? BottomDockPlan.GripHeight : 0);
         _headerRule.IsVisible = Plan.IsBodyOpen;
-        _dockGrid.RowDefinitions[2].Height = new GridLength(Plan.IsBodyOpen ? 1 : 0);
+        _dockGrid.RowDefinitions[3].Height = new GridLength(Plan.IsBodyOpen ? 1 : 0);
+        _header.IsVisible = _header.Child != null && Plan.IsBodyOpen;
 
         _activeTabId = ResolveActiveTabId(_activeTabId);
         _tabStrip.UpdateState(Plan.Placement.Mode, _activeTabId);
@@ -988,7 +998,7 @@ internal sealed class BottomDockHost : Decorator
         return tab is { IsVisible: true } ? tab : null;
     }
 
-    private sealed class BottomDockGrip : GridSplitter
+    private sealed class BottomDockGrip : PanelResizeGrip
     {
         private readonly BottomDockHost _host;
         private (double Origin, double StartExtent, double PreservedWishExtent)? _drag;
@@ -999,61 +1009,15 @@ internal sealed class BottomDockHost : Decorator
             Name = "BottomDockGrip";
             Classes.Add("bottom-dock-grip");
             Classes.Add("tip-above");
-            Focusable = true;
-            ZIndex = 2;
             ResizeDirection = GridResizeDirection.Rows;
             Height = BottomDockPlan.GripHeight;
             VerticalAlignment = VerticalAlignment.Top;
             HorizontalAlignment = HorizontalAlignment.Stretch;
-            Template = new FuncControlTemplate<GridSplitter>((_, _) => new Border
+            ResetRequested = () =>
             {
-                [!Border.BackgroundProperty] = new TemplateBinding(BackgroundProperty)
-            });
-            AttachedToVisualTree += (_, _) =>
-            {
-                if (Cursor != null) return;
-                try { Cursor = new Cursor(StandardCursorType.SizeNorthSouth); }
-                catch (Exception error) when (error is InvalidOperationException or NullReferenceException) { }
+                StopDrag();
+                _host.ResetToDefaultHeight();
             };
-        }
-
-        protected override Type StyleKeyOverride => typeof(GridSplitter);
-
-        internal void RefreshText()
-        {
-            string name = Texts.T("bottomDock.resize");
-            string hint = Texts.T("bottomDock.resizeHint");
-            AutomationProperties.SetName(this, name);
-            AutomationProperties.SetHelpText(this, hint);
-            ToolTip.SetTip(this, name + "\n" + hint);
-        }
-
-        public override void Render(DrawingContext context)
-        {
-            base.Render(context);
-            string token = IsFocused ? "Workspace.Accent"
-                : IsPointerOver ? "Workspace.ControlBorder"
-                : "Workspace.Border";
-            if (this.TryFindResource(token, ActualThemeVariant, out object? value) && value is IBrush brush)
-            {
-                double lineHeight = IsFocused ? 2 : 1;
-                context.FillRectangle(brush, new Rect(0, 0, Bounds.Width, lineHeight));
-
-                double pillWidth = Math.Min(WorkspaceMetrics.InputHeight, Math.Max(0, Bounds.Width - WorkspaceMetrics.Space16));
-                if (pillWidth > 0)
-                {
-                    double pillHeight = IsFocused ? 3 : 2;
-                    Rect pill = new((Bounds.Width - pillWidth) / 2.0, (Bounds.Height - pillHeight) / 2.0, pillWidth, pillHeight);
-                    context.DrawRectangle(brush, null, new RoundedRect(pill, pillHeight / 2.0));
-                }
-            }
-        }
-
-        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
-        {
-            base.OnPropertyChanged(change);
-            if (change.Property == IsFocusedProperty || change.Property == IsPointerOverProperty)
-                InvalidateVisual();
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -1083,20 +1047,6 @@ internal sealed class BottomDockHost : Decorator
                     e.Handled = true;
                     break;
             }
-        }
-
-        protected override void OnPointerPressed(PointerPressedEventArgs e)
-        {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.KeyModifiers != KeyModifiers.None) return;
-            Focus(NavigationMethod.Pointer);
-            if (e.ClickCount == 2)
-            {
-                StopDrag();
-                _host.ResetToDefaultHeight();
-                e.Handled = true;
-                return;
-            }
-            base.OnPointerPressed(e);
         }
 
         protected override void OnDragStarted(VectorEventArgs e)

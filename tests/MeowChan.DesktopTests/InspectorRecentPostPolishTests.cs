@@ -81,6 +81,36 @@ public sealed class InspectorRecentPostPolishTests
     });
 
     [Fact]
+    public void TheConfiguredExcerptLinesApplyToExistingAndNewRows() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        InspectorRecentPostList list = new();
+        Window window = new() { Width = 480, Height = 400, Content = list };
+        InspectorRecentPost post = new("1", "Post 1", "", "First excerpt", "Full text", "");
+        try
+        {
+            list.SetPosts([post]);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            TextBlock Excerpt(int index, string text) => Assert.IsType<ListBoxItem>(list.ContainerFromIndex(index))
+                .GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == text);
+
+            Assert.Equal(3, Excerpt(0, post.Excerpt).MaxLines);
+            list.SetExcerptLines(8);
+            Assert.Equal(8, Excerpt(0, post.Excerpt).MaxLines);
+            InspectorRecentPost later = post with { Id = "2", Excerpt = "Second excerpt" };
+            list.SetPosts([post, later]);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(8, Excerpt(1, later.Excerpt).MaxLines);
+            list.SetExcerptLines(1);
+            Assert.Equal(1, Excerpt(1, later.Excerpt).MaxLines);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void RecentPostRowUsesMutedCenteredDisclosureReplyGapsDynamicCardRadiusAndReadIcon() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

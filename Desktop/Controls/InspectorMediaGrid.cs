@@ -36,6 +36,7 @@ internal sealed class InspectorMediaGrid : ListBox
 
     protected override Type StyleKeyOverride => typeof(ListBox);
     internal event Action<GalleryEntry, ListBoxItem>? OpenRequested;
+    internal Func<GalleryEntry, bool>? InspectPostRequested { get; set; }
 
     public InspectorMediaGrid()
     {
@@ -211,7 +212,7 @@ internal sealed class InspectorMediaGrid : ListBox
             && ContainerFromIndex(SelectedIndex) is ListBoxItem origin)
         {
             e.Handled = true;
-            OpenRequested?.Invoke(entry, origin);
+            if (e.Key != Key.Enter || InspectPostRequested?.Invoke(entry) != true) OpenRequested?.Invoke(entry, origin);
         }
     }
 

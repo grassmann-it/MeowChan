@@ -21,6 +21,7 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
     internal IReadOnlyList<InspectorRecentPost> DockPosts => Opening is { } op ? [op.Row, .. Recent] : Recent;
 
     private const int PostTextLimit = 65536;
+    private const int ExcerptTextLimit = 2048;
 
     internal static ReaderPostVerdict[]? Classify(ArchivedThreadView thread, CompiledPostFilters filters, CancellationToken token, bool mediaOnly = false, ReaderQuoteGraph? graph = null)
     {
@@ -40,7 +41,7 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         index >= 0 && (verdicts == null || verdicts[index].Visibility == ReaderPostVisibility.Shown);
 
     internal static InspectorPostProjection Build(ArchivedThreadView thread, ReaderPostVerdict[]? verdicts, int limit,
-        ReaderDateStyle dateStyle, ReaderSpoilerMode spoilers, CancellationToken token, bool complete = true)
+        ReaderDateStyle dateStyle, ReaderSpoilerMode spoilers, CancellationToken token, bool complete = true, string? includePostId = null)
     {
         string? openingId = ArchivePresentation.OpeningPostId(thread);
         int openingIndex = openingId == null ? -1 : thread.FindPostIndex(openingId);
@@ -66,21 +67,30 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         {
             token.ThrowIfCancellationRequested();
             if (index == openingIndex || !IsShown(verdicts, index)) continue;
-            CapturedPost post = thread.Posts[index];
-            string number = Texts.T("reader.postNumber", post.PostId);
-            string date = Posted(post);
-            recent.Add(DockRow(post, date.Length == 0 ? number : number + " · " + date,
-                () => BodyDocument(thread, verdicts, post, complete)));
+            recent.Add(RecentRow(thread.Posts[index]));
         }
 
+        if (includePostId != null && opening?.Post.PostId != includePostId && recent.All(post => post.Id != includePostId))
+        {
+            int index = thread.FindPostIndex(includePostId);
+            if (IsShown(verdicts, index)) recent.Add(RecentRow(thread.Posts[index]));
+        }
         return new InspectorPostProjection(opening, recent);
+
+        InspectorRecentPost RecentRow(CapturedPost post)
+        {
+            string number = Texts.T("reader.postNumber", post.PostId);
+            string date = Posted(post);
+            return DockRow(post, date.Length == 0 ? number : number + " · " + date,
+                () => BodyDocument(thread, verdicts, post, complete));
+        }
 
         InspectorRecentPost DockRow(CapturedPost post, string metadata, Func<ReaderBodyDocument> body)
         {
             int mediaCount = post.Attachments?.Count(ThreadMediaPositions.Includes) ?? 0;
             string text = LimitText(VisibleText(post.Html, spoilers)).Trim();
             return new InspectorRecentPost(post.PostId, metadata, ReaderDateText.PostedFull(post.PostedAt),
-                ArchivePage.ShortenText(text, 2, 160), text, Texts.T("detail.mediaCount", mediaCount),
+                ArchivePage.ShortenText(text, Config.InspectorExcerptLinesMaximum, ExcerptTextLimit), text, Texts.T("detail.mediaCount", mediaCount),
                 new Lazy<ReaderBodyDocument>(body));
         }
 

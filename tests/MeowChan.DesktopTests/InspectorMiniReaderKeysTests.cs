@@ -148,7 +148,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible);
         Assert.True(row.IsFocused);
         Press(window, Key.Escape);
-        Assert.Empty(window.GetVisualDescendants().OfType<BottomDockHost>());
+        Assert.False(window.DownloadsDock.Plan.IsVisible);
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
     });
@@ -227,7 +227,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(Details(row).IsVisible);
         Assert.True(panel.IsVisible);
         Press(window, Key.Escape);
-        Assert.Empty(window.GetVisualDescendants().OfType<BottomDockHost>());
+        Assert.False(window.DownloadsDock.Plan.IsVisible);
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
     });
@@ -338,6 +338,67 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible && Details(row).IsVisible);
     });
 
+    [Fact]
+    public void TheReadingLayoutFollowsThePostAndOpensItsCurrentMedia() => RunAsync(async (window, downloads, recent) =>
+    {
+        BooruReviewTestPlatform.Resize(window, 1920);
+        Border panel = downloads.Find<Border>("WorkspaceInspector");
+        if (!panel.IsVisible) downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.Layout();
+        ColumnDefinition width = downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
+        width.Width = new GridLength(880);
+        ReaderMediaSidebar media = window.InspectorSplitMedia;
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        List<string?> followed = new();
+        recent.CurrentPostChanged += (post, _) => followed.Add(post?.Id);
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "six posts in the reading layout");
+        Assert.Equal("43", recent.OpenPostId);
+        Assert.Same(recent.PreviewGate, window.InspectorSplitPreviewGate);
+        Assert.Equal(0, window.InspectorSplitMediaCount);
+        Assert.False(media.Open.IsEnabled);
+        Assert.True(recent.FocusPosts());
+        downloads.Layout();
+
+        Press(window, Key.Down);
+        Assert.Equal("105", recent.OpenPostId);
+        Press(window, Key.Down);
+        Assert.Equal("104", recent.OpenPostId);
+        Assert.Contains("105", followed);
+        Assert.Contains("104", followed);
+        await UntilAsync(downloads, () => window.InspectorSplitMediaCount == 3 && window.InspectorSplitCurrent?.Post?.PostId == "104", "the media of the selected post");
+        ListBoxItem row = Row(recent, "104");
+        Assert.True(row.IsFocused && Details(row).IsEffectivelyVisible);
+        Assert.False(Media(row).IsVisible);
+        Assert.Same(recent.PreviewGate, Media(row).PreviewGate);
+
+        GalleryEntryKey first = window.InspectorSplitCurrent!.EntryKey;
+        Press(window, Key.Right);
+        Assert.Equal(2, window.InspectorSplitPosition);
+        Assert.NotEqual(first, window.InspectorSplitCurrent!.EntryKey);
+        Press(window, Key.Left);
+        Assert.Equal(first, window.InspectorSplitCurrent!.EntryKey);
+        Press(window, Key.Right);
+        GalleryEntryKey second = window.InspectorSplitCurrent!.EntryKey;
+        Press(window, Key.Space);
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } entry }
+            && entry.EntryKey == second, "the gallery at the second image");
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible && window.InspectorSplitCurrent?.EntryKey == second && row.IsFocused,
+            "the same image after closing the gallery");
+
+        width.Width = new GridLength(320);
+        downloads.Layout();
+        Assert.False(recent.SplitMode);
+        await UntilAsync(downloads, () => Media(row).IsEffectivelyVisible && Media(row).ImageCount == 3, "inline media at 320 pixels");
+        width.Width = new GridLength(880);
+        await UntilAsync(downloads, () => recent.SplitMode && window.InspectorSplitMediaCount == 3, "separate media at reading width");
+        Assert.True(recent.FocusPosts());
+        downloads.Layout();
+        Press(window, Key.Escape);
+        Assert.False(panel.IsVisible);
+        Assert.Equal("104", recent.OpenPostId);
+    });
+
     private static bool DetailsTabFocused(DownloadWindowFixture downloads) =>
         downloads.Find<TabControl>("InspectorPreviewTabs").IsKeyboardFocusWithin;
 
@@ -381,6 +442,52 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible);
     }
 
+    [Fact]
+    public void MediaGridEnterJumpsToTheAttachmentInTheDownloadsDock() => RunAsync(async (window, downloads, recent) =>
+    {
+        BooruReviewTestPlatform.Resize(window, 800);
+        downloads.Find<TabControl>("InspectorPreviewTabs").SelectedIndex = 1;
+        downloads.CallWindow("OpenWorkspaceDetails");
+        InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        await UntilAsync(downloads, () => window.DownloadsDock.Plan.IsBodyOpen && media.IsEffectivelyVisible && media.ItemCount == 6,
+            "the six media tiles in the bottom dock");
+        int index = media.Items.OfType<GalleryEntry>().ToList().FindIndex(entry => entry.Post?.PostId == "104" && entry.Attachment?.Position == 2);
+        Assert.True(index >= 0);
+        GalleryEntry expected = Assert.IsType<GalleryEntry>(media.Items[index]);
+        media.ScrollIntoView(index);
+        downloads.Layout();
+        media.SelectedIndex = index;
+        Assert.True(Assert.IsType<ListBoxItem>(media.ContainerFromIndex(index)).Focus());
+
+        Press(window, Key.Enter);
+
+        await UntilAsync(downloads, () => recent.SplitMode && recent.OpenPostId == "104"
+            && window.InspectorSplitCurrent?.EntryKey == expected.EntryKey, "the post and its second attachment");
+        Assert.Equal(MainWindow.DockPostsTab, window.DownloadsDock.ActiveTabId);
+        Assert.Equal(2, window.InspectorSplitPosition);
+        Assert.False(downloads.Find<ContentControl>("GalleryHost").IsVisible);
+    });
+
+    [Fact]
+    public void TheSplitOffersInlineVideoOnlyWhileTheSavedVideoIsCurrent() => RunAsync(async (window, downloads, recent) =>
+    {
+        BooruReviewTestPlatform.Resize(window, 1920);
+        downloads.CallWindow("OpenWorkspaceDetails");
+        downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(880);
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "posts beside media");
+        Assert.True(recent.FocusPosts());
+        downloads.Layout();
+        Press(window, Key.Down);
+        await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Kind == SavedMediaKind.Video
+            && window.InspectorSplitVideo.IsOffered && window.InspectorSplitVideo.Activator.IsEffectivelyVisible, "the inline play control");
+        Assert.Null(window.InspectorSplitVideo.Player);
+        Assert.True(recent.IsKeyboardFocusWithin);
+
+        Press(window, Key.Down);
+        await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Kind == SavedMediaKind.Image, "the next post’s image");
+        Assert.False(window.InspectorSplitVideo.IsOffered);
+    }, videoOnNewestPost: true);
+
     private static int Index(ListBox recent, string id) => recent.Items.OfType<InspectorRecentPost>().ToList().FindIndex(post => post.Id == id);
 
     private static ListBoxItem Row(ListBox recent, string id)
@@ -400,7 +507,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
     // The real shell over a captured thread: the opening post (43), three text replies and three replies with one, two and three images.
     // The newest reply is first in the list: 105, 104, 103, 102, 101.
-    private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise)
+    private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise,
+        bool videoOnNewestPost = false)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -422,7 +530,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 // Six images in one media directory; every attachment matches its asset by id and URL (a legacy capture).
                 (CapturedAttachment a, CapturedAttachment b, CapturedAttachment c, CapturedAttachment d, CapturedAttachment e, CapturedAttachment f)
-                    = await MediaAsync(media);
+                    = await MediaAsync(media, videoOnNewestPost);
                 DateTimeOffset posted = new(2026, 12, 6, 7, 0, 0, TimeSpan.Zero);
                 CapturedPost[] posts =
                 [
@@ -466,7 +574,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     private static async Task<(CapturedAttachment A, CapturedAttachment B, CapturedAttachment C, CapturedAttachment D, CapturedAttachment E,
-        CapturedAttachment F)> MediaAsync(string directory)
+        CapturedAttachment F)> MediaAsync(string directory, bool videoOnNewestPost)
     {
         Dictionary<string, object> entries = new();
         List<CapturedAttachment> attachments = new();
@@ -475,8 +583,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         int[] positions = [1, 2, 1, 2, 3, 1];
         for (int i = 0; i < names.Length; i++)
         {
-            string name = names[i];
-            byte[] bytes = BooruUiFixtures.Png(i + 1);
+            bool video = videoOnNewestPost && i == names.Length - 1;
+            string name = video ? "f.webm" : names[i];
+            byte[] bytes = video ? await File.ReadAllBytesAsync(VideoFixturePath()) : BooruUiFixtures.Png(i + 1);
             await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
             string url = "https://fixture.invalid/" + name;
             string identifier = (601 + i).ToString();
@@ -492,6 +601,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             JsonSerializer.Serialize(new { Version = 1, Entries = entries }));
         return (attachments[0], attachments[1], attachments[2], attachments[3], attachments[4], attachments[5]);
     }
+
+    private static string VideoFixturePath([System.Runtime.CompilerServices.CallerFilePath] string sourceFile = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourceFile)!, "../Fixtures/gallery-playback-vp8.webm"));
 
     private sealed class OfflineTransport : HttpMessageHandler
     {

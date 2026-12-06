@@ -52,11 +52,15 @@
   **Settings → Interface**, and use your own mascot (with a required license) in
   the header and tray. Limits sit under **Settings → Storage and limits**.
   Theme sharing through the marketplace comes later.
-- The Downloads details panel became a mini reader: open a recent post in
-  place with its media over the full panel width, step through images with ←/→,
-  open the gallery with Space, follow `>>` quotes inline and see replies. The
-  panel can be widened to 720 px (double-click its edge to switch between 320
-  and 560 px). Advanced preview settings are under the panel's settings gear.
+- The Downloads mini reader in **Details** has a **Read + media** layout with
+  posts on the left and large media on the right. Resize or collapse the preview,
+  adjust the post-list share and set the excerpt length in **Preview settings**.
+  The details column ranges from 288 to 1200 px as space permits. Double-click
+  its edge to cycle through 320, 560 and 880 px. Automatic placement puts the
+  preview below Downloads under 1120 px of window width. Choose Right or Bottom
+  in **Preview settings**. The bottom dock remembers its height and has a
+  **Details** tab. The split plays saved videos inline and shows file details
+  and tags. Enter in the media grid jumps to the file’s post when the split fits.
 - Reader find has options for case, whole word and regular expressions,
   post filters (with media, with replies, own tags, author or post ID), F3 and
   Shift+F3, a result list and a search history (**Find history size**, default
@@ -291,7 +295,7 @@
   full wording in the tooltip and screen-reader name. Optional actions such as
   **Export** and **Retry missing media** move into **More** first when space
   runs out, then labels give way from right to left; the details column can be
-  widened up to 600 pixels. The Booru gallery toolbar likewise labels its
+  widened up to 1200 pixels. The Booru gallery toolbar likewise labels its
   open-post and new-window actions while the bar has room.
 - The ten preview languages are stored compressed in the app and load only when
   you choose them.

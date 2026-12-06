@@ -9,7 +9,6 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
-using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -34,8 +33,8 @@ internal static class DownloadsInspectorChecks
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
             var previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
             var recent = window.FindControl<InspectorRecentPostList>("InspectorRecentList")!;
-            Require(previews.SelectedIndex == 0 && !window.GetVisualDescendants().OfType<BottomDockHost>().Any()
-                && inspector.IsVisualAncestorOf(recent), "The right Details panel must show Posts without a bottom dock.");
+            Require(previews.SelectedIndex == 0 && window.DownloadsDock.Plan is { IsVisible: false, ReservedHeight: 0 }
+                && inspector.IsVisualAncestorOf(recent), "The right Details panel must show Posts while the bottom dock stays hidden.");
             await Program.WaitUntilAsync(() => recent.ItemCount == 10 && OpeningRow() is { } row && HasBitmap(row), Details);
             var openingMedia = Part<InspectorPostMediaView>(OpeningRow()!, "RecentPostMedia");
             Require(openingMedia.IsEffectivelyVisible && openingMedia.Bounds.Width >= OpeningRow()!.Bounds.Width * .8 - 1,
@@ -43,7 +42,7 @@ internal static class DownloadsInspectorChecks
             var workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
             var splitter = window.FindControl<GridSplitter>("WorkspaceInspectorSplitter")!;
             Require(splitter.IsEffectivelyVisible && splitter.ResizeBehavior == GridResizeBehavior.PreviousAndNext
-                && workspace.ColumnDefinitions[2].MinWidth == 288 && workspace.ColumnDefinitions[2].MaxWidth == 720,
+                && workspace.ColumnDefinitions[2].MinWidth == 288 && workspace.ColumnDefinitions[2].MaxWidth == ThreadPreviewRules.MaximumDockWidth(workspace.Bounds.Width),
                 "The docked inspector splitter did not constrain the details column.");
             Require(Part<TextBlock>(OpeningRow()!, "RecentPostSubject").Text == "Alpine light",
                 "The opening post subject was not shown.");
@@ -216,10 +215,10 @@ internal static class DownloadsInspectorChecks
             splitter.Focus();
             try
             {
-                splitter.KeyboardIncrement = 500;
+                splitter.KeyboardIncrement = 1200;
                 Press(splitter, Key.Left);
                 window.UpdateLayout();
-                Require(Math.Abs(detailsColumn.ActualWidth - 720) < 1, "Left arrow did not widen details to the dock maximum.");
+                Require(Math.Abs(detailsColumn.ActualWidth - ThreadPreviewRules.MaximumDockWidth(workspace.Bounds.Width)) < 1, "Left arrow did not widen details to the dock maximum.");
                 Press(splitter, Key.Right);
                 window.UpdateLayout();
                 Require(Math.Abs(detailsColumn.ActualWidth - 288) < 1, "Right arrow did not narrow details to the dock minimum.");

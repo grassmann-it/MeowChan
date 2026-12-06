@@ -4,6 +4,9 @@ using System.Text.Json.Serialization;
 
 namespace MeowChan;
 
+[JsonConverter(typeof(InspectorSplitModeConverter))]
+public enum InspectorSplitMode { Auto, On, Off }
+
 public partial class Config
 {
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
@@ -17,9 +20,13 @@ public partial class Config
     // MR-05: lines of a quoted post shown inside an opened post, and how many answering posts its "Replies" line lists before "+n more".
     internal const int InspectorQuoteLinesDefault = 6, InspectorQuoteLinesMinimum = 2, InspectorQuoteLinesMaximum = 20;
     internal const int InspectorReplyRefsDefault = 12, InspectorReplyRefsMinimum = 4, InspectorReplyRefsMaximum = 48;
-    // MR-06 (Tom 06.12.2026): the dock reads up to 720; the splitter's double-click alternates Default and Wide.
+    internal const int InspectorSplitPostsPercentDefault = 42, InspectorSplitPostsPercentMinimum = 30, InspectorSplitPostsPercentMaximum = 70;
+    internal const int InspectorExcerptLinesDefault = 3, InspectorExcerptLinesMinimum = 1, InspectorExcerptLinesMaximum = 8;
     internal const double DownloadsInspectorDockWidthDefault = 320, DownloadsInspectorDockWidthMinimum = 288,
-        DownloadsInspectorDockWidthMaximum = 720, DownloadsInspectorDockWidthWide = 560;
+        DownloadsInspectorDockWidthMaximum = 1200, DownloadsInspectorDockWidthWide = 560, DownloadsInspectorDockWidthReading = 880;
+    private int _inspectorSplitPostsPercent = InspectorSplitPostsPercentDefault;
+    private int _inspectorExcerptLines = InspectorExcerptLinesDefault;
+    private InspectorSplitMode _inspectorSplitMode;
     private double _downloadsInspectorDockWidth = DownloadsInspectorDockWidthDefault;
     private int _inspectorPostLimit = InspectorPostLimitDefault;
     private int _inspectorHeaderPercent = InspectorHeaderPercentDefault;
@@ -49,6 +56,24 @@ public partial class Config
     {
         get => _inspectorHeaderPercent;
         set => _inspectorHeaderPercent = Math.Clamp(value, InspectorHeaderPercentMinimum, InspectorHeaderPercentMaximum);
+    }
+
+    public InspectorSplitMode InspectorSplitMode
+    {
+        get => _inspectorSplitMode;
+        set => _inspectorSplitMode = Enum.IsDefined(value) ? value : InspectorSplitMode.Auto;
+    }
+
+    public int InspectorSplitPostsPercent
+    {
+        get => _inspectorSplitPostsPercent;
+        set => _inspectorSplitPostsPercent = Math.Clamp(value, InspectorSplitPostsPercentMinimum, InspectorSplitPostsPercentMaximum);
+    }
+
+    public int InspectorExcerptLines
+    {
+        get => _inspectorExcerptLines;
+        set => _inspectorExcerptLines = Math.Clamp(value, InspectorExcerptLinesMinimum, InspectorExcerptLinesMaximum);
     }
 
     public int InspectorMediaHeightPercent
@@ -102,4 +127,22 @@ internal sealed class DownloadsInspectorDockWidthConverter : JsonConverter<doubl
 
     public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options) =>
         writer.WriteNumberValue(value);
+}
+
+internal sealed class InspectorSplitModeConverter : JsonConverter<InspectorSplitMode>
+{
+    public override bool HandleNull => true;
+
+    public override InspectorSplitMode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String && Enum.TryParse(reader.GetString(), ignoreCase: true, out InspectorSplitMode mode)
+            && Enum.IsDefined(mode)) return mode;
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)
+            && Enum.IsDefined((InspectorSplitMode)value)) return (InspectorSplitMode)value;
+        reader.Skip();
+        return InspectorSplitMode.Auto;
+    }
+
+    public override void Write(Utf8JsonWriter writer, InspectorSplitMode value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
 }

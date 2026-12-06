@@ -38,6 +38,7 @@ internal sealed class InspectorPostMediaView : Panel
     private Func<(double MaxHeight, int Strip)>? _limits;
     private Func<GalleryEntry, Size, double, InspectorPostMediaPreload?>? _takePreload;
     private int _current;
+    private Size _measuredSize;
     private bool _paused = true;
 
     private int _maximumPreviewPixels = Config.SidebarPreviewMaximumPixelsDefault;
@@ -55,8 +56,11 @@ internal sealed class InspectorPostMediaView : Panel
     /// <summary>The current image changed (Left and Right).</summary>
     internal event Action? CurrentChanged;
 
+    internal ThumbnailDecodeGate? PreviewGate => _previewGate;
     internal int SlotCount => _slots.Count;
     internal int ImageCount => _entries.Count;
+    internal int CurrentPosition => _entries.Count == 0 ? 0 : _current + 1;
+    internal bool FillPane { get; set; }
     internal IReadOnlyList<InspectorMediaCell> Cells => _cells;
     /// <summary>The image Space opens in the gallery.</summary>
     internal GalleryEntry? Current => _entries.Count == 0 ? null : _entries[Math.Clamp(_current, 0, _entries.Count - 1)];
@@ -120,17 +124,18 @@ internal sealed class InspectorPostMediaView : Panel
         return true;
     }
 
-    private int VisibleCount(int strip) => _entries.Count < 3 ? _entries.Count : 1 + Math.Min(_entries.Count - 1, strip);
+    private int VisibleCount(int strip) => !FillPane && _entries.Count < 3
+        ? _entries.Count : 1 + Math.Min(_entries.Count - 1, strip);
 
     /// <summary>
     /// The display order of <paramref name="count"/> images while image <paramref name="current"/> is the current one (MR-04): the current
     /// image first, the others after it around the end of the post. So the large cell (from three images on) always shows the current image
-    /// and the strip the rest. One or two images keep their places: two are shown alike, the current one carries the bar.
+    /// and the strip the rest. In a post row, two images are shown alike and the current one carries the bar.
     /// </summary>
-    internal static int[] DisplayOrder(int count, int current)
+    internal static int[] DisplayOrder(int count, int current, bool singleLargeImage = false)
     {
         int[] order = new int[Math.Max(0, count)];
-        int start = count < 3 ? 0 : Math.Clamp(current, 0, count - 1);
+        int start = count <= 0 || (count < 3 && !singleLargeImage) ? 0 : Math.Clamp(current, 0, count - 1);
         for (int i = 0; i < order.Length; i++) order[i] = (start + i) % order.Length;
         return order;
     }
@@ -151,7 +156,7 @@ internal sealed class InspectorPostMediaView : Panel
         index = Math.Clamp(index, 0, _entries.Count - 1);
         if (index == _current) return;
         // Two equally large images only move the bar; from three on another image is the large one and the cells are rebuilt.
-        if (_entries.Count == 2 && _slots.Count == 2)
+        if (!FillPane && _entries.Count == 2 && _slots.Count == 2)
         {
             _slots[_current].Mark(false);
             _current = index;
@@ -191,37 +196,53 @@ internal sealed class InspectorPostMediaView : Panel
         if (_entries.Count == 0) return;
         int strip = _limits?.Invoke().Strip ?? Config.InspectorMediaStripDefault;
         int visible = VisibleCount(strip);
-        int[] order = DisplayOrder(_entries.Count, _current);
+        int[] order = DisplayOrder(_entries.Count, _current, FillPane);
+        int largeCount = FillPane ? 1 : InspectorPostMedia.LargeSlotCount(_entries.Count);
         for (int position = 0; position < visible; position++)
         {
             int index = order[position];
-            Slot slot = new(this, _entries[index], index, _entries.Count, position < InspectorPostMedia.LargeSlotCount(_entries.Count));
+            Slot slot = new(this, _entries[index], index, _entries.Count, position < largeCount);
             _slots.Add(slot);
             Children.Add(slot);
             slot.Refresh(_paused);
         }
-        if (_entries.Count == 2) _slots[_current].Mark(true);
+        if (!FillPane && _entries.Count == 2) _slots[_current].Mark(true);
         if (_entries.Count >= 3 && _entries.Count > visible) _slots[^1].ShowMoreBadge(_entries.Count - visible);
         IsVisible = true;
         InvalidateMeasure();
     }
 
-    private IReadOnlyList<InspectorMediaCell> ComputeCells(double width)
+    internal void RefreshStripLimit()
+    {
+        if (_entries.Count > 0 && _slots.Count != VisibleCount(_limits?.Invoke().Strip ?? Config.InspectorMediaStripDefault))
+            Rebuild();
+    }
+
+    private IReadOnlyList<InspectorMediaCell> ComputeCells(Size available)
     {
         (double maxHeight, int strip) = _limits?.Invoke() ?? (480, Config.InspectorMediaStripDefault);
+        if (FillPane) return InspectorPostMediaLayout.ArrangeInPane(_entries.Count, available, strip);
         List<double?> aspects = new(_entries.Count);
         // A decoded bitmap knows its real shape when the capture did not record one.
         foreach (Slot slot in _slots)
             aspects.Add(InspectorPostMediaLayout.Aspect(slot.Entry.Attachment?.Width, slot.Entry.Attachment?.Height) ?? slot.BitmapAspect);
         // The layout counts every image of the post (the "+n" of the last strip tile); the hidden ones need no shape.
         while (aspects.Count < _entries.Count) aspects.Add(null);
-        return InspectorPostMediaLayout.Arrange(aspects, width, maxHeight, strip);
+        return InspectorPostMediaLayout.Arrange(aspects, available.Width, maxHeight, strip);
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : 320;
-        _cells = _slots.Count == 0 ? Array.Empty<InspectorMediaCell>() : ComputeCells(width);
+        double width = double.IsFinite(availableSize.Width) ? availableSize.Width : Config.DownloadsInspectorDockWidthDefault;
+        double height = double.IsFinite(availableSize.Height) ? availableSize.Height : 480;
+        _measuredSize = new Size(width, height);
+        MeasureSlots(_measuredSize);
+        return new Size(width, InspectorPostMediaLayout.Height(_cells));
+    }
+
+    private void MeasureSlots(Size size)
+    {
+        _cells = _slots.Count == 0 ? Array.Empty<InspectorMediaCell>() : ComputeCells(size);
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         for (int i = 0; i < _slots.Count; i++)
         {
@@ -229,13 +250,13 @@ internal sealed class InspectorPostMediaView : Panel
             else _slots[i].Relayout(default, scale);
             _slots[i].Measure(i < _cells.Count ? _cells[i].Bounds.Size : default);
         }
-        return new Size(width, InspectorPostMediaLayout.Height(_cells));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        if (FillPane && finalSize != _measuredSize) MeasureSlots(finalSize);
         for (int i = 0; i < _slots.Count; i++)
-            if (i < _cells.Count) _slots[i].Arrange(_cells[i].Bounds);
+            _slots[i].Arrange(i < _cells.Count ? _cells[i].Bounds : default);
         return finalSize;
     }
 

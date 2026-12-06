@@ -107,5 +107,19 @@ public sealed class InspectorPostMediaTests
         Assert.Equal(ThumbnailDecodeGate.InspectorPostMediaSlots, new ThumbnailDecodeGate(ThumbnailDecodeGate.InspectorPostMediaSlots).Free);
     }
 
+    [Fact]
+    public void TheReadingPaneGivesTheFullWidthToTheCurrentImageAndReservesSpaceForTheStrip()
+    {
+        Size pane = new(450, 490);
+        IReadOnlyList<InspectorMediaCell> cells = InspectorPostMediaLayout.ArrangeInPane(2, pane, 4);
+        Assert.Equal(new Rect(0, 0, 450, 398), cells[0].Bounds);
+        Assert.Equal(new Rect(0, 402, 88, 88), cells[1].Bounds);
+        Assert.Equal(new[] { 1, 0 }, InspectorPostMediaView.DisplayOrder(2, 1, singleLargeImage: true));
+        cells = InspectorPostMediaLayout.ArrangeInPane(8, new Size(300, 58), 4);
+        Assert.Equal(5, cells.Count);
+        Assert.Equal(3, cells[^1].HiddenAfter);
+        Assert.Equal(58, InspectorPostMediaLayout.Height(cells), 5);
+    }
+
     private sealed class Preview { }
 }

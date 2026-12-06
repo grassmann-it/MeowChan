@@ -41,11 +41,32 @@ internal static class InspectorPostMediaLayout
         }
         double large = FitHeight(width, aspects[0], maxHeight);
         cells.Add(new(0, new Rect(0, 0, width, large), 0));
+        AddStrip(cells, count, width, double.PositiveInfinity, stripLimit, large);
+        return cells;
+    }
+
+    internal static IReadOnlyList<InspectorMediaCell> ArrangeInPane(int count, Size available, int stripLimit)
+    {
+        if (count == 0 || available.Width <= 0 || available.Height <= 0) return Array.Empty<InspectorMediaCell>();
+        List<InspectorMediaCell> cells = new(Math.Min(count, Math.Max(1, stripLimit) + 1));
         int tiles = Math.Min(count - 1, Math.Max(1, stripLimit));
-        double tile = Math.Min(StripTileMaximum, Math.Max(0, (width - Gap * (tiles - 1)) / tiles));
+        double stripHeight = tiles == 0 || available.Height <= Gap ? 0
+            : Math.Min(StripTileHeight(available.Width, tiles), (available.Height - Gap) / 3);
+        double large = stripHeight > 0 ? Math.Max(0, available.Height - stripHeight - Gap) : available.Height;
+        cells.Add(new(0, new Rect(0, 0, available.Width, large), 0));
+        if (stripHeight > 0) AddStrip(cells, count, available.Width, stripHeight, stripLimit, large);
+        return cells;
+    }
+
+    private static double StripTileHeight(double width, int tiles) =>
+        Math.Min(StripTileMaximum, Math.Max(0, (width - Gap * (tiles - 1)) / tiles));
+
+    private static void AddStrip(List<InspectorMediaCell> cells, int count, double width, double maxHeight, int stripLimit, double large)
+    {
+        int tiles = Math.Min(count - 1, Math.Max(1, stripLimit));
+        double tile = Math.Min(maxHeight, StripTileHeight(width, tiles));
         for (int i = 0; i < tiles; i++)
             cells.Add(new(i + 1, new Rect(i * (tile + Gap), large + Gap, tile, tile), i == tiles - 1 ? count - 1 - tiles : 0));
-        return cells;
     }
 
     /// <summary>Total height the cells need.</summary>

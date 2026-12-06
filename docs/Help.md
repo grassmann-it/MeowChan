@@ -693,10 +693,10 @@ the watch; boards check differently, and that full wording stays in the tooltip
 and the screen-reader name. When space runs out, optional actions such as
 **Export** and **Retry missing media** (German: **Exportieren** and
 **Fehlende Medien laden**) move into **More** first; after that the labels give
-way from right to left. The action icons themselves always stay on the row, and
-the details column can be widened up to 720 pixels. Drag the edge to resize it;
-double-click the edge to switch between 320 and 560 pixels. The width is kept
-for the next start.
+way from right to left. The action icons themselves always stay on the row.
+Drag the edge to resize the details column from 288 to 1200 px, with at least
+480 px reserved for the Downloads list. Double-click the edge to cycle through
+320, 560 and 880 px as space permits. MeowChan remembers the width.
 
 Die Detailleiste der ausgewählten Beobachtung zeigt neben jedem Aktionssymbol
 eine Beschriftung, solange die Zeile Platz hat. **Prüfen** startet die nächste
@@ -704,10 +704,10 @@ Prüfung der Beobachtung; Boards prüfen anders, und diese vollständige
 Bezeichnung bleibt im Tooltip und im Screenreader-Namen. Wird der Platz knapp,
 wandern optionale Aktionen wie **Exportieren** und **Fehlende Medien laden**
 zuerst in **Mehr**; danach weichen die Beschriftungen von rechts nach links.
-Die Symbole selbst bleiben immer in der Zeile, und die Detailspalte lässt sich
-bis 720 Pixel breit ziehen. Ziehe am Rand, um die Breite zu ändern; ein
-Doppelklick auf den Rand wechselt zwischen 320 und 560 Pixeln. Die Breite
-bleibt für den nächsten Start erhalten.
+Die Symbole selbst bleiben immer in der Zeile. Ziehe am Rand, um die Detailspalte
+zwischen 288 und 1200 px zu verbreitern oder zu verschmälern. Für die Downloads-Liste
+bleiben mindestens 480 px frei. Ein Doppelklick auf den Rand wechselt je nach Platz
+durch 320, 560 und 880 px. MeowChan merkt sich die Breite.
 
 To save a single thread as it stands, enter its address in **Downloads**, open
 **⋯** beside the URL field and choose **Archive thread once**. If the field is
@@ -2136,36 +2136,85 @@ while an export is running. A separate folder picker handles its own Escape.
 
 ### Downloads mini reader
 
-**English:** The details panel of **Downloads** shows the recent posts of the
-selected thread (**Preview settings** under the gear set how many, the tile size
-and the heights). The URL and folder are folded away; open them from the **⋯**
-menu. Open a post to see its media over the full panel width: one image fills the
-width, two sit side by side, and from three images on a large first image is
-followed by a strip with **+n** on the last tile. **←/→** switch images, **Space**
-steps from closed to open to the gallery at the current image, **↑/↓**, **Home**
-and **End** change the post, **Enter** or a double-click opens it in the Reader,
-and **Esc** goes back one step. Click a `>>` quote to unfold the quoted post
-inline; the **Replies** row lists the posts that answer it. The panel is 320 px
-wide by default (288–720 px); double-click its edge to switch between 320 and
-560 px.
+**English:** The right-hand **Details** panel in **Downloads** has **Posts**,
+**Media** and **Replies** tabs. Drag the grip above the tabs to resize the
+details summary (default 30%, range 20–50%). **↑/↓** change it by five percentage
+points, **Home/End** select the limits and **Enter** or double-click resets it.
+**Collapse thread preview** folds the preview into its tab bar. The settings
+button offers **Lines per post** (default 3, range 1–8) and **Reading layout**.
+The panel's edge cycles through 320, 560 and 880 px on double-click, within a
+range of 288–1200 px as space permits.
 
-The **Posts**, **Media**, and **Replies** tabs are in the right-hand **Details**
-panel.
+In **Preview settings → Preview placement**, **Automatic** puts the preview
+below the Downloads list when the window is narrower than 1120 px. Choose
+**Right** for the side panel, which opens as a 320 px overlay in narrow windows,
+or **Bottom** to keep the preview below the list at every width. The bottom
+dock has a compact action bar and a **Details** tab. Drag its top grip to resize
+it, or use **↑/↓**, **Home/End**, and **Enter** to reset. Double-click also resets
+the height. MeowChan remembers the height, starting at 300 px, with a minimum
+pinned height of 160 px and a maximum of 70% of the available content height.
+The dock leaves at least 240 px for the list when pinned and opens as an overlay
+when the window is too short. Watcher details use their own panel.
 
-**Deutsch:** Der Detailbereich der **Downloads** zeigt die neuesten Posts des
-gewählten Threads (**Vorschau-Einstellungen** unter dem Zahnrad legen Anzahl,
-Kachelgröße und Höhen fest). URL und Ordner sind eingeklappt; öffne sie im Menü
-**⋯**. Öffne einen Post, um seine Medien über die volle Breite zu sehen: Ein Bild
-füllt die Breite, zwei stehen nebeneinander, ab drei Bildern folgt auf ein großes
-erstes Bild ein Streifen mit **+n** auf der letzten Kachel. **←/→** wechseln die
-Bilder, die **Leertaste** geht von geschlossen über geöffnet zur Galerie am
-aktuellen Bild, **↑/↓**, **Pos1** und **Ende** wechseln den Post, **Enter** oder ein
-Doppelklick öffnet ihn im Reader, und **Esc** geht eine Stufe zurück. Ein Klick auf
-ein `>>`-Zitat klappt den zitierten Post direkt auf; die Zeile **Antworten** listet
-die Posts, die darauf antworten. Der Bereich ist standardmäßig 320 px breit
-(288–720 px); ein Doppelklick auf den Rand wechselt zwischen 320 und 560 px.
+With **Read + media**, the selected post opens in the list on the left and its
+current medium appears large on the right, with a thumbnail strip for additional
+media. Use the play button to watch a saved video here, and **Info** to see
+file details and tags. **Automatic** uses this layout from 600 px of preview width. Choose
+**Posts beside media** to use it from 546 px, or **Media inside the post** for the
+stacked layout. Drag the divider to set **Post list width (%)** (default 42%,
+range 30–70%). **←/→** on the divider change its share by two percentage points,
+**Home/End** select the limits and **Enter** or double-click resets it.
 
-Die Tabs **Posts**, **Medien** und **Antworten** stehen rechts unter **Details**.
+In the post list, **↑/↓**, **Home** and **End** select a post. **←/→** switch
+media and **Space** opens the gallery at the current medium, including videos.
+In the stacked layout, **Space** first opens a closed post. **Enter** or a
+double-click opens the post in the Reader. Click a `>>` quote to unfold it inline
+and use **Replies** to see who answered. **Esc** first closes an inline quote.
+In the stacked layout, the next **Esc** closes the open post. **Esc** closes
+Details once no inner step remains. In the **Media** grid, **Enter** jumps to
+the selected file’s post when the split layout is available. Double-click
+opens the gallery.
+
+**Deutsch:** **Downloads → Details** zeigt rechts die Tabs **Posts**, **Medien**
+und **Antworten**. Ziehe den Griff über den Tabs, um den Anteil der Details zu
+ändern (Standard 30 %, Bereich 20–50 %). **↑/↓** ändern ihn um fünf Prozentpunkte,
+**Pos1/Ende** wählen die Grenzen und **Enter** oder Doppelklick stellt den Standard
+wieder her. **Thread-Vorschau einklappen** reduziert die Vorschau auf die Tableiste.
+Unter **Vorschau-Einstellungen** findest du **Zeilen je Post** (Standard 3, Bereich
+1–8) und **Leseaufbau**. Ein Doppelklick auf den Rand wechselt durch 320, 560 und
+880 px im verfügbaren Bereich von 288–1200 px.
+
+Unter **Vorschau-Einstellungen → Position der Vorschau** platziert
+**Automatisch** die Vorschau bei weniger als 1120 px Fensterbreite unter der
+Downloadliste. **Rechts** behält den seitlichen Bereich bei, bei schmalen
+Fenstern als 320 px breite Überlagerung. **Unten** öffnet die Vorschau bei
+jeder Breite unter der Liste. Das Dock hat eine kompakte Aktionsleiste und den
+Tab **Details**. Ziehe am oberen Griff oder nutze **↑/↓** und **Pos1/Ende**.
+**Enter** oder Doppelklick stellt die Standardhöhe wieder her. MeowChan
+speichert die Höhe. Der Standard beträgt 300 px, angeheftet sind mindestens
+160 px und höchstens 70 % der verfügbaren Inhaltshöhe möglich. Die Liste
+behält dabei mindestens 240 px. Bei zu geringer Fensterhöhe öffnet das Dock
+als Überlagerung. Details für Suchbeobachtungen haben ihren eigenen Bereich.
+
+In **Lesen + Medien** öffnet sich der gewählte Post links in der Liste. Das
+aktuelle Medium erscheint groß rechts, weitere Medien stehen im Vorschaustreifen.
+Über die Wiedergabetaste spielst du gespeicherte Videos direkt ab. **Info**
+zeigt Dateidaten und Tags. **Automatisch** verwendet diesen Aufbau ab 600 px Vorschaubreite. **Posts neben
+Medien** ist ab 546 px möglich. **Medien im Post** verwendet den gestapelten
+Aufbau. Am senkrechten Griff stellst du die **Breite der Postliste (%)** ein
+(Standard 42 %, Bereich 30–70 %). **←/→** am Griff ändern den Anteil um zwei
+Prozentpunkte, **Pos1/Ende** wählen die Grenzen und **Enter** oder Doppelklick
+stellt den Standard wieder her.
+
+In der Postliste wechseln **↑/↓**, **Pos1** und **Ende** den Post. **←/→** wechseln
+das Medium, und **Leertaste** öffnet die Galerie beim aktuellen Medium, auch bei
+Videos. Im gestapelten Aufbau öffnet **Leertaste** zuerst einen geschlossenen Post.
+**Enter** oder Doppelklick öffnet den Post im Reader. Ein Klick auf ein `>>`-Zitat
+blendet es direkt ein. **Antworten** zeigt, wer darauf geantwortet hat. **Esc**
+schließt zuerst ein eingeblendetes Zitat. Im gestapelten Aufbau schließt das nächste
+**Esc** den geöffneten Post. Sind diese Schritte erledigt, schließt **Esc** die
+Details. Im Raster unter **Medien** springt **Enter** zum Post der ausgewählten
+Datei, wenn der geteilte Leseaufbau verfügbar ist. Ein Doppelklick öffnet die Galerie.
 
 ### Gallery filmstrip / Filmstreifen in der Galerie
 

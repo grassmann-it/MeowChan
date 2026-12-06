@@ -1043,14 +1043,13 @@ public sealed class ConfigTests
     [Fact]
     public void TheInspectorDockWidthClampsBetweenTheSplitterBounds()
     {
-        // Tom 05.12.2026 (ux-fable-details-actions): 600 instead of 520, so the German details row fits every label;
-        // the splitter's column bounds (MainWindow.Presentation) and the saved width clamp to the same three numbers.
-        // MR-06 (Tom 06.12.2026): the maximum grows to 720 for the mini-reader; 560 is the wide double-click step.
-        Assert.Equal((288.0, 320.0, 720.0, 560.0), (Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthDefault,
-            Config.DownloadsInspectorDockWidthMaximum, Config.DownloadsInspectorDockWidthWide));
-        Config config = new();
-        config.DownloadsInspectorDockWidth = 9_999;
-        Assert.Equal(720, config.DownloadsInspectorDockWidth);
+        Assert.Equal((288.0, 320.0, 1200.0, 560.0, 880.0), (Config.DownloadsInspectorDockWidthMinimum,
+            Config.DownloadsInspectorDockWidthDefault, Config.DownloadsInspectorDockWidthMaximum,
+            Config.DownloadsInspectorDockWidthWide, Config.DownloadsInspectorDockWidthReading));
+        Config config = new() { DownloadsInspectorDockWidth = 1200 };
+        Assert.Equal(1200, config.DownloadsInspectorDockWidth);
+        config.DownloadsInspectorDockWidth = 1201;
+        Assert.Equal(1200, config.DownloadsInspectorDockWidth);
         config.DownloadsInspectorDockWidth = 0;
         Assert.Equal(288, config.DownloadsInspectorDockWidth);
         Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.NaN }.DownloadsInspectorDockWidth);
@@ -1082,24 +1081,94 @@ public sealed class ConfigTests
     {
         using TempDirectory directory = new();
         Config live = Config.LoadConfig(directory.Path);
-        live.DownloadsInspectorDockWidth = 720;
+        live.DownloadsInspectorDockWidth = 1200;
         live.SaveConfig(directory.Path);
         Config loaded = Config.LoadConfig(directory.Path);
-        Assert.Equal(720, loaded.DownloadsInspectorDockWidth);
+        Assert.Equal(1200, loaded.DownloadsInspectorDockWidth);
         var portable = SettingsTransfer.Export(loaded, "1.2.0");
-        Assert.Equal(720, portable[nameof(Config.DownloadsInspectorDockWidth)]!.GetValue<double>());
+        Assert.Equal(1200, portable[nameof(Config.DownloadsInspectorDockWidth)]!.GetValue<double>());
+    }
+
+    [Theory]
+    [InlineData(320, 1920, 560)]
+    [InlineData(560, 1920, 880)]
+    [InlineData(880, 1920, 320)]
+    [InlineData(400, 1920, 560)]
+    [InlineData(720, 1920, 560)]
+    [InlineData(288, 1920, 560)]
+    [InlineData(559.8, 1920, 880)]
+    [InlineData(560, 1280, 794)]
+    [InlineData(794, 1280, 320)]
+    public void TheSplitterDoubleClickCyclesThreeSizesWithinTheAvailableWidth(double current, double width, double expected) =>
+        Assert.Equal(expected, MainWindow.NextInspectorDockWidth(current, width));
+
+    [Fact]
+    public void ThreadPreviewPreferencesClampAndSurvivePortableTransfer()
+    {
+        Config config = new();
+        Assert.Equal((InspectorSplitMode.Auto, 42, 3), (config.InspectorSplitMode, config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
+        config.InspectorSplitPostsPercent = 0;
+        config.InspectorExcerptLines = 0;
+        Assert.Equal((30, 1), (config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
+        config.InspectorSplitPostsPercent = 100;
+        config.InspectorExcerptLines = 9;
+        Assert.Equal((70, 8), (config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
+        config.InspectorSplitMode = InspectorSplitMode.On;
+        config.GetLayoutProfile("Advanced").InspectorPreviewCollapsed = true;
+        config.GetLayoutProfile("Simple").InspectorSplitModeOverride = InspectorSplitMode.Off;
+
+        SettingsImportResult transfer = SettingsTransfer.TryImport(SettingsTransfer.Export(config.Clone(), "1.2.0").ToJsonString());
+        Config imported = Assert.IsType<Config>(transfer.Settings);
+        config = new Config();
+        config.CopyFrom(imported);
+        Assert.Equal((InspectorSplitMode.On, 70, 8), (imported.InspectorSplitMode, imported.InspectorSplitPostsPercent, imported.InspectorExcerptLines));
+        Assert.Equal((InspectorSplitMode.On, 70, 8), (config.InspectorSplitMode, config.InspectorSplitPostsPercent, config.InspectorExcerptLines));
+        Assert.True(imported.GetLayoutProfile("Advanced").InspectorPreviewCollapsed);
+        Assert.False(imported.GetLayoutProfile("Simple").InspectorPreviewCollapsed);
+        Assert.Equal(InspectorSplitMode.Off, imported.GetLayoutProfile("Simple").InspectorSplitModeOverride);
     }
 
     [Fact]
-    public void TheSplitterDoubleClickAlternatesTheDefaultAndWideDockWidths()
+    public void DownloadsDockPreferencesSurviveCloneCopyAndPortableTransfer()
     {
-        Assert.Equal(560, MainWindow.NextInspectorDockWidth(320));
-        Assert.Equal(320, MainWindow.NextInspectorDockWidth(560));
-        // A dragged width that is neither step widens to the reading step first, then alternates.
-        Assert.Equal(560, MainWindow.NextInspectorDockWidth(400));
-        Assert.Equal(560, MainWindow.NextInspectorDockWidth(720));
-        Assert.Equal(560, MainWindow.NextInspectorDockWidth(288));
-        // A width within half a pixel of Wide counts as Wide, so a dragged 559.8 still toggles back.
-        Assert.Equal(320, MainWindow.NextInspectorDockWidth(559.8));
+        Config config = new();
+        Assert.Equal(ThreadPreviewPlacement.Auto, config.ThreadPreviewPlacement);
+        Assert.Equal(300, config.DownloadsPreviewDockHeight);
+        config.DownloadsPreviewDockHeight = 1;
+        Assert.Equal(160, config.DownloadsPreviewDockHeight);
+        config.DownloadsPreviewDockHeight = double.NaN;
+        Assert.Equal(300, config.DownloadsPreviewDockHeight);
+        config.DownloadsPreviewDockHeight = double.MaxValue;
+        Assert.Equal(4096, config.DownloadsPreviewDockHeight);
+
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+        config.DownloadsPreviewDockHeight = 424;
+        SettingsImportResult transfer = SettingsTransfer.TryImport(SettingsTransfer.Export(config.Clone(), "1.2.0").ToJsonString());
+        Config imported = Assert.IsType<Config>(transfer.Settings);
+        Config copied = new();
+        copied.CopyFrom(imported);
+        Assert.Equal(ThreadPreviewPlacement.Bottom, copied.ThreadPreviewPlacement);
+        Assert.Equal(424, copied.DownloadsPreviewDockHeight);
+    }
+
+    [Fact]
+    public void MalformedDownloadsDockPreferencesUseDefaults()
+    {
+        Config config = JsonSerializer.Deserialize("""
+            {"ThreadPreviewPlacement":"old", "DownloadsPreviewDockHeight":[]}
+            """, ConfigJsonContext.Default.Config)!;
+        Assert.Equal(ThreadPreviewPlacement.Auto, config.ThreadPreviewPlacement);
+        Assert.Equal(300, config.DownloadsPreviewDockHeight);
+    }
+
+    [Theory]
+    [InlineData("\"Unknown\"")]
+    [InlineData("42")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public void UnknownThreadPreviewSplitModeUsesAuto(string json)
+    {
+        Config loaded = JsonSerializer.Deserialize("{\"InspectorSplitMode\":" + json + "}", ConfigJsonContext.Default.Config)!;
+        Assert.Equal(InspectorSplitMode.Auto, loaded.InspectorSplitMode);
     }
 }

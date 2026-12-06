@@ -1,0 +1,127 @@
+using System;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+
+namespace MeowChan.Desktop.Controls.Docking;
+
+// GridSplitter supplies the Thumb input surface. The owner defines how movement changes its layout.
+internal class PanelResizeGrip : GridSplitter
+{
+    private double? _dragOrigin;
+
+    public PanelResizeGrip()
+    {
+        Classes.Add("panel-resize-grip");
+        Focusable = true;
+        ZIndex = 2;
+        Template = new FuncControlTemplate<GridSplitter>((_, _) => new Border
+        {
+            [!Border.BackgroundProperty] = new TemplateBinding(BackgroundProperty)
+        });
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (Cursor != null) return;
+            try
+            {
+                Cursor = new Cursor(Orientation == Orientation.Horizontal
+                    ? StandardCursorType.SizeNorthSouth : StandardCursorType.SizeWestEast);
+            }
+            catch (Exception error) when (error is InvalidOperationException or NullReferenceException) { }
+        };
+    }
+
+    public Orientation Orientation { get; set; } = Orientation.Horizontal;
+    internal Action? ResizeStarted { get; set; }
+    internal Action<double>? ResizeMoved { get; set; }
+    internal Action? ResizeCompleted { get; set; }
+    internal Func<Key, bool>? ResizeKey { get; set; }
+    internal Action? ResetRequested { get; set; }
+
+    protected override Type StyleKeyOverride => typeof(GridSplitter);
+
+    internal void SetText(string name, string hint)
+    {
+        AutomationProperties.SetName(this, name);
+        AutomationProperties.SetHelpText(this, hint);
+        ToolTip.SetTip(this, name + "\n" + hint);
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        string token = IsFocused ? "Workspace.Accent"
+            : IsPointerOver ? "Workspace.ControlBorder"
+            : "Workspace.Border";
+        if (!this.TryFindResource(token, ActualThemeVariant, out object? value) || value is not IBrush brush) return;
+
+        bool horizontal = Orientation == Orientation.Horizontal;
+        double length = horizontal ? Bounds.Width : Bounds.Height;
+        double thickness = horizontal ? Bounds.Height : Bounds.Width;
+        double line = IsFocused ? 2 : 1;
+        context.FillRectangle(brush, horizontal ? new Rect(0, 0, length, line) : new Rect(0, 0, line, length));
+
+        double pillLength = Math.Min(WorkspaceMetrics.InputHeight, Math.Max(0, length - WorkspaceMetrics.Space16));
+        if (pillLength <= 0) return;
+        double pillThickness = IsFocused ? 3 : 2;
+        double along = (length - pillLength) / 2;
+        double across = (thickness - pillThickness) / 2;
+        Rect pill = horizontal ? new Rect(along, across, pillLength, pillThickness) : new Rect(across, along, pillThickness, pillLength);
+        context.DrawRectangle(brush, null, new RoundedRect(pill, pillThickness / 2));
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsFocusedProperty || change.Property == IsPointerOverProperty) InvalidateVisual();
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.KeyModifiers == KeyModifiers.None && IsFocused && !_dragOrigin.HasValue && ResizeKey?.Invoke(e.Key) == true)
+            e.Handled = true;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.KeyModifiers != KeyModifiers.None) return;
+        Focus(NavigationMethod.Pointer);
+        if (e.ClickCount == 2 && ResetRequested is { } reset)
+        {
+            reset();
+            e.Handled = true;
+            return;
+        }
+        base.OnPointerPressed(e);
+    }
+
+    protected override void OnDragStarted(VectorEventArgs e)
+    {
+        _dragOrigin = Offset();
+        if (_dragOrigin.HasValue) ResizeStarted?.Invoke();
+    }
+
+    protected override void OnDragDelta(VectorEventArgs e)
+    {
+        if (_dragOrigin is not { } origin || Offset() is not { } offset) return;
+        // Thumb measures from its original press in local coordinates. Compensate when layout moves the grip.
+        ResizeMoved?.Invoke(offset - origin + (Orientation == Orientation.Horizontal ? e.Vector.Y : e.Vector.X));
+    }
+
+    protected override void OnDragCompleted(VectorEventArgs e)
+    {
+        if (!_dragOrigin.HasValue) return;
+        _dragOrigin = null;
+        ResizeCompleted?.Invoke();
+    }
+
+    private double? Offset() => this.GetVisualRoot() is Visual root && this.TranslatePoint(default, root) is { } point
+        ? Orientation == Orientation.Horizontal ? point.Y : point.X
+        : null;
+}
