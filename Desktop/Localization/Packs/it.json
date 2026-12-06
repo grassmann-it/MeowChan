@@ -7227,6 +7227,7 @@
     "work.guidance.expired": "I tentativi automatici sono terminati dopo che il thread ha lasciato la fonte. I file salvati restano nel tuo archivio; è ancora possibile un tentativo manuale.",
     "diagnostics.mediaWaiting": "Media in attesa",
     "detail.panel.resize": "Trascina per cambiare la larghezza del pannello dei dettagli, oppure usa le frecce quando questo bordo ha il focus",
+    "detail.panel.resizeToggle": "Doppio clic per alternare tra {0} e {1} px",
     "plugins.probeResult": "Risultato del test",
     "settings.reset.group": "Reimposta gruppo…",
     "settings.unitMiBPerMinute": "Mebibyte al minuto (MiB/min)",

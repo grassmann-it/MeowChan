@@ -1306,6 +1306,14 @@
     <Style Selector="Button, ToggleButton, ToggleSwitch, TabItem, TextBox, ComboBox, NumericUpDown, CheckBox, RadioButton, Slider, ListBoxItem, SelectableTextBlock, GridSplitter">
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
     </Style>
+    <!-- MR-06: the inspector dock grip is a surface, not a line. Invisible at rest, the neutral hover
+         tint answers the pointer; the drag preview keeps Semi's accent (GridSplitterPreviewBackground). -->
+    <Style Selector="GridSplitter.inspector-dock">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="GridSplitter.inspector-dock:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
     <Style Selector="ListBox.workspace-selection-bar, ListBox.tagging-table">
         <Style Selector="^ > ListBoxItem">
             <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
@@ -3177,6 +3185,10 @@
                 <BrushTransition Property="BorderBrush" Duration="0:0:0.08" />
             </Transitions>
         </Setter>
+    </Style>
+    <!-- MR-06: the dock grip's hover tint fades in 80 ms; under motion-off it switches at once. -->
+    <Style Selector=":is(TopLevel):not(.motion-off) GridSplitter.inspector-dock">
+        <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.08" /></Transitions></Setter>
     </Style>
     <!-- The reader navigation bar fades in and out with the pointer's idle state (Fade 120 ms); under reduced motion it switches at once. -->
     <Style Selector=":is(TopLevel):not(.motion-off) WrapPanel.reader-cross, :is(TopLevel):not(.motion-off) Border.media-sidebar-overlay">

@@ -1044,14 +1044,41 @@ public sealed class ConfigTests
     {
         // Tom 05.12.2026 (ux-fable-details-actions): 600 instead of 520, so the German details row fits every label;
         // the splitter's column bounds (MainWindow.Presentation) and the saved width clamp to the same three numbers.
-        Assert.Equal((288.0, 320.0, 600.0), (Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthDefault,
-            Config.DownloadsInspectorDockWidthMaximum));
+        // MR-06 (Tom 06.12.2026): the maximum grows to 720 for the mini-reader; 560 is the wide double-click step.
+        Assert.Equal((288.0, 320.0, 720.0, 560.0), (Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthDefault,
+            Config.DownloadsInspectorDockWidthMaximum, Config.DownloadsInspectorDockWidthWide));
         Config config = new();
         config.DownloadsInspectorDockWidth = 9_999;
-        Assert.Equal(600, config.DownloadsInspectorDockWidth);
+        Assert.Equal(720, config.DownloadsInspectorDockWidth);
         config.DownloadsInspectorDockWidth = 0;
         Assert.Equal(288, config.DownloadsInspectorDockWidth);
         Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.NaN }.DownloadsInspectorDockWidth);
         Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.PositiveInfinity }.DownloadsInspectorDockWidth);
+    }
+
+    [Fact]
+    public void TheInspectorDockWidthSurvivesSaveReloadAndPortableExportAtTheNewMaximum()
+    {
+        using TempDirectory directory = new();
+        Config live = Config.LoadConfig(directory.Path);
+        live.DownloadsInspectorDockWidth = 720;
+        live.SaveConfig(directory.Path);
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal(720, loaded.DownloadsInspectorDockWidth);
+        var portable = SettingsTransfer.Export(loaded, "1.2.0");
+        Assert.Equal(720, portable[nameof(Config.DownloadsInspectorDockWidth)]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void TheSplitterDoubleClickAlternatesTheDefaultAndWideDockWidths()
+    {
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(320));
+        Assert.Equal(320, MainWindow.NextInspectorDockWidth(560));
+        // A dragged width that is neither step widens to the reading step first, then alternates.
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(400));
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(720));
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(288));
+        // A width within half a pixel of Wide counts as Wide, so a dragged 559.8 still toggles back.
+        Assert.Equal(320, MainWindow.NextInspectorDockWidth(559.8));
     }
 }

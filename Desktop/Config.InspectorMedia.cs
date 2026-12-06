@@ -9,8 +9,9 @@ public partial class Config
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
     internal const int InspectorPostLimitDefault = 24, InspectorPostLimitMinimum = 5, InspectorPostLimitMaximum = 100;
+    // MR-06 (Tom 06.12.2026): the dock reads up to 720; the splitter's double-click alternates Default and Wide.
     internal const double DownloadsInspectorDockWidthDefault = 320, DownloadsInspectorDockWidthMinimum = 288,
-        DownloadsInspectorDockWidthMaximum = 600;
+        DownloadsInspectorDockWidthMaximum = 720, DownloadsInspectorDockWidthWide = 560;
     private double _downloadsInspectorDockWidth = DownloadsInspectorDockWidthDefault;
     private int _inspectorPostLimit = InspectorPostLimitDefault;
     private int _inspectorTileCount = InspectorTileCountDefault;

@@ -360,8 +360,11 @@ public partial class MainWindow
         AutomationProperties.SetName(InspectorCloseButton, closeDetails);
         AutomationProperties.SetHelpText(InspectorCloseButton, closeDetailsTip);
         string inspectorResize = Texts.T("detail.panel.resize");
+        string inspectorResizeToggle = Texts.T("detail.panel.resizeToggle",
+            Config.DownloadsInspectorDockWidthDefault, Config.DownloadsInspectorDockWidthWide);
         AutomationProperties.SetName(WorkspaceInspectorSplitter, inspectorResize);
-        ToolTip.SetTip(WorkspaceInspectorSplitter, inspectorResize);
+        AutomationProperties.SetHelpText(WorkspaceInspectorSplitter, inspectorResizeToggle);
+        ToolTip.SetTip(WorkspaceInspectorSplitter, inspectorResize + " · " + inspectorResizeToggle);
         AutomationProperties.SetName(WorkspaceMenuItem, CommandCatalog.Label("navigation.app-menu")); // A24: the application menu, not "Settings"
         UpdateWindowControls();
         RefreshSourcesPage();
@@ -732,6 +735,20 @@ public partial class MainWindow
             RefreshDetailsToggleIcon();
         }
         finally { _updatingWorkspaceLayout = false; }
+    }
+
+    // MR-06: double-click on the dock grip alternates the compact default and the wide reading step.
+    // Any other dragged width jumps to Wide first; the column change feeds the shared width persistence.
+    internal static double NextInspectorDockWidth(double current) =>
+        Math.Abs(current - Config.DownloadsInspectorDockWidthWide) < 0.5
+            ? Config.DownloadsInspectorDockWidthDefault
+            : Config.DownloadsInspectorDockWidthWide;
+
+    private void OnInspectorSplitterDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (!WorkspaceInspectorSplitter.IsEffectivelyVisible) return;
+        e.Handled = true;
+        WorkspaceContentGrid.ColumnDefinitions[2].Width = new GridLength(NextInspectorDockWidth(_workspaceInspectorWidth));
     }
 
     private void OpenWorkspaceDetails()

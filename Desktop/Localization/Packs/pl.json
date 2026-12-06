@@ -7289,6 +7289,7 @@
     "work.guidance.expired": "Automatyczne próby zakończyły się, odkąd wątek zniknął ze źródła. Zapisane pliki pozostają w archiwum; ręczna próba jest nadal możliwa.",
     "diagnostics.mediaWaiting": "Media oczekujące",
     "detail.panel.resize": "Przeciągnij, aby zmienić szerokość panelu szczegółów, lub użyj strzałek, gdy ta krawędź ma fokus",
+    "detail.panel.resizeToggle": "Dwuklik przełącza między {0} a {1} px",
     "plugins.probeResult": "Wynik testowego pobrania",
     "settings.reset.group": "Przywróć grupę…",
     "settings.unitMiBPerMinute": "Mebibajty na minutę (MiB/min)",
