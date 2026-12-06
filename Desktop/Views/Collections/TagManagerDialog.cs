@@ -52,7 +52,7 @@ internal sealed class TagManagerDialog : Window
     private readonly TextBox _name = new() { Name = "TagManagerName" };
     private readonly Button _rename = new() { Name = "TagManagerRename" };
     private readonly Button _delete = new() { Name = "TagManagerDelete", Classes = { "danger" } };
-    private readonly StackPanel _confirm = new() { Name = "TagManagerConfirm", Spacing = 8, IsVisible = false };
+    private readonly StackPanel _confirm = new() { Name = "TagManagerConfirm", Spacing = WorkspaceMetrics.Space8, IsVisible = false };
     private readonly TextBlock _confirmText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _confirmDelete = new() { Name = "TagManagerConfirmDelete", Classes = { "danger" } };
     private readonly Button _keep = new() { Name = "TagManagerKeep" };
@@ -61,42 +61,43 @@ internal sealed class TagManagerDialog : Window
     private readonly Button _close = new() { Name = "TagManagerClose" };
     private readonly Button _artistOverview = new() { Name = "TagManagerArtistOverview" };
     // Orphaned local media tag assignments: shown and removable explicitly, never retargeted.
-    private readonly StackPanel _orphans = new() { Name = "TagManagerOrphans", Spacing = 8 };
+    private readonly StackPanel _orphans = new() { Name = "TagManagerOrphans", Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _orphanText = new() { Name = "TagManagerOrphanText", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
     private readonly Button _orphanCheck = new() { Name = "TagManagerOrphanCheck" };
     private readonly Button _orphanRemove = new() { Name = "TagManagerOrphanRemove" };
     // Merge: the question with target, preview and the safe Cancel as default; Undo merge after it.
     private readonly Button _merge = new() { Name = "TagManagerMerge" };
-    private readonly StackPanel _mergePanel = new() { Name = "TagManagerMergePanel", Spacing = 8, IsVisible = false };
+    private readonly StackPanel _mergePanel = new() { Name = "TagManagerMergePanel", Spacing = WorkspaceMetrics.Space8, IsVisible = false };
     private readonly TextBlock _mergeTargetLabel = new() { Classes = { "workspace-field-label" } };
-    private readonly ComboBox _mergeTarget = new() { Name = "TagManagerMergeTarget", MinWidth = 160, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox _mergeTarget = new() { Name = "TagManagerMergeTarget", MinWidth = WorkspaceMetrics.FormFieldMinWidth, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _mergeTargetName = new() { Name = "TagManagerMergeTargetName", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
     private readonly TextBlock _mergePreview = new() { Name = "TagManagerMergePreview", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _mergeNote = new() { Name = "TagManagerMergeNote", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
     private readonly Button _mergeConfirm = new() { Name = "TagManagerMergeConfirm", Classes = { "primary" } };
     private readonly Button _mergeCancel = new() { Name = "TagManagerMergeCancel" };
     private readonly Button _undoMerge = new() { Name = "TagManagerUndoMerge", IsVisible = false };
-    // Other names of the one selected tag.
-    private readonly StackPanel _parents = new() { Name = "TagManagerParents", Spacing = 8 };
-    private readonly TextBlock _parentTitle = new() { TextWrapping = TextWrapping.Wrap };
+    // Parent tags of the one selected tag.
+    private readonly StackPanel _parents = new() { Name = "TagManagerParents", Spacing = WorkspaceMetrics.Space8 };
+    private readonly TextBlock _parentTitle = new() { TextWrapping = TextWrapping.Wrap, Classes = { "section-title" } };
     private readonly ListBox _parentList = new() { Name = "TagManagerParentList", MaxHeight = 120 };
-    private readonly ComboBox _parentPicker = new() { Name = "TagManagerParentPicker", MinWidth = 160 };
+    private readonly ComboBox _parentPicker = new() { Name = "TagManagerParentPicker", MinWidth = WorkspaceMetrics.FormFieldMinWidth, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _parentAdd = new() { Name = "TagManagerParentAdd" };
     private readonly Button _parentRemove = new() { Name = "TagManagerParentRemove" };
     // Other names of the one selected tag.
-    private readonly StackPanel _aliases = new() { Name = "TagManagerAliases", Spacing = 8 };
+    private readonly StackPanel _aliases = new() { Name = "TagManagerAliases", Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _aliasTitle = new() { TextWrapping = TextWrapping.Wrap, Classes = { "section-title" } };
     private readonly ListBox _aliasList = new() { Name = "TagManagerAliasList", MaxHeight = 120 };
     private readonly TextBox _aliasName = new() { Name = "TagManagerAliasName" };
     private readonly Button _aliasAdd = new() { Name = "TagManagerAliasAdd" };
     private readonly Button _aliasRemove = new() { Name = "TagManagerAliasRemove" };
     // Probable duplicates: suggestions only.
-    private readonly StackPanel _duplicates = new() { Name = "TagManagerDuplicates", Spacing = 8 };
+    private readonly StackPanel _duplicates = new() { Name = "TagManagerDuplicates", Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _duplicateTitle = new() { TextWrapping = TextWrapping.Wrap, Classes = { "section-title" } };
     private readonly ListBox _duplicateList = new() { Name = "TagManagerDuplicateList", MaxHeight = 160 };
     private readonly Button _duplicateMerge = new() { Name = "TagManagerDuplicateMerge" };
     private readonly Control _confirmCard;
     private readonly Control _mergeCard;
+    private readonly Control _parentCard;
     private readonly Control _aliasCard;
     private readonly Control _duplicateCard;
     private readonly Control _orphanCard;
@@ -164,16 +165,18 @@ internal sealed class TagManagerDialog : Window
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetAutomationId(_confirmText, "tags.manage.delete.message");
+        AutomationProperties.SetHeadingLevel(_parentTitle, 2);
         AutomationProperties.SetHeadingLevel(_aliasTitle, 2);
         AutomationProperties.SetHeadingLevel(_duplicateTitle, 2);
 
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetHorizontalScrollBarVisibility(_parentList, ScrollBarVisibility.Disabled);
         ScrollViewer.SetHorizontalScrollBarVisibility(_aliasList, ScrollBarVisibility.Disabled);
         ScrollViewer.SetHorizontalScrollBarVisibility(_duplicateList, ScrollBarVisibility.Disabled);
         _list.ItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TextBlock
         {
             Text = row == null ? "" : Texts.T("tags.manage.row", row.Name, row.Threads, row.Media),
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4)
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(WorkspaceMetrics.Space4), Classes = { "tnum" }
         });
         var edit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         edit.Children.Add(_name); edit.Children.Add(_rename); Grid.SetColumn(_rename, 1);
@@ -203,19 +206,22 @@ internal sealed class TagManagerDialog : Window
 
         _parentList.ItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TextBlock
         {
-            Text = row?.Name ?? string.Empty, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4)
+            Text = row?.Name ?? string.Empty, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(WorkspaceMetrics.Space4)
         });
         _parentPicker.ItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TextBlock
         {
             Text = row?.Name ?? string.Empty, TextWrapping = TextWrapping.Wrap
         });
-        var parentEdit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        _parentPicker.SelectionBoxItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TrimTipTextBlock { Text = row?.Name ?? string.Empty });
+        var parentEdit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         parentEdit.Children.Add(_parentPicker); parentEdit.Children.Add(_parentAdd); Grid.SetColumn(_parentAdd, 1);
         _parentRemove.HorizontalAlignment = HorizontalAlignment.Left;
         _parents.Children.Add(_parentTitle); _parents.Children.Add(_parentList); _parents.Children.Add(parentEdit); _parents.Children.Add(_parentRemove);
+        _parentCard = DialogSections.Section(null, _parents);
+        _parentCard.IsVisible = false;
         _aliasList.ItemTemplate = new FuncDataTemplate<PrivateTagAlias>((alias, _) => new TextBlock
         {
-            Text = alias?.Name.Display ?? string.Empty, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4)
+            Text = alias?.Name.Display ?? string.Empty, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(WorkspaceMetrics.Space4)
         });
         var aliasEdit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         aliasEdit.Children.Add(_aliasName); aliasEdit.Children.Add(_aliasAdd); Grid.SetColumn(_aliasAdd, 1);
@@ -226,7 +232,7 @@ internal sealed class TagManagerDialog : Window
 
         _duplicateList.ItemTemplate = new FuncDataTemplate<TagDuplicateGroup>((group, _) => new TextBlock
         {
-            Text = group == null ? string.Empty : DuplicateText(group), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4)
+            Text = group == null ? string.Empty : DuplicateText(group), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(WorkspaceMetrics.Space4)
         });
         _duplicateMerge.HorizontalAlignment = HorizontalAlignment.Left;
         _duplicates.Children.Add(_duplicateTitle); _duplicates.Children.Add(_duplicateList); _duplicates.Children.Add(_duplicateMerge);
@@ -260,7 +266,7 @@ internal sealed class TagManagerDialog : Window
         detail.Children.Add(selectedCard);
         detail.Children.Add(_confirmCard);
         detail.Children.Add(_mergeCard);
-        detail.Children.Add(_parents);
+        detail.Children.Add(_parentCard);
         detail.Children.Add(_aliasCard);
         detail.Children.Add(_duplicateCard);
         detail.Children.Add(_orphanCard);
@@ -273,7 +279,7 @@ internal sealed class TagManagerDialog : Window
         _empty.IsVisible = false;
         body.Children.Add(_empty);
         body.Children.Add(_populated);
-        var footer = DialogFooter.Build(_close, secondary: new[] { _artistOverview }, status: _status, statusAbove: true);
+        var footer = DialogFooter.Build(_close, leading: new[] { _artistOverview }, status: _status, statusAbove: true);
         DialogWindow.Frame(this, DialogFrame.Build(DialogSections.Subtitle(_intro), DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error), fillBody: true),
             modal: true, captionName: "TagManagerChrome");
 
@@ -291,12 +297,13 @@ internal sealed class TagManagerDialog : Window
         // TextProperty, not TextChanged: Avalonia defers TextChanged, so immediate button-state checks and Enter would see stale IsEnabled.
         _name.PropertyChanged += OnDraftTextPropertyChanged;
         _aliasName.PropertyChanged += OnDraftTextPropertyChanged;
-        foreach (Button button in new[] { _rename, _delete, _merge, _aliasAdd, _aliasRemove, _duplicateMerge })
+        foreach (Button button in new[] { _rename, _delete, _merge, _parentAdd, _parentRemove, _aliasAdd, _aliasRemove, _duplicateMerge, _orphanCheck, _orphanRemove })
             ToolTip.SetShowOnDisabled(button, true);
         MeowChan.Desktop.Controls.IconButtons.WithText(_rename, "edit-2"); // I1b: Rename carries a catalog icon; Delete and its confirmation stay text (no trash icon in the catalog).
         IconButtons.WithText(_merge, "layers");
         IconButtons.WithText(_duplicateMerge, "layers");
         IconButtons.WithText(_undoMerge, "corner-up-left");
+        IconButtons.WithText(_artistOverview, "list");
         IconButtons.WithText(_parentAdd, "plus");
         IconButtons.WithText(_parentRemove, "minus");
         IconButtons.WithText(_aliasAdd, "plus");
@@ -813,6 +820,7 @@ internal sealed class TagManagerDialog : Window
         _undoMerge.IsVisible = _session.CanUndoMerge;
         _undoMerge.IsEnabled = ready && !asking;
         _parents.IsVisible = _session.CanEditParents && current != null;
+        _parentCard.IsVisible = _parents.IsVisible;
         if (current != null)
         {
             TagId? selectedParent = (_parentList.SelectedItem as TagManagerRow)?.Id;
