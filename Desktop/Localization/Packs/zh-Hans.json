@@ -7394,6 +7394,12 @@
     "budgets.contactSheetMaxTiles": "缩略图汇总页：最大图块数",
     "budgets.contactSheetMaxTilesHint": "单次导出缩略图汇总页 PNG 允许的最大已选图块数。更高的值会增加渲染时的内存占用。默认：{0}。范围：{1}–{2}。",
     "media.label.batch.applied": "已将“{0}”应用于 {1} 个项目。",
-    "media.label.batch.cleared": "{0} 个项目：已移除标签"
+    "media.label.batch.cleared": "{0} 个项目：已移除标签",
+    "tags.manage.deleteMany": "删除 {0} 个标签…",
+    "tags.manage.confirmMany": "删除所选的 {0} 个标签？它们将从 {1} 个串和 {2} 个媒体中移除。此操作无法撤销。",
+    "tags.manage.confirmAliasesMany": "这些标签的别名也会被删除。",
+    "tags.manage.confirmDeleteMany": "删除 {0} 个标签",
+    "tags.manage.keepMany": "保留标签",
+    "tags.manage.deletedMany": "已删除 {0} 个标签。"
   }
 }

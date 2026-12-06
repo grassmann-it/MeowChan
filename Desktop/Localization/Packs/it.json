@@ -7537,6 +7537,12 @@
     "media.label.batch.applied": "{0} applicata a {1} elementi.",
     "media.label.batch.applied.one": "{0} applicata a {1} elemento.",
     "media.label.batch.cleared": "{0} elementi: etichetta rimossa",
-    "media.label.batch.cleared.one": "{0} elemento: etichetta rimossa"
+    "media.label.batch.cleared.one": "{0} elemento: etichetta rimossa",
+    "tags.manage.deleteMany": "Elimina {0} tag…",
+    "tags.manage.confirmMany": "Eliminare i {0} tag selezionati? Verranno rimossi da thread ({1}) e media ({2}). L’operazione non può essere annullata.",
+    "tags.manage.confirmAliasesMany": "Verranno eliminati anche gli alias di questi tag.",
+    "tags.manage.confirmDeleteMany": "Elimina {0} tag",
+    "tags.manage.keepMany": "Mantieni i tag",
+    "tags.manage.deletedMany": "{0} tag eliminati."
   }
 }

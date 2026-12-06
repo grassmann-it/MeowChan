@@ -7394,6 +7394,12 @@
     "budgets.contactSheetMaxTiles": "콘택트 시트: 최대 타일 수",
     "budgets.contactSheetMaxTilesHint": "단일 콘택트 시트 PNG 내보내기에서 허용되는 최대 선택 타일 수입니다. 값이 높을수록 렌더링 중 메모리 사용량이 늘어납니다. 기본값: {0}. 범위: {1}–{2}.",
     "media.label.batch.applied": "항목 {1}개에 “{0}”을(를) 적용했습니다.",
-    "media.label.batch.cleared": "항목 {0}개: 라벨 제거됨"
+    "media.label.batch.cleared": "항목 {0}개: 라벨 제거됨",
+    "tags.manage.deleteMany": "태그 {0}개 삭제…",
+    "tags.manage.confirmMany": "선택한 태그 {0}개를 삭제할까요? 스레드 {1}개와 미디어 {2}개에서 제거됩니다. 이 작업은 취소할 수 없습니다.",
+    "tags.manage.confirmAliasesMany": "이 태그들의 별칭도 삭제됩니다.",
+    "tags.manage.confirmDeleteMany": "태그 {0}개 삭제",
+    "tags.manage.keepMany": "태그 유지",
+    "tags.manage.deletedMany": "태그 {0}개를 삭제했습니다."
   }
 }

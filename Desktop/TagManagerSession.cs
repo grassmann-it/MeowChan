@@ -37,6 +37,9 @@ internal sealed record TagMergePreview(TagManagerRow Target, IReadOnlyList<TagMa
     internal string MergedNames => string.Join(", ", Merged.Select(row => MeowChan.Desktop.Localization.Texts.T("tags.merge.quoted", row.Name)));
 }
 
+/// <summary>What deleting one or more tags would remove, counted on the shown snapshot (distinct threads and media files).</summary>
+internal sealed record TagDeletePreview(IReadOnlyList<TagManagerRow> Tags, int Threads, int Media, bool HasAliases);
+
 /// <summary>
 /// State behind the tag manager: the current tag index plus rename and delete, each bound to the
 /// revision the user is looking at; with <see cref="TagMergeCommands"/> also merging (with a one-step undo), aliases and the
@@ -47,6 +50,7 @@ internal sealed class TagManagerSession
     private readonly Func<PrivateTagLoadSnapshot> _load;
     private readonly Func<TagId, string, long, CancellationToken, Task<PrivateTagCommit>> _rename;
     private readonly Func<TagId, long, CancellationToken, Task<PrivateTagCommit>> _delete;
+    private readonly Func<IReadOnlyCollection<TagId>, long, CancellationToken, Task<PrivateTagCommit>>? _deleteMany;
     private readonly Func<CancellationToken, Task<LocalMediaTagInspection?>>? _inspectOrphans;
     private readonly Func<IReadOnlyCollection<PrivateLocalMediaTagAssignment>, long, CancellationToken, Task<PrivateTagCommit>>? _removeOrphans;
     private PrivateTagStoreSnapshot? _duplicatesSnapshot;
@@ -57,7 +61,8 @@ internal sealed class TagManagerSession
         Func<TagId, long, CancellationToken, Task<PrivateTagCommit>> delete,
         Func<CancellationToken, Task<LocalMediaTagInspection?>>? inspectOrphans = null,
         Func<IReadOnlyCollection<PrivateLocalMediaTagAssignment>, long, CancellationToken, Task<PrivateTagCommit>>? removeOrphans = null,
-        TagMergeCommands? merge = null)
+        TagMergeCommands? merge = null,
+        Func<IReadOnlyCollection<TagId>, long, CancellationToken, Task<PrivateTagCommit>>? deleteMany = null)
     {
         _load = load ?? throw new ArgumentNullException(nameof(load));
         _rename = rename ?? throw new ArgumentNullException(nameof(rename));
@@ -65,11 +70,16 @@ internal sealed class TagManagerSession
         _inspectOrphans = inspectOrphans;
         _removeOrphans = removeOrphans;
         _merge = merge;
+        _deleteMany = deleteMany;
         Reload();
     }
 
     private readonly TagMergeCommands? _merge;
 
+    /// <summary>True when the host can delete several tags in one write.</summary>
+    internal bool CanDeleteMany => _deleteMany != null;
+    /// <summary>How many tags the last batch delete removed (for the status text).</summary>
+    internal int LastDeletedCount { get; private set; }
     /// <summary>True when the host can merge tags and edit aliases.</summary>
     internal bool CanMerge => _merge != null;
     /// <summary>The way back from the last merge of this session; null before one or after its undo.</summary>
@@ -123,6 +133,37 @@ internal sealed class TagManagerSession
         int threads = snapshot.ThreadAssignments.Where(item => merged.Contains((TagId)item.TagId) && !threadHas.Contains(item.Thread))
             .Select(item => item.Thread).Distinct().Count();
         return new TagMergePreview(targetRow, tags.Where(merged.Contains).Distinct().Select(id => rows[id]).ToArray(), boundGets.Count + local, threads);
+    }
+
+    /// <summary>What deleting <paramref name="tags"/> would remove (distinct threads and distinct media files); null when none exist now.</summary>
+    internal TagDeletePreview? DeletePreview(IReadOnlyList<TagId> tags)
+    {
+        if (Snapshot is not { } snapshot || tags == null || tags.Count == 0) return null;
+        Dictionary<TagId, TagManagerRow> rowsById = Rows.ToDictionary(row => row.Id);
+        List<TagManagerRow> matched = new();
+        HashSet<TagId> seen = new();
+        foreach (TagId id in tags)
+            if (seen.Add(id) && rowsById.TryGetValue(id, out TagManagerRow? row))
+                matched.Add(row);
+        if (matched.Count == 0) return null;
+        HashSet<TagId> known = matched.Select(row => row.Id).ToHashSet();
+        int threads = snapshot.ThreadAssignments
+            .Where(item => known.Contains((TagId)item.TagId))
+            .Select(item => item.Thread)
+            .Distinct()
+            .Count();
+        int boundMedia = snapshot.MediaAssignments
+            .Where(item => known.Contains((TagId)item.TagId))
+            .Select(item => item.Target.Identity)
+            .Distinct()
+            .Count();
+        int localMedia = snapshot.LocalAssignments
+            .Where(item => known.Contains(item.TagId))
+            .Select(item => item.Target)
+            .Distinct()
+            .Count();
+        bool hasAliases = snapshot.Aliases.Any(alias => known.Contains(alias.Tag));
+        return new TagDeletePreview(matched, threads, boundMedia + localMedia, hasAliases);
     }
 
     /// <summary>Merges <paramref name="tags"/> into <paramref name="target"/> in one write bound to the shown revision.</summary>
@@ -254,6 +295,21 @@ internal sealed class TagManagerSession
 
     internal Task DeleteAsync(TagId id, CancellationToken token = default) =>
         RunAsync(revision => _delete(id, revision, token), "tags.manage.deleted");
+
+    internal Task DeleteManyAsync(IReadOnlyList<TagId> ids, CancellationToken token = default)
+    {
+        if (ids == null) return Task.CompletedTask;
+        TagId[] targets = ids.Distinct().ToArray();
+        if (targets.Length == 0) return Task.CompletedTask;
+        if (targets.Length == 1) return DeleteAsync(targets[0], token);
+        if (_deleteMany == null) return Task.CompletedTask;
+        return RunAsync(async revision =>
+        {
+            PrivateTagCommit commit = await _deleteMany(targets, revision, token);
+            if (commit.Changed) LastDeletedCount = targets.Length;
+            return commit;
+        }, "tags.manage.deletedMany");
+    }
 
     private async Task RunAsync(Func<long, Task<PrivateTagCommit>> operation, string doneKey, string? staleKey = null,
         string? collisionKey = null)

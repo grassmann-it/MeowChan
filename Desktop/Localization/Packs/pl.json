@@ -7605,6 +7605,12 @@
     "media.label.batch.applied.few": "{0} — zastosowano do {1} elementów.",
     "media.label.batch.cleared": "{0} elementów: usunięto etykietę",
     "media.label.batch.cleared.one": "{0} element: usunięto etykietę",
-    "media.label.batch.cleared.few": "{0} elementy: usunięto etykietę"
+    "media.label.batch.cleared.few": "{0} elementy: usunięto etykietę",
+    "tags.manage.deleteMany": "Usuń tagi ({0})…",
+    "tags.manage.confirmMany": "Usunąć wybrane tagi ({0})? Zostaną usunięte z wątków ({1}) i mediów ({2}). Tej operacji nie można cofnąć.",
+    "tags.manage.confirmAliasesMany": "Spowoduje to również usunięcie aliasów tych tagów.",
+    "tags.manage.confirmDeleteMany": "Usuń tagi ({0})",
+    "tags.manage.keepMany": "Zachowaj tagi",
+    "tags.manage.deletedMany": "Usunięto tagi: {0}."
   }
 }

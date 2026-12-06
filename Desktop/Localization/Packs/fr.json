@@ -7531,6 +7531,12 @@
     "media.label.batch.applied": "{0} appliquée à {1} éléments.",
     "media.label.batch.applied.one": "{0} appliquée à {1} élément.",
     "media.label.batch.cleared": "{0} éléments : étiquette supprimée",
-    "media.label.batch.cleared.one": "{0} élément : étiquette supprimée"
+    "media.label.batch.cleared.one": "{0} élément : étiquette supprimée",
+    "tags.manage.deleteMany": "Supprimer {0} étiquettes…",
+    "tags.manage.confirmMany": "Supprimer les {0} étiquettes sélectionnées ? Elles seront retirées des fils ({1}) et des médias ({2}). Cette action est irréversible.",
+    "tags.manage.confirmAliasesMany": "Les alias de ces étiquettes seront également supprimés.",
+    "tags.manage.confirmDeleteMany": "Supprimer {0} étiquettes",
+    "tags.manage.keepMany": "Conserver les étiquettes",
+    "tags.manage.deletedMany": "{0} étiquettes supprimées."
   }
 }

@@ -65,6 +65,7 @@ public partial class ArchivePage
         AttachMediaSelectionTags(host);
         _renamePrivateTag = host.RenamePrivateTagAsync;
         _deletePrivateTag = host.DeletePrivateTagAsync;
+        _deletePrivateTags = host.DeletePrivateTagsAsync;
         _inspectLocalTagOrphans = host.InspectLocalMediaTagOrphansAsync;
         _removeLocalTagOrphans = host.RemoveLocalMediaTagAssignmentsAsync;
         _tagMergeCommands = new TagMergeCommands(host.MergePrivateTagsAsync, host.UndoPrivateTagMergeAsync,

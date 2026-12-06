@@ -7605,6 +7605,12 @@
     "media.label.batch.applied.few": "{0} použit na {1} položky.",
     "media.label.batch.cleared": "{0} položek: štítek odebrán",
     "media.label.batch.cleared.one": "{0} položka: štítek odebrán",
-    "media.label.batch.cleared.few": "{0} položky: štítek odebrán"
+    "media.label.batch.cleared.few": "{0} položky: štítek odebrán",
+    "tags.manage.deleteMany": "Smazat štítky ({0})…",
+    "tags.manage.confirmMany": "Smazat vybrané štítky ({0})? Budou odebrány z vláken (počet: {1}) a médií (počet: {2}). Tuto akci nelze vrátit zpět.",
+    "tags.manage.confirmAliasesMany": "Tím se smažou také alternativní názvy těchto štítků.",
+    "tags.manage.confirmDeleteMany": "Smazat štítky ({0})",
+    "tags.manage.keepMany": "Ponechat štítky",
+    "tags.manage.deletedMany": "Smazáno štítků: {0}."
   }
 }

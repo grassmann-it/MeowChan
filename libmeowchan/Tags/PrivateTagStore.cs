@@ -996,6 +996,39 @@ internal sealed partial class PrivateTagStore
         });
 
     /// <summary>
+    /// Deletes several tags together with every thread, media and local assignment, alias and former ID that uses them, in ONE write.
+    /// All of them or nothing: an unknown tag rejects the whole batch without changing anything.
+    /// </summary>
+    internal PrivateTagCommit DeleteMany(IReadOnlyCollection<TagId> tags, long? expectedRevision = null, CancellationToken token = default)
+    {
+        using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(token);
+        return DeleteManyAdmitted(tags, admission, expectedRevision, token);
+    }
+
+    internal PrivateTagCommit DeleteManyAdmitted(IReadOnlyCollection<TagId> tags, ProfileAdmissionToken admission,
+        long? expectedRevision = null, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        HashSet<TagId> targets = tags.ToHashSet();
+        if (targets.Count == 0) throw new ArgumentException("At least one tag is required.", nameof(tags));
+        return Mutate(admission, expectedRevision, token, model =>
+        {
+            foreach (TagId tag in targets) RequireKnown(model, tag);
+            if (!PrivateTagCatalog.TryCreate(model.Catalog.Definitions.Where(item => !targets.Contains(item.Id)),
+                out PrivateTagCatalog? rebuilt, out _))
+                throw new InvalidDataException(Invalid);
+            model.Catalog = rebuilt;
+            model.Threads.RemoveAll(item => targets.Contains((TagId)item.TagId));
+            model.Media.RemoveAll(item => targets.Contains((TagId)item.TagId));
+            model.Local.RemoveAll(item => targets.Contains(item.TagId));
+            model.LocalSet.RemoveWhere(item => targets.Contains(item.TagId));
+            model.Aliases.RemoveAll(item => targets.Contains(item.Tag));
+            model.Formers.RemoveAll(item => targets.Contains(item.Tag));
+            return (true, default);
+        });
+    }
+
+    /// <summary>
     /// Merges <paramref name="merged"/> into <paramref name="target"/> in ONE write: every thread, bound media and local media
     /// assignment of a merged tag moves to the target (an item that carried both keeps one assignment), the merged tags leave the
     /// vocabulary, their names become aliases of the target (with their IDs as <see cref="PrivateTagAlias.Former"/>), and aliases
