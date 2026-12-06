@@ -1,0 +1,333 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Favorites;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class CollectionsAndRatingsDialogUxTests
+{
+    [Fact]
+    public void PostBookmarksOverviewShowsEmptyStatePlacesReloadLeadingAndExplainsDisabledActions() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            using TempDirectory temp = new();
+            string profile = CreateProfile(temp.Path);
+            await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+
+            using (PostBookmarksDialog dialog = new(host, (_, _) => Task.FromResult(false)))
+            {
+                dialog.Show();
+                dialog.PlatformImpl?.Activated?.Invoke();
+                await dialog.InitializeAsync();
+                dialog.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                dialog.UpdateLayout();
+
+                WorkspaceEmptyState empty = dialog.FindControl<WorkspaceEmptyState>("BookmarksEmpty")!;
+                StackPanel populated = dialog.FindControl<StackPanel>("BookmarksPopulated")!;
+                ScrollViewer statusHost = dialog.FindControl<ScrollViewer>("StatusHost")!;
+                TextBlock status = dialog.FindControl<TextBlock>("Status")!;
+                Button reload = dialog.FindControl<Button>("Reload")!;
+                Button cancel = dialog.FindControl<Button>("Cancel")!;
+                Button save = dialog.FindControl<Button>("Save")!;
+                Button remove = dialog.FindControl<Button>("Remove")!;
+                Button open = dialog.FindControl<Button>("OpenTarget")!;
+
+                // Reload sits in the leading footer slot; Close and Save stay right-most.
+                WrapPanel leading = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.LeadingName);
+                WrapPanel actions = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.ActionsName);
+                Assert.Equal(new Control[] { reload }, leading.Children.ToArray());
+                Assert.Equal(new Control[] { cancel, save }, actions.Children.ToArray());
+
+                // Overview with 0 bookmarks shows the centered WorkspaceEmptyState and hides the empty form and duplicate status.
+                Assert.True(empty.IsVisible);
+                Assert.Equal(Texts.T("bookmarks.empty"), empty.Sentence!.Text);
+                Assert.False(populated.IsVisible);
+                Assert.False(statusHost.IsVisible);
+
+                foreach (Button disabled in new[] { save, remove, open })
+                {
+                    Assert.False(disabled.IsEnabled);
+                    Assert.True(ToolTip.GetShowOnDisabled(disabled));
+                    Assert.Contains(Texts.T("bookmarks.select"), ToolTip.GetTip(disabled) as string ?? string.Empty, StringComparison.Ordinal);
+                }
+
+                // Adding a bookmark whose local post is absent leaves the empty state and explains why Open is disabled.
+                PostBookmarkKey missingKey = new(new ResourceId("4chan", "g", "8100"), "8101");
+                await host.SavePostBookmarkAsync(missingKey, "saved note", 0, false, BooruComponentDispatcher.Cancellation);
+                reload.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await BooruTestSupport.WaitAsync(
+                    () => populated.IsVisible && reload.IsEnabled && status.Text == Texts.T("bookmarks.missing"),
+                    "reloaded bookmark with missing local post");
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.False(empty.IsVisible);
+                Assert.True(populated.IsVisible);
+                Assert.False(open.IsEnabled);
+                Assert.True(ToolTip.GetShowOnDisabled(open));
+                Assert.Contains(Texts.T("bookmarks.missing"), ToolTip.GetTip(open) as string ?? string.Empty, StringComparison.Ordinal);
+            }
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Fact]
+    public void ReaderGroupsDialogPreselectsFirstGroupStretchesActionsAndExplainsDisabledCommands() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            using TempDirectory temp = new();
+            string profile = CreateProfile(temp.Path);
+            await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+
+            ReaderGroup first = new(Guid.NewGuid(), "First group", Array.Empty<ResourceId>());
+            ReaderGroup second = new(Guid.NewGuid(), "Second group", Array.Empty<ResourceId>());
+            await host.SaveReaderGroupsAsync(new ReaderGroupsSnapshot(1, 0, [first, second]), 0, BooruComponentDispatcher.Cancellation);
+
+            ReaderGroupsDialog dialog = new(host);
+            try
+            {
+                dialog.Show();
+                dialog.PlatformImpl?.Activated?.Invoke();
+                ListBox groups = dialog.FindControl<ListBox>("Groups")!;
+                await BooruTestSupport.WaitAsync(
+                    () => dialog.CanExecute("reader-groups.create") && groups.ItemCount == 2,
+                    "reader groups loaded");
+                BooruReviewTestPlatform.Resize(dialog, 760);
+
+                TextBox name = dialog.FindControl<TextBox>("GroupName")!;
+                Grid workspace = dialog.FindControl<Grid>("GroupWorkspace")!;
+                StackPanel groupActions = Assert.IsType<StackPanel>(dialog.FindControl<Control>("GroupActions"));
+                Button rename = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GroupCommand_rename");
+                Button delete = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GroupCommand_delete");
+                Button save = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GroupCommand_save");
+                Button read = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GroupCommand_read");
+                Button removeMember = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GroupCommand_remove_member");
+
+                // First existing group is preselected immediately so the right-hand editor is live.
+                Assert.Equal(0, groups.SelectedIndex);
+                Assert.Equal("First group", name.Text);
+                Assert.True(name.IsEnabled);
+                Assert.True(rename.IsEnabled);
+                Assert.True(delete.IsEnabled);
+
+                // Group actions stretch inside a StackPanel and the wide list column expands beyond 220 dip when labels need room.
+                Assert.Equal(3, groupActions.Children.Count);
+                Assert.Equal(GridLength.Auto, workspace.ColumnDefinitions[0].Width);
+                Assert.Equal(220, workspace.ColumnDefinitions[0].MinWidth);
+                Assert.Equal(280, workspace.ColumnDefinitions[0].MaxWidth);
+
+                // Disabled commands show localized reasons while disabled.
+                Assert.False(save.IsEnabled);
+                Assert.True(ToolTip.GetShowOnDisabled(save));
+                Assert.Contains(Texts.T("shortcuts.window.noChanges"), ToolTip.GetTip(save) as string ?? string.Empty, StringComparison.Ordinal);
+
+                Assert.False(read.IsEnabled);
+                Assert.True(ToolTip.GetShowOnDisabled(read));
+                Assert.Contains(Texts.T("menu.unavailable.target"), ToolTip.GetTip(read) as string ?? string.Empty, StringComparison.Ordinal);
+
+                Assert.False(removeMember.IsEnabled);
+                Assert.True(ToolTip.GetShowOnDisabled(removeMember));
+                Assert.Contains(Texts.T("menu.unavailable.selection"), ToolTip.GetTip(removeMember) as string ?? string.Empty, StringComparison.Ordinal);
+            }
+            finally
+            {
+                if (dialog.IsVisible)
+                {
+                    dialog.Close();
+                    Dispatcher.UIThread.RunJobs();
+                }
+            }
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    [Fact]
+    public void MediaRatingsManagerShowsEmptyStatesHidesFooterClutterDuringConfirmAndKeepsListFocusAfterRemove() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            using TempDirectory temp = new();
+            string profile = CreateProfile(temp.Path);
+            await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+
+            // Part 1: empty store shows WorkspaceEmptyState, hides identity, and places Remove in the leading footer slot.
+            using (MediaRatingsManagerDialog emptyDialog = new(host))
+            {
+                try
+                {
+                    emptyDialog.Show();
+                    emptyDialog.PlatformImpl?.Activated?.Invoke();
+                    emptyDialog.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+
+                    WorkspaceEmptyState empty = emptyDialog.GetVisualDescendants().OfType<WorkspaceEmptyState>().Single(control => control.Name == "MediaRatingsEmpty");
+                    ListBox list = emptyDialog.GetVisualDescendants().OfType<ListBox>().Single(control => control.Name == "MediaRatingsList");
+                    TextBox identity = emptyDialog.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "MediaRatingsIdentity");
+                    Button remove = emptyDialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsRemove");
+                    Button confirm = emptyDialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsConfirmRemove");
+                    WrapPanel leading = emptyDialog.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.LeadingName);
+                    WrapPanel actions = emptyDialog.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.ActionsName);
+                    Button close = actions.Children.OfType<Button>().Single(button => Equals(button.Content, Texts.T("action.close")));
+                    Button cancel = actions.Children.OfType<Button>().Single(button => Equals(button.Content, MediaRatingText.Catalog("media.rating.cancel")));
+
+                    await BooruTestSupport.WaitAsync(() => empty.IsVisible, "ratings empty state");
+                    Assert.Equal(MediaRatingText.Catalog("media.rating.noSaved"), empty.Sentence!.Text);
+                    Assert.Null(empty.Action);
+                    Assert.False(list.IsVisible);
+                    Assert.False(identity.IsVisible);
+                    Assert.Equal(MediaRatingText.LocalizedLabel, AutomationProperties.GetName(identity));
+                    Assert.Equal(new Control[] { remove }, leading.Children.ToArray());
+                    Assert.Equal(new Control[] { close, cancel, confirm }, actions.Children.ToArray());
+                    Assert.True(remove.IsVisible);
+                    Assert.False(remove.IsEnabled);
+                    Assert.True(ToolTip.GetShowOnDisabled(remove));
+                    Assert.Contains(Texts.T("menu.unavailable.selection"), ToolTip.GetTip(remove) as string ?? string.Empty, StringComparison.Ordinal);
+                    Assert.True(close.IsVisible);
+                    Assert.False(cancel.IsVisible);
+                    Assert.False(confirm.IsVisible);
+                }
+                finally { if (emptyDialog.IsVisible) emptyDialog.Close(); }
+            }
+            Dispatcher.UIThread.RunJobs();
+
+            // Part 2: 2 saved ratings -> filtered empty state, confirmation hides Remove/Close, removing row 0 focuses new row 0 in the list.
+            FavoriteAssetKey first = new(new ResourceId("4chan", "g", "101"), "alpha-media", "original", new string('a', 64));
+            FavoriteAssetKey second = new(new ResourceId("4chan", "g", "102"), "beta-media", "original", new string('b', 64));
+            await host.SetMediaRatingAsync(first, 5, BooruComponentDispatcher.Cancellation);
+            await host.SetMediaRatingAsync(second, 4, BooruComponentDispatcher.Cancellation);
+
+            using (MediaRatingsManagerDialog dialog = new(host))
+            {
+                try
+                {
+                    dialog.Show();
+                    dialog.PlatformImpl?.Activated?.Invoke();
+                    ListBox list = dialog.GetVisualDescendants().OfType<ListBox>().Single(control => control.Name == "MediaRatingsList");
+                    await BooruTestSupport.WaitAsync(() => list.ItemCount == 2, "two saved ratings loaded");
+                    dialog.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+
+                    WorkspaceEmptyState empty = dialog.GetVisualDescendants().OfType<WorkspaceEmptyState>().Single(control => control.Name == "MediaRatingsEmpty");
+                    SearchBox search = dialog.GetVisualDescendants().OfType<SearchBox>().Single(control => control.Name == "MediaRatingsSearch");
+                    TextBox identity = dialog.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "MediaRatingsIdentity");
+                    Button remove = dialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsRemove");
+                    Button confirm = dialog.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "MediaRatingsConfirmRemove");
+                    WrapPanel actions = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(panel => panel.Name == DialogFooter.ActionsName);
+                    Button close = actions.Children.OfType<Button>().Single(button => Equals(button.Content, Texts.T("action.close")));
+                    Button cancel = actions.Children.OfType<Button>().Single(button => Equals(button.Content, MediaRatingText.Catalog("media.rating.cancel")));
+
+                    Assert.False(empty.IsVisible);
+                    Assert.True(list.IsVisible);
+                    Assert.False(identity.IsVisible);
+
+                    // Filtered empty state offers a clear button that restores the list.
+                    search.Text = "no-such-rating-zzz";
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(empty.IsVisible);
+                    Assert.Equal(MediaRatingText.Catalog("media.rating.noMatching"), empty.Sentence!.Text);
+                    Button clearSearch = Assert.IsType<Button>(empty.Action);
+                    Assert.Equal("MediaRatingsClearSearch", clearSearch.Name);
+                    Assert.False(list.IsVisible);
+                    clearSearch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(2, list.ItemCount);
+                    Assert.False(empty.IsVisible);
+                    Assert.True(list.IsVisible);
+
+                    // Selecting row 0 shows identity and enables Remove; confirmation hides Remove and Close.
+                    list.SelectedIndex = 0;
+                    Dispatcher.UIThread.RunJobs();
+                    string removedText = list.SelectedItem!.ToString()!;
+                    Assert.True(identity.IsVisible);
+                    Assert.True(remove.IsEnabled);
+
+                    remove.Command!.Execute(remove.CommandParameter);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(remove.IsVisible);
+                    Assert.False(close.IsVisible);
+                    Assert.True(cancel.IsVisible);
+                    Assert.True(confirm.IsVisible);
+                    Assert.True(identity.IsVisible);
+
+                    // Confirming removes row 0, selects the neighboring row at index 0, and keeps keyboard focus in the list.
+                    confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await BooruTestSupport.WaitAsync(() => list.ItemCount == 1 && !confirm.IsVisible, "rating removed");
+                    dialog.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    dialog.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.True(remove.IsVisible);
+                    Assert.True(close.IsVisible);
+                    Assert.False(cancel.IsVisible);
+                    Assert.Equal(0, list.SelectedIndex);
+                    Assert.NotEqual(removedText, list.SelectedItem!.ToString());
+                    Assert.True(identity.IsVisible);
+                    Assert.Equal(list.SelectedItem.ToString(), identity.Text);
+                    Assert.True(list.IsKeyboardFocusWithin);
+                    Assert.False(search.IsKeyboardFocusWithin);
+                }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            }
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
+    private static string CreateProfile(string root)
+    {
+        string profile = Path.Combine(root, "profile");
+        Directory.CreateDirectory(profile);
+        new Config
+        {
+            DownloadPath = Path.Combine(root, "downloads"),
+            DownloadsPaused = true,
+            SaveUrlsOnExit = false,
+            AutomaticUpdateChecks = false,
+            MinimumFreeSpaceGiB = 0
+        }.SaveConfig(profile);
+        return profile;
+    }
+}

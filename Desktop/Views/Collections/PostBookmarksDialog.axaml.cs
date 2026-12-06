@@ -73,11 +73,13 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: false);
         MeowChan.Desktop.Controls.DialogWindow.Wrap(this, modal: false);
         MeowChan.Desktop.Controls.DialogFooter.Fill(this.FindControl<Border>("DialogFrameFooter")!, B("Save"),
-            new Control[] { B("Reload"), B("Cancel") }, this.FindControl<ScrollViewer>("StatusHost"), statusAbove: true);
+            new Control[] { B("Cancel") }, this.FindControl<ScrollViewer>("StatusHost"), statusAbove: true,
+            leading: new Control[] { B("Reload") });
         _owner = owner; _open = open;
         Title = Texts.T("bookmarks.title");
         this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
         this.FindControl<TextBlock>("NoteLabel")!.Text = Texts.T("bookmarks.note");
+        this.FindControl<TextBlock>("BookmarksEmptyText")!.Text = Texts.T("bookmarks.empty");
         AutomationProperties.SetName(NoteInput, Texts.T("bookmarks.note"));
         AutomationProperties.SetName(List, Title);
         AutomationProperties.SetLiveSetting(StatusText, AutomationLiveSetting.Polite);
@@ -102,9 +104,9 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             }
             Refresh();
         };
-        Bind("Save", "post-bookmarks.save", SaveAsync, () => CanSave);
-        Bind("Remove", "post-bookmarks.remove", RemoveAsync, () => CanRemove);
-        Bind("OpenTarget", "post-bookmarks.open-target", OpenAsync, () => CanOpen);
+        Bind("Save", "post-bookmarks.save", SaveAsync, () => CanSave, () => UnavailableReason("post-bookmarks.save"));
+        Bind("Remove", "post-bookmarks.remove", RemoveAsync, () => CanRemove, () => UnavailableReason("post-bookmarks.remove"));
+        Bind("OpenTarget", "post-bookmarks.open-target", OpenAsync, () => CanOpen, () => UnavailableReason("post-bookmarks.open-target"));
         // Dead-affordance audit: a double click or Enter on a bookmark opens its exact local post (the "Open" button); a right-click, Menu key or
         // Shift+F10 offers Open and Remove, the buttons' own actions.
         MeowChan.Desktop.Controls.ListRowActions.OnActivate(List, () => { if (CanOpen) OpenActions.Start(OpenAsync, "post-bookmarks.open-target"); });
@@ -141,11 +143,12 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         Title = Texts.T("bookmarks.title");
         this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
         this.FindControl<TextBlock>("NoteLabel")!.Text = Texts.T("bookmarks.note");
+        this.FindControl<TextBlock>("BookmarksEmptyText")!.Text = Texts.T("bookmarks.empty");
         AutomationProperties.SetName(NoteInput, Texts.T("bookmarks.note"));
         AutomationProperties.SetName(List, Title);
-        CommandBindings.Apply(B("Save"), "post-bookmarks.save");
-        CommandBindings.Apply(B("Remove"), "post-bookmarks.remove");
-        CommandBindings.Apply(B("OpenTarget"), "post-bookmarks.open-target");
+        CommandBindings.Apply(B("Save"), "post-bookmarks.save", () => UnavailableReason("post-bookmarks.save"));
+        CommandBindings.Apply(B("Remove"), "post-bookmarks.remove", () => UnavailableReason("post-bookmarks.remove"));
+        CommandBindings.Apply(B("OpenTarget"), "post-bookmarks.open-target", () => UnavailableReason("post-bookmarks.open-target"));
         B("Reload").Content = Texts.T("bookmarks.retry"); B("Cancel").Content = Texts.T("action.close");
         RenderStatus();
         RowLanguageChanged?.Invoke();
@@ -231,10 +234,11 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         string first = string.Concat(text.EnumerateRunes().Take(100).Select(rune => rune.ToString()));
         return first.Replace('\n', ' ') + (first.Length < text.Length ? "…" : "");
     }
-    private void Bind(string name, string id, Func<Task> execute, Func<bool> available)
+    private void Bind(string name, string id, Func<Task> execute, Func<bool> available, Func<string?> unavailableReason)
     {
         Button button = B(name);
-        CommandBindings.Apply(button, id);
+        CommandBindings.Apply(button, id, unavailableReason);
+        ToolTip.SetShowOnDisabled(button, true);
         button.Command = new DelegateCommand(async () => await execute(), available);
     }
     private readonly MeowChan.Desktop.Controls.ContextMenuHost _rowMenu;
@@ -253,11 +257,51 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     {
         get { try { PostBookmarkStore.NormalizeNote(NoteInput.Text ?? ""); return true; } catch (ArgumentException) { return false; } }
     }
+    private bool IsOverviewEmpty => !_postEditor && _snapshot is { Bookmarks.Count: 0 } && _key == null && !_orphanDraft;
+    private string? UnavailableReason(string id)
+    {
+        if (_closed) return null;
+        return id switch
+        {
+            "post-bookmarks.open-target" => CanOpen ? null
+                : _busy ? Texts.T("menu.unavailable.busy")
+                : _key == null ? Texts.T("bookmarks.select")
+                : _statusKey == "bookmarks.loading" ? Texts.T("bookmarks.loading")
+                : Texts.T("bookmarks.missing"),
+            "post-bookmarks.save" => CanSave ? null
+                : _busy ? Texts.T("menu.unavailable.busy")
+                : _conflicted ? Texts.T("bookmarks.conflict")
+                : _orphanDraft ? Texts.T("bookmarks.removedDraft")
+                : _key == null ? Texts.T("bookmarks.select")
+                : !ValidNote ? Texts.T("bookmarks.invalidNote")
+                : Texts.T("menu.unavailable.target"),
+            "post-bookmarks.remove" => CanRemove ? null
+                : _busy ? Texts.T("menu.unavailable.busy")
+                : _conflicted ? Texts.T("bookmarks.conflict")
+                : _key == null ? Texts.T("bookmarks.select")
+                : Texts.T("menu.unavailable.target"),
+            _ => null
+        };
+    }
+    private void UpdateActionTooltip(string name, string id)
+    {
+        Button button = B(name);
+        string tip = CommandBindings.Tooltip(id, button.IsEnabled ? null : UnavailableReason(id));
+        ToolTip.SetTip(button, tip);
+        AutomationProperties.SetHelpText(button, tip);
+    }
     private void Refresh()
     {
         CommandBindings.Refresh(B("Save")); CommandBindings.Refresh(B("Remove")); CommandBindings.Refresh(B("OpenTarget"));
+        UpdateActionTooltip("Save", "post-bookmarks.save");
+        UpdateActionTooltip("Remove", "post-bookmarks.remove");
+        UpdateActionTooltip("OpenTarget", "post-bookmarks.open-target");
         B("Reload").IsEnabled = !_busy; B("Cancel").IsEnabled = !_busy;
+        bool empty = IsOverviewEmpty;
+        this.FindControl<MeowChan.Desktop.Controls.WorkspaceEmptyState>("BookmarksEmpty")!.IsVisible = empty;
+        this.FindControl<StackPanel>("BookmarksPopulated")!.IsVisible = !empty;
         NoteInput.IsEnabled = !_busy && _key != null; List.IsEnabled = !_busy;
+        UpdateStatusHostVisibility();
     }
     private void SetStatus(string? key, params object?[] arguments)
     {
@@ -276,7 +320,13 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         bool error = _statusKey != null && ErrorStatusKeys.Contains(_statusKey);
         this.FindControl<TextBlock>("StatusError")!.Text = error ? StatusText.Text : "";
         this.FindControl<Border>("DialogFrameErrorStrip")!.IsVisible = error;
-        this.FindControl<ScrollViewer>("StatusHost")!.IsVisible = !error && StatusText.Text.Length > 0;
+        UpdateStatusHostVisibility();
+    }
+    private void UpdateStatusHostVisibility()
+    {
+        bool error = _statusKey != null && ErrorStatusKeys.Contains(_statusKey);
+        bool duplicateEmpty = _statusKey == "bookmarks.empty" && IsOverviewEmpty;
+        this.FindControl<ScrollViewer>("StatusHost")!.IsVisible = !error && !duplicateEmpty && StatusText.Text.Length > 0;
     }
     private void ShowError(Exception error)
     { SetStatus("bookmarks.failed", error.Message); _actionError = true; }
@@ -298,7 +348,11 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         B("OpenTarget").IsVisible = !_postEditor;
         this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
         await ReloadAsync(false);
-        if (!_closed && _postEditor) NoteInput.Focus();
+        if (!_closed)
+        {
+            if (_postEditor) NoteInput.Focus();
+            else if (IsOverviewEmpty) B("Cancel").Focus();
+        }
     }
     private async Task ReloadAsync(bool preserveDraft)
     {
@@ -424,7 +478,9 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             SetStatus(result.Bookmarks.Count == 0 ? "bookmarks.empty" : null);
             if (_key != null) await ResolveAsync();
             if (_closed) return;
-            if (List.SelectedItem != null) List.ScrollIntoView(List.SelectedItem); List.Focus();
+            if (List.SelectedItem != null) { List.ScrollIntoView(List.SelectedItem); List.Focus(); }
+            else if (IsOverviewEmpty) B("Cancel").Focus();
+            else List.Focus();
         }
         catch (PostBookmarkConflictException)
         { if (!_closed) { _conflicted = true; SetStatus("bookmarks.conflict"); } }
@@ -479,7 +535,8 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         if (_closed) return;
         if (_overviewOffset is { } offset && List.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } scroll)
             scroll.Offset = offset;
-        List.Focus();
+        if (IsOverviewEmpty) B("Cancel").Focus();
+        else List.Focus();
     }
     internal async Task<bool> PrepareToCloseAsync() => _closed || !_busy && !_confirming && await CanDiscardAsync();
 
