@@ -281,6 +281,7 @@ public partial class SettingsEditor
     {
         Config defaults = source ?? ResetDefaults.Values;
         SelectedTheme = Choice(ThemeChoices, defaults.Theme) ?? ThemeChoices.FirstOrDefault();
+        FollowSystemAccent = defaults.FollowSystemAccent;
         LoadEffectsDraft(defaults);
         LoadWindowMaterialDraft(defaults);
         LoadDesignEffectsDraft(defaults);

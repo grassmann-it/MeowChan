@@ -6581,6 +6581,8 @@
     "settings.reader.palette.hint": "Altera a área de publicações e as prévias de citações. O restante do aplicativo usa o tema selecionado em Interface.",
     "settings.reader.palette.app": "Tema do aplicativo",
     "settings.accentColor.label": "Cor de destaque",
+    "settings.accentColor.followSystem": "Acompanhar a cor de destaque do sistema",
+    "settings.accentColor.followSystemHint": "Os temas claro e escuro acompanham as mudanças da cor de destaque do sistema. Quando ela não está disponível, usam a cor salva. O tema sépia e os temas nomeados mantêm suas próprias cores.",
     "settings.accentColor.hint": "Escolha a cor de destaque para {0} com paleta, Hex/RGB/HSV e verificação de contraste WCAG. As alterações valem na hora.",
     "settings.accentColor.sepiaHint": "Sépia usa uma paleta de cores fixa. Mude para Claro, Escuro ou um tema personalizado para alterar a cor de destaque.",
     "settings.accentColor.choose": "Escolher cor de destaque para {0} (agora {1})",

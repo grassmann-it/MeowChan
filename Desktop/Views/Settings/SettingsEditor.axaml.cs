@@ -347,6 +347,7 @@ namespace MeowChan
             LoadArchiveThumbnailsDraft(config);
             LoadFooterDraft(config);
             LoadEffectsDraft(config);
+            LoadFollowSystemAccent();
             LoadWindowMaterialDraft(config);
             LoadViewerBackdropInterfaceDraft(config);
             LoadBottomDockDraft(config);
@@ -968,6 +969,7 @@ namespace MeowChan
         {
             if (IsBusy || !IsAvailable || _isClosed) return;
             using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
+            LoadFollowSystemAccent();
             _initialReaderColorScheme = _config.ReaderColorScheme;
             ShortcutsEditor.Load(_config.ShortcutBindings);
             _downloadRootReselected = false;
@@ -1485,6 +1487,7 @@ namespace MeowChan
                 candidate.CloseToTray = CloseToTray;
                 candidate.StartInTray = StartInTray;
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
+                if (FollowSystemAccent != _initialFollowSystemAccent) candidate.FollowSystemAccent = FollowSystemAccent;
                 candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
@@ -1623,7 +1626,7 @@ namespace MeowChan
 
                 if (_applySettings == null)
                 {
-                    bool changedTheme = _config.Theme != candidate.Theme;
+                    bool changedTheme = _config.Theme != candidate.Theme || _config.UsesSystemAccent != candidate.UsesSystemAccent;
                     _config.CopyFrom(candidate);
                     if (changedTheme) ApplyTrialVariant(null);
                 }
@@ -1657,6 +1660,7 @@ namespace MeowChan
         private void CancelChangesAfterSave(ShortcutBindingsSection savedShortcuts)
         {
             using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
+            LoadFollowSystemAccent();
             ShortcutsEditor.CommitSaved(savedShortcuts);
             _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;

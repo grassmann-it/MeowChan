@@ -6420,6 +6420,8 @@
     "settings.reader.palette.hint": "投稿エリアと引用プレビューの配色を変更します。それ以外の部分には「インターフェース」で選択したテーマが使われます。",
     "settings.reader.palette.app": "アプリのテーマ",
     "settings.accentColor.label": "アクセント色",
+    "settings.accentColor.followSystem": "システムのアクセント色に合わせる",
+    "settings.accentColor.followSystemHint": "ライトとダークはシステムのアクセント色の変更に追従します。取得できない場合は保存済みのアクセント色を使います。セピアと名前付きテーマはそれぞれの配色を維持します。",
     "settings.accentColor.hint": "パレット、Hex/RGB/HSV、WCAG コントラスト確認を使って {0} のアクセント色を選びます。変更はすぐに反映されます。",
     "settings.accentColor.sepiaHint": "セピアは固定のカラーパレットを使用します。アクセント色を変更するには、ライト、ダーク、またはカスタムテーマに切り替えてください。",
     "settings.accentColor.choose": "{0}のアクセント色を選択（現在 {1}）",

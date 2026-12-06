@@ -6638,6 +6638,8 @@
     "settings.reader.palette.hint": "Zmienia kolory obszaru postów i podglądu cytatów. Pozostałe części aplikacji używają motywu wybranego w sekcji „Interfejs”.",
     "settings.reader.palette.app": "Motyw aplikacji",
     "settings.accentColor.label": "Kolor akcentu",
+    "settings.accentColor.followSystem": "Używaj systemowego koloru akcentu",
+    "settings.accentColor.followSystemHint": "Jasny i ciemny motyw reagują na zmiany systemowego koloru akcentu. Gdy jest niedostępny, używają zapisanego koloru. Sepia i nazwane motywy zachowują własne kolory.",
     "settings.accentColor.hint": "Wybierz kolor akcentu dla motywu {0} z paletą, wartościami Hex/RGB/HSV i kontrolą kontrastu WCAG. Zmiany działają od razu.",
     "settings.accentColor.sepiaHint": "Sepia korzysta ze stałej palety kolorów. Przełącz na Jasny, Ciemny lub własny motyw, aby zmienić kolor akcentu.",
     "settings.accentColor.choose": "Wybierz kolor akcentu dla {0} (teraz {1})",

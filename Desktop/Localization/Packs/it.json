@@ -6581,6 +6581,8 @@
     "settings.reader.palette.hint": "Modifica l’area dei post e le anteprime delle citazioni. Il resto dell’app usa il tema selezionato in «Interfaccia».",
     "settings.reader.palette.app": "Tema dell’app",
     "settings.accentColor.label": "Colore di accento",
+    "settings.accentColor.followSystem": "Segui il colore di risalto del sistema",
+    "settings.accentColor.followSystemHint": "I temi chiaro e scuro seguono le modifiche al colore di risalto del sistema. Se non è disponibile, usano il colore salvato. Il tema seppia e i temi con nome mantengono i propri colori.",
     "settings.accentColor.hint": "Scegli il colore di accento per {0} con tavolozza, Hex/RGB/HSV e verifica del contrasto WCAG. Le modifiche valgono subito.",
     "settings.accentColor.sepiaHint": "Color seppia usa una tavolozza di colori fissa. Passa a Chiaro, Scuro o a un tema personalizzato per cambiare il colore di accento.",
     "settings.accentColor.choose": "Scegli il colore di accento per {0} (ora {1})",

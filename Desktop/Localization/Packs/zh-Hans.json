@@ -6420,6 +6420,8 @@
     "settings.reader.palette.hint": "更改帖子区域和引用预览的配色。应用的其余部分使用在「界面」中选择的主题。",
     "settings.reader.palette.app": "应用主题",
     "settings.accentColor.label": "强调色",
+    "settings.accentColor.followSystem": "跟随系统强调色",
+    "settings.accentColor.followSystemHint": "浅色和深色主题会随系统强调色实时变化。系统强调色不可用时，将使用已保存的强调色。棕褐色主题和命名主题保留各自的配色。",
     "settings.accentColor.hint": "使用色板、Hex/RGB/HSV 和 WCAG 对比度检查为{0}选择强调色。更改立即生效。",
     "settings.accentColor.sepiaHint": "棕褐色使用固定色板。切换到浅色、深色或自定义主题即可更改强调色。",
     "settings.accentColor.choose": "选择{0}的强调色（当前 {1}）",

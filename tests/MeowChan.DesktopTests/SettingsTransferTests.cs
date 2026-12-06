@@ -102,7 +102,7 @@ public sealed class SettingsTransferTests
     public void ColorPreferencesSurviveProfileLoadCloneSettingsCopyAndPortableJson(string storedTheme, string expectedTheme)
     {
         string profile = $$"""
-            { "Theme": "{{storedTheme}}", "ReaderColorScheme": "yotsuba b", "ThemeOverrides": { "Dark": { "Workspace.Accent": "#4CC38A" } } }
+            { "Theme": "{{storedTheme}}", "FollowSystemAccent": true, "ReaderColorScheme": "yotsuba b", "ThemeOverrides": { "Dark": { "Workspace.Accent": "#4CC38A" } } }
             """;
         Config source = JsonSerializer.Deserialize(profile, ConfigJsonContext.Default.Config)!;
         Config restored = JsonSerializer.Deserialize(SettingsTransfer.Export(source.Clone(), "1.2.0").ToJsonString(), ConfigJsonContext.Default.Config)!;
@@ -110,6 +110,7 @@ public sealed class SettingsTransferTests
         // A portable snapshot has no editing baseline. Copying an unchanged draft would keep the destination's Reader palette.
         copy.CopySettingsFieldsFrom(restored);
         Assert.Equal(expectedTheme, copy.Theme);
+        Assert.True(copy.FollowSystemAccent);
         Assert.Equal("#4CC38A", copy.ThemeOverrides.Dark["Workspace.Accent"]);
         Assert.Equal("Yotsuba B", copy.ReaderColorScheme);
         Assert.Equal("AppTheme", new Config { ReaderColorScheme = "unknown" }.ReaderColorScheme);

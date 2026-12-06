@@ -12,6 +12,8 @@ internal static class ThemeColorsCatalog
         ("settings.reader.palette.hint", "Changes the post area and quote previews. The rest of the app uses the theme selected in Interface.", "Ändert die Beitragsfläche und die Zitatvorschau. Für den Rest der App gilt das unter Oberfläche gewählte Farbschema."),
         ("settings.reader.palette.app", "App theme", "App-Farbschema"),
         ("settings.accentColor.label", "Accent color", "Akzentfarbe"),
+        ("settings.accentColor.followSystem", "Follow system accent color", "System-Akzentfarbe übernehmen"),
+        ("settings.accentColor.followSystemHint", "Light and Dark follow the system accent as it changes, and use their saved accent when it is unavailable. Sepia and named themes keep their own colors.", "Hell und Dunkel folgen Änderungen der System-Akzentfarbe. Ist sie nicht verfügbar, gilt der gespeicherte Akzent. Sepia und benannte Themes behalten ihre eigenen Farben."),
         ("settings.accentColor.hint", "Pick the accent color for {0} with palette, Hex/RGB/HSV and WCAG contrast check. Changes apply at once.", "Akzentfarbe für {0} mit Palette, Hex/RGB/HSV und WCAG-Kontrastprüfung wählen. Änderungen gelten sofort."),
         ("settings.accentColor.sepiaHint", "Sepia uses a fixed color palette. Switch to Light, Dark or a custom theme to change the accent color.", "Sepia verwendet eine feste Farbpalette. Wechsle zu Hell, Dunkel oder einem eigenen Theme, um die Akzentfarbe zu ändern."),
         ("settings.accentColor.choose", "Choose accent color for {0} (now {1})", "Akzentfarbe für {0} wählen (jetzt {1})"),

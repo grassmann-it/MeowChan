@@ -38,11 +38,15 @@ public partial class SettingsEditor
     private string _accentHex = string.Empty;
     private string _accentState = string.Empty;
     private string _accentContrast = string.Empty;
+    private bool _followSystemAccent, _initialFollowSystemAccent;
 
     private UserTheme? SelectedUserTheme => _config.UserThemes.Find(SelectedTheme?.Value ?? _config.Theme);
     private bool IsSelectedThemeSepia => (SelectedTheme?.Value ?? _config.Theme) == ThemePreference.Sepia;
     public bool HasSelectedUserTheme => SelectedUserTheme != null;
     public string AccentColorLabel => Texts.T("settings.accentColor.label");
+    public bool FollowSystemAccent { get => _followSystemAccent; set => SetField(ref _followSystemAccent, value, nameof(FollowSystemAccent)); }
+    public string FollowSystemAccentLabel => Texts.T("settings.accentColor.followSystem");
+    public string FollowSystemAccentHint => Texts.T("settings.accentColor.followSystemHint");
     public string AccentColorHint => IsSelectedThemeSepia
         ? Texts.T("settings.accentColor.sepiaHint")
         : Texts.T("settings.accentColor.hint", AccentTargetName());
@@ -71,6 +75,8 @@ public partial class SettingsEditor
     internal Button? AccentColorApplyButton => _accentFlyoutApply;
     internal TextBlock? AccentColorStatusText => _accentFlyoutStatus;
 
+    private void LoadFollowSystemAccent() => FollowSystemAccent = _initialFollowSystemAccent = _config.FollowSystemAccent;
+
     private void RefreshThemeChoices(string preference)
     {
         List<SettingsChoice> choices =
@@ -98,7 +104,7 @@ public partial class SettingsEditor
 
     private void RaiseThemeEditorTextsChanged()
     {
-        Raise(new[] { nameof(AccentColorLabel), nameof(ThemeColorsLabel), nameof(UserThemesLabel), nameof(UserThemesHint),
+        Raise(new[] { nameof(AccentColorLabel), nameof(FollowSystemAccentLabel), nameof(FollowSystemAccentHint), nameof(ThemeColorsLabel), nameof(UserThemesLabel), nameof(UserThemesHint),
             nameof(ImportThemeLabel), nameof(ImportDesktopThemeLabel), nameof(ExportThemeLabel), nameof(RemoveThemeLabel) });
         RaiseSelectedThemeActions();
     }
@@ -639,7 +645,7 @@ public partial class SettingsEditor
 
     private void ApplyTrialVariant(ThemeTokenTheme? trial) => MotionPolicy.WhileThemeChanges(() =>
     {
-        if (trial == null) ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
+        if (trial == null) ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides, _config.UsesSystemAccent);
         if (Application.Current is { } app)
             app.RequestedThemeVariant = trial is { } baseTheme ? ThemeRuntime.Variant(baseTheme) : ThemePreference.Variant(_config);
     });
@@ -651,7 +657,6 @@ public partial class SettingsEditor
         try
         {
             await ThemeColorsCommit.CommitAsync(_config, draft, _applySettings, _applySettingsPublishesConfig);
-            if (!_isClosed && _applySettings == null) ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
             if (!_isClosed) RefreshAccentColorDisplay();
             ClearThemeError();
         }
