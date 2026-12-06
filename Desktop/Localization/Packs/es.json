@@ -7213,6 +7213,18 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheMiB": "Similitud de fotos: límite de caché de manifiestos (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "Memoria estimada máxima conservada para los manifiestos multimedia locales analizados al indexar y buscar fotos similares. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "Similitud de fotos: vistas en caché de manifiestos",
+    "budgets.photoHashManifestCacheViewsHint": "Número máximo de manifiestos multimedia locales analizados que se mantienen en memoria para la indexación y búsqueda de similitud de fotos; las vistas más antiguas se descartan primero. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.photoHashMemoEntries": "Similitud de fotos: entradas de caché de verificación y omisión",
+    "budgets.photoHashMemoEntriesHint": "Número máximo de entradas mantenidas en memoria para cada una de las cachés de archivos verificados y fotos omitidas durante la indexación de similitud; las entradas más antiguas se expulsan primero. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "Similitud de fotos: intervalo de pasadas en segundo plano (s)",
+    "budgets.photoHashPassIntervalSecondsHint": "Tiempo de espera en segundos entre pasadas completadas de indexación de similitud de fotos en segundo plano. Predeterminado: {0} s. Rango: {1}–{2} s.",
+    "budgets.photoHashBatchSize": "Similitud de fotos: tamaño de lote de candidatos al indexar",
+    "budgets.photoHashBatchSizeHint": "Número de entradas de la biblioteca multimedia agrupadas en cada página de candidatos durante una pasada de indexación de similitud de fotos en segundo plano. Predeterminado: {0}. Rango: {1}–{2}.",
+    "budgets.photoHashPreviewParallelism": "Similitud de fotos: decodificaciones simultáneas de vistas previas",
+    "budgets.photoHashPreviewParallelismHint": "Número máximo de miniaturas de resultados decodificadas al mismo tiempo en la ventana «Fotos similares». Predeterminado: {0}. Rango: {1}–{2}."
   }
 }

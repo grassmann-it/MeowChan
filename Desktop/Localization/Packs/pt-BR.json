@@ -7219,6 +7219,18 @@
     "budgets.photoHashDecodeMiB": "Semelhança de fotos: limite de buffer do decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memória nativa estimada máxima de buffer do decodificador reservada entre as tarefas ativas de semelhança de fotos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Semelhança de fotos: limite do cache do índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheMiB": "Semelhança de fotos: limite do cache de manifestos (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "Memória estimada máxima mantida para manifestos locais de mídia analisados durante a indexação e busca de fotos semelhantes. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "Semelhança de fotos: visualizações no cache de manifestos",
+    "budgets.photoHashManifestCacheViewsHint": "Número máximo de manifestos locais de mídia analisados mantidos em memória para indexação e busca de semelhança de fotos; visualizações mais antigas são descartadas primeiro. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.photoHashMemoEntries": "Semelhança de fotos: entradas dos caches de verificação e omissão",
+    "budgets.photoHashMemoEntriesHint": "Número máximo de entradas mantidas em memória para cada um dos caches de arquivos verificados e fotos ignoradas durante a indexação de semelhança; as entradas mais antigas são removidas primeiro. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "Semelhança de fotos: intervalo de passagens em segundo plano (s)",
+    "budgets.photoHashPassIntervalSecondsHint": "Tempo de espera em segundos entre passagens concluídas da indexação de semelhança de fotos em segundo plano. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.photoHashBatchSize": "Semelhança de fotos: tamanho do lote de candidatos na indexação",
+    "budgets.photoHashBatchSizeHint": "Número de entradas da biblioteca de mídia agrupadas em cada página de candidatos durante uma passagem em segundo plano de indexação de semelhança de fotos. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.photoHashPreviewParallelism": "Semelhança de fotos: decodificações simultâneas de miniaturas",
+    "budgets.photoHashPreviewParallelismHint": "Número máximo de miniaturas de resultados decodificadas ao mesmo tempo na janela “Fotos semelhantes”. Padrão: {0}. Faixa: {1}–{2}."
   }
 }

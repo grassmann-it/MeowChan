@@ -7080,6 +7080,18 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "budgets.photoHashManifestCacheMiB": "照片相似度：清单缓存上限 (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "在索引和搜索相似照片时，为已解析的本地媒体清单保留在内存中的最大估算容量。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "budgets.photoHashManifestCacheViews": "照片相似度：清单缓存视图数",
+    "budgets.photoHashManifestCacheViewsHint": "为照片相似度索引和搜索保留在内存中的已解析本地媒体清单的最大数量；较旧的视图会先被淘汰。默认：{0}。范围：{1}–{2}。",
+    "budgets.photoHashMemoEntries": "照片相似度：校验与跳过缓存条目数",
+    "budgets.photoHashMemoEntriesHint": "相似度索引期间，已校验文件缓存与已跳过照片缓存各自在内存中保留的最大条目数；最早的条目会先被淘汰。默认：{0}。范围：{1}–{2}。",
+    "budgets.photoHashPassIntervalSeconds": "照片相似度：后台轮询间隔 (秒)",
+    "budgets.photoHashPassIntervalSecondsHint": "完成一次后台照片相似度索引轮次后到下一轮之间的等待秒数。默认：{0} 秒。范围：{1}–{2} 秒。",
+    "budgets.photoHashBatchSize": "照片相似度：索引候选批大小",
+    "budgets.photoHashBatchSizeHint": "后台照片相似度索引轮次中每个候选页汇总的媒体库条目数量。默认：{0}。范围：{1}–{2}。",
+    "budgets.photoHashPreviewParallelism": "照片相似度：并行预览解码数",
+    "budgets.photoHashPreviewParallelismHint": "在“相似照片”窗口中同时解码的结果缩略图最大数量。默认：{0}。范围：{1}–{2}。"
   }
 }

@@ -7080,6 +7080,18 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheMiB": "사진 유사도: 매니페스트 캐시 한도(MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "비슷한 사진을 색인하고 검색하는 동안 구문 분석된 로컬 미디어 매니페스트용으로 메모리에 유지하는 최대 추정 용량입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "사진 유사도: 매니페스트 캐시 보기 수",
+    "budgets.photoHashManifestCacheViewsHint": "사진 유사도 색인 및 검색을 위해 메모리에 유지하는 구문 분석된 로컬 미디어 매니페스트의 최대 개수입니다. 오래된 보기부터 먼저 제거됩니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.photoHashMemoEntries": "사진 유사도: 검증 및 건너뜀 캐시 항목 수",
+    "budgets.photoHashMemoEntriesHint": "유사도 색인 작업 중 검증된 파일 캐시와 건너뛴 사진 캐시 각각에 대해 메모리에 유지하는 최대 항목 수입니다. 가장 오래된 항목부터 먼저 제거됩니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "사진 유사도: 백그라운드 패스 간격(초)",
+    "budgets.photoHashPassIntervalSecondsHint": "백그라운드 사진 유사도 색인 패스가 완료된 뒤 다음 패스까지의 대기 시간(초)입니다. 기본값: {0}초. 범위: {1}–{2}초.",
+    "budgets.photoHashBatchSize": "사진 유사도: 색인 후보 배치 크기",
+    "budgets.photoHashBatchSizeHint": "백그라운드 사진 유사도 패스 중 하나의 후보 페이지로 묶이는 미디어 라이브러리 항목 수입니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.photoHashPreviewParallelism": "사진 유사도: 동시 미리보기 디코딩 수",
+    "budgets.photoHashPreviewParallelismHint": "‘비슷한 사진’ 창에서 동시에 디코딩하는 결과 썸네일의 최대 개수입니다. 기본값: {0}. 범위: {1}–{2}."
   }
 }

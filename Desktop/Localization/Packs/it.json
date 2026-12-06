@@ -7219,6 +7219,18 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheMiB": "Somiglianza foto: budget cache manifest (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "Memoria stimata massima mantenuta per i manifest multimediali locali analizzati durante l’indicizzazione e la ricerca di foto simili. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "Somiglianza foto: viste in cache dei manifest",
+    "budgets.photoHashManifestCacheViewsHint": "Numero massimo di manifest multimediali locali analizzati mantenuti in memoria per l’indicizzazione e la ricerca di somiglianza foto; le viste meno recenti vengono rimosse per prime. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.photoHashMemoEntries": "Somiglianza foto: voci cache di verifica ed esclusione",
+    "budgets.photoHashMemoEntriesHint": "Numero massimo di voci mantenute in memoria per ciascuna delle cache dei file verificati e delle foto saltate durante l’indicizzazione di somiglianza; le voci più vecchie vengono rimosse per prime. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "Somiglianza foto: intervallo passaggi in background (s)",
+    "budgets.photoHashPassIntervalSecondsHint": "Tempo di attesa in secondi tra passaggi completati di indicizzazione in background della somiglianza fotografica. Predefinito: {0} s. Intervallo: {1}–{2} s.",
+    "budgets.photoHashBatchSize": "Somiglianza foto: dimensione lotto candidati in indicizzazione",
+    "budgets.photoHashBatchSizeHint": "Numero di voci della libreria multimediale raggruppate in ogni pagina di candidati durante un passaggio in background di indicizzazione della somiglianza foto. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.photoHashPreviewParallelism": "Somiglianza foto: decodifiche simultanee delle anteprime",
+    "budgets.photoHashPreviewParallelismHint": "Numero massimo di miniature dei risultati decodificate contemporaneamente nella finestra «Foto simili». Predefinito: {0}. Intervallo: {1}–{2}."
   }
 }

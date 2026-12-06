@@ -7080,6 +7080,18 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "budgets.photoHashManifestCacheMiB": "写真の類似度: マニフェストキャッシュ上限 (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "類似写真のインデックス作成と検索時に、解析済みのローカルメディアマニフェスト用にメモリへ保持する推定最大容量です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "budgets.photoHashManifestCacheViews": "写真の類似度: マニフェストキャッシュのビュー数",
+    "budgets.photoHashManifestCacheViewsHint": "写真の類似度インデックス作成と検索のためにメモリへ保持する解析済みローカルメディアマニフェストの最大数です。古いビューから順に破棄されます。既定: {0}。範囲: {1}〜{2}。",
+    "budgets.photoHashMemoEntries": "写真の類似度: 検証済み・スキップキャッシュの項目数",
+    "budgets.photoHashMemoEntriesHint": "類似度インデックス作成中に検証済みファイルキャッシュとスキップ写真キャッシュのそれぞれでメモリに保持する最大項目数です。最も古い項目から順に破棄されます。既定: {0}。範囲: {1}〜{2}。",
+    "budgets.photoHashPassIntervalSeconds": "写真の類似度: バックグラウンド巡回間隔 (秒)",
+    "budgets.photoHashPassIntervalSecondsHint": "バックグラウンドでの写真類似度インデックス作成パスが完了してから次のパスまでの待機時間（秒）です。既定: {0} 秒。範囲: {1}〜{2} 秒。",
+    "budgets.photoHashBatchSize": "写真の類似度: インデックス候補のバッチサイズ",
+    "budgets.photoHashBatchSizeHint": "バックグラウンドでの写真類似度パス中に1つの候補ページへまとめるメディアライブラリ項目数です。既定: {0}。範囲: {1}〜{2}。",
+    "budgets.photoHashPreviewParallelism": "写真の類似度: プレビュー同時デコード数",
+    "budgets.photoHashPreviewParallelismHint": "「類似写真」ウィンドウで同時にデコードする結果サムネイルの最大数です。既定: {0}。範囲: {1}〜{2}。"
   }
 }

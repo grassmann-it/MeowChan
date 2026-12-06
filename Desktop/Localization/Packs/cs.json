@@ -7285,6 +7285,18 @@
     "budgets.photoHashDecodeMiB": "Podobnost fotografií: limit vyrovnávací paměti dekodéru (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maximální odhadovaná nativní vyrovnávací paměť dekodéru vyhrazená napříč běžícími úlohami podobnosti fotografií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobnost fotografií: limit mezipaměti indexu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheMiB": "Podobnost fotografií: limit mezipaměti manifestů (MiB)",
+    "budgets.photoHashManifestCacheMiBHint": "Maximální odhadovaná paměť uchovávaná pro načtené místní mediální manifesty při indexaci a vyhledávání podobných fotografií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "budgets.photoHashManifestCacheViews": "Podobnost fotografií: pohledy mezipaměti manifestů",
+    "budgets.photoHashManifestCacheViewsHint": "Maximální počet načtených místních mediálních manifestů uchovávaných v paměti pro indexaci a vyhledávání podobnosti fotografií; starší pohledy se uvolňují jako první. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.photoHashMemoEntries": "Podobnost fotografií: položky mezipaměti ověření a přeskočení",
+    "budgets.photoHashMemoEntriesHint": "Maximální počet položek uchovávaných v paměti pro mezipaměť ověřených souborů i přeskočených fotografií při indexaci podobnosti; nejstarší položky se uvolňují jako první. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.photoHashPassIntervalSeconds": "Podobnost fotografií: interval průchodů na pozadí (s)",
+    "budgets.photoHashPassIntervalSecondsHint": "Doba čekání v sekundách mezi dokončenými průchody indexace podobnosti fotografií na pozadí. Výchozí: {0} s. Rozsah: {1}–{2} s.",
+    "budgets.photoHashBatchSize": "Podobnost fotografií: velikost dávky kandidátů při indexaci",
+    "budgets.photoHashBatchSizeHint": "Počet položek knihovny médií seskupených do jedné stránky kandidátů během průchodu indexace podobnosti fotografií na pozadí. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.photoHashPreviewParallelism": "Podobnost fotografií: souběžné dekódování náhledů",
+    "budgets.photoHashPreviewParallelismHint": "Maximální počet náhledů výsledků dekódovaných současně v okně „Podobné fotografie“. Výchozí: {0}. Rozsah: {1}–{2}."
   }
 }
