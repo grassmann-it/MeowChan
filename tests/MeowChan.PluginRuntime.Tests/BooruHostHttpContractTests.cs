@@ -47,6 +47,65 @@ public sealed class BooruHostHttpContractTests(ITestOutputHelper output)
         finally { rig.Services.CloseJob(job); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Marked429KeepsRetryAfterForSecondJob(bool fromMedia)
+    {
+        TimeSpan retryAfter = TimeSpan.FromSeconds(90);
+        using Rig rig = new((n, _, _) =>
+        {
+            if (n != 1) return Task.FromResult(Response(HttpStatusCode.OK, "[]"));
+            HttpResponseMessage response = new(HttpStatusCode.TooManyRequests);
+            try
+            {
+                response.Content = new StreamContent(new ThrowingBody(httpException: false));
+                response.Headers.RetryAfter = new RetryConditionHeaderValue(retryAfter);
+                response.Headers.TryAddWithoutValidation("cf-mitigated", "challenge");
+                return Task.FromResult(response);
+            }
+            catch { response.Dispose(); throw; }
+        });
+        DateTimeOffset retryAt = rig.Clock.GetUtcNow() + retryAfter;
+        if (fromMedia)
+        {
+            SourceDescription source = Source();
+            Uri uri = new(source.BaseUri, "original.jpg");
+            using HttpResponseMessage response = await rig.Http.SendMediaAsync(source, uri,
+                () => rig.Transport.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead), waitForCooldown: false, default)
+                .WaitAsync(Bound);
+            Assert.Throws<BrowserChallengeException>(() => BrowserChallengeException.ThrowIfPresent(response));
+        }
+        else
+        {
+            BooruJob first = rig.Services.OpenJob();
+            try
+            {
+                HostHttpFailure failure = Assert.IsType<HostHttpFailure>(await rig.Send(first).WaitAsync(Bound));
+                Assert.Equal(BrowserChallengeException.Code, failure.Failure.Code);
+                Assert.Null(first.CooldownStop);
+            }
+            finally { rig.Services.CloseJob(first); }
+        }
+
+        rig.Clock.Advance(retryAfter - TimeSpan.FromSeconds(1));
+        BooruJob second = rig.Services.OpenJob();
+        try
+        {
+            HostHttpDeferred deferred = Assert.IsType<HostHttpDeferred>(await rig.Send(second).WaitAsync(Bound));
+            Assert.Equal("booru-cooldown", deferred.ReasonCode);
+            Assert.Equal(429, deferred.HttpStatusCode);
+            Assert.Equal(retryAt, deferred.RetryAt);
+            Assert.Equal(0, second.Sends);
+            Assert.Equal(1, rig.Sends);
+
+            rig.Clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.IsType<HostHttpResponse>(await rig.Send(second).WaitAsync(Bound));
+            Assert.Equal(2, rig.Sends);
+        }
+        finally { rig.Services.CloseJob(second); }
+    }
+
     [Fact]
     public async Task SafebooruDapiEmptyHtml200FailsClosed()
     {

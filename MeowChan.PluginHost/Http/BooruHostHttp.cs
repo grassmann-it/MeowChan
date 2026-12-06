@@ -337,7 +337,7 @@ public sealed partial class BooruHostHttp : IDisposable
                     HttpResponseMessage response = await sending.ConfigureAwait(false);
                     try
                     {
-                        if ((response.RequestMessage?.RequestUri ?? uri) == uri && !BrowserChallengeException.IsChallenge(response))
+                        if ((response.RequestMessage?.RequestUri ?? uri) == uri)
                         {
                             int status = (int)response.StatusCode;
                             if (status == 429 || moebooru && status == 421)
@@ -345,7 +345,9 @@ public sealed partial class BooruHostHttp : IDisposable
                                 lock (state.Gate) RecordCooldown(state, response);
                             }
                             if (derpibooru && (IsDerpibooruChallenge(status, response)
-                                || status == 500 && await HasEmptyBodyAsync(response.Content, token).ConfigureAwait(false)))
+                                || status == 500 && (BrowserChallengeException.IsChallenge(response)
+                                    ? response.Content.Headers.ContentLength == 0
+                                    : await HasEmptyBodyAsync(response.Content, token).ConfigureAwait(false))))
                                 PauseDerpibooru(state, status);
                         }
                         return response;
@@ -511,17 +513,14 @@ public sealed partial class BooruHostHttp : IDisposable
                     return Failure("http-redirect", "Metadata redirects are not followed.");
 
                 int status = (int)response.StatusCode;
-                if (BrowserChallengeException.IsChallenge(response))
-                    return Failure(BrowserChallengeException.Code, BrowserChallengeException.Description);
-                if (derpibooru && IsDerpibooruChallenge(status, response))
-                    return PauseDerpibooru(state, status, isCurrent);
-                // Decide on redirects, cooldowns and retries before any body byte is read.
-                // A 304 answers the plugin's own conditional request: it is not a redirect and
-                // carries no body. An unconditional 304 stays a terminal 3xx like any other.
-                if (status == 304 && PluginRequestHeaders.IsConditional(request))
-                    return ProjectResponse(request.Url, attempt, []);
-                if (status is >= 300 and <= 399)
-                    return Failure("http-redirect", "Metadata redirects are not followed.", status);
+                bool browserChallenge = BrowserChallengeException.IsChallenge(response);
+                if (derpibooru && (IsDerpibooruChallenge(status, response)
+                    || browserChallenge && status == 500 && response.Content.Headers.ContentLength == 0))
+                {
+                    HostHttpResult pause = PauseDerpibooru(state, status, isCurrent);
+                    return browserChallenge && pause is HostHttpDeferred
+                        ? Failure(BrowserChallengeException.Code, BrowserChallengeException.Description) : pause;
+                }
                 if (status == 429 || (status == 421 && throttleOn421))
                 {
                     HostHttpDeferred deferred;
@@ -530,12 +529,25 @@ public sealed partial class BooruHostHttp : IDisposable
                     {
                         if (!isCurrent()) return StaleSource();
                         deferred = new(RecordCooldown(state, response), "booru-cooldown", status);
+                        // Keep the fence for subsequent requests, but don't replace the
+                        // browser challenge with the job's ordinary cooldown result.
+                        if (browserChallenge)
+                            return Failure(BrowserChallengeException.Code, BrowserChallengeException.Description);
                         job.RecordCooldownStop(deferred);
                     }
                     // Closing cancels the job and can run callbacks synchronously.
                     job.Close();
                     return deferred;
                 }
+                if (browserChallenge)
+                    return Failure(BrowserChallengeException.Code, BrowserChallengeException.Description);
+                // Decide on redirects and retries before any body byte is read.
+                // A 304 answers the plugin's own conditional request: it is not a redirect and
+                // carries no body. An unconditional 304 stays a terminal 3xx like any other.
+                if (status == 304 && PluginRequestHeaders.IsConditional(request))
+                    return ProjectResponse(request.Url, attempt, []);
+                if (status is >= 300 and <= 399)
+                    return Failure("http-redirect", "Metadata redirects are not followed.", status);
                 if (status is 502 or 503 && probe is null && !retried)
                 {
                     retried = true;
