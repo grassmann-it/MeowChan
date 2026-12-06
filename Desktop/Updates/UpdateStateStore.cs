@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
+using Serilog;
 
 namespace MeowChan.Desktop.Updates;
 
@@ -41,9 +42,25 @@ public sealed class UpdateStateStore
             }
             else if (document.ReleaseUrl is not null || document.DownloadUrl is not null)
                 throw new InvalidDataException("Incomplete stored update.");
-            return new UpdateState(document.LastCheckedUtc, found, skipped);
+            return new UpdateState(document.LastCheckedUtc, found, skipped)
+                { LastAttemptHadTransportFailure = document.LastAttemptHadTransportFailure };
         }
         catch (JsonException error) { throw new InvalidDataException("Update state contains invalid JSON; it has been preserved.", error); }
+    }
+
+    internal UpdateState LoadForCheck()
+    {
+        try { return Load(); }
+        catch (InvalidDataException error)
+        {
+            string invalid = FilePath + ".invalid";
+            if (File.Exists(invalid) || Directory.Exists(invalid))
+                invalid = FilePath + "." + Guid.NewGuid().ToString("N") + ".invalid";
+            // Load has closed its stream. If we cannot preserve the file, fail without overwriting it.
+            File.Move(FilePath, invalid);
+            Log.Warning(error, "Invalid update state moved to {BackupName}.", Path.GetFileName(invalid));
+            return new UpdateState();
+        }
     }
 
     public void Save(UpdateState state, CancellationToken cancellationToken = default)
@@ -57,6 +74,7 @@ public sealed class UpdateStateStore
         {
             SchemaVersion = 1,
             LastCheckedUtc = state.LastCheckedUtc,
+            LastAttemptHadTransportFailure = state.LastAttemptHadTransportFailure,
             FoundVersion = state.FoundUpdate?.Version.ToString(),
             ReleaseUrl = state.FoundUpdate?.ReleaseUri.AbsoluteUri,
             DownloadUrl = state.FoundUpdate?.DownloadUri.AbsoluteUri,
@@ -90,6 +108,7 @@ public sealed class UpdateStateStore
         public StateDocument() { }
         public int SchemaVersion { get; set; }
         public DateTimeOffset? LastCheckedUtc { get; set; }
+        public bool LastAttemptHadTransportFailure { get; set; }
         public string? FoundVersion { get; set; }
         public string? ReleaseUrl { get; set; }
         public string? DownloadUrl { get; set; }

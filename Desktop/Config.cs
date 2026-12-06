@@ -1466,6 +1466,7 @@ namespace MeowChan
             FolderSourceHashReadMiBPerMinute = Math.Clamp(FolderSourceHashReadMiBPerMinute,
                 FolderSourceHashReadMiBPerMinuteMinimum, FolderSourceHashReadMiBPerMinuteMaximum);
             SetPhotoHashOptions(GetPhotoHashOptions().Clamped());
+            SetUpdateSchedule(GetUpdateSchedule().Clamped());
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
             CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
                 Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
@@ -2169,6 +2170,7 @@ namespace MeowChan
             if (RecheckTimer < 10 || TimeSpan.FromSeconds(RecheckTimer).TotalMilliseconds > uint.MaxValue - 1)
                 throw new ArgumentOutOfRangeException(nameof(RecheckTimer), "The recheck interval must be between 10 seconds and the supported timer maximum.");
             AdaptiveRecheckSettings.Validate(AdaptiveRecheckMinimumSeconds, AdaptiveRecheckStartSeconds, AdaptiveRecheckMaximumSeconds);
+            ValidateUpdateSchedule();
             ArgumentOutOfRangeException.ThrowIfLessThan(CompletedMediaVerificationHours, Downloader.DownloadQueue.CompletedMediaVerificationMinHours);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(CompletedMediaVerificationHours, Downloader.DownloadQueue.CompletedMediaVerificationMaxHours);
             ArgumentOutOfRangeException.ThrowIfLessThan(CompletedMediaVerificationsPerMinute, DownloadQueue.CompletedMediaVerificationsMinPerMinute);
@@ -2613,6 +2615,8 @@ namespace MeowChan
                 ShowWarningNotifications = ShowWarningNotifications,
                 ShowErrorNotifications = ShowErrorNotifications,
                 IncludePrereleaseUpdates = IncludePrereleaseUpdates,
+                UpdateIntervalHours = UpdateIntervalHours,
+                UpdateRetryMinutes = UpdateRetryMinutes,
                 MinimumFreeSpaceGiB = MinimumFreeSpaceGiB,
                 PluginMaximumProductionWorkers = PluginMaximumProductionWorkers,
                 PluginWorkerIdleMinutes = PluginWorkerIdleMinutes,
@@ -3007,6 +3011,7 @@ namespace MeowChan
             ShowWarningNotifications = source.ShowWarningNotifications;
             ShowErrorNotifications = source.ShowErrorNotifications;
             IncludePrereleaseUpdates = source.IncludePrereleaseUpdates;
+            SetUpdateSchedule(source.GetUpdateSchedule());
             MinimumFreeSpaceGiB = source.MinimumFreeSpaceGiB;
             PluginMaximumProductionWorkers = source.PluginMaximumProductionWorkers;
             PluginWorkerIdleMinutes = source.PluginWorkerIdleMinutes;
@@ -3339,6 +3344,7 @@ namespace MeowChan
             ShowWarningNotifications = source.ShowWarningNotifications;
             ShowErrorNotifications = source.ShowErrorNotifications;
             IncludePrereleaseUpdates = source.IncludePrereleaseUpdates;
+            SetUpdateSchedule(source.GetUpdateSchedule());
             MinimumFreeSpaceGiB = source.MinimumFreeSpaceGiB;
             PluginMaximumProductionWorkers = source.PluginMaximumProductionWorkers;
             PluginWorkerIdleMinutes = source.PluginWorkerIdleMinutes;

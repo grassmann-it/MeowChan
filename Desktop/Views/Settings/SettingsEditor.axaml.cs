@@ -306,6 +306,7 @@ namespace MeowChan
             ShowWarningNotifications = config.ShowWarningNotifications;
             ShowErrorNotifications = config.ShowErrorNotifications;
             IncludePrereleaseUpdates = config.IncludePrereleaseUpdates;
+            LoadUpdateScheduleDraft(config);
             LoadBudgetsDraft(config);
 
             LoadStatisticsDraft(config);
@@ -932,6 +933,7 @@ namespace MeowChan
             ShowWarningNotifications = _config.ShowWarningNotifications;
             ShowErrorNotifications = _config.ShowErrorNotifications;
             IncludePrereleaseUpdates = _config.IncludePrereleaseUpdates;
+            LoadUpdateScheduleDraft(_config);
             LoadBudgetsDraft(_config);
 
             LoadStatisticsDraft(_config);
@@ -1062,6 +1064,7 @@ namespace MeowChan
                 foreach (string property in new[]
                 {
                     nameof(BusyStatusMessage), nameof(NotificationsTitle), nameof(InformationNotificationsLabel), nameof(WarningNotificationsLabel), nameof(ErrorNotificationsLabel), nameof(NotificationsHint), nameof(UpdatesTitle), nameof(AutomaticUpdateChecksLabel), nameof(IncludePrereleaseUpdatesLabel), nameof(UpdatePrivacyHint),
+                    nameof(UpdateIntervalLabel), nameof(UpdateRetryLabel), nameof(UpdateIntervalHint), nameof(UpdateRetryHint),
                     nameof(UpdateDisabledReason), nameof(WorkViewSwitchNoticeSecondsLabel), nameof(WorkViewSwitchNoticeSecondsHint),
                     nameof(WorkViewSwitchNoticeSecondsHelp), nameof(ReserveLabel), nameof(ReserveHint), nameof(AdvancedBudgetsLabel), nameof(StorageLimitsLabel), nameof(StorageLimitsIntro), nameof(ParallelEffectiveText),
                     nameof(BudgetRestartHint), nameof(ProductionWorkersLabel), nameof(WorkerIdleMinutesLabel), nameof(SourceHeapMiBLabel),
@@ -1409,6 +1412,8 @@ namespace MeowChan
                 candidate.ShowWarningNotifications = ShowWarningNotifications;
                 candidate.ShowErrorNotifications = ShowErrorNotifications;
                 candidate.IncludePrereleaseUpdates = IncludePrereleaseUpdates;
+                candidate.UpdateIntervalHours = GetInteger(UpdateIntervalHours, UpdateIntervalLabel, Config.UpdateIntervalMinimumHours, Config.UpdateIntervalMaximumHours);
+                candidate.UpdateRetryMinutes = GetInteger(UpdateRetryMinutes, UpdateRetryLabel, Config.UpdateRetryMinimumMinutes, Config.UpdateRetryMaximumMinutes);
                 candidate.MinimumFreeSpaceGiB = GetInteger(MinimumFreeSpaceGiB, ReserveLabel, Config.MinimumFreeSpaceGiBMinimum, Config.MinimumFreeSpaceGiBMaximum);
                 candidate.PluginMaximumProductionWorkers = GetInteger(ProductionWorkers, ProductionWorkersLabel, 1, 8);
                 candidate.PluginWorkerIdleMinutes = GetInteger(WorkerIdleMinutes, WorkerIdleMinutesLabel, 1, 30);
@@ -1558,6 +1563,7 @@ namespace MeowChan
             ShowWarningNotifications = _config.ShowWarningNotifications;
             ShowErrorNotifications = _config.ShowErrorNotifications;
             IncludePrereleaseUpdates = _config.IncludePrereleaseUpdates;
+            LoadUpdateScheduleDraft(_config);
             LoadBudgetsDraft(_config);
 
             LoadStatisticsDraft(_config);

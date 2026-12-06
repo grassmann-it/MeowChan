@@ -116,6 +116,8 @@ public static class SettingsTransfer
             ParallelDownloadsSafetyLimit = source.ParallelDownloadsSafetyLimit,
             ParallelDownloadsPerSource = source.ParallelDownloadsPerSource,
             AutomaticUpdateChecks = source.AutomaticUpdateChecks,
+            UpdateIntervalHours = source.UpdateIntervalHours,
+            UpdateRetryMinutes = source.UpdateRetryMinutes,
             ShowInformationNotifications = source.ShowInformationNotifications,
             ShowWarningNotifications = source.ShowWarningNotifications,
             ShowErrorNotifications = source.ShowErrorNotifications,

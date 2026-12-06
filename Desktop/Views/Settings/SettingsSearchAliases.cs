@@ -14,6 +14,8 @@ internal static class SettingsSearchAliases
     private static readonly Dictionary<string, string> ByKey = new(StringComparer.Ordinal)
     {
         ["WorkspaceMode"] = "view mode minimal simple advanced barebones ansicht modus einfach erweitert arbeitsansicht",
+        ["UpdateInterval"] = "update release cadence schedule aktualisierung takt",
+        ["UpdateRetry"] = "update offline reconnect backoff aktualisierung wartezeit",
         ["SaveArchiveThumbnailsWhenOriginalMissing"] = "archive archived thumbnail thumbnails preview 404 2ch missing original fallback archiv archiviert vorschaubild vorschaubilder vorschau original fehlt",
         ["Language"] = "locale translation sprache übersetzung deutsch english",
         ["Theme"] = "oled amoled sepia schwarz black dark mode light mode dark light dunkel hell dunkelmodus nachtmodus farbschema appearance design color scheme darstellung",
