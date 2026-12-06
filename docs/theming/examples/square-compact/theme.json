@@ -1,0 +1,41 @@
+{
+  "format": "meowchan-theme",
+  "version": 2,
+  "tokens": 1,
+  "meta": {
+    "id": "example.square-compact",
+    "name": "Square Compact",
+    "version": "1.0.0",
+    "author": "MeowChan",
+    "license": "CC0-1.0",
+    "minApp": "1.2.0"
+  },
+  "variants": {
+    "Dark": {
+      "palette": { "accent": "#4CC38A", "hover": "#A0EAC5" },
+      "colors": {
+        "Workspace.Accent": "{palette.accent}",
+        "Workspace.AccentHover": "{palette.hover}",
+        "Workspace.AccentHoverText": "{palette.hover}"
+      },
+      "shape": { "scale": 0, "overrides": { "pill": "keep" } },
+      "density": { "preset": "compact" },
+      "type": { "ui": { "source": "family", "family": "IBM Plex Sans" } }
+    },
+    "Light": {
+      "palette": { "accent": "#254C3D", "hover": "#32624E" },
+      "colors": {
+        "Workspace.Accent": "{palette.accent}",
+        "Workspace.AccentHover": "{palette.hover}",
+        "Workspace.AccentHoverText": "{palette.accent}"
+      },
+      "shape": { "scale": 0, "overrides": { "pill": "keep" } },
+      "density": { "preset": "compact" },
+      "type": { "ui": { "source": "family", "family": "IBM Plex Sans" } }
+    }
+  },
+  "assets": {
+    "icons": "builtin:feather",
+    "mascot": "pack:mascots/square-cat"
+  }
+}

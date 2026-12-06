@@ -1,0 +1,8 @@
+Square Compact theme and Square Cat artwork
+Credit: MeowChan
+SPDX-License-Identifier: CC0-1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+
+IBM Plex Sans is installed separately and distributed under the SIL Open Font
+License 1.1 by IBM. The package references the family by name.
+https://github.com/IBM/plex
