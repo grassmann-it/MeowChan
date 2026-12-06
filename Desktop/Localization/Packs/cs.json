@@ -848,6 +848,7 @@
     "settings.tileHoverPreviewHint": "Podržte ukazatel nad obrázkem a dostupný statický náhled se zvětší. Ve výchozím nastavení vypnuto.",
     "settings.transfer.more": "Další akce s nastavením",
     "settings.transfer.export": "Exportovat uložené nastavení…",
+    "settings.transfer.exportThemePacksHint": "Chcete-li přenést i soubory motivů, exportujte balíčky motivů samostatně.",
     "settings.transfer.exportTitle": "Export uloženého nastavení (bez neuložených změn)",
     "settings.transfer.exportFileType": "Nastavení ve formátu JSON",
     "settings.transfer.exportFailed": "Nastavení se nepodařilo exportovat. Zkontrolujte cíl a zkuste to znovu. Koncept nastavení nebyl uložen ani změněn.",

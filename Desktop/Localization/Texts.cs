@@ -33,7 +33,7 @@ public static class Texts
 
     // Bound the uncompressed input before parsing, and bound the number of entries even for small files.
     internal const int MaximumPackBytes = 2 * 1024 * 1024;
-    internal const int MaximumPackKeys = 10000;
+    internal const int MaximumPackKeys = 12000; // Keep room for bundled packs with extra plural keys.
     internal const string BundledPackResourcePrefix = "MeowChan.Desktop.Localization.Packs.";
     private static readonly CultureInfo EnglishCulture = CultureInfo.GetCultureInfo("en");
     private static readonly object Gate = new object();

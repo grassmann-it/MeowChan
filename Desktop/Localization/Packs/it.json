@@ -838,6 +838,7 @@
     "settings.tileHoverPreviewHint": "Tieni il puntatore su un’immagine per ingrandire l’anteprima statica disponibile. Disattivato per impostazione predefinita.",
     "settings.transfer.more": "Altre azioni sulle impostazioni",
     "settings.transfer.export": "Esporta le impostazioni salvate…",
+    "settings.transfer.exportThemePacksHint": "Esporta separatamente i pacchetti dei temi per includere i relativi file.",
     "settings.transfer.exportTitle": "Esporta le impostazioni salvate (senza le modifiche non salvate)",
     "settings.transfer.exportFileType": "Impostazioni in JSON",
     "settings.transfer.exportFailed": "Impossibile esportare le impostazioni. Controlla la destinazione e riprova. La bozza delle impostazioni non è stata salvata né modificata.",

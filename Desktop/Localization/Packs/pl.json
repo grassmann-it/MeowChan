@@ -847,6 +847,7 @@
     "settings.tileHoverPreviewHint": "Przytrzymaj wskaźnik nad obrazem, aby powiększyć dostępny podgląd statyczny. Domyślnie wyłączone.",
     "settings.transfer.more": "Więcej działań dotyczących ustawień",
     "settings.transfer.export": "Eksportuj zapisane ustawienia…",
+    "settings.transfer.exportThemePacksHint": "Aby dołączyć pliki motywów, wyeksportuj pakiety motywów osobno.",
     "settings.transfer.exportTitle": "Eksport zapisanych ustawień (bez niezapisanych zmian)",
     "settings.transfer.exportFileType": "Ustawienia w formacie JSON",
     "settings.transfer.exportFailed": "Nie udało się wyeksportować ustawień. Sprawdź miejsce docelowe i spróbuj ponownie. Wersja robocza ustawień nie została zapisana ani zmieniona.",

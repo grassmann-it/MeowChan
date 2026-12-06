@@ -826,6 +826,7 @@
     "settings.tileHoverPreviewHint": "画像にポインターを置いたままにすると、利用できる静止画プレビューを拡大します。既定ではオフです。",
     "settings.transfer.more": "その他の設定操作",
     "settings.transfer.export": "保存済みの設定をエクスポート…",
+    "settings.transfer.exportThemePacksHint": "テーマのファイルも含めるには、テーマパックを別途エクスポートしてください。",
     "settings.transfer.exportTitle": "保存済みの設定をエクスポート（未保存の変更は含まれません）",
     "settings.transfer.exportFileType": "設定のJSON",
     "settings.transfer.exportFailed": "設定をエクスポートできませんでした。保存先を確認して、もう一度試してください。設定の下書きは保存も変更もされていません。",

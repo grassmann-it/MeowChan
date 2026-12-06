@@ -838,6 +838,7 @@
     "settings.tileHoverPreviewHint": "Mantenha o ponteiro sobre uma imagem para ampliar a prévia estática disponível. Desativado por padrão.",
     "settings.transfer.more": "Outras ações de configuração",
     "settings.transfer.export": "Exportar configurações salvas…",
+    "settings.transfer.exportThemePacksHint": "Exporte os pacotes de temas separadamente para incluir seus arquivos.",
     "settings.transfer.exportTitle": "Exportar configurações salvas (alterações não salvas não são incluídas)",
     "settings.transfer.exportFileType": "Configurações em JSON",
     "settings.transfer.exportFailed": "Não foi possível exportar as configurações. Verifique o destino e tente novamente. Seu rascunho de configurações não foi salvo nem alterado.",

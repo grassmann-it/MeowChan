@@ -826,6 +826,7 @@
     "settings.tileHoverPreviewHint": "将指针停留在图片上片刻，即可放大可用的静态预览。默认关闭。",
     "settings.transfer.more": "更多设置操作",
     "settings.transfer.export": "导出已保存的设置…",
+    "settings.transfer.exportThemePacksHint": "如需包含主题文件，请单独导出主题包。",
     "settings.transfer.exportTitle": "导出已保存的设置（不包含未保存的更改）",
     "settings.transfer.exportFileType": "设置 JSON",
     "settings.transfer.exportFailed": "无法导出设置。请检查目标位置后重试。你的设置草稿未被保存或更改。",

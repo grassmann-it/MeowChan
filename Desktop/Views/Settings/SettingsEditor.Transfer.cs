@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -38,6 +39,12 @@ public partial class SettingsEditor
         var export = new MenuItem { Header = Texts.T("settings.transfer.export"), Icon = CommandBindings.NamedIcon("download") };
         AutomationProperties.SetAutomationId(export, "settings.transfer.export");
         AutomationProperties.SetName(export, Texts.T("settings.transfer.export"));
+        if (_config.UserThemes.Themes.Any(theme => theme.PackageId.HasValue))
+        {
+            string hint = Texts.T("settings.transfer.exportThemePacksHint");
+            ToolTip.SetTip(export, hint);
+            AutomationProperties.SetHelpText(export, hint);
+        }
         export.Click += (_, _) =>
         {
             _settingsMore?.Close();

@@ -838,6 +838,7 @@
     "settings.tileHoverPreviewHint": "Laissez le pointeur sur une image pour agrandir l’aperçu fixe disponible. Désactivé par défaut.",
     "settings.transfer.more": "Autres actions sur les paramètres",
     "settings.transfer.export": "Exporter les paramètres enregistrés…",
+    "settings.transfer.exportThemePacksHint": "Exportez les packs de thèmes séparément pour inclure leurs fichiers.",
     "settings.transfer.exportTitle": "Exporter les paramètres enregistrés (sans les modifications non enregistrées)",
     "settings.transfer.exportFileType": "Paramètres en JSON",
     "settings.transfer.exportFailed": "Les paramètres n’ont pas pu être exportés. Vérifiez la destination et réessayez. Votre brouillon de paramètres n’a été ni enregistré ni modifié.",
