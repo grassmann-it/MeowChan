@@ -1,6 +1,7 @@
 using System;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -28,11 +29,27 @@ public partial class MainWindow
     /// <summary>The menu host of the header theme button ("Follow system"); read by the smokes.</summary>
     internal ContextMenuHost? HeaderThemeMenuHost => _headerThemeMenu;
 
+    private bool HeaderPopupOpen => _readingHistoryFlyout?.IsOpen == true
+        || _headerIoMenu?.OpenMenu != null || _headerThemeMenu?.OpenMenu != null;
+
     private void InitializeHeaderIoMenu()
     {
         _headerIoMenu = new ContextMenuHost(TransferSpeed, ComposeHeaderIoMenu, fallbackFocus: () => (TransferSpeed.IsVisible ? TransferSpeed : PauseButton).Focus());
         _headerThemeMenu = new ContextMenuHost(ThemeToggleButton, ComposeHeaderThemeMenu);
+        ObserveHeaderContextMenu(TransferSpeed);
+        ObserveHeaderContextMenu(ThemeToggleButton);
+        if (_readingHistoryFlyout is { } history)
+            history.Flyout.Closed += (_, _) => RecheckTitleBarAfterPopup();
     }
+
+    private void ObserveHeaderContextMenu(Control anchor) => anchor.PropertyChanged += (_, change) =>
+    {
+        if (change.Property == Control.ContextMenuProperty && change.NewValue is ContextMenu menu)
+            menu.Closed += (_, _) => RecheckTitleBarAfterPopup();
+    };
+
+    // Let the popup's own close handler return focus before testing the title bar's focus and hover.
+    private void RecheckTitleBarAfterPopup() => Dispatcher.UIThread.Post(HideRevealedTitleBar, DispatcherPriority.ContextIdle);
 
     private ContextMenuBuilder? ComposeHeaderThemeMenu()
     {

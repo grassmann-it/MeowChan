@@ -263,16 +263,15 @@
                         <StackPanel x:Name="DownloadsResultsHeader">
                         <Border x:Name="DownloadsListHeader" Padding="8,4"
                                 BorderBrush="{DynamicResource Workspace.Border}" BorderThickness="0,0,0,1">
-                            <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto"
-                                  ColumnSpacing="{StaticResource Workspace.Space.8}">
+                            <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto"
+                                  ColumnSpacing="{StaticResource Workspace.Space.4}">
                                 <TabControl x:Name="DownloadsTabs" Classes="workspace-tab-headers" Padding="0" VerticalAlignment="Center" HorizontalAlignment="Left" SelectionChanged="OnWorkspaceTabChanged">
                                     <TabItem x:Name="ThreadsTab" Header="Threads" />
                                     <TabItem x:Name="BoardsTab" Header="Boards" />
                                     <TabItem x:Name="BooruWatchersTab" AutomationProperties.AutomationId="DownloadsBooruWatchersTab" IsVisible="False" />
                                 </TabControl>
-                                <!-- The results controls share the edge with the downloads inspector. -->
-                                <StackPanel x:Name="DownloadsWatcherHeaderActions" Grid.Column="1" VerticalAlignment="Center" IsVisible="False" />
-                                <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" Grid.Column="2" PrioritizedOverflow="True"
+                                <!-- Search starts the bar; the inspector toggle and overflow sit at its end. -->
+                                <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" Grid.Column="1" PrioritizedOverflow="True"
                                             HorizontalAlignment="Stretch" VerticalAlignment="Center">
                                     <desktop:ActionToolBar.Styles>
                                         <Style Selector="Button:not(:in-overflow)">
@@ -473,17 +472,17 @@
                                 </Grid>
                         <Grid x:Name="DownloadsWatcherPanel" Grid.Row="1" RowDefinitions="Auto,*" IsVisible="False">
                             <StackPanel Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.4}">
-                                <Grid x:Name="DownloadsWatcherFilterBar" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
+                                <Grid x:Name="DownloadsWatcherListActions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <Grid x:Name="DownloadsWatcherFilterBar" ColumnDefinitions="Auto,*"
+                                          ColumnSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
                                         <TextBlock x:Name="DownloadsWatcherFilterLabel" Classes="localized" Tag="downloads.watcher.filter"
                                                    VerticalAlignment="Center" />
-                                        <ComboBox x:Name="DownloadsWatcherFilterPicker"
+                                        <ComboBox x:Name="DownloadsWatcherFilterPicker" Grid.Column="1" MinWidth="0"
                                                   AutomationProperties.AutomationId="DownloadsWatcherFilter"
                                                   AutomationProperties.LabeledBy="{Binding ElementName=DownloadsWatcherFilterLabel}" />
-                                    </StackPanel>
-                                    <StackPanel x:Name="DownloadsWatcherFilterActions" Grid.Column="1">
-                                        <Button x:Name="DownloadsWatcherBrowse" Classes="localized" Tag="downloads.watcher.setup" IsVisible="False" />
-                                    </StackPanel>
+                                    </Grid>
+                                    <Button x:Name="DownloadsWatcherBrowse" Grid.Column="1" Classes="localized"
+                                            Tag="downloads.watcher.setup" VerticalAlignment="Center" IsVisible="False" />
                                 </Grid>
                                 <TextBlock x:Name="DownloadsWatcherListState" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
@@ -573,19 +572,20 @@
                                                 IsVisible="False" Click="OnInspectorRetryActionClick" />
                                         <Button x:Name="InspectorMoreActions" Classes="ghost icon-square">
                                             <Button.Flyout>
-                                                <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnInspectorMoreActionsOpening">
+                                                <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnInspectorMoreActionsOpening" Closed="OnInspectorMoreActionsClosed">
                                                     <MenuItem x:Name="InspectorReadMenu" Click="OnInspectorMoreItemClick" />
                                                     <MenuItem x:Name="InspectorCheckMenu" Click="OnInspectorMoreItemClick" />
                                                     <MenuItem x:Name="InspectorRetryMenu" Click="OnInspectorMoreItemClick" />
                                                     <MenuItem x:Name="InspectorGallery" Click="OnInspectorMoreItemClick" />
                                                     <MenuItem x:Name="InspectorHtmlExport" Click="OnInspectorMoreItemClick" />
+                                                    <Separator x:Name="InspectorLocationSeparator" />
                                                     <MenuItem x:Name="InspectorOpenFolderButton" wv:WorkViewElement.Id="downloads.inspector.folder" Click="OnInspectorMoreItemClick" />
                                                     <MenuItem x:Name="InspectorOpenBrowserButton" wv:WorkViewElement.Id="downloads.inspector.browser" Click="OnInspectorMoreItemClick" />
                                                     <MenuItem x:Name="InspectorSourceDetailsMenu" Click="OnInspectorMoreItemClick" />
                                                     <MenuItem x:Name="InspectorCopyUrlMenu" Click="OnInspectorMoreItemClick" />
                                                     <MenuItem x:Name="InspectorCopyDirectoryMenu" Click="OnInspectorMoreItemClick" />
-                                                    <MenuItem x:Name="InspectorPriorityMenu" />
-                                                    <Separator />
+                                                    <Separator x:Name="InspectorWatchSeparator" />
+                                                    <MenuItem x:Name="InspectorPriorityMenu" IsVisible="False" />
                                                     <MenuItem x:Name="InspectorRemoveButton" wv:WorkViewElement.Id="downloads.inspector.remove" Click="OnInspectorMoreItemClick" />
                                                 </MenuFlyout>
                                             </Button.Flyout>
@@ -750,7 +750,7 @@
                                 <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                                     <TextBlock x:Name="DownloadsWatcherFindingsHeading" Classes="card-title" VerticalAlignment="Center" />
                                     <StackPanel x:Name="DownloadsWatcherVisitSummary" IsVisible="False">
-                                        <ToggleButton x:Name="DownloadsWatcherNewFindings" Classes="surface-toggle" Padding="8,4" MinHeight="{DynamicResource Workspace.Size.Input}" IsVisible="False">
+                                        <ToggleButton x:Name="DownloadsWatcherNewFindings" Classes="filter-toggle" Padding="8,4" MinHeight="{DynamicResource Workspace.Size.Input}" IsVisible="False">
                                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                                 <ContentControl x:Name="DownloadsWatcherNewFindingsIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                                 <TextBlock x:Name="DownloadsWatcherNewFindingsText" Grid.Column="1" AutomationProperties.LiveSetting="Polite" />

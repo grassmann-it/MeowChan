@@ -1,29 +1,32 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
 public partial class MainWindow
 {
     private bool _inspectorCheckIsThread = true;
-    private DownloadMenuTarget? _inspectorMenuTarget;
-
-    // The local-action refresh also supplies the availability of the inspector's export entry.
-    private MenuItem InspectorExportAction => InspectorHtmlExport;
+    private sealed record InspectorMenuSelection(DownloadMenuTarget Target, HashSet<object> Rows, WorkView View);
+    private InspectorMenuSelection? _inspectorMenuSelection;
+    private MenuItem? _inspectorPriorityAction;
+    private bool _inspectorRemoveConfirming;
 
     private void LocalizeInspectorActions()
     {
         ApplyInspectorReadAndGallery();
-        RefreshInspectorRemoveLabel();
+        RefreshInspectorRemoveLabel(DownloadList(DownloadsTabs.SelectedIndex == 1).SelectedItems.Count);
         LocalizeInspectorCheck();
         LocalizeInspectorOpenFolder();
         CommandBindings.Apply(InspectorOpenBrowserButton, "location.open-source",
@@ -48,18 +51,17 @@ public partial class MainWindow
         LocalizeInspectorMedia();
     }
 
-    private string InspectorRemoveLabel()
+    private static string InspectorRemoveLabel(int count)
     {
-        int count = DownloadList(DownloadsTabs.SelectedIndex == 1).SelectedItems.Count;
         string label = CommandCatalog.Label("watch.remove");
         return count > 1 ? label + $" ({count})" : label;
     }
 
-    private void RefreshInspectorRemoveLabel()
+    private void RefreshInspectorRemoveLabel(int count)
     {
-        if (AutomationProperties.GetName(InspectorRemoveButton) != InspectorRemoveLabel())
-            CommandBindings.Apply(InspectorRemoveButton, "watch.remove", InspectorRemoveHelp,
-                InspectorRemoveLabel);
+        string label = InspectorRemoveLabel(count);
+        if (AutomationProperties.GetName(InspectorRemoveButton) != label)
+            CommandBindings.Apply(InspectorRemoveButton, "watch.remove", InspectorRemoveHelp, () => InspectorRemoveLabel(count));
     }
 
     private string InspectorRemoveHelp()
@@ -69,7 +71,8 @@ public partial class MainWindow
         return CanRemoveFromInspector ? hint : Texts.T("menu.unavailable.busy") + " · " + hint;
     }
 
-    private bool CanRemoveFromInspector => _restoreCompleted && !RowCommandBusy && !_selectionCommandRunning;
+    private bool CanRemoveFromInspector => _restoreCompleted && !RowCommandBusy && !_selectionCommandRunning
+        && !_massRetryConfirming && !_inspectorRemoveConfirming;
 
     private void ApplyInspectorReadAndGallery()
     {
@@ -120,21 +123,21 @@ public partial class MainWindow
         PresentInspectorCheck(InspectorCheckReason(hasSelection: true, canCheck));
         InspectorRemoveButton.IsEnabled = CanRemoveFromInspector;
         if (InspectorMoreActions.Flyout?.IsOpen != true) return;
-        if (!InspectorMenuStillApplies() || InspectorCheckMenu.IsEnabled != InspectorCheckButton.IsEnabled)
+        if (InspectorCheckMenu.IsVisible && InspectorCheckMenu.IsEnabled != InspectorCheckButton.IsEnabled)
             InspectorMoreActions.Flyout.Hide();
     }
 
     private string InspectorCheckLabel()
     {
         string label = Texts.T(_inspectorCheckIsThread ? "check.action" : "check.boardAction");
-        if (_inspectorMenuTarget is not { WatchIds.Length: > 1 } target) return label;
+        if (_inspectorMenuSelection?.Target is not { WatchIds.Length: > 1 } target) return label;
         return Texts.T("selection.actionSubset", label, target.Checkable.Length, target.WatchIds.Length);
     }
 
     private string InspectorRetryLabel()
     {
         string label = CommandCatalog.Label("watch.retry-media");
-        if (_inspectorMenuTarget is not { WatchIds.Length: > 1 } target) return label;
+        if (_inspectorMenuSelection?.Target is not { WatchIds.Length: > 1 } target) return label;
         return Texts.T("selection.actionSubset", label, target.Retriable.Length, target.WatchIds.Length);
     }
 
@@ -213,13 +216,15 @@ public partial class MainWindow
     private void OnInspectorSizeChanged(object? sender, SizeChangedEventArgs e) =>
         InspectorStatusChip.MaxWidth = Math.Max(80, e.NewSize.Width * .43);
 
-    private void RefreshInspectorOptions(ThreadRow[] threads, bool retryShownInErrorSection)
+    private void RefreshInspectorOptions(ThreadRow[] threads, int boardCount, bool retryShownInErrorSection)
     {
-        bool watchingThread = DownloadsTabs.SelectedIndex == 0 && threads.Length == 1;
+        WorkView view = ConfiguredWorkView;
+        bool watchingThread = threads.Length == 1;
         bool canRead = watchingThread && !NothingCaptured(threads[0]);
-        bool showRead = canRead && !retryShownInErrorSection;
+        bool showRead = canRead && !retryShownInErrorSection && WorkViewGate.Visible(InspectorLocalActions, view);
         bool showRetry = watchingThread && !canRead && !retryShownInErrorSection && threads[0].CanRetryMedia;
-        bool showCheck = GetWorkspaceSelection() != null && !showRead && !showRetry && !retryShownInErrorSection;
+        int count = threads.Length + boardCount;
+        bool showCheck = count > 0 && !showRead && !showRetry && !retryShownInErrorSection && WorkViewGate.Visible(InspectorCheckButton, view);
         bool moveFocus = (!showRead && InspectorReadPosts.IsKeyboardFocusWithin)
             || (!showRetry && InspectorRetryAction.IsKeyboardFocusWithin)
             || (!showCheck && InspectorCheckButton.IsKeyboardFocusWithin);
@@ -227,63 +232,103 @@ public partial class MainWindow
         InspectorLocalActions.IsVisible = showRead;
         InspectorRetryAction.IsVisible = showRetry;
         InspectorCheckButton.IsVisible = showCheck;
-        InspectorMoreActions.IsVisible = GetWorkspaceSelection() != null;
+        if (_inspectorMenuSelection is { } menu && !IsInspectorSelectionCurrent(menu))
+        {
+            _inspectorMenuSelection = null;
+            InspectorMoreActions.Flyout?.Hide();
+        }
+        bool priority = threads.Length > 0 && UserPriorityAvailable();
+        bool otherActions = SetInspectorOverflowVisibility(view, count, watchingThread, threads.Any(row => row.CanRetryMedia));
+        InspectorMoreActions.IsVisible = priority || otherActions;
         if (InspectorMoreActions.IsVisible)
         {
             string name = Texts.T("detail.moreActions") + " · " + InspectorTitle.Text;
             SetInspectorControlText(InspectorMoreActions, name, name);
         }
-        if (moveFocus) InspectorMoreActions.Focus();
+        if (moveFocus && !InspectorMoreActions.Focus() && count > 0) DownloadList(boardCount > 0).Focus();
 
-        if (InspectorMoreActions.Flyout?.IsOpen == true && !InspectorMenuStillApplies()) InspectorMoreActions.Flyout.Hide();
+        RefreshInspectorRemoveLabel(count);
+        RefreshInspectorMenuSeparators();
         RefreshMediaRetryControls();
     }
 
-    private bool InspectorMenuStillApplies()
+    private bool SetInspectorOverflowVisibility(WorkView view, int count, bool singleThread, bool canRetry)
     {
-        if (_inspectorMenuTarget is not { } target || _isClosing || _selectedPage != WorkspacePage.Downloads || _largeReaderOpen
-            || IsDownloadsWatcherTab || target.Boards != (DownloadsTabs.SelectedIndex == 1) || _sessionRowsApplying)
-            return false;
+        bool single = count == 1;
+        bool Allowed(Control control) => WorkViewPolicy.Resolve(WorkViewElement.GetId(control)!, view) != Presence.Hidden;
+        InspectorReadMenu.IsVisible = singleThread && !InspectorLocalActions.IsVisible && Allowed(InspectorLocalActions);
+        InspectorCheckMenu.IsVisible = count > 0 && !InspectorCheckButton.IsVisible && Allowed(InspectorCheckButton);
+        InspectorRetryMenu.IsVisible = canRetry && !InspectorRetryAction.IsVisible && !InspectorMediaRetryButton.IsVisible
+            && Allowed(InspectorMediaRetryButton);
+        InspectorGallery.IsVisible = InspectorHtmlExport.IsVisible = singleThread;
+        InspectorOpenFolderButton.IsVisible = single && Allowed(InspectorOpenFolderButton);
+        InspectorOpenBrowserButton.IsVisible = single && Allowed(InspectorOpenBrowserButton);
+        InspectorSourceDetailsMenu.IsVisible = singleThread && WorkViewGate.Visible(InspectorSourceDetails, view);
+        InspectorCopyUrlMenu.IsVisible = InspectorCopyDirectoryMenu.IsVisible = single && !InspectorSourceDetails.IsVisible;
+        InspectorRemoveButton.IsVisible = count > 0 && Allowed(InspectorRemoveButton);
+        return InspectorHasWorkActions || InspectorHasLocationActions || InspectorRemoveButton.IsVisible;
+    }
+
+    private bool InspectorHasWorkActions => InspectorReadMenu.IsVisible || InspectorCheckMenu.IsVisible
+        || InspectorRetryMenu.IsVisible || InspectorGallery.IsVisible || InspectorHtmlExport.IsVisible;
+    private bool InspectorHasLocationActions => InspectorOpenFolderButton.IsVisible || InspectorOpenBrowserButton.IsVisible
+        || InspectorSourceDetailsMenu.IsVisible || InspectorCopyUrlMenu.IsVisible || InspectorCopyDirectoryMenu.IsVisible;
+
+    private void RefreshInspectorMenuSeparators()
+    {
+        InspectorLocationSeparator.IsVisible = InspectorHasWorkActions && InspectorHasLocationActions;
+        InspectorWatchSeparator.IsVisible = (InspectorHasWorkActions || InspectorHasLocationActions)
+            && (InspectorRemoveButton.IsVisible || InspectorPriorityMenu.IsVisible || _inspectorPriorityAction?.IsVisible == true);
+    }
+
+    private bool IsInspectorSelectionCurrent(InspectorMenuSelection menu)
+    {
+        DownloadMenuTarget target = menu.Target;
+        if (_isClosing || _selectedPage != WorkspacePage.Downloads || _largeReaderOpen || _galleryCoversWorkspace
+            || IsDownloadsWatcherTab || target.Boards != (DownloadsTabs.SelectedIndex == 1) || _sessionRowsApplying
+            || !WorkspaceInspector.IsEffectivelyVisible || menu.View != ConfiguredWorkView) return false;
         if (target.Boards)
             return LeadBoard is { } board && board.WatchId == target.LeadWatch
                 && board.Url == target.Url && board.DownloadDirectory == target.Folder
-                && target.WatchIds.SequenceEqual(SelectedBoards().Select(row => row.WatchId));
+                && menu.Rows.SetEquals(SelectedBoards());
         return LeadThread is { } thread && thread.WatchId == target.LeadWatch
             && thread.Url == target.Url && thread.DownloadDirectory == target.Folder
-            && target.WatchIds.SequenceEqual(SelectedThreads().Select(row => row.WatchId));
+            && menu.Rows.SetEquals(SelectedThreads());
     }
 
-    // The same handlers serve the repair action, the error section and the overflow.
+    // The inline repair and the error section share the same single-watch action.
     private void OnInspectorRetryActionClick(object? sender, RoutedEventArgs e) => OnRetryMissingMediaClick(InspectorRetryMenu, e);
 
     private void OnInspectorMoreActionsOpening(object? sender, EventArgs e)
     {
-        _inspectorMenuTarget = CaptureDownloadMenu(DownloadsTabs.SelectedIndex == 1);
-        bool hasThreads = _inspectorMenuTarget is { Boards: false };
-        bool singleThread = hasThreads && _inspectorMenuTarget!.WatchIds.Length == 1;
-        bool single = _inspectorMenuTarget?.WatchIds.Length == 1;
-
-        InspectorReadMenu.IsVisible = singleThread && !InspectorLocalActions.IsVisible;
+        if (sender is not MenuFlyout flyout) return;
+        bool boards = DownloadsTabs.SelectedIndex == 1;
+        DownloadMenuTarget? target = CaptureDownloadMenu(boards);
+        ThreadRow[] threads = boards ? [] : SelectedThreads();
+        WorkView view = ConfiguredWorkView;
+        _inspectorMenuSelection = target is null ? null : new(target,
+            new HashSet<object>(boards ? SelectedBoards() : threads, ReferenceEqualityComparer.Instance), view);
+        SetInspectorOverflowVisibility(view, target?.WatchIds.Length ?? 0, threads.Length == 1,
+            target?.Retriable.Length > 0);
         InspectorReadMenu.IsEnabled = InspectorReadPosts.IsEnabled;
-        InspectorCheckMenu.IsVisible = !InspectorCheckButton.IsVisible;
-        InspectorCheckMenu.IsEnabled = InspectorCheckButton.IsEnabled;
-        InspectorRetryMenu.IsVisible = hasThreads && !InspectorRetryAction.IsVisible && !InspectorMediaRetryButton.IsEffectivelyVisible;
-        InspectorGallery.IsVisible = singleThread;
-        InspectorHtmlExport.IsVisible = singleThread;
-        InspectorSourceDetailsMenu.IsVisible = singleThread;
-        InspectorCopyUrlMenu.IsVisible = InspectorCopyDirectoryMenu.IsVisible = single && !InspectorSourceDetails.IsVisible;
+        InspectorCheckMenu.IsEnabled = target?.Checkable.Length > 0 && InspectorCheckButton.IsEnabled;
         SetInspectorSourceDetailsMenuText();
 
-        ThreadRow[] rows = hasThreads ? SelectedThreads() : [];
-        bool CanPrioritize() => InspectorMenuStillApplies() && _restoreCompleted && !RowCommandBusy
-            && !_selectionCommandRunning && UserPriorityAvailable();
-        InspectorPriorityMenu.IsVisible = hasThreads && UserPriorityAvailable();
+        InspectorMenuSelection? menu = _inspectorMenuSelection;
+        bool CanPrioritize() => menu != null && ReferenceEquals(menu, _inspectorMenuSelection)
+            && CanUseInspectorMenu(menu) && UserPriorityAvailable();
+        MenuItem[] priorities = threads.Length > 0 && UserPriorityAvailable()
+            ? CreateUserPriorityMenuItems(threads, _restoreCompleted, CanPrioritize, IsCurrentUserPriorityRow,
+                (rows, high) => ApplyFrozenUserPriority(rows, high)) : [];
+        if (_inspectorPriorityAction != null) flyout.Items.Remove(_inspectorPriorityAction);
+        _inspectorPriorityAction = priorities.Length == 1 ? priorities[0] : null;
+        if (_inspectorPriorityAction != null)
+            flyout.Items.Insert(flyout.Items.IndexOf(InspectorPriorityMenu), _inspectorPriorityAction);
+        InspectorPriorityMenu.IsVisible = priorities.Length > 1;
         InspectorPriorityMenu.Header = Texts.T("detail.priority");
         InspectorPriorityMenu.Icon ??= CommandBindings.NamedIcon("arrow-up");
-        InspectorPriorityMenu.ItemsSource = hasThreads
-            ? CreateUserPriorityMenuItems(rows, CanPrioritize(), CanPrioritize, IsCurrentUserPriorityRow,
-                (targets, high) => ApplyFrozenUserPriority(targets, high))
-            : null;
+        InspectorPriorityMenu.ItemsSource = priorities.Length > 1 ? priorities : null;
+        RefreshInspectorMenuSeparators();
         RefreshMediaRetryControls();
         CommandBindings.Refresh(InspectorReadMenu);
         CommandBindings.Refresh(InspectorCheckMenu);
@@ -293,30 +338,70 @@ public partial class MainWindow
         CommandBindings.Refresh(InspectorRemoveButton);
     }
 
-    private void OnInspectorMoreItemClick(object? sender, RoutedEventArgs e)
+    private void OnInspectorMoreActionsClosed(object? sender, EventArgs e)
     {
-        if (!InspectorMenuStillApplies() || !_restoreCompleted || RowCommandBusy || _selectionCommandRunning
-            || sender is not MenuItem { IsEnabled: true, IsVisible: true }) return;
-
-        DownloadMenuTarget target = _inspectorMenuTarget!;
-        if (ReferenceEquals(sender, InspectorReadMenu) && InspectorReadPosts.IsEnabled) OnInspectorReadPosts(InspectorMoreActions, e);
-        else if (ReferenceEquals(sender, InspectorCheckMenu) && InspectorCheckButton.IsEnabled)
-            OpenActions.Start(() => RunCheckTargetsAsync(target.Checkable, retry: false, IsCurrentDownloadTarget), "watch.check");
-        else if (ReferenceEquals(sender, InspectorRetryMenu)) OnRetryMissingMediaClick(sender, e);
-        else if (ReferenceEquals(sender, InspectorGallery)) OnInspectorGallery(InspectorMoreActions, e);
-        else if (ReferenceEquals(sender, InspectorHtmlExport)) OnInspectorHtmlExport(InspectorMoreActions, e);
-        else if (ReferenceEquals(sender, InspectorOpenFolderButton)) OnInspectorOpenFolderClick(sender, e);
-        else if (ReferenceEquals(sender, InspectorOpenBrowserButton)) OnInspectorOpenBrowserClick(sender, e);
-        else if (ReferenceEquals(sender, InspectorSourceDetailsMenu)) OnInspectorSourceDetailsMenuClick(sender, e);
-        else if (ReferenceEquals(sender, InspectorCopyUrlMenu)) OnInspectorCopyUrlClick(sender, e);
-        else if (ReferenceEquals(sender, InspectorCopyDirectoryMenu)) OnInspectorCopyDirectoryClick(sender, e);
-        else if (ReferenceEquals(sender, InspectorRemoveButton))
-            OpenActions.Start(() => StopWatchingFromInspectorAsync(target.Boards), "watch.remove");
+        InspectorMenuSelection? closed = _inspectorMenuSelection;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(closed, _inspectorMenuSelection) && InspectorMoreActions.Flyout?.IsOpen != true)
+                _inspectorMenuSelection = null;
+        });
     }
 
-    private async Task StopWatchingFromInspectorAsync(bool boards)
+    private bool CanUseInspectorMenu(InspectorMenuSelection menu) =>
+        _restoreCompleted && !RowCommandBusy && !_selectionCommandRunning && IsInspectorSelectionCurrent(menu);
+
+    private void OnInspectorMoreItemClick(object? sender, RoutedEventArgs e)
     {
-        await RemoveDownloadSelectionAsync(boards);
+        if (_inspectorMenuSelection is not { } menu || !CanUseInspectorMenu(menu)
+            || sender is not MenuItem { IsEnabled: true, IsVisible: true }) return;
+        DownloadMenuTarget target = menu.Target;
+        if (ReferenceEquals(sender, InspectorReadMenu) && InspectorReadPosts.IsEnabled)
+            OpenActions.Start(() => OpenFrozenReaderAsync(target, InspectorMoreActions), "inspector.read");
+        else if (ReferenceEquals(sender, InspectorCheckMenu) && InspectorCheckButton.IsEnabled)
+            OpenActions.Start(() => RunCheckTargetsAsync(target.Checkable, retry: false, item =>
+                IsCurrentInspectorRow(menu, item.WatchId) && IsCurrentDownloadTarget(item) && _session.CanRequestCheck(item)), "watch.check");
+        else if (ReferenceEquals(sender, InspectorRetryMenu))
+            OpenActions.Start(() => RunCheckTargetsAsync(target.Retriable, retry: true, item =>
+                IsCurrentInspectorRow(menu, item.WatchId) && IsCurrentDownloadTarget(item) && !_mediaRetryCommands.Contains(item.WatchId)
+                && _session.CanRetryMissingMedia(item.WatchId)), "watch.retry-media");
+        else if (ReferenceEquals(sender, InspectorGallery) && !NothingCaptured(LeadRowOf(target)))
+            OpenActions.Start(() => OpenGalleryAsync(target.Lead, origin: InspectorMoreActions), "inspector.gallery");
+        else if (ReferenceEquals(sender, InspectorHtmlExport))
+            OpenActions.Start(() => ExportFrozenThreadsAsync(target.Threads, InspectorMoreActions), "inspector.export");
+        else if (ReferenceEquals(sender, InspectorOpenFolderButton)) OpenWatchFolders(target.Lead, target.Folder);
+        else if (ReferenceEquals(sender, InspectorOpenBrowserButton)) OpenTarget(target.Url);
+        else if (ReferenceEquals(sender, InspectorSourceDetailsMenu)) OnInspectorSourceDetailsMenuClick(sender, e);
+        else if (ReferenceEquals(sender, InspectorCopyUrlMenu)) CopyInspectorValue(target.Url, InspectorCopyUrlStatus, "detail.urlCopied");
+        else if (ReferenceEquals(sender, InspectorCopyDirectoryMenu)) CopyInspectorValue(target.Folder, InspectorCopyDirectoryStatus, "media.copyPath.done");
+        else if (ReferenceEquals(sender, InspectorRemoveButton) && CanRemoveFromInspector)
+            OpenActions.Start(() => StopWatchingFromInspectorAsync(menu), "watch.remove");
+    }
+
+    private bool IsCurrentInspectorRow(InspectorMenuSelection menu, long id)
+    {
+        object? row = menu.Target.Boards ? _boardRows.GetValueOrDefault(id) : _threadRows.GetValueOrDefault(id);
+        return row != null && menu.Rows.Contains(row);
+    }
+
+    private async Task StopWatchingFromInspectorAsync(InspectorMenuSelection menu)
+    {
+        if (!CanRemoveFromInspector || !IsInspectorSelectionCurrent(menu)) return;
+        DownloadMenuTarget target = menu.Target;
+        bool boards = target.Boards;
+        string label = InspectorRemoveLabel(target.WatchIds.Length);
+        _inspectorRemoveConfirming = true;
+        bool confirmed;
+        try
+        {
+            confirmed = await DialogPrompt.ConfirmAsync(this, label,
+                Texts.T(boards ? "detail.boardRemoveHint" : "detail.removeHint"),
+                CommandCatalog.Label("watch.remove"), Texts.T("action.cancel"), danger: true, automationId: "InspectorRemoveConfirm");
+        }
+        finally { _inspectorRemoveConfirming = false; }
+        if (!confirmed || !CanRemoveFromInspector || !IsInspectorSelectionCurrent(menu)) return;
+        await RemoveWatchesWithUndoAsync(target.WatchIds, boards, id => IsCurrentInspectorRow(menu, id)
+            ? RemoveVisibleDownloadWatchAsync(id, boards) : Task.FromResult(false));
         if (_isClosing || _selectedPage != WorkspacePage.Downloads || IsDownloadsWatcherTab
             || boards != (DownloadsTabs.SelectedIndex == 1) || InspectorMoreActions.IsEffectivelyVisible) return;
         if (FocusManager?.GetFocusedElement() is null || InspectorMoreActions.IsKeyboardFocusWithin)

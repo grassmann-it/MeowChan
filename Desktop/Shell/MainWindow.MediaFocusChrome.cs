@@ -160,7 +160,8 @@ public partial class MainWindow
 
     private void HideRevealedTitleBar()
     {
-        if (!_titleBarRevealed || WorkspaceTitleBarFrame.IsKeyboardFocusWithin || WorkspaceMenuItem.IsSubMenuOpen) return;
+        if (_isClosing || !_titleBarRevealed || HeaderPopupOpen
+            || WorkspaceTitleBarFrame.IsKeyboardFocusWithin || WorkspaceMenuItem.IsSubMenuOpen) return;
         if (IsActive && IsVisible && WindowState != WindowState.Minimized && WorkspaceTitleBarFrame.IsPointerOver) return;
         _titleBarRevealed = false;
         ApplyTitleBarPresentation();

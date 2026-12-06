@@ -1,6 +1,3 @@
-using System;
-using System.Linq;
-using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
@@ -53,7 +50,7 @@ public partial class MainWindow
         // The reason stands in the tip of both disabled buttons; each command's own tip returns with the next capture.
         ApplyInspectorLocalActionTip(InspectorReadPosts, "thread.read", reason);
         ApplyInspectorLocalActionTip(InspectorGallery, "gallery.open", reason);
-        InspectorHtmlExport.IsEnabled = InspectorExportAction.IsEnabled = ready;
+        InspectorHtmlExport.IsEnabled = ready;
     }
 
     private static void ApplyInspectorLocalActionTip(Button button, string commandId, string? reason)
@@ -69,21 +66,5 @@ public partial class MainWindow
         DownloadMenuTarget? target = CaptureDownloadMenu(false);
         if (target == null || target.Threads.Length != 1 || WorkspaceCommandBusy || _selectionCommandRunning) return;
         await OpenFrozenReaderAsync(target, sender as Control ?? DownloadList(false));
-    }
-
-    private async void OnInspectorGallery(object? sender, RoutedEventArgs e)
-    {
-        DownloadMenuTarget? target = CaptureDownloadMenu(false);
-        if (target == null || WorkspaceCommandBusy || _selectionCommandRunning) return;
-        try { await OpenGalleryAsync(target.Lead, origin: sender as Control); }
-        catch (Exception error) when (UnhandledErrors.TryRecover(error, "inspector.gallery")) { /* Logged and shown. */ }
-    }
-
-    private async void OnInspectorHtmlExport(object? sender, RoutedEventArgs e)
-    {
-        DownloadMenuTarget? target = CaptureDownloadMenu(false);
-        if (target == null || WorkspaceCommandBusy || _selectionCommandRunning) return;
-        // Focus returns to the control that opened the dialog: the row's own button, else "More" for the menu entry.
-        await ExportFrozenThreadsAsync(new[] { target.Lead }, ReferenceEquals(sender, InspectorExportAction) ? InspectorExportAction : InspectorMoreActions);
     }
 }

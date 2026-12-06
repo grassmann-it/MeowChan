@@ -13,6 +13,8 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private TrayStatsPresenter? _trayStats;
+    private NativeMenuItem? LinuxTrayStatisticsShortcut => OperatingSystem.IsLinux() && _trayStats is { } presenter
+        ? presenter.Items[0] : null;
 
     // Implemented in Shell/MainWindow.StatisticsTray.cs: a click on a statistics line opens the statistics page.
     partial void ShowStatisticsFromTray();
@@ -28,7 +30,7 @@ public partial class MainWindow
             Closing: () => _isClosing,
             Downloads: TrayDownloadState,
             SetTooltip: tip => { if (_trayIcon != null && _trayIcon.ToolTipText != tip) _trayIcon.ToolTipText = tip; },
-            OpenStatistics: () => { RestoreWindow(); ShowStatisticsFromTray(); },
+            OpenStatistics: () => ShowStatisticsFromTray(),
             Post: action => Dispatcher.UIThread.Post(action),
             ExtraStatus: TrayClipboardTooltipStatus,
             CpuStatus: PerformanceCpuStatus),

@@ -2,6 +2,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -11,10 +14,12 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Persistence;
 using MeowChan.Tests.Shared;
 
@@ -244,6 +249,19 @@ public sealed class DownloadsWatcherPolishTests
                 Assert.Equal(lightAccent, Assert.IsAssignableFrom<ISolidColorBrush>(newMark.Fill).Color);
                 Assert.NotEqual(darkAccent, lightAccent);
 
+                ContentControl filterIcon = window.FindControl<ContentControl>("DownloadsWatcherNewFindingsIcon")!;
+                Assert.False(onlyNew.IsChecked ?? false);
+                Assert.Equal("filter", MenuIcons.KeyOf(Assert.IsAssignableFrom<Control>(filterIcon.Content)));
+                Click(window, onlyNew);
+                Assert.True(onlyNew.IsChecked);
+                Assert.Equal("check", MenuIcons.KeyOf(Assert.IsAssignableFrom<Control>(filterIcon.Content)));
+                Assert.Single(findings.Items);
+                Assert.True(onlyNew.Focus(NavigationMethod.Tab));
+                Press(window, Key.Enter, PhysicalKey.Enter);
+                Assert.False(onlyNew.IsChecked ?? false);
+                Assert.Equal("filter", MenuIcons.KeyOf(Assert.IsAssignableFrom<Control>(filterIcon.Content)));
+                Assert.Equal(2, findings.ItemCount);
+
                 watchers.SelectedIndex = 1;
                 await BooruTestSupport.WaitAsync(() => onlyNew.IsEffectivelyVisible && findings.ItemCount == 1
                     && findings.ContainerFromIndex(0) is ListBoxItem seen
@@ -341,7 +359,7 @@ public sealed class DownloadsWatcherPolishTests
         });
 
     [Fact]
-    public void CompactHeaderBrowseMaxWidthIs160AndEmptyWatcherListAppliesWorkspaceEmptyTextOnlyWhenTrulyEmpty() =>
+    public void WatcherSetupRetainsItsAnchorAndTheCountedFilterUsesTheRemainingSpace() =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -369,7 +387,8 @@ public sealed class DownloadsWatcherPolishTests
                 ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
                 TextBlock listState = window.FindControl<TextBlock>("DownloadsWatcherListState")!;
                 Button browse = window.FindControl<Button>("DownloadsWatcherBrowse")!;
-                StackPanel headerActions = window.FindControl<StackPanel>("DownloadsWatcherHeaderActions")!;
+                Grid listActions = window.FindControl<Grid>("DownloadsWatcherListActions")!;
+                Grid filters = window.FindControl<Grid>("DownloadsWatcherFilterBar")!;
                 ComboBox filterPicker = window.FindControl<ComboBox>("DownloadsWatcherFilterPicker")!;
 
                 await BooruTestSupport.WaitAsync(() => listState.IsVisible && listState.Text == Texts.T("downloads.watcher.empty"),
@@ -377,29 +396,52 @@ public sealed class DownloadsWatcherPolishTests
                 Assert.Contains(WorkspaceEmptyState.TextClass, listState.Classes);
                 Assert.Equal(HorizontalAlignment.Center, listState.HorizontalAlignment);
                 Assert.Equal(TextAlignment.Center, listState.TextAlignment);
-                Assert.True(headerActions.IsVisible);
+                Assert.Same(listActions, browse.Parent);
+                Assert.False(filters.IsVisible);
                 Assert.True(double.IsPositiveInfinity(browse.MaxWidth));
+                window.UpdateLayout();
+                Point setupAnchor = browse.TranslatePoint(default, listActions)!.Value;
 
                 BooruReviewTestPlatform.Resize(window, 500);
-                Assert.True(headerActions.IsVisible);
+                Assert.Same(listActions, browse.Parent);
                 Assert.Equal(160, browse.MaxWidth);
 
                 BooruReviewTestPlatform.Resize(window, 1340);
                 Assert.True(double.IsPositiveInfinity(browse.MaxWidth));
 
-                harness.Watchers.Seed(
-                    BooruUiFixtures.Watcher("w-1", "sky", BooruWatcherStatus.Active, harness.Clock),
-                    BooruUiFixtures.Watcher("w-2", "landscape", BooruWatcherStatus.Paused, harness.Clock));
+                BooruWatcherView active = BooruUiFixtures.Watcher("w-1", "sky", BooruWatcherStatus.Active, harness.Clock);
+                BooruWatcherView paused = BooruUiFixtures.Watcher("w-2", "landscape", BooruWatcherStatus.Paused, harness.Clock);
                 BooruWatcherListModel model = session.GetBooruWatcherList(services);
+                Assert.True(browse.Focus(NavigationMethod.Tab));
+                harness.Watchers.Seed(active);
+                await model.RefreshAsync();
+                await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "one watcher loaded");
+                Assert.False(filters.IsVisible);
+                Assert.True(browse.IsFocused);
+
+                harness.Watchers.Seed(paused);
                 await model.RefreshAsync();
                 await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 2, "two watchers loaded");
+                window.UpdateLayout();
+                Assert.True(filters.IsVisible);
+                Assert.True(browse.IsFocused);
+                Assert.Same(listActions, browse.Parent);
+                Assert.Equal(setupAnchor, browse.TranslatePoint(default, listActions)!.Value);
                 Assert.False(listState.IsVisible);
                 Assert.DoesNotContain(WorkspaceEmptyState.TextClass, listState.Classes);
 
                 BooruReviewTestPlatform.Resize(window, 500);
-                Assert.False(headerActions.IsVisible);
-                Assert.True(double.IsPositiveInfinity(browse.MaxWidth));
+                Assert.True(browse.IsFocused);
+                Assert.Equal(160, browse.MaxWidth);
+                Assert.InRange(BoundsIn(filterPicker, listActions).Right, 1, BoundsIn(browse, listActions).Left);
+                ComboBox workViews = window.FindControl<ComboBox>("WorkspaceModeComboBox")!;
+                workViews.SelectedItem = workViews.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Simple"));
+                await BooruTestSupport.WaitAsync(() => window.WorkViews.Current == WorkView.Simple, "Simple work view");
+                window.UpdateLayout();
+                Assert.Same(listActions, browse.Parent);
+                Assert.InRange(BoundsIn(filterPicker, listActions).Right, 1, BoundsIn(browse, listActions).Left);
                 BooruReviewTestPlatform.Resize(window, 1340);
+                Assert.True(filterPicker.Focus(NavigationMethod.Tab));
 
                 SelectFilter(filterPicker, DownloadsWatcherFilter.Blocked, 0);
                 await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 0 && listState.Text == Texts.T("downloads.watcher.filteredEmpty"),
@@ -434,6 +476,73 @@ public sealed class DownloadsWatcherPolishTests
                 Texts.SetLanguage(previousLanguage);
             }
         });
+
+    [Fact]
+    public void WatcherRowKeepsItsMenuAndDetailsOnlyOffersTheRemainingActions() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            SaveTestConfig(profile.Path);
+            await using DesktopSessionHost session = new(profile.Path, [],
+                updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+            BooruUiHarness harness = new();
+            harness.Watchers.Seed(BooruUiFixtures.Watcher("w-1", "sky", BooruWatcherStatus.Active, harness.Clock),
+                BooruUiFixtures.Watcher("w-2", "landscape", BooruWatcherStatus.Paused, harness.Clock));
+            session.BooruServices = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
+            {
+                Content = ReadyContent()
+            };
+            await using MainWindow window = new(session) { Width = 1340, Height = 850, Classes = { MotionPolicy.OffClass } };
+            await ShowAndRestoreAsync(window);
+            window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+            ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
+            await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 2, "two watchers");
+            window.UpdateLayout();
+
+            ListBoxItem row = Assert.IsType<ListBoxItem>(watchers.ContainerFromIndex(0));
+            Assert.True(row.Focus(NavigationMethod.Tab));
+            Press(window, Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+            ContextMenu rowMenu = Assert.IsType<ContextMenu>(row.ContextMenu);
+            Assert.Contains(rowMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "watch.check"));
+            Assert.Contains(rowMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "watch.remove"));
+            rowMenu.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(row.Focus(NavigationMethod.Tab));
+            Press(window, Key.Enter, PhysicalKey.Enter);
+            Button check = window.FindControl<Button>("DownloadsWatcherCheck")!;
+            await BooruTestSupport.WaitAsync(() => check.IsFocused, "Enter to move from the row to its details");
+
+            Button more = window.FindControl<Button>("DownloadsWatcherMore")!;
+            Click(window, more);
+            ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
+            Assert.Equal(new[] { "downloads.watcher.pauseForOneHour", "downloads.watcher.pauseUntilTomorrow", "watch.remove" },
+                menu.Items.OfType<MenuItem>().Select(item => (string)item.Tag!));
+            watchers.SelectedIndex = 1;
+            Assert.False(menu.IsOpen);
+            BooruReviewTestPlatform.Resize(window, 550);
+            Assert.True(more.Focus(NavigationMethod.Tab));
+            Press(window, Key.Enter, PhysicalKey.Enter);
+            ContextMenu pausedMenu = Assert.IsType<ContextMenu>(more.ContextMenu);
+            Assert.Equal("watch.remove", Assert.IsType<MenuItem>(Assert.Single(pausedMenu.Items)).Tag);
+        });
+
+    private static Rect BoundsIn(Control control, Visual ancestor) =>
+        new(control.TranslatePoint(default, ancestor)!.Value, control.Bounds.Size);
+
+    private static void Click(Window window, Control control)
+    {
+        window.UpdateLayout();
+        Point point = control.TranslatePoint(new Rect(control.Bounds.Size).Center, window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+    }
+
+    private static void Press(TopLevel top, Key key, PhysicalKey physicalKey, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        top.KeyPress(key, modifiers, physicalKey, null);
+        top.KeyRelease(key, modifiers, physicalKey, null);
+    }
 
     private static void SelectFilter(ComboBox filterPicker, DownloadsWatcherFilter filter, int count)
     {

@@ -8,6 +8,7 @@ using Avalonia.Input.Raw;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
 
 namespace MeowChan.DesktopTests;
@@ -119,7 +120,7 @@ public sealed class DownloadsInspectorCopyTests
             using TempDirectory folder = new();
             DesktopBoardEntry first = new(3, new(new("offline", "a"), url, "Board A", folder.Path, null, null), "Offline", "/a/");
             DesktopBoardEntry second = new(4, new(new("offline", "b"), "https://downloads.invalid/b/", "Board B", "", null, null), "Offline", "/b/");
-            fixture.ShowRows([Thread(1), Thread(2)], [first, second]);
+            fixture.ShowRows([Thread(1), Thread(2, status: MediaWorkStatus.NeedsIntervention, targetVolume: "fixture:known")], [first, second]);
             BooruReviewTestPlatform.Resize(fixture.Window, width);
             fixture.Select(1);
             fixture.CallWindow("OpenWorkspaceDetails");
@@ -139,11 +140,14 @@ public sealed class DownloadsInspectorCopyTests
             var rows = boards.ItemsSource!.Cast<BoardRow>().ToArray();
             boards.SelectedItem = rows.Single(row => row.WatchId == first.WatchId);
             fixture.Layout();
+            Assert.True(more.IsEffectivelyVisible);
             Assert.False(menu.IsOpen);
             menu = fixture.OpenInspectorMenu();
             Assert.False(export.IsVisible);
             Assert.False(retry.IsVisible);
             Assert.True(Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorRemoveButton").IsEffectivelyVisible);
+            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => item.IsVisible
+                && item.Name is "InspectorCopyUrlMenu" or "InspectorCopyDirectoryMenu");
             menu.Hide();
 
             foreach (string buttonName in new[] { "InspectorCopyUrlButton", "InspectorCopyDirectoryButton" })
@@ -161,6 +165,9 @@ public sealed class DownloadsInspectorCopyTests
             Assert.Equal(2, boards.SelectedItems.Count);
             Assert.True(more.IsEffectivelyVisible);
             Assert.False(fixture.Find<Button>("InspectorCopyUrlButton").IsEffectivelyVisible);
+            menu.ShowAt(more);
+            Assert.Equal("InspectorRemoveButton", Assert.Single(menu.Items.OfType<Control>(), item => item.IsVisible).Name);
+            menu.Hide();
 
             tabs.SelectedItem = fixture.Find<TabItem>("ThreadsTab");
             fixture.Select(1, 2);

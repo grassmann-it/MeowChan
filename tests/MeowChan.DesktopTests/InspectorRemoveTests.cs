@@ -1,11 +1,18 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
 
@@ -18,6 +25,7 @@ public sealed class InspectorRemoveTests
     public void InspectorNamesAndStopsBothSelectedWatches(bool boards) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
         BooruComponentDispatcher.Wait(ExerciseAsync());
 
         async Task ExerciseAsync()
@@ -49,20 +57,83 @@ public sealed class InspectorRemoveTests
                 .ToDictionary(row => boards ? ((BoardRow)row).WatchId : ((ThreadRow)row).WatchId);
             grid.SelectedItem = rows[ids[0]];
             if (!window.FindControl<Border>("WorkspaceInspector")!.IsVisible)
-                window.FindControl<ToggleButton>("DetailsToggleButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            DownloadWindowFixture fixture = new(window, session);
-            MenuFlyout menu = fixture.OpenInspectorMenu();
-            AssertLabel(menu, "Stop watching");
-            menu.Hide();
+                window.FindControl<Button>("DetailsToggleButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Button more = window.FindControl<Button>("InspectorMoreActions")!;
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
+            OpenMenu(keyboard: false);
+            MenuItem remove = AssertRemoveLabel("Stop watching");
 
             grid.SelectedItems.Add(rows[ids[1]]);
-            menu = fixture.OpenInspectorMenu();
-            MenuItem remove = AssertLabel(menu, "Stop watching (2)");
-            remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.False(menu.IsOpen);
+            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Empty(window.OwnedWindows.Where(child => child.IsVisible));
+            Assert.Equal(3, RemainingIds().Length);
+
+            if (!boards)
+            {
+                Assert.True(await session.SetUserThreadPriorityAsync(ids[1], high: true));
+                await BooruTestSupport.WaitAsync(() => !window.SessionRowsApplying && ((ThreadRow)rows[ids[1]]).IsHighPriority,
+                    "the high-priority thread projection");
+                OpenMenu(keyboard: true);
+                MenuItem priority = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorPriorityMenu");
+                Assert.True(priority.IsVisible);
+                Assert.Equal(new[] { "priority.menuHigh", "priority.menuNormal" }, priority.Items.Cast<MenuItem>().Select(item => (string)item.Tag!));
+                menu.Hide();
+                foreach ((long id, string action) in new[] { (ids[0], "priority.menuHigh"), (ids[1], "priority.menuNormal") })
+                {
+                    grid.SelectedItem = rows[id];
+                    OpenMenu(keyboard: true);
+                    MenuItem direct = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.IsVisible && Equals(item.Tag, action));
+                    Assert.Empty(direct.Items);
+                    Assert.False(priority.IsVisible);
+                    if (id == ids[0])
+                    {
+                        grid.SelectedItem = rows[ids[1]];
+                        Assert.False(menu.IsOpen);
+                        Assert.False(direct.Command!.CanExecute(direct.CommandParameter));
+                    }
+                    else
+                    {
+                        Assert.True(direct.Focus(NavigationMethod.Tab));
+                        Press(TopLevel.GetTopLevel(direct)!, Key.Enter, PhysicalKey.Enter);
+                        await BooruTestSupport.WaitAsync(() => !window.SessionRowsApplying && !((ThreadRow)rows[id]).IsHighPriority,
+                            "Enter to change the frozen thread to normal priority");
+                    }
+                }
+                grid.SelectedItem = rows[ids[0]];
+                grid.SelectedItems.Add(rows[ids[1]]);
+            }
+
+            OpenMenu(keyboard: true);
+            remove = AssertRemoveLabel("Stop watching (2)");
+            if (boards)
+                Assert.Same(remove, Assert.Single(menu.Items.OfType<Control>().Where(item => item.IsVisible)));
+            Assert.True(remove.Focus(NavigationMethod.Tab));
+            Press(TopLevel.GetTopLevel(remove)!, Key.Enter, PhysicalKey.Enter);
+            Window confirmation = Assert.Single(window.OwnedWindows, child => child.IsVisible);
+            Assert.Equal("InspectorRemoveConfirm", AutomationProperties.GetAutomationId(confirmation));
+            Assert.Equal(3, RemainingIds().Length);
+            Press(confirmation, Key.Escape, PhysicalKey.Escape);
+            await BooruTestSupport.WaitAsync(() => !confirmation.IsVisible, "closing the confirmation");
+            Assert.Equal(3, RemainingIds().Length);
+
+            OpenMenu(keyboard: false);
+            Click(AssertRemoveLabel("Stop watching (2)"));
+            grid.SelectedItem = rows[ids[2]];
+            ConfirmStopWatching(window);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Equal(3, RemainingIds().Length);
+            grid.SelectedItem = rows[ids[0]];
+            grid.SelectedItems.Add(rows[ids[1]]);
+
+            OpenMenu(keyboard: false);
+            remove = AssertRemoveLabel("Stop watching (2)");
+            Click(remove);
+            ConfirmStopWatching(window);
             await BooruTestSupport.WaitAsync(() => RemainingIds().Length == 1, "the inspector to stop the selected watches");
             Assert.Equal(new[] { ids[2] }, RemainingIds());
 
-            static MenuItem AssertLabel(MenuFlyout menu, string expected)
+            MenuItem AssertRemoveLabel(string expected)
             {
                 MenuItem remove = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorRemoveButton");
                 Assert.True(remove.IsEffectivelyVisible && remove.IsEffectivelyEnabled);
@@ -71,8 +142,46 @@ public sealed class InspectorRemoveTests
                 return remove;
             }
 
+            void OpenMenu(bool keyboard)
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                if (keyboard)
+                {
+                    Assert.True(more.Focus(NavigationMethod.Tab));
+                    Press(window, Key.Enter, PhysicalKey.Enter);
+                }
+                else Click(more);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.True(menu.IsOpen);
+            }
+
             long[] RemainingIds() => boards ? session.GetView().Boards.Select(row => row.WatchId).ToArray()
                 : session.GetView().Threads.Select(row => row.WatchId).ToArray();
         }
     });
+
+    internal static void ConfirmStopWatching(MainWindow window)
+    {
+        Window confirmation = Assert.Single(window.OwnedWindows, child => child.IsVisible);
+        Assert.Equal("InspectorRemoveConfirm", AutomationProperties.GetAutomationId(confirmation));
+        Button accept = Assert.Single(confirmation.GetVisualDescendants().OfType<Button>(),
+            button => AutomationProperties.GetAutomationId(button) == "InspectorRemoveConfirm.accept");
+        accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private static void Click(Control control)
+    {
+        TopLevel top = TopLevel.GetTopLevel(control)!;
+        Point point = control.TranslatePoint(new Rect(control.Bounds.Size).Center, top)!.Value;
+        top.MouseDown(point, MouseButton.Left);
+        top.MouseUp(point, MouseButton.Left);
+    }
+
+    private static void Press(TopLevel top, Key key, PhysicalKey physicalKey)
+    {
+        top.KeyPress(key, RawInputModifiers.None, physicalKey, null);
+        top.KeyRelease(key, RawInputModifiers.None, physicalKey, null);
+    }
 }
