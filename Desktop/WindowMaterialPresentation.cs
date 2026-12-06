@@ -26,6 +26,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private WindowMaterialCapabilities _capabilities;
     private IReadOnlyList<WindowTransparencyLevel> _hints = WindowMaterialPolicy.Opaque;
     private DispatcherTimer? _timer;
+    private bool _observing;
     private IPlatformSettings? _platformSettings;
     private SolidColorBrush? _tint;
     private List<IDisposable>? _surfaceOverrides;
@@ -53,15 +54,20 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
             return;
         }
 
-        if (_timer == null)
+        if (!_observing)
         {
+            _observing = true;
             window.PropertyChanged += OnWindowPropertyChanged;
             window.ResourcesChanged += OnResourcesChanged;
             _platformSettings = Application.Current?.PlatformSettings;
             if (_platformSettings != null) _platformSettings.ColorValuesChanged += OnColorValuesChanged;
-            _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
-            _timer.Tick += OnTimerTick;
-            if (window.IsVisible) _timer.Start();
+            if (OperatingSystem.IsWindows()) WindowMaterialSystem.WindowsMonitor.Subscribe(RefreshVisibleEnvironment);
+            else
+            {
+                _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
+                _timer.Tick += OnTimerTick;
+                if (window.IsVisible) _timer.Start();
+            }
         }
         RefreshEnvironment();
         // The slider and grain can change while the compositor level remains the same.
@@ -70,7 +76,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
 
     private void RefreshEnvironment()
     {
-        if (_timer == null || window.PlatformImpl == null) return;
+        if (!_observing || window.PlatformImpl == null) return;
         WindowMaterialPause pause = window.WindowState == WindowState.FullScreen ? WindowMaterialPause.Fullscreen
             : WindowMaterialSystem.ReadEnvironment(_settings.DisableOnBatteryOrRdp).Pause(_settings, fullscreen: false);
         if (pause != WindowMaterialPause.None)
@@ -112,10 +118,15 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
 
     private void Stop()
     {
-        if (_timer == null) return;
-        _timer.Stop();
-        _timer.Tick -= OnTimerTick;
-        _timer = null;
+        if (!_observing) return;
+        _observing = false;
+        if (OperatingSystem.IsWindows()) WindowMaterialSystem.WindowsMonitor.Unsubscribe(RefreshVisibleEnvironment);
+        if (_timer != null)
+        {
+            _timer.Stop();
+            _timer.Tick -= OnTimerTick;
+            _timer = null;
+        }
         if (_platformSettings != null) _platformSettings.ColorValuesChanged -= OnColorValuesChanged;
         _platformSettings = null;
         window.PropertyChanged -= OnWindowPropertyChanged;
@@ -127,6 +138,11 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     public void Dispose() => Stop();
 
     private void OnTimerTick(object? sender, EventArgs e) => RefreshEnvironment();
+
+    private void RefreshVisibleEnvironment()
+    {
+        if (window.IsVisible) RefreshEnvironment();
+    }
 
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
     {

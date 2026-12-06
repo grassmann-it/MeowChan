@@ -11,6 +11,8 @@ namespace MeowChan.Desktop;
 // root (not an environment hint that can remain set after a WM change).
 internal static class WindowMaterialSystem
 {
+    internal static WindowMaterialWindowsMonitor WindowsMonitor { get; } = new(WindowsReduceTransparency);
+
     internal static WindowMaterialCapabilities Capabilities()
     {
         var platform = WindowMaterialPolicy.Platform;
@@ -51,7 +53,7 @@ internal static class WindowMaterialSystem
             return new(highContrast, hasPower && power.SystemStatusFlag == 1,
                 checkBatteryAndRemote && hasPower && power.AcLineStatus == 0,
                 checkBatteryAndRemote && GetSystemMetrics(0x1000) != 0, // SM_REMOTESESSION
-                ReduceTransparency: WindowsReduceTransparency());
+                ReduceTransparency: WindowsMonitor.ReduceTransparency);
         }
         if (OperatingSystem.IsMacOS())
         {

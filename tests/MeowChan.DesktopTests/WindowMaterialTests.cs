@@ -213,6 +213,48 @@ public sealed class WindowMaterialStatusLocalizationTests
 public sealed class WindowMaterialEditorTests
 {
     [Fact]
+    public void WindowsMonitorReadsOnceAndPublishesTheSameSampleToEveryPresentation() => BooruComponentDispatcher.Run(() =>
+    {
+        bool reduceTransparency = false;
+        int reads = 0;
+        var monitor = new WindowMaterialWindowsMonitor(() =>
+        {
+            reads++;
+            return reduceTransparency;
+        });
+        List<bool> first = [], second = [];
+        void RefreshFirst() => first.Add(monitor.ReduceTransparency);
+        void RefreshSecond() => second.Add(monitor.ReduceTransparency);
+
+        monitor.Subscribe(RefreshFirst);
+        monitor.Subscribe(RefreshSecond);
+        try
+        {
+            Assert.Equal(1, reads);
+            Assert.False(monitor.ReduceTransparency);
+            reduceTransparency = true;
+            monitor.Poll();
+            Assert.Equal(2, reads);
+            Assert.True(Assert.Single(first));
+            Assert.True(Assert.Single(second));
+
+            monitor.Unsubscribe(RefreshFirst);
+            reduceTransparency = false;
+            monitor.Poll();
+            Assert.Equal(3, reads);
+            Assert.Single(first);
+            Assert.Equal(new[] { true, false }, second);
+        }
+        finally
+        {
+            monitor.Unsubscribe(RefreshFirst);
+            monitor.Unsubscribe(RefreshSecond);
+        }
+        monitor.Poll();
+        Assert.Equal(3, reads);
+    });
+
+    [Fact]
     public void DraftTracksChangesAndUnavailableModesStayUnselectable() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable scope = AvaloniaLocator.EnterScope();
