@@ -7285,6 +7285,26 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "effects.linux.compositor.kwin": "KDE / KWin",
+    "effects.linux.compositor.hyprland": "Hyprland",
+    "effects.linux.compositor.sway": "Sway / SwayFX",
+    "effects.linux.compositor.niri": "niri",
+    "effects.linux.compositor.wayfire": "Wayfire",
+    "effects.linux.compositor.picom": "picom (X11)",
+    "effects.linux.compositor.gnome": "GNOME (Mutter)",
+    "effects.linux.compositor.unknown": "Nieznany kompozytor",
+    "effects.linux.guidance.kwin": "Wykryto KWin: Blur używa natywnego rozmycia tła w KWin. Przeglądarka mediów i wideo pozostają nieprzezroczyste.",
+    "effects.linux.guidance.rule": "Wykryto {0}: wybierz Transparent i dodaj regułę kompozytora dla WM_CLASS „{1}” (zobacz Pomoc). Przeglądarka mediów i wideo pozostają nieprzezroczyste.",
+    "effects.linux.guidance.gnome": "Wykryto GNOME (brak rozmycia): Mutter nie obsługuje rozmycia tła w X11/XWayland. Transparent pokazuje nierozmyty pulpit i może pogorszyć czytelność.",
+    "effects.linux.guidance.unknown": "Nie wykryto obsługiwanego kompozytora z rozmyciem. Materiał okna wraca do nieprzezroczystej powierzchni motywu; Transparent nigdy nie włącza się automatycznie.",
+    "effects.linux.recipe.kwin": "KWin: wybierz Blur w MeowChan; KWin automatycznie rozmyje tło okna przez _KDE_NET_WM_BLUR_BEHIND_REGION.",
+    "effects.linux.recipe.hyprland": "Hyprland: wybierz Transparent i dopasuj WM_CLASS „{0}” (np. windowrule = opacity 0.90 0.85, match:class ^({0})$ lub windowrulev2 = opacity 0.90 0.85, class:^({0})$).",
+    "effects.linux.recipe.sway": "SwayFX: wybierz Transparent i włącz rozmycie w konfiguracji Sway wraz z for_window [class=\"^{0}$\"] opacity 0.92 (zwykły Sway bez SwayFX nie ma rozmycia).",
+    "effects.linux.recipe.niri": "niri (≥ 26.04): wybierz Transparent i dodaj regułę window-rule dla app-id=\"^{0}$\" z włączonym rozmyciem background-effect (zobacz Pomoc).",
+    "effects.linux.recipe.wayfire": "Wayfire: wybierz Transparent i włącz wtyczkę blur w wayfire.ini; półprzezroczyste okna z WM_CLASS „{0}” są rozmywane automatycznie.",
+    "effects.linux.recipe.picom": "picom (X11): wybierz Transparent i włącz blur-method = \"dual_kawase\" (w razie potrzeby z class_g = '{0}').",
+    "effects.linux.recipe.gnome": "GNOME: brak rozmycia w X11/XWayland. Pozostaw materiał okna wyłączony, chyba że używasz rozszerzenia Wayland takiego jak Blur my Shell.",
+    "effects.linux.recipe.unknown": "Sprawdź w podręczniku użytkownika przepisy dla KWin, Hyprland, SwayFX, niri, Wayfire i picom z WM_CLASS „{0}”."
   }
 }

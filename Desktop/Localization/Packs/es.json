@@ -7213,6 +7213,26 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "effects.linux.compositor.kwin": "KDE / KWin",
+    "effects.linux.compositor.hyprland": "Hyprland",
+    "effects.linux.compositor.sway": "Sway / SwayFX",
+    "effects.linux.compositor.niri": "niri",
+    "effects.linux.compositor.wayfire": "Wayfire",
+    "effects.linux.compositor.picom": "picom (X11)",
+    "effects.linux.compositor.gnome": "GNOME (Mutter)",
+    "effects.linux.compositor.unknown": "Compositor desconocido",
+    "effects.linux.guidance.kwin": "KWin detectado: Blur usa el desenfoque de fondo nativo de KWin. El visor multimedia y el vídeo permanecen opacos.",
+    "effects.linux.guidance.rule": "{0} detectado: elige Transparent y añade una regla del compositor para WM_CLASS «{1}» (consulta la Ayuda). El visor multimedia y el vídeo permanecen opacos.",
+    "effects.linux.guidance.gnome": "GNOME detectado (sin Blur): Mutter no ofrece desenfoque de fondo en X11/XWayland. Transparent muestra el escritorio sin desenfocar y puede reducir la legibilidad.",
+    "effects.linux.guidance.unknown": "No se detectó ningún compositor con desenfoque compatible. El material de ventana vuelve a una superficie opaca del tema; Transparent nunca se activa automáticamente.",
+    "effects.linux.recipe.kwin": "KWin: elige Blur en MeowChan; KWin desenfoca automáticamente el fondo tras la ventana mediante _KDE_NET_WM_BLUR_BEHIND_REGION.",
+    "effects.linux.recipe.hyprland": "Hyprland: elige Transparent y aplica una regla para WM_CLASS «{0}» (por ejemplo: windowrule = opacity 0.90 0.85, match:class ^({0})$ o windowrulev2 = opacity 0.90 0.85, class:^({0})$).",
+    "effects.linux.recipe.sway": "SwayFX: elige Transparent y activa el desenfoque en la configuración de Sway con for_window [class=\"^{0}$\"] opacity 0.92 (Sway estándar sin SwayFX no tiene desenfoque).",
+    "effects.linux.recipe.niri": "niri (≥ 26.04): elige Transparent y añade una regla window-rule para app-id=\"^{0}$\" con el desenfoque background-effect activado (consulta la Ayuda).",
+    "effects.linux.recipe.wayfire": "Wayfire: elige Transparent y activa el complemento blur en wayfire.ini; las ventanas translúcidas con WM_CLASS «{0}» se desenfocan automáticamente.",
+    "effects.linux.recipe.picom": "picom (X11): elige Transparent y activa blur-method = \"dual_kawase\" (con class_g = '{0}' si es necesario).",
+    "effects.linux.recipe.gnome": "GNOME: sin desenfoque en X11/XWayland. Mantén el material de ventana desactivado salvo que uses una extensión de Wayland como Blur my Shell.",
+    "effects.linux.recipe.unknown": "Consulta la guía de usuario para ver las recetas de KWin, Hyprland, SwayFX, niri, Wayfire y picom con WM_CLASS «{0}»."
   }
 }

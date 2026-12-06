@@ -7080,6 +7080,26 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "effects.linux.compositor.kwin": "KDE / KWin",
+    "effects.linux.compositor.hyprland": "Hyprland",
+    "effects.linux.compositor.sway": "Sway / SwayFX",
+    "effects.linux.compositor.niri": "niri",
+    "effects.linux.compositor.wayfire": "Wayfire",
+    "effects.linux.compositor.picom": "picom (X11)",
+    "effects.linux.compositor.gnome": "GNOME (Mutter)",
+    "effects.linux.compositor.unknown": "알 수 없는 컴포지터",
+    "effects.linux.guidance.kwin": "KWin 감지됨: Blur는 KWin의 기본 배경 흐림 효과를 사용합니다. 미디어 뷰어와 동영상은 불투명하게 유지됩니다.",
+    "effects.linux.guidance.rule": "{0} 감지됨: Transparent를 선택하고 WM_CLASS “{1}”에 대한 컴포지터 규칙을 추가하세요(도움말 참고). 미디어 뷰어와 동영상은 불투명하게 유지됩니다.",
+    "effects.linux.guidance.gnome": "GNOME 감지됨(흐림 없음): Mutter는 X11/XWayland에서 배경 흐림을 지원하지 않습니다. Transparent는 흐림 없이 바탕 화면이 비쳐 가독성이 떨어질 수 있습니다.",
+    "effects.linux.guidance.unknown": "지원되는 흐림 컴포지터가 감지되지 않았습니다. 창 재질이 불투명 테마 표면으로 대체되며 Transparent는 자동으로 켜지지 않습니다.",
+    "effects.linux.recipe.kwin": "KWin: MeowChan에서 Blur를 선택하면 KWin이 _KDE_NET_WM_BLUR_BEHIND_REGION으로 창 뒤를 자동으로 흐리게 처리합니다.",
+    "effects.linux.recipe.hyprland": "Hyprland: Transparent를 선택하고 WM_CLASS “{0}”에 맞는 규칙을 설정하세요(예: windowrule = opacity 0.90 0.85, match:class ^({0})$ 또는 windowrulev2 = opacity 0.90 0.85, class:^({0})$).",
+    "effects.linux.recipe.sway": "SwayFX: Transparent를 선택하고 Sway 설정에서 흐림과 for_window [class=\"^{0}$\"] opacity 0.92를 활성화하세요(일반 Sway에는 흐림 기능이 없습니다).",
+    "effects.linux.recipe.niri": "niri (≥ 26.04): Transparent를 선택하고 app-id=\"^{0}$\"에 대해 background-effect 흐림을 켠 window-rule을 추가하세요(도움말 참고).",
+    "effects.linux.recipe.wayfire": "Wayfire: Transparent를 선택하고 wayfire.ini에서 blur 플러그인을 켜세요. WM_CLASS “{0}” 반투명 창이 자동으로 흐려집니다.",
+    "effects.linux.recipe.picom": "picom (X11): Transparent를 선택하고 blur-method = \"dual_kawase\"를 활성화하세요(필요 시 class_g = '{0}' 지정).",
+    "effects.linux.recipe.gnome": "GNOME: X11/XWayland에서는 흐림을 지원하지 않습니다. Blur my Shell 같은 Wayland 확장을 쓰지 않는 한 창 재질을 끄기로 두세요.",
+    "effects.linux.recipe.unknown": "WM_CLASS “{0}”을 사용하는 KWin, Hyprland, SwayFX, niri, Wayfire, picom 설정 안내는 사용자 가이드를 확인하세요."
   }
 }

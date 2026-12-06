@@ -7219,6 +7219,26 @@
     "budgets.photoHashDecodeMiB": "Semelhança de fotos: limite de buffer do decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memória nativa estimada máxima de buffer do decodificador reservada entre as tarefas ativas de semelhança de fotos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Semelhança de fotos: limite do cache do índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "effects.linux.compositor.kwin": "KDE / KWin",
+    "effects.linux.compositor.hyprland": "Hyprland",
+    "effects.linux.compositor.sway": "Sway / SwayFX",
+    "effects.linux.compositor.niri": "niri",
+    "effects.linux.compositor.wayfire": "Wayfire",
+    "effects.linux.compositor.picom": "picom (X11)",
+    "effects.linux.compositor.gnome": "GNOME (Mutter)",
+    "effects.linux.compositor.unknown": "Compositor desconhecido",
+    "effects.linux.guidance.kwin": "KWin detectado: Blur usa o desfoque nativo de fundo do KWin. O visualizador de mídia e o vídeo permanecem opacos.",
+    "effects.linux.guidance.rule": "{0} detectado: escolha Transparent e adicione uma regra do compositor para WM_CLASS “{1}” (veja a Ajuda). O visualizador de mídia e o vídeo permanecem opacos.",
+    "effects.linux.guidance.gnome": "GNOME detectado (sem desfoque): o Mutter não oferece desfoque de fundo no X11/XWayland. Transparent mostra a área de trabalho sem desfoque e pode prejudicar a legibilidade.",
+    "effects.linux.guidance.unknown": "Nenhum compositor com suporte a desfoque foi detectado. O material da janela volta para uma superfície opaca do tema; Transparent nunca é ativado automaticamente.",
+    "effects.linux.recipe.kwin": "KWin: escolha Blur no MeowChan; o KWin aplica o desfoque atrás da interface automaticamente via _KDE_NET_WM_BLUR_BEHIND_REGION.",
+    "effects.linux.recipe.hyprland": "Hyprland: escolha Transparent e corresponda a WM_CLASS “{0}” (por exemplo: windowrule = opacity 0.90 0.85, match:class ^({0})$ ou windowrulev2 = opacity 0.90 0.85, class:^({0})$).",
+    "effects.linux.recipe.sway": "SwayFX: escolha Transparent e ative o desfoque na configuração do Sway com for_window [class=\"^{0}$\"] opacity 0.92 (o Sway comum sem SwayFX não possui desfoque).",
+    "effects.linux.recipe.niri": "niri (≥ 26.04): escolha Transparent e adicione uma regra window-rule para app-id=\"^{0}$\" com o desfoque background-effect ativado (veja a Ajuda).",
+    "effects.linux.recipe.wayfire": "Wayfire: escolha Transparent e ative o plugin blur no wayfire.ini; janelas translúcidas com WM_CLASS “{0}” recebem desfoque automaticamente.",
+    "effects.linux.recipe.picom": "picom (X11): escolha Transparent e ative blur-method = \"dual_kawase\" (usando class_g = '{0}' se necessário).",
+    "effects.linux.recipe.gnome": "GNOME: sem desfoque no X11/XWayland. Mantenha o material da janela desativado, a menos que use uma extensão Wayland como o Blur my Shell.",
+    "effects.linux.recipe.unknown": "Consulte o guia do usuário para obter as receitas do KWin, Hyprland, SwayFX, niri, Wayfire e picom usando WM_CLASS “{0}”."
   }
 }

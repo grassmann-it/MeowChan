@@ -2898,6 +2898,102 @@ A damaged bundled runtime or invalid package metadata shows a package repair hin
 
 Desktop packages contain the application, runtime, icon and legal notices. This guide, screenshots, release notes and developer documentation stay on GitHub; they are not extra files to look for inside the download.
 
+### Linux window effects and compositor recipes
+
+**English:** Window material defaults to **Off** on Linux (opt-in). When enabled, effects only tint or soften the application shell (title bar, sidebars, dialogs, settings, about): the media viewer and LibVLC video surface always remain **opaque** (under X11/XWayland, a transparent top-level window uses a 32-bit ARGB visual while the embedded LibVLC child window stays 24-bit opaque). Window material turns off automatically in fullscreen, high-contrast mode, and when the battery/RDP setting disables effects, falling back to an opaque theme surface with no extra cost when off and no impact on gallery scrolling. Where `org.freedesktop.portal.Settings` (`org.freedesktop.appearance` `accent-color`) is available, MeowChan reads the portal accent color with a silent fallback when no portal is present.
+
+MeowChan sets its X11/XWayland `WM_CLASS` to **`MeowChan`**. **Blur** is offered only when **KWin** is detected, and **Transparent** without blur is never chosen automatically:
+
+- **KDE / KWin:** Select **Blur** in MeowChan. KWin blurs behind the shell automatically via `_KDE_NET_WM_BLUR_BEHIND_REGION` (X11 and XWayland).
+- **Hyprland:** Select **Transparent** with a tint, ensure `decoration:blur:enabled = true`, and match `WM_CLASS` `MeowChan` in `~/.config/hypr/hyprland.conf`:
+
+```ini
+windowrule = opacity 0.90 0.85, match:class ^(MeowChan)$
+# Older Hyprland releases:
+# windowrulev2 = opacity 0.90 0.85, class:^(MeowChan)$
+```
+
+- **SwayFX:** Select **Transparent** and configure blur in `~/.config/sway/config` (standard Sway without SwayFX has no blur):
+
+```ini
+blur enable
+blur_xray disable
+blur_passes 2
+blur_radius 5
+for_window [class="^MeowChan$"] opacity 0.92
+```
+
+- **niri (≥ 26.04):** Select **Transparent** and add a rule in `~/.config/niri/config.kdl`:
+
+```kdl
+window-rule {
+    match app-id="^MeowChan$"
+    background-effect {
+        blur true
+    }
+}
+```
+
+- **Wayfire:** Select **Transparent** and enable the `blur` plugin (for example `kawase`) in `~/.config/wayfire.ini`.
+- **picom (X11):** Select **Transparent** and enable Kawase blur in `~/.config/picom/picom.conf`:
+
+```ini
+blur-method = "dual_kawase";
+blur-strength = 5;
+blur-background = true;
+# Optional exclusion if you want an opaque shell despite global blur:
+# blur-background-exclude = [ "class_g = 'MeowChan'" ];
+```
+
+- **GNOME (Mutter) — warning (no blur):** Under X11/XWayland, GNOME/Mutter provides no background blur (native `ext-background-effect` is Wayland-only in GNOME 51+, otherwise only extensions such as Blur my Shell). Selecting **Transparent** shows unblurred desktop content behind the window and reduces readability; keep window material **Off**.
+
+**Deutsch:** Fenstermaterial steht unter Linux standardmäßig auf **Aus** (Opt-in). Wenn aktiviert, betreffen Effekte nur die App-Oberfläche (Titelleiste, Seitenleisten, Dialoge, Einstellungen, Über): Medienbetrachter und LibVLC-Videofläche bleiben immer **opak** (unter X11/XWayland nutzt ein transparentes Top-Level-Fenster ein 32-Bit-ARGB-Visual, während das eingebettete LibVLC-Kindfenster 24-Bit-opak bleibt). Im Vollbild, im Hochkontrastmodus sowie bei aktivem „Effekte im Akkubetrieb/RDP aus“ wird das Material automatisch deaktiviert und fällt auf eine opake Theme-Fläche zurück — ohne Kosten im Zustand „Aus“ und ohne Auswirkung auf das Galerie-Scrolling. Steht das XDG-Desktop-Portal (`org.freedesktop.appearance` `accent-color`) bereit, liest MeowChan die Akzentfarbe aus dem Portal; ohne Portal greift ein stiller Rückfall.
+
+MeowChan setzt unter X11/XWayland die `WM_CLASS` **`MeowChan`**. **Blur** wird unter Linux nur angeboten, wenn **KWin** erkannt wird; **Transparent** ohne Blur wird nie automatisch gewählt:
+
+- **KDE / KWin:** Wähle in MeowChan **Blur**. KWin zeichnet den Hintergrund automatisch über `_KDE_NET_WM_BLUR_BEHIND_REGION` weich (X11 und XWayland).
+- **Hyprland:** Wähle **Transparent** mit Tint, aktiviere `decoration:blur:enabled = true` und passe eine Regel für `WM_CLASS` `MeowChan` in `~/.config/hypr/hyprland.conf` an:
+
+```ini
+windowrule = opacity 0.90 0.85, match:class ^(MeowChan)$
+# Ältere Hyprland-Versionen:
+# windowrulev2 = opacity 0.90 0.85, class:^(MeowChan)$
+```
+
+- **SwayFX:** Wähle **Transparent** und konfiguriere Blur in `~/.config/sway/config` (normales Sway ohne SwayFX hat keinen Blur):
+
+```ini
+blur enable
+blur_xray disable
+blur_passes 2
+blur_radius 5
+for_window [class="^MeowChan$"] opacity 0.92
+```
+
+- **niri (≥ 26.04):** Wähle **Transparent** und ergänze eine Regel in `~/.config/niri/config.kdl`:
+
+```kdl
+window-rule {
+    match app-id="^MeowChan$"
+    background-effect {
+        blur true
+    }
+}
+```
+
+- **Wayfire:** Wähle **Transparent** und aktiviere das `blur`-Plugin (z. B. `kawase`) in `~/.config/wayfire.ini`.
+- **picom (X11):** Wähle **Transparent** und aktiviere Kawase-Blur in `~/.config/picom/picom.conf`:
+
+```ini
+blur-method = "dual_kawase";
+blur-strength = 5;
+blur-background = true;
+# Optionale Ausnahme, falls das Fenster trotz globalem Blur opak bleiben soll:
+# blur-background-exclude = [ "class_g = 'MeowChan'" ];
+```
+
+- **GNOME (Mutter) — Warnung (kein Blur):** Unter X11/XWayland bietet GNOME/Mutter keine Hintergrundunschärfe (`ext-background-effect` kommt erst mit GNOME 51 unter Wayland; sonst nur Erweiterungen wie Blur my Shell). Mit **Transparent** scheint der Desktop unweichgezeichnet durch und die Lesbarkeit leidet; belasse das Fenstermaterial auf **Aus**.
+
 ## Images, search and navigation
 
 The [interface screenshots](screenshots/README.md) show the 0.9.0 workspace,
