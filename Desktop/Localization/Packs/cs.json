@@ -248,6 +248,8 @@
     "marketplace.settings": "Nastavení tržiště",
     "marketplace.sources": "Repozitáře GitHub",
     "marketplace.sourceHint": "Zadejte až {0} adres veřejných repozitářů GitHub, po jedné na řádek. Katalogy se stáhnou po volbě Načíst katalog.",
+    "marketplace.sourceLimit": "Maximální počet repozitářů",
+    "marketplace.sourceLimitConflict": "Počet zadaných repozitářů: {0}. Limit je {1}. Zvyšte limit nebo některé repozitáře odeberte.",
     "marketplace.indexLimit": "Maximální velikost indexu (KiB)",
     "marketplace.entryLimit": "Nejvyšší počet položek na index",
     "marketplace.downloadLimit": "Maximální velikost stažení balíčku (MiB)",

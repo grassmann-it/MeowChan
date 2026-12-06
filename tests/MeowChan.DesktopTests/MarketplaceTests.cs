@@ -180,6 +180,22 @@ public sealed class MarketplaceTests
     }
 
     [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(1, 0, true)]
+    [InlineData(1, 1, true)]
+    [InlineData(8, 9, false)]
+    [InlineData(32, 32, true)]
+    [InlineData(32, 33, false)]
+    [InlineData(33, 1, false)]
+    public void SourceCountAndLimitAreValidatedTogether(int limit, int count, bool valid)
+    {
+        string[] sources = Enumerable.Range(1, count).Select(i => $"https://github.com/user/repo-{i}").ToArray();
+        MarketplaceSettings settings = MarketplaceSettings.Default with { SourceLimit = limit, Sources = sources };
+        if (valid) Assert.Equal(sources, settings.Normalize().Sources);
+        else Assert.Throws<ArgumentException>(() => settings.Normalize());
+    }
+
+    [Theory]
     [InlineData("decline")]
     [InlineData("hash")]
     [InlineData("byteCount")]
@@ -821,6 +837,74 @@ public sealed class MarketplaceTests
         finally { window.Close(); }
 
         Button Button(string name) => Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => button.Name == name);
+    });
+
+    [Fact]
+    public void MarketplaceSourceLimitDefaultsPersistsAndRejectsLoweringWithoutLosingUrls() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        string distribution = Path.Combine(profile.Path, "distribution");
+        Directory.CreateDirectory(distribution);
+        string path = Path.Combine(distribution, "marketplace-settings.json");
+        File.WriteAllText(path, """
+            {"schemaVersion":1,"sources":["https://github.com/user/repo-1"],"indexKiB":1024,"entries":256,"downloadMiB":1024}
+            """);
+        string urls = string.Join(Environment.NewLine, Enumerable.Range(1, 9).Select(i => $"https://github.com/user/repo-{i}"));
+        Window owner = new();
+        owner.Show();
+        try
+        {
+            using (Fixture fixture = new(profile.Path))
+            {
+                var (window, shown) = Open(fixture.Session);
+                SettingsNumberInput limit = Field<SettingsNumberInput>(window, "MarketplaceSourceLimit");
+                TextBox sources = Field<TextBox>(window, "MarketplaceSources");
+                Assert.Equal((1m, (decimal?)8m, 32m), (limit.Minimum, limit.Value, limit.Maximum));
+                Assert.Equal("https://github.com/user/repo-1", sources.Text);
+                sources.Text = urls;
+                limit.Text = "9";
+                Assert.Equal(Texts.T("marketplace.sourceHint", 9), AutomationProperties.GetHelpText(sources));
+                Save(window);
+                PumpUntil(() => shown.IsCompleted);
+                shown.GetAwaiter().GetResult();
+            }
+
+            string saved = File.ReadAllText(path);
+            using (Fixture fixture = new(profile.Path))
+            {
+                var (window, shown) = Open(fixture.Session);
+                SettingsNumberInput limit = Field<SettingsNumberInput>(window, "MarketplaceSourceLimit");
+                TextBox sources = Field<TextBox>(window, "MarketplaceSources");
+                TextBlock conflict = Field<TextBlock>(window, "MarketplaceSourceLimitError");
+                Assert.Equal(9m, limit.Value);
+                Assert.Equal(urls, sources.Text);
+                limit.Text = "8";
+                Assert.True(conflict.IsVisible);
+                Assert.Equal(Texts.T("marketplace.sourceLimitConflict", 9, 8), conflict.Text);
+                Save(window);
+                Assert.True(window.IsVisible);
+                Assert.Equal(urls, sources.Text);
+                Assert.Equal(saved, File.ReadAllText(path));
+                window.Close();
+                PumpUntil(() => shown.IsCompleted);
+                shown.GetAwaiter().GetResult();
+            }
+        }
+        finally { owner.Close(); }
+
+        (Window Window, Task Shown) Open(MarketplaceSession session)
+        {
+            Task shown = MarketplaceSettingsWindow.ShowAsync(owner, session, () => true);
+            PumpUntil(() => owner.OwnedWindows.Count > 0);
+            return (Assert.Single(owner.OwnedWindows), shown);
+        }
+
+        static T Field<T>(Window window, string name) where T : Control =>
+            Assert.Single(window.GetVisualDescendants().OfType<T>(), control => control.Name == name);
+
+        static void Save(Window window) =>
+            Field<Button>(window, "MarketplaceSettingsSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     });
 
     private static void PumpUntil(Func<bool> condition) => Assert.True(SpinWait.SpinUntil(() =>

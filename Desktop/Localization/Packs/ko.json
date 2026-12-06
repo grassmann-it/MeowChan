@@ -239,6 +239,8 @@
     "marketplace.settings": "마켓플레이스 설정",
     "marketplace.sources": "GitHub 저장소",
     "marketplace.sourceHint": "공개 GitHub 저장소 URL을 한 줄에 하나씩 최대 {0}개 입력하세요. 카탈로그 불러오기를 선택하면 가져옵니다.",
+    "marketplace.sourceLimit": "최대 저장소 수",
+    "marketplace.sourceLimitConflict": "입력한 저장소는 {0}개이고 한도는 {1}개입니다. 한도를 높이거나 저장소를 제거하세요.",
     "marketplace.indexLimit": "최대 인덱스 크기(KiB)",
     "marketplace.entryLimit": "인덱스당 최대 항목 수",
     "marketplace.downloadLimit": "패키지당 최대 다운로드 크기(MiB)",
