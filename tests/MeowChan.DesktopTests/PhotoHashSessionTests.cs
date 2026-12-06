@@ -49,6 +49,35 @@ public sealed class PhotoHashSessionTests
     }
 
     [Fact]
+    public async Task AnUnhashedVideoPosterWaitsForTheSessionPixelBudget()
+    {
+        using TempDirectory profile = new();
+        await using DesktopSessionHost host = OpenVideoProfile(profile.Path);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        CancellationToken token = deadline.Token;
+        await host.StartAsync().WaitAsync(token);
+        MediaLibraryEntry video = await SeedBooruMediaAsync(host, "101", "clip.webm", "Verified video bytes"u8.ToArray(), token);
+        string poster = PosterPath(profile.Path, video);
+        Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
+        await File.WriteAllBytesAsync(poster, Png, token);
+
+        PixelDecodeAdmission pixels = host.PhotoPixelsForTests;
+        Task<PhotoHashSearchResult> search;
+        using (await pixels.AcquireAsync(pixels.BudgetBytes, token))
+        {
+            search = host.FindSimilarPhotosAsync(video, token);
+            while (pixels.Waiting == 0 && !search.IsCompleted)
+                await Task.Delay(TimeSpan.FromMilliseconds(10), token);
+            Assert.Equal(1, pixels.Waiting);
+            Assert.False(search.IsCompleted);
+        }
+
+        PhotoHashSearchResult result = await search;
+        Assert.True(result.Status is PhotoHashSearchStatus.Indexing or PhotoHashSearchStatus.Ready);
+        Assert.Equal(new VideoPosterCoverage(1, 1, 0), result.VideoPosters);
+    }
+
+    [Fact]
     public async Task OnlySavedPostersMatchPhotosAndReplacementOrEvictionInvalidatesOldHits()
     {
         using TempDirectory profile = new();

@@ -59,6 +59,7 @@ internal sealed partial class DesktopSessionHost
     /// <summary>Invalidation on an arbitrary thread; never grants permission to display or open an occurrence.</summary>
     internal event Action? PhotoHashContentChanged;
 
+    internal PixelDecodeAdmission PhotoPixelsForTests => _photoPixels;
     internal Func<MediaLibraryEntry, CancellationToken, Task>? BeforePhotoOriginalForTests { get; set; }
     internal Action<MediaLibraryEntry>? PhotoOriginalOpenedForTests { get; set; }
     internal Func<MediaLibraryEntry, CancellationToken, Task>? BeforePhotoPosterForTests { get; set; }
