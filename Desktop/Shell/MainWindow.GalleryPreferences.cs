@@ -63,6 +63,8 @@ public partial class MainWindow
             _archivePage.ReadingFontSizePreference = ReadingFontSize();
             _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
             ReaderSettingsPreferences.Apply(_archivePage, _config);
+            _archivePage.RefreshArchiveDockPresentation();
+            _mediaPage?.RefreshMediaDockPolicy();
             _archivePage.ReaderNavigationIdleDelayMs = _config.ControlsIdleHideMs;
             _archivePage.ReaderNavigationMode = _config.ReaderNavigationMode;
             _archivePage.ReaderNavigationShowPosition = _config.ReaderNavigationShowPosition;

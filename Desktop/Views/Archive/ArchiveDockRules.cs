@@ -36,10 +36,15 @@ internal static class ArchiveDockRules
     internal static bool MayRead(bool bodyOpen, bool suppressed) => bodyOpen && !suppressed;
 
     /// <summary>One line of the dock's post list: the header (number, author, date), the first line of the text, the picture count.</summary>
-    internal static ArchiveDockPostLine PostLine(ReaderPostEntry entry, int position)
+    internal static ArchiveDockPostLine PostLine(ReaderPostEntry entry, int position,
+        int lines = ReaderDisplayLimits.ReplyLinesDefault, int characters = 260,
+        ReaderSpoilerMode spoilers = ReaderSpoilerMode.Hide, bool hideMedia = false)
     {
-        (string header, string body) = ArchivePresentation.PostExcerpt(entry.Post, maxLines: 1, maxCharacters: 160);
-        int media = entry.Post.Attachments?.Count ?? 0;
+        if (entry.Verdict.Visibility != ReaderPostVisibility.Shown)
+            return new ArchiveDockPostLine(entry.Post.PostId, position,
+                ArchivePage.ReaderStubText(entry.Post.PostId, entry.Verdict.Reason), string.Empty, 0);
+        (string header, string body) = ArchivePresentation.PostExcerpt(hideMedia ? entry.Post with { Attachments = null } : entry.Post, lines, characters, spoilers: spoilers);
+        int media = hideMedia ? 0 : entry.Post.Attachments?.Count ?? 0;
         return new ArchiveDockPostLine(entry.Post.PostId, position, header, body, media);
     }
 }
@@ -56,7 +61,9 @@ internal sealed record ArchiveDockPostLine(string PostId, int Position, string H
 /// the rows it shows), never for the whole thread. ItemsSourceView uses <see cref="IList"/> directly, so a thread of a thousand posts
 /// is not copied.
 /// </summary>
-internal sealed class ArchiveDockPostLines(ReaderPostProjection projection) : IReadOnlyList<ArchiveDockPostLine>, IList
+internal sealed class ArchiveDockPostLines(ReaderPostProjection projection,
+    int lines = ReaderDisplayLimits.ReplyLinesDefault, int characters = 260, ReaderSpoilerMode spoilers = ReaderSpoilerMode.Hide,
+    bool hideMedia = false) : IReadOnlyList<ArchiveDockPostLine>, IList
 {
     private readonly Dictionary<int, ArchiveDockPostLine> _lines = new();
 
@@ -70,7 +77,7 @@ internal sealed class ArchiveDockPostLines(ReaderPostProjection projection) : IR
         {
             if ((uint)index >= (uint)Count) throw new ArgumentOutOfRangeException(nameof(index));
             if (_lines.TryGetValue(index, out ArchiveDockPostLine? line)) return line;
-            line = ArchiveDockRules.PostLine(projection[index], index);
+            line = ArchiveDockRules.PostLine(projection[index], index, lines, characters, spoilers, hideMedia);
             _lines.Add(index, line);
             return line;
         }

@@ -3237,7 +3237,7 @@
     </Style>
     <Style Selector="Button.bottom-dock-tab">
         <Setter Property="MinWidth" Value="0" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.FontSize.Small}" />
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
     </Style>
     <Style Selector="Button.bottom-dock-tab /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />

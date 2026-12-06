@@ -925,7 +925,10 @@ internal sealed class BottomDockHost : Decorator
             Height = BottomDockPlan.GripHeight;
             VerticalAlignment = VerticalAlignment.Top;
             HorizontalAlignment = HorizontalAlignment.Stretch;
-            Template = new FuncControlTemplate<GridSplitter>((_, _) => new Border { Background = Brushes.Transparent });
+            Template = new FuncControlTemplate<GridSplitter>((_, _) => new Border
+            {
+                [!Border.BackgroundProperty] = new TemplateBinding(BackgroundProperty)
+            });
             AttachedToVisualTree += (_, _) =>
             {
                 if (Cursor != null) return;

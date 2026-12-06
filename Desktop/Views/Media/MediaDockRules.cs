@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Gallery;
 
 namespace MeowChan;
@@ -35,10 +36,11 @@ internal static class MediaDockRules
     internal static bool MayRead(bool bodyOpen, bool suppressed) => bodyOpen && !suppressed;
 
     /// <summary>Whether the medium has a chan post to show: provider media, imports and folder files are loose files without one.</summary>
-    internal static bool HasPost(MediaLibraryEntry? entry) => entry is { IsCatalogMedium: false, PostId: not null };
+    internal static bool HasPost(MediaLibraryEntry? entry) => HasThread(entry) && entry!.PostId != null;
 
     /// <summary>Whether the medium belongs to an archived thread whose other media the dock can list.</summary>
-    internal static bool HasThread(MediaLibraryEntry? entry) => entry is { IsCatalogMedium: false };
+    internal static bool HasThread(MediaLibraryEntry? entry) => entry is { IsCatalogMedium: false, BooruPostId: null }
+        && !BooruMediaIdentity.IsBooruThread(entry.Thread);
 
     /// <summary>What the Post tab says for a medium that has no post to show (null when it has one).</summary>
     internal static string? PostEmptyKey(MediaLibraryEntry? entry) => entry == null ? "bottomDock.media.noSelection"
@@ -63,7 +65,7 @@ internal sealed class MediaDockThreadIndex
         ArgumentNullException.ThrowIfNull(entries);
         foreach (MediaLibraryEntry entry in entries)
         {
-            if (entry.IsCatalogMedium) continue;
+            if (!MediaDockRules.HasThread(entry)) continue;
             if (!_byThread.TryGetValue(entry.Thread, out List<MediaLibraryEntry>? list)) _byThread.Add(entry.Thread, list = new List<MediaLibraryEntry>());
             list.Add(entry);
         }

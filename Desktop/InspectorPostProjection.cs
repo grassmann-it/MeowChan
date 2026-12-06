@@ -121,7 +121,7 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         return text[..end] + "\n\n" + Texts.T("archive.displayLimit");
     }
 
-    private static string VisibleText(string? html, ReaderSpoilerMode spoilers)
+    internal static string VisibleText(string? html, ReaderSpoilerMode spoilers)
     {
         (string text, IReadOnlyList<ArchiveTextMark> marks) = ArchiveText.PlainTextWithMarks(html);
         if (spoilers != ReaderSpoilerMode.Always && marks.Any(mark => mark.Kind == ArchiveTextMarkKind.Spoiler))

@@ -10,8 +10,10 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
@@ -41,7 +43,18 @@ public sealed partial class MediaPage
     private MediaLibraryEntry? _dockPostFor;
     private MediaDockThreadIndex? _dockThreadIndex;
     private MediaLibrarySnapshot? _dockThreadIndexFor;
-    private ArchivedThreadView? _dockThreadView;
+    private (ResourceId Thread, CompiledPostFilters Filters, bool MediaOnly)? _dockStripFilter;
+    private MediaDockThreadMedia? _dockFilteredStrip;
+    private CancellationTokenSource? _dockStripRequest;
+    private bool _mediaDockVisible;
+
+    internal Func<CompiledPostFilters?>? ReadDockPostFilters { get; set; }
+    internal Func<bool>? DockMediaOnly { get; set; }
+    internal Func<bool>? DockHidesMedia { get; set; }
+    internal Func<(int Lines, int Characters, ReaderSpoilerMode Spoilers)>? DockExcerptSettings { get; set; }
+
+    private CompiledPostFilters? CurrentDockFilters =>
+        ReadDockPostFilters is { } read ? read() : CompiledPostFilters.Empty;
     private CancellationTokenSource? _dockPostRequest;
     private bool _applyingDockState;
 
@@ -70,6 +83,11 @@ public sealed partial class MediaPage
         dock.ActiveTabChanged += _ => SyncMediaDock();
         dock.SizeChanged += (_, _) => SyncMediaDock();
         Content = dock;
+        ThumbnailViewport.TrackWindow(dock, visible =>
+        {
+            _mediaDockVisible = visible;
+            SyncMediaDock();
+        });
     }
 
     /// <summary>
@@ -106,7 +124,8 @@ public sealed partial class MediaPage
     {
         MediaDockThumb thumb = _dockPostThumb = new MediaDockThumb(MediaDockRules.PostSlot, withName: false)
         {
-            Name = "MediaDockPostThumb", Loader = DockThumbnailAsync, Allowed = tile => AllowsThumbnail(tile, waitForProfile: false) != false,
+            Name = "MediaDockPostThumb", Loader = DockThumbnailAsync, Allowed = AllowsThumbnail, Treatment = DockPreviewTreatment,
+            ResolveTile = entry => SelectedRow is { } row && row.Entry == entry ? row.Tile : new(entry, [entry]),
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 12, 0)
         };
         TextBlock header = _dockPostHeader = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap }.CaptionText();
@@ -133,7 +152,7 @@ public sealed partial class MediaPage
             ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel { Orientation = Orientation.Horizontal }),
             ItemTemplate = new FuncDataTemplate<MediaLibraryEntry>((_, _) => new MediaDockThumb(MediaDockRules.StripSlot, withName: true)
             {
-                Loader = DockThumbnailAsync, Allowed = tile => AllowsThumbnail(tile, waitForProfile: false) != false
+                Loader = DockThumbnailAsync, Allowed = AllowsThumbnail, Treatment = DockPreviewTreatment
             }, supportsRecycling: true)
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Auto);
@@ -166,7 +185,7 @@ public sealed partial class MediaPage
     {
         if (Dock == null || _lifetime.IsCancellationRequested) return;
         Dock.Suppressed = !MediaDockRules.ShowsDock(_tiles.Count > 0, _focusMode);
-        bool read = Dock.HasPlan && MediaDockRules.MayRead(Dock.Plan.IsBodyOpen, Dock.Suppressed);
+        bool read = _mediaDockVisible && Dock.HasPlan && MediaDockRules.MayRead(Dock.Plan.IsBodyOpen, Dock.Suppressed);
         BindMediaDock(read ? SelectedRow?.Entry : null, read);
     }
 
@@ -177,16 +196,30 @@ public sealed partial class MediaPage
         string? active = Dock.ActiveTabId;
         BindDockPost(entry, read && active == MediaDockRules.PostTab);
         BindDockThread(entry, read && active == MediaDockRules.ThreadTab);
-        // The badge counts what the strip would list; it is read only while the dock is open.
-        string? badge = read && MediaDockRules.HasThread(entry) ? DockThreadMedia(entry!.Thread).Count.ToString(Texts.Culture) : null;
-        Dock.SetTabBadge(MediaDockRules.ThreadTab, badge);
+        // The strip already has its count when open. Avoid building the thread index from the Post tab.
+        Dock.SetTabBadge(MediaDockRules.ThreadTab,
+            read && active == MediaDockRules.ThreadTab && _dockStripBound is MediaDockThreadMedia media
+                ? media.Count.ToString(Texts.Culture) : null);
     }
+
+    internal void RefreshMediaDockPolicy()
+    {
+        if (Dock == null) return;
+        UnbindMediaDock();
+        SyncMediaDock();
+    }
+
+    private BooruPreviewTreatment DockPreviewTreatment(MediaLibraryTile tile) =>
+        tile.Occurrences.Any(IsProviderThumbnail)
+            ? _booruPreviewPolicy?.ForTile(tile) ?? BooruPreviewTreatment.Hide
+            : BooruPreviewTreatment.Show;
 
     private MediaDockThreadMedia DockThreadMedia(ResourceId thread)
     {
         MediaLibrarySnapshot? snapshot = _snapshot;
         if (_dockThreadIndex == null || !ReferenceEquals(_dockThreadIndexFor, snapshot))
         {
+            ClearDockStripFilter();
             _dockThreadIndex = new MediaDockThreadIndex(snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>());
             _dockThreadIndexFor = snapshot;
         }
@@ -200,25 +233,30 @@ public sealed partial class MediaPage
         {
             CancelDockPost();
             _dockPostFor = null;
-            _dockThreadView = null; // the read thread goes with the tab
             _dockPostThumb.Show(null);
             _dockPostHeader!.Text = string.Empty;
             _dockPostText!.Text = string.Empty;
             _dockPostEmpty!.IsVisible = false;
             return;
         }
-        if (Equals(_dockPostFor, entry)) return;
+        if (entry != null && Equals(_dockPostFor, entry)) return;
         _dockPostFor = entry;
         CancelDockPost();
-        _dockPostThumb.Show(entry);
+        _dockPostThumb.Show(null);
         _dockPostHeader!.Text = string.Empty;
         _dockPostText!.Text = string.Empty;
         string? empty = MediaDockRules.PostEmptyKey(entry);
         _dockPostEmpty!.Text = empty == null ? string.Empty : Texts.T(empty);
         _dockPostEmpty.IsVisible = empty != null;
         if (empty != null || entry == null) return;
+        if (CurrentDockFilters is not { } filters || SelectedRow is not { } row
+            || AllowsThumbnail(row.Tile, waitForProfile: false) != true)
+        {
+            ShowDockPostUnavailable();
+            return;
+        }
         CancellationTokenSource request = _dockPostRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
-        _ = ReadDockPostAsync(entry, request);
+        _ = ReadDockPostAsync(entry, filters, DockMediaOnly?.Invoke() == true, request);
     }
 
     private void CancelDockPost()
@@ -227,48 +265,90 @@ public sealed partial class MediaPage
         _dockPostRequest = null;
     }
 
-    private async Task ReadDockPostAsync(MediaLibraryEntry entry, CancellationTokenSource request)
+    private async Task ReadDockPostAsync(MediaLibraryEntry entry, CompiledPostFilters filters, bool mediaOnly,
+        CancellationTokenSource request)
     {
-        CapturedPost? post = null;
+        CancellationToken token = request.Token;
         try
         {
-            ArchivedThreadView? view = _dockThreadView is { } held && held.Summary.Id == entry.Thread ? held : null;
-            if (view == null)
+            var classified = await ReadDockThreadAsync(entry.Thread, filters, mediaOnly, token);
+            int index = classified.View?.FindPostIndex(entry.PostId!) ?? -1;
+            if (token.IsCancellationRequested || !ReferenceEquals(_dockPostRequest, request)) return;
+            if (classified.View == null || !InspectorPostProjection.IsShown(classified.Verdicts, index)
+                || CurrentDockFilters != filters || SelectedRow is not { } row || row.Entry != entry
+                || AllowsThumbnail(row.Tile, waitForProfile: false) != true)
             {
-                await using ArchiveReader reader = await _openReader(request.Token);
-                view = await reader.ReadThreadAsync(entry.Thread, request.Token);
+                ShowDockPostUnavailable();
+                return;
             }
-            if (request.IsCancellationRequested) return;
-            if (view != null && entry.PostId is { } postId && view.FindPostIndex(postId) is int index and >= 0)
-            {
-                _dockThreadView = view;
-                post = view.Posts[index];
-            }
+
+            var excerpt = DockExcerptSettings?.Invoke()
+                ?? (ReaderDisplayLimits.PreviewLinesDefault, ReaderDisplayLimits.PreviewCharacters(ReaderDisplayLimits.PreviewLinesDefault),
+                    ReaderSpoilerMode.Hide);
+            (_dockPostHeader!.Text, _dockPostText!.Text) = ArchivePresentation.PostExcerpt(
+                classified.View.Posts[index], excerpt.Item1, excerpt.Item2, spoilers: excerpt.Item3);
+            _dockPostEmpty!.IsVisible = false;
+            if (DockHidesMedia?.Invoke() != true) _dockPostThumb!.Show(entry);
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_dockPostRequest, request)) _dockPostRequest = null;
+            request.Dispose();
+        }
+    }
+
+    private void ShowDockPostUnavailable()
+    {
+        _dockPostEmpty!.Text = Texts.T("bottomDock.media.postUnavailable");
+        _dockPostEmpty.IsVisible = true;
+    }
+
+    private async Task<(ArchivedThreadView? View, ReaderPostVerdict[]? Verdicts)> ReadDockThreadAsync(
+        ResourceId thread, CompiledPostFilters filters, bool mediaOnly, CancellationToken token)
+    {
+        try
+        {
+            await using ArchiveReader reader = await _openReader(token);
+            ArchivedThreadView? view = await reader.ReadThreadAsync(thread, token);
+            ReaderPostVerdict[]? verdicts = view != null
+                ? await Task.Run(() => InspectorPostProjection.Classify(view, filters, token, mediaOnly), token) : null;
+            return (view, verdicts);
+        }
         catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException
             or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
         {
-            // The library's own index operation reports read errors; the tab says the post could not be read.
+            return default;
         }
-        if (request.IsCancellationRequested || !ReferenceEquals(_dockPostRequest, request) || _dockPostText == null) return;
-        _dockPostRequest = null;
-        if (post == null)
-        {
-            _dockPostEmpty!.Text = Texts.T("bottomDock.media.postUnavailable");
-            _dockPostEmpty.IsVisible = true;
-            return;
-        }
-        (string header, string body) = ArchivePresentation.PostExcerpt(post, MediaDockRules.PostMaxLines, MediaDockRules.PostMaxCharacters);
-        _dockPostHeader!.Text = header;
-        _dockPostText.Text = body;
-        _dockPostEmpty!.IsVisible = false;
     }
 
     private void BindDockThread(MediaLibraryEntry? entry, bool wanted)
     {
         if (_dockStrip is not { } list) return;
-        MediaDockThreadMedia? media = wanted && MediaDockRules.HasThread(entry) ? DockThreadMedia(entry!.Thread) : null;
+        MediaDockThreadMedia? media = null;
+        if (wanted && MediaDockRules.HasThread(entry) && DockHidesMedia?.Invoke() != true && CurrentDockFilters is { } filters)
+        {
+            MediaDockThreadMedia all = DockThreadMedia(entry!.Thread);
+            bool mediaOnly = DockMediaOnly?.Invoke() == true;
+            if (mediaOnly || filters.AppliesTo(entry.Thread))
+            {
+                var stamp = (entry.Thread, filters, mediaOnly);
+                if (_dockStripFilter != stamp)
+                {
+                    ClearDockStripFilter();
+                    _dockStripFilter = stamp;
+                    var request = _dockStripRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
+                    _ = ReadDockStripAsync(all, filters, mediaOnly, request);
+                }
+                media = _dockFilteredStrip;
+            }
+            else
+            {
+                ClearDockStripFilter();
+                media = all;
+            }
+        }
+        else ClearDockStripFilter();
         if (!ReferenceEquals(_dockStripBound, media))
         {
             _dockStripBound = media;
@@ -290,13 +370,43 @@ public sealed partial class MediaPage
         _dockStripEmpty.Text = empty == null ? string.Empty : Texts.T(empty);
     }
 
+    private void ClearDockStripFilter()
+    {
+        _dockStripRequest?.Cancel();
+        _dockStripRequest = null;
+        _dockStripFilter = null;
+        _dockFilteredStrip = null;
+    }
+
+    private async Task ReadDockStripAsync(MediaDockThreadMedia all, CompiledPostFilters filters, bool mediaOnly,
+        CancellationTokenSource request)
+    {
+        CancellationToken token = request.Token;
+        try
+        {
+            var classified = await ReadDockThreadAsync(all.Thread, filters, mediaOnly, token);
+            MediaLibraryEntry[] visible = await Task.Run(() => all.Where(entry => classified.View is { } view
+                && entry.PostId is { } id && InspectorPostProjection.IsShown(classified.Verdicts, view.FindPostIndex(id))).ToArray(), token);
+            if (token.IsCancellationRequested || !ReferenceEquals(_dockStripRequest, request)) return;
+            _dockFilteredStrip = new(all.Thread, visible);
+            SyncMediaDock();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_dockStripRequest, request)) _dockStripRequest = null;
+            request.Dispose();
+        }
+    }
+
     /// <summary>
     /// Enter or a double-click on a medium of the strip: the grid selects it when it shows it; otherwise the page narrows to the thread
     /// (the thread filter of the tiles), which shows it.
     /// </summary>
     private void ShowDockMedium(MediaLibraryEntry entry)
     {
-        if (_lifetime.IsCancellationRequested) return;
+        if (_lifetime.IsCancellationRequested || _dockStripBound is not MediaDockThreadMedia media
+            || media.IndexOfMedium(entry) < 0 || AllowsThumbnail(new(entry, [entry]), waitForProfile: false) != true) return;
         int index = _tiles.ToList().FindIndex(tile => tile.Occurrences.Contains(entry));
         if (index < 0) { FilterToThread(entry); return; }
         _grid.Selection.Clear();

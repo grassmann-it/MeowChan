@@ -1,4 +1,9 @@
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
@@ -62,6 +67,38 @@ public sealed class MediaBottomDockTests : IDisposable
         Assert.Equal("bottomDock.media.noThread", MediaDockRules.ThreadEmptyKey(provider));
         Assert.Equal("bottomDock.media.noSelection", MediaDockRules.ThreadEmptyKey(null));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreviewPermissionIsRecheckedBeforePublishingDecodedPixels(bool indeterminate) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TaskCompletionSource<Bitmap?> decoder = new();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool? allowed = true;
+        MediaDockThumb thumb = new(72, withName: false)
+        {
+            Allowed = (_, wait) => wait ? false : allowed,
+            Treatment = _ => BooruPreviewTreatment.Show,
+            Loader = (_, _) => { started.TrySetResult(); return decoder.Task; }
+        };
+        Window window = new() { Content = thumb, Width = 200, Height = 200 };
+        try
+        {
+            thumb.Show(Entry("100", "1", 0, 1, booru: "42"));
+            window.Show();
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            allowed = indeterminate ? null : false;
+            using MemoryStream pixels = new(Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII="));
+            decoder.SetResult(new Bitmap(pixels));
+            await Dispatcher.UIThread.InvokeAsync(() => Assert.Null(thumb.GetVisualDescendants().OfType<Image>().Single().Source),
+                DispatcherPriority.Background);
+            Assert.False(thumb.HasThumbnail);
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void TheThreadIndexGroupsOnceAndListsAThreadInPostOrder()

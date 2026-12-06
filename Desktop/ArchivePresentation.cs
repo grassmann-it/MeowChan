@@ -359,7 +359,8 @@ internal static class ArchivePresentation
     /// lines of the text (the first attachment name when the post has no text). Only the limits differ between the two.
     /// </summary>
     internal static (string Header, string Body) PostExcerpt(CapturedPost post, int maxLines, int maxCharacters,
-        ReaderDateStyle dateStyle = ReaderDateStyle.System, DateTimeOffset? openingPostAt = null, DateTimeOffset? now = null)
+        ReaderDateStyle dateStyle = ReaderDateStyle.System, DateTimeOffset? openingPostAt = null, DateTimeOffset? now = null,
+        ReaderSpoilerMode spoilers = ReaderSpoilerMode.Always)
     {
         ArgumentNullException.ThrowIfNull(post);
         string header = string.Join(" \u00B7 ", new[]
@@ -367,7 +368,7 @@ internal static class ArchivePresentation
             Texts.T("reader.postNumber", post.PostId), post.Author ?? string.Empty,
             ReaderDateText.Posted(post.PostedAt, dateStyle, openingPostAt, now)
         }.Where(part => part.Length > 0));
-        string body = ArchivePage.ShortenText(PlainText(post.Html), maxLines, maxCharacters);
+        string body = ArchivePage.ShortenText(InspectorPostProjection.VisibleText(post.Html, spoilers), maxLines, maxCharacters);
         if (body.Length == 0 && post.Attachments?.FirstOrDefault(attachment => !string.IsNullOrEmpty(attachment.OriginalFileName)) is { } file)
             body = file.OriginalFileName!;
         return (header, body);

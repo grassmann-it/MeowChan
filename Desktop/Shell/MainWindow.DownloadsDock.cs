@@ -35,10 +35,11 @@ public partial class MainWindow
     private BottomDockViewState? _pendingMediaDockState;
     private (bool Previews, string? Tab) _syncedDockPreviews;
     private bool _applyingDockState;
+    private bool _downloadsDockVisible;
 
     /// <summary>The dock is open and laid out, so Posts or Media (whichever tab is active) may read; closed, they read nothing.</summary>
     internal bool DownloadsDockShowsPreviews =>
-        DownloadsDock is { HasPlan: true, IsEffectivelyVisible: true, Suppressed: false } dock && dock.Plan.IsBodyOpen;
+        _downloadsDockVisible && DownloadsDock is { HasPlan: true, IsEffectivelyVisible: true, Suppressed: false } dock && dock.Plan.IsBodyOpen;
 
     private void InitializeDownloadsDock()
     {
@@ -67,10 +68,11 @@ public partial class MainWindow
         dock.ActiveTabChanged += _ => SyncDownloadsDockPreviews();
         dock.OverlayOpening += OnDownloadsDockOverlayOpening;
         dock.SizeChanged += (_, _) => SyncDownloadsDockPreviews();
-        dock.PropertyChanged += (_, e) =>
+        ThumbnailViewport.TrackWindow(dock, visible =>
         {
-            if (e.Property == IsEffectivelyVisibleProperty) SyncDownloadsDockPreviews();
-        };
+            _downloadsDockVisible = visible;
+            SyncDownloadsDockPreviews();
+        });
     }
 
     /// <summary>Both tabs show one body: the post list and the media grid are two faces of it, selected by the active tab.</summary>

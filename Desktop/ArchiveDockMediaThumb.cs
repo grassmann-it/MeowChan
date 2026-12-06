@@ -28,6 +28,7 @@ internal sealed class ArchiveDockMediaThumb : Border
     private Bitmap? _bitmap;
     private CancellationTokenSource? _loading;
     private int _request;
+    private bool _visible;
 
     /// <summary>The page's decode gate, so the strip shares the thread list's queue. Null: the shared preview cache alone.</summary>
     internal ThumbnailDecodeGate? Gate { get; set; }
@@ -35,6 +36,8 @@ internal sealed class ArchiveDockMediaThumb : Border
     /// <summary>Tests replace the decoder; the default is the saved-media tile's (image or local video poster).</summary>
     internal Func<ArchiveAssetRow, CancellationToken, Task<Bitmap?>> Decoder { get; set; } =
         static (row, token) => ArchiveMediaTileView.DecodeAsync(row, token, posterCacheDirectory: null);
+
+    internal Func<bool>? Allowed { get; set; }
 
     internal bool HasThumbnail => _bitmap != null;
 
@@ -52,13 +55,12 @@ internal sealed class ArchiveDockMediaThumb : Border
         };
         Child = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, Children = { _frame, _name } };
         DataContextChanged += (_, _) => { Reset(); Refresh(); };
-        AttachedToVisualTree += (_, _) => Refresh();
-        DetachedFromVisualTree += (_, _) => Reset();
-        PropertyChanged += (_, e) =>
+        ThumbnailViewport.TrackWindow(this, visible =>
         {
-            if (e.Property != IsEffectivelyVisibleProperty) return;
-            if (IsEffectivelyVisible) Refresh(); else Reset();
-        };
+            if (_visible == visible) return;
+            _visible = visible;
+            if (visible) Refresh(); else Reset();
+        });
     }
 
     private void Refresh()
@@ -72,7 +74,7 @@ internal sealed class ArchiveDockMediaThumb : Border
         string description = row.Name + " · " + row.TileSummary;
         ToolTip.SetTip(this, description);
         AutomationProperties.SetName(this, description);
-        if (IsEffectivelyVisible && _bitmap == null && _loading == null) _ = LoadAsync(row);
+        if (_visible && IsEffectivelyVisible && Allowed?.Invoke() != false && _bitmap == null && _loading == null) _ = LoadAsync(row);
     }
 
     private async Task LoadAsync(ArchiveAssetRow row)
@@ -87,7 +89,7 @@ internal sealed class ArchiveDockMediaThumb : Border
         {
             bitmap = await BottomDockThumbnails.LoadAsync(MediaTileThumbnails.Cache, MediaTileThumbnails.Inflight, Gate,
                 visible: true, isOpenPost: false, key, (_, token) => Decoder(row, token), loading.Token);
-            if (request != _request || loading.IsCancellationRequested || !IsEffectivelyVisible || !ReferenceEquals(DataContext, row))
+            if (request != _request || loading.IsCancellationRequested || !_visible || !IsEffectivelyVisible || !ReferenceEquals(DataContext, row) || Allowed?.Invoke() == false)
             {
                 if (bitmap != null) MediaTileThumbnails.Release(bitmap);
                 return;

@@ -83,6 +83,29 @@ public sealed class ArchiveBottomDockTests : IDisposable
     }
 
     [Fact]
+    public void AFilteredRowUsesTheReaderPlaceholderEvenAfterRecycling() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivedThreadView view = View(30);
+        ReaderPostEntry shown = new(0, view.Posts[0], 0, -1, default);
+        ReaderPostEntry stub = new(24, view.Posts[24], 0, -1,
+            new ReaderPostVerdict(ReaderPostVisibility.Stub, ReaderPostMarks.None, "test rule"));
+        Control row = ArchivePage.BuildDockPostLine();
+        row.DataContext = ArchiveDockRules.PostLine(shown, 0);
+        Assert.Contains("post 0", Avalonia.Automation.AutomationProperties.GetName(row));
+        ArchiveDockPostLine filtered = ArchiveDockRules.PostLine(stub, 24);
+        row.DataContext = filtered;
+        string expected = ArchivePage.ReaderStubText(stub.Post.PostId, stub.Verdict.Reason);
+        Assert.Equal(expected, Avalonia.Automation.AutomationProperties.GetName(row));
+        Assert.Equal(expected, ToolTip.GetTip(row));
+        Assert.Equal(expected, ((TextBlock)((StackPanel)row).Children[0]).Text);
+        Assert.False(((TextBlock)((StackPanel)row).Children[1]).IsVisible);
+        Assert.Empty(filtered.Body);
+        Assert.Equal(0, filtered.MediaCount);
+        Assert.Equal("124", filtered.PostId);
+    });
+
+    [Fact]
     public void TheArchiveDockStartsOnItsRailAndNewProfilesKeepTheSidebarOnTheRight()
     {
         Config config = new();

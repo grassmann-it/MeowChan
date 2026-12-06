@@ -15,6 +15,7 @@ public partial class MainWindow
     {
         PostFilterSession filters = new(_session.PostFilterService);
         _postFilterSession = filters;
+        ArchivePage.DockPostFiltersReady = () => filters.Current != null;
         ArchivePage.PostFilters = filters;
         filters.Changed += OnPostFiltersChanged;
         ArchivePage.ReaderView.Changed += OnInspectorReaderViewChanged;
@@ -32,13 +33,16 @@ public partial class MainWindow
 
     private void OnInspectorReaderViewChanged(object? sender, EventArgs e)
     {
+        _mediaPage?.RefreshMediaDockPolicy();
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
     }
 
     private void OnInspectorPostFiltersChanged(object? sender, EventArgs e)
     {
         if (!_workspaceInitialized || _isClosing) return;
+        _mediaPage?.RefreshMediaDockPolicy();
         ClearInspectorMedia();
+        ClearInspectorPosts();
         _inspectorCountStamp = null;
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
     }
@@ -53,6 +57,8 @@ public partial class MainWindow
     {
         if (_postFilterSession?.Current != null)
             _session.StateChanged -= OnPostFilterSessionStateChanged;
+        _archivePage?.RefreshArchiveDockPresentation();
+        _mediaPage?.RefreshMediaDockPolicy();
         RefreshSettingsPostFilters();
     }
 

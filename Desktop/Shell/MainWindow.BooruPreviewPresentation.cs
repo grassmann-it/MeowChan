@@ -52,6 +52,7 @@ public partial class MainWindow
             InspectorMediaGrid.DismissLargePreview();
             InspectorOpeningMedia.DismissLargePreview();
         }
+        _archivePage?.SetArchiveDockBooruPolicy(policy);
         _mediaPage?.SetBooruPreviewPolicy(policy);
         SetBooruFilmstripPreviewPolicy(policy);
         RefreshSimilarPhotosPreviewPresentation();
