@@ -61,7 +61,7 @@ public sealed partial class MediaPage
     /// <summary>The text the screen reader got last for the mode ("Focus mode on" / "Focus mode off"; null: never changed), for tests and smokes.</summary>
     internal string? FocusAnnouncement => _focusAnnouncement.Text;
     /// <summary>The rows above the grid that the mode hides: the toolbar with the chips, and the hint, status and filter section.</summary>
-    internal Control[] FocusHiddenRows => new Control[] { _topRows!, _bottomRows!, _mediaTitleBar, _subtitle };
+    internal Control[] FocusHiddenRows => new Control[] { _topRows!, _bottomRows!, _mediaTitleBar };
     /// <summary>Raised after the mode started or ended; the shell hides or restores the chrome around the page (the footer, the header).</summary>
     internal event Action<bool>? FocusModeChanged;
     /// <summary>The mode can start while the header is shown (an empty library has no header to hide).</summary>

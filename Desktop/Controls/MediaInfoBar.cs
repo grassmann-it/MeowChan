@@ -27,7 +27,7 @@ internal sealed class MediaInfoBar : Grid
     internal ToggleButton Expand { get; } = new() { Name = "ReaderMediaSidebarExpand", Width = WorkspaceMetrics.InputHeight,
         Height = WorkspaceMetrics.InputHeight, MinWidth = 0,
         Padding = new Thickness(0), Focusable = false, IsTabStop = false, Classes = { WorkspaceIcons.SquareClass } };
-    private readonly Control _expansionArrow = Chevron();
+    private readonly Avalonia.Controls.Shapes.Path _expansionArrow = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
     private readonly TagLine _chips;
     private readonly Grid _actions;
     private readonly StackPanel _editContent;
@@ -137,7 +137,7 @@ internal sealed class MediaInfoBar : Grid
     internal void ShowExpansion(bool open, bool pinned)
     {
         Expand.IsChecked = pinned;
-        _expansionArrow.RenderTransform = new RotateTransform(open ? 0 : 180);
+        WorkspaceIcons.SetChevronExpanded(_expansionArrow, open);
         string label = Texts.T(pinned ? "media.sidebar.unpin" : "media.sidebar.pin");
         ToolTip.SetTip(Expand, label);
         AutomationProperties.SetName(Expand, label);
@@ -233,13 +233,6 @@ internal sealed class MediaInfoBar : Grid
         StackPanel panel = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, VerticalAlignment = VerticalAlignment.Center };
         foreach (Control item in items) panel.Children.Add(item);
         return panel;
-    }
-
-    private static Avalonia.Controls.Shapes.Path Chevron()
-    {
-        var icon = WorkspaceIcons.Create(WorkspaceIcons.ChevronDown);
-        icon.Width = icon.Height = 12;
-        return icon;
     }
 
     private sealed class TagLine : StackPanel

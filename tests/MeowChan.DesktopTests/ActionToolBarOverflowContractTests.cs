@@ -14,7 +14,7 @@ using Ursa.Themes.Semi;
 
 namespace MeowChan.DesktopTests;
 
-// The installed Ursa template, original controls, and shared projection. Windowless
+// The installed toolbar template, original controls, and shared projection. Windowless
 // layout tests: Popup.IsOpen verifies the real template binding, not native input.
 [Collection("Avalonia global state")]
 public sealed class ActionToolBarOverflowContractTests
@@ -30,16 +30,16 @@ public sealed class ActionToolBarOverflowContractTests
     });
 
     [Fact]
-    public void OneActionRemainsTheSameReachableControlUnderMore() => Run(fixture =>
+    public void OneActionRemainsTheSameReachableControlInline() => Run(fixture =>
     {
         Button action = fixture.AddAction();
         int clicks = 0;
         action.Click += (_, _) => clicks++;
         fixture.Layout();
-        Assert.True(fixture.More.IsVisible);
-        Assert.Same(action, Assert.Single(fixture.Bar.OverflowHost!.Children));
+        fixture.AssertEmpty();
+        Assert.Same(action, Assert.Single(fixture.Bar.DirectHost!.Children));
         fixture.More.IsChecked = true;
-        Assert.True(fixture.Popup.IsOpen);
+        fixture.AssertEmpty();
         ((IInvokeProvider)new ButtonAutomationPeer(action)).Invoke();
         Assert.Equal(1, clicks);
         Assert.False(fixture.Popup.IsOpen);
@@ -78,20 +78,19 @@ public sealed class ActionToolBarOverflowContractTests
         ToolTip.SetTip(action, "Select a target first");
         fixture.Layout();
         Assert.True(fixture.Bar.IsVisible);
-        Assert.True(fixture.More.IsVisible);
-        fixture.More.IsChecked = true;
-        Assert.True(fixture.Popup.IsOpen);
-        Assert.Same(action, Assert.Single(fixture.Bar.OverflowHost!.Children));
+        fixture.AssertEmpty();
+        Assert.Same(action, Assert.Single(fixture.Bar.DirectHost!.Children));
         Assert.False(action.IsEffectivelyEnabled);
         Assert.Equal("Select a target first", ToolTip.GetTip(action));
     });
 
     [Fact]
-    public void VisibilityChangesCloseEmptyPopupAndReuseStableControlsAndLayout() => Run(fixture =>
+    public void RepeatedVisibilityChangesCloseAndRestoreMoreWithTheSameControls() => Run(fixture =>
     {
         Button direct = fixture.AddAction();
         ToolBar.SetOverflowMode(direct, OverflowMode.Never);
-        Button action = fixture.AddAction();
+        Button filtered = fixture.AddAction();
+        Button remaining = fixture.AddAction();
         fixture.Layout();
         ToggleButton more = fixture.More;
         ActionToolBarPanel panel = fixture.Bar.DirectHost!;
@@ -105,20 +104,21 @@ public sealed class ActionToolBarOverflowContractTests
         {
             more.IsChecked = true;
             Assert.True(fixture.Popup.IsOpen);
-            action.IsVisible = false;
+            filtered.IsVisible = false;
             Assert.False(panel.IsMeasureValid);
-            // No layout opportunity is needed to reject an empty menu.
             Assert.False(fixture.Popup.IsOpen);
             fixture.Layout();
             fixture.AssertEmpty();
+            Assert.Contains(remaining, panel.Children);
             Rect emptyBounds = more.Bounds;
             fixture.Layout();
             Assert.Equal(emptyBounds, more.Bounds);
-            action.IsVisible = true;
+            filtered.IsVisible = true;
             Assert.False(panel.IsMeasureValid);
             fixture.Layout();
             Assert.True(more.IsVisible);
-            Assert.Same(action, Assert.Single(fixture.Bar.OverflowHost!.Children));
+            Assert.Equal(new[] { filtered, remaining }, fixture.Bar.OverflowHost!.Children.OfType<Button>());
+            Assert.Equal(ActionToolBar.OverflowAccessibleName(2), Avalonia.Automation.AutomationProperties.GetName(more));
             Assert.Same(more, fixture.More);
             Assert.Same(panel, fixture.Bar.DirectHost);
             Assert.Equal(directBounds, direct.Bounds);
@@ -130,26 +130,9 @@ public sealed class ActionToolBarOverflowContractTests
     });
 
     [Fact]
-    public void FilteringOneOfSeveralActionsKeepsTheNonemptyOverflowOpen() => Run(fixture =>
+    public void RemovingAllActionsClosesOverflowWithoutWaitingForLayout() => Run(fixture =>
     {
-        Button filtered = fixture.AddAction();
-        Button remaining = fixture.AddAction();
-        fixture.Layout();
-        ToggleButton more = fixture.More;
-        more.IsChecked = true;
-        filtered.IsVisible = false;
-        Assert.True(more.IsVisible);
-        Assert.True(fixture.Popup.IsOpen);
-        fixture.Layout();
-        Assert.Same(more, fixture.More);
-        Assert.Same(remaining, Assert.Single(fixture.Bar.OverflowHost!.Children));
-        Assert.Equal(ActionToolBar.OverflowAccessibleName(1), Avalonia.Automation.AutomationProperties.GetName(more));
-        Assert.True(fixture.Popup.IsOpen);
-    });
-
-    [Fact]
-    public void RemovingTheLastActionClosesOverflowWithoutWaitingForLayout() => Run(fixture =>
-    {
+        fixture.AddAction();
         fixture.AddAction();
         fixture.Layout();
         fixture.More.IsChecked = true;
@@ -161,9 +144,10 @@ public sealed class ActionToolBarOverflowContractTests
     });
 
     [Fact]
-    public void OmittingTheLastActionClosesOverflowAndRestoresItWhenEligibleAgain() => Run(fixture =>
+    public void OmittingOneOfTwoActionsPromotesTheOtherAndRestoresMoreWhenEligibleAgain() => Run(fixture =>
     {
         Button action = fixture.AddAction();
+        Button remaining = fixture.AddAction();
         fixture.Layout();
         fixture.More.IsChecked = true;
         ActionToolBar.SetOmitted(action, true);
@@ -171,16 +155,18 @@ public sealed class ActionToolBarOverflowContractTests
         Assert.False(fixture.Popup.IsOpen);
         fixture.Layout();
         fixture.AssertEmpty();
+        Assert.Contains(remaining, fixture.Bar.DirectHost!.Children);
         ActionToolBar.SetOmitted(action, false);
         fixture.Layout();
         Assert.True(fixture.More.IsVisible);
-        Assert.Same(action, Assert.Single(fixture.Bar.OverflowHost!.Children));
+        Assert.Equal(new[] { action, remaining }, fixture.Bar.OverflowHost!.Children.OfType<Button>());
     });
 
     [Fact]
     public void ChangingOverflowModeRemeasuresProjectionAtUnchangedWidth() => Run(fixture =>
     {
         Button action = fixture.AddAction();
+        Button remaining = fixture.AddAction();
         fixture.Layout();
         Assert.True(fixture.More.IsVisible);
         ToolBar.SetOverflowMode(action, OverflowMode.AsNeeded);
@@ -188,11 +174,48 @@ public sealed class ActionToolBarOverflowContractTests
         fixture.Layout();
         fixture.AssertEmpty();
         Assert.Contains(action, fixture.Bar.DirectHost.Children);
+        Assert.Contains(remaining, fixture.Bar.DirectHost.Children);
         ToolBar.SetOverflowMode(action, OverflowMode.Always);
         Assert.False(fixture.Bar.DirectHost.IsMeasureValid);
         fixture.Layout();
         Assert.True(fixture.More.IsVisible);
-        Assert.Same(action, Assert.Single(fixture.Bar.OverflowHost!.Children));
+        Assert.Equal(new[] { action, remaining }, fixture.Bar.OverflowHost!.Children.OfType<Button>());
+    });
+
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void PanelSlotsSurroundActionsAndMoreStaysBeforeViewOptions(int width) => Run(fixture =>
+    {
+        Button right = fixture.AddAction();
+        ActionToolBar.SetPanelSlot(right, ToolBarPanelSlot.Right);
+        ActionToolBar.SetOmitted(right, true);
+        Button primary = fixture.AddAction();
+        ToolBar.SetOverflowMode(primary, OverflowMode.Never);
+        fixture.AddAction();
+        Button columns = fixture.AddAction();
+        ActionToolBar.SetEnd(columns, true);
+        ActionToolBar.SetGroup(columns, 1);
+        ToolBar.SetOverflowMode(columns, OverflowMode.Never);
+        Button left = fixture.AddAction();
+        ActionToolBar.SetPanelSlot(left, ToolBarPanelSlot.Left);
+        fixture.AddAction();
+        fixture.Layout(width);
+
+        Rect Bounds(Control item) => new(item.TranslatePoint(default, fixture.Bar)!.Value, item.Bounds.Size);
+        Assert.True(Bounds(left).Right <= Bounds(primary).Left);
+        Assert.True(Bounds(primary).Right <= Bounds(fixture.More).Left);
+        Assert.True(Bounds(fixture.More).Right <= Bounds(columns).Left);
+        Assert.True(Bounds(columns).Right <= Bounds(right).Left);
+        Assert.Equal(width, Bounds(right).Right, precision: 1);
+        Assert.Equal(2, fixture.Bar.OverflowHost!.Children.Count);
+
+        fixture.Bar.Items.Remove(right);
+        fixture.Bar.Items.Insert(0, right);
+        fixture.Layout(width);
+        Assert.Equal(width, Bounds(right).Right, precision: 1);
+        Assert.Same(right, fixture.Bar.DirectHost!.Children[^1]);
     });
 
     private static void Run(Action<Fixture> test) => BooruComponentDispatcher.Run(() =>
@@ -242,7 +265,7 @@ public sealed class ActionToolBarOverflowContractTests
                 }
         }
 
-        internal void Layout()
+        internal void Layout(int width = 600)
         {
             Realize();
             for (int pass = 0; pass < 6; pass++)
@@ -253,9 +276,9 @@ public sealed class ActionToolBarOverflowContractTests
                 _root.InvalidateMeasure();
                 Bar.InvalidateMeasure();
                 foreach (Control control in Bar.GetVisualDescendants().OfType<Control>()) control.InvalidateMeasure();
-                _root.Measure(new Size(600, 32));
+                _root.Measure(new Size(width, 32));
                 More.ApplyStyling();
-                _root.Arrange(new Rect(0, 0, 600, 32));
+                _root.Arrange(new Rect(0, 0, width, 32));
             }
         }
 

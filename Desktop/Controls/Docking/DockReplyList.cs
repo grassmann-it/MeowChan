@@ -2,7 +2,6 @@ using System;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -112,11 +111,7 @@ internal sealed class DockReplyList : Grid
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
-        Control chevron = CommandBindings.NamedIcon("chevron-right", 14);
-        chevron[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
-        chevron.VerticalAlignment = VerticalAlignment.Center;
-        chevron.IsHitTestVisible = false;
-        AutomationProperties.SetAccessibilityView(chevron, AccessibilityView.Raw);
+        Control chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
         SetColumn(chevron, 1);
 
         Grid row = new()

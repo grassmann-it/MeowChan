@@ -208,7 +208,7 @@ internal sealed partial class GalleryViewer
     // Places the band, sizes it and shows or hides it. Cheap and idempotent: it runs with every placement, reveal and hide.
     private void UpdateFilmstripPlacement()
     {
-        if (_terminalRetirement || _filmstrip == null) return; // (null: a viewer built without its constructor, as the overlay tests do)
+        if (_externalChrome || _terminalRetirement || _filmstrip == null) return; // (null: a viewer built without its constructor, as the overlay tests do)
         bool overlay = OverlayControlsEffective;
         GalleryChromePlan plan = BuildChromePlan();
         // A band that moved to the bottom (or lost its overlay) leaves no peek behind: the bottom strip comes with the controls.

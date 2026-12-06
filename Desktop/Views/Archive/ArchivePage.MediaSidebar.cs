@@ -43,6 +43,8 @@ public partial class ArchivePage
     // Where the sidebar sits now: the large reader's frame or the archive view's reader pane (null until it was first needed).
     private Grid? _mediaSidebarHost;
     private bool _mediaSidebarShown, _mediaSidebarRight, _mediaSidebarDirty, _movingMediaSidebar;
+    // Width eligibility is local to each host and survives an explicit visibility toggle.
+    private bool? _archiveMediaSidebarCollapsedByWidth, _largeMediaSidebarCollapsedByWidth;
     private double _mediaSidebarAppliedWidth = double.NaN;
     private int _paneSplitColumn = 2;
     private IDisposable? _frameTabScope;
@@ -122,7 +124,7 @@ public partial class ArchivePage
         // commands must run before the post list/strip, in both the embedded and detached hosts.
         pane.AddHandler(KeyDownEvent, OnMediaSidebarStepKey, RoutingStrategies.Tunnel);
         pane.ColumnDefinitions = new ColumnDefinitions("*,0,0");
-        pane.SizeChanged += (_, _) => { if (!_largeReader) LayoutMediaSidebar(); };
+        pane.SizeChanged += (_, e) => { if (!_largeReader && e.WidthChanged) LayoutMediaSidebar(); };
         pane.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !_largeReader) LayoutMediaSidebar(); };
     }
 
@@ -175,7 +177,7 @@ public partial class ArchivePage
     private Grid CreateLargeReaderFrame()
     {
         Grid frame = new() { Name = "ReaderLargeFrame", ColumnDefinitions = new ColumnDefinitions("0,0,*") };
-        frame.SizeChanged += (_, _) => { if (_largeReader) LayoutMediaSidebar(); };
+        frame.SizeChanged += (_, e) => { if (_largeReader && e.WidthChanged) LayoutMediaSidebar(); };
         return frame;
     }
 
@@ -382,6 +384,11 @@ public partial class ArchivePage
         if (ReaderHeaderRows is { } header) Grid.SetColumn(header, 0);
     }
 
+    // The host spans posts and media. Its width remains the input when either column is hidden or resized.
+    // The window supplies a provisional width before the detached host's first layout.
+    private double MediaSidebarReaderWidth(double hostWidth, bool? previousCollapse) =>
+        hostWidth > 0 || !_largeReader || previousCollapse.HasValue ? hostWidth : TopLevel.GetTopLevel(this)?.ClientSize.Width ?? 0;
+
     // Columns, side, width, visibility and the Tab scope from the preferences and the reader's width, in the host of the current view.
     private void LayoutMediaSidebar(bool force = false)
     {
@@ -393,8 +400,12 @@ public partial class ArchivePage
         ReaderMediaPreferences media = ReaderMedia;
         // The archive view's pane hosts it only while it sits in the archive split and is on screen (not on its way to or from the large reader).
         bool ready = large ? host.Children.Contains(pane) : ReferenceEquals(pane.Parent, ArchiveSplit) && pane.IsVisible;
-        double readerWidth = host.Bounds.Width > 0 ? host.Bounds.Width : large ? TopLevel.GetTopLevel(this)?.ClientSize.Width ?? 0 : 0;
-        bool shown = ready && ReaderMediaSidebarRules.IsShown(media, large, readerWidth);
+        ref bool? previousCollapse = ref (large ? ref _largeMediaSidebarCollapsedByWidth : ref _archiveMediaSidebarCollapsedByWidth);
+        double hostWidth = host.Bounds.Width;
+        double readerWidth = MediaSidebarReaderWidth(hostWidth, previousCollapse);
+        bool collapsed = ReaderMediaSidebarRules.IsCollapsedByWidth(media, readerWidth, previousCollapse);
+        if (ready && double.IsFinite(hostWidth) && hostWidth > 0) previousCollapse = collapsed;
+        bool shown = ready && ReaderMediaSidebarRules.IsShown(media, large, collapsed);
         if (!ReferenceEquals(_mediaSidebarHost, host))
         {
             // It moves into this view's host only when this view shows it; until then it waits, hidden, where it is.
@@ -530,7 +541,7 @@ public partial class ArchivePage
     /// left panel half; with the media sidebar on its default left side both switches showed the same panel icon. The picture icon belongs to
     /// "Open in gallery" in the same toolbar (rule 2.3). The catalog entry (menus, shortcut help) still names the side the sidebar sits in.
     /// </summary>
-    internal const string ReaderMediaSidebarToggleIcon = "grid";
+    internal const string ReaderMediaSidebarToggleIcon = "panel-right";
 
     private void RefreshMediaSidebarToggle()
     {
@@ -555,14 +566,17 @@ public partial class ArchivePage
     private string? MediaSidebarHint()
     {
         ReaderMediaPreferences media = ReaderMedia;
-        double width = (_largeReader ? _largeReaderFrame?.Bounds.Width : ArchiveReaderPane.Bounds.Width) ?? 0;
+        bool? previousCollapse = _largeReader ? _largeMediaSidebarCollapsedByWidth : _archiveMediaSidebarCollapsedByWidth;
+        Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
+        double width = MediaSidebarReaderWidth(host?.Bounds.Width ?? 0, previousCollapse);
         bool on = ReaderMediaSidebarRules.IsOn(media, _largeReader);
-        if (ReaderMediaSidebarRules.IsCollapsedByWidth(media, width))
-            return Texts.T("reader.sidebar.collapsed", Math.Ceiling(ReaderMediaSidebarRules.MinimumReaderWidth(media)));
+        if (ReaderMediaSidebarRules.IsCollapsedByWidth(media, width, previousCollapse))
+            return Texts.T("reader.sidebar.collapsed", Math.Ceiling(ReaderMediaSidebarRules.MinimumReaderWidth(media, currentlyCollapsed: true)));
         // The archive view while the sidebar shows only in the large reader: it says where it is (the switch shows it here too).
         if (!_largeReader && media.Sidebar && !on) return Texts.T("reader.sidebar.largeOnly");
         // Off: the entry says what it does and which shortcut turns it on.
-        return ReaderMediaMultiRules.DiscoveryHint(media with { Sidebar = on }, largeReader: true, width, CommandCatalog.ShortcutDisplay("reader.sidebar.toggle"));
+        return ReaderMediaMultiRules.DiscoveryHint(media with { Sidebar = on }, largeReader: true, width,
+            CommandCatalog.ShortcutDisplay("reader.sidebar.toggle"), previousCollapse);
     }
 
     internal string? RunSidebarCommand(string id)

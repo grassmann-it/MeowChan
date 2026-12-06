@@ -1,6 +1,14 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -9,38 +17,140 @@ namespace MeowChan.DesktopTests;
 public sealed class BooruSearchTabsViewToggleTests
 {
     [Theory]
-    [InlineData(1)]
-    [InlineData(500)]
-    [InlineData(719.5)]
-    public void NarrowWidthShowsTheIconsOnFirstRender(double width) => BooruComponentDispatcher.Run(() =>
+    [InlineData(800, false, "de", 1.0, 1)]
+    [InlineData(800, true, "ru", 1.5, 8)]
+    [InlineData(1280, false, "ru", 1.25, 8)]
+    [InlineData(1280, true, "de", 1.5, 1)]
+    [InlineData(1920, false, "de", 1.5, 8)]
+    [InlineData(1920, true, "ru", 1.25, 1)]
+    public void TheTwoRowsAndGalleryUseTheRealPageWidth(int width, bool compactDensity, string language, double scaling, int tabs) =>
+        BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.SetLanguage(language);
         BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
-
-        view.RenderViewToggleLabels(width);
-
-        foreach (ToggleButton button in new[] { view.ViewToggle.First, view.ViewToggle.Second, view.ViewToggle.Third })
+        FakeBooruSearchPort search = new() { ProviderName = "Danbooru · Very long source name for this instance" };
+        search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, number, false, BooruUiFixtures.Post("101", preview: false))));
+        BooruWorkbenchServices primary = new(search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock);
+        BooruWorkbenchServices alternate = new(new FakeBooruSearchPort { ProviderId = "konachan", ProviderName = "Konachan" },
+            harness.Queue, harness.Watchers, harness.Previews, harness.Clock);
+        using BooruPage page = new(primary, [primary, alternate]);
+        page.View.SearchTabsLimit = () => tabs + 2;
+        Window window = new() { Content = page, Width = width, Height = 680 };
+        var settings = new Config { CompactDensity = compactDensity };
+        var tokens = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, settings.PersonalDesignTokens).Tokens!;
+        DesignTokenRuntime.WriteResources(Assert.IsType<ResourceDictionary>(window.Resources), tokens);
+        try
         {
-            Assert.NotNull(button.Content);
-            Assert.IsNotType<StackPanel>(button.Content);
+            window.Show();
+            window.SetRenderScaling(scaling);
+            for (int i = 0; i < tabs; i++)
+                Assert.True(page.View.TryShowQueryInNewTab("a_long_tab_name_" + i));
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            page.View.SetResultView(BooruResultView.Gallery, save: false);
+            Settle();
+            var view = page.View;
+            double height = compactDensity ? 28 : 32;
+            double tolerance = 1 / scaling + 0.0001;
+            var input = Find<TextBox>(BooruWorkbenchView.InputName);
+            var position = Find<Button>("BooruResultPosition");
+            var toggle = Find<ToggleButton>("BooruGalleryTagsToggle");
+            var previous = Find<Button>(BooruWorkbenchView.PreviousName);
+            var next = Find<Button>(BooruWorkbenchView.NextName);
+            var split = Find<Control>("BooruGallerySplit");
+            var source = Find<ComboBox>("BooruSourcePicker");
+            var resultTools = Find<Control>("BooruResultTools");
+            var searchToolbar = Find<Control>("BooruSearchToolbar");
+
+            CheckGeometry();
+            Rect open = Bounds(view.Gallery.Stage);
+            Assert.True(toggle.IsChecked);
+            var dock = Find<Control>("BooruGalleryDockRight");
+            Near(8, Bounds(dock).Left - open.Right);
+            Near(224, Bounds(dock).Width);
+            Near(page.Bounds.Width - 12, Bounds(dock).Right);
+            var tagList = Find<ScrollViewer>("BooruGalleryTags");
+            Assert.True(tagList.Focus());
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Settle();
+            Assert.False(dock.IsEffectivelyVisible);
+            Assert.False(toggle.IsChecked);
+            Assert.True(view.Gallery.Stage.IsFocused);
+            Near(232, Bounds(view.Gallery.Stage).Width - open.Width);
+            Near(page.Bounds.Width - 12, Bounds(view.Gallery.Stage).Right);
+            toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Settle();
+
+            Rect[] original = Snapshot();
+            BooruReviewTestPlatform.Resize(window, width == 800 ? 1920 : 800);
+            AssertLabels(width == 800);
+            BooruReviewTestPlatform.Resize(window, width);
+            CheckGeometry();
+            Assert.Equal(original, Snapshot());
+            Settle();
+            Assert.Equal(original, Snapshot());
+            Assert.Single(search.Searches);
+
+            void CheckGeometry()
+            {
+                Near(12, Bounds(Find<Control>("BooruPageToolbar")).Left);
+                Near(12, Bounds(resultTools).Left);
+                Near(12, Bounds(view.Gallery.Stage).Left);
+                Near(4 + height / 2, Bounds(input).Center.Y);
+                Near(4 + height + 8 + height / 2, Bounds(position).Center.Y);
+                Near(compactDensity ? 76 : 84, Bounds(view.Gallery.Stage).Top);
+                Near(page.Bounds.Width - 12, Bounds(toggle).Right);
+                Assert.InRange(input.Bounds.Width, 160, 512 + tolerance);
+                TrimTipTextBlock sourceLabel = Assert.Single(source.GetVisualDescendants().OfType<TrimTipTextBlock>(),
+                    label => label.Text == search.ProviderName);
+                if (width == 1920)
+                {
+                    Assert.True(source.Bounds.Width > 168, $"Source width: {source.Bounds.Width} DIP");
+                    Assert.False(sourceLabel.IsTrimmed, $"Source '{sourceLabel.Text}' is trimmed at {source.Bounds.Width} DIP");
+                }
+                else
+                {
+                    Near(width == 800 ? 96 : 144, source.Bounds.Width);
+                    Assert.True(sourceLabel.IsTrimmed);
+                }
+                Assert.Equal(search.ProviderName, ToolTip.GetTip(source));
+                Assert.True(Bounds(source).Right < Bounds(input).Left);
+                Assert.True(Bounds(view.Tabs).Right <= Bounds(searchToolbar).Left + tolerance);
+                Assert.True(Bounds(Find<Button>(BooruWorkbenchView.NewSearchTabName)).Right <= Bounds(searchToolbar).Left + tolerance);
+                Assert.True(Bounds(previous).Right < Bounds(position).Left && Bounds(position).Right < Bounds(next).Left);
+                Near(16, Bounds(split).Left - Bounds(next).Right);
+                Assert.True(Bounds(split).Right < Bounds(view.ViewToggle).Left);
+                Assert.True(view.Tabs.Bounds.Width < resultTools.Bounds.Width / 2);
+                AssertLabels(width >= 1280);
+            }
+
+            void AssertLabels(bool visible)
+            {
+                foreach (ToggleButton segment in new[] { view.ViewToggle.First, view.ViewToggle.Second, view.ViewToggle.Third })
+                {
+                    TextBlock label = Assert.Single(Assert.IsAssignableFrom<Panel>(segment.Content).Children.OfType<TextBlock>());
+                    Assert.Equal(visible, label.IsEffectivelyVisible);
+                    Assert.Equal(label.Text, AutomationProperties.GetName(segment));
+                }
+            }
+
+            Rect[] Snapshot() => [Bounds(source), Bounds(input), Bounds(position), Bounds(split), Bounds(toggle), Bounds(view.Gallery.Stage)];
+            Rect Bounds(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
+            T Find<T>(string name) where T : Control => page.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+            void Near(double expected, double actual) => Assert.InRange(Math.Abs(expected - actual), 0, tolerance);
+            void Settle()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
         }
-    });
-
-    [Fact]
-    public void WideWidthAddsTheWordsAndNarrowingRestoresTheIcons() => BooruComponentDispatcher.Run(() =>
-    {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
-
-        view.RenderViewToggleLabels(900);
-        Assert.All(new[] { view.ViewToggle.First, view.ViewToggle.Second, view.ViewToggle.Third },
-            button => Assert.IsType<StackPanel>(button.Content));
-        view.RenderViewToggleLabels(500);
-        Assert.All(new[] { view.ViewToggle.First, view.ViewToggle.Second, view.ViewToggle.Third },
-            button => Assert.IsNotType<StackPanel>(Assert.IsAssignableFrom<Control>(button.Content)));
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
     });
 }

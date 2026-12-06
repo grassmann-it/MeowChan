@@ -61,9 +61,9 @@ public sealed class SearchFieldVisualQuickWinTests
             var menu = Assert.IsType<ContextMenu>(chip.OpenMenu);
             Assert.True(menu.IsOpen);
             AssertTint("Workspace.Accent");
-            var flip = Assert.IsType<ScaleTransform>(chevron.RenderTransform);
-            Assert.Equal(1, flip.ScaleX);
-            Assert.Equal(-1, flip.ScaleY);
+            Point rotated = chevron.RenderTransform!.Value.Transform(new Point(1, 0));
+            Assert.Equal(-1, rotated.X, precision: 6);
+            Assert.Equal(0, rotated.Y, precision: 6);
 
             menu.Close();
             Assert.Null(chip.OpenMenu);
@@ -78,7 +78,7 @@ public sealed class SearchFieldVisualQuickWinTests
             void AssertTint(string resource)
             {
                 AssertBrush(label, resource, label.Foreground);
-                AssertBrush(chevron, resource, chevron.Stroke);
+                AssertBrush(chevron, "Workspace.Muted", chevron.Stroke);
             }
         }
         finally { window.Close(); }

@@ -83,15 +83,16 @@ internal sealed class BooruGalleryTags : ScrollViewer
         e.Handled = true;
     }
 
-    internal void Present(BooruPostView? post)
+    internal void Present(BooruPostView? post, bool show = true)
     {
+        bool hasTags = post is { Tags.IsEmpty: false };
+        IsVisible = show && hasTags;
         if (ReferenceEquals(_post, post) && _language == Texts.Language) return;
         bool changedPost = !ReferenceEquals(_post, post);
         _post = post;
         _language = Texts.Language;
         _groups.Children.Clear();
-        IsVisible = post is { Tags.IsEmpty: false };
-        if (!IsVisible || post is null) return;
+        if (!hasTags || post is null) return;
         string title = Texts.T("booru.ui.tags.label");
         AutomationProperties.SetName(this, title);
         TextBlock heading = new() { Text = title, Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };

@@ -11,14 +11,12 @@ public static partial class WorkViewPolicy
 
     private static IEnumerable<WorkViewEntry> ArchiveEntries() =>
     [
-        // Page header: Refresh (F5) is a Simple-and-up tool; cleanup and the transfer import/export are maintenance. Under More in the same bar.
+        // The two everyday actions lead the toolbar. All maintenance defaults to the same page menu in every view.
         new("archive.header.post-link", WorkViewPage.Archive, WorkViewKind.Action, Direct, Direct, Direct, "archive.post-link", OverflowOrder: 5),
-        new("archive.header.transfer-preview", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.transfer-preview", OverflowOrder: 10),
-        new("archive.header.transfer-export", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.transfer-export", OverflowOrder: 15),
-        new("archive.header.cleanup", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.cleanup", OverflowOrder: 20),
-        new("archive.header.refresh", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Direct, Direct, "archive.refresh", OverflowOrder: 30),
-        // A-AR: the page's administrative actions live in the "Archive …" page menu. The ids above stay valid for
-        // saved toolbar layouts and shortcuts; the menu itself is mandatory and always reachable.
+        new("archive.header.transfer-preview", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Overflow, "archive.transfer-preview", OverflowOrder: 10),
+        new("archive.header.transfer-export", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Overflow, "archive.transfer-export", OverflowOrder: 15),
+        new("archive.header.cleanup", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Overflow, "archive.cleanup", OverflowOrder: 20),
+        new("archive.header.refresh", WorkViewPage.Archive, WorkViewKind.Action, Direct, Direct, Direct, "archive.refresh", OverflowOrder: 30),
         Same("archive.header.menu", WorkViewPage.Archive, WorkViewKind.Action, Required),
         // The search field is the core task; the scope chip is only needed once the scope is not Text (R6 shows it then).
         // Without the chip the field still opens the scope menu with Alt+Down / F4.

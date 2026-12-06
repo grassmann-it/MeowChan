@@ -534,7 +534,7 @@ internal static class ReaderThreadFindChecks
             ListBox threads = C<ListBox>("ArchiveThreads");
             // Normal list presentation and selection establish the single selected
             // archive identity required by the actual Read posts entry button.
-            SmokeActionClick.Execute(C<Button>("ArchiveLayoutList"));
+            SmokeActionClick.SetArchiveView(page, "List");
             await UntilAsync(() => threads.ItemsSource is IEnumerable<ArchiveThreadRow> rows
                 && rows.Any(row => row.Summary.Id == id));
             threads.SelectedItem = threads.ItemsSource!.Cast<ArchiveThreadRow>().Single(row => row.Summary.Id == id);

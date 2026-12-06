@@ -388,7 +388,7 @@ internal sealed partial class GalleryViewer
     /// </summary>
     internal void ApplyChrome(bool force = false)
     {
-        if (!_chromeReady || _terminalRetirement) return;
+        if (!_chromeReady || _externalChrome || _terminalRetirement) return;
         GalleryChromePlan plan = BuildChromePlan();
         GalleryChromePlan? last = _chromePlan;
         _chromePlan = plan;

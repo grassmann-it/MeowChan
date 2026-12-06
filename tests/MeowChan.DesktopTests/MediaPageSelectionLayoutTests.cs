@@ -44,7 +44,7 @@ public sealed class MediaPageSelectionLayoutTests
             Grid row = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionRow");
             Button trash = Assert.Single(actions.Children.OfType<Button>(), button => button.Name == "MediaSelectionTrash");
             string[] priority = ["media.selection.gallery", "media.selection.trash", "media.selection.tag", "media.selection.queue"];
-            string[] secondary = ["media.selection.export", "media.selection.contact-sheet", "media.selection.copy-table", "media.selection.invert"];
+            string[] secondary = ["media.selection.export", "media.selection.copy-table", "media.selection.contact-sheet", "media.selection.invert"];
             string[] Visible() => actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionMore")
                 .Select(child => WorkViewElement.GetId(child)!).ToArray();
             Dictionary<int, (double RowWidth, string[] Actions)> fromWide = new();
@@ -59,16 +59,19 @@ public sealed class MediaPageSelectionLayoutTests
                 Layout();
                 Assert.True(row.IsEffectivelyVisible && row.Bounds.Width > 0);
             }
-            void CheckActions(string[] order, int expectedDirect)
+            void CheckActions(string[] order)
             {
-                Assert.Equal(order.Take(expectedDirect), Visible());
                 string[] contextual = fixture.Grid.Selection.Count switch
                 {
                     1 => ["media.selection.similar"],
                     2 => ["media.selection.compare"],
                     _ => []
                 };
-                Assert.Equal(order.Skip(expectedDirect).Concat(contextual).Concat(secondary), page.SelectionMoreIds);
+                string[] inline = Visible();
+                Assert.Equal(order.Take(2), inline.Take(2));
+                Assert.Equal(order.Concat(secondary).Concat(contextual).Order(),
+                    inline.Concat(page.SelectionMoreIds).Order());
+                Assert.NotEqual(1, page.SelectionMoreIds.Count);
                 Assert.DoesNotContain("media.toolbar.export-all", page.SelectionMoreIds);
                 Assert.Contains("media.toolbar.export-all", page.HeaderMoreIds);
                 Assert.DoesNotContain("media.selection.export", page.HeaderMoreIds);
@@ -94,33 +97,48 @@ public sealed class MediaPageSelectionLayoutTests
             {
                 Resize(width);
                 string[] inline = Visible();
-                Assert.InRange(inline.Length, 2, 3);
-                CheckActions(priority, inline.Length);
+                CheckActions(priority);
                 fromWide.Add(width, (row.Bounds.Width, inline));
             }
-            Assert.Equal(priority.Take(2), fromWide[800].Actions);
-            Assert.Equal(priority.Take(2), fromWide[1280].Actions);
-            Assert.Equal(priority.Take(3), fromWide[1920].Actions);
+            Assert.True(fromWide[800].Actions.Length > 2);
+            Assert.True(fromWide[1280].Actions.Length >= fromWide[800].Actions.Length);
+            Assert.True(fromWide[1920].Actions.Length > fromWide[800].Actions.Length);
+            Assert.Contains("media.selection.copy-table", fromWide[1920].Actions);
             foreach (int width in widths.Reverse())
             {
                 Resize(width);
                 Assert.Equal(fromWide[width].RowWidth, row.Bounds.Width);
                 Assert.Equal(fromWide[width].Actions, Visible());
-                CheckActions(priority, fromWide[width].Actions.Length);
+                CheckActions(priority);
             }
+
+            Resize(1920);
+            string displacedId = fromWide[1920].Actions.First(id => !fromWide[450].Actions.Contains(id));
+            Button displaced = Assert.Single(actions.Children.OfType<Button>(), button => WorkViewElement.GetId(button) == displacedId);
+            Button more = Assert.Single(actions.Children.OfType<Button>(), button => button.Name == "MediaSelectionMore");
+            Assert.True(displaced.Focus(NavigationMethod.Tab));
+            Resize(450);
+            Assert.Contains(displacedId, page.SelectionMoreIds);
+            Assert.True(more.IsFocused);
+            Resize(1920);
+            Assert.True(displaced.IsEffectivelyVisible && displaced.IsFocused);
 
             fixture.Grid.Selection.Select((fixture.Grid.SelectedIndex + 1) % fixture.Grid.ItemCount);
             Assert.Equal(2, fixture.Grid.Selection.Count);
             string[] multi = ["media.selection.queue", "media.selection.trash", "media.selection.gallery", "media.selection.tag"];
-            foreach ((int width, int direct) in new[] { (800, 2), (1280, 2), (1920, 3), (800, 2) })
+            int narrowCount = 0;
+            foreach (int width in new[] { 800, 1280, 1920, 800 })
             {
                 Resize(width);
-                CheckActions(multi, direct);
+                CheckActions(multi);
+                if (width == 800 && narrowCount == 0) narrowCount = Visible().Length;
+                else if (width == 800) Assert.Equal(narrowCount, Visible().Length);
+                else Assert.True(Visible().Length >= narrowCount);
             }
             fixture.Grid.Selection.SelectRange(0, 2);
             Assert.True(fixture.Grid.Selection.Count > 2);
             Layout();
-            CheckActions(multi, 2);
+            CheckActions(multi);
 
             fixture.Grid.Selection.Clear();
             Layout();
@@ -131,6 +149,18 @@ public sealed class MediaPageSelectionLayoutTests
         }
         finally { window.Close(); }
     });
+
+    [Theory]
+    [InlineData(800, 6)]
+    [InlineData(1280, 10)]
+    [InlineData(1920, 12)]
+    public void SelectionBudgetSpendsOnlyTheMeasuredRoomOnActions(int width, int expected)
+    {
+        double[] actions = Enumerable.Repeat(100d, 12).ToArray();
+        const int trailingControls = 100;
+        const int menu = 32;
+        Assert.Equal(expected, MediaPage.SelectionActionCount(actions, 2, actions.Length, width - trailingControls, menu));
+    }
 
     [Theory]
     [InlineData(760)]

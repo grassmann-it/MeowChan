@@ -424,6 +424,50 @@ public sealed class BooruHitKeyboardTests
         Assert.True(apps.Handled);
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WatcherCardMenuTracksItsFirstOpenAndClosesOnTheSecondClick(bool overlayPopups) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter(overlayPopups);
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock));
+        using BooruWorkbenchView view = new(new BooruWorkbenchModel(harness.Services), ownsModel: true);
+        Window window = new() { Content = view, Width = 1080, Height = 700, Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            window.Show();
+            window.Activate();
+            await view.ActivateAsync();
+            view.ShowWatchers();
+            StackPanel watchers = Field<StackPanel>(view, "_watchers");
+            await BooruTestSupport.WaitAsync(() => watchers.Children.Count == 1, "the watcher card");
+            Border card = Assert.IsType<Border>(Assert.Single(watchers.Children));
+            Button trigger = Button(card, "BooruWatcherActions:w1");
+
+            ContextGestures.Click(trigger);
+            ContextMenu first = Assert.IsType<ContextMenu>(card.ContextMenu);
+            Assert.True(first.IsOpen);
+            Assert.Contains("popup-open", trigger.Classes);
+            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(trigger));
+            ContextGestures.Click(trigger);
+            Assert.False(first.IsOpen);
+            Assert.Null(card.ContextMenu);
+            Assert.DoesNotContain("popup-open", trigger.Classes);
+            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(trigger));
+
+            ContextGestures.MenuKey(card);
+            ContextMenu fromCard = Assert.IsType<ContextMenu>(card.ContextMenu);
+            Assert.True(fromCard.IsOpen);
+            Assert.Contains("popup-open", trigger.Classes);
+            ContextGestures.Click(trigger);
+            Assert.False(fromCard.IsOpen);
+            Assert.Null(card.ContextMenu);
+            Assert.Equal(0, harness.Watchers.Checks);
+        }
+        finally { window.Close(); }
+    });
+
     // ---- helpers ----------------------------------------------------------------------------------------------------
 
     private static BooruUiHarness Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view)

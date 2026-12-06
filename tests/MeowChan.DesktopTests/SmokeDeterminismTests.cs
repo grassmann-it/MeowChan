@@ -98,7 +98,7 @@ public sealed class SmokeDeterminismTests
             .Select(CommandId).ToArray();
         Assert.Equal(new[]
         {
-            "thread.favorite-toggle", "thread.read", "gallery.open", "thread.details", "post-bookmarks.open-manager", "export.open-html-dialog",
+            "thread.favorite-toggle", "thread.read", "gallery.open", "thread.details", "export.open-html-dialog",
             "selection.copy-links", "location.open-folder", "location.open-source", "watch.check", "watch.retry-media",
             "rules.edit-scope", "watch.remove"
         }, batch);

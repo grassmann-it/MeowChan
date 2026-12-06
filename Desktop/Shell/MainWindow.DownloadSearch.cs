@@ -296,6 +296,9 @@ public partial class MainWindow
             : Texts.Count("downloads.searchCount", VisibleResultCount);
         ToolTip.SetTip(summary, summary.Text);
         AutomationProperties.SetName(summary, summary.Text);
+        DownloadsHeaderContext.Text = watchers
+            ? current ? Texts.Count("downloads.searchCount", VisibleResultCount) : pending
+            : summary.Text;
         bool boards = DownloadsTabs.SelectedIndex == 1;
         RefreshDownloadStatusFilterBar(watchers, boards, current);
         RefreshDownloadsFilterButton();

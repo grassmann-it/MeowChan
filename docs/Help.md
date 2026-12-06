@@ -4116,8 +4116,8 @@ demselben SHA-256 zählen nur einmal zur Bytessumme. Gehört derselbe Inhalt zu
 verschiedenen Endungen, findest du ihn unter **Mehrere Endungen**. Dateien mit
 bekannter Größe und unbestätigtem Hash können in der Detailliste erscheinen.
 
-Use the **Page menu** (**Seitenmenü**) for **Refresh** and **Managed images…**.
-On a narrow grid, **Layout** can move into the **View**
+Use **Managed images…** (**Verwaltete Bilder…**) in the Media toolbar to manage
+saved copies. The **⋯** menu has **Refresh**. On a narrow grid, **Layout** can move into the **View**
 section of this menu. Search and filters stay on the left, and the sort criterion
 and direction stay at the right edge of the grid. **Show captured but missing
 files** (**Erfasste, aber fehlende Dateien zeigen**) is in Filters, with the
@@ -5670,7 +5670,7 @@ For backups, keep the profile (including `local-imports.json`), the
 
 ## Managed images and recycle bins
 
-Open **Media → Page menu → Managed images** and choose **Import as managed…** to store image
+Open **Media → Managed images…** and choose **Import as managed…** to store image
 copies inside the profile. For an eligible image from **Own imports**, open the
 tile’s context menu in Media and choose **Copy to managed images…**. The existing
 file and its references stay in place. The managed copy takes additional space.

@@ -1,6 +1,9 @@
 using System;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -9,12 +12,24 @@ internal sealed class PanelCloseButton : Button
 {
     protected override Type StyleKeyOverride => typeof(Button);
 
-    internal PanelCloseButton(string name)
+    internal const int Size = 28;
+
+    public PanelCloseButton()
     {
-        Name = name;
-        Width = Height = WorkspaceMetrics.InputHeight;
+        Width = Height = Size;
+        MinWidth = MinHeight = 0;
+        Padding = BorderThickness = default;
+        Path icon = WorkspaceIcons.Create(WorkspaceIcons.Close, inheritForeground: false);
+        icon[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
+        Content = icon;
         WorkspaceIcons.MakeSquare(this, WorkspaceIcons.Close, "", subtle: false);
+        Classes.Add("panel-close");
     }
+
+    internal PanelCloseButton(string name) : this() => Name = name;
+
+    internal void LocalizeWithEscape(string label) => Localize(label,
+        label + " · " + new ShortcutGesture("Escape", []).Display(EffectiveShortcutBindings.CurrentPlatform));
 
     internal void Localize(string label, string? tip = null)
     {

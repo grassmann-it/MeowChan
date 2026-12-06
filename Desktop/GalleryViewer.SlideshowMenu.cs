@@ -64,7 +64,6 @@ internal sealed partial class GalleryViewer
     private void InitializeSlideshowMenu()
     {
         _slideshowLoan = new PanelLoan(_overflowPanel, _slideshowHome, _slideshowFlyoutHost);
-        _slideshowMenuButton.Content = CreateToolbarChevron(WorkspaceIcons.ChevronDown);
         _slideshowSplit.Children.Add(_slideshowMenuButton);
         _slideshowFlyout.FlyoutPresenterClasses.Add("gallery-overflow");
         _slideshowFlyout.Content = _slideshowFlyoutHost;

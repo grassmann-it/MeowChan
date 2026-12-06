@@ -317,6 +317,7 @@ internal sealed class MediaTagSidebar : UserControl
 internal sealed class MediaTagListRowView : Border
 {
     private const string IncludeMark = "M6,2 L6,10 M2,6 L10,6";
+    private readonly Avalonia.Controls.Shapes.Path _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
     private readonly Avalonia.Controls.Shapes.Path _mark = new()
     {
         Name = "MediaTagRowMark", Width = 12, Height = 12, Stretch = Stretch.None, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round,
@@ -329,10 +330,12 @@ internal sealed class MediaTagListRowView : Border
 
     public MediaTagListRowView()
     {
+        _chevron.IsVisible = false;
         AutomationProperties.SetAccessibilityView(_mark, AccessibilityView.Raw);
         _mark.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, this.GetObservable(TextElement.ForegroundProperty));
         Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("16,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, MinHeight = WorkspaceMetrics.Space24 };
         grid.Children.Add(_mark);
+        grid.Children.Add(_chevron);
         grid.Children.Add(_name); Grid.SetColumn(_name, 1);
         grid.Children.Add(_count); Grid.SetColumn(_count, 2);
         Child = grid;
@@ -349,10 +352,10 @@ internal sealed class MediaTagListRowView : Border
         _name.Classes.Set("workspace-meta", row?.Kind == MediaTagListKind.Note);
         _name.Classes.Set("link-text", row?.Kind == MediaTagListKind.More);
         _count.Text = row?.Kind == MediaTagListKind.Tag ? row.Count.ToString("N0", Texts.Culture) : null;
+        _chevron.IsVisible = row?.Kind == MediaTagListKind.Header;
+        WorkspaceIcons.SetChevronExpanded(_chevron, row is { Kind: MediaTagListKind.Header, Collapsed: false });
         _geometry = row switch
         {
-            { Kind: MediaTagListKind.Header, Collapsed: true } => "M4,2 L8,6 L4,10",
-            { Kind: MediaTagListKind.Header } => "M2,4 L6,8 L10,4",
             { Kind: MediaTagListKind.Tag, Polarity: > 0 } => IncludeMark,
             { Kind: MediaTagListKind.Tag, Polarity: < 0 } => WorkspaceChips.MarkMissing,
             _ => null
@@ -364,8 +367,8 @@ internal sealed class MediaTagListRowView : Border
     }
 
     /// <summary>
-    /// Colours the state mark by what the row says: an included tag in the accent colour, an excluded one in the error colour and a group
-    /// head quiet, so a long list scans by colour instead of by glyph; a row without a mark (note, "Show all") goes back to the row's text
+    /// Colours the state mark by what the row says: an included tag in the accent colour and an excluded one in the error colour,
+    /// so a long list scans by colour instead of by glyph; a row without a mark (note, "Show all") goes back to the row's text
     /// colour. Both bindings are local values on the stroke, so the last one wins and a theme change re-resolves the token.
     /// </summary>
     private void ApplyMarkColor(MediaTagListItem? row)
@@ -374,7 +377,6 @@ internal sealed class MediaTagListRowView : Border
         {
             { Kind: MediaTagListKind.Tag, Polarity: > 0 } => "Workspace.Accent",
             { Kind: MediaTagListKind.Tag, Polarity: < 0 } => "Workspace.Error",
-            { Kind: MediaTagListKind.Header } => "Workspace.Muted",
             _ => null
         };
         if (key == _markColorKey) return;

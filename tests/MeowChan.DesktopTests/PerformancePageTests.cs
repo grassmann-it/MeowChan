@@ -64,7 +64,9 @@ public sealed class PerformancePageTests
         Assert.True(page.ThreadsSparkline.HasActivity);
 
         Assert.Equal("save", IconButtons.KeyOf(page.ExportButton));
-        Assert.Equal("more-horizontal", IconButtons.KeyOf(page.MenuButton));
+        Assert.Equal("rotate-ccw", IconButtons.KeyOf(page.MenuButton));
+        Assert.Equal(Texts.T("perf.clear") + "…", page.MenuButton.Content);
+        Assert.DoesNotContain("primary", page.ExportButton.Classes);
         Assert.NotNull(page.FindControl<ContentControl>("CpuCardIcon")!.Content);
         Assert.NotNull(page.FindControl<ContentControl>("MemoryCardIcon")!.Content);
         Assert.NotNull(page.FindControl<ContentControl>("DiskCardIcon")!.Content);
@@ -500,7 +502,7 @@ public sealed class PerformancePageTests
         try
         {
             TextBlock strip = status.FindControl<TextBlock>("StatusStrip")!;
-            Assert.Equal(PageHeaderRole.Aside, PageHeader.GetRole(strip));
+            Assert.Equal(PageHeaderRole.Context, PageHeader.GetRole(strip));
             Assert.Equal(VerticalAlignment.Center, strip.VerticalAlignment);
             Assert.Equal(default, strip.Margin);
 

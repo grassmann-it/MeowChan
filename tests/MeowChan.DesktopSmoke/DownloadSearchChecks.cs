@@ -195,65 +195,25 @@ internal static class DownloadSearchChecks
                         }
                         window.UpdateLayout();
                         Button columns = window.FindControl<Button>("DownloadsColumnsButton")!;
-                        Button copy = window.FindControl<Button>("CopyAllUrlsButton")!;
+                        MenuItem copy = window.CopyListUrlsMenuItem;
                         ActionToolBar toolbar = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
-                        var more = toolbar.More!;
-                        bool columnsOverflow = toolbar.OverflowHost!.Children.Contains(columns);
-                        bool copyOverflow = toolbar.OverflowHost!.Children.Contains(copy);
-                        Require(columnsOverflow != toolbar.DirectHost!.Children.Contains(columns)
-                            && more.IsEffectivelyVisible == toolbar.OverflowHost.Children.Any(item => item.IsVisible),
-                            "Downloads must expose each action once and show More only for real overflow in " + mode + ".");
-                        if (width != minimumWidth)
-                            Require(!more.IsEffectivelyVisible, "The complete Downloads toolbar fits the wide header in " + mode + ".");
-                        Require(copyOverflow != toolbar.DirectHost!.Children.Contains(copy) && (width == minimumWidth || !copyOverflow),
-                            "Copy list URLs needs one reachable placement and a direct button on a wide header.");
-                        Require(window.FindControl<Button>("DownloadSearchButton")!.IsEffectivelyVisible
-                            && window.FindControl<Button>("DetailsToggleButton")!.IsEffectivelyVisible,
+                        Button intake = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
+                        MenuFlyout menu = (MenuFlyout)intake.Flyout!;
+                        var details = window.FindControl<Button>("DetailsToggleButton")!;
+                        Require(toolbar.DirectHost!.Children.Contains(columns) && toolbar.DirectHost.Children.Contains(details)
+                            && columns.Bounds.Right <= details.Bounds.Left && !toolbar.More!.IsVisible,
+                            "The Downloads list must keep Columns before Details and have no results More.");
+                        Require(menu.ItemsSource!.OfType<MenuItem>().Count(item => item == copy) == 1
+                            && !toolbar.DirectHost.Children.Contains(copy) && !toolbar.OverflowHost!.Children.Contains(copy),
+                            "Copy list URLs must have exactly one placement beside Add.");
+                        Require(window.FindControl<Button>("DownloadSearchButton")!.IsEffectivelyVisible && details.IsEffectivelyVisible,
                             "Header resizing hid a primary action.");
                         CheckHeaderAlignment(tabs, toolbar, window);
-                        if (more.IsVisible)
-                        {
-                            var command = columns.Command;
-                            Panel overflow = toolbar.OverflowHost!;
-                            Popup popup = ((Panel)more.Parent!).Children.OfType<Popup>().Single();
-                            more.Focus(NavigationMethod.Tab);
-                            more.IsChecked = true;
-                            await Program.WaitUntilAsync(() => overflow.IsEffectivelyVisible
-                                && TopLevel.GetTopLevel(overflow) is { IsVisible: true },
-                                () => $"Downloads More {mode}/{language}/{width}: checked={more.IsChecked}, "
-                                    + $"visible={more.IsEffectivelyVisible}, popup={popup.IsOpen}, overflow={overflow.IsEffectivelyVisible}, "
-                                    + $"root={TopLevel.GetTopLevel(overflow)?.GetType().Name}, "
-                                    + $"items={string.Join(",", overflow.Children.Select(item => item.Name + "/" + item.IsVisible))}");
-                            Require(overflow.Children.Contains(columns) == columnsOverflow
-                                && overflow.Children.Contains(copy) == copyOverflow
-                                && ReferenceEquals(command, columns.Command), "Overflow duplicated or replaced action commands.");
-                            Control escapeOrigin = overflow;
-                            if (copyOverflow && copy.IsEffectivelyVisible && copy.IsEffectivelyEnabled)
-                            {
-                                await Program.WaitUntilAsync(() => copy.IsFocused,
-                                    () => $"Downloads More Copy URLs focus: mode={mode}/{language}/{width}, focus={window.FocusManager?.GetFocusedElement()}");
-                                escapeOrigin = copy;
-                            }
-                            escapeOrigin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-                            await Program.WaitUntilAsync(() => more.IsChecked != true && more.IsFocused,
-                                () => $"Downloads More Escape: open={more.IsChecked}, focus={window.FocusManager?.GetFocusedElement()}");
-                            if (columnsOverflow)
-                            {
-                                more.IsChecked = true;
-                                // On opening More, its first focusable action is Copy URLs when that action is also reduced.
-                                await Program.WaitUntilAsync(() => columns.IsEffectivelyVisible && columns.IsEffectivelyEnabled
-                                    && (copyOverflow ? copy.IsFocused : columns.IsFocused));
-                                SmokeActionClick.Execute(columns);
-                                ContextMenu? menu = columns.ContextMenu;
-                                Require(menu is { IsOpen: true } && menu.Items.OfType<MenuItem>().Any(),
-                                    "Overflow did not open column choices.");
-                                menu!.Close();
-                                // The column picker returns keyboard input to the table it arranges.
-                                await Program.WaitUntilAsync(() => grid.IsKeyboardFocusWithin,
-                                    () => $"Downloads column picker close: focus={window.FocusManager?.GetFocusedElement()}");
-                                more.IsChecked = false;
-                            }
-                        }
+                        menu.ShowAt(intake);
+                        await Program.WaitUntilAsync(() => copy.IsEffectivelyVisible && copy.IsEffectivelyEnabled);
+                        Require(copy.Focus(NavigationMethod.Tab), "The intake menu copy action cannot receive keyboard focus.");
+                        copy.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                        await Program.WaitUntilAsync(() => !menu.IsOpen);
                         Program.CaptureWindow(window, "smoke-download-header-" + mode.ToLowerInvariant() + "-" + language
                             + "-" + theme.Key.ToString()!.ToLowerInvariant() + "-" + (width == 1380 ? "wide" : "minimum") + ".png");
                     }

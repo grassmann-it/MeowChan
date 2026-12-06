@@ -7,7 +7,6 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
-using Ursa.Controls;
 
 namespace MeowChan;
 
@@ -31,15 +30,10 @@ public partial class ArchivePage
                 Texts.Language))) return;
         CloseReaderThreadMenu();
         LocalizeReaderFindOptions();
-        WorkViewPresenter.ApplyToolBar(ReaderToolbar, view);
-        foreach (Button button in new Button[] { ReaderFindOpen, ReaderThreadOpen })
-            if (WorkViewElement.GetId(button) is { } id && !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, id))
-                ToolBar.SetOverflowMode(button, OverflowMode.Never);
+        WorkViewPresenter.ApplyToolBar(ReaderToolbar, view, menuOnly: true, usePolicyOrder: true);
         foreach (Button button in new Button[] { ReaderThreadInfoOpen, ReaderThreadDayOpen, ReaderTagsOpen, ArchiveCurrentThreadFavorite, ExportArchiveButton })
             ActionToolBar.SetOmitted(button, InReaderThreadMenu(button));
-        RefreshReaderToolbarLabels();
-        ReaderToolbar.DirectHost?.InvalidateMeasure();
-        ReaderToolbar.InvalidateMeasure();
+        ReaderToolbar.InvalidateLabelWidths();
         RefreshMediaSidebarToggle();
         // R6: a filter that narrows the saved media, or the latest-versions-only scope, is a state and stays on the bar.
         WorkViewPresenter.ApplyToolBar(ReaderMediaTools, view, nonDefaultState: item =>
@@ -55,23 +49,9 @@ public partial class ArchivePage
     private static bool InReaderThreadMenu(Button button) => WorkViewElement.GetId(button) is { } id
         && !PinnedToBar("ReaderToolbar", id);
 
-    private void RefreshReaderToolbarLabels()
-    {
-        double width = ReaderToolbar.Bounds.Width;
-        ToolbarLayout layout = ToolbarCustomization.Current.For("ReaderToolbar");
-        bool allIcons = layout.Labels == ToolbarLabels.Icons;
-        bool changed = false;
-        foreach (Button button in new Button[] { ReaderFindOpen, ReaderThreadOpen, ArchiveOpenGallery, ArchiveReadPosts, ReaderSettingsOpen, ArchiveReaderFullscreen })
-        {
-            bool core = ReferenceEquals(button, ReaderFindOpen) || ReferenceEquals(button, ReaderThreadOpen) || ReferenceEquals(button, ArchiveOpenGallery);
-            bool icons = allIcons || width > 0 && width < (core ? 500 : 680);
-            if (button.Classes.Contains(ToolbarBarPresenter.IconsOnlyClass) == icons) continue;
-            button.Classes.Set(ToolbarBarPresenter.IconsOnlyClass, icons);
-            ActionToolBarPanel.ForgetBarWidth(button);
-            changed = true;
-        }
-        if (changed) ReaderToolbar.DirectHost?.InvalidateMeasure();
-    }
+    private void InitializeReaderLabelTiers() => ReaderToolbar.UseLabelTiers(
+        (ArchiveReadPosts, 1), (ArchiveOpenGallery, 1), (ReaderSettingsOpen, 1),
+        (ReaderLeadingSidebarToggles, 2), (ReaderSidebarToggles, 2), (ReaderFindOpen, 3), (ReaderThreadOpen, 3));
 
     private Button _readerSearchOptions = null!;
     private StackPanel _readerSearchOptionRows = null!;

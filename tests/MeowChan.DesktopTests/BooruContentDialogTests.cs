@@ -60,9 +60,15 @@ public sealed class BooruContentDialogTests
     private static async Task<BooruContentDialog> EditContentAsync(MainWindow window, BooruPage page)
     {
         window.UpdateLayout();
-        Button edit = ById<Button>(page.View.Header, "BooruContentSettings");
-        Assert.True(edit.IsEffectivelyEnabled);
-        Click(edit);
+        Button more = ById<Button>(page.View.Header, "BooruMore");
+        Assert.Same(window, TopLevel.GetTopLevel(more));
+        Assert.True(more.IsEffectivelyVisible && more.IsEffectivelyEnabled);
+        Click(more);
+        ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
+        Assert.True(menu.IsOpen);
+        MenuItem edit = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "BooruContentSettings");
+        Assert.True(edit.IsEffectivelyEnabled && edit.Command!.CanExecute(edit.CommandParameter));
+        edit.Command!.Execute(edit.CommandParameter);
         await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<BooruContentDialog>().Any(dialog => dialog.IsVisible),
             "the content rules dialog");
         return Assert.Single(window.OwnedWindows.OfType<BooruContentDialog>());
@@ -104,13 +110,13 @@ public sealed class BooruContentDialogTests
         Assert.Equal(BooruPostClaimRating.Sensitive, content.Snapshot.Settings.MaximumRating);
         Assert.Equal(BooruPreviewTreatment.Blur, content.Snapshot.Settings.SensitivePreviewTreatment);
         Assert.Equal("cat", content.Snapshot.Settings.GlobalBlacklist);
-        ComboBox quick = ById<ComboBox>(page.View.Header, "BooruContentProfileQuickSelect");
-        await BooruTestSupport.WaitAsync(() => quick.IsEffectivelyEnabled && quick.IsEffectivelyVisible && quick.SelectedIndex == 1,
-            "the new preset is selected in the quick picker");
         window.PlatformImpl!.Activated?.Invoke();
-        quick.SelectedIndex = 0;
+        MenuItem profiles = BooruReviewTestPlatform.OpenContentProfiles(page.View.Header);
+        MenuItem active = Assert.Single(profiles.Items.OfType<MenuItem>(), item => item.IsChecked);
+        Assert.Equal("Shared screen", active.Header);
+        BooruReviewTestPlatform.ProfileChoice(profiles, BooruContentProfileStore.DefaultProfileId).Command!.Execute(null);
         await BooruTestSupport.WaitAsync(() => content.Snapshot.ActiveProfileId == BooruContentProfileStore.DefaultProfileId,
-            "the quick picker restored the original live content ceiling");
+            "the page menu restored the original live content ceiling");
         Assert.Equal(BooruPostClaimRating.General, content.Snapshot.Settings.MaximumRating);
         Assert.Equal(BooruPreviewTreatment.Show, content.Snapshot.Settings.SensitivePreviewTreatment);
         Assert.Equal("cat", content.Snapshot.Settings.GlobalBlacklist);
@@ -349,15 +355,7 @@ public sealed class BooruContentDialogTests
 
         const string repaired = """{"schemaVersion":1,"revision":2,"settings":{"maximumRating":"general","globalBlacklist":"cat","sourceBlacklists":[]}}""";
         await File.WriteAllTextAsync(path, repaired);
-        window.UpdateLayout();
-        Button edit = ById<Button>(page.View.Header, "BooruContentSettings");
-        Assert.Same(window, TopLevel.GetTopLevel(edit));
-        Assert.True(edit.IsEffectivelyVisible);
-        Assert.True(edit.IsEffectivelyEnabled);
-        Click(edit);
-        await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<BooruContentDialog>().Any(dialog => dialog.IsVisible),
-            "the content rules dialog");
-        BooruContentDialog dialog = Assert.Single(window.OwnedWindows.OfType<BooruContentDialog>());
+        BooruContentDialog dialog = await EditContentAsync(window, page);
         Assert.Equal(Texts.T("booru.content.general"), ById<ComboBox>(dialog, "BooruContentMaximum").SelectedItem);
         TextBox blacklist = ById<TextBox>(dialog, "BooruContentBlacklist");
         Assert.Equal("cat", blacklist.Text);

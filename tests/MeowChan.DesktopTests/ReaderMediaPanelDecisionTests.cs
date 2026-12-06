@@ -74,7 +74,7 @@ public sealed class ReaderMediaPanelDecisionTests
             Assert.Same(edit, editorAnchor);
             Assert.IsType<PanelCloseButton>(sidebar.Close);
             Assert.Equal(1, sidebar.Close.Opacity);
-            Assert.Equal(32, sidebar.Close.Bounds.Width, 0.5);
+            Assert.Equal(28, sidebar.Close.Bounds.Width, 0.5);
             Assert.True(sidebar.Close.IsHitTestVisible);
         }
         finally { window.Close(); }

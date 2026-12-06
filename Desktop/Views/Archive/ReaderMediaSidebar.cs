@@ -40,6 +40,7 @@ internal static partial class ReaderMediaSidebarRules
     internal const double PostsMinimumWidth = 480;
     internal const double SplitterWidth = 6;
     internal const double MaximumReaderWidthFraction = 0.55;
+    private const double WidthHysteresis = 32;
 
     /// <summary>
     /// The archive view keeps a gap of this width on each side of the splitter beside the posts card (as the archive split does between
@@ -65,11 +66,13 @@ internal static partial class ReaderMediaSidebarRules
         options.Mode == ReaderMediaClickMode.Gallery;
 
     /// <summary>
-    /// Shown when switched on for this view (<see cref="IsOn"/>) and only while the reader is at least the configured width. An unknown
-    /// width (not laid out yet) counts as wide enough, so opening the reader does not lay the posts out twice.
+    /// Shown when switched on for this view (<see cref="IsOn"/>) and the host's width allows the sidebar.
     /// </summary>
+    internal static bool IsShown(ReaderMediaPreferences media, bool largeReader, bool collapsedByWidth) =>
+        IsOn(media, largeReader) && !collapsedByWidth;
+
     internal static bool IsShown(ReaderMediaPreferences media, bool largeReader, double readerWidth) =>
-        IsOn(media, largeReader) && !IsCollapsedByWidth(media, readerWidth);
+        IsShown(media, largeReader, IsCollapsedByWidth(media, readerWidth));
 
     /// <summary>
     /// The sidebar switch (View option, Primary+Shift+M and × in the sidebar) acts on the view it is used in: in the large reader it
@@ -82,13 +85,19 @@ internal static partial class ReaderMediaSidebarRules
         return IsOn(media, largeReader: false) ? media with { SidebarAlways = false } : media with { Sidebar = true, SidebarAlways = true };
     }
 
-    /// <summary>The earlier of the saved threshold and the width at which the configured sidebar occupies its allowed share.</summary>
-    internal static double MinimumReaderWidth(ReaderMediaPreferences media) =>
-        Math.Min(media.Clamped().SidebarMinimumReaderWidth, ClampWidth(media.SidebarWidth) / MaximumReaderWidthFraction);
+    /// <summary>The nominal width threshold, offset by 32 dip in the direction needed to leave the current state.</summary>
+    internal static double MinimumReaderWidth(ReaderMediaPreferences media, bool? currentlyCollapsed = null)
+    {
+        double nominal = Math.Min(media.Clamped().SidebarMinimumReaderWidth, ClampWidth(media.SidebarWidth) / MaximumReaderWidthFraction);
+        return currentlyCollapsed switch { true => nominal + WidthHysteresis, false => nominal - WidthHysteresis, null => nominal };
+    }
 
-    /// <summary>Whether the configured sidebar would need more than its allowed share of the reader.</summary>
-    internal static bool IsCollapsedByWidth(ReaderMediaPreferences media, double readerWidth) =>
-        double.IsFinite(readerWidth) && readerWidth > 0 && readerWidth < MinimumReaderWidth(media);
+    /// <summary>Resolves automatic collapse from the full host width, retaining the current decision inside the band.</summary>
+    internal static bool IsCollapsedByWidth(ReaderMediaPreferences media, double readerWidth, bool? currentlyCollapsed = null)
+    {
+        if (!double.IsFinite(readerWidth) || readerWidth <= 0) return currentlyCollapsed ?? false;
+        return readerWidth < MinimumReaderWidth(media, currentlyCollapsed);
+    }
 
     /// <summary>A dragged width as the setting stores it: whole pixels within the setting's bounds.</summary>
     internal static int ClampWidth(double width) => double.IsFinite(width)

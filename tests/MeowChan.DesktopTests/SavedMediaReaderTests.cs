@@ -47,6 +47,51 @@ public sealed class SavedMediaReaderTests
     ];
 
     [Fact]
+    public void TheShellAnnouncesTheCurrentTabAndNamesTheReaderThread() => RunWithShell(async (page, window, _, _) =>
+    {
+        var tabs = window.FindControl<WorkspaceNavigationTabs>("WorkspaceNavigationButtons")!;
+        var downloads = window.FindControl<WorkspaceNavigationTab>("DownloadsNavigationButton")!;
+        var archive = window.FindControl<WorkspaceNavigationTab>("ArchiveNavigationButton")!;
+        var more = window.FindControl<WorkspaceNavigationTab>("ToolsNavigationButton")!;
+        AutomationPeer tabsPeer = ControlAutomationPeer.CreatePeerForElement(tabs);
+        AutomationPeer downloadsPeer = ControlAutomationPeer.CreatePeerForElement(downloads);
+        AutomationPeer archivePeer = ControlAutomationPeer.CreatePeerForElement(archive);
+        var selection = Assert.IsAssignableFrom<ISelectionProvider>(tabsPeer);
+        var archiveItem = Assert.IsAssignableFrom<ISelectionItemProvider>(archivePeer);
+        Assert.Equal(AutomationControlType.Tab, tabsPeer.GetAutomationControlType());
+        Assert.Equal(AutomationControlType.TabItem, archivePeer.GetAutomationControlType());
+
+        ArchivedThreadView current = page.CurrentThread!;
+        Assert.Equal(current.DisplayTitle + " – Archive – MeowChan", window.Title);
+        ArchivedThreadView renamed = new(current.Summary with { Title = "Another captured subject" }, current.GetPosts(), current.MediaDirectories);
+        await page.LoadThreadAsync(current.Summary.Id, preparedThread: renamed);
+        Assert.Equal("Another captured subject – Archive – MeowChan", window.Title);
+
+        page.CloseReaderRequested!.Invoke();
+        Layout(window);
+        Assert.Equal("Downloads – MeowChan", window.Title);
+        Assert.Same(downloadsPeer, Assert.Single(selection.GetSelection()));
+        Assert.False(archiveItem.IsSelected);
+        archiveItem.Select();
+        Layout(window);
+        Assert.Equal(MainWindow.WorkspacePage.Archive, window.SelectedPage);
+        Assert.True(window.Title.EndsWith("Archive – MeowChan", StringComparison.Ordinal));
+        Assert.True(archiveItem.IsSelected);
+        Assert.Same(selection, archiveItem.SelectionContainer);
+        Assert.Same(archivePeer, Assert.Single(selection.GetSelection()));
+        Assert.Contains(Texts.T("archive.description"), Assert.IsType<string>(ToolTip.GetTip(archive)));
+
+        await window.SetFooterPageVisibleAsync("archive", false);
+        Layout(window);
+        Assert.False(archive.IsVisible);
+        AutomationPeer proxy = Assert.Single(selection.GetSelection());
+        Assert.Same(ControlAutomationPeer.CreatePeerForElement(more), proxy);
+        Assert.Equal(AutomationControlType.TabItem, proxy.GetAutomationControlType());
+        Assert.True(Assert.IsAssignableFrom<ISelectionItemProvider>(proxy).IsSelected);
+        Assert.Contains("Archive", proxy.GetName());
+    });
+
+    [Fact]
     public void NavigationModesFollowTheReaderTabAndAutoRevealsThenHides() => RunWithShell(async (page, window, host, _) =>
     {
         long now = 0;

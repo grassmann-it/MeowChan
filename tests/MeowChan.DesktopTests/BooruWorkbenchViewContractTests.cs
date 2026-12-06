@@ -154,7 +154,7 @@ public sealed class BooruWorkbenchViewContractTests
 
     private static T SearchControl<T>(BooruWorkbenchView view, string name) where T : Control
     {
-        return Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == name);
+        return Assert.Single(view.GetLogicalDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == name);
     }
 
     private static void Click(Button button)

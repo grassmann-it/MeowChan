@@ -65,8 +65,6 @@ public sealed class BottomDockTabStripPolishTests : IDisposable
 
         string[] actionNames =
         [
-            "BottomDockExpand",
-            "BottomDockRail",
             "BottomDockHalf",
             "BottomDockFull",
             "BottomDockClose"
@@ -81,20 +79,19 @@ public sealed class BottomDockTabStripPolishTests : IDisposable
             Assert.Equal(VerticalAlignment.Center, action.VerticalAlignment);
         }
 
-        // Rail mode: Expand button is 28x28 with 2 DIP clearance top and bottom inside the 32 DIP strip.
+        // The rail keeps one close action with 2 DIP clearance inside the 32 DIP strip.
         Assert.Equal(BottomDockPlan.RailHeight, strip.Bounds.Height, 0.5);
-        AssertActionClearance(strip, Find<Button>(host, "BottomDockExpand"));
+        AssertActionClearance(strip, Find<Button>(host, "BottomDockClose"));
 
         // Half (Pinned) mode: active Half action and visible open actions are 28x28 with 2 DIP clearance.
         host.Open();
         Settle(window);
-        Button rail = Find<Button>(host, "BottomDockRail");
         Button half = Find<Button>(host, "BottomDockHalf");
         Button full = Find<Button>(host, "BottomDockFull");
         Button close = Find<Button>(host, "BottomDockClose");
         Assert.Contains("bottom-dock-action-active", half.Classes);
         Assert.DoesNotContain("bottom-dock-action-active", full.Classes);
-        foreach (Button button in new[] { rail, half, full, close })
+        foreach (Button button in new[] { half, full, close })
             AssertActionClearance(strip, button);
 
         // Full mode: Full becomes active and keeps 2 DIP clearance.
@@ -201,7 +198,7 @@ public sealed class BottomDockTabStripPolishTests : IDisposable
             Assert.Equal(BottomDockPlan.RailHeight, strip.Bounds.Height, 0.5);
             Assert.Equal(WorkspaceMetrics.Space12 + firstButton.BorderThickness.Left, firstTitle.TranslatePoint(default, strip)!.Value.X, 0.5);
 
-            foreach (string actionName in new[] { "BottomDockRail", "BottomDockHalf", "BottomDockFull", "BottomDockClose" })
+            foreach (string actionName in new[] { "BottomDockHalf", "BottomDockFull", "BottomDockClose" })
             {
                 Button action = Find<Button>(host, actionName);
                 AssertActionClearance(strip, action);

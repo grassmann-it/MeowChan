@@ -149,7 +149,7 @@ public partial class ArchivePage : UserControl
 
     public ArchivePage()
     {
-        InitializeComponent(); InitializeThreadFind(); InitializeReaderThreadInfo(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeTransferPreview(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle(); InitializeToolbarCustomization();
+        InitializeComponent(); InitializeThreadFind(); InitializeReaderThreadInfo(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeArchiveHeaderCommands(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle(); InitializeToolbarCustomization();
         // GridSplitter handles the pointer release internally and raises DragCompleted at the end of a drag.
         ArchiveSplitter.DragCompleted += async (_, _) => await SaveArchiveSplitAsync();
         // Navigation scrolls explicitly; selection must not re-anchor while media is loading.
@@ -158,6 +158,7 @@ public partial class ArchivePage : UserControl
         InitializeReaderInteraction(); InitializeQuotePreview(); InitializeUnreadLine(); InitializeReaderUpdates(); InitializeReadingPositionInput(); InitializePostBookmarks();
         InitializePaginationFocus();
         InitializeArchivePresentation();
+        InitializeArchiveHeaderLabelTiers();
         InitializeFilterSurface();
         InitializeArchiveWorkView();
         InitializeArchiveMediaCounts();
@@ -628,19 +629,10 @@ public partial class ArchivePage : UserControl
         UpdateArchiveSelectHint();
         ArchiveContentTabs.IsVisible = _thread != null;
         ArchiveReaderTitle.Text = _thread?.DisplayTitle ?? string.Empty;
-        string status = _thread?.Summary.LastCapturedAt is DateTimeOffset captured
-            ? Texts.Count("archive.captured", _thread.PostCount, TimestampText.List(captured), _thread.PostCount)
-            : _thread != null ? Texts.T("archive.mediaOnly") : string.Empty;
-        if (_thread != null)
-            status += " · " + Texts.T(_thread.Summary.SourceState switch
-            {
-                ThreadSourceState.Archived => "archive.sourceArchived",
-                ThreadSourceState.NotFound => "archive.sourceMissing",
-                _ => "archive.sourceActive"
-            });
+        DateTimeOffset now = DateTimeOffset.Now;
         ReaderPostProjection? projection = _thread != null ? ResolveProjection(out _) : null;
         ValidateReaderReference();
-        ArchiveReaderStatus.Text = status + ReaderViewStatus(projection);
+        RefreshReaderHeaderMetadata(ReaderViewStatus(projection), now);
         UpdateReaderThumbnailsNotice();
         CancelInlineReplies();
         SwitchReplyCountSnapshot();
@@ -659,7 +651,7 @@ public partial class ArchivePage : UserControl
             ArchivedThreadView current = _thread;
             DateTimeOffset? openingPostAt = openingPost != null && current.FindPostIndex(openingPost) is >= 0 and var openingIndex
                 ? current.Posts[openingIndex].PostedAt : null;
-            PostRowContext context = new(current, openingPost, openingPostAt, DateTimeOffset.Now, unreadCarrier, unreadCount,
+            PostRowContext context = new(current, openingPost, openingPostAt, now, unreadCarrier, unreadCount,
                 _readerView.HideMedia, projection?.IsOrdered == true, _mediaRead, _postInteraction);
             ReaderPostRows? posts = projection == null ? null : new(projection, entry => BuildPostRow(entry, context));
 
@@ -855,7 +847,7 @@ public partial class ArchivePage : UserControl
         UpdateResultsExportAction(ready);
         ExportArchiveButton.IsEnabled = ready && _selectedThread != null && !_exportRunning;
         UpdateQuoteHistoryActions();
-        RefreshArchiveButton.IsEnabled = readReady;
+        RefreshArchiveButton.IsEnabled = CanRefreshArchive;
         PreviousThreadsButton.IsEnabled = readReady && _listOffset > 0;
         NextThreadsButton.IsEnabled = readReady && _listOffset + _archivePageSize < _listTotal;
         ArchiveOpenGallery.IsEnabled = ready && _selectedThread != null;
@@ -1238,15 +1230,9 @@ public partial class ArchivePage : UserControl
         _archiveFavoritesOnly = favoritesOnly;
         RenderMedia();
     }
-    private async void OnArchiveLayoutClick(object? sender, RoutedEventArgs e)
+    internal async Task SetArchiveViewAsync(string layout)
     {
-        string layout = sender == Control<Button>("ArchiveLayoutTable") ? "Table" : "List";
-        if (_archiveLayout == layout)
-        {
-            // A selected toggle remains selected when it is clicked again.
-            UpdateLayoutMode();
-            return;
-        }
+        if (_ended || _archiveLayout == layout) return;
         ArchiveLayoutPreference = layout;
         RestoreArchiveSelection(ArchiveVisibleRows);
         await PersistArchiveViewAsync();
@@ -1277,14 +1263,12 @@ public partial class ArchivePage : UserControl
             _readerChangesBaseline = null;
             _readerChangesDialog?.Close();
             ClearBookmarkHighlight();
+            CloseReaderBookmarks(restoreFocus: false);
         }
         bool narrow = !CanShowArchivePreviewBesideList;
         bool compact = Bounds.Height > 0 && Bounds.Height < 500;
-        ArchivePageHeader.IsVisible = !(_showReader && narrow);
         ArchiveRoot.Margin = new Thickness(compact ? 8 : 12);
         ArchiveRoot.RowSpacing = compact ? 6 : 8;
-        ArchiveSubtitle.IsVisible = Bounds.Height >= 650;
-        ToolTip.SetTip(ArchiveReaderStatus, Texts.T("archive.partial"));
         Grid split = ArchiveSplit;
         // Keep the wide split stable before the first selection. Reflowing the list
         // after a click moves rows under the pointer and breaks rapid Ctrl selection.
@@ -1308,11 +1292,8 @@ public partial class ArchivePage : UserControl
         ArchiveThreads.IsVisible = _archiveLayout == "List";
         ArchiveThreadTable.IsVisible = _archiveLayout == "Table";
         ArchiveThreadColumnsButton.IsVisible = _archiveLayout == "Table";
-        ArchiveLayoutList.IsChecked = _archiveLayout == "List";
-        ArchiveLayoutTable.IsChecked = _archiveLayout == "Table";
         ArchiveBackButton.IsVisible = narrow && !_largeReader;
         RefreshThreadListToggle();
-        if (listOff != _readerExpandShowsContinuation) ApplyReaderExpandCommand();
         RefreshArchiveResultActions();
     }
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -1364,8 +1345,8 @@ public partial class ArchivePage : UserControl
     // get theirs from CommandBindings in Localize.
     private void InitializeReaderToolbarIcons()
     {
-        CommandBindings.ShowIconBeforeText(ReaderTagsOpen, CommandCatalog.Get("thread.tags").Icon, closeWhenChecked: true);
-        CommandBindings.ShowIconBeforeText(ReaderFindOpen, CommandCatalog.Get("reader.find").Icon, closeWhenChecked: true);
+        CommandBindings.ShowIconBeforeText(ReaderTagsOpen, CommandCatalog.Get("thread.tags").Icon);
+        CommandBindings.ShowIconBeforeText(ReaderFindOpen, CommandCatalog.Get("reader.find").Icon);
         // RL1: "Thread" is file-text (it is "in the thread" everywhere), the gear has the accent dot for an active view filter; the eye is Read's.
         CommandBindings.ShowIconBeforeText(ReaderThreadOpen, "file-text");
         AddReaderMenuChevron(ReaderThreadOpen);
@@ -1373,19 +1354,18 @@ public partial class ArchivePage : UserControl
         CommandBindings.ShowIconBeforeText(ReaderUnreadReturn, CommandCatalog.Get("reader.history-back").Icon);
         CommandBindings.ShowIconBeforeText(ReaderSkipUnavailableGroupMember, CommandCatalog.Get("reader.skip-unavailable-group-member").Icon);
         InitializeToolButtonIcons();
+        InitializeReaderLabelTiers();
     }
 
     // R15: "Thread" opens a menu, not an action; the small chevron after its label says so (the settings gear opens a popover and has none).
-    private static void AddReaderMenuChevron(Button button)
+    internal static void AddReaderMenuChevron(Button button)
     {
         Avalonia.Controls.Templates.IDataTemplate? labelled = button.ContentTemplate;
         if (labelled == null) return;
         button.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
         {
             Avalonia.Controls.Shapes.Path chevron = MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron();
-            chevron.Width = chevron.Height = 10;
-            chevron.Margin = new Thickness(4, 0, 0, 0);
-            chevron.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+            chevron.Margin = new Thickness(MeowChan.Desktop.Controls.WorkspaceIcons.ChevronGap, 0, 0, 0);
             StackPanel panel = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
             if (labelled.Build(content) is { } label) panel.Children.Add(label);
             panel.Children.Add(chevron);
@@ -1396,6 +1376,8 @@ public partial class ArchivePage : UserControl
     private void Localize()
     {
         DismissReaderThreadInfo();
+        string unpin = Texts.T("reader.reference.unpin");
+        ReaderReferenceClose.Localize(unpin, unpin);
         foreach (Control control in this.GetLogicalDescendants().Concat(ArchiveReaderPane.GetLogicalDescendants()).OfType<Control>().Distinct())
         {
             if (control.Tag is not string key || !control.Classes.Contains("localized")
@@ -1415,8 +1397,6 @@ public partial class ArchivePage : UserControl
         LocalizeSearch();
         LocalizeEmptyState();
         UpdateArchiveEmptyState();
-        Control<Button>("ArchiveLayoutList").Content = Texts.T("gallery.list");
-        Control<Button>("ArchiveLayoutTable").Content = Texts.T("gallery.table");
         RefreshArchiveResultActions();
         LocalizeArchiveColumns();
         UpdateArchiveReadingPlaceRows(ArchiveVisibleRows);
@@ -1428,7 +1408,7 @@ public partial class ArchivePage : UserControl
         CommandBindings.Apply(NextReferences, "pagination.next", iconOnly: true);
         CommandBindings.Apply(ArchiveHistoryBack, "reader.history-back", iconWithLabel: true);
         CommandBindings.Apply(ArchiveHistoryForward, "reader.history-forward", iconWithLabel: true);
-        CommandBindings.Apply(ArchiveReaderFullscreen, "window.fullscreen", iconWithLabel: true);
+        CommandBindings.Apply(ArchiveReaderFullscreen, "window.fullscreen", iconOnly: true);
         ApplyReaderCloseLabel();
         CommandBindings.Apply(ArchiveOpenGallery, "gallery.open", NoThreadSelectedReason, iconWithLabel: true);
         ApplyReaderExpandCommand();
@@ -1461,6 +1441,7 @@ public partial class ArchivePage : UserControl
         UpdateReaderNavigation();
         UpdateActions();
         RefreshMediaSidebarToggle();
+        ReaderToolbar.InvalidateLabelWidths();
     }
     private void Message(string text, bool error = false) => OperationMessage("action", text, error);
     private T Control<T>(string name) where T : Control => this.FindControl<T>(name)!;
@@ -1493,6 +1474,7 @@ public partial class ArchivePage : UserControl
         StopObservingReaderMediaKeys();
         _ = DisposeArchiveMediaCountsAsync();
         EndArchiveCleanupLifetime();
+        EndArchiveHeaderCommands();
         EndTransferPreviewLifetime();
         EndTransferExportLifetime();
         EndUrlTextExportLifetime();

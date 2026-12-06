@@ -138,7 +138,6 @@ public sealed class ComboBoxThemeQuickWinTests
             double bodySize = Assert.IsType<double>(window.FindResource(variant, "Workspace.Type.Body.Size"));
             Color text = ColorOf(window.FindResource(variant, "Workspace.Text"));
             Color muted = ColorOf(window.FindResource(variant, "Workspace.Muted"));
-            Color accent = ColorOf(window.FindResource(variant, "Workspace.Accent"));
 
             Assert.Equal(bodySize, combo.FontSize);
             Assert.Equal(bodySize, prefixed.FontSize);
@@ -146,34 +145,48 @@ public sealed class ComboBoxThemeQuickWinTests
             Assert.True(IsHandCursor(combo.Cursor), "Enabled ComboBox must use a Hand cursor.");
 
             PathIcon glyph = Part<PathIcon>(combo, "DropDownGlyph");
+            foreach (ComboBox selector in new ComboBox[] { combo, prefixed })
+            {
+                var chevron = Assert.Single(Part<PathIcon>(selector, "DropDownGlyph").GetVisualDescendants()
+                    .OfType<Avalonia.Controls.Shapes.Path>());
+                Assert.Equal(new Size(12, 12), chevron.Bounds.Size);
+                Assert.Equal(1.5, chevron.StrokeThickness);
+                Assert.Equal(Stretch.None, chevron.Stretch);
+            }
             Assert.Equal(muted, ColorOf(glyph.Foreground));
             Assert.Equal(RelativePoint.Center, glyph.RenderTransformOrigin);
             Assert.Null(glyph.RenderTransform);
 
             SetPseudoClass(combo, ":pointerover", true);
             Settle(window);
-            Assert.Equal(text, ColorOf(glyph.Foreground));
+            AssertState("ComboBoxSelectorPointeroverBorderBrush");
             SetPseudoClass(combo, ":pointerover", false);
 
             SetPseudoClass(combo, ":focus", true);
             Settle(window);
-            Assert.Equal(accent, ColorOf(glyph.Foreground));
+            AssertState("ComboBoxSelectorFocusBorderBrush");
             SetPseudoClass(combo, ":focus", false);
 
             SetPseudoClass(combo, ":pressed", true);
             Settle(window);
-            Assert.Equal(accent, ColorOf(glyph.Foreground));
+            AssertState("ComboBoxSelectorPressedBorderBrush");
             SetPseudoClass(combo, ":pressed", false);
 
             combo.IsDropDownOpen = true;
             Settle(window);
-            Assert.Equal(accent, ColorOf(glyph.Foreground));
+            AssertState("ComboBoxSelectorPressedBorderBrush");
             AssertRotated180(glyph);
 
             combo.IsDropDownOpen = false;
             Settle(window);
             Assert.Equal(muted, ColorOf(glyph.Foreground));
             Assert.Null(glyph.RenderTransform);
+
+            void AssertState(string borderKey)
+            {
+                Assert.Equal(muted, ColorOf(glyph.Foreground));
+                Assert.Equal(ColorOf(window.FindResource(variant, borderKey)), ColorOf(Part<Border>(combo, "Background").BorderBrush));
+            }
         });
 
     [Theory, InlineData(false), InlineData(true)]

@@ -185,9 +185,10 @@ public sealed class MediaSortToolbarContractTests
         {
             foreach (string id in new[] { "media.search", "media.filter.toggle", "media.sort", "media.toolbar.tag-list", "media.toolbar.panel" })
                 Assert.Equal(Presence.Required, WorkViewPolicy.Get(id).For(view));
-            foreach (string id in new[] { "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.managed-images", "media.toolbar.collections", "media.toolbar.trash" })
+            foreach (string id in new[] { "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.collections", "media.toolbar.trash" })
                 Assert.Equal(Presence.Overflow, WorkViewPolicy.Get(id).For(view));
             Assert.Equal(Presence.Direct, WorkViewPolicy.Get("media.toolbar.layout").For(view));
+            Assert.Equal(Presence.Direct, WorkViewPolicy.Get("media.toolbar.managed-images").For(view));
         }
     }
 

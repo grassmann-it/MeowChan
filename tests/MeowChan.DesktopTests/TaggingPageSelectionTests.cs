@@ -26,7 +26,8 @@ public sealed class TaggingPageSelectionTests
         foreach (WorkView view in WorkViewSetting.All)
         {
             page.ApplyWorkView(view);
-            Assert.True(page.ViewToggle.IsEffectivelyVisible);
+            Assert.Contains(page.ListViewAction, page.Actions.Items);
+            Assert.Contains(page.GridViewAction, page.Actions.Items);
             Assert.False(page.SelectionBar.IsEffectivelyVisible);
 
             page.ShownList.SelectedIndex = 0;
@@ -227,11 +228,12 @@ public sealed class TaggingPageSelectionTests
             await BooruTestSupport.WaitAsync(() => footer.IsEffectivelyEnabled, "Tagging navigation is enabled");
             Assert.True(window.ShowTaggingPage());
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
-            Assert.Equal(1, page.ViewToggle.SelectedIndex);
+            Assert.True(page.GridViewAction.IsChecked);
+            Assert.False(page.ListViewAction.IsChecked);
             Assert.Same(page.TileGrid, page.ShownList);
             Assert.Equal("Grid", Config.LoadConfig(profile.Path).TaggingPageView);
 
-            page.ViewToggle.First.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            page.ListViewAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Same(page.List, page.ShownList);
             await BooruTestSupport.WaitAsync(() => host.Config.TaggingPageView == "List", "the list preference is saved");
             Assert.Equal("List", Config.LoadConfig(profile.Path).TaggingPageView);

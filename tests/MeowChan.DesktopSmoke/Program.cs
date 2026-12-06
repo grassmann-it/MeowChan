@@ -1064,7 +1064,10 @@ internal static class Program
         {
             string line = $"AVALONIA [{level}] [{area}] {message}";
             Console.WriteLine(line);
-            if (level >= LogEventLevel.Error || area == "Binding") Errors.Enqueue(line);
+            if (level >= LogEventLevel.Error || area == "Binding"
+                || area == "Layout" && (message.Contains("cycle", StringComparison.OrdinalIgnoreCase)
+                    || message.Contains("loop", StringComparison.OrdinalIgnoreCase)))
+                Errors.Enqueue(line);
         }
     }
 }

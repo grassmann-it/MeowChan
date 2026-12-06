@@ -6,9 +6,7 @@ using MeowChan.Desktop.WorkViews;
 namespace MeowChan.DesktopSmoke;
 
 /// <summary>
-/// WV3: required items stay direct, fixed menu items stay under More, and preferred overflow may use spare room.
-/// Among direct items, width moves the tail of ReaderToolbarKeepVisibleOrder, so HTML export outlasts Thread, Settings
-/// and the history return.
+/// Required items stay direct. Width moves the lowest-priority direct actions into More in their declared order.
 /// </summary>
 internal static class ReaderWorkViewChecks
 {

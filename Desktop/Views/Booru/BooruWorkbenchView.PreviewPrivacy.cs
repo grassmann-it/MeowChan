@@ -13,7 +13,7 @@ namespace MeowChan.Desktop.Booru;
 internal sealed partial class BooruWorkbenchView
 {
     private const string PreviewPrivacyCommand = "booru.preview-privacy";
-    private readonly ToggleButton _previewPrivacyButton = new() { Classes = { "bar-flat" } };
+    private readonly ToggleButton _previewPrivacyButton = new() { Classes = { "bar-flat", "toolbar-toggle" } };
     private BooruWorkspaceContent? _previewContent;
 
     private void InitializePreviewPrivacy()
@@ -25,7 +25,6 @@ internal sealed partial class BooruWorkbenchView
             content.PreviewPresentationChanged += OnPreviewPrivacyChanged;
         }
         AutomationProperties.SetAutomationId(_previewPrivacyButton, "BooruPreviewPrivacy");
-        CommandBindings.EnsureIconBeforeText(_previewPrivacyButton, CommandCatalog.Get(PreviewPrivacyCommand).Icon);
         _previewPrivacyButton.Click += (_, _) => TogglePreviewPrivacy();
         KeyDown += OnPreviewPrivacyKey;
         _mediaSidebar.Treatment = PreviewTreatment;
@@ -52,10 +51,17 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderPreviewPrivacyButton()
     {
+        bool enabled = _previewContent?.PreviewPrivacyEnabled == true;
         _previewPrivacyButton.IsVisible = _previewContent is not null;
-        _previewPrivacyButton.IsChecked = _previewContent?.PreviewPrivacyEnabled == true;
+        _previewPrivacyButton.IsChecked = enabled;
+        string icon = enabled ? "eye-off" : CommandCatalog.Get(PreviewPrivacyCommand).Icon;
+        if (IconButtons.KeyOf(_previewPrivacyButton) != icon)
+        {
+            _privacyLabel.SetIcon(icon);
+            IconButtons.Record(_previewPrivacyButton, icon);
+        }
         string label = Texts.T("booru.previewPrivacy.toggle");
-        _previewPrivacyButton.Content = label;
+        _privacyLabel.Text = label;
         AutomationProperties.SetName(_previewPrivacyButton, label);
         string tip = CommandBindings.Tooltip(PreviewPrivacyCommand, visibleLabel: label, keyContext: "booru");
         ToolTip.SetTip(_previewPrivacyButton, tip);
@@ -70,6 +76,7 @@ internal sealed partial class BooruWorkbenchView
             return;
         }
         if (_closed) return;
+        DismissActionMenus();
         DismissTileHoverPreview();
         RenderPreviewPrivacyButton();
         RenderSearchMemoryActions(_model.Search.View);

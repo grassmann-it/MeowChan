@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
@@ -56,22 +57,35 @@ internal static class ReaderSettingsProbe
         double beforeWidth = window.Width, beforeHeight = window.Height, beforeMinimum = window.MinWidth;
         ActionToolBar bar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
         Button gear = page.FindControl<Button>("ReaderSettingsOpen")!;
+        ToolbarLayoutSet original = ToolbarCustomization.Current;
+        double barWidth = bar.Width;
         try
         {
             window.MinWidth = 0;
             foreach ((string view, double width, bool overflow) in new[]
             {
-                // Simple keeps its gear on the wide toolbar and moves it under More when the row runs out of room.
                 ("Advanced", 1600d, false), ("Simple", 1600d, false), ("Simple", 760d, true),
                 ("Barebones", 1600d, true), ("Barebones", 760d, true)
             })
             {
                 await CloseAsync(page);
+                bar.Width = barWidth;
+                bool responsive = view == "Simple" && overflow;
+                var layout = new ToolbarLayout(ToolbarLabels.Text, [],
+                    overflow && !responsive ? [new("reader.toolbar.settings", ToolbarPlacement.Menu, false)] : []);
+                ToolbarCustomization.Load(original.With("ReaderToolbar", layout).Format());
+                page.ApplyToolbarLayouts();
                 page.ArchiveColumnModePreference = view;
                 window.Width = width; window.Height = 960;
                 await Program.WaitUntilAsync(() => { window.UpdateLayout(); return PresentationChecks.MatchesRequestedSize(window, width, 960); });
                 for (int pass = 0; pass < 3; pass++)
                     await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                if (responsive)
+                {
+                    bar.Width = bar.LabelNeeds[3] - 1;
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    Require(bar.LabelTier == 4, "The constrained reader did not enter its overflow stage.");
+                }
                 Require(page.ReaderWorkView.ToString() == view && (bar.OverflowHost?.Children.Contains(gear) == true) == overflow,
                     $"Unexpected gear route in {view} at {width}: {page.ReaderWorkView}, overflow={bar.OverflowHost?.Children.Contains(gear)}.");
                 if (overflow)
@@ -112,6 +126,9 @@ internal static class ReaderSettingsProbe
         finally
         {
             await CloseAsync(page);
+            ToolbarCustomization.Load(original.Format());
+            page.ApplyToolbarLayouts();
+            bar.Width = barWidth;
             if (bar.More != null) bar.More.IsChecked = false;
             page.ArchiveColumnModePreference = beforeView;
             window.MinWidth = beforeMinimum;

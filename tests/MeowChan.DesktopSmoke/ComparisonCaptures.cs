@@ -246,7 +246,7 @@ internal static class ComparisonCaptures
 
     private static async Task CaptureEmptyAsync(MainWindow window, string fileName)
     {
-        Button copy = window.FindControl<Button>("CopyAllUrlsButton")!;
+        MenuItem copy = window.CopyListUrlsMenuItem;
         WriteEmptyDiagnostics(window, fileName, "before-wait");
         try
         {
@@ -280,7 +280,8 @@ internal static class ComparisonCaptures
 
     // Hidden, not merely disabled: neither on the bar nor under its "More". The toolbar itself stays only for an open inspector.
     private static bool ListToolsHidden(MainWindow window) =>
-        new[] { "DownloadSearchButton", "DownloadsColumnsButton", "CopyAllUrlsButton" }.All(name => !window.FindControl<Button>(name)!.IsVisible)
+        new[] { "DownloadSearchButton", "DownloadsColumnsButton" }.All(name => !window.FindControl<Button>(name)!.IsVisible)
+        && !window.CopyListUrlsMenuItem.IsVisible
         && window.FindControl<ActionToolBar>("WorkspaceListActions")!.IsVisible == window.FindControl<Border>("WorkspaceInspector")!.IsVisible;
 
     // Passive diagnostics only: do not focus, navigate, open popups or alter the scene.
@@ -288,7 +289,7 @@ internal static class ComparisonCaptures
     {
         try
         {
-            Button copy = window.FindControl<Button>("CopyAllUrlsButton")!;
+            MenuItem copy = window.CopyListUrlsMenuItem;
             ActionToolBar toolbar = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
             TextBlock empty = window.FindControl<TextBlock>("ThreadsEmptyState")!;
             Control? action = EmptyAction(window);

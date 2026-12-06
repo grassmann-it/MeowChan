@@ -45,12 +45,16 @@ public sealed class ArchiveDateEditor : UserControl
             if (e.NameScope.Find<DatePickerCalendarView>(DatePickerBase.PART_Calendar) is { } view
                 && e.NameScope.Find<Popup>(DatePickerBase.PART_Popup) is { } popup)
                 _displayCulture = new CalendarDisplayCulture(this, view, popup, day => FirstDayOfWeek = day, () => IsDropdownOpen = false);
-            // Picker.IsReadOnly also disables opening the calendar in Ursa 2.2.
-            // Restrict only its inner text input; manual raw text has its own field.
-            if (e.NameScope.Find<TextBox>("PART_TextBox") is { } text) text.IsReadOnly = true;
+            // The calendar is an icon beside the editable ISO date.
+            if (e.NameScope.Find<TextBox>("PART_TextBox") is { } text)
+            {
+                text.IsReadOnly = true;
+                text.MinWidth = 0;
+                text.Opacity = 0;
+            }
         }
     }
-    private readonly CalendarPicker _calendar = new() { DisplayFormat = "yyyy-MM-dd", NeedConfirmation = true, Width = 138 };
+    private readonly CalendarPicker _calendar = new() { DisplayFormat = "yyyy-MM-dd", NeedConfirmation = true, Width = WorkspaceMetrics.InputHeight, MinWidth = 0 };
     private bool _syncing;
     internal event Action? Edited;
     internal string RawText
@@ -64,12 +68,13 @@ public sealed class ArchiveDateEditor : UserControl
         string pattern = Texts.T("archive.datePattern");
         _raw.PlaceholderText = pattern;
         AutomationProperties.SetName(_raw, label + " (" + pattern + ")");
+        ToolTip.SetTip(_raw, label + " · " + pattern);
         AutomationProperties.SetName(_calendar, label);
         ToolTip.SetTip(_calendar, label);
     }
     public ArchiveDateEditor()
     {
-        Grid panel = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        Grid panel = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4 };
         panel.Children.Add(_raw); panel.Children.Add(_calendar); Grid.SetColumn(_calendar, 1); Content = panel;
         _raw.PropertyChanged += (_, e) =>
         {

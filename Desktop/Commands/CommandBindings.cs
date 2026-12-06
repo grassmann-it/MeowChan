@@ -298,6 +298,9 @@ public static class CommandBindings
     {
         return id switch
         {
+            "archive.post-link" => MeowChan.Desktop.Localization.Texts.T("archive.header.postLink"),
+            "archive.refresh" => MeowChan.Desktop.Localization.Texts.T("archive.refresh"),
+            "archive.back-to-list" => MeowChan.Desktop.Localization.Texts.T("gallery.list"),
             "reader.close" => MeowChan.Desktop.Localization.Texts.T("command.reader.close.compact"),
             "reader.expand" => MeowChan.Desktop.Localization.Texts.T("command.reader.expand.compact"),
             "gallery.open" => MeowChan.Desktop.Localization.Texts.T("command.gallery.open.compact"),
@@ -343,6 +346,15 @@ public static class CommandBindings
             notes.Add(Localization.Texts.T("command." + id + ".tip"));
         else if (!CommandCatalog.HasGenericScope(id) && CommandCatalog.ScopeHint(id) is string scope)
             notes.Add(scope);
+        string? pageDescription = id switch
+        {
+            "navigation.archive" => "archive.description",
+            "navigation.media" => "nav.media.hint",
+            "navigation.sources" => "nav.sources.hint",
+            "navigation.status" => "nav.status.hint",
+            _ => null
+        };
+        if (pageDescription != null) notes.Add(Localization.Texts.T(pageDescription));
         if (CommandCatalog.DialogHint(id) is string dialog) notes.Add(dialog);
         if (!string.IsNullOrWhiteSpace(unavailableReason)) notes.Add(unavailableReason);
         return notes.Count == 0 ? headline : headline + "\n" + string.Join(" · ", notes);

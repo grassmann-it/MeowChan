@@ -130,7 +130,7 @@ internal static class ClipboardChecks
 
         string allUrls = string.Join(Environment.NewLine, window.UrlList.Select(row => row.Url)
             .Concat(window.BoardsList.Select(row => row.Url)).Distinct(StringComparer.Ordinal));
-        Click(window.FindControl<Button>("CopyAllUrlsButton")!);
+        SmokeActionClick.Execute(window.CopyListUrlsMenuItem);
         await WaitUntilAsync(() => clipboard.WriteCount == writes + 3);
         if (clipboard.WrittenText != allUrls)
             throw new InvalidOperationException("Copy all omitted or changed a tracked thread or board URL.");

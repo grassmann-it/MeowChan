@@ -241,7 +241,6 @@ public partial class MainWindow
                 ApplyArchiveModePreferences();
             }
 
-            WorkspaceHeading.IsVisible = WorkViewGate.Visible(WorkspaceHeading, view);
             UpdatePageNavigation();
             DataGrid threads = ThreadsDataGrid;
             _applyingColumnProfile = true;
@@ -347,7 +346,7 @@ public partial class MainWindow
         CommandBindings.Apply(ThreadsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconOnly: true);
-        RefreshCopyListUrlsButton();
+        RefreshCopyListUrlsMenuItem();
         CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", Texts.T("work.retry"));
         // Offers and notices of the shell that carried a word only: the same catalog icons as the rest of the page.
         CommandBindings.EnsureIconBeforeText(ClipboardSuggestionAccept, "plus");
@@ -416,7 +415,7 @@ public partial class MainWindow
         foreach (ThreadRow row in UrlList) row.ApplyUserPriority(priorityFrame.HighPriorityWatches.Contains(row.WatchId));
         SettingsNavigationButton.IsEnabled = SettingsMenuItem.IsEnabled;
         DownloadsNavigationButton.IsEnabled = SettingsMenuItem.IsEnabled;
-        RefreshCopyListUrlsButton();
+        RefreshCopyListUrlsMenuItem();
         RefreshDetailsToggleIcon();
         RefreshWorkspaceStatusText();
         RefreshWorkspaceInspector();
@@ -693,7 +692,6 @@ public partial class MainWindow
             feedbackLayout.ColumnSpacing = feedbackBeside ? 8 : 0;
             shellError.MaxHeight = retainedErrorLayout ? 32 : 64;
             ShellActionErrorBanner.Padding = retainedErrorLayout ? new Thickness(8, 4) : new Thickness(12);
-            WorkspaceHeading.IsVisible = !shortWindow && WorkViewGate.Visible(WorkspaceHeading, view);
             UpdatePageNavigation();
             // All pages and the mode selector remain reachable in compact windows.
             WorkspaceNavigationButtons.IsVisible = true;

@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Xml.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -152,16 +153,14 @@ public sealed class MediaFocusFullscreenTests : IDisposable
 
     // ---- what the page hides ----
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TheFocusModeAlsoHidesTheTitleAndSubtitleKeepsTheCountsInTheFocusRowAndTellsTheShell(bool showSubtitle) =>
+    [Fact]
+    public void FocusModeHidesPageActionsKeepsTheCountsAndTellsTheShell() =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
     {
-        page.ApplyLayout(page.PageLayout with { Subtitle = showSubtitle, StatusLine = true }, save: false);
+        page.ApplyLayout(page.PageLayout with { StatusLine = true }, save: false);
         PageHeader titleBar = InMedia<PageHeader>(page, "MediaTitleBar");
-        TextBlock title = Assert.Single(titleBar.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
-        TextBlock subtitle = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
+        TextBlock heading = InMedia<TextBlock>(page, "MediaAccessibleHeading");
+        TextBlock context = InMedia<TextBlock>(page, "MediaHeaderContext");
         Button managed = InMedia<Button>(page, "MediaMore");
         TextBlock counts = InMedia<TextBlock>(page, "MediaStatus"), focusText = InMedia<TextBlock>(page, "MediaFocusText");
         Control tools = InMedia<Control>(page, "MediaHeaderTools"), status = InMedia<Control>(page, "MediaHeaderStatus");
@@ -209,8 +208,11 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         void AssertPage(bool focused)
         {
             Assert.Equal(!focused, titleBar.IsEffectivelyVisible);
-            Assert.Equal(!focused, title.IsEffectivelyVisible);
-            Assert.Equal(showSubtitle && !focused, subtitle.IsEffectivelyVisible);
+            Assert.Equal(!focused, context.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("nav.media"), AutomationProperties.GetName(heading));
+            Assert.Equal(1, AutomationProperties.GetHeadingLevel(heading));
+            Assert.True(heading.IsEffectivelyVisible);
+            Assert.Equal(0, heading.Bounds.Height);
             Assert.Equal(!focused, managed.IsEffectivelyVisible);
             Assert.Equal(!focused, tools.IsEffectivelyVisible);
             // Selection actions replace the status line until the selection is cleared.

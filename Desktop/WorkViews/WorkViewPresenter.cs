@@ -29,9 +29,10 @@ public static class WorkViewPresenter
 
     /// <summary>As <see cref="ApplyToolBarItem(Control, WorkView, string?, bool)"/>; <paramref name="changed"/> reports any placement change.</summary>
     public static bool ApplyToolBarItem(Control item, WorkView view, string? fallbackId, bool nonDefaultState, out bool changed)
-        => ApplyToolBarItem(item, view, fallbackId, nonDefaultState, false, out changed);
+        => ApplyToolBarItem(item, view, fallbackId, nonDefaultState, false, false, out changed);
 
-    private static bool ApplyToolBarItem(Control item, WorkView view, string? fallbackId, bool nonDefaultState, bool menuOnly, out bool changed)
+    private static bool ApplyToolBarItem(Control item, WorkView view, string? fallbackId, bool nonDefaultState, bool menuOnly,
+        bool usePolicyOrder, out bool changed)
     {
         changed = false;
         string? id = WorkViewElement.GetId(item) ?? fallbackId;
@@ -41,8 +42,10 @@ public static class WorkViewPresenter
         bool omitted = presence == Presence.Hidden;
         // R15: an action the person put under "More" stays a menu entry; it does not come back to the bar when there is room.
         bool preferOverflow = presence == Presence.Overflow && !menuOnly && !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, id);
-        // Read only by toolbars with PrioritizedOverflow: the policy's OverflowOrder (or the person's order, pinned first) is then the one keep-visible order.
-        int priority = ToolbarCustomization.Priority(id, WorkViewPolicy.Get(id).OverflowOrder);
+        // Explicit pins keep precedence. A bar can keep its policy ranks independently of the visual order.
+        int policyOrder = WorkViewPolicy.Get(id).OverflowOrder;
+        int priority = usePolicyOrder && ToolbarCustomization.Current.ChoiceOf(id) is not { Pinned: true }
+            ? policyOrder : ToolbarCustomization.Priority(id, policyOrder);
         if (ToolBar.GetOverflowMode(item) != mode) { ToolBar.SetOverflowMode(item, mode); changed = true; }
         if (ActionToolBar.GetOmitted(item) != omitted) { ActionToolBar.SetOmitted(item, omitted); changed = true; }
         if (item.GetValue(ActionToolBar.PreferOverflowProperty) != preferOverflow)
@@ -63,13 +66,13 @@ public static class WorkViewPresenter
 
     /// <summary>A dedicated management menu keeps entries marked Overflow in that menu at any width.</summary>
     internal static bool ApplyToolBar(ActionToolBar toolbar, WorkView view, bool menuOnly, string? fallbackId = null,
-        Func<Control, bool>? nonDefaultState = null)
+        Func<Control, bool>? nonDefaultState = null, bool usePolicyOrder = false)
     {
         bool changed = ToolbarBarPresenter.Apply(toolbar); // R15: the person's order and label mode of this bar
         foreach (object? entry in toolbar.Items.Cast<object?>().ToArray())
         {
             if (entry is not Control item) continue;
-            ApplyToolBarItem(item, view, fallbackId, nonDefaultState?.Invoke(item) == true, menuOnly, out bool itemChanged);
+            ApplyToolBarItem(item, view, fallbackId, nonDefaultState?.Invoke(item) == true, menuOnly, usePolicyOrder, out bool itemChanged);
             changed |= itemChanged;
         }
         if (changed)

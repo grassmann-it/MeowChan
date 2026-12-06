@@ -224,7 +224,7 @@ public sealed class DownloadStatusFilterTests
             RadioButton waitingRow = fixture.Find<RadioButton>("DownloadStatusFilterWaiting");
             RadioButton problemsRow = fixture.Find<RadioButton>("DownloadStatusFilterProblems");
             Control searchBar = fixture.Find<Control>("DownloadSearchBar");
-            Button copy = fixture.Find<Button>("CopyAllUrlsButton");
+            MenuItem copy = fixture.Window.CopyListUrlsMenuItem;
             TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
 
             // Empty session hides the status filter button.

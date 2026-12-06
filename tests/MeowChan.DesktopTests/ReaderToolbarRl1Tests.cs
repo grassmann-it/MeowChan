@@ -38,18 +38,21 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
     {
         XElement[] items = ToolbarItems();
         string[] all = items.Select(Name).ToArray();
-        Assert.Equal(["ArchiveCurrentThreadFavorite", "ReaderSkipUnavailableGroupMember", "ArchiveReadPosts", "ArchiveOpenGallery", "ReaderFindOpen",
+        Assert.Equal(["ReaderLeadingSidebarToggles", "ArchiveCurrentThreadFavorite", "ReaderSkipUnavailableGroupMember", "ArchiveReadPosts", "ArchiveOpenGallery", "ReaderFindOpen",
             "ReaderThreadDayOpen", "ReaderTagsOpen", "ExportArchiveButton", "ReaderThreadInfoOpen", "ReaderThreadOpen", "ReaderSettingsOpen",
             "ReaderUnreadReturn", "ArchiveHistoryBack", "ArchiveHistoryForward", "ArchiveReaderFullscreen", "ReaderSidebarToggles"], all);
         Dictionary<string, int> groups = items.ToDictionary(Name, Group);
-        Assert.All(items.Take(2), item => Assert.Equal(0, Group(item)));
-        Assert.All(items.Skip(2).Take(4), item => Assert.Equal(1, Group(item)));
+        Assert.All(items.Take(3), item => Assert.Equal(0, Group(item)));
+        Assert.All(items.Skip(3).Take(4), item => Assert.Equal(1, Group(item)));
         Assert.Equal(2, groups["ReaderTagsOpen"]); Assert.Equal(2, groups["ExportArchiveButton"]);
         // R15: the thread overview stands with the Thread menu and the gear (the thread group), no longer beside Find.
         Assert.Equal(3, groups["ReaderSettingsOpen"]); Assert.Equal(3, groups["ReaderThreadOpen"]); Assert.Equal(3, groups["ReaderThreadInfoOpen"]);
         Assert.All(items.TakeLast(5), item => Assert.Equal(4, Group(item)));
         Assert.Equal(4, GroupsOf(all, groups).Zip(GroupsOf(all, groups).Skip(1)).Count(pair => pair.First != pair.Second));
-        Assert.Equal(["ArchiveThreadListToggle", "ReaderMediaSidebarToggle"], items[^1].Elements().Select(Name));
+        Assert.Equal("ArchiveThreadListToggle", Name(Assert.Single(items[0].Elements())));
+        Assert.Equal("ReaderMediaSidebarToggle", Name(Assert.Single(items[^1].Elements())));
+        Assert.Equal("Left", items[0].Attributes().Single(att => att.Name.LocalName == "ActionToolBar.PanelSlot").Value);
+        Assert.Equal("Right", items[^1].Attributes().Single(att => att.Name.LocalName == "ActionToolBar.PanelSlot").Value);
     }
 
     private static int[] GroupsOf(string[] names, Dictionary<string, int> groups) => names.Select(name => groups[name]).ToArray();
@@ -83,7 +86,8 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         string source = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs"));
         Assert.Contains("CommandBindings.ShowIconBeforeText(ReaderThreadOpen, \"file-text\");", source);
         string actions = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.EmptyState.cs"));
-        Assert.Contains("CommandBindings.Apply(ArchiveReadPosts, \"reader.expand\", NoThreadSelectedReason, iconWithLabel: true);", actions);
+        Assert.Contains("CommandBindings.ApplyLabeled(ArchiveReadPosts, \"reader.expand\", Texts.T(\"command.reader.expand.compact\")", actions);
+        Assert.Contains("CommandBindings.Tooltip(\"reader.expand\", NoThreadSelectedReason(), Texts.T(\"archive.reader.continue\"), \"reader\")", actions);
         Assert.Contains("const string icon = \"settings\";", File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.QuickSettings.cs")));
         // "file-text" means Thread everywhere; the eye stays the list's "Read posts".
         string[] eye = CommandCatalog.All.Where(entry => entry.Icon == "eye").Select(entry => entry.Id).ToArray();
@@ -155,22 +159,25 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
     {
         Assert.Throws<KeyNotFoundException>(() => WorkViewPolicy.Get("reader.toolbar.view"));
         WorkViewEntry gear = WorkViewPolicy.Get("reader.toolbar.settings");
-        Assert.Equal((Presence.Overflow, Presence.Direct, Presence.Direct), (gear.Barebones, gear.Simple, gear.Advanced));
-        Assert.Null(gear.CommandId);
+        Assert.Equal((Presence.Direct, Presence.Direct, Presence.Direct), (gear.Barebones, gear.Simple, gear.Advanced));
+        Assert.Equal("reader.quick-settings", gear.CommandId);
         WorkViewEntry full = WorkViewPolicy.Get("reader.toolbar.fullscreen");
         Assert.Equal((Presence.Required, Presence.Required, Presence.Required), (full.Barebones, full.Simple, full.Advanced));
         Assert.Equal("window.fullscreen", full.CommandId);
         foreach (WorkView view in WorkViewSetting.All)
             Assert.Equal(OverflowMode.Never,
                 WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("reader.toolbar.fullscreen", view)));
-        // The order a narrow window moves things under More, from the end (owner 14.11., the gear in View's place).
-        Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags", "reader.toolbar.export",
-            "reader.toolbar.thread", "reader.toolbar.thread-info", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward",
-            "reader.toolbar.thread-day"], WorkViewPolicy.ReaderToolbarKeepVisibleOrder);
+        Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"],
+            WorkViewPolicy.ReaderToolbarKeepVisibleOrder.Where(id => WorkViewPolicy.Get(id).Advanced == Presence.Direct));
         // Every bar item of the XAML has its row (the id registry is checked against the page by the work-view tests).
-        string[] ids = ToolbarItems().Where(item => item.Name.LocalName != "SidebarToggleGroup").Select(item => item.Attributes().Single(attribute => attribute.Name.LocalName == "WorkViewElement.Id").Value).ToArray();
+        XElement[] items = ToolbarItems();
+        string[] ids = items.Where(item => item.Name.LocalName != "SidebarToggleGroup").Select(item => item.Attributes().Single(attribute => attribute.Name.LocalName == "WorkViewElement.Id").Value).ToArray();
         Assert.Contains("reader.toolbar.settings", ids);
         Assert.DoesNotContain("reader.toolbar.view", ids);
+        XElement fullscreen = items.Single(item => Name(item) == "ArchiveReaderFullscreen");
+        Assert.Contains("icon-square", ((string)fullscreen.Attribute("Classes")!).Split(' '));
+        Assert.Contains("CommandBindings.Apply(ArchiveReaderFullscreen, \"window.fullscreen\", iconOnly: true);",
+            File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs")));
     }
 
     // ---- the popover ----------------------------------------------------------------------------------------------------------

@@ -3,95 +3,72 @@ using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using MeowChan.Desktop.Booru;
+using MeowChan.PluginSdk;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
-// Tom 05.12.2026 (ux-fable-details-actions): the two quiet Booru gallery toolbar actions ("Open post in browser" and
-// "Open in new window") use GalleryToolbarActionContent like Download, showing their label while the toolbar has room
-// and dropping to their icon when narrow while keeping their tooltip and accessible name.
 [Collection("Localization")]
 public sealed class BooruGalleryToolbarLabelsTests
 {
     [Theory]
-    [InlineData("en")]
-    [InlineData("de")]
-    public void OpenPostAndOpenWindowShowLabelsWhenWideAndDropThemWhenNarrowKeepingNamesAndTooltips(string language)
-        => BooruComponentDispatcher.Run(() =>
+    [InlineData("en", 1920)]
+    [InlineData("de", 800)]
+    public void TheInlineSplitKeepsAUsablePostMenuWhenTheOriginalIsUnavailable(string language, int width) =>
+        BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.SetLanguage(language);
+        BooruUiHarness harness = new();
+        harness.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, number, false,
+                BooruUiFixtures.Post("102", BooruOriginalAccess.NotOffered, preview: false),
+                BooruUiFixtures.Post("103", preview: false))));
+        using BooruPage page = new(harness.Services);
+        Window host = new() { Width = width, Height = 670, Content = page };
+        try
         {
-            using IDisposable platform = BooruReviewTestPlatform.Enter();
-            string previousLanguage = Texts.Language;
-            Texts.SetLanguage(language);
-            try
-            {
-                BooruResultRowView row = new(BooruUiFixtures.Post("102"), Preview: BooruPreviewState.Ready);
-                BooruGalleryToolbar toolbar = new("BooruGallery");
-                toolbar.Present(row, index: 1, count: 3, selected: false);
-                Window host = new() { Width = 1800, Height = 120, Content = toolbar };
-                try
-                {
-                    host.Show();
-                    Dispatcher.UIThread.RunJobs();
-                    host.UpdateLayout();
+            host.Show();
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Assert.True(page.View.OpenGallery("102"));
+            ContextGestures.Settle(host);
 
-                    Button download = toolbar.Download;
-                    Button openPost = FindButton(toolbar, "BooruGalleryOpenPost");
-                    Button openWindow = FindButton(toolbar, "BooruGalleryOpenWindow");
-                    GalleryToolbarPanel panel = Assert.IsType<GalleryToolbarPanel>(toolbar.Child);
+            Button download = page.View.Gallery.DownloadButton;
+            Button more = SidePanelDesignTests.ById<Button>(page, "BooruGalleryActions");
+            Assert.True(download.IsEffectivelyVisible && !download.IsEffectivelyEnabled);
+            Assert.True(ToolTip.GetShowOnDisabled(download));
+            Assert.Contains(Texts.T("booru.ui.loadFor", "102"), AutomationProperties.GetHelpText(download));
+            Assert.True(more.IsEffectivelyVisible && more.IsEffectivelyEnabled);
+            Assert.Equal(Texts.T("booru.toolbar.postActions"), AutomationProperties.GetName(more));
+            Assert.Same(download.Parent, more.Parent);
+            Assert.DoesNotContain(page.View.Gallery.GetLogicalDescendants().OfType<Button>(), button =>
+                button.Name is "BooruGalleryOpenPost" or "BooruGalleryOpenWindow");
+            ContextGestures.Click(more);
+            ContextMenu popup = Assert.IsType<ContextMenu>(more.ContextMenu);
+            MenuItem[] items = popup.Items.OfType<MenuItem>().ToArray();
+            Assert.Equal(new[] { "BooruGalleryOpenPost", "BooruGalleryOpenWindow", "window.fullscreen" },
+                items.Select(AutomationProperties.GetAutomationId));
+            Assert.All(items, item => Assert.True(item.IsEnabled));
+            Assert.Contains("/posts/102", AutomationProperties.GetHelpText(items[0]));
 
-                    Assert.Contains("subtle", openPost.Classes);
-                    Assert.Contains("gallery-toolbar-action", openPost.Classes);
-                    Assert.DoesNotContain("icon-only", openPost.Classes);
-                    Assert.Equal("external-link", IconButtons.KeyOf(openPost));
-
-                    Assert.Contains("subtle", openWindow.Classes);
-                    Assert.Contains("gallery-toolbar-action", openWindow.Classes);
-                    Assert.DoesNotContain("icon-only", openWindow.Classes);
-                    Assert.Equal("monitor", IconButtons.KeyOf(openWindow));
-
-                    GalleryToolbarActionContent downloadContent = Assert.IsType<GalleryToolbarActionContent>(download.Content);
-                    GalleryToolbarActionContent postContent = Assert.IsType<GalleryToolbarActionContent>(openPost.Content);
-                    GalleryToolbarActionContent windowContent = Assert.IsType<GalleryToolbarActionContent>(openWindow.Content);
-                    Assert.Equal(Texts.T("booru.ui.post.open"), postContent.Text);
-                    Assert.Equal(Texts.T("booru.gallery.openWindow"), windowContent.Text);
-                    Assert.True(downloadContent.ShowLabel);
-                    Assert.True(postContent.ShowLabel);
-                    Assert.True(windowContent.ShowLabel);
-
-                    string postName = Texts.T("booru.ui.post.openFor", "102");
-                    string windowName = Texts.T("booru.gallery.openWindow");
-                    Assert.Equal(postName, AutomationProperties.GetName(openPost));
-                    Assert.Equal(windowName, AutomationProperties.GetName(openWindow));
-                    string postTip = Assert.IsType<string>(ToolTip.GetTip(openPost));
-                    Assert.Contains("/posts/102", postTip, StringComparison.Ordinal);
-                    Assert.Equal(windowName, ToolTip.GetTip(openWindow));
-
-                    Control navigation = panel.Children[1];
-                    Assert.InRange(Math.Abs(navigation.Bounds.Center.X - panel.Bounds.Width / 2), 0, 1);
-                    Assert.True(panel.Children[2].Bounds.Left >= navigation.Bounds.Right + 8);
-
-                    BooruReviewTestPlatform.Resize(host, 520);
-                    Assert.Same(postContent, openPost.Content);
-                    Assert.Same(windowContent, openWindow.Content);
-                    Assert.False(postContent.ShowLabel);
-                    Assert.False(windowContent.ShowLabel);
-                    Assert.Equal(postName, AutomationProperties.GetName(openPost));
-                    Assert.Equal(windowName, AutomationProperties.GetName(openWindow));
-                    Assert.Equal(postTip, ToolTip.GetTip(openPost));
-                    Assert.Equal(windowName, ToolTip.GetTip(openWindow));
-
-                    BooruReviewTestPlatform.Resize(host, 1800);
-                    Assert.Same(postContent, openPost.Content);
-                    Assert.Same(windowContent, openWindow.Content);
-                    Assert.True(postContent.ShowLabel);
-                    Assert.True(windowContent.ShowLabel);
-                }
-                finally { host.Close(); }
-            }
-            finally { Texts.SetLanguage(previousLanguage); }
-        });
+            page.View.Gallery.Move(1);
+            ContextGestures.Settle(host);
+            Assert.False(popup.IsOpen);
+            Assert.False(items[0].Command!.CanExecute(null));
+            Assert.Empty(harness.Links.Opened);
+            Assert.True(download.IsEffectivelyEnabled);
+            Assert.Contains(Texts.T("booru.ui.loadFor", "103"), AutomationProperties.GetHelpText(download));
+        }
+        finally
+        {
+            host.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
 
     [Fact]
     public void PopoutToolbarHidesOpenWindowAndRelocalizesOpenPostInPlace() => BooruComponentDispatcher.Run(() =>

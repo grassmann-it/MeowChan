@@ -72,7 +72,7 @@ internal static partial class MediaPageChecks
         MediaTagSidebar sidebar = page.TagSidebar;
         Control surface = C<Control>(page, "MediaGridSurface");
         Control chipRow = C<Control>(page, "MediaFilterChipRow"), statusRow = C<Control>(page, "MediaStatusRow");
-        TextBlock subtitle = page.GetVisualDescendants().OfType<TextBlock>().First(text => text.Text == Texts.T("media.subtitle"));
+        Control pageActions = C<Control>(page, "MediaTitleBar");
         List<MediaPageLayout> saved = new();
         page.SaveLayoutAsync = layout => { saved.Add(layout); return Task.CompletedTask; };
         Require(page.PageLayout == MediaPageLayout.Standard && page.LayoutButton.IsEffectivelyVisible && page.PanelToggleButton.IsEffectivelyVisible
@@ -109,8 +109,8 @@ internal static partial class MediaPageChecks
             && page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.ResetId) is { } reset && AutomationProperties.GetName(reset) == Texts.T("media.layout.reset"),
             state + ": the menu must show the standard preset, an off tag list and Reset layout.");
         // A switch keeps the menu open and shows its new state at once; Escape closes it and the focus returns to the button.
-        page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.SubtitleId)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        await UntilAsync(() => !page.PageLayout.Subtitle && page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.SubtitleId) is ToggleButton { IsChecked: false });
+        page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.StatusId)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(() => !page.PageLayout.StatusLine && page.LayoutMenuRows.ButtonOf(MediaLayoutMenu.StatusId) is ToggleButton { IsChecked: false });
         Require(page.LayoutFlyout.IsOpen, state + ": a switch must keep the menu open.");
         page.ApplyLayout(MediaPageLayout.Standard);
         page.LayoutMenuRows.Refresh();
@@ -120,12 +120,12 @@ internal static partial class MediaPageChecks
         await UntilAsync(() => page.LayoutButton.IsKeyboardFocusWithin);
         saved.Clear();
 
-        // Booru view: tag list on the left (256 dip, with its handle), subtitle off, small tiles with the tag count, status line and chips on.
+        // Booru view: tag list on the left (256 dip, with its handle), small tiles with the tag count, status line and chips on.
         page.ApplyLayout(MediaPageLayout.For(MediaLayoutPreset.BooruView, page.PageLayout));
         await UntilAsync(() => sidebar.IsEffectivelyVisible && page.TagCounts != null && page.TagCountTask.IsCompleted);
         double listLeft = sidebar.TranslatePoint(default, page)!.Value.X, gridLeft = surface.TranslatePoint(default, page)!.Value.X;
-        Require(page.IsBooruMode && Math.Abs(sidebar.Bounds.Width - 256) < 0.5 && listLeft < gridLeft && page.TagListHandle.IsEffectivelyVisible && !subtitle.IsVisible
-            && chipRow.IsVisible && statusRow.IsVisible, state + ": the Booru view must show the list left of the grid, the handle, no subtitle, the chips and the status line.");
+        Require(page.IsBooruMode && Math.Abs(sidebar.Bounds.Width - 256) < 0.5 && listLeft < gridLeft && page.TagListHandle.IsEffectivelyVisible
+            && chipRow.IsVisible && statusRow.IsVisible, state + ": the Booru view must show the list left of the grid, the handle, the chips and the status line.");
         Require(page.TileAppearance == MediaTileMetrics.For(MediaTileSize.Small, MediaTileCaption.TagCount | MediaTileCaption.QueueMark)
             && Realized().All(tile => tile.Appearance == page.TileAppearance && Math.Abs(tile.Height - page.TileAppearance.CellHeight) < 0.5),
             state + ": the realized tiles must be small with the tag count only.");
@@ -159,21 +159,21 @@ internal static partial class MediaPageChecks
         await UntilAsync(() => Math.Abs(window.ClientSize.Width - 1400) < 1 && sidebar.IsEffectivelyVisible && page.IsPanelShown);
 
         // The focus mode keeps working: the rows go, the list and the tiles stay as chosen, and the rows come back as chosen.
-        page.ApplyLayout(page.PageLayout with { Subtitle = true, StatusLine = false });
-        await UntilAsync(() => subtitle.IsVisible && !statusRow.IsVisible);
+        page.ApplyLayout(page.PageLayout with { StatusLine = false });
+        await UntilAsync(() => pageActions.IsEffectivelyVisible && !statusRow.IsVisible);
         page.SetFocusMode(true);
         await UntilAsync(() => page.IsFocusMode);
-        Require(!subtitle.IsVisible && !chipRow.IsEffectivelyVisible && sidebar.IsEffectivelyVisible && page.TileAppearance.Caption == (MediaTileCaption.TagCount | MediaTileCaption.QueueMark),
+        Require(!pageActions.IsEffectivelyVisible && !chipRow.IsEffectivelyVisible && sidebar.IsEffectivelyVisible && page.TileAppearance.Caption == (MediaTileCaption.TagCount | MediaTileCaption.QueueMark),
             state + ": the focus mode must hide the rows and keep the list and the tiles.");
         page.SetFocusMode(false);
-        await UntilAsync(() => !page.IsFocusMode && subtitle.IsVisible);
+        await UntilAsync(() => !page.IsFocusMode && pageActions.IsEffectivelyVisible);
         Require(!statusRow.IsVisible && chipRow.IsVisible, state + ": the rows must come back as the layout chose.");
 
         // Grid + media sidebar: nothing but the toolbar and the tiles in the main column; the selected medium stays in the sidebar.
         page.ApplyLayout(MediaPageLayout.For(MediaLayoutPreset.GridWithSidebar, page.PageLayout with { Panel = false }));
         await UntilAsync(() => !sidebar.IsVisible);
         int stopped = page.TagCountRuns;
-        Require(!page.IsBooruMode && !chipRow.IsVisible && !statusRow.IsVisible && !subtitle.IsVisible && !page.TagListHandle.IsVisible && page.TileAppearance.Caption == MediaTileCaption.None
+        Require(!page.IsBooruMode && !chipRow.IsVisible && !statusRow.IsVisible && !page.TagListHandle.IsVisible && page.TileAppearance.Caption == MediaTileCaption.None
             && Realized().All(tile => tile.Badges.State.TagCount is null or 0 && !tile.Badges.State.Queued), state + ": grid + sidebar must show the toolbar and the tiles.");
         Require(page.PageLayout.Panel && page.IsPanelShown, state + ": the Grid + media sidebar preset must enable the media panel.");
         Require(page.Grid.Bounds.Height > 100 && page.PresentCount == presents, state + ": the grid keeps its room and is not presented again.");
@@ -184,7 +184,7 @@ internal static partial class MediaPageChecks
 
         // Reset: today's page again, the default width included, and the tag list switch of the toolbar follows.
         page.ApplyLayout(MediaPageLayout.Reset);
-        await UntilAsync(() => page.TileAppearance == MediaTileMetrics.Standard && chipRow.IsVisible && statusRow.IsVisible && subtitle.IsVisible);
+        await UntilAsync(() => page.TileAppearance == MediaTileMetrics.Standard && chipRow.IsVisible && statusRow.IsVisible && pageActions.IsEffectivelyVisible);
         Require(page.PageLayout == MediaPageLayout.Standard && !page.BooruModeButton.IsChecked.GetValueOrDefault() && page.TagListHandle.IsVisible == false
             && page.PresentCount == presents && page.TagCountRuns == counts + 1, state + ": Reset must give the standard page without presenting (one count only for the Booru view's list).");
     }

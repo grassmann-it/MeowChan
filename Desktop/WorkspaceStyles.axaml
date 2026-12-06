@@ -1036,8 +1036,7 @@
         <x:Double x:Key="Workspace.Size.HeaderIcon">30</x:Double>
         <x:Double x:Key="Workspace.Size.ChromeUtility">32</x:Double>
         <x:Double x:Key="Workspace.Size.Rating">32</x:Double>
-        <!-- Filled outline of the shared disclosure chevron for Semi’s PathIcon template. -->
-        <StreamGeometry x:Key="ExpanderIcon">M3.5,5.75 L4.6,4.65 L8,8.05 L11.4,4.65 L12.5,5.75 L8,10.25 Z</StreamGeometry>
+        <Thickness x:Key="Workspace.Inset.ChevronLeading">6,0,0,0</Thickness>
         <x:Double x:Key="Workspace.Size.Input">32</x:Double>
         <x:Double x:Key="Workspace.Size.TableHeader">32</x:Double>
         <x:Double x:Key="Workspace.Size.TableRow">32</x:Double>
@@ -1126,6 +1125,7 @@
         <Thickness x:Key="Workspace.Inset.PageHeader">12,12,12,0</Thickness>
         <Thickness x:Key="Workspace.Inset.PageHeading">12,12,12,8</Thickness>
         <Thickness x:Key="Workspace.Inset.SettingsHeading">16,12,16,12</Thickness>
+        <Thickness x:Key="Workspace.Inset.SettingsRow">0,8</Thickness>
         <!-- List cards (Sources list, Plugins list): inner spacing (on the 12 dip grid, one value for both lists) and the start-edge selection bar (LW-06). -->
         <Thickness x:Key="Workspace.Inset.ListCard">12</Thickness>
         <Thickness x:Key="Workspace.ListCard.SelectionBar">3,0,0,0</Thickness>
@@ -1239,7 +1239,7 @@
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
     </Style>
-    <Style Selector="Border.settings-divider"><Setter Property="Padding" Value="0,8" /><Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" /></Style>
+    <Style Selector="Border.settings-divider"><Setter Property="Padding" Value="{StaticResource Workspace.Inset.SettingsRow}" /><Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" /></Style>
     <Style Selector="Grid.settings-actions">
         <Setter Property="ColumnSpacing" Value="{StaticResource Workspace.Space.8}" />
     </Style>
@@ -1651,8 +1651,7 @@
     <Style Selector="StackPanel.workspace-page-header">
         <Setter Property="Spacing" Value="{StaticResource Workspace.Space.Header}" />
     </Style>
-    <!-- UIX-11: shared single-row page-header toolbar (Archive, Media, Plugins, Status): 18/24 SemiBold title in the toolbar row,
-         consistent 32-dip toolbar band height, one primary action + frameless secondary actions + overflow. -->
+    <!-- A consistent toolbar height for workspace page actions, and 18/24 semibold for compact headings. -->
     <Style Selector="controls|PageHeader.page-header-toolbar, controls|HeaderBar.page-header-toolbar">
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
     </Style>
@@ -1983,6 +1982,11 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Body}" /><Setter Property="FontWeight" Value="Normal" />
     </Style>
+    <Style Selector="Button.split-main.primary">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
     <Style Selector="Button.split-main, ToggleButton.split-main"><Setter Property="Padding" Value="10,0" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlStart}" /></Style>
     <Style Selector="Button.split-menu">
         <Setter Property="Width" Value="{DynamicResource Workspace.Size.Control}" /><Setter Property="MinWidth" Value="0" /><Setter Property="Padding" Value="0" />
@@ -2275,7 +2279,7 @@
         <Setter Property="Template">
             <ControlTemplate>
                 <ScrollViewer Name="BooruTabStrip" AutomationProperties.AutomationId="BooruTabStrip"
-                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                              HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
                     <Grid>
                         <Border Background="{DynamicResource Workspace.Background}" BorderBrush="{DynamicResource Workspace.Border}"
                                 BorderThickness="0,0,0,1" />
@@ -2284,6 +2288,11 @@
                 </ScrollViewer>
             </ControlTemplate>
         </Setter>
+    </Style>
+    <Style Selector="TabControl.booru-page-tabs TabItem:not(.booru-add-tab)">
+        <Setter Property="Height" Value="{DynamicResource Workspace.Size.Control}" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="8,0,0,0" />
     </Style>
     <Style Selector="TabItem.booru-add-tab">
         <Setter Property="Template">
@@ -2644,6 +2653,19 @@
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="Padding" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
+    <Style Selector="Button.panel-close, Button.panel-close /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Button.panel-close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.panel-close:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
     <!-- detail-action (ActionLabelRow, Tom 05.12.2026): an action of a details row that shows icon and label while the row has room and
          only its icon when it does not. Without the label it is the icon-square (16 icon, 7 + 7 padding, 1 + 1 edge = the input height),
          with it the label follows the icon inside the same padding. The row decides which labels show; nothing here caps a width. -->
@@ -2769,9 +2791,6 @@
     <Style Selector="Button.booru-search-action">
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.Button}" />
     </Style>
-    <Style Selector="Button.booru-search-compact">
-        <Setter Property="Padding" Value="6,5" />
-    </Style>
     <Style Selector="ursa|ToolBar > SplitButton:not(:in-overflow)">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /><Setter Property="FontWeight" Value="Normal" />
@@ -2832,8 +2851,12 @@
     <Style Selector="ToggleButton.toolbar-toggle.surface-toggle:checked:not(:disabled):not(:in-overflow) TextBlock:not(.chip-label)">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <Style Selector="ToggleButton.toolbar-toggle.surface-toggle:checked:not(:disabled):not(:in-overflow):not(.details-toggle) TextBlock:not(.chip-label)">
+    <Style Selector="ToggleButton.toolbar-toggle.surface-toggle:checked:not(:disabled):not(:in-overflow):not(.details-toggle):not(.reader-tool-toggle) TextBlock:not(.chip-label)">
         <Setter Property="TextDecorations" Value="Underline" />
+    </Style>
+    <Style Selector="ToggleButton.reader-tool-toggle:checked:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="ToggleButton.header-icon.surface-toggle:checked Path.header-icon">
         <Setter Property="RenderTransform" Value="rotate(180deg)" />
@@ -2976,9 +2999,8 @@
         <Setter Property="FontSize" Value="1" /><Setter Property="IsHitTestVisible" Value="False" /><Setter Property="TextTrimming" Value="CharacterEllipsis" />
         <Setter Property="HorizontalAlignment" Value="Left" /><Setter Property="VerticalAlignment" Value="Top" />
     </Style>
-    <Style Selector="Path.glyph-icon.disclosure-chevron">
-        <Setter Property="Width" Value="10" /><Setter Property="Height" Value="10" />
-        <Setter Property="Stretch" Value="Uniform" />
+    <Style Selector="Path.glyph-icon.chevron-glyph">
+        <Setter Property="Width" Value="12" /><Setter Property="Height" Value="12" />
     </Style>
     <Style Selector="Path.glyph-icon.gallery-chevron">
         <Setter Property="Width" Value="{StaticResource Workspace.Size.Chevron}" />
@@ -3008,6 +3030,15 @@
     <Style Selector="ContentControl#AdmissionStatusChevron Path.glyph-icon.disclosure-chevron">
         <Setter Property="RenderTransform" Value="translateY(2.5px)" />
     </Style>
+    <Style Selector="Path.affordance-chevron.after-label">
+        <Setter Property="Margin" Value="{StaticResource Workspace.Inset.ChevronLeading}" />
+    </Style>
+    <Style Selector=":is(Button).popup-open Path.menu-chevron">
+        <Setter Property="RenderTransform" Value="rotate(180deg)" />
+    </Style>
+    <Style Selector="Path.reader-reply-chevron.expanded">
+        <Setter Property="RenderTransform" Value="rotate(90deg)" />
+    </Style>
     <Style Selector="Expander">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
@@ -3023,15 +3054,23 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="Expander /template/ PathIcon#PART_PathIcon">
+        <Setter Property="Width" Value="12" />
+        <Setter Property="Height" Value="12" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Margin" Value="0" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Template">
+            <ControlTemplate TargetType="PathIcon">
+                <Path controls:IconRole.Glyph="chevron-right" Stroke="{TemplateBinding Foreground}" />
+            </ControlTemplate>
+        </Setter>
     </Style>
-    <Style Selector="Expander:not(:pointerover) /template/ PathIcon#PART_PathIcon">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    <!-- The inner path owns the rotation. Neutralize the Semi template's half turn on its host. -->
+    <Style Selector="Expander:expanded /template/ PathIcon#PART_PathIcon">
+        <Setter Property="RenderTransform" Value="{x:Null}" />
     </Style>
-    <Style Selector="Expander:pointerover /template/ PathIcon#PART_PathIcon">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    <Style Selector="Expander:expanded /template/ PathIcon#PART_PathIcon /template/ Path.affordance-chevron">
+        <Setter Property="RenderTransform" Value="rotate(90deg)" />
     </Style>
     <Style Selector="Expander:disabled">
         <Setter Property="Opacity" Value="0.75" />
@@ -3611,6 +3650,13 @@
     <!-- MR-06: the dock grip's hover tint fades in 80 ms; under motion-off it switches at once. -->
     <Style Selector=":is(TopLevel):not(.motion-off) GridSplitter.inspector-dock">
         <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.08" /></Transitions></Setter>
+    </Style>
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-feedback) Path.affordance-chevron, :is(TopLevel):not(.motion-off):not(.motion-off-feedback) PathIcon.menu-chevron-host">
+        <Setter Property="Transitions">
+            <Transitions>
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.150" />
+            </Transitions>
+        </Setter>
     </Style>
     <!-- The reader navigation bar fades in and out with the pointer's idle state; under reduced motion it switches at once. -->
     <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-surfaces) WrapPanel.reader-cross, :is(TopLevel):not(.motion-off):not(.motion-off-surfaces) Border.media-sidebar-overlay">

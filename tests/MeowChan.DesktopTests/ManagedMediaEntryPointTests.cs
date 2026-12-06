@@ -42,24 +42,16 @@ public sealed class ManagedMediaEntryPointTests
             window.UpdateLayout();
             Assert.Empty(page.Grid.Items);
             Assert.False(page.ToolbarRow.IsEffectivelyVisible);
-            Button more = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
-                button => AutomationProperties.GetAutomationId(button) == "MediaMore");
-            Assert.True(more.IsEffectivelyVisible && more.Focus(NavigationMethod.Tab));
-            MenuFlyout menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
-            menu.ShowAt(more);
-            window.UpdateLayout();
-            MenuItem open = Assert.Single(menu.Items.OfType<MenuItem>(),
-                item => AutomationProperties.GetAutomationId(item) == "MediaManagedImages");
+            Button open = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "MediaManagedImages");
+            Assert.True(open.IsEffectivelyVisible);
             Assert.Equal(Texts.T("media.managed.open") + "…", AutomationProperties.GetName(open));
             Assert.True(open.Focus(NavigationMethod.Tab));
             window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             Assert.Equal(1, openings);
-            menu.Hide();
             page.IsAvailable = false;
-            menu.ShowAt(more);
-            Assert.False(Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaManagedImages").IsEnabled);
-
+            Assert.False(open.IsEffectivelyEnabled);
         }
         finally
         {

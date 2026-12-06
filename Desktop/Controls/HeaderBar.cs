@@ -67,6 +67,16 @@ public sealed class HeaderBar : Control
     public static readonly AttachedProperty<bool> IsEndProperty =
         AvaloniaProperty.RegisterAttached<HeaderBar, Control, bool>("IsEnd");
 
+    /// <summary>Lets a scrollable end slot use the width left after the back controls.</summary>
+    public static readonly StyledProperty<bool> ConstrainEndProperty =
+        AvaloniaProperty.Register<HeaderBar, bool>(nameof(ConstrainEnd));
+
+    public bool ConstrainEnd
+    {
+        get => GetValue(ConstrainEndProperty);
+        set => SetValue(ConstrainEndProperty, value);
+    }
+
     private readonly Avalonia.Controls.Controls _children = new();
     private double? _separatorX;
     private double _separatorHeight;
@@ -86,6 +96,7 @@ public sealed class HeaderBar : Control
 
     static HeaderBar()
     {
+        AffectsMeasure<HeaderBar>(ConstrainEndProperty);
         IsBackProperty.Changed.AddClassHandler<Control>((control, args) =>
         {
             control.Classes.Set(BackClass, args.GetNewValue<bool>());
@@ -233,15 +244,21 @@ public sealed class HeaderBar : Control
         if (compact != IsCompact) PseudoClasses.Set(":compact", compact);
         Control[] back = Visible(Slot.Back), end = Visible(Slot.End);
         bool hasContent = Visible(Slot.Content).Length > 0;
-        double height = 0;
-        foreach (Control control in back.Concat(end))
-        {
+        foreach (Control control in back)
             control.Measure(new Size(double.PositiveInfinity, availableSize.Height));
-            height = Math.Max(height, control.DesiredSize.Height);
-        }
-        double backWidth = RowWidth(back, BackSpacing), endWidth = RowWidth(end, EndSpacing);
+        double backWidth = RowWidth(back, BackSpacing);
         bool separate = back.Length > 0 && (hasContent || end.Length > 0);
         double backReach = back.Length == 0 ? 0 : backWidth + (separate ? BackGap : 0);
+        double endAvailable = ConstrainEnd
+            ? availableSize.Width - backReach - (hasContent ? EndGap : 0) - EndSpacing * Math.Max(0, end.Length - 1)
+            : double.PositiveInfinity;
+        foreach (Control control in end)
+        {
+            control.Measure(new Size(Math.Max(0, endAvailable), availableSize.Height));
+            endAvailable -= control.DesiredSize.Width;
+        }
+        double height = Math.Max(RowHeight(back), RowHeight(end));
+        double endWidth = RowWidth(end, EndSpacing);
         double endReach = end.Length == 0 ? 0 : endWidth + (hasContent ? EndGap : 0);
         double contentAvailable = Math.Max(0, availableSize.Width - backReach - endReach);
         double contentWidth = 0;

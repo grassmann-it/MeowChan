@@ -533,7 +533,7 @@ public sealed class BottomDockTests
                 foreach (string key in keys)
                     Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{code}: {key}");
                 Assert.Equal(Texts.Own("bottomDock.name"), AutomationProperties.GetName(host.TabStrip));
-                Assert.Equal(Texts.Own("bottomDock.expand"), AutomationProperties.GetName(Find<Button>(host, "BottomDockExpand")));
+                Assert.Equal(Texts.Own("bottomDock.rail"), AutomationProperties.GetName(Find<Button>(host, "BottomDockClose")));
             }
         });
     }

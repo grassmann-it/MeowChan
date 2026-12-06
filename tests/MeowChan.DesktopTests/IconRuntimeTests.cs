@@ -83,7 +83,7 @@ public sealed class IconRuntimeTests
         Border unchanged = Assert.IsType<Border>(CommandBindings.NamedIcon("archive"));
         ShapePath close = WorkspaceIcons.Create(WorkspaceIcons.Close);
         ShapePath inline = new() { Stroke = Brushes.Black };
-        IconRole.SetGlyph(inline, "history-chevron");
+        IconRole.SetGlyph(inline, WorkspaceIcons.ChevronDown);
         NativeMenuItem nativeMenu = CommandBindings.CreateNativeMenuItem("navigation.booru", () => { });
         NativeMenuItem tray = new();
         string trayRole = TrayMenuModel.PauseIcon(paused: false);

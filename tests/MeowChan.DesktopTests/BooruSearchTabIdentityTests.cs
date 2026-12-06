@@ -113,7 +113,7 @@ public sealed class BooruSearchTabIdentityTests
             using BooruPage single = new(first);
             ComboBox Picker(BooruPage page)
             {
-                return Assert.Single(page.View.SearchContent.GetVisualDescendants().OfType<ComboBox>(), control => control.Name == "BooruSourcePicker");
+                return Assert.Single(page.View.Header.GetVisualDescendants().OfType<ComboBox>(), control => control.Name == "BooruSourcePicker");
             }
             Assert.False(Picker(single).IsVisible);
             using BooruPage page = new(first, [first, other]);

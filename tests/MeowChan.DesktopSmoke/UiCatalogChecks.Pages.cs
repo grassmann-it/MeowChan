@@ -101,8 +101,8 @@ internal static partial class UiCatalogChecks
             Click(Named<Button>(a, "ReaderFindOpen"));
             await UntilAsync(() => Named<Control>(a, "ReaderFindBar").IsVisible, "the find bar did not open");
             await Settle(w, 250);
-            UiCatalog.Record(w, "reader-find-bar", Standard, "Find in thread bar (scope chip, previous/next, close at the right edge)");
-            Click(Named<Button>(a, "ReaderFindOpen"));
+            UiCatalog.Record(w, "reader-find-bar", Standard, "Find in thread with the scope menu chevron and the close button at the top right");
+            Click(Named<Button>(a, "ReaderFindClose"));
             await Settle(w, 150);
         });
         await StepAsync("reader-tag-bar", async () =>
@@ -110,8 +110,8 @@ internal static partial class UiCatalogChecks
             Click(Named<Button>(a, "ReaderTagsOpen"));
             await UntilAsync(() => Named<Control>(a, "ReaderTagBar").IsVisible, "the thread tag bar did not open");
             await Settle(w, 250);
-            UiCatalog.Record(w, "reader-tag-bar", Standard, "Thread tag bar");
-            Click(Named<Button>(a, "ReaderTagsOpen"));
+            UiCatalog.Record(w, "reader-tag-bar", Standard, "Thread tag bar with its own close button at the top right");
+            Click(Named<Button>(a, "ReaderTagClose"));
             await Settle(w, 150);
         });
         foreach ((string option, string key, string note) in new[]
@@ -141,7 +141,18 @@ internal static partial class UiCatalogChecks
             await Settle(w, 150);
         });
         await StepAsync("reader-thread-menu", async () =>
-            await OpenedMenuAsync(w, a.BuildReaderThreadMenu(), Named<Button>(a, "ReaderThreadOpen"), "reader-thread-menu", "Thread menu of the reader bar"));
+        {
+            Button trigger = Named<Button>(a, "ReaderThreadOpen");
+            Click(trigger);
+            try
+            {
+                await UntilAsync(() => trigger.ContextMenu?.IsOpen == true, "the Thread menu did not open");
+                await Settle(w, 200);
+                UiCatalog.Record(w, "reader-thread-menu-trigger", Standard, "Thread menu open with the chevron turned upward");
+                UiCatalog.RecordSurface(trigger.ContextMenu!, "reader-thread-menu", "context menu", "Thread menu of the reader bar");
+            }
+            finally { trigger.ContextMenu?.Close(); }
+        });
     }
 
     // ---- Gallery viewer: View mode, post panel, tag panel, filmstrip ----

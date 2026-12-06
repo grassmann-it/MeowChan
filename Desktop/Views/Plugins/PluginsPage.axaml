@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:pluginsPage="using:MeowChan" xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:plugins="using:MeowChan.Desktop.Plugins" xmlns:ursa="https://irihi.tech/ursa" xmlns:wv="using:MeowChan.Desktop.WorkViews" x:Class="MeowChan.PluginsPage" SizeChanged="OnPageSizeChanged">
+             xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:plugins="using:MeowChan.Desktop.Plugins" xmlns:ursa="https://irihi.tech/ursa" xmlns:wv="using:MeowChan.Desktop.WorkViews" x:Class="MeowChan.PluginsPage" SizeChanged="OnPageSizeChanged">
   <UserControl.Styles>
     <Style Selector="Border#PluginErrorBanner.compact-detail">
       <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Message}" />
@@ -9,21 +9,22 @@
       <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
+  <Grid RowDefinitions="Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}" AutomationProperties.Name="{Binding #PluginsPageHeader.PageName}">
     <StackPanel>
-      <controls:PageHeader x:Name="PluginsPageHeader" Classes="page-header-toolbar" InlineOverflow="True" StackBelowWidth="876">
-        <StackPanel x:Name="PluginsTitleStack" Classes="workspace-page-header">
-          <TextBlock x:Name="PluginsTitle" Classes="page-title" />
-          <TextBlock x:Name="PluginsSubtitle" TextWrapping="Wrap" Classes="muted" />
+      <TextBlock x:Name="PluginsAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
+                 AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
+                 AutomationProperties.Name="{Binding #PluginsPageHeader.PageName}" Text="{Binding #PluginsPageHeader.PageName}" />
+      <controls:PageHeader x:Name="PluginsPageHeader" Classes="page-header-toolbar" MaxHeight="36">
+        <controls:TrimTipTextBlock x:Name="PluginsCount" controls:PageHeader.Role="Context"
+                                   AutomationProperties.LiveSetting="Polite" Classes="workspace-meta tnum" VerticalAlignment="Center" />
+        <StackPanel controls:PageHeader.Role="Actions" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
+          <WrapPanel x:Name="PluginsHeaderActions">
+            <Button x:Name="PluginsAdd" wv:WorkViewElement.Id="plugins.header.add" MaxHeight="36" Click="OnAddClick" />
+          </WrapPanel>
+          <controls:HelpButton x:Name="PluginsHelpButton" HelpKey="help.plugins" MaxHeight="36" IsEnabled="{Binding #PluginsHeaderActions.IsEnabled}" />
         </StackPanel>
-        <pluginsPage:PluginHeaderActions x:Name="PluginsHeaderActions" controls:PageHeader.Role="Actions" VerticalAlignment="Top" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
-          <Button x:Name="PluginsAdd" wv:WorkViewElement.Id="plugins.header.add" Click="OnAddClick" />
-          <Button x:Name="PluginsMoreButton" Classes="bar-flat icon-square" Click="OnPluginsMoreClick" />
-        </pluginsPage:PluginHeaderActions>
-        <!-- HB2: trust, when a change applies and what an image filter may access. -->
-        <controls:HelpButton x:Name="PluginsHelpButton" controls:PageHeader.Role="Help" HelpKey="help.plugins" IsEnabled="{Binding #PluginsHeaderActions.IsEnabled}" />
-        <!-- The count is a statement about the list, not an action: muted, outside the button row (as the Status line). -->
-        <TextBlock x:Name="PluginsCount" controls:PageHeader.Role="Aside" AutomationProperties.LiveSetting="Polite" Classes="muted tnum" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button x:Name="PluginsMoreButton" controls:PageHeader.Role="More" Classes="bar-flat icon-square"
+                MaxHeight="36" VerticalAlignment="Center" Click="OnPluginsMoreClick" />
       </controls:PageHeader>
       <StackPanel IsVisible="False">
         <Button x:Name="PluginsReviewRepairs" wv:WorkViewElement.Id="plugins.header.review-repairs" Click="OnReviewBundledRepairsClick" />

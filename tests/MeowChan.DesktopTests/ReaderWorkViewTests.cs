@@ -167,13 +167,13 @@ public sealed class ReaderWorkViewTests
         Assert.Equal(ReaderRows().Select(entry => entry.Id).Order(StringComparer.Ordinal), ids.Order(StringComparer.Ordinal));
     }
 
-    // Owner defaults: way back, the thread star, the reading-mark return, state returns, status line, errors and tabs are never reduced.
+    // Owner defaults keep navigation, reading state, errors and tabs on the surface.
     [Fact]
     public void WayBackStateErrorsAndDataAreNeverReduced()
     {
         string[] required =
         [
-            "reader.header.back", "reader.toolbar.close", "reader.toolbar.thread-favorite", "reader.toolbar.unread-return",
+            "reader.header.back", "reader.toolbar.close", "reader.toolbar.thread", "reader.toolbar.unread-return",
             "reader.toolbar.gallery-return", "reader.toolbar.media-return", "reader.toolbar.skip-unavailable",
             "reader.status.capture", "reader.status.follow-live", "reader.status.new-posts", "reader.status.show-new-posts",
             "reader.status.group-availability", "reader.media.rating-error"
@@ -197,14 +197,15 @@ public sealed class ReaderWorkViewTests
             ("reader.toolbar.read", Presence.Direct, Presence.Direct, Presence.Direct),
             ("reader.toolbar.media-sidebar", Presence.Required, Presence.Required, Presence.Required),
             ("reader.toolbar.thread-list", Presence.Required, Presence.Required, Presence.Required),
-            ("reader.toolbar.find", Presence.Direct, Presence.Direct, Presence.Direct),
-            ("reader.toolbar.tags", Presence.Overflow, Presence.Direct, Presence.Direct),
-            ("reader.toolbar.thread-info", Presence.Overflow, Presence.Direct, Presence.Direct),
+            ("reader.toolbar.find", Presence.Required, Presence.Required, Presence.Required),
+            ("reader.toolbar.tags", Presence.Overflow, Presence.Overflow, Presence.Overflow),
+            ("reader.toolbar.thread-favorite", Presence.Overflow, Presence.Overflow, Presence.Overflow),
+            ("reader.toolbar.thread-info", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.thread-day", Presence.Overflow, Presence.Overflow, Presence.Overflow),
-            ("reader.toolbar.settings", Presence.Overflow, Presence.Direct, Presence.Direct),
-            ("reader.toolbar.export", Presence.Overflow, Presence.Direct, Presence.Direct),
+            ("reader.toolbar.settings", Presence.Direct, Presence.Direct, Presence.Direct),
+            ("reader.toolbar.export", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.fullscreen", Presence.Required, Presence.Required, Presence.Required),
-            ("reader.toolbar.thread", Presence.Overflow, Presence.Direct, Presence.Direct),
+            ("reader.toolbar.thread", Presence.Required, Presence.Required, Presence.Required),
             ("reader.media.sort", Presence.Direct, Presence.Direct, Presence.Direct),
             ("reader.media.layout-tiles", Presence.Overflow, Presence.Direct, Presence.Direct),
             ("reader.media.layout-table", Presence.Overflow, Presence.Direct, Presence.Direct),
@@ -235,9 +236,7 @@ public sealed class ReaderWorkViewTests
         }
     }
 
-    // The single declarative keep-visible order (owner 14.11., RL1 15.11.): OverflowOrder follows it; a narrow window moves the tail first:
-    // the rarely used history return, Thread, the settings gear, export, tags, find, read, gallery.
-    // Required items are not in it (never move). The post-capture switch left the bar for the Thread menu (R2), so no "capture" tool exists.
+    // FLK-01: at T4 the width-dependent actions leave from the end of the keep-visible order.
     [Fact]
     public void ToolbarKeepVisibleOrderIsTheOverflowOrderAndEndsWithTheRarelyUsedActions()
     {
@@ -248,12 +247,10 @@ public sealed class ReaderWorkViewTests
         Assert.Equal(order.Order(StringComparer.Ordinal), tools.Select(entry => entry.Id).Order(StringComparer.Ordinal));
         Assert.Equal(order, tools.OrderBy(entry => entry.OverflowOrder).Select(entry => entry.Id));
         Assert.All(tools, entry => Assert.True(entry.OverflowOrder > 0, entry.Id));
-        int Rank(string id) => order.ToList().IndexOf(id);
-        Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags"], order.Take(4));
-        Assert.Equal(["reader.toolbar.export", "reader.toolbar.thread", "reader.toolbar.thread-info", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward", "reader.toolbar.thread-day"], order.Skip(4));
-        foreach (string later in new[] { "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward" })
-            Assert.True(Rank("reader.toolbar.export") < Rank(later), later);
-        Assert.True(Rank("reader.toolbar.thread") < Rank("reader.toolbar.settings"));
+        Assert.Equal(["reader.toolbar.history-forward", "reader.toolbar.history-back", "reader.toolbar.settings", "reader.toolbar.read", "reader.toolbar.gallery"],
+            order.Where(id => WorkViewPolicy.Get(id).Advanced == Presence.Direct).Reverse());
+        Assert.DoesNotContain("reader.toolbar.find", order);
+        Assert.DoesNotContain("reader.toolbar.thread", order);
         Assert.DoesNotContain("reader.toolbar.fullscreen", order);
         Assert.DoesNotContain("reader.toolbar.view", order);
         Assert.DoesNotContain("reader.toolbar.capture", order);
@@ -262,10 +259,7 @@ public sealed class ReaderWorkViewTests
             entry => Assert.All(WorkViewSetting.All, view => Assert.Equal(OverflowMode.Never, WorkViewPresenter.ToolBarMode(entry.For(view)))));
     }
 
-    // The width race in Advanced with the bar's visual order and the policy priorities: whenever the room ends before the tail,
-    // export stays and history, settings and Thread go first. The pixel check at 1520 and 1280 is in the work-views
-    // reader smoke; these widths are the English labels measured roughly (icon 16 + gap 5 + text + padding + 8 margin).
-    // The way out (close, "Back to …") left the bar for the header row's end slot (Tom's rule 14.11.), so it no longer races.
+    // Distinct fixed widths exercise the priority independently of fonts and toolbar templates.
     private static readonly (string Name, string Id, double Width)[] ReaderBar =
     [
         ("ArchiveCurrentThreadFavorite", "reader.toolbar.thread-favorite", 46),
@@ -274,7 +268,9 @@ public sealed class ReaderWorkViewTests
         ("ReaderThreadInfoOpen", "reader.toolbar.thread-info", 140), ("ReaderThreadDayOpen", "reader.toolbar.thread-day", 104),
         ("ReaderTagsOpen", "reader.toolbar.tags", 92), ("ExportArchiveButton", "reader.toolbar.export", 172),
         ("ReaderThreadOpen", "reader.toolbar.thread", 104), ("ReaderSettingsOpen", "reader.toolbar.settings", 130),
-        ("ArchiveHistoryBack", "reader.toolbar.history-back", 56), ("ArchiveReaderFullscreen", "reader.toolbar.fullscreen", 128)
+        ("ArchiveHistoryBack", "reader.toolbar.history-back", 56), ("ArchiveHistoryForward", "reader.toolbar.history-forward", 56),
+        ("ArchiveReaderFullscreen", "reader.toolbar.fullscreen", 32), ("ArchiveThreadListToggle", "reader.toolbar.thread-list", 32),
+        ("ReaderMediaSidebarToggle", "reader.toolbar.media-sidebar", 32)
     ];
 
     private static string[] MovedAt(double available, WorkView view = WorkView.Advanced)
@@ -287,27 +283,33 @@ public sealed class ReaderWorkViewTests
     }
 
     [Fact]
-    public void FindFitsTheWideBarebonesBarAndRemainsReachableWhenItOverflows()
+    public void RequiredControlsRemainInlineEvenWhenEveryWidthDependentActionOverflows()
     {
         Assert.DoesNotContain("ReaderFindOpen", MovedAt(900, WorkView.Barebones));
-        string[] moved = MovedAt(530, WorkView.Barebones);
-        Assert.Contains("ReaderFindOpen", moved);
-        Assert.DoesNotContain("ArchiveOpenGallery", moved);
-        Assert.DoesNotContain("ArchiveReadPosts", moved);
+        string[] moved = MovedAt(330, WorkView.Barebones);
+        Assert.DoesNotContain("ReaderFindOpen", moved);
+        Assert.DoesNotContain("ReaderThreadOpen", moved);
+        Assert.DoesNotContain("ArchiveReaderFullscreen", moved);
+        Assert.DoesNotContain("ArchiveThreadListToggle", moved);
+        Assert.DoesNotContain("ReaderMediaSidebarToggle", moved);
+        Assert.Contains("ArchiveOpenGallery", moved);
+        Assert.Contains("ArchiveReadPosts", moved);
         Assert.Equal("Primary+F", CommandCatalog.Get("reader.find").Shortcut);
     }
 
     [Theory]
-    [InlineData(1100)]
-    [InlineData(1040)]
-    [InlineData(900)]
-    public void ExportStaysOnTheAdvancedBarWhileTheRarelyUsedActionsOverflow(double available)
+    [InlineData(900, 0)]
+    [InlineData(880, 1)]
+    [InlineData(820, 2)]
+    [InlineData(760, 3)]
+    [InlineData(630, 4)]
+    [InlineData(480, 5)]
+    public void WidthDependentActionsOverflowInTheDeclaredOrder(double available, int count)
     {
         string[] moved = MovedAt(available);
-        Assert.DoesNotContain("ExportArchiveButton", moved);
-        Assert.NotEmpty(moved); // the room really ends before the tail
-        Assert.All(moved, name => Assert.Contains(name, new[] { "ReaderThreadInfoOpen", "ReaderThreadDayOpen", "ReaderSettingsOpen", "ReaderThreadOpen", "ArchiveHistoryBack" }));
-        Assert.Contains("ArchiveHistoryBack", moved);
+        Assert.Contains("ExportArchiveButton", moved);
+        string[] responsive = ["ArchiveHistoryForward", "ArchiveHistoryBack", "ReaderSettingsOpen", "ArchiveReadPosts", "ArchiveOpenGallery"];
+        Assert.Equal(responsive.Take(count), responsive.Where(moved.Contains));
     }
 
     // The pure overflow resolver stays conservative. ActionToolBarFitTests covers the adaptive projection.
@@ -331,12 +333,12 @@ public sealed class ReaderWorkViewTests
             Assert.Equal(OverflowMode.Always, WorkViewPresenter.ToolBarMode(entry.Barebones));
             if (entry.CommandId != null) Assert.Equal(entry.CommandId, CommandCatalog.Get(entry.CommandId).Id);
         }
-        // TOGGLE-2 review: “das Menü vom Reader-Arbeitsziel aus per effektivem Kürzel erreichbar machen, auch bei geschlossenem Overflow.”
-        // Barebones also moves the Thread menu itself under More.
-        Assert.Equal(["thread.tags", "export.open-html-dialog", "reader.thread-menu"],
+        Assert.Equal(["thread.tags", "thread.favorite-toggle", "export.open-html-dialog"],
             ReaderRows().Where(entry => entry.Barebones == Presence.Overflow && entry.CommandId != null
                 && entry.Id.StartsWith("reader.toolbar.", StringComparison.Ordinal) && CommandCatalog.Get(entry.CommandId).DefaultGestures.Count > 0)
                 .OrderBy(entry => entry.OverflowOrder).Select(entry => entry.CommandId!));
+        Assert.Equal("reader.thread-menu", WorkViewPolicy.Get("reader.toolbar.thread").CommandId);
+        Assert.Equal(OverflowMode.Never, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("reader.toolbar.thread", WorkView.Barebones)));
     }
 
     private static string Root(string path, [CallerFilePath] string source = "") =>

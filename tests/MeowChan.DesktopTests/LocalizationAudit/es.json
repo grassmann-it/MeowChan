@@ -161,5 +161,6 @@
   "perf.settings.graphMinutes.preset": {
     "text": "{0} min",
     "reason": "The standard abbreviated minute unit is shared with English."
-  }
+  },
+  "booru.toolbar.original": {"text": "Original", "reason": "“Original” is also the local label for the original file."}
 }

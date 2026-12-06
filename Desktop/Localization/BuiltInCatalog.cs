@@ -419,7 +419,7 @@ internal static class BuiltInCatalog
         ("request.checking", "Checking", "Wird geprüft"),
         ("progress.media", "{0} / {1} saved / selected ({2:0.##}%)", "{0} / {1} gespeichert / ausgewählt ({2:0.##} %)"),
         ("settings.title", "Settings", "Einstellungen"),
-        ("settings.subtitle", "Changes are applied when you save.", "Änderungen werden beim Speichern übernommen."),
+        ("settings.save.hint", "Changes are applied when you save.", "Änderungen werden beim Speichern übernommen."),
         ("settings.downloads", "Downloads", "Downloads"),
         ("settings.behavior", "Session and window", "Sitzung und Fenster"),
         ("settings.interface", "Interface", "Oberfläche"),

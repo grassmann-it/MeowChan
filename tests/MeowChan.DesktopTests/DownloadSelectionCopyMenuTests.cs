@@ -74,33 +74,23 @@ public sealed class DownloadSelectionCopyMenuTests
         {
             MainWindow window = fixture.Window;
             ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
-            Button copy = fixture.Find<Button>("CopyAllUrlsButton");
+            MenuItem copy = fixture.Window.CopyListUrlsMenuItem;
             fixture.ShowRows([Thread(1, "https://downloads.invalid/a/thread/1"), Thread(2, "https://downloads.invalid/a/thread/2")], []);
             fixture.CallWindow("LocalizeWorkspace");
             BooruReviewTestPlatform.Resize(window, 760);
             fixture.Layout();
             Assert.Equal(760, window.ClientSize.Width);
 
-            bool direct = toolbar.DirectHost!.Children.Contains(copy);
-            bool inOverflow = toolbar.OverflowHost!.Children.Contains(copy);
-            Assert.True(direct ^ inOverflow,
-                $"Expected watch.copy-all-links to appear either directly or in overflow for {language}/{mode} at 760 DIP (direct={direct}, inOverflow={inOverflow}).");
+            Button intake = fixture.Find<Button>("DownloadsIntakeMenuButton");
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(intake.Flyout);
+            Assert.Same(copy, Assert.Single(menu.ItemsSource!.OfType<MenuItem>(), item => item == copy));
+            Assert.False(toolbar.More!.IsVisible);
             Assert.Equal(Texts.T("downloads.copyListUrls", 2), AutomationProperties.GetName(copy));
-            Assert.True(copy.IsEnabled);
-            Assert.True(copy.Focusable);
-
-            if (direct)
-            {
-                Point? rightEdge = copy.TranslatePoint(new Point(copy.Bounds.Width, 0), toolbar);
-                Assert.NotNull(rightEdge);
-                Assert.InRange(rightEdge.Value.X, copy.Bounds.Width, toolbar.Bounds.Width + 1);
-            }
-            else
-            {
-                Assert.True(toolbar.More!.IsVisible);
-                Assert.True(toolbar.More.IsEnabled);
-                Assert.True(toolbar.More.Focusable);
-            }
+            Assert.True(copy.IsEnabled && copy.Focusable);
+            Assert.True(intake.IsEffectivelyVisible && intake.IsEnabled && intake.Focusable);
+            Point? rightEdge = intake.TranslatePoint(new Point(intake.Bounds.Width, 0), window);
+            Assert.NotNull(rightEdge);
+            Assert.InRange(rightEdge.Value.X, intake.Bounds.Width, window.Bounds.Width + 1);
             return Task.CompletedTask;
         }
         finally

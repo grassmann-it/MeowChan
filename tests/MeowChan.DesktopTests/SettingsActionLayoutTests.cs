@@ -1,7 +1,9 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 
@@ -10,6 +12,76 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class SettingsActionLayoutTests
 {
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void SectionResetStaysAboveTheViewportAndAlignsWithTheControlColumn(double width) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using SettingsEditor editor = new(new Config { DownloadPath = profile.Path, WorkspaceMode = "Advanced" }) { IsAvailable = true };
+        Window window = new() { Width = width, Height = 480, Content = editor };
+        string previousLanguage = Texts.Language;
+        try
+        {
+            window.Show();
+            foreach (string language in new[] { "en", "de" })
+            {
+                Texts.SetLanguage(language);
+                editor.SelectCategory("settings.interface");
+                BooruReviewTestPlatform.Resize(window, width);
+                ScrollViewer scroll = Find<ScrollViewer>("SettingsScrollViewer");
+                scroll.Offset = default;
+                window.UpdateLayout();
+                TextBlock pageHeading = Assert.Single(editor.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.IsEffectivelyVisible && AutomationProperties.GetHeadingLevel(text) == 1);
+                Assert.Equal(editor.SettingsTitle, pageHeading.Text);
+
+                StackPanel header = Find<StackPanel>("SettingsSectionHeaders");
+                Button reset = Find<Button>("ResetInterfaceButton");
+                ComboBox theme = Find<ComboBox>("ThemeInput");
+                Button color = Find<Button>("AccentColorPickerButton");
+                Button resetColor = Find<Button>("AccentColorResetButton");
+                double gap = WorkspaceTokens.Space(8);
+                Assert.True(reset.IsEffectivelyVisible && theme.IsEffectivelyVisible && color.IsEffectivelyVisible && resetColor.IsEffectivelyVisible);
+                Rect resetBounds = Box(reset);
+                Assert.True(resetBounds.Width > 0 && resetBounds.Height > 0);
+                Assert.True(resetBounds.Top >= Box(header).Top + gap - 1);
+                Assert.True(resetBounds.Bottom <= Box(scroll).Top - gap + 1);
+                AssertAligned(Box(theme).Left, Box(color).Left);
+                AssertAligned(Box(theme).Right, Box(resetColor).Right);
+                AssertAligned(Box(theme).Right, resetBounds.Right);
+                AssertAligned(gap, Box(resetColor).Left - Box(color).Right);
+                AssertAligned(Box(color).Center.Y, Box(resetColor).Center.Y);
+
+                double maxOffset = scroll.Extent.Height - scroll.Viewport.Height;
+                Assert.True(maxOffset > resetBounds.Height);
+                scroll.Offset = new Vector(0, maxOffset);
+                window.UpdateLayout();
+                Assert.True(scroll.Offset.Y > resetBounds.Height);
+                Assert.Equal(resetBounds, Box(reset));
+
+                editor.SelectCategory("settings.downloads");
+                window.UpdateLayout();
+                Button downloadsReset = Assert.Single(header.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "DownloadsSectionMenuButton");
+                Assert.False(reset.IsEffectivelyVisible);
+                Assert.True(downloadsReset.IsEffectivelyVisible && Box(downloadsReset).Bottom <= Box(scroll).Top - gap + 1);
+                Assert.Equal(0d, scroll.Offset.Y);
+            }
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+
+        T Find<T>(string name) where T : Control => editor.FindControl<T>(name)!;
+        Rect Box(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+        static void AssertAligned(double expected, double actual) => Assert.InRange(actual, expected - 1, expected + 1);
+    });
+
     [Theory]
     [InlineData("en")]
     [InlineData("de")]

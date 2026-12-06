@@ -1,3 +1,4 @@
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 
@@ -5,6 +6,16 @@ namespace MeowChan.DesktopSmoke;
 
 internal static class SmokeActionClick
 {
+    internal static MenuItem ArchiveViewChoice(ArchivePage page, string layout)
+    {
+        Button menu = page.FindControl<Button>("ArchivePageMenu")!;
+        if (menu.ContextMenu is not { IsOpen: true }) Execute(menu);
+        string id = "archive.view." + layout.ToLowerInvariant();
+        return menu.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, id));
+    }
+
+    internal static void SetArchiveView(ArchivePage page, string layout) => Execute(ArchiveViewChoice(page, layout));
+
     // Synthetic routed Click does not run Button.OnClick's ICommand dispatch.
     internal static void Execute(Control control)
     {

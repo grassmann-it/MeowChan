@@ -1,0 +1,179 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Interfaces;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class ReaderHeaderLayoutTests
+{
+    [Theory]
+    [InlineData("en", "8 posts · 29 s ago", "1 post · 29 s ago")]
+    [InlineData("de", "8 Posts · vor 29 Sek.", "1 Post · vor 29 Sek.")]
+    public void TheHeaderUsesLocalizedCountsAndTheCaptureAge(string language, string plural, string singular)
+    {
+        string previous = Texts.Language;
+        try
+        {
+            Texts.SetLanguage(language);
+            DateTimeOffset now = DateTimeOffset.UnixEpoch.AddDays(1);
+            Assert.Equal(plural, ArchivePage.ReaderHeaderMetadata(8, now.AddSeconds(-29), now));
+            Assert.Equal(singular, ArchivePage.ReaderHeaderMetadata(1, now.AddSeconds(-29), now));
+            Assert.Equal(Texts.T("archive.mediaOnly"), ArchivePage.ReaderHeaderMetadata(0, null, now));
+        }
+        finally { Texts.SetLanguage(previous); }
+    }
+
+    [Theory]
+    [InlineData("reader.find", "⌘F")]
+    [InlineData("reader.sidebar.toggle", "⇧⌘M")]
+    [InlineData("gallery.return", "⌘←")]
+    [InlineData("media.return", "⌘←")]
+    [InlineData("window.fullscreen", "⌃⌘F")]
+    public void ReaderCommandsKeepTheirMacShortcuts(string command, string expected)
+    {
+        ShortcutGesture primary = EffectiveShortcutBindings.Defaults(CommandCatalog.Get(command), ShortcutPlatform.MacOS)[0];
+        Assert.Equal(expected, primary.Display(ShortcutPlatform.MacOS));
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void TabsShareTheTitleRowAndRepeatedWidthsKeepTheToolbarState(string language) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previous = Texts.Language;
+        Texts.SetLanguage(language);
+        ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+        Window window = new() { Content = page, Width = 1720, Height = 820 };
+        try
+        {
+            window.Show();
+            page.IsReadable = true;
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = false });
+            ResourceId id = new("fixture", "g", "42");
+            string subject = "A long thread title " + new string('W', 220);
+            ArchivedThreadView fixture = new(
+                new(id, "https://fixture.invalid/g/thread/42", subject, "", ThreadSourceState.Archived, true,
+                    DateTimeOffset.UnixEpoch, null, 1, 1),
+                [new CapturedPost("42", 1, PostFieldPresence.All, Subject: subject, Html: "A post")], decimalPostOrder: false);
+            await page.LoadThreadAsync(id, preparedThread: fixture);
+            await page.MediaLoadTask;
+
+            T Find<T>(string name) where T : Control => Assert.IsAssignableFrom<T>(page.FindControl<Control>(name));
+            Grid pane = Find<Grid>("ArchiveReaderPane");
+            StackPanel rows = Find<StackPanel>("ReaderHeaderRows");
+            HeaderBar header = Find<HeaderBar>("ReaderHeaderBar");
+            TrimTipTextBlock title = Find<TrimTipTextBlock>("ArchiveReaderTitle");
+            TextBlock status = Find<TextBlock>("ArchiveReaderStatus");
+            ActionToolBar toolbar = Find<ActionToolBar>("ReaderToolbar");
+            TabControl tabs = Find<TabControl>("ArchiveContentTabs");
+            TabItem posts = Find<TabItem>("ArchivePostsTab"), media = Find<TabItem>("ArchiveMediaTab");
+            ContentPresenter body = Find<ContentPresenter>("ReaderTabContent");
+            Button back = Find<Button>("ArchiveBackButton");
+            back.IsVisible = true;
+
+            Assert.Equal(Texts.T("archive.posts"), posts.Header);
+            Assert.Equal(Texts.T("archive.media"), media.Header);
+            Assert.Equal(CommandCatalog.Label("archive.back-to-list"), AutomationProperties.GetName(back));
+            Assert.Same(tabs, Assert.Single(header.EndChildren));
+            Assert.True(header.BackSlotIsFirst && header.EndSlotIsLast);
+            int previousTier = int.MaxValue;
+            foreach (double width in new[] { 400d, 500d, 776d, 800d, 1280d })
+            {
+                pane.Width = width;
+                Layout();
+                Rect titleBox = Within(title, header), statusBox = Within(status, header);
+                Rect tabsBox = Within(tabs, header), backBox = Within(back, header);
+                Assert.InRange(header.Bounds.Height, 28, 40);
+                Assert.Equal(header.Bounds.Width, tabsBox.Right, precision: 1);
+                Assert.True(backBox.Right <= titleBox.Left && titleBox.Right <= statusBox.Left + 1
+                    && statusBox.Width > 0 && statusBox.Right <= tabsBox.Left);
+                Assert.All(new[] { titleBox, statusBox, tabsBox }, box =>
+                {
+                    Assert.True(box.Top >= 0);
+                    Assert.True(box.Bottom <= header.Bounds.Height + 1);
+                });
+                Assert.True(title.IsTrimmed);
+                Assert.Equal(title.Text, ToolTip.GetTip(title));
+
+                Rect bodyBox = Within(body, pane), toolbarBox = Within(toolbar, pane);
+                Assert.Equal(header.Bounds.Height + rows.Spacing, toolbarBox.Top, precision: 1);
+                Assert.InRange(bodyBox.Top - toolbarBox.Bottom, pane.RowSpacing, pane.RowSpacing + 2);
+                // In the old layout the title, toolbar, and metadata were three rows, with a separate tab header below.
+                double oldHeight = Math.Max(titleBox.Height, backBox.Height) + statusBox.Height + tabsBox.Height
+                    + toolbarBox.Height + 2 * rows.Spacing + pane.RowSpacing;
+                Assert.True(oldHeight - bodyBox.Top >= 24);
+                Assert.Same(posts.Content, body.Child);
+
+                var state = ToolbarState();
+                Assert.True(state.Tier <= previousTier);
+                if (width == 400) Assert.True(state.Tier > 0);
+                if (width == 1280) Assert.Equal(0, state.Tier);
+                previousTier = state.Tier;
+                int passes = toolbar.DirectHost!.MeasurePassCount;
+                toolbar.DirectHost.InvalidateMeasure();
+                Layout();
+                Assert.Equal(state, ToolbarState());
+                Assert.InRange(toolbar.DirectHost.MeasurePassCount - passes, 1, 2);
+                Assert.Equal(bodyBox, Within(body, pane));
+            }
+
+            Select(media);
+            Assert.Same(media, tabs.SelectedItem);
+            Assert.Same(media.Content, body.Child);
+            Assert.True(page.ReaderArrowBelongsToNativeControl(media, Key.Left));
+            Select(posts);
+            Assert.Same(posts, tabs.SelectedItem);
+            Assert.Same(posts.Content, body.Child);
+
+            pane.Width = 400;
+            page.ShowGalleryReturn(true);
+            TabItem references = Find<TabItem>("ArchiveReferencesTab");
+            references.Header = Texts.T("archive.referencesCount", 100);
+            references.IsVisible = true;
+            Select(references);
+            Button galleryReturn = Find<Button>("ArchiveGalleryReturn");
+            Rect narrowTabs = Within(tabs, header);
+            Assert.True(Within(galleryReturn, header).Right <= narrowTabs.Left);
+            Assert.Equal(header.Bounds.Width, narrowTabs.Right, precision: 1);
+            Assert.Same(references.Content, body.Child);
+
+            (int Tier, bool More, string Overflow) ToolbarState() => (toolbar.LabelTier, toolbar.More!.IsVisible,
+                string.Join(",", toolbar.OverflowHost!.Children.Select(item => item.Name)));
+
+            void Select(TabItem tab)
+            {
+                Assert.IsAssignableFrom<ISelectionItemProvider>(ControlAutomationPeer.CreatePeerForElement(tab)).Select();
+                Layout();
+            }
+
+            void Layout()
+            {
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+            Texts.SetLanguage(previous);
+        }
+    });
+
+    private static Rect Within(Control item, Control container) => new(item.TranslatePoint(default, container)!.Value, item.Bounds.Size);
+}

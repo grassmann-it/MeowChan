@@ -11,9 +11,6 @@ public static partial class WorkViewPolicy
     private static IEnumerable<WorkViewEntry> DownloadsEntries() =>
     [
         Same("downloads.intake.url", WorkViewPage.Downloads, WorkViewKind.Element, Required),
-        // The page heading: the selected footer destination names the page where the heading is off.
-        new("downloads.header.heading", WorkViewPage.Downloads, WorkViewKind.Element, Hidden, Direct, Direct,
-            Alternative: "shell.footer.downloads"),
         // Search and Details stay longest on a tight header. Copy defaults to the results menu.
         // The bar itself appears only once the list has rows or a search runs (state, not view).
         new("downloads.toolbar.search", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,

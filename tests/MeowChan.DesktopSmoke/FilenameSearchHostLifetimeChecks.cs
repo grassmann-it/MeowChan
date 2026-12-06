@@ -535,8 +535,7 @@ internal static class FilenameSearchHostLifetimeChecks
             if (saveCurrent) SaveSearch.Command!.Execute(null);
             else SavedSearches.RaiseEvent(new RoutedEventArgs(SplitButton.ClickEvent));
         }
-        internal Button BookmarksEntry => C<ActionToolBar>("ArchiveResultActions").Items.OfType<Button>()
-            .Single(button => button.Name == "ArchivePostBookmarks");
+        internal Button BookmarksEntry => Page.PostBookmarksButton;
 
         private Fixture(MainWindow owner, string profile)
         {

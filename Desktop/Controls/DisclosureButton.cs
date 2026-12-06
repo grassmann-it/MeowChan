@@ -6,37 +6,32 @@ using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
-using Avalonia.Media;
 
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>A toggle that expands a region outside the button.</summary>
 internal sealed class DisclosureButton : ToggleButton
 {
-    private readonly Control _chevron = WorkspaceIcons.CreateChevron();
-    private readonly bool _opensUp;
-    private const int ChevronInset = 8, ChevronSize = 10;
-    internal const int IconGap = 8;
+    private readonly Path _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
+    private const int ChevronInset = 8;
+    internal const int IconGap = WorkspaceIcons.ChevronGap;
 
     public DisclosureButton() : this(opensUp: false) { }
 
     internal DisclosureButton(bool opensUp)
     {
-        _opensUp = opensUp;
-        _chevron.RenderTransformOrigin = RelativePoint.Center;
         if (!opensUp) return;
         _chevron.Name = "PART_Chevron";
         _chevron.HorizontalAlignment = HorizontalAlignment.Right;
         _chevron.VerticalAlignment = VerticalAlignment.Center;
         _chevron.Margin = new Thickness(0, 0, ChevronInset, 0);
-        _chevron.Width = _chevron.Height = ChevronSize;
-        _chevron.RenderTransform = new ScaleTransform(1, -1);
         HorizontalAlignment = HorizontalAlignment.Stretch;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        Padding = new Thickness(8, 4, ChevronInset + ChevronSize + IconGap, 4);
+        Padding = new Thickness(8, 4, ChevronInset + WorkspaceIcons.ChevronSize + IconGap, 4);
         Template = new FuncControlTemplate<DisclosureButton>((_, scope) =>
         {
             ContentPresenter presenter = new()
@@ -70,7 +65,7 @@ internal sealed class DisclosureButton : ToggleButton
         base.OnPropertyChanged(change);
         if (change.Property != IsCheckedProperty || (change.OldValue is true) == (IsChecked == true)) return;
         bool expanded = IsChecked == true;
-        _chevron.RenderTransform = expanded != _opensUp ? new ScaleTransform(1, -1) : null;
+        WorkspaceIcons.SetChevronExpanded(_chevron, expanded);
         (ControlAutomationPeer.FromElement(this) as Peer)?.NotifyStateChanged(expanded);
     }
 

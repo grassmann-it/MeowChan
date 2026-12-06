@@ -100,7 +100,7 @@
                             <ToggleButton x:Name="ContinueReadingHistoryButton" Classes="subtle header-icon surface-toggle" IsVisible="False"
                                     Width="{StaticResource Workspace.Size.ChromeUtility}" Height="{StaticResource Workspace.Size.ChromeUtility}" Padding="0"
                                     CornerRadius="{DynamicResource Workspace.Radius.ControlEnd}" BorderBrush="{DynamicResource Workspace.ControlBorder}">
-                                <Path x:Name="ContinueReadingHistoryIcon" Classes="header-icon" controls:IconRole.Glyph="history-chevron" />
+                                <Path x:Name="ContinueReadingHistoryIcon" Classes="header-icon" controls:IconRole.Glyph="chevron-down" Stroke="{DynamicResource Workspace.Muted}" />
                             </ToggleButton>
                         </StackPanel>
                         <Button x:Name="PauseButton" Classes="subtle header-icon" Click="OnPauseClick">
@@ -200,12 +200,16 @@
             </Grid>
         </controls:WorkspaceBanner>
         </StackPanel>
-        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
-            <controls:PageHeader Classes="page-header-toolbar">
-                <TextBlock x:Name="WorkspaceHeading" wv:WorkViewElement.Id="downloads.header.heading"
-                           Tag="downloads.title" Classes="localized page-title" Text="Downloads" />
+        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}"
+              AutomationProperties.Name="{Binding #DownloadsPageHeader.PageName}">
+            <TextBlock x:Name="DownloadsAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
+                       AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
+                       AutomationProperties.Name="{Binding #DownloadsPageHeader.PageName}" Text="{Binding #DownloadsPageHeader.PageName}" />
+            <controls:PageHeader x:Name="DownloadsPageHeader" Classes="page-header-toolbar" MaxHeight="36">
+                <controls:TrimTipTextBlock x:Name="DownloadsHeaderContext" controls:PageHeader.Role="Context"
+                                           Classes="workspace-meta tnum" VerticalAlignment="Center" />
                 <Button x:Name="DownloadsPageMenuButton" AutomationProperties.AutomationId="DownloadsPageMenuButton"
-                        controls:PageHeader.Role="Actions" Classes="bar-flat icon-square" />
+                        controls:PageHeader.Role="More" Classes="bar-flat icon-square" MaxHeight="36" VerticalAlignment="Center" />
             </controls:PageHeader>
             <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}">
                 <Border x:Name="StartupPreviewPanel" Classes="workspace-section" Padding="12,8" IsVisible="False">
@@ -266,7 +270,7 @@
                                     <TabItem x:Name="BoardsTab" Header="Boards" />
                                     <TabItem x:Name="BooruWatchersTab" AutomationProperties.AutomationId="DownloadsBooruWatchersTab" IsVisible="False" />
                                 </TabControl>
-                                <!-- Search starts the bar; the inspector toggle and overflow sit at its end. -->
+                                <!-- The results controls share the edge with the downloads inspector. -->
                                 <StackPanel x:Name="DownloadsWatcherHeaderActions" Grid.Column="1" VerticalAlignment="Center" IsVisible="False" />
                                 <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" Grid.Column="2" PrioritizedOverflow="True"
                                             HorizontalAlignment="Stretch" VerticalAlignment="Center">
@@ -302,9 +306,8 @@
                                             </Border>
                                         </StackPanel>
                                     </Button>
-                                    <Button x:Name="CopyAllUrlsButton" AutomationProperties.AutomationId="CopyAllUrlsButton" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="downloads.toolbar.copy-urls" ursa:ToolBar.OverflowMode="Always" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                     <ToggleButton x:Name="DownloadsColumnsButton" AutomationProperties.AutomationId="DownloadsColumnsButton" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.columns" Content="Columns" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{DynamicResource Workspace.Text.Meta}" />
-                                    <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="toolbar-toggle surface-toggle details-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />
+                                    <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="toolbar-toggle surface-toggle details-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.PanelSlot="Right" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                 </desktop:ActionToolBar>
                             </Grid>
                         </Border>
@@ -828,33 +831,33 @@
                     <TextBlock x:Name="FooterCpuUsage" Classes="muted tnum tip-above" FontSize="{DynamicResource Workspace.Text.Meta}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="False" />
                 </controls:ShrinkRowPanel>
             </Border>
-            <StackPanel x:Name="WorkspaceNavigationButtons" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
-                <Button x:Name="DownloadsNavigationButton" Classes="nav selected" Click="OnDownloadsNavigationClick">
+            <controls:WorkspaceNavigationTabs x:Name="WorkspaceNavigationButtons" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}">
+                <controls:WorkspaceNavigationTab x:Name="DownloadsNavigationButton" Classes="nav" IsSelected="True" Click="OnDownloadsNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                         <Path Data="M 9,1 L 9,12 M 5,8 L 9,12 L 13,8 M 2,13 L 2,17 L 16,17 L 16,13" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
                         <TextBlock Tag="nav.downloads" Classes="localized" Text="Downloads" />
                     </StackPanel>
-                </Button>
-                <Button x:Name="ArchiveNavigationButton" Classes="nav localized" Tag="nav.archive" Content="Archive" Click="OnArchiveNavigationClick" />
-                <Button x:Name="MediaNavigationButton" Classes="nav localized" Tag="nav.media" Content="Media" Click="OnMediaNavigationClick" />
-                <Button x:Name="TaggingNavigationButton" Classes="nav localized" Tag="nav.tagging" Content="Tagging" Click="OnTaggingNavigationClick" />
-                <Button x:Name="BooruNavigationButton" Classes="nav localized" Tag="nav.booru" Content="Booru" Click="OnBooruNavigationClick" />
+                </controls:WorkspaceNavigationTab>
+                <controls:WorkspaceNavigationTab x:Name="ArchiveNavigationButton" Classes="nav localized" Tag="nav.archive" Content="Archive" Click="OnArchiveNavigationClick" />
+                <controls:WorkspaceNavigationTab x:Name="MediaNavigationButton" Classes="nav localized" Tag="nav.media" Content="Media" Click="OnMediaNavigationClick" />
+                <controls:WorkspaceNavigationTab x:Name="TaggingNavigationButton" Classes="nav localized" Tag="nav.tagging" Content="Tagging" Click="OnTaggingNavigationClick" />
+                <controls:WorkspaceNavigationTab x:Name="BooruNavigationButton" Classes="nav localized" Tag="nav.booru" Content="Booru" Click="OnBooruNavigationClick" />
                 <!-- Footer groups: Downloads, Archive, Media, Tagging, Booru | Rules, Plugins | Status | More, Settings.
                      UpdatePageNavigation shows a separator only between two groups that both have a visible button. -->
                 <Border x:Name="FooterSeparatorWork" Classes="nav-separator" Width="1" Height="18" Margin="4,0" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
-                <Button x:Name="RulesNavigationButton" Classes="nav localized" Tag="nav.rules" Content="Rules" Click="OnRulesNavigationClick" />
-                <Button x:Name="SourcesNavigationButton" Classes="nav localized" Tag="nav.sources" Content="Plugins" Click="OnSourcesNavigationClick" />
+                <controls:WorkspaceNavigationTab x:Name="RulesNavigationButton" Classes="nav localized" Tag="nav.rules" Content="Rules" Click="OnRulesNavigationClick" />
+                <controls:WorkspaceNavigationTab x:Name="SourcesNavigationButton" Classes="nav localized" Tag="nav.sources" Content="Plugins" Click="OnSourcesNavigationClick" />
                 <Border x:Name="FooterSeparatorSetUp" Classes="nav-separator" Width="1" Height="18" Margin="4,0" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
                 <!-- Status opens the segment used last (Statistics | Diagnostics); the icon is the former Diagnostics one. -->
-                <Button x:Name="StatusNavigationButton" Classes="nav" Click="OnStatusNavigationClick">
+                <controls:WorkspaceNavigationTab x:Name="StatusNavigationButton" Classes="nav" Click="OnStatusNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                         <Path Data="M 1,10 L 4,10 L 7,3 L 10,16 L 13,10 L 17,10" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
                         <TextBlock Tag="nav.status" Classes="localized" Text="Status" />
                     </StackPanel>
-                </Button>
+                </controls:WorkspaceNavigationTab>
                 <Border x:Name="FooterSeparatorObserve" Classes="nav-separator" Width="1" Height="18" Margin="4,0" VerticalAlignment="Center" IsHitTestVisible="False" Focusable="False" AutomationProperties.AccessibilityView="Raw" />
-                <Button x:Name="ToolsNavigationButton" Classes="nav localized" Tag="nav.tools" Content="More">
-                    <Button.Flyout>
+                <controls:WorkspaceNavigationTab x:Name="ToolsNavigationButton" IsPageTab="False" Classes="nav localized" Tag="nav.tools" Content="More">
+                    <controls:WorkspaceNavigationTab.Flyout>
                         <MenuFlyout>
                             <MenuItem Tag="nav.archive" Classes="localized" Header="Archive" Click="OnArchiveNavigationClick" />
                             <MenuItem Tag="nav.media" Classes="localized" Header="Media" Click="OnMediaNavigationClick" />
@@ -866,15 +869,15 @@
                             <Separator Tag="nav.group-separator.1" />
                             <MenuItem Tag="nav.status" Classes="localized" Header="Status" Click="OnStatusNavigationClick" />
                         </MenuFlyout>
-                    </Button.Flyout>
-                </Button>
-                <Button x:Name="SettingsNavigationButton" AutomationProperties.AutomationId="SettingsNavigationButton" Classes="nav" Click="OnSettingsNavigationClick">
+                    </controls:WorkspaceNavigationTab.Flyout>
+                </controls:WorkspaceNavigationTab>
+                <controls:WorkspaceNavigationTab x:Name="SettingsNavigationButton" AutomationProperties.AutomationId="SettingsNavigationButton" Classes="nav" Click="OnSettingsNavigationClick">
                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
                         <Path Data="M 2,4 L 16,4 M 2,9 L 16,9 M 2,14 L 16,14 M 5,2 L 5,6 M 11,7 L 11,11 M 7,12 L 7,16" Width="17" Height="17" StrokeThickness="1.5" Stretch="Uniform" />
                         <TextBlock Tag="nav.settings" Classes="localized" Text="Settings" />
                     </StackPanel>
-                </Button>
-            </StackPanel>
+                </controls:WorkspaceNavigationTab>
+            </controls:WorkspaceNavigationTabs>
             <ComboBox x:Name="WorkspaceModeComboBox" Grid.Column="2" Classes="footer-mode tip-above" MinWidth="140" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <ComboBoxItem x:Name="BarebonesModeItem" Tag="Barebones" Content="Barebones" />
                 <ComboBoxItem x:Name="SimpleModeItem" Tag="Simple" Content="Simple" />

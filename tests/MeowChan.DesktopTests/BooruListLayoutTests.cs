@@ -409,28 +409,39 @@ public sealed class BooruListLayoutTests
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
             BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
             Dispatcher.UIThread.RunJobs();
-            ComboBox filter = Find<ComboBox>(page, "BooruLoadFilter");
-            var options = Assert.IsType<CountedPopupOption[]>(filter.ItemsSource);
-            Assert.Equal(new[] { "3", "2", "1" }, options.Select(option => option.Count));
-
-            filter.SelectedIndex = (int)BooruLoadFilter.Saved;
+            CountedPopupOption[] options = SelectFilter(BooruLoadFilter.Saved, ["3", "2", "1"]);
             AssertStatus(["101"], 3, "booru.ui.loadFilter.saved");
             Assert.Equal(Texts.T("booru.ui.tile.local"), Find<TextBlock>(page, "BooruListStatus:101").Text);
-            filter.SelectedIndex = (int)BooruLoadFilter.ToLoad;
+            SelectFilter(BooruLoadFilter.ToLoad);
             AssertStatus(["102", "103"], 3, "booru.ui.loadFilter.toLoad");
 
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "dog"));
-            Dispatcher.UIThread.RunJobs();
-            Assert.Same(options, filter.ItemsSource);
-            Assert.Equal(new[] { "2", "2", "0" }, options.Select(option => option.Count));
-            filter.SelectedIndex = (int)BooruLoadFilter.Saved;
+            CountedPopupOption[] updated = SelectFilter(BooruLoadFilter.Saved, ["2", "2", "0"]);
+            Assert.All(options.Zip(updated), pair => Assert.Same(pair.First, pair.Second));
             AssertStatus([], 2, "booru.ui.loadFilter.saved");
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "bird"));
             BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
-            filter.SelectedIndex = (int)BooruLoadFilter.Saved;
+            SelectFilter(BooruLoadFilter.Saved);
             AssertStatus(["101"], 1, "booru.ui.loadFilter.saved");
         }
         finally { window.Close(); }
+
+        CountedPopupOption[] SelectFilter(BooruLoadFilter selection, string[]? counts = null)
+        {
+            Button anchor = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(anchor.Flyout);
+            menu.ShowAt(anchor);
+            ContextGestures.Settle(window);
+            MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(),
+                item => AutomationProperties.GetAutomationId(item) == "BooruLoadFilter:" + selection);
+            CountedPopupOption[] options = menu.Items.OfType<MenuItem>()
+                .Where(item => AutomationProperties.GetAutomationId(item)?.StartsWith("BooruLoadFilter:", StringComparison.Ordinal) == true)
+                .Select(item => Assert.IsType<CountedPopupOption>(item.Header)).ToArray();
+            if (counts is not null) Assert.Equal(counts, options.Select(option => option.Count));
+            ContextGestures.Click(entry);
+            Assert.False(menu.IsOpen);
+            return options;
+        }
 
         void AssertStatus(string[] visibleIds, int total, string filterKey)
         {

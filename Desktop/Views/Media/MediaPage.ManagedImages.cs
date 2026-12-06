@@ -19,11 +19,14 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private readonly PageHeader _mediaTitleBar = new() { Name = "MediaTitleBar", Classes = { PageHeader.ToolbarHeaderClass } };
-    private readonly StackPanel _mediaTitleText = new() { Classes = { "workspace-page-header" } };
+    private readonly PageHeader _mediaTitleBar = new() { Name = "MediaTitleBar", MaxHeight = 36, Classes = { PageHeader.ToolbarHeaderClass } };
+    private readonly TrimTipTextBlock _mediaHeaderContext = new()
+    {
+        Name = "MediaHeaderContext", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center
+    };
     private readonly StackPanel _mediaHeaderActions = new()
     {
-        Name = "MediaHeaderActions", Orientation = Orientation.Horizontal, Spacing = ToolbarGap, VerticalAlignment = VerticalAlignment.Top
+        Name = "MediaHeaderActions", Orientation = Orientation.Horizontal, Spacing = ToolbarGap, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly Button _managedImages = new()
     {
@@ -99,8 +102,7 @@ public sealed partial class MediaPage
 
     private Control BuildMediaTitleBar()
     {
-        _mediaTitleText.Children.AddRange([_title, _subtitle]);
-        PageHeader.SetRole(_mediaTitleText, PageHeaderRole.Title);
+        PageHeader.SetRole(_mediaHeaderContext, PageHeaderRole.Context);
         PageHeader.SetRole(_mediaHeaderActions, PageHeaderRole.Actions);
         BuildMediaTrashHeader();
         foreach (Button tool in PageHeaderTools())
@@ -109,11 +111,9 @@ public sealed partial class MediaPage
             _mediaHeaderActions.Children.Add(tool);
         }
         StyleToolbarButton(_more);
-        _mediaHeaderActions.Children.Add(_more);
-        _mediaTitleBar.Children.Add(_mediaTitleText);
-        _mediaTitleBar.Children.Add(_mediaHeaderActions);
+        PageHeader.SetRole(_more, PageHeaderRole.More);
+        _mediaTitleBar.Children.AddRange([_mediaHeaderContext, _mediaHeaderActions, _more]);
         _mediaTitleBar.SizeChanged += (_, e) => { if (e.WidthChanged) ScheduleHeaderFit(); };
-        _mediaTitleText.SizeChanged += (_, e) => { if (e.WidthChanged) ScheduleHeaderFit(); };
         AttachToolbarCustomizer(_mediaTitleBar);
         AutomationProperties.SetAutomationId(_managedImages, _managedImages.Name);
         _managedImages.Click += (_, _) =>
@@ -122,6 +122,15 @@ public sealed partial class MediaPage
                 OpenActions.Start(open, "media.managed.open");
         };
         return _mediaTitleBar;
+    }
+
+    private void UpdateMediaHeaderContext()
+    {
+        int selected = _grid.Selection.Count;
+        _mediaHeaderContext.Text = selected > 0 ? MediaLibraryCatalog.SelectionCount(selected)
+            : _snapshot == null ? _status.Text
+            : _filterActive && !_filterFailed ? CountPhrases.MediaFilterSummary(_shown.Count, _unfiltered)
+            : Texts.Count("media.count.media", _shown.Count);
     }
 
     internal void AttachManagedImages(Func<Task> open, Func<GalleryEntry, Func<bool>, CancellationToken, Task> copy)

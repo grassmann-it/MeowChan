@@ -32,7 +32,11 @@ public partial class ArchivePage
     internal int ReaderFindHistoryLimitPreference
     {
         get => _findHistory.Limit;
-        set => _findHistory.Limit = value;
+        set
+        {
+            _findHistory.Limit = value;
+            if (ReaderFindHistoryButton != null) UpdateReaderFindHistoryVisibility();
+        }
     }
 
     internal IReadOnlyList<string> ReaderFindHistoryItems => _findHistory.Items;
@@ -61,8 +65,9 @@ public partial class ArchivePage
             CommandBindings.Tooltip("reader.find-previous", visibleLabel: Texts.T("readerFind.previous")));
         WorkspaceIcons.MakeSquare(ReaderFindNext, WorkspaceIcons.ChevronDown, Texts.T("readerFind.next"),
             CommandBindings.Tooltip("reader.find-next", visibleLabel: Texts.T("readerFind.next")));
+        ReaderFindHistoryButton.Content ??= WorkspaceIcons.CreateChevron();
         WorkspaceIcons.MakeSquare(ReaderFindHistoryButton, WorkspaceIcons.ChevronDown, Texts.T("readerFind.history"));
-        WorkspaceIcons.MakeSquare(ReaderFindClose, WorkspaceIcons.Close, Texts.T("readerFind.closeSearch"), Texts.T("readerFind.closeSearch") + " (Esc)");
+        ReaderFindClose.LocalizeWithEscape(Texts.T("readerFind.closeSearch"));
         ToolTip.SetTip(ReaderFindQuery, Texts.T("readerFind.ready"));
         foreach ((ToggleButton toggle, string key) in new[] { (ReaderFindMatchCase, "readerFind.matchCase"),
                      (ReaderFindWholeWord, "readerFind.wholeWord"), (ReaderFindRegex, "readerFind.regex") })
@@ -82,7 +87,7 @@ public partial class ArchivePage
     private void UpdateThreadFindBarState()
     {
         bool text = ReaderScope == SearchScope.Text;
-        ReaderFindHistoryButton.IsVisible = text;
+        UpdateReaderFindHistoryVisibility();
         ReaderFindOptionToggles.IsVisible = text;
         ReaderFindFilters.IsVisible = text;
         ReaderFindFilterReset.IsVisible = text && CurrentThreadFindOptions() is { IsDefault: false };
@@ -158,16 +163,18 @@ public partial class ArchivePage
 
     // ---- history --------------------------------------------------------------------------------------------------------------------
 
-    private void RememberThreadFindQuery() => _findHistory.Add(ReaderFindQuery.Text);
+    private void RememberThreadFindQuery()
+    {
+        _findHistory.Add(ReaderFindQuery.Text);
+        UpdateReaderFindHistoryVisibility();
+    }
+
+    private void UpdateReaderFindHistoryVisibility() =>
+        ReaderFindHistoryButton.IsVisible = ReaderScope == SearchScope.Text && _findHistory.Items.Count > 0;
 
     private void FillThreadFindHistory(MenuFlyout flyout)
     {
         flyout.Items.Clear();
-        if (_findHistory.Items.Count == 0)
-        {
-            flyout.Items.Add(new MenuItem { Header = Texts.T("readerFind.historyEmpty"), IsEnabled = false });
-            return;
-        }
         foreach (string query in _findHistory.Items.ToArray())
         {
             string chosen = query;
@@ -181,9 +188,15 @@ public partial class ArchivePage
             };
             flyout.Items.Add(item);
         }
+        if (flyout.Items.Count == 0) return;
         flyout.Items.Add(new Separator());
         MenuItem clear = new() { Header = Texts.T("readerFind.historyClear") };
-        clear.Click += (_, _) => _findHistory.Clear();
+        clear.Click += (_, _) =>
+        {
+            _findHistory.Clear();
+            UpdateReaderFindHistoryVisibility();
+            ReaderFindQuery.Focus();
+        };
         flyout.Items.Add(clear);
     }
 

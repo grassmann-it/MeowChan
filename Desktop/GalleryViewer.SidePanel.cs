@@ -60,7 +60,7 @@ internal sealed partial class GalleryViewer
     // Docked beside the picture: the wish, as long as the picture keeps its minimum width.
     private double DockedContextWidth => GallerySidePanel.EffectiveWidth(_panelWidth, Bounds.Width, overlayOption: false, narrow: false, MinimumPictureWidth);
 
-    /// <summary>Unified close button for gallery layers (side panel and shortcut help): 32×32 <see cref="PanelCloseButton"/> with <c>bar-flat</c>.</summary>
+    /// <summary>The shared 28 DIP close button for the gallery side panel and shortcut help.</summary>
     internal static PanelCloseButton CreatePanelCloseButton(string name, Action close)
     {
         PanelCloseButton button = new(name)

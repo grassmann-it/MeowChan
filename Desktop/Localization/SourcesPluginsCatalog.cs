@@ -9,7 +9,7 @@ internal static class SourcesPluginsCatalog
         ("command.navigation.sources", "Plugins", "Plugins"),
         ("command.navigation.plugins", "Show all plugins", "Alle Plugins anzeigen"),
         ("sources.show", "Show", "Anzeigen"),
-        ("sources.subtitle", "Websites MeowChan loads from, and the plugins behind them.", "Websites, von denen MeowChan lädt, und die Plugins dahinter."),
+        ("nav.sources.hint", "Websites MeowChan loads from, and the plugins behind them.", "Websites, von denen MeowChan lädt, und die Plugins dahinter."),
         ("sources.mediaFoldersLink", "Media folders are in Settings › Storage and limits", "Medienordner stehen unter Einstellungen › Speicher und Grenzen"),
         ("sources.pluginDetails", "Plugin details", "Plugin-Details"),
         ("sources.pluginSummary", "Plugin: {0} · {1}", "Plugin: {0} · {1}"),

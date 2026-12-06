@@ -106,8 +106,9 @@ public sealed class GalleryDockButtonUnificationTests
             Assert.Contains("icon-square", close.Classes);
             Assert.DoesNotContain("command-icon", close.Classes);
             Assert.Equal(new Thickness(0), close.Padding);
-            Assert.InRange(close.Bounds.Width, 31.5, 32.5);
-            Assert.InRange(close.Bounds.Height, 31.5, 32.5);
+            Assert.InRange(close.Bounds.Width, 27.5, 28.5);
+            Assert.InRange(close.Bounds.Height, 27.5, 28.5);
+            Assert.Contains("panel-close", close.Classes);
         }
 
         string viewerSource = ReadSource("Desktop/GalleryViewer.cs");

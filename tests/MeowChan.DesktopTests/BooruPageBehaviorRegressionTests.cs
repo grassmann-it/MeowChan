@@ -20,7 +20,7 @@ public sealed class BooruPageBehaviorRegressionTests
         Assert.Empty(page.View.SearchTabs.Ids);
         Control searchContent = page.View.SearchContent;
         Assert.True(searchContent.IsVisible);
-        SearchBox input = Assert.Single(searchContent.GetVisualDescendants().OfType<SearchBox>(),
+        SearchBox input = Assert.Single(page.View.Header.GetVisualDescendants().OfType<SearchBox>(),
             control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.InputName);
 
         page.ShowQuery("before_activate");

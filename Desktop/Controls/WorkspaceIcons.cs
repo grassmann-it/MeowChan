@@ -6,7 +6,10 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using MeowChan.Desktop.Theming;
 
@@ -31,6 +34,8 @@ internal static class WorkspaceIcons
     internal const string ChevronRight = "chevron-right";
     internal const string ChevronUp = "chevron-up";
     internal const string ChevronDown = "chevron-down";
+    internal const int ChevronSize = 12;
+    internal const int ChevronGap = 6;
     internal const string ArrowDown = "arrow-down";
     internal const string ArrowUp = "arrow-up";
     internal const string Refresh = "refresh";
@@ -69,10 +74,33 @@ internal static class WorkspaceIcons
 
     internal static Path CreateChevron(string direction = ChevronDown)
     {
-        Path icon = Create(direction);
-        icon.Classes.Add("disclosure-chevron");
+        Path icon = new();
+        AttachChevron(icon, direction);
+        icon[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
         return icon;
     }
+
+    internal static void AttachChevron(Path path, string key)
+    {
+        Attach(path, key, inheritForeground: false);
+        path.Width = path.Height = ChevronSize;
+        path.HorizontalAlignment = HorizontalAlignment.Center;
+        path.VerticalAlignment = VerticalAlignment.Center;
+        path.RenderTransformOrigin = RelativePoint.Center;
+        path.UseLayoutRounding = false;
+        path.Stretch = Stretch.None;
+        path.StrokeThickness = 1.5;
+        path.StrokeLineCap = PenLineCap.Round;
+        path.StrokeJoin = PenLineJoin.Round;
+        path.Classes.Add("affordance-chevron");
+        if (key == ChevronDown) path.Classes.Add("menu-chevron");
+    }
+
+    private static readonly TransformOperations HalfTurn = TransformOperations.Parse("rotate(180deg)");
+    private static readonly TransformOperations QuarterTurn = TransformOperations.Parse("rotate(90deg)");
+
+    internal static void SetChevronExpanded(Path chevron, bool expanded) =>
+        chevron.RenderTransform = !expanded ? null : KeyOf(chevron) == ChevronRight ? QuarterTurn : HalfTurn;
 
     /// <summary>
     /// A new icon. Its stroke follows the foreground of the control that holds it (also while that control is disabled), unless

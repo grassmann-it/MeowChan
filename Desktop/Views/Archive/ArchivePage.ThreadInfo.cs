@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -459,10 +458,7 @@ public partial class ArchivePage
             content[!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.2");
             if (daysButton)
             {
-                Control chevron = CommandBindings.NamedIcon("chevron-right", 14);
-                chevron[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
-                chevron.IsHitTestVisible = false;
-                chevron.VerticalAlignment = VerticalAlignment.Center;
+                Control chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
                 Grid header = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
                 header.Children.Add(number);
                 Grid.SetColumn(chevron, 1);

@@ -8,6 +8,11 @@ internal static class BooruGalleryCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("booru.toolbar.postActions", "Actions for the current post", "Aktionen für den aktuellen Beitrag"),
+        ("booru.toolbar.original", "Original", "Original"),
+        ("booru.toolbar.tags", "Tags", "Tags"),
+        ("booru.toolbar.showTags", "Show source tags", "Quell-Tags anzeigen"),
+        ("booru.toolbar.hideTags", "Hide source tags", "Quell-Tags ausblenden"),
         ("booru.gallery.name", "Gallery", "Galerie"),
         ("booru.gallery.hint", "Show the results of this page one large image at a time. Esc goes back to the list or grid.", "Zeigt die Treffer dieser Seite als einzelnes großes Bild. Mit Esc geht es zurück zu Liste oder Raster."),
         ("booru.gallery.listName", "Gallery of the results on this page", "Galerie der Treffer dieser Seite"),

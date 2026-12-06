@@ -279,6 +279,7 @@ internal sealed partial class GalleryViewer
 
     private void UpdateEdgeIndicators()
     {
+        if (_externalChrome) return;
         UpdateFilmstripPlacement();
         UpdateEdgeIndicatorPlacement();
     }
@@ -419,7 +420,7 @@ internal sealed partial class GalleryViewer
 
     private void ApplyOverlayPlacement()
     {
-        if (_terminalRetirement || _applyingOverlayPlacement || _slideshow == null || _chrome.Child == null) return;
+        if (_externalChrome || _terminalRetirement || _applyingOverlayPlacement || _slideshow == null || _chrome.Child == null) return;
         _applyingOverlayPlacement = true;
         try
         {
@@ -506,7 +507,7 @@ internal sealed partial class GalleryViewer
 
     private void LayoutContextPlacement()
     {
-        if (_terminalRetirement) return;
+        if (_externalChrome || _terminalRetirement) return;
         // Narrow viewers (below CompactPostWidth) lay the post panel over the picture, as the overlay option does, so the
         // picture keeps its area instead of being replaced by the panel.
         bool overlay = ContextOverPicture;

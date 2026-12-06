@@ -25,8 +25,8 @@
                             </StackPanel>
                         </Grid>
                         <WrapPanel x:Name="PerformanceActions" Grid.Row="0" Grid.Column="1" Classes="workspace-toolbar" VerticalAlignment="Center" HorizontalAlignment="Right">
-                            <Button x:Name="ExportTsvButton" Classes="primary" Click="OnExportTsvClick" />
-                            <Button x:Name="ClearHistoryButton" Classes="bar-flat" Click="OnPerformanceMenuClick" />
+                            <Button x:Name="ExportTsvButton" Classes="bar-flat" Click="OnExportTsvClick" />
+                            <Button x:Name="ClearHistoryButton" Classes="bar-flat" Click="OnClearHistoryClick" />
                             <controls:HelpButton x:Name="PerformanceHelpButton" />
                         </WrapPanel>
                     </Grid>

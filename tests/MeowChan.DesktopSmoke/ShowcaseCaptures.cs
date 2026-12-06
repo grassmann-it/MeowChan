@@ -71,26 +71,19 @@ internal static class ShowcaseCaptures
         await WaitForArchiveTilesAsync(window, page);
         await CaptureAsync(window, "v0.9.0-archive.png");
 
-        // Exercise native ToggleButton activation (including its checked-state
-        // transition), then leave the original List layout for later scenes.
-        ToggleButton listLayout = page.FindControl<ToggleButton>("ArchiveLayoutList")!;
-        ToggleButton tableLayout = page.FindControl<ToggleButton>("ArchiveLayoutTable")!;
+        // Re-select the active radio entry to verify that the choice stays selected.
         ListBox threadList = page.FindControl<ListBox>("ArchiveThreads")!;
         DataGrid threadTable = page.FindControl<DataGrid>("ArchiveThreadTable")!;
         foreach (bool tableMode in new[] { true, false })
         {
-            ToggleButton active = tableMode ? tableLayout : listLayout;
-            ToggleButton inactive = tableMode ? listLayout : tableLayout;
+            string layout = tableMode ? "Table" : "List";
+            string other = tableMode ? "List" : "Table";
             Control shown = tableMode ? threadTable : threadList;
             Control hidden = tableMode ? threadList : threadTable;
             for (int activation = 0; activation < 2; activation++)
             {
-                active.Focus();
-                active.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-                active.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Enter });
-                await Program.WaitUntilAsync(() => active.IsChecked == true && inactive.IsChecked == false && !page.IsBusy);
-                // At 1440 DIP the table uses the narrow layout and retains the
-                // selected reader. Follow its real Back action to show results.
+                SmokeActionClick.SetArchiveView(page, layout);
+                await Program.WaitUntilAsync(() => page.ArchiveLayoutPreference == layout && !page.IsBusy);
                 if (!shown.IsEffectivelyVisible)
                 {
                     Button back = page.FindControl<Button>("ArchiveBackButton")!;
@@ -98,9 +91,12 @@ internal static class ShowcaseCaptures
                         throw new InvalidOperationException("The chosen archive layout is hidden without a reachable Back action.");
                     new ButtonAutomationPeer(back).Invoke();
                 }
-                await Program.WaitUntilAsync(() => active.IsChecked == true && inactive.IsChecked == false
-                    && shown.IsEffectivelyVisible && !hidden.IsEffectivelyVisible && !page.IsBusy);
-                Console.WriteLine($"SHOWCASE archive layout={page.ArchiveLayoutPreference}; activation={activation + 1}; selected={active.IsChecked}; other={inactive.IsChecked}; results={shown.IsEffectivelyVisible}; pageWidth={page.Bounds.Width}.");
+                await Program.WaitUntilAsync(() => shown.IsEffectivelyVisible && !hidden.IsEffectivelyVisible && !page.IsBusy);
+                MenuItem selected = SmokeActionClick.ArchiveViewChoice(page, layout);
+                MenuItem inactive = SmokeActionClick.ArchiveViewChoice(page, other);
+                if (!selected.IsChecked || inactive.IsChecked)
+                    throw new InvalidOperationException("The archive view radio choices disagree with the visible result layout.");
+                page.FindControl<Button>("ArchivePageMenu")!.ContextMenu!.Close();
             }
             await CaptureAsync(window, tableMode ? "smoke-1.0-archive-table.png" : "smoke-1.0-archive-list.png");
         }

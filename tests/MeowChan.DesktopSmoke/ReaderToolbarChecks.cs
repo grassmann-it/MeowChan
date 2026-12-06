@@ -57,6 +57,17 @@ internal static class ReaderToolbarChecks
             page.IsAvailable = true;
             await page.LoadThreadAsync(id);
             await Program.WaitUntilAsync(() => !page.IsBusy && page.CurrentThread != null);
+            foreach (int width in new[] { 800, 1280, 1920 })
+            {
+                await SizeAsync(page, window, "Advanced", width);
+                var header = ArchiveHeaderState(page);
+                var context = page.FindControl<TrimTipTextBlock>("ArchiveHeaderContext")!;
+                Require(header.Height is > 0 and <= 36 && header.PostLink.Width > 0 && header.Refresh.Width > 0
+                    && header.More.Width > 0 && !header.SecondMore, $"Archive toolbar is incomplete at {width} DIP.");
+                Require(context.IsEffectivelyVisible && context.Bounds.Width > 0
+                    && context.Text?.StartsWith(page.CurrentThread!.DisplayTitle + " · ", StringComparison.Ordinal) == true,
+                    $"Archive toolbar has no thread context at {width} DIP.");
+            }
             await SizeAsync(page, window, "Advanced", 1380);
             if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")
             {
@@ -77,7 +88,10 @@ internal static class ReaderToolbarChecks
             Console.WriteLine("SMOKE reader-settings-session-dot: an active view filter marks the gear (dot, tip, accessible name), switching it off clears it.");
             await CheckNarrowAsync(page, window);
             Console.WriteLine("SMOKE reader-toolbar-narrow: Find and Thread stay reachable, and the display popover opens from a saved menu slot.");
+            await CheckPanelToggleStabilityAsync(page, window);
             await CheckSidebarHostTransitionsAsync(page, window);
+            await CheckResizeStabilityAsync(page, window);
+            await CheckSidebarCollapseOnResizeAsync(page, window);
             await CheckReaderToolsAsync(page, window);
             Console.WriteLine("SMOKE reader-toolbar-right-edge: Full screen precedes Media with the thread list shown, hidden or unavailable, including the detached reader and a wide media sidebar.");
             await SizeAsync(page, window, "Advanced", 1380);
@@ -359,6 +373,7 @@ internal static class ReaderToolbarChecks
         Control list = page.FindControl<Control>("ArchiveListPane")!;
         ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
         Button open = Named(page, "ArchiveReadPosts"), close = Named(page, "ArchiveCloseReader"), back = Named(page, "ArchiveBackButton");
+        ActionToolBar bar = Bar(page);
         string language = Texts.Language;
         bool hidden = page.ArchiveThreadListHiddenPreference;
         async Task ResizeAsync(double width)
@@ -387,14 +402,37 @@ internal static class ReaderToolbarChecks
             await Program.WaitUntilAsync(() => OnReadingPost() && LabelIs("Reader"),
                 () => "The shown list did not retain the compact reader action and selected post.");
 
-            page.ArchiveThreadListHiddenPreference = true;
-            foreach ((string code, string label) in new[] { ("en", "Continue in the large reader"), ("de", "Im großen Reader weiterlesen") })
+            double originalBarWidth = bar.Width;
+            try
+            {
+                // Keep the post-column budget constant to isolate the switch from responsive tier changes.
+                bar.Width = bar.LabelDecisionWidth;
+                window.UpdateLayout();
+                int tier = bar.LabelTier;
+                Button toggle = Named(page, "ArchiveThreadListToggle");
+                var widths = bar.DirectHost!.Children
+                    .SelectMany(item => item is SidebarToggleGroup group ? group.Children.AsEnumerable() : new[] { item })
+                    .OfType<Button>().Where(button => button != toggle && OnBar(bar, button))
+                    .ToDictionary(button => button, button => button.Bounds.Width);
+                string tip = CommandBindings.Tooltip("reader.expand", visibleLabel: "Continue in the large reader", keyContext: "reader");
+                Require(widths.ContainsKey(open) && Equals(ToolTip.GetTip(open), tip), "The shown list lost the Reader label or continuation tooltip.");
+                foreach (bool hide in new[] { true, false, true })
+                {
+                    page.ArchiveThreadListHiddenPreference = hide;
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    Require(page.IsThreadListHiddenBySwitch == hide && bar.LabelTier == tier && LabelIs("Reader")
+                        && Equals(ToolTip.GetTip(open), tip)
+                        && widths.All(item => OnBar(bar, item.Key) && Math.Abs(item.Key.Bounds.Width - item.Value) <= 0.5),
+                        "Threads changed an action's width or the Reader presentation at a fixed toolbar width.");
+                }
+            }
+            finally { bar.Width = originalBarWidth; }
+            foreach ((string code, string continuation) in new[] { ("en", "Continue in the large reader"), ("de", "Im großen Reader weiterlesen") })
             {
                 Texts.SetLanguage(code);
                 await page.ReaderLocalizationTask;
-                await Program.WaitUntilAsync(() => LabelIs(label));
-                string? shortcut = CommandCatalog.ShortcutTooltipDisplay("reader.expand", "reader");
-                string tip = shortcut is null ? label : label + " · " + shortcut;
+                await Program.WaitUntilAsync(() => LabelIs("Reader"));
+                string tip = CommandBindings.Tooltip("reader.expand", visibleLabel: continuation, keyContext: "reader");
                 Require(page.IsThreadListHiddenBySwitch && !list.IsEffectivelyVisible && !back.IsEffectivelyVisible
                     && Equals(ToolTip.GetTip(open), tip) && AutomationProperties.GetHelpText(open) == tip,
                     $"The {code} reader action did not match its hidden-list presentation.");
@@ -414,7 +452,7 @@ internal static class ReaderToolbarChecks
             Require(!open.IsVisible && close.IsEffectivelyVisible && close.Focus(), "The detached reader did not offer just its own way back.");
             SmokeActionClick.Execute(close);
             await Program.WaitUntilAsync(() => !host.IsVisible && !page.IsLargeReader && OnReadingPost()
-                && LabelIs("Im großen Reader weiterlesen") && ReferenceEquals(window.FocusManager?.GetFocusedElement(), open),
+                && LabelIs("Reader") && ReferenceEquals(window.FocusManager?.GetFocusedElement(), open),
                 () => "Closing the large reader did not restore the post and focus to the existing action.");
             Require(page.IsThreadListHiddenBySwitch && !list.IsEffectivelyVisible, "Closing the reader reopened the thread list.");
 
@@ -498,6 +536,13 @@ internal static class ReaderToolbarChecks
         Button fullscreen = Named(page, "ArchiveReaderFullscreen");
         Button media = Named(page, "ReaderMediaSidebarToggle");
         Require(OnBar(bar, fullscreen) && OnBar(bar, media), $"Full screen and Media must both be on the toolbar at {context}.");
+        string tip = CommandBindings.Tooltip("window.fullscreen");
+        Require(fullscreen.Content is Border { OpacityMask: ImageBrush icon }
+            && ReferenceEquals(icon.Source, CommandBindings.IconMask("maximize"))
+            && Math.Abs(fullscreen.Bounds.Width - fullscreen.Bounds.Height) <= 0.5
+            && AutomationProperties.GetName(fullscreen) == CommandCatalog.Label("window.fullscreen")
+            && Equals(ToolTip.GetTip(fullscreen), tip) && AutomationProperties.GetHelpText(fullscreen) == tip,
+            $"Full screen must stay square and retain its icon, accessible name and shortcut at {context}.");
         ActionToolBarPanel panel = PanelOf(bar, fullscreen);
         double rightEdge = bar.More is { IsEffectivelyVisible: true } more
             ? more.TranslatePoint(default, bar)!.Value.X - more.Margin.Left
@@ -524,7 +569,12 @@ internal static class ReaderToolbarChecks
             {
                 await SizeAsync(page, window, view, width);
                 string Describe() => $"{view} at {width} DIP, toolbar {bar.Bounds.Width:0.##} DIP";
-                Require(OnBar(bar, find) && OnBar(bar, thread) && OnBar(bar, gallery), "A core action is missing at " + Describe());
+                Require(OnBar(bar, find) && OnBar(bar, thread) && (OnBar(bar, gallery) || bar.LabelTier == 4 && UnderMore(bar, gallery)),
+                    "A core action is missing at " + Describe());
+                Require(thread.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
+                    .Any(chevron => chevron.IsEffectivelyVisible && WorkspaceIcons.KeyOf(chevron) == WorkspaceIcons.ChevronDown
+                        && chevron.Bounds.Size == new Size(12, 12)),
+                    "The Thread menu lost its chevron at " + Describe());
                 Require(moved.All(name => ActionToolBar.GetOmitted(Named(page, name)) && !UnderMore(bar, Named(page, name))),
                     "A grouped action still competes with the Thread menu at " + Describe());
                 Control[] offered = bar.Items.OfType<Control>().Where(item => item.IsVisible && !ActionToolBar.GetOmitted(item)).ToArray();
@@ -689,10 +739,15 @@ internal static class ReaderToolbarChecks
         try
         {
             // Supply a saved layout with one thread tool pinned on the bar and one display tool always in More.
-            ToolbarLayout layout = new(ToolbarLabels.Icons, [],
+            ToolbarLayout layout = new(ToolbarLabels.Icons, ["reader.toolbar.history-forward", "reader.toolbar.history-back"],
                 [new("reader.toolbar.tags", ToolbarPlacement.Bar, true), new("reader.toolbar.settings", ToolbarPlacement.Menu, false)]);
             ToolbarCustomization.Load(original.With(key, layout).Format());
             page.ApplyToolbarLayouts();
+            Button back = Named(page, "ArchiveHistoryBack"), forward = Named(page, "ArchiveHistoryForward");
+            Require(bar.Items.IndexOf(forward) < bar.Items.IndexOf(back)
+                && ActionToolBar.GetOverflowPriority(forward) > ActionToolBar.GetOverflowPriority(back)
+                && ActionToolBar.GetOverflowPriority(tags) < ActionToolBar.GetOverflowPriority(back),
+                "A visual reorder changed history overflow priority or removed an explicit pin.");
             foreach (double width in new[] { 800d, 1280d, 1920d, 800d })
             {
                 await SizeAsync(page, window, "Barebones", width);
@@ -730,17 +785,17 @@ internal static class ReaderToolbarChecks
             page.ApplyReaderMediaPreferences(mediaPreferences with { SidebarWidth = Config.ReaderMediaSidebarWidthMinimum });
             Texts.SetLanguage("pl");
             await page.ReaderLocalizationTask;
-            foreach (double width in new[] { 1520d, 760d, 1520d })
+            foreach (double width in new[] { 1520d, 500d, 1520d })
             {
                 await SizeAsync(page, window, "Advanced", width);
                 string Describe() => $"Polish at {width}";
                 ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, bar, Describe);
                 CheckSeparators(bar, Named(page, "ArchiveOpenGallery"), Describe);
                 Require(media.Content is "Multimedia" && OnBar(bar, media), "The translated Media action is missing in " + Describe());
-                Require(media.Parent is SidebarToggleGroup group && (width == 760 ? !group.ShowLabels : group.ShowLabels),
+                Require(media.Parent is SidebarToggleGroup group && (width == 500 ? !group.ShowLabels : group.ShowLabels),
                     "The sidebar group did not switch between icons and labels in " + Describe());
                 CheckRightEdge(page, Describe());
-                if (width == 760) Program.CaptureWindow(window, "smoke-reader-toolbar-760-advanced-pl.png");
+                if (width == 500) Program.CaptureWindow(window, "smoke-reader-toolbar-500-advanced-pl.png");
             }
         }
         finally
@@ -749,6 +804,212 @@ internal static class ReaderToolbarChecks
             Texts.SetLanguage(language);
             await page.ReaderLocalizationTask;
         }
+    }
+
+    private static async Task CheckPanelToggleStabilityAsync(ArchivePage page, Window window)
+    {
+        ReaderMediaPreferences preferences = page.ReaderMedia;
+        string language = Texts.Language;
+        ActionToolBar bar = Bar(page);
+        try
+        {
+            Texts.SetLanguage("de");
+            await page.ReaderLocalizationTask;
+            page.ApplyReaderMediaPreferences(preferences with
+            {
+                Sidebar = true, SidebarAlways = false, SidebarWidth = 480,
+                SidebarMinimumReaderWidth = ReaderDisplayPreferences.MediaSidebarReaderWidthMinimum
+            });
+            await SizeAsync(page, window, "Advanced", 1280);
+            string closed = ToolbarState(bar);
+            var archiveHeader = ArchiveHeaderState(page);
+            var readerHeader = ReaderHeaderRowsState(page);
+            string? open = null;
+            for (int toggle = 0; toggle < 40; toggle++)
+            {
+                bool show = toggle % 2 == 0;
+                string initial = ToolbarState(bar);
+                var states = new List<string> { initial };
+                void Observe(object? sender, EventArgs e)
+                {
+                    Require(ArchiveHeaderState(page) == archiveHeader, "Toggling the media panel changed the Archive toolbar.");
+                    Require(ReaderHeaderRowsState(page) == readerHeader, "Toggling the media panel changed the Reader header rows.");
+                    string state = ToolbarState(bar);
+                    if (states[^1] != state) states.Add(state);
+                }
+                window.LayoutUpdated += Observe;
+                try
+                {
+                    page.ToggleMediaSidebar();
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    for (int frame = 0; frame < 3; frame++)
+                    {
+                        var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        window.RequestAnimationFrame(_ => Dispatcher.UIThread.Post(() =>
+                        {
+                            Observe(null, EventArgs.Empty);
+                            rendered.TrySetResult();
+                        }, DispatcherPriority.Background));
+                        await rendered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                        Require(page.IsMediaSidebarShown == show, $"Media panel toggle {toggle + 1}: expected visible={show} in frame {frame + 1}.");
+                    }
+                }
+                finally { window.LayoutUpdated -= Observe; }
+
+                if (show) open ??= ToolbarState(bar);
+                string expected = show ? open! : closed;
+                Require(initial != expected && states.SequenceEqual(new[] { initial, expected }),
+                    $"Media panel toggle {toggle + 1} produced {string.Join(" -> ", states)}.");
+                if (toggle < 2)
+                    Program.CaptureWindow(window, $"smoke-aff-01-reader-1280-media-{(show ? "open" : "closed")}.png");
+            }
+            Console.WriteLine("SMOKE reader toolbar: 20 media panel open/close cycles, one transition per toggle across three frames.");
+        }
+        finally
+        {
+            page.ApplyReaderMediaPreferences(preferences);
+            Texts.SetLanguage(language);
+            await page.ReaderLocalizationTask;
+        }
+    }
+
+    private static (double Height, Rect PostLink, Rect Refresh, Rect More, bool SecondMore) ArchiveHeaderState(ArchivePage page)
+    {
+        PageHeader header = page.FindControl<PageHeader>("ArchivePageHeader")!;
+        ActionToolBar bar = page.FindControl<ActionToolBar>("ArchiveHeaderActions")!;
+        return (header.Bounds.Height, Place("ArchivePostLinkOpen"), Place("RefreshArchiveButton"), Place("ArchivePageMenu"),
+            bar.More?.IsEffectivelyVisible == true);
+
+        Rect Place(string name)
+        {
+            Button button = Named(page, name);
+            return button.IsEffectivelyVisible && button.TranslatePoint(default, header) is Point position
+                ? new Rect(position, button.Bounds.Size) : default;
+        }
+    }
+
+    private static async Task CheckResizeStabilityAsync(ArchivePage page, Window window)
+    {
+        ReaderMediaPreferences preferences = page.ReaderMedia;
+        ActionToolBar bar = Bar(page);
+        try
+        {
+            // In the detached reader the panel stays open throughout the sweep. The list and the automatic
+            // panel-collapse threshold are separate layout changes, so this measures continuous post-column resizing.
+            page.ApplyReaderMediaPreferences(preferences with { Sidebar = true, SidebarRight = true, SidebarWidth = 400 });
+            await SizeAsync(page, window, "Advanced", 800);
+            int previous = bar.LabelTier;
+            var byWidth = new Dictionary<double, string>();
+            foreach (int direction in new[] { 1, -1 })
+            {
+                byWidth.Clear();
+                for (int width = direction > 0 ? 800 : 1920; width >= 800 && width <= 1920; width += 4 * direction)
+                {
+                    window.Width = width;
+                    await Program.WaitUntilAsync(() => { window.UpdateLayout(); return PresentationChecks.MatchesRequestedSize(window, width, 820); });
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    Require(page.IsMediaSidebarShown && (bar.LabelTier - previous) * direction <= 0,
+                        $"Reader toolbar reversed its stage at window width {width}, toolbar width {bar.LabelDecisionWidth}.");
+                    AssertStableAtWidth();
+                    previous = bar.LabelTier;
+                }
+            }
+            if (Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
+                || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_NATIVE_ALLOWED") == "1")
+            {
+                await SizeAsync(page, window, "Advanced", 1000);
+                GridSplitter splitter = page.MediaSidebar!.Parent is Grid host
+                    ? host.Children.OfType<GridSplitter>().Single(child => child.Name == "ReaderMediaSidebarSplitter")
+                    : throw new InvalidOperationException("The detached media sidebar has no splitter host.");
+                Point point = splitter.TranslatePoint(new Point(splitter.Bounds.Width / 2, splitter.Bounds.Height / 2), window)!.Value;
+                double before = bar.LabelDecisionWidth;
+                previous = bar.LabelTier;
+                byWidth.Clear();
+                using MediaNativeInput native = new(window);
+                await native.MoveAsync(splitter);
+                await native.ButtonAsync(true);
+                try
+                {
+                    for (int dx = 4; dx <= 80; dx += 4)
+                    {
+                        await native.MoveAsync(window, new Point(point.X - dx, point.Y), requireHitTest: false);
+                        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                        Require(bar.LabelTier >= previous, "The reader toolbar reversed its stage during the splitter drag.");
+                        AssertStableAtWidth();
+                        previous = bar.LabelTier;
+                    }
+                }
+                finally { await native.ButtonAsync(false); }
+                Require(bar.LabelDecisionWidth < before - 4, "Dragging the media splitter did not narrow the post column.");
+            }
+            Console.WriteLine("SMOKE reader toolbar: 800–1920–800 DIP in 4-DIP steps, monotonic stages and stable repeated widths.");
+        }
+        finally { page.ApplyReaderMediaPreferences(preferences); }
+
+        void AssertStableAtWidth()
+        {
+            string state = ToolbarState(bar);
+            double width = bar.LabelDecisionWidth;
+            var header = ReaderHeaderRowsState(page);
+            window.UpdateLayout();
+            Require(state == ToolbarState(bar), $"Repeat layout changed the toolbar at {width} DIP.");
+            Require(header == ReaderHeaderRowsState(page), $"Repeat layout changed the Reader header at {width} DIP.");
+            Require(byWidth.TryAdd(width, state) || byWidth[width] == state, $"The toolbar changed state at the same width ({width} DIP).");
+        }
+    }
+
+    private static (double HeaderHeight, double ToolbarTop, double ContentTop) ReaderHeaderRowsState(ArchivePage page)
+    {
+        Control pane = page.FindControl<Control>("ArchiveReaderPane")!;
+        Control header = page.FindControl<Control>("ReaderHeaderBar")!;
+        Control tabs = page.FindControl<Control>("ArchiveContentTabs")!;
+        Rect tabBox = new(tabs.TranslatePoint(default, header)!.Value, tabs.Bounds.Size);
+        Require(tabs.IsEffectivelyVisible && tabBox.Height > 0 && tabBox.Top >= 0
+            && tabBox.Bottom <= header.Bounds.Height + 1 && Math.Abs(tabBox.Right - header.Bounds.Width) <= 1,
+            "The Reader tabs left the title row.");
+        return (header.Bounds.Height, Bar(page).TranslatePoint(default, pane)!.Value.Y,
+            page.FindControl<Control>("ReaderTabContent")!.TranslatePoint(default, pane)!.Value.Y);
+    }
+
+    private static string ToolbarState(ActionToolBar bar) =>
+        $"T{bar.LabelTier}/More={bar.More?.IsVisible}/{string.Join(",", bar.OverflowHost?.Children.Select(item => item.Name) ?? [])}";
+
+    private static async Task CheckSidebarCollapseOnResizeAsync(ArchivePage page, Window window)
+    {
+        ReaderMediaPreferences preferences = page.ReaderMedia;
+        try
+        {
+            page.ApplyReaderMediaPreferences(preferences with { Sidebar = true, SidebarWidth = 550, SidebarMinimumReaderWidth = 900 });
+            await SizeAsync(page, window, "Advanced", 960);
+            Require(page.IsMediaSidebarShown, "The media panel must start expanded above the width band.");
+            ReaderMediaSidebar sidebar = page.MediaSidebar!;
+            int transitions = 0;
+            void Observe(object? sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property == Visual.IsVisibleProperty) transitions++;
+            }
+            sidebar.PropertyChanged += Observe;
+            try
+            {
+                foreach ((int width, bool shown, int expectedTransitions) in new[]
+                {
+                    (904, true, 0), (896, true, 0), (904, true, 0), (872, true, 0), (864, false, 1),
+                    (896, false, 1), (904, false, 1), (928, false, 1), (936, true, 2), (904, true, 2), (896, true, 2)
+                })
+                {
+                    await SizeAsync(page, window, "Advanced", width);
+                    Require(page.IsMediaSidebarShown == shown && sidebar.IsEffectivelyVisible == shown && transitions == expectedTransitions,
+                        $"Media panel at {width} DIP: visible={page.IsMediaSidebarShown}, transitions={transitions}, expected {shown}/{expectedTransitions}.");
+                    string state = ToolbarState(Bar(page));
+                    await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                    Require(state == ToolbarState(Bar(page)) && transitions == expectedTransitions,
+                        $"Repeat layout changed the toolbar or media panel at {width} DIP.");
+                }
+            }
+            finally { sidebar.PropertyChanged -= Observe; }
+            Console.WriteLine("SMOKE reader sidebar: one automatic transition per direction across the width band.");
+        }
+        finally { page.ApplyReaderMediaPreferences(preferences); }
     }
 
     private static async Task CaptureThemesAsync(Window? window, string name)

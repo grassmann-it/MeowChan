@@ -129,8 +129,9 @@ public sealed class ToolbarVisualIconAuditTests
         using TestWindow window = new(page);
         BooruComponentDispatcher.Wait(page.ActivateAsync());
         Settle(window);
-        Audit(Bar(page, "BooruSearchActions"), BooruWorkbenchView.DownloadAllName);
-        Assert.Equal("download", IconButtons.KeyOf(Bar<Button>(page, BooruWorkbenchView.DownloadAllName)));
+        Control search = Bar(page, "BooruSearchToolbar");
+        Audit(search, BooruWorkbenchView.SubmitName, BooruWorkbenchView.SearchOverflowName);
+        Assert.Equal("sliders", IconButtons.KeyOf(Bar<Button>(search, BooruWorkbenchView.SearchOverflowName)));
         Button watchers = Bar<Button>(page.View.Header, BooruWorkbenchView.OpenWatchersName);
         Assert.True(HasRenderedIcon(watchers));
         Assert.Equal("eye", IconButtons.KeyOf(watchers));
@@ -192,7 +193,7 @@ public sealed class ToolbarVisualIconAuditTests
             AssertRenderedMask(Bar(page, "ArchiveTransferPreview"), "package");
             AssertRenderedMask(Bar(page, "ArchiveTransferExport"), "upload");
             AssertRenderedMask(Bar(page, "ArchiveCleanupOpen"), "trash-2");
-            Audit(Bar(page, "ArchiveResultActions"), "ArchiveLayoutList", "ArchiveLayoutTable");
+            Audit(Bar(page, "ArchiveResultActions"), "ArchiveThreadColumnsButton");
             Audit(Bar(page, "ReaderToolbar"), "ArchiveOpenGallery", "ReaderFindOpen", "ReaderTagsOpen");
             ActionToolBar mediaTools = Bar<ActionToolBar>(page, "ReaderMediaTools");
             Audit(mediaTools, "ArchiveMediaLayoutTiles", "ArchiveMediaLayoutTable");
@@ -329,7 +330,7 @@ public sealed class ToolbarVisualIconAuditTests
         try
         {
             Audit(media.ToolbarRow, "MediaSortDirection");
-            Audit(Bar(media, "MediaHeaderActions"), "MediaMore");
+            Audit(Bar(media, "MediaTitleBar"), "MediaMore");
             AssertRenderedMask(Bar(media, "MediaFilters"), "filter");
             window.ShowPage(plugins);
             Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsRefresh", "PluginsFolder");

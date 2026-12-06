@@ -122,7 +122,7 @@ internal static class ReaderNavigationOverlayChecks
             }
             tabs.SelectedIndex = 0;
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-            Require(page.FindControl<WrapPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
+            Require(page.FindControl<DockPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
                 "Returning from secondary tabs did not restore the posts status line.");
             page.FindControl<Button>("ExportArchiveButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Program.WaitUntilAsync(() => page.FindControl<Border>("ArchiveExportDialog")!.IsVisible);
@@ -526,7 +526,7 @@ internal static class ReaderNavigationOverlayChecks
             arrows = new[] { "ReaderPreviousPost", "ReaderNextPost", "ReaderPreviousThread", "ReaderNextThread" }
                 .Select(name => new { name, bounds = Bounds(page.FindControl<Button>(name)!, window).ToString() }).ToArray()
         }));
-        Require(page.FindControl<WrapPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
+        Require(page.FindControl<DockPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
             "The posts tab lost its reader status line.");
         // NAVBAR-01: a 40 dip high capsule, at most 320 dip wide, inset at the lower right just inside the viewport.
         // One device pixel of tolerance for the border's layout rounding.
@@ -584,9 +584,11 @@ internal static class ReaderNavigationOverlayChecks
         bool savedMedia = tabs.SelectedIndex == 1;
         Control reservedContent = savedMedia ? page.FindControl<Grid>("ArchiveMediaSurface")! : page.FindControl<ListBox>("ArchiveReferences")!;
         Rect content = Bounds(reservedContent, window);
-        WrapPanel status = page.FindControl<WrapPanel>("ReaderStatusLine")!;
-        Require(!status.IsVisible && !status.IsEffectivelyVisible,
-            "The large reader retains its posts-only status line on a secondary tab.");
+        DockPanel status = page.FindControl<DockPanel>("ReaderStatusLine")!;
+        Control tabContent = page.FindControl<Control>("ReaderTabContent")!;
+        Require(!status.IsVisible && !status.IsEffectivelyVisible
+            && page.FindControl<TextBlock>("ArchiveReaderStatus")!.IsEffectivelyVisible,
+            "A secondary tab must show inline capture metadata and hide the posts-only notices.");
         Console.WriteLine("SMOKE reader navigation secondary: " + System.Text.Json.JsonSerializer.Serialize(new
         {
             tab = tabs.SelectedIndex, language = Texts.Language, theme = window.ActualThemeVariant.ToString(),
@@ -595,8 +597,8 @@ internal static class ReaderNavigationOverlayChecks
             reservation = reservedContent.Margin.ToString(), navigation.IsEffectivelyVisible,
             statusVisible = status.IsVisible, statusEffectivelyVisible = status.IsEffectivelyVisible
         }));
-        Require(reservedContent.Margin == default && Math.Abs(content.Right - Bounds(tabs, window).Right) <= 24,
-            "Secondary-tab content does not use the full width: " + content + " in " + Bounds(tabs, window));
+        Require(reservedContent.Margin == default && Math.Abs(content.Right - Bounds(tabContent, window).Right) <= 24,
+            "Secondary-tab content does not use the full width: " + content + " in " + Bounds(tabContent, window));
         if (savedMedia)
         {
             Require(!navigation.IsVisible && !navigation.IsEffectivelyVisible && !navigation.IsHitTestVisible,
@@ -643,7 +645,7 @@ internal static class ReaderNavigationOverlayChecks
                 Control control = page.FindControl<Control>(name)!;
                 if (!control.IsEffectivelyVisible || control.Bounds.Width == 0 || control.Bounds.Height == 0) continue;
                 Rect box = Bounds(control, window);
-                Require(Contains(Bounds(tabs, window), box) && Separated(box, pad, 4),
+                Require(Contains(Bounds(tabContent, window), box) && Separated(box, pad, 4),
                     name + " is clipped or crowded by the reader navigation.");
             }
     }
@@ -675,7 +677,7 @@ internal static class ReaderNavigationOverlayChecks
             ? list.GetVisualDescendants().OfType<ScrollContentPresenter>().First()
             : list.GetVisualDescendants().OfType<DataGridRowsPresenter>().First();
         Rect viewportBox = Bounds(viewport, window), listBox = Bounds(list, window);
-        Rect tabBox = Bounds(page.FindControl<TabControl>("ArchiveContentTabs")!, window);
+        Rect tabBox = Bounds(page.FindControl<Control>("ReaderTabContent")!, window);
         Rect visibleViewport = viewportBox.Intersect(listBox).Intersect(tabBox).Intersect(new Rect(default(Point), window.ClientSize));
         var items = list.GetVisualDescendants().OfType<Control>()
             .Where(control => (tiles ? control is ArchiveMediaTileView : control is DataGridRow)

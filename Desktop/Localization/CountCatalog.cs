@@ -12,6 +12,7 @@ internal static class CountCatalog
         ("diagnostics.groupEntries.one", "{0} entry", "{0} Eintrag"),
         ("diagnostics.retryableTargets.one", "{0} retry target", "{0} erneut anstoßbares Ziel"),
         ("archive.postsCount.one", "{0} captured post", "{0} erfasster Post"),
+        ("archive.reader.header.posts.one", "{0} post", "{0} Post"),
         ("reader.unreadLine.one", "{0} new post since your last visit", "{0} neuer Post seit deinem letzten Besuch"),
         ("reader.foldMore.one", "Show more ({0} line)", "Mehr anzeigen ({0} Zeile)"),
         ("archive.captured.one", "Last capture: {0} · {1} post", "Letzte Erfassung: {0} · {1} Post"),

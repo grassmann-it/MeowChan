@@ -217,7 +217,7 @@ public sealed class TaggingPageTests : IDisposable
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(markup, "Tag=\"nav.tagging\"[^>]*Click=\"OnTaggingNavigationClick\"").Count);
         string navigation = File.ReadAllText(Path.Combine(root, "Desktop/Shell/MainWindow.Navigation.cs"));
         Assert.Contains("ShowTaggingPage();", navigation[navigation.IndexOf("private void OnTaggingNavigationClick", StringComparison.Ordinal)..], StringComparison.Ordinal);
-        Assert.Contains("TaggingNavigationButton.Classes.Set(\"selected\", page == WorkspacePage.Tagging)", navigation, StringComparison.Ordinal);
+        Assert.Contains("TaggingNavigationButton.IsSelected = page == WorkspacePage.Tagging;", navigation, StringComparison.Ordinal);
         // Tooltip and accessible name come from the command adapter; the icon is a catalog mask that exists as a file.
         Assert.True(File.Exists(Path.Combine(root, "Assets/icons/feather/masks/" + CommandCatalog.Get("navigation.tagging").Icon + ".png")));
         Assert.StartsWith("Tagging", CommandBindings.Tooltip("navigation.tagging"), StringComparison.Ordinal);

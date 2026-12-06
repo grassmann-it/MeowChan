@@ -175,6 +175,24 @@ public sealed class ReaderMediaSidebarTests : IDisposable
         Assert.Equal(480 / 0.55, ReaderMediaSidebarRules.MinimumReaderWidth(media));
     }
 
+    [Theory]
+    [InlineData(867, false, true)]
+    [InlineData(868, false, false)]
+    [InlineData(899, false, false)]
+    [InlineData(900, true, true)]
+    [InlineData(931, true, true)]
+    [InlineData(932, true, false)]
+    [InlineData(0, true, true)]
+    [InlineData(double.PositiveInfinity, true, true)]
+    [InlineData(double.NaN, false, false)]
+    public void TheSidebarUsesBothEdgesOfTheWidthBandAndKeepsItsDecision(double width, bool current, bool expected)
+    {
+        ReaderMediaPreferences media = On(minimum: 900, width: 550);
+        bool collapsed = ReaderMediaSidebarRules.IsCollapsedByWidth(media, width, current);
+        Assert.Equal(expected, collapsed);
+        Assert.Equal(collapsed, ReaderMediaSidebarRules.IsCollapsedByWidth(media, width, collapsed));
+    }
+
     [Fact]
     public void TheWidthLeavesThePostsTheirMinimumAndDraggedWidthsAreClamped()
     {

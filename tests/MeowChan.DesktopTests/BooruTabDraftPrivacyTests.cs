@@ -563,7 +563,7 @@ public sealed class BooruTabDraftPrivacyTests
     private static SearchBox SearchField(BooruPage page)
     {
         Dispatcher.UIThread.RunJobs();
-        return Assert.Single(page.View.SearchContent.GetLogicalDescendants().OfType<SearchBox>(),
+        return Assert.Single(page.View.Header.GetLogicalDescendants().OfType<SearchBox>(),
             box => AutomationProperties.GetAutomationId(box) == BooruWorkbenchView.InputName);
     }
 

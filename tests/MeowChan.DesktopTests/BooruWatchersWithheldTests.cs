@@ -71,7 +71,7 @@ public sealed class BooruWatchersWithheldTests
     [InlineData("de", true)]
     [InlineData("ja", true)]
     [InlineData("en", false)]
-    public void TheWatchButtonStaysVisibleButDisabledWithTheReason(string language, bool withheld) => BooruComponentDispatcher.Run(() =>
+    public void TheWatchMenuEntryStaysVisibleButDisabledWithTheReason(string language, bool withheld) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize();
@@ -91,21 +91,25 @@ public sealed class BooruWatchersWithheldTests
             input.Text = "cat";
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Button watch = Assert.Single(page.GetVisualDescendants().OfType<Button>(), control => control.Name == BooruWorkbenchView.CreateWatcherName);
+            Button filter = SidePanelDesignTests.ById<Button>(page, BooruWorkbenchView.SearchOverflowName);
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(filter.Flyout);
+            menu.ShowAt(filter);
+            ContextGestures.Settle(window);
+            MenuItem watch = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "booru.search.watch");
             string reason = Texts.T("booru.ui.watcher.createWithheld");
             Assert.True(watch.IsVisible);
             if (withheld)
             {
                 Assert.False(watch.IsEnabled);
-                Assert.Equal(reason, ToolTip.GetTip(watch));
-                Assert.Equal(reason, AutomationProperties.GetHelpText(watch));
+                Assert.Contains(reason, Assert.IsType<string>(ToolTip.GetTip(watch)));
+                Assert.Contains(reason, AutomationProperties.GetHelpText(watch));
                 Assert.False(page.Model.Search.CanCreateWatcher);
                 Assert.True(page.Model.Search.WatchersWithheld(page.Model.Search.View));
             }
             else
             {
                 Assert.True(watch.IsEnabled);
-                Assert.NotEqual(reason, ToolTip.GetTip(watch) as string);
+                Assert.DoesNotContain(reason, Assert.IsType<string>(ToolTip.GetTip(watch)));
             }
             Assert.DoesNotContain(harness.Watchers.Calls, call => call.StartsWith("create:", StringComparison.Ordinal));
         }

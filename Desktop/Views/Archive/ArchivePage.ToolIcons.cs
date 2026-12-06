@@ -11,7 +11,6 @@ public partial class ArchivePage
     // that reads the label are unchanged; the content template draws the icon. Called once from InitializeReaderToolbarIcons.
     internal static readonly (string Name, string Icon)[] ToolButtonIcons =
     [
-        ("ArchiveLayoutList", "list"), ("ArchiveLayoutTable", "columns"),
         ("ArchiveMediaLayoutTiles", "grid"), ("ArchiveMediaLayoutTable", "columns"),
         ("ArchiveAddSource", "plus"), ("ArchiveAddBoard", "plus"),
         ("ArchiveTagManage", "sliders"), ("ReaderTagManage", "tag"),
@@ -37,7 +36,6 @@ public partial class ArchivePage
         ("ReaderFindFilterMedia", "image"), ("ReaderFindFilterReplies", "message-square"), ("ReaderFindFilterOwnTags", "tag"),
         ("ReaderShowNewPosts", CommandCatalog.Get("reader.show-new-posts").Icon),
         ("ReaderReferenceToggle", "columns"),
-        ("ReaderReferenceClose", "x"),
         ("ReaderReplyDraftCopy", "copy"),
         ("ReaderReplyDraftHide", "eye-off"),
         ("ReaderFindSearch", CommandCatalog.Get("reader.find").Icon), ("ReaderFindRetry", "refresh-cw"),
@@ -49,7 +47,6 @@ public partial class ArchivePage
         foreach ((string name, string icon) in ToolButtonIcons)
             CommandBindings.EnsureIconBeforeText(Control<Button>(name), icon);
         InitializeReaderFindOptions();
-        ReaderToolbar.SizeChanged += (_, _) => RefreshReaderToolbarLabels();
         ReaderFindOpen.PropertyChanged += (_, e) =>
         {
             if (e.Property != ContentControl.ContentProperty) return;

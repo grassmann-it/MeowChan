@@ -404,7 +404,7 @@ internal static class DownloadsFeedbackChecks
             refreshSearch.Invoke(window, null);
             if (window.FindControl<DataGrid>("ThreadsDataGrid")!.ItemsSource is System.Collections.ICollection { Count: 0 })
             {
-                Require(!window.FindControl<Button>("CopyAllUrlsButton")!.IsVisible && !window.FindControl<Button>("DownloadsColumnsButton")!.IsVisible,
+                Require(!window.CopyListUrlsMenuItem.IsVisible && !window.FindControl<Button>("DownloadsColumnsButton")!.IsVisible,
                     "An empty Downloads page still shows its list tools.");
                 Require(window.FindControl<TextBlock>("ThreadsEmptyState")!.Text == Texts.T("emptyState.downloads.description"), "The empty guide changed text.");
             }

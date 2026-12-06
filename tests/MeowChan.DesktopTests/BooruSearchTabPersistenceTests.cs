@@ -1935,7 +1935,7 @@ public sealed class BooruSearchTabPersistenceTests
         using (BooruPage page = new(new BooruUiHarness().Services))
         {
             BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config()));
-            SearchBox input = Assert.Single(page.View.SearchContent.GetLogicalDescendants().OfType<SearchBox>(),
+            SearchBox input = Assert.Single(page.View.Header.GetLogicalDescendants().OfType<SearchBox>(),
                 box => AutomationProperties.GetAutomationId(box) == BooruWorkbenchView.InputName);
             input.Text = "first";
             input.Text = "latest";

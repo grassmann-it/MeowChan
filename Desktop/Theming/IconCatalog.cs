@@ -45,7 +45,8 @@ internal static class IconCatalog
         [ChevronLeft] = new("M10,3.5 L5.5,8 L10,12.5"),
         [ChevronRight] = new("M6,3.5 L10.5,8 L6,12.5"),
         [ChevronUp] = new("M3.5,10.25 L8,5.75 L12.5,10.25"),
-        [ChevronDown] = new("M3.5,5.75 L8,10.25 L12.5,5.75"),
+        [ChevronDown] = new("M2,4 L6,8 L10,4", "chevron-glyph"),
+        [ChevronRight] = new("M4,2 L8,6 L4,10", "chevron-glyph"),
         [ArrowDown] = new("M8,3 L8,13 M3,8 L8,13 L13,8"),
         [ArrowUp] = new("M8,13 L8,3 M3,8 L8,3 L13,8"),
         [Refresh] = new("M13.5,8 A5.5,5.5 0 1 1 11.9,4.1 M11.9,1.5 L11.9,4.1 L9.3,4.1"),
@@ -67,14 +68,11 @@ internal static class IconCatalog
     // Existing contextual vectors use the same package role while keeping their own built-in proportions.
     private static readonly Dictionary<string, (string Role, string Data)> Inline = new(StringComparer.Ordinal)
     {
-        ["history-chevron"] = (ChevronDown, "M 4,6 L 8,10 L 12,6"),
         ["pause"] = ("pause", "M 5,3 L 5,13 M 11,3 L 11,13"),
         ["move-up"] = (ArrowUp, "M8,13 L8,3 M4,7 L8,3 L12,7"),
         ["downloads"] = ("download", "M 9,1 L 9,12 M 5,8 L 9,12 L 13,8 M 2,13 L 2,17 L 16,17 L 16,13"),
         ["status"] = ("activity", "M 1,10 L 4,10 L 7,3 L 10,16 L 13,10 L 17,10"),
         ["settings"] = ("sliders", "M 2,4 L 16,4 M 2,9 L 16,9 M 2,14 L 16,14 M 5,2 L 5,6 M 11,7 L 11,11 M 7,12 L 7,16"),
-        ["replies-expand"] = (ChevronDown, "M 0,0 L 3.5,3.5 L 7,0"),
-        ["replies-collapse"] = (ChevronUp, "M 0,3.5 L 3.5,0 L 7,3.5"),
         ["menu-check"] = (Check, "M 2,8 L 6,12 L 14,4"),
         ["video-play"] = ("play", "M 0,0 L 0,18 L 14,9 Z"),
         ["search-field"] = ("search", "M 11,6.5 A 4.5,4.5 0 1 1 2,6.5 A 4.5,4.5 0 1 1 11,6.5 Z M 10,10 L 14.5,14.5"),
@@ -82,7 +80,8 @@ internal static class IconCatalog
         ["filter-add"] = ("plus", "M 8,3 L 8,13 M 3,8 L 13,8")
     };
 
-    internal static (string Role, string Data) InlineGlyph(string key) => Inline[key];
+    internal static (string Role, string Data) InlineGlyph(string key) =>
+        Inline.TryGetValue(key, out var glyph) ? glyph : (key, Glyph(key).Data);
 
     internal static IReadOnlyCollection<string> GlyphRoles => Glyphs.Keys;
     internal static IEnumerable<string> Roles => FeatherRoles.Concat(Glyphs.Keys.Where(role => !FeatherRoles.Contains(role)));

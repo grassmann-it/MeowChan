@@ -18,7 +18,6 @@ public partial class PluginsPage
 {
     private const double CompactDetailPageHeight = 400;
 
-    private readonly double _headerStackBelowWidth;
 
     // A page without a main window (fixtures, tests) shows everything, as before work views; the window sets its own view.
     private WorkView _workView = WorkView.Advanced;
@@ -46,13 +45,6 @@ public partial class PluginsPage
     }
 
     private ContextMenu? _pluginSurfaceMenu;
-
-    private static void PresentPluginSurfaceMenu(Button button, string scope)
-    {
-        string name = Texts.T("plugins.actionsFor", scope);
-        WorkViewMoreSurface.Apply(button, name);
-        ToolTip.SetTip(button, name);
-    }
 
     internal bool ClosePluginSurfaceMenu()
     {
@@ -117,8 +109,8 @@ public partial class PluginsPage
 
     private void FitHeaderActions()
     {
-        // The list toolbar can take several rows. On a short single-pane Minimal detail,
-        // Back returns to those actions while the detail keeps room for its form and fixed footer.
+        // In a short Minimal detail view, keep the page menu and help reachable.
+        // Back returns to Add in the inventory.
         bool compactDetail = _workView == WorkView.Barebones && _narrow && Bounds.Height <= CompactDetailPageHeight
             && C<Border>("PluginDetailCard").IsVisible;
         WrapPanel actions = C<WrapPanel>("PluginsHeaderActions");
@@ -132,12 +124,11 @@ public partial class PluginsPage
         emptyAdd.Classes.Set("primary", inventoryPrimary);
         C<Button>("PluginsRefresh").IsEnabled = CanUseLists() && _services != null;
         C<Button>("PluginsFolder").IsEnabled = CanUseLists() && _services != null;
-        C<Button>("PluginsMoreButton").IsEnabled = CanUseLists();
+        RefreshPluginsMoreButton();
         if (actions.IsVisible == !compactDetail) return;
         bool hadFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Visual focused
             && actions.IsVisualAncestorOf(focused);
         actions.IsVisible = !compactDetail;
-        C<PageHeader>("PluginsPageHeader").StackBelowWidth = compactDetail ? 0 : _headerStackBelowWidth;
         C<WorkspaceBanner>("PluginErrorBanner").Classes.Set("compact-detail", compactDetail);
         if (compactDetail && hadFocus) FocusPluginHeading();
     }
@@ -179,19 +170,13 @@ public partial class PluginsPage
         WorkViewGate.Apply(C<ComboBox>("PluginListFilter"), _workView, nonDefaultState: _filterRevealed || ListFilter != Desktop.Plugins.PluginListFilter.All);
         WorkViewGate.Apply(C<Button>("PluginListSelect"), _workView, nonDefaultState: _bulkMode);
         Button more = C<Button>("PluginListMoreButton");
-        more.IsVisible = _workView == WorkView.Barebones && (!_bulkMode || !C<ComboBox>("PluginListFilter").IsVisible);
-        string scope = Filter switch
-        {
-            SourcesPluginsFilter.Sources => "plugins.sources",
-            SourcesPluginsFilter.ImageFilters => "plugins.filters",
-            _ => "plugins.all"
-        };
-        PresentPluginSurfaceMenu(more, Texts.T(scope));
+        WorkViewMoreSurface.Configure(more, PluginListMoreEntries());
     }
 
-    private void OnPluginListMoreClick(object? sender, RoutedEventArgs e)
+    private WorkViewMoreSurface.Entry[] PluginListMoreEntries()
     {
-        var menu = new ContextMenuBuilder().Named(AutomationProperties.GetName(C<Button>("PluginListMoreButton"))!);
+        if (_workView != WorkView.Barebones) return [];
+        var menu = new ContextMenuBuilder();
         if (!C<ComboBox>("PluginListFilter").IsVisible)
             menu.Command("plugins.list.filter", () =>
             {
@@ -205,13 +190,34 @@ public partial class PluginsPage
                 OnListSelectMode(this, new RoutedEventArgs());
                 C<Button>("PluginListSelect").Focus();
             }, availableWhen: CanUseLists);
-        OpenPluginSurfaceMenu(C<Button>("PluginListMoreButton"), menu);
+        return WorkViewMoreSurface.Entries(menu.ToModel());
+    }
+
+    private void OnPluginListMoreClick(object? sender, RoutedEventArgs e)
+    {
+        if (CanUseLists()) WorkViewMoreSurface.Open(C<Button>("PluginListMoreButton"), PluginListMoreEntries());
+    }
+
+    private void RefreshPluginsMoreButton()
+    {
+        Button origin = C<Button>("PluginsMoreButton");
+        WorkViewMoreSurface.Configure(origin, WorkViewMoreSurface.Entries(PluginsMoreMenu(origin).ToModel()));
+        if (!CanUseLists()) origin.IsEnabled = false;
     }
 
     private void OnPluginsMoreClick(object? sender, RoutedEventArgs e)
     {
+        if (!CanUseLists()) return;
         Button origin = C<Button>("PluginsMoreButton");
-        var menu = new ContextMenuBuilder().Named(AutomationProperties.GetName(origin)!);
+        var menu = PluginsMoreMenu(origin);
+        var entries = WorkViewMoreSurface.Entries(menu.ToModel());
+        if (entries.Length < 2) WorkViewMoreSurface.Open(origin, entries);
+        else OpenPluginSurfaceMenu(origin, menu);
+    }
+
+    private ContextMenuBuilder PluginsMoreMenu(Button origin)
+    {
+        var menu = new ContextMenuBuilder().Named(Texts.T("workview.more"));
         foreach (var entry in WorkViewMoreSurface.ForButtons([C<Button>("PluginsRefresh"), C<Button>("PluginsFolder")], _workView))
         {
             string? Reason() => entry.CanRun() ? null : Texts.T("plugins.unavailable");
@@ -223,7 +229,7 @@ public partial class PluginsPage
         AddPageAction("PluginsLocalTagger", "localTagger.title", CommandCatalog.Get("navigation.tagging").Icon);
         menu.Section();
         AddPageAction("PluginsReviewRepairs", "plugins.repair.review", "check", BundledReviewBlockReasonKey);
-        OpenPluginSurfaceMenu(origin, menu);
+        return menu;
 
         void AddPageAction(string controlName, string labelKey, string icon, Func<string?>? blockReason = null)
         {

@@ -59,18 +59,22 @@ internal static class PageHeaderHelpChecks
         Panel actions = header.Children.OfType<Panel>().Single(panel => PageHeader.GetRole(panel) == PageHeaderRole.Actions);
 
         Rect helpBounds = BoundsIn(help, header);
-        Button rightmost = watchers ?? help;
+        Button rightmost = watchers ?? more;
         Rect rightmostBounds = BoundsIn(rightmost, header);
         Require(helpBounds.Width > 0, $"{page}: Help has no width.");
         Require(rightmost.IsEffectivelyVisible && rightmostBounds.Width > 0 && Math.Abs(header.Bounds.Width - rightmostBounds.Right) <= 0.5,
             $"{page}: {rightmost.Name} {rightmostBounds} is off the right edge of the {header.Bounds.Width} dip header.");
-        Button lastAction = watchers == null ? more : help;
+        Button lastAction = help;
         Require(ReferenceEquals(actions.Children[^1], lastAction), $"{page}: {lastAction.Name} is no longer the final action.");
-        Require(Array.IndexOf(buttons, more) < Array.IndexOf(buttons, help), $"{page}: More follows Help in the visual tree.");
+        Button first = watchers == null ? help : more;
+        Button second = watchers == null ? more : help;
+        Require(Array.IndexOf(buttons, first) < Array.IndexOf(buttons, second), $"{page}: More and Help are out of keyboard order.");
         Require(more.IsEffectivelyVisible, $"{page}: More disappeared on resize.");
 
         Rect moreBounds = BoundsIn(more, header);
-        Require(moreBounds.Right <= helpBounds.Left + 0.5 && moreBounds.Center.Y <= helpBounds.Center.Y + 0.5,
+        Rect firstBounds = watchers == null ? helpBounds : moreBounds;
+        Rect secondBounds = watchers == null ? moreBounds : helpBounds;
+        Require(firstBounds.Right <= secondBounds.Left + 0.5 && firstBounds.Center.Y <= secondBounds.Center.Y + 0.5,
             $"{page}: More {moreBounds} and Help {helpBounds} are out of visual order.");
         if (watchers != null)
         {
@@ -83,8 +87,8 @@ internal static class PageHeaderHelpChecks
         IInputElement? previous = focus.GetFocusedElement();
         try
         {
-            Require(more.Focus() && focus.TryMoveFocus(NavigationDirection.Next) && help.IsFocused,
-                $"{page}: Tab from More did not reach Help.");
+            Require(first.Focus() && focus.TryMoveFocus(NavigationDirection.Next) && second.IsFocused,
+                $"{page}: Tab from {first.Name} did not reach {second.Name}.");
             if (watchers != null)
             {
                 Require(focus.TryMoveFocus(NavigationDirection.Next) && watchers.IsFocused,
@@ -92,8 +96,8 @@ internal static class PageHeaderHelpChecks
                 Require(focus.TryMoveFocus(NavigationDirection.Previous) && help.IsFocused,
                     $"{page}: Shift+Tab from Watchers did not reach Help.");
             }
-            Require(focus.TryMoveFocus(NavigationDirection.Previous) && more.IsFocused,
-                $"{page}: Shift+Tab from Help did not reach More.");
+            Require(focus.TryMoveFocus(NavigationDirection.Previous) && first.IsFocused,
+                $"{page}: Shift+Tab from {second.Name} did not reach {first.Name}.");
         }
         finally { previous?.Focus(); }
     }

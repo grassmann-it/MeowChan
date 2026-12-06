@@ -31,10 +31,17 @@ internal static class ToolbarCustomizer
     {
         string? key = ToolbarBarPresenter.KeyOf(toolbar);
         if (key == null) return;
-        Func<IEnumerable<(string Id, Control Control)>> actions = () => toolbar.Items.OfType<Control>()
-            .Select(control => (Id: WorkViewElement.GetId(control)!, Control: control)).Where(pair => pair.Id != null);
-        AttachMenu(toolbar, key, view, actions, () => ToolbarBarPresenter.BaselineIds(toolbar), labelsOffered: true, pinsOffered: true);
+        AttachMenu(toolbar, key, view, () => Actions(toolbar), () => ToolbarBarPresenter.BaselineIds(toolbar), labelsOffered: true, pinsOffered: true);
     }
+
+    private static IEnumerable<(string Id, Control Control)> Actions(ActionToolBar toolbar) => toolbar.Items.OfType<Control>()
+        .Where(control => ActionToolBar.GetPanelSlot(control) == ToolBarPanelSlot.None)
+        .Select(control => (Id: WorkViewElement.GetId(control)!, Control: control)).Where(pair => pair.Id != null);
+
+    internal static Task OpenAsync(ActionToolBar toolbar, Control returnTo, WorkView view) =>
+        ToolbarBarPresenter.KeyOf(toolbar) is { } key
+            ? OpenAsync(toolbar, returnTo, key, view, Actions(toolbar), ToolbarBarPresenter.BaselineIds(toolbar), labelsOffered: true, pinsOffered: true)
+            : Task.CompletedTask;
 
     /// <summary>Makes any other action strip customizable (no label mode: only the placement and the order of its "More" entries).</summary>
     internal static void Attach(Control host, string key, Func<WorkView> view, Func<IEnumerable<(string Id, Control Control)>> actions)
@@ -143,6 +150,9 @@ internal static class ToolbarCustomizer
     internal const string MediaBarKey = "MediaToolbar", GalleryBarKey = "GalleryToolbar";
 
     internal static string BarName(string key) => Array.IndexOf(BarKeys, key) >= 0 ? Texts.T("toolbar.name." + key) : key;
+
+    internal static Task OpenAsync(Control owner, Control returnTo, string key, WorkView view, IEnumerable<(string Id, Control Control)> actions) =>
+        OpenAsync(owner, returnTo, key, view, actions, null, labelsOffered: false, pinsOffered: false);
 
     private static async Task OpenAsync(Control owner, Control? previousFocus, string key, WorkView view, IEnumerable<(string Id, Control Control)> actions,
         IReadOnlyList<string>? baselineIds, bool labelsOffered, bool pinsOffered)

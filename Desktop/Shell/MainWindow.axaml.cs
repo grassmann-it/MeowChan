@@ -1560,6 +1560,7 @@ public partial class MainWindow : Window
             return;
         }
         if (_isClosing) return;
+        UpdateWorkspaceWindowTitle();
         if (_gallery != null) { UpdateGalleryScope(); UpdateGalleryPosition(); }
         RefreshPerformanceChrome();
         _sessionRefresh.Request();

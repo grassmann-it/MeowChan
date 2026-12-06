@@ -7,14 +7,13 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Data;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -35,12 +34,17 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private BooruResultTarget _target;
     private readonly HashSet<string> _selected;
     private readonly Action _selectionChanged;
-    private readonly GalleryViewer _viewer = new();
+    private readonly GalleryViewer _viewer = new(externalChrome: true);
     private readonly BooruPreviewPresentation _presentation;
     private readonly BooruGallerySampleLoader _sample = new();
     private readonly Func<BooruGallerySampleLimits>? _sampleSettings;
-    private readonly BooruGalleryToolbar _toolbar = new("BooruViewer", popout: true);
+    private readonly BooruGalleryToolbar _toolbar;
     private readonly BooruGalleryTags _tags = new();
+    private readonly ToggleButton _tagsToggle = new()
+    {
+        Name = "BooruViewerTagsToggle", Classes = { "bar-flat", "toolbar-toggle", "icon-square" }
+    };
+    private bool _tagsOpen = true;
     private readonly BooruAttribution _attribution = new();
     private readonly TextBlock _caption = new() { Name = "BooruViewerCaption", Classes = { "workspace-meta", "tnum" }, TextWrapping = TextWrapping.Wrap };
     private byte[]? _shownBytes;
@@ -66,6 +70,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         Name = "BooruResultViewer";
         DialogWindow.Configure(this, DialogSize.XL, modal: false);
         _viewer.Configure(false, false, false, true, 0);
+        _viewer.SetViewportBackgroundResource(BooruGalleryPanel.StageBackground);
         decoder ??= new BooruPreviewDecoder();
         _viewer.DecodeImageAsync = (entry, request, token) =>
         {
@@ -76,11 +81,17 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
                 throw new InvalidOperationException("The current Booru preview is unavailable.");
             return decoder.DecodeAsync(bytes, request, PreviewLimits(), token);
         };
-        // This host supplies its own Booru chrome, rather than changing shared gallery behavior.
-        // A higher-priority presentation value keeps the gallery's own layout refresh from exposing
-        // local-file actions on an unsaved provider preview. No controls are detached or reparented.
-        _viewer.TemplateApplied += (_, _) => SuppressGalleryChrome();
         _viewer.AddHandler(ContextRequestedEvent, (_, e) => e.Handled = true, RoutingStrategies.Tunnel);
+        _toolbar = new("BooruViewer", popout: true, panelToggle: _tagsToggle);
+        _tagsToggle.Content = CommandBindings.ButtonIcon("panel-right", 16, byKey: true);
+        IconButtons.Record(_tagsToggle, "panel-right");
+        AutomationProperties.SetAutomationId(_tagsToggle, _tagsToggle.Name);
+        _tagsToggle.Click += (_, _) =>
+        {
+            if (Row is not { Post.Tags.IsEmpty: false } row) return;
+            _tagsOpen = !_tagsOpen;
+            RenderTags(row.Post);
+        };
         _viewer.CloseRequested += Close;
         _viewer.FullscreenRequested += _toolbar.ToggleFullscreen;
         _viewer.MoveRequested += Move;
@@ -104,7 +115,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         Grid stage = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _presentation, _tags } };
         Grid.SetColumn(_tags, 1);
         _tags.StackWhenNarrow(stage, _tags, 1, inline: false);
-        StackPanel caption = new() { Classes = { "workspace-field" }, Children = { _attribution, _caption } };
+        StackPanel caption = new() { Classes = { "workspace-field" }, Children = { _toolbar.Select, _attribution, _caption } };
         Grid root = new()
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = WorkspaceTokens.Space(8),
@@ -122,7 +133,6 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         Opened += (_, _) =>
         {
             _viewer.ApplyTemplate();
-            SuppressGalleryChrome();
             CaptureNormalBounds();
             Refresh();
             _viewer.Focus();
@@ -150,18 +160,18 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         return new(Cleanup);
     }
 
-    private void SuppressGalleryChrome()
+    private void RenderTags(BooruPostView post)
     {
-        // A UserControl has no visual descendants before its template is applied. Install the
-        // presentation overrides on template admission, not while constructing an unattached host.
-        foreach (Control control in _viewer.GetGalleryVisualDescendants().OfType<Control>())
-        {
-            if (control is Grid { Name: "GalleryViewport" } viewport)
-                viewport[!BackgroundProperty] = new DynamicResourceExtension(BooruGalleryPanel.StageBackground);
-            if (control.Name is "GalleryDock" or "GalleryOverlayControls" or "GalleryOverlayInfo" or "GalleryClose"
-                or "GalleryFavoriteIndicator" or "GalleryNativeFavoriteIndicator" or "GalleryControlsEdgeIndicator" or "GalleryPostEdgeIndicator")
-                control.SetValue(IsVisibleProperty, false, BindingPriority.Animation);
-        }
+        bool hasTags = !post.Tags.IsEmpty;
+        if ((!hasTags || !_tagsOpen) && (_tags.IsKeyboardFocusWithin || !hasTags && _tagsToggle.IsFocused))
+            _viewer.Focus();
+        _tags.Present(post, _tagsOpen);
+        _tagsToggle.IsVisible = hasTags;
+        _tagsToggle.IsChecked = hasTags && _tagsOpen;
+        string title = Texts.T(_tagsOpen ? "booru.toolbar.hideTags" : "booru.toolbar.showTags");
+        AutomationProperties.SetName(_tagsToggle, title);
+        AutomationProperties.SetHelpText(_tagsToggle, title);
+        ToolTip.SetTip(_tagsToggle, title);
     }
 
     private void OnChanged() => Dispatcher.UIThread.Post(() => { if (!_ended) Refresh(); });
@@ -255,7 +265,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         if (index < 0 || Row is not { } row) { Close(); return; }
         Title = Texts.T("booru.ui.post.title", CurrentPostId);
         _toolbar.Present(row, index, rows.Length, _selected.Contains(CurrentPostId));
-        _tags.Present(row.Post);
+        RenderTags(row.Post);
         _attribution.Present(row.Post);
         if (!_toolbar.Previous.IsEnabled && _toolbar.Previous.IsFocused || !_toolbar.Next.IsEnabled && _toolbar.Next.IsFocused)
             _viewer.Focus();

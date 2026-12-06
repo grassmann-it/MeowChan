@@ -294,7 +294,7 @@ public sealed class BooruSearchDestinationTests
 
         void AssertLabel(string label, string tip)
         {
-            Assert.Equal(label, button.Content);
+            Assert.Equal(label, Assert.Single(Assert.IsAssignableFrom<Panel>(button.Content).Children.OfType<TextBlock>()).Text);
             Assert.Equal(label, AutomationProperties.GetName(button));
             Assert.Contains(tip, Assert.IsType<string>(ToolTip.GetTip(button)));
             Assert.Equal(ToolTip.GetTip(button), AutomationProperties.GetHelpText(button));
@@ -302,91 +302,108 @@ public sealed class BooruSearchDestinationTests
     });
 
     [Fact]
-    public void HeaderActionsAlignAboveTheBrowserAndStackBeneathTheTitle() => BooruComponentDispatcher.Run(() =>
+    public void PageTabsSearchAndActionsShareOneRowAboveAlignedResults() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
+        harness.Serve(pages: 2, perPage: 3);
         BooruContentSettings settings = new(BooruPostClaimRating.Sensitive, string.Empty, []);
         BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new BooruContentFilter(1, settings)));
         BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
-        harness.Watchers.CatalogUsage = new(80, 2, 100);
         using BooruPage page = new(services);
-        Window window = new() { Content = page, Width = 1360, Height = 600 };
+        page.View.EditContent = () => { };
+        Window window = new() { Content = page, Width = 1280, Height = 760 };
+        string previousLanguage = Texts.Language;
         try
         {
             window.Show();
             window.Activate();
-            page.View.ApplyWorkView(WorkView.Barebones, viewChanged: true);
             BooruComponentDispatcher.Wait(page.ActivateAsync());
-            Button button = FindWatchersButton(page);
-            HelpButton help = page.View.Header.GetVisualDescendants().OfType<HelpButton>()
-                .Single(control => control.Name == BooruWorkbenchView.SearchHelpName);
-            TextBlock title = page.View.Header.GetVisualDescendants().OfType<TextBlock>()
-                .Single(text => text.Classes.Contains("page-title"));
-            WrapPanel actions = Assert.IsType<WrapPanel>(help.GetVisualParent());
-            ComboBox profiles = FindVisual<ComboBox>(actions, "BooruContentProfileQuickSelect");
-            Button contentRules = FindVisual<Button>(actions, "BooruContentSettings");
-            ToggleButton privacy = FindVisual<ToggleButton>(actions, "BooruPreviewPrivacy");
-            Button more = FindVisual<Button>(actions, "BooruMore");
-            Border browser = page.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "BooruPageBody");
-            foreach (string language in new[] { "en", "de", "pl", "ja" })
-            {
-                Texts.SetLanguage(language);
-                CheckAtWidth(1360, stacked: false);
-                // Fit both action groups with too little room for the title beside them.
-                double pageInsets = page.Bounds.Width - browser.Bounds.Width;
-                CheckAtWidth(Math.Ceiling(actions.Bounds.Width + button.Bounds.Width + pageInsets) + 12, stacked: true);
-            }
+            Assert.True(page.View.TryShowQueryInNewTab("car"));
+            BooruComponentDispatcher.Wait(page.View.SubmitSearchAsync());
+            Settle(window);
 
-            void CheckAtWidth(double width, bool stacked)
+            Panel toolbar = Named<Panel>("BooruPageToolbar");
+            TextBlock heading = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
+                text => AutomationProperties.GetHeadingLevel(text) == 1);
+            TabControl tabs = page.View.Tabs;
+            Button watchers = FindWatchersButton(page);
+            ToggleButton privacy = FindVisual<ToggleButton>(toolbar, "BooruPreviewPrivacy");
+            Button more = FindVisual<Button>(toolbar, "BooruMore");
+            HelpButton help = Named<HelpButton>(BooruWorkbenchView.SearchHelpName);
+            Control search = FindVisual<Control>(page.View.Header, "BooruSearchToolbar");
+            Panel resultTools = Named<Panel>("BooruResultTools");
+            Grid pager = Named<Grid>("BooruResultNavigation");
+            ScrollViewer viewport = Named<ScrollViewer>("BooruResultScroll");
+            Border resultLine = Named<Border>("BooruResultsLine");
+            double gap = WorkspaceTokens.Space(8);
+            Texts.Initialize();
+            foreach (var language in Texts.Languages)
             {
-                BooruReviewTestPlatform.Resize(window, width);
-                Rect buttonBox = InPage(button);
-                Rect helpBox = InPage(help);
-                Rect titleBox = InPage(title);
-                Rect actionsBox = InPage(actions);
-                Rect browserBox = InPage(browser);
-                Assert.True(buttonBox.Width > 0 && helpBox.Width > 0);
-                Assert.False(profiles.IsEffectivelyVisible); // The fixture has no alternate content profile.
-                Assert.True(contentRules.IsEffectivelyVisible && privacy.IsEffectivelyVisible && more.IsEffectivelyVisible);
-                AssertHeaderTabOrder();
-                Assert.Equal(browserBox.Left, titleBox.Left, 0);
-                Assert.Equal(PageHeader.PageTopOffset, titleBox.Top, 0);
-                Assert.True(helpBox.Right <= buttonBox.Left);
-                Assert.Equal(browserBox.Right, buttonBox.Right, 0);
-                Assert.Equal(8, browserBox.Top - Math.Max(actionsBox.Bottom, buttonBox.Bottom), 0);
-                if (stacked)
-                    Assert.True(actionsBox.Top >= titleBox.Bottom + 7.5);
-                else
+                Texts.SetLanguage(language.Code);
+                foreach (double width in new[] { 800d, 1280d, 1920d })
                 {
-                    Assert.Equal(titleBox.Top, actionsBox.Top, 0);
-                    Assert.True(actionsBox.Left >= titleBox.Right);
+                    BooruReviewTestPlatform.Resize(window, width);
+                    Settle(window);
+
+                    Assert.Equal(Texts.T("nav.booru"), heading.Text);
+                    Assert.Equal(0d, heading.Opacity);
+                    Assert.Equal(0d, heading.Bounds.Height);
+                    Assert.Equal(heading.Text, AutomationProperties.GetName(page.View));
+                    Assert.Equal(Texts.Own("booru.tabs.searchTabs"), AutomationProperties.GetName(tabs));
+                    Assert.True(((TabItem)tabs.SelectedItem!).IsSelected);
+                    Assert.InRange(toolbar.Bounds.Height, 1, 36);
+                    AssertAligned(InPage(tabs).Left, InPage(resultTools).Left);
+                    AssertAligned(InPage(toolbar).Right, InPage(help).Right);
+                    AssertAligned(InPage(resultTools).Left, InPage(pager).Left);
+                    AssertAligned(InPage(resultTools).Left, InPage(resultLine).Left);
+                    AssertAligned(InPage(resultTools).Right, InPage(resultLine).Right);
+                    AssertAligned(InPage(toolbar).Top, InPage(search).Top);
+                    AssertAligned(gap, InPage(resultTools).Top - InPage(search).Bottom);
+                    AssertAligned(gap, InPage(viewport).Top - InPage(resultTools).Bottom);
+                    AssertAligned(gap, InPage(resultLine).Top - InPage(viewport).Bottom);
+
+                    Control previous = search;
+                    foreach (Control action in new Control[] { watchers, privacy, more, help })
+                    {
+                        Assert.True(action.IsEffectivelyVisible && InPage(action).Width > 0);
+                        Assert.True(InPage(previous).Right <= InPage(action).Left);
+                        Assert.True(InPage(action).Top >= InPage(toolbar).Top && InPage(action).Bottom <= InPage(toolbar).Bottom);
+                        previous = action;
+                    }
+                    IFocusManager focus = window.FocusManager!;
+                    Assert.True(watchers.Focus());
+                    foreach (Control action in new Control[] { privacy, more, help })
+                    {
+                        Assert.True(focus.TryMoveFocus(NavigationDirection.Next));
+                        Assert.Same(action, focus.GetFocusedElement());
+                    }
                 }
             }
 
-            void AssertHeaderTabOrder()
-            {
-                IFocusManager focus = window.FocusManager!;
-                Assert.True(contentRules.Focus());
-                foreach (Button next in new[] { privacy, more, help, button })
-                {
-                    Assert.True(focus.TryMoveFocus(NavigationDirection.Next));
-                    Assert.Same(next, focus.GetFocusedElement());
-                }
-                foreach (Button previous in new[] { help, more, privacy, contentRules })
-                {
-                    Assert.True(focus.TryMoveFocus(NavigationDirection.Previous));
-                    Assert.Same(previous, focus.GetFocusedElement());
-                }
-            }
+            BooruReviewTestPlatform.Resize(window, 800);
+            page.View.SearchTabsLimit = () => 12;
+            for (int i = 0; i < 10; i++) Assert.True(page.View.TryShowQueryInNewTab($"long-search-query-{i}"));
+            Settle(window);
+            ScrollViewer strip = FindVisual<ScrollViewer>(tabs, "BooruTabStrip");
+            Assert.True(strip.Extent.Width > strip.Viewport.Width && strip.Offset.X > 0);
+            Assert.InRange(toolbar.Bounds.Height, 1, 36);
+            AssertAligned(InPage(toolbar).Right, InPage(help).Right);
+            Assert.Equal(("car", 1), Assert.Single(harness.Search.Searches));
 
+            T Named<T>(string name) where T : Control => page.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
             Rect InPage(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
+            static void AssertAligned(double expected, double actual) => Assert.InRange(actual, expected - 1, expected + 1);
         }
-        finally { window.Close(); }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
     });
 
     [Fact]
-    public void VisibleProfilePickerFitsNarrowHeaderAndSupportsKeyboardSelectionAndCancel() => BooruComponentDispatcher.Run(() =>
+    public void ProfileMenuFitsTheHeaderAndRejectsADisplacedChoice() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -404,6 +421,7 @@ public sealed class BooruSearchDestinationTests
         BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
         harness.Watchers.CatalogUsage = new(80, 2, 100);
         using BooruPage page = new(services);
+        page.View.EditContent = () => { };
         List<Guid> switches = [];
         page.View.SwitchContentProfile = (id, revision) =>
         {
@@ -428,11 +446,7 @@ public sealed class BooruSearchDestinationTests
             Button button = FindWatchersButton(page);
             HelpButton help = page.View.Header.GetVisualDescendants().OfType<HelpButton>()
                 .Single(control => control.Name == BooruWorkbenchView.SearchHelpName);
-            TextBlock title = page.View.Header.GetVisualDescendants().OfType<TextBlock>()
-                .Single(text => text.Classes.Contains("page-title"));
-            WrapPanel actions = Assert.IsType<WrapPanel>(help.GetVisualParent());
-            ComboBox profiles = FindVisual<ComboBox>(actions, "BooruContentProfileQuickSelect");
-            Button contentRules = FindVisual<Button>(actions, "BooruContentSettings");
+            StackPanel actions = Assert.IsType<StackPanel>(help.GetVisualParent());
             ToggleButton privacy = FindVisual<ToggleButton>(actions, "BooruPreviewPrivacy");
             Button more = FindVisual<Button>(actions, "BooruMore");
             Border browser = page.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "BooruPageBody");
@@ -440,35 +454,25 @@ public sealed class BooruSearchDestinationTests
             foreach (string language in new[] { "en", "de", "pl", "ja" })
             {
                 Texts.SetLanguage(language);
-                foreach (double width in new[] { 1360d, 760d })
+                foreach (double width in new[] { 800d, 1280d, 1920d })
                 {
                     BooruReviewTestPlatform.Resize(window, width);
-                    Assert.True(profiles.IsEffectivelyVisible);
-                    Assert.True(profiles.IsEffectivelyEnabled);
-                    Rect profilesBox = InPage(profiles);
-                    Rect contentBox = InPage(contentRules);
+                    Assert.True(more.IsEffectivelyVisible && more.IsEffectivelyEnabled);
                     Rect browserBox = InPage(browser);
-                    Rect titleBox = InPage(title);
                     Rect actionsBox = InPage(actions);
-                    Rect buttonBox = InPage(button);
-                    Assert.True(profilesBox.Width >= profiles.MinWidth - 0.5 && profilesBox.Width <= profiles.MaxWidth + 0.5);
-                    Assert.True(profilesBox.Left >= browserBox.Left - 0.5 && profilesBox.Right <= browserBox.Right + 0.5);
-                    Assert.False(profilesBox.Intersects(contentBox));
-                    Assert.Equal(8, browserBox.Top - Math.Max(actionsBox.Bottom, buttonBox.Bottom), 0);
-                    Assert.True(actionsBox.Bottom <= browserBox.Top);
-                    if (width <= 760)
-                        Assert.True(actionsBox.Top >= titleBox.Bottom + 7.5);
+                    Assert.True(actionsBox.Left >= browserBox.Left && actionsBox.Right <= browserBox.Right + 0.5);
+                    Assert.True(InPage(button).Right <= InPage(privacy).Left);
+                    Assert.Equal(8d, browserBox.Top - actionsBox.Bottom, 0);
+                    Assert.True(InPage(page.View.Tabs).Right <= actionsBox.Left);
 
                     IFocusManager focus = window.FocusManager!;
-                    Assert.True(contentRules.Focus());
-                    Press(PhysicalKey.Tab, RawInputModifiers.Shift);
-                    Assert.Same(profiles, focus.GetFocusedElement());
-                    foreach (Control next in new Control[] { contentRules, privacy, more, help, button })
+                    Assert.True(button.Focus());
+                    foreach (Control next in new Control[] { privacy, more, help })
                     {
                         Press(PhysicalKey.Tab);
                         Assert.Same(next, focus.GetFocusedElement());
                     }
-                    foreach (Control previous in new Control[] { help, more, privacy, contentRules, profiles })
+                    foreach (Control previous in new Control[] { more, privacy, button })
                     {
                         Press(PhysicalKey.Tab, RawInputModifiers.Shift);
                         Assert.Same(previous, focus.GetFocusedElement());
@@ -479,28 +483,27 @@ public sealed class BooruSearchDestinationTests
             Texts.SetLanguage("en");
             BooruReviewTestPlatform.Resize(window, 760);
             IFocusManager keyboardFocus = window.FocusManager!;
-            Assert.True(contentRules.Focus());
-            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
-            Assert.Same(profiles, keyboardFocus.GetFocusedElement());
-
-            // Open via keyboard and cancel with Escape: active profile stays unchanged.
-            Press(PhysicalKey.Space);
-            Assert.True(profiles.IsDropDownOpen);
+            Assert.True(more.Focus());
+            Press(PhysicalKey.Enter);
+            ContextMenu popup = Assert.IsType<ContextMenu>(more.ContextMenu);
+            MenuItem profiles = BooruReviewTestPlatform.ContentProfiles(popup);
+            Assert.Contains(BooruNamedContentProfileDialog.DisplayName(first), Assert.IsType<string>(profiles.Header));
+            Assert.True(BooruReviewTestPlatform.ProfileChoice(profiles, first.Id).IsChecked);
+            MenuItem stale = BooruReviewTestPlatform.ProfileChoice(profiles, second.Id);
             Press(PhysicalKey.Escape);
-            Assert.False(profiles.IsDropDownOpen);
+            Assert.False(popup.IsOpen);
             Assert.Equal(first.Id, content.Snapshot.ActiveProfileId);
             Assert.Empty(switches);
+            Assert.Same(more, keyboardFocus.GetFocusedElement());
 
-            // Select the long-named profile via keyboard (open, Down, Enter) and verify focus and bounded width remain intact.
-            Press(PhysicalKey.Space);
-            Assert.True(profiles.IsDropDownOpen);
-            Press(PhysicalKey.ArrowDown);
-            Press(PhysicalKey.Enter);
-            Assert.False(profiles.IsDropDownOpen);
+            page.View.ShowWatchers();
+            stale.Command!.Execute(null);
+            Assert.Empty(switches);
+            MenuItem fresh = BooruReviewTestPlatform.OpenContentProfiles(page.View.Header);
+            BooruReviewTestPlatform.ProfileChoice(fresh, second.Id).Command!.Execute(null);
+            Settle(window);
             Assert.Equal(second.Id, content.Snapshot.ActiveProfileId);
             Assert.Equal([second.Id], switches);
-            Assert.Same(profiles, keyboardFocus.GetFocusedElement());
-            Assert.True(InPage(profiles).Width <= profiles.MaxWidth + 0.5);
 
             Rect InPage(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
 
@@ -817,7 +820,7 @@ public sealed class BooruSearchDestinationTests
     }
 
     private static T SearchControl<T>(BooruWorkbenchView view, string automationId) where T : Control
-        => FindVisual<T>(view.SearchContent, automationId);
+        => FindVisual<T>(view.Header, automationId);
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 

@@ -1,3 +1,4 @@
+using System;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop;
@@ -7,6 +8,26 @@ namespace MeowChan;
 
 public partial class ArchivePage
 {
+    private string? _presentedThreadTitle;
+    private string _headerThreadMetadata = string.Empty;
+    private int _headerSelectionCount;
+
+    internal string ArchivePageName => ArchivePageHeader.PageName ?? Texts.T("nav.archive");
+    internal string? ReaderWindowThreadTitle => ArchiveReaderPane.IsVisible && _thread != null ? ArchiveReaderTitle.Text : null;
+    internal event Action? ReaderWindowThreadTitleChanged;
+
+    private void RefreshArchiveHeaderContext()
+    {
+        string? title = ReaderWindowThreadTitle;
+        ArchiveHeaderContext.Text = title != null
+            ? title + " · " + _headerThreadMetadata
+            : _headerSelectionCount > 0 ? Texts.T("media.selection.count", _headerSelectionCount)
+            : _listLoaded ? ArchiveResultsCount.Text : string.Empty;
+        if (string.Equals(_presentedThreadTitle, title, StringComparison.Ordinal)) return;
+        _presentedThreadTitle = title;
+        ReaderWindowThreadTitleChanged?.Invoke();
+    }
+
     private void InitializeArchivePresentation()
     {
         SearchStateChanged += RefreshArchiveSearchContext;
@@ -33,6 +54,7 @@ public partial class ArchivePage
     {
         TextBlock summary = ArchiveSelectionSummary;
         int count = FrozenArchiveSelection().Length;
+        _headerSelectionCount = count;
         ArchiveThreadRow? lead = ArchiveLead;
         summary.IsVisible = count > 0;
         summary.Text = count > 0 ? Texts.T("archive.selectionPage", count, lead?.Summary.Id.Thread ?? "—") : string.Empty;
@@ -40,5 +62,6 @@ public partial class ArchivePage
         ToolTip.SetTip(summary, detail);
         AutomationProperties.SetHelpText(summary, detail ?? string.Empty);
         UpdateArchiveResultsBar();
+        RefreshArchiveHeaderContext();
     }
 }

@@ -203,10 +203,10 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_collections, view, stateVisible: _collectionStore is not null);
         WorkViewGate.Apply(_albums, view, stateVisible: _albumStore is not null);
         WorkViewGate.Apply(_booruOpen, view, stateVisible: !HasFooterNavigation && _canOpenBooru?.Invoke() == true);
-        WorkViewGate.Apply(_booruMode, view);
+        _booruMode.IsVisible = true;
         WorkViewGate.Apply(_layoutButton, view);
         if (!_headerBody.IsVisible) _layoutButton.IsVisible = false;
-        WorkViewGate.Apply(_panelToggle, view, stateVisible: CanTogglePanel);
+        _panelToggle.IsVisible = CanTogglePanel;
         WorkViewGate.Apply(_queueWalk, view, stateVisible: OpenTagQueueWalk != null);
         WorkViewGate.Apply(_taggingPageOpen, view, stateVisible: !HasFooterNavigation && OpenTaggingPage != null);
         WorkViewGate.Apply(_queueAll, view, stateVisible: AddToTagQueue != null);
@@ -218,6 +218,11 @@ public sealed partial class MediaPage
         FitViewTools();
         FitTitleActions();
         List<Control> headerItems = HeaderOverflow();
+        if (headerItems.Count == 1 && !_openingHeaderMenu)
+        {
+            headerItems[0].IsVisible = true;
+            headerItems.Clear();
+        }
         UpdateMore(_more, headerItems);
         RestoreHeaderFocus(headerFocus, headerItems);
         // Filter fields.
@@ -267,8 +272,8 @@ public sealed partial class MediaPage
     private void UpdateMore(Button more, List<Control> items)
     {
         more.IsVisible = items.Count > 0;
-        string label = Texts.T(more == _selMore ? "media.selection.menu" : "media.toolbar.pageMenu");
-        string name = label + " · " + Texts.Count("workview.moreCount", items.Count);
+        string label = more == _selMore ? Texts.T("media.selection.menu") : Texts.T("workview.pageActions", _mediaTitleBar.PageName);
+        string name = items.Count > 0 ? label + " · " + Texts.Count("workview.moreCount", items.Count) : label;
         WorkViewMoreSurface.Apply(more, name);
         ToolTip.SetTip(more, label);
         AutomationProperties.SetHelpText(more, more == _more && _selectionShown && _stampScope.Text is { Length: > 0 } scope

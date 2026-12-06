@@ -25,6 +25,7 @@ public partial class MainWindow
     private readonly MenuItem _archiveThreadOnceItem = new();
     private readonly MenuItem _collectDownloadLinksItem = new();
     private readonly MenuItem _importVideoLinkItem = new();
+    internal MenuItem CopyListUrlsMenuItem { get; } = new();
     private readonly MenuItem _lastAdmissionItem = new();
     private readonly MenuItem _downloadStorageItem = new();
     private readonly MenuItem _downloadRecheckSettingsItem = new();
@@ -60,7 +61,7 @@ public partial class MainWindow
             {
                 _submitOnPasteItem, _monitorClipboardItem, new Separator(),
                 _importClipboardItem, _collectDownloadLinksItem, _archiveThreadOnceItem, _importVideoLinkItem,
-                new Separator(), _lastAdmissionItem
+                new Separator(), _lastAdmissionItem, CopyListUrlsMenuItem
             }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
@@ -104,8 +105,9 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(_submitOnPasteItem, pasteHint);
         RefreshSubmitOnPaste();
         WorkspaceIcons.MakeSquare(DownloadsIntakeMenuButton, WorkspaceIcons.More, Texts.T("downloads.intakeMenu"));
+        DownloadsPageHeader.PageName = Texts.T("nav.downloads");
         WorkspaceIcons.MakeSquare(DownloadsPageMenuButton, WorkspaceIcons.More,
-            Texts.T("downloads.title") + " · " + Texts.T("workview.moreSettings"));
+            Texts.T("workview.pageActions", DownloadsPageHeader.PageName));
         _monitorClipboardItem.Header = Texts.T("settings.monitorClipboard");
         CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");
         _collectDownloadLinksItem.Header = Texts.T("downloads.collectLinks.menu");
@@ -177,6 +179,7 @@ public partial class MainWindow
     private void RefreshIntakeMenu()
     {
         RefreshSubmitOnPaste();
+        RefreshCopyListUrlsMenuItem();
         _monitorClipboardItem.IsChecked = _config.MonitorClipboardUrls;
         UpdateIntakeSettingsAvailability();
         _importClipboardItem.IsEnabled = AddUrlButton.IsEnabled && !WorkspaceCommandBusy;

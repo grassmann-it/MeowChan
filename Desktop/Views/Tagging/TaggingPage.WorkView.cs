@@ -25,7 +25,6 @@ public sealed partial class TaggingPage
         AutomationProperties.SetAutomationId(_filter, "tagging.filter");
         WorkViewElement.SetId(_group, "tagging.group");
         WorkViewElement.SetId(_help, "tagging.help");
-        WorkViewElement.SetId(_viewToggle, "tagging.view-toggle");
         WorkViewElement.SetId(_selectionBar, "tagging.selection-bar");
         WorkViewElement.SetId(_selectionText, "tagging.selection.status");
         WorkViewElement.SetId(_selTag, "tagging.selection.tag");

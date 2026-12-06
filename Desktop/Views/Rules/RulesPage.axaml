@@ -44,29 +44,21 @@
     </UserControl.Styles>
     <Grid RowDefinitions="*,Auto">
       <!-- The page area carries the shared page inset; the footer below it runs to the window edges. -->
-      <Grid Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.16}">
-        <!-- Header like Sources: title and the one-line precedence subtitle; the overview's primary action sits on the right edge.
-             A centred reading column without a toolbar row (like Settings): nothing above the header but the page inset (the title
-             starts where every page title starts, PageHeader.PageTopOffset; LY-03) and 16 to the content, the gap between the overview's
-             sections, so the first section title does not read as part of the header. -->
+      <Grid Margin="{DynamicResource Workspace.Inset.Page}" RowDefinitions="Auto,Auto,*" RowSpacing="{StaticResource Workspace.Space.8}"
+            AutomationProperties.Name="{Binding Title}">
         <StackPanel x:Name="RulesHeader" MaxWidth="880" HorizontalAlignment="Center">
-            <!-- The shared page head keeps help at the right edge when Create rule moves below the title. -->
-            <controls:PageHeader x:Name="RulesHeaderRow">
-                <StackPanel Classes="workspace-page-header">
-                    <TextBlock x:Name="RulesTitle" Text="{Binding Title}" Classes="page-title" />
-                    <TextBlock x:Name="RulesSubtitle" Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap" />
-                </StackPanel>
-                <!-- One primary "Create rule" at a time: while the empty state shows, its button is the page's primary action and this one
-                     hides (IsHeaderCreateVisible); with rules or drafts listed it is the overview's primary action here. HB2: the precedence
-                     line stays as the subtitle; the popover adds what the line cannot say. -->
-                <WrapPanel x:Name="RulesHeaderActions" Classes="workspace-toolbar" controls:PageHeader.Role="Actions" VerticalAlignment="Top">
-                    <Button x:Name="CreateRuleButton" wv:WorkViewElement.Id="rules.overview.create" Classes="primary" VerticalAlignment="Top"
-                            IsVisible="{Binding IsHeaderCreateVisible}" IsEnabled="{Binding IsEditable}" Click="OnCreateRule" />
-                </WrapPanel>
-                <controls:HelpButton x:Name="RulesHelpButton" controls:PageHeader.Role="Help" HelpKey="help.rules" />
-            </controls:PageHeader>
+            <TextBlock x:Name="RulesTitle" Text="{Binding Title}" Classes="page-title workspace-plain-page-title"
+                       ToolTip.Tip="{Binding PrecedenceHint}" AutomationProperties.HelpText="{Binding PrecedenceHint}" />
         </StackPanel>
-        <ScrollViewer x:Name="RulesScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="RulesHeaderRow" Grid.Row="1" MaxWidth="880" HorizontalAlignment="Center">
+            <StackPanel x:Name="RulesHeaderActions" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="{StaticResource Workspace.Space.8}">
+                <!-- While the empty state is shown its Create button is the primary action. -->
+                <Button x:Name="CreateRuleButton" wv:WorkViewElement.Id="rules.overview.create" Classes="primary"
+                        IsVisible="{Binding IsHeaderCreateVisible}" IsEnabled="{Binding IsEditable}" Click="OnCreateRule" />
+                <controls:HelpButton x:Name="RulesHelpButton" HelpKey="help.rules" />
+            </StackPanel>
+        </StackPanel>
+        <ScrollViewer x:Name="RulesScroll" Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
             <StackPanel x:Name="RulesContent" MaxWidth="880" HorizontalAlignment="Center" Spacing="{StaticResource Workspace.Space.12}">
                 <!-- Overview (default): saved rules by scope, unsaved drafts and the built-in baseline; rows are built in RulesPage.Overview.cs.
                      A filled overview is top-aligned (rows 0 and 2 have no height). Only the empty state is placed in the free height:

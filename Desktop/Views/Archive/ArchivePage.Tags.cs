@@ -94,7 +94,7 @@ public partial class ArchivePage
     private void InitializePrivateTags()
     {
         // One local tunnel registration, before native Button.Enter click handling.
-        ReaderTagBar.AddHandler(KeyDownEvent, OnTagBarKeyDown, RoutingStrategies.Tunnel);
+        ReaderTagSurface.AddHandler(KeyDownEvent, OnTagBarKeyDown, RoutingStrategies.Tunnel);
         // Own tags as suggestions while typing; the tags of the open thread are not offered again.
         ReaderTagInput.TextChanged += (_, _) => UpdateTagAddEmphasis();
         ReaderTagKindBox.SelectionChanged += (_, _) => { _tagBarRendered = null; };
@@ -110,7 +110,7 @@ public partial class ArchivePage
     }
 
     internal bool IsTagBarSource(object? source) => source is Visual visual
-        && visual.GetSelfAndVisualAncestors().Contains(ReaderTagBar);
+        && visual.GetSelfAndVisualAncestors().Contains(ReaderTagSurface);
 
     private bool CanEditThreadTags => _available && !_ended && !_privateTagBusy && _privateTags != null
         && _definePrivateTag != null && _setThreadTag != null && _thread != null;
@@ -590,7 +590,7 @@ public partial class ArchivePage
         SetReaderActionTip(ReaderTagsOpen, ReaderTagsTip());
         TagSuggestionInput.Localize(ReaderTagInput);
         ReaderTagAdd.Content = Texts.T("tags.add");
-        MeowChan.Desktop.Controls.WorkspaceIcons.MakeSquare(ReaderTagClose, MeowChan.Desktop.Controls.WorkspaceIcons.Close, Texts.T("tags.closeBar"), Texts.T("tags.closeBar") + " (Esc)");
+        ReaderTagClose.LocalizeWithEscape(Texts.T("tags.closeBar"));
         AutomationProperties.SetName(ReaderTagKindBox, Texts.T("tags.kind.label"));
         ToolTip.SetTip(ReaderTagKindBox, Texts.T("tags.kind.label"));
         int kindIndex = ReaderTagKindBox.SelectedIndex < 0 ? 0 : ReaderTagKindBox.SelectedIndex;

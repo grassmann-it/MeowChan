@@ -14,16 +14,13 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>Adjacent sidebar switches that can be on independently.</summary>
 internal sealed class SidebarToggleGroup : StackPanel
 {
-    // Room for the labelled group beside the reader actions in the post column.
-    internal const double ReaderLabelWidth = 768;
-
     private readonly Dictionary<ToggleButton, (string Name, string Tip)> _descriptions = new();
 
     public SidebarToggleGroup()
     {
         Orientation = Orientation.Horizontal;
+        IsVisible = false;
         VerticalAlignment = VerticalAlignment.Center;
-        Spacing = 4;
         AutomationProperties.SetControlTypeOverride(this, AutomationControlType.Group);
         Children.CollectionChanged += OnSegmentsChanged;
     }
@@ -64,15 +61,31 @@ internal sealed class SidebarToggleGroup : StackPanel
             foreach (ToggleButton segment in e.NewItems)
             {
                 segment.Classes.Add("segment");
-                segment.Classes.Add("segment-single");
                 segment.Classes.Add("toolbar-toggle");
                 segment.PropertyChanged += OnSegmentPropertyChanged;
             }
+        UpdateJoints();
     }
 
     private void OnSegmentPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        if (e.Property == IsVisibleProperty) UpdateJoints();
         if (e.Property == ToggleButton.IsCheckedProperty && sender is ToggleButton segment
             && _descriptions.TryGetValue(segment, out var description)) UpdateDescription(segment, description);
+    }
+    // The segment edges match the earlier shared SidebarToggleGroup treatment.
+    private void UpdateJoints()
+    {
+        bool joined = Children.Count == 2 && Children[0].IsVisible && Children[1].IsVisible;
+        bool visible = false;
+        for (int i = 0; i < Children.Count; i++)
+        {
+            visible |= Children[i].IsVisible;
+            Classes classes = Children[i].Classes;
+            classes.Set("segment-first", joined && i == 0);
+            classes.Set("segment-last", joined && i == 1);
+            classes.Set("segment-single", !joined);
+        }
+        IsVisible = visible;
     }
 }

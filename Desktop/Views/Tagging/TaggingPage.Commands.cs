@@ -80,14 +80,19 @@ public sealed partial class TaggingPage
         foreach (Control item in new Control[] { _groupManage, _clearDone, _clear })
             _actions.Items.Add(item);
         _listPresentation.Items.Add(_columnsButton);
-        _listPresentation.Items.Add(_viewToggle);
+        foreach (RadioButton item in new[] { _listViewAction, _gridViewAction })
+        {
+            Ursa.Controls.ToolBar.SetOverflowMode(item, Ursa.Controls.OverflowMode.Always);
+            ActionToolBar.SetGroup(item, 1);
+            _actions.Items.Add(item);
+        }
+        ActionToolBar.SetPanelSlot(_panelToggle, ToolBarPanelSlot.Right);
         _listPresentation.Items.Add(_panelToggle);
         InitializePanel();
 
-        // Ursa's More toggle precedes its items in the visual tree. Keep tab
-        // order local to the header and follow the visual order across lines.
+        // Keep tab order local to the header across its wrapped lines.
         KeyboardNavigation.SetTabNavigation(_header, KeyboardNavigationMode.Local);
-        Control[] stops = [_start, _add, _help, _stampButton, _group, _filter, _columnsButton, _viewToggle.First, _viewToggle.Second, _panelToggle];
+        Control[] stops = [_start, _add, _help, _stampButton, _group, _filter, _columnsButton, _panelToggle];
         for (int i = 0; i < stops.Length; i++) stops[i].TabIndex = 2 * i;
         _actions.TemplateApplied += (_, _) =>
         {
@@ -132,11 +137,6 @@ public sealed partial class TaggingPage
             thumbnails.IsVisible = visible;
             TaggingHeader.InvalidateGroupMeasure(thumbnails);
         }
-        if (_viewToggle.First.Content is not StackPanel { Children: [_, Control label] } || label.IsVisible == visible) return;
-        _viewToggle.SetLabelsVisible(visible);
-        TaggingHeader.InvalidateGroupMeasure(label);
-        if (_viewToggle.Second.Content is StackPanel { Children: [_, Control second] })
-            TaggingHeader.InvalidateGroupMeasure(second);
     }
 
     // A middle click opens the clicked entry's file with the default program.
@@ -290,7 +290,7 @@ public sealed partial class TaggingPage
         _selectionMenuHost?.Close();
         _menuHost?.Close();
         _gridMenuHost?.Close();
-        _emptyMoreHost?.Close();
+        PopupToggle.Close(_emptyMore);
     }
 
     private void OnQueueMorePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -302,7 +302,7 @@ public sealed partial class TaggingPage
     private void RefreshQueueOverflowName()
     {
         if (_updatingQueueMoreName || _actions.More is not { } more) return;
-        int count = _actions.Items.OfType<Control>().Count(item => item.IsVisible && !ActionToolBar.GetOmitted(item));
+        int count = _actions.OverflowCount;
         string scoped = Texts.T("tagging.page.title") + " · " + ActionToolBar.OverflowAccessibleName(count);
         _updatingQueueMoreName = true;
         try

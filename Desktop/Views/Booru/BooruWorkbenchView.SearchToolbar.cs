@@ -8,6 +8,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -25,10 +26,10 @@ internal sealed partial class BooruWorkbenchView
     private readonly ComboBox _sourcePicker = new()
     {
         Name = "BooruSourcePicker",
-        HorizontalAlignment = HorizontalAlignment.Left,
-        // Limit the closed selection. The popup measures its own item labels.
-        MaxWidth = 168,
-        SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TrimTipTextBlock { Text = name }),
+        SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TrimTipTextBlock
+        {
+            Text = name, VerticalAlignment = VerticalAlignment.Center
+        }),
         IsVisible = false
     };
 
@@ -90,7 +91,11 @@ internal sealed partial class BooruWorkbenchView
             : item.Tag is BooruDisabledSourceInfo declared && declared.Source.SourceId == view.ProviderId
                 && view.InstanceId == BooruPostKey.DefaultInstance);
         _sourcePicker.SelectedItem = selection;
-        ToolTip.SetTip(_sourcePicker, selection?.Content as string ?? label);
+        string selectedName = selection?.Content as string ?? label;
+        AutomationProperties.SetName(_sourcePicker, selection is null ? label : label + " · " + selectedName);
+        if (!Equals(ToolTip.GetTip(_sourcePicker), selectedName) && _searchHead.Parent is Control header)
+            header.InvalidateMeasure();
+        ToolTip.SetTip(_sourcePicker, selectedName);
         // A restored draft can refer to a removed source or instance. Let the user choose its replacement.
         bool visible = items.Length > 1 || (items.Length == 1 && selection is null);
         if (!visible && _sourcePicker.IsVisible)
@@ -115,24 +120,27 @@ internal sealed partial class BooruWorkbenchView
     private readonly Button _openSearch = new() { Name = OpenSearchName, Classes = { "icon-square" } };
     private readonly MenuItem _openSearchItem = new();
     private StackPanel _ratingButtons = null!;
-    private readonly TextBlock _contentLimit = new()
+    private readonly MenuItem[] _loadFilters = [new(), new(), new()];
+    private readonly CountedPopupOption[] _loadFilterOptions = [new(), new(), new()];
+    private readonly Border _filterMark = new()
     {
-        Name = "BooruSearchContentLimit", Classes = { "workspace-meta" },
-        TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false
+        Width = 6, Height = 6, CornerRadius = new(3),
+        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+        Margin = new(0, 4, 4, 0), IsHitTestVisible = false, IsVisible = false,
+        [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Accent")
     };
+    private string _ratingSummary = string.Empty;
     private SearchAction[] _searchOptions = [];
     private SearchMenuTarget? _searchOptionsTarget;
     private readonly MenuItem[] _inputModes = [new(), new()];
     private readonly RatingSwitch[] _ratings = BooruRatingDraft.Codes.Select(code => new RatingSwitch(code)).ToArray();
 
-    private SearchToolbar BuildSearchToolbar()
+    private void BuildSearchToolbar()
     {
         AutomationProperties.SetAutomationId(_alternateSubmit, AlternateSubmitName);
-        AutomationProperties.SetAutomationId(_contentLimit, _contentLimit.Name);
         CommandBindings.EnsureIconBeforeText(_alternateSubmit, CommandCatalog.Get(AlternateSubmitCommand).Icon);
         _alternateSubmit.Click += async (_, _) => await SubmitSearchAsync(alternate: true);
 
-        _searchOverflow.Content = CommandBindings.ButtonIcon("sliders", 16, byKey: true);
         MenuFlyout menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, OverlayInputPassThroughElement = _searchOverflow };
         PopupToggle.BindFlyout(_searchOverflow, menu);
         _searchOverflow.Focusable = true;
@@ -168,9 +176,18 @@ internal sealed partial class BooruWorkbenchView
             item.ToggleType = MenuItemToggleType.Radio;
             item.GroupName = "BooruInputMode";
             item.Click += (_, _) => { if (SearchOptionsCurrent()) _mode.SelectedIndex = index; };
-            menu.Items.Add(item);
         }
-        menu.Items.Add(new Separator());
+        for (int i = 0; i < _loadFilters.Length; i++)
+        {
+            BooruLoadFilter filter = (BooruLoadFilter)i;
+            MenuItem item = _loadFilters[i];
+            item.ToggleType = MenuItemToggleType.Radio;
+            item.GroupName = "BooruDisplayedResults";
+            item.Header = _loadFilterOptions[i];
+            item[!HeaderedSelectingItemsControl.HeaderTemplateProperty] = new DynamicResourceExtension("Workspace.CountedPopupOption");
+            AutomationProperties.SetAutomationId(item, "BooruLoadFilter:" + filter);
+            item.Click += (_, _) => { if (SearchOptionsCurrent()) _model.Search.SetLoadFilter(filter); };
+        }
         _searchOptions =
         [
             new(_searchHistory, _searchHistoryItem),
@@ -182,12 +199,14 @@ internal sealed partial class BooruWorkbenchView
         menu.Opening += (_, _) =>
         {
             overflowTab = _tabs.SelectedItem;
-            _searchOptionsTarget = CaptureSearchMenuTarget();
-            RenderSearchToolbar(_searchOptionsTarget.View);
+            SearchMenuTarget target = CaptureSearchMenuTarget();
+            _searchOptionsTarget = target;
+            RenderSearchToolbar(target.View);
             restoreOverflowFocus = _searchOverflow.IsFocused && !pointerActivation;
             pointerActivation = false;
             EffectiveShortcutBindings bindings = ShortcutService.Current;
             foreach (SearchAction action in _searchOptions) action.RefreshGesture(bindings);
+            PopulateSearchOptions(menu, target);
         };
         menu.Closed += (_, _) =>
         {
@@ -203,9 +222,37 @@ internal sealed partial class BooruWorkbenchView
             }, DispatcherPriority.Input);
         };
 
-        SearchToolbar toolbar = new(BuildSourcePicker(), _mode, _input, _submit, _cancel, _searchOverflow, menu, _searchOptions);
-        AutomationProperties.SetAutomationId(toolbar, "BooruSearchToolbar");
-        return toolbar;
+        foreach (SearchAction action in _searchOptions)
+        {
+            // Keep the command controls attached for their shared action and automation state.
+            _searchHead.Children.Add(new Border { Child = action.Control, IsVisible = false });
+        }
+        BuildSourcePicker();
+    }
+
+    private void PopulateSearchOptions(MenuFlyout menu, SearchMenuTarget target)
+    {
+        menu.Items.Clear();
+        MenuItem[] draft = _inputModes.Concat(_ratings.Select(rating => rating.Item))
+            .Where(item => item.IsVisible).ToArray();
+        AddSection("booru.toolbar.draft", draft, _ratingSummary);
+        if (target.View.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty || target.View.LoadFilter != BooruLoadFilter.All)
+            AddSection("booru.toolbar.displayed", _loadFilters);
+        ContextMenuBuilder actions = new();
+        ComposeSearchScopeActions(actions, target);
+        AddSection("booru.toolbar.searchActions", actions.ComposeItems().Concat(
+            _searchOptions.Where(option => !ReferenceEquals(option.Control, _ratingButtons))
+                .SelectMany(option => option.Items).Where(item => item.IsVisible)));
+
+        void AddSection(string heading, IEnumerable<Control> items, string? note = null)
+        {
+            Control[] entries = items.ToArray();
+            if (entries.Length == 0 && string.IsNullOrEmpty(note)) return;
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            ContextMenuBuilder section = new ContextMenuBuilder().GroupHeading(heading, Texts.T(heading));
+            if (!string.IsNullOrEmpty(note)) section.Note(note);
+            foreach (Control row in section.ComposeItems().Concat(entries)) menu.Items.Add(row);
+        }
     }
 
     private void RenderSearchToolbar(BooruSearchView view)
@@ -213,13 +260,19 @@ internal sealed partial class BooruWorkbenchView
         if (_searchOptionsTarget is { } target && !IsCurrentSearchMenuTarget(target))
             _searchOverflow.Flyout?.Hide();
         RenderSearchMemoryActions(view);
-        string label = Texts.T("booru.search.options");
-        ToolTip.SetTip(_searchOverflow, label);
-        AutomationProperties.SetName(_searchOverflow, label);
         _inputModes[0].Header = Texts.T("booru.ui.mode.tags");
         _inputModes[1].Header = Texts.T("booru.ui.mode.post");
         _inputModes[0].IsChecked = view.Mode == BooruInputMode.Tags;
         _inputModes[1].IsChecked = view.Mode == BooruInputMode.Post;
+        foreach (MenuItem mode in _inputModes) mode.IsVisible = !_mode.IsVisible;
+        string[] loadKeys = ["booru.ui.loadFilter.all", "booru.ui.loadFilter.toLoad", "booru.ui.loadFilter.saved"];
+        for (int i = 0; i < loadKeys.Length; i++)
+        {
+            BooruLoadFilter filter = (BooruLoadFilter)i;
+            int count = filter == BooruLoadFilter.All ? view.Rows.Length : view.Rows.Count(row => row.MatchesLoadFilter(filter));
+            _loadFilterOptions[i].Update(Texts.T(loadKeys[i]), count);
+            _loadFilters[i].IsChecked = i == (int)view.LoadFilter;
+        }
 
         string open = Texts.T("booru.tabs.openSearch");
         bool canOpen = BooruSearchLinks.CanOpen(view);
@@ -243,7 +296,8 @@ internal sealed partial class BooruWorkbenchView
                 SupportsRating(view, rating.Code), CanRate(view), safeRating: !danbooru && !sensitive);
         foreach (SearchAction action in _searchOptions) action.RefreshVisibility();
 
-        string? ceiling = _model.Search.PreviewContent?.Snapshot.Settings.MaximumRating switch
+        BooruPostClaimRating? maximum = _model.Search.PreviewContent?.Snapshot.Settings.MaximumRating;
+        string? ceiling = maximum switch
         {
             BooruPostClaimRating.General => Texts.T("booru.content.general"),
             BooruPostClaimRating.Sensitive => Texts.T("booru.content.sensitive"),
@@ -251,10 +305,23 @@ internal sealed partial class BooruWorkbenchView
             BooruPostClaimRating.Explicit => Texts.T("booru.content.explicit"),
             _ => null
         };
-        string limits = string.Join(" · ", _ratings.Where(rating => rating.Button.IsVisible && rating.Button.IsChecked == true)
-            .Select(rating => AutomationProperties.GetName(rating.Button)).Prepend(ceiling).Where(label => !string.IsNullOrEmpty(label)));
-        _contentLimit.Text = limits;
-        _contentLimit.IsVisible = limits.Length > 0;
+        string[] selectedRatings = _ratings.Where(rating => rating.Button.IsVisible && rating.Button.IsChecked == true)
+            .Select(rating => AutomationProperties.GetName(rating.Button) ?? string.Empty).ToArray();
+        string effective = selectedRatings.Length > 0 ? string.Join(", ", selectedRatings)
+            : view.AIBooruGeneralOnly ? Texts.T("booru.content.general") : Texts.T("booru.toolbar.ratingDefault");
+        _ratingSummary = ceiling is not null ? Texts.T("booru.toolbar.ratingLimit", ceiling, effective)
+            : _ratingButtons.IsVisible ? Texts.T("booru.toolbar.ratingSelection", effective) : string.Empty;
+        bool active = view.LoadFilter != BooruLoadFilter.All || selectedRatings.Length > 0 || view.AIBooruGeneralOnly
+            || maximum is not (null or BooruPostClaimRating.Explicit);
+        string label = Texts.T("booru.toolbar.filter");
+        string name = active ? Texts.T("booru.toolbar.filterActive") : label;
+        _filterLabel.Text = label;
+        _filterMark.IsVisible = active;
+        string tip = string.Join(Environment.NewLine, new[] { name, _ratingSummary, Texts.T(loadKeys[(int)view.LoadFilter]) }
+            .Where(part => !string.IsNullOrEmpty(part)));
+        ToolTip.SetTip(_searchOverflow, tip);
+        AutomationProperties.SetName(_searchOverflow, name);
+        AutomationProperties.SetHelpText(_searchOverflow, tip);
     }
 
     private bool SearchOptionsCurrent() =>
@@ -415,98 +482,4 @@ internal sealed partial class BooruWorkbenchView
         }
     }
 
-    private sealed class SearchToolbar : Panel
-    {
-        internal const double Gap = WorkspaceMetrics.Space8;
-        internal const double MinimumInputWidth = 160;
-        private const double PreferredInputWidth = 320;
-        private const double MaximumInputWidth = 512;
-
-        private readonly Control _source, _mode, _input;
-        private readonly Button _submit;
-        private bool _splitSources, _splitActions;
-        private readonly StackPanel _actions = new() { Name = "BooruSearchActions", Orientation = Orientation.Horizontal, Spacing = Gap };
-
-        internal SearchToolbar(Control source, Control mode, Control input, Button submit, Control cancel, Control overflow,
-            MenuFlyout menu, SearchAction[] optional)
-        {
-            (_source, _mode, _input, _submit) = (source, mode, input, submit);
-            AutomationProperties.SetAutomationId(_actions, _actions.Name);
-            foreach (SearchAction action in optional)
-            {
-                // Keep the command controls attached for their shared action and automation state.
-                _actions.Children.Add(new Border { Child = action.Control, IsVisible = false });
-                foreach (MenuItem item in action.Items) menu.Items.Add(item);
-            }
-            _actions.Children.Add(cancel);
-            _actions.Children.Add(overflow);
-            Children.AddRange([source, mode, input, submit, _actions]);
-        }
-
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            _source.Measure(Avalonia.Size.Infinity);
-            _mode.Measure(Avalonia.Size.Infinity);
-            // When the mode and input must split, a tighter Search button leaves more room beside the input.
-            _submit.Classes.Set("booru-search-compact", availableSize.Width < _mode.MinWidth + Gap + MinimumInputWidth);
-            _submit.Measure(Avalonia.Size.Infinity);
-            _actions.Measure(Avalonia.Size.Infinity);
-
-            double width = double.IsPositiveInfinity(availableSize.Width)
-                ? SourceRowWidth + PreferredInputWidth + ActionRowWidth : availableSize.Width;
-            // The mode can give up some width for long translations before it needs its own row.
-            double modeBudget = width - MinimumInputWidth - (SourceRowWidth + ActionRowWidth - _mode.DesiredSize.Width);
-            if (modeBudget >= _mode.MinWidth && modeBudget < _mode.DesiredSize.Width)
-                _mode.Measure(new Size(modeBudget, double.PositiveInfinity));
-            _splitSources = width < SourceRowWidth + MinimumInputWidth + ActionRowWidth;
-            _splitActions = _splitSources && width < MinimumInputWidth + ActionRowWidth;
-            if (_splitSources && _source.IsVisible && SourceRowWidth - Gap > width)
-            {
-                const double minimumPickerWidth = 88;
-                _mode.Measure(new Size(Math.Max(_mode.MinWidth, width - minimumPickerWidth - Gap), double.PositiveInfinity));
-                _source.Measure(new Size(Math.Max(0, width - WidthWithGap(_mode)), double.PositiveInfinity));
-            }
-
-            _input.Measure(new Size(InputWidth(width), double.PositiveInfinity));
-            double height = _splitSources ? SourceRowHeight + Gap : 0;
-            height += _splitActions ? _input.DesiredSize.Height + Gap + ActionRowHeight
-                : Math.Max(_input.DesiredSize.Height, ActionRowHeight);
-            if (!_splitSources) height = Math.Max(height, SourceRowHeight);
-            return new Size(width, height);
-        }
-
-        private static double WidthWithGap(Control control) => control.IsVisible ? control.DesiredSize.Width + Gap : 0;
-        // Include the gap to the input for each group when it shares the input's row.
-        private double SourceRowWidth => WidthWithGap(_source) + WidthWithGap(_mode);
-        private double ActionRowWidth => WidthWithGap(_submit) + (_actions.DesiredSize.Width > 0 ? WidthWithGap(_actions) : 0);
-        private double SourceRowHeight => Math.Max(_source.DesiredSize.Height, _mode.DesiredSize.Height);
-        private double ActionRowHeight => Math.Max(_submit.DesiredSize.Height, _actions.DesiredSize.Height);
-        private double InputWidth(double width) => Math.Clamp(
-            width - (_splitSources ? 0 : SourceRowWidth) - (_splitActions ? 0 : ActionRowWidth), 0, MaximumInputWidth);
-
-        protected override Size ArrangeOverride(Size finalSize)
-        {
-            double sourceHeight = _splitSources ? SourceRowHeight : finalSize.Height;
-            double inputHeight = !_splitSources ? finalSize.Height : _splitActions ? _input.DesiredSize.Height
-                : Math.Max(_input.DesiredSize.Height, ActionRowHeight);
-            double inputX = _splitSources ? 0 : SourceRowWidth;
-            double inputY = _splitSources ? sourceHeight + Gap : 0;
-            double inputWidth = InputWidth(finalSize.Width);
-            double actionX = _splitActions ? 0 : inputX + inputWidth + Gap;
-            double actionY = _splitActions ? inputY + inputHeight + Gap : inputY;
-            double actionHeight = _splitActions ? ActionRowHeight : inputHeight;
-            ArrangeCentered(_source, 0, 0, _source.DesiredSize.Width, sourceHeight);
-            ArrangeCentered(_mode, WidthWithGap(_source), 0, _mode.DesiredSize.Width, sourceHeight);
-            ArrangeCentered(_input, inputX, inputY, inputWidth, inputHeight);
-            ArrangeCentered(_submit, actionX, actionY, _submit.DesiredSize.Width, actionHeight);
-            ArrangeCentered(_actions, actionX + WidthWithGap(_submit), actionY, _actions.DesiredSize.Width, actionHeight);
-            return finalSize;
-        }
-
-        private static void ArrangeCentered(Control control, double x, double y, double width, double rowHeight)
-        {
-            double height = control.DesiredSize.Height;
-            control.Arrange(new Rect(x, y + (rowHeight - height) / 2, width, height));
-        }
-    }
 }

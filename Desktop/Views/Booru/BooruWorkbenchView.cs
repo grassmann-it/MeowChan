@@ -52,7 +52,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string StatusName = "BooruStatus";
     internal const string PreviousName = "BooruPreviousPage";
     internal const string NextName = "BooruNextPage";
-    internal const string CreateWatcherName = "BooruCreateWatcher";
     internal const string ResultsName = "BooruResults";
     internal const string WatchersName = "BooruWatchers";
     internal const string RemoveNoteName = "BooruRemoveNote";
@@ -109,6 +108,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private readonly BooruWorkbenchModel _model;
     private readonly bool _ownsModel;
+    private readonly bool _workspaceHeader;
     private readonly Dictionary<(BooruPostKey Post, int DecodeWidth), CachedBitmap> _bitmaps = new();
     private readonly Dictionary<BooruPostKey, ResultPreview> _resultPreviews = new();
     private bool _bitmapsHidden;
@@ -144,7 +144,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly Border _statusHost = new() { Name = StatusName };
     private readonly TextBlock _statusText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _retry = new() { Name = RetryName, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly Grid _pager = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceTokens.Space(8), HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly Grid _pager = new() { Name = "BooruResultNavigation", ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceTokens.Space(8), HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Button _previous = new() { Name = PreviousName, Classes = { "icon-square" } };
     private readonly Button _next = new() { Name = NextName, Classes = { "icon-square" } };
     private readonly TextBlock _pageInfo = new() { Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center,
@@ -214,10 +214,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     /// (focus, clipboard and attach/detach work in either host). The footer contains notes only.
     /// </param>
     internal BooruWorkbenchView(BooruWorkbenchModel model, bool ownsModel,
-        Func<Control, Control, Control, Control>? buildLayout = null, Func<BooruCatalogSnapshot?>? readLocalTagCatalog = null)
+        Func<Control, Control, Control, Control>? buildLayout = null, Func<BooruCatalogSnapshot?>? readLocalTagCatalog = null,
+        bool workspaceHeader = false)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _ownsModel = ownsModel;
+        _workspaceHeader = workspaceHeader;
         _readLocalTagCatalog = readLocalTagCatalog;
         Name = "BooruWorkbenchView";
         AutomationProperties.SetAutomationId(_input, InputName);
@@ -229,7 +231,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // Every key of the workbench, on the Danbooru page and in its window, runs in the "booru" context (S3 P2-4): a default that a saved binding took
         // away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _keyContextHost = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "booru");
-        Header = BuildHeader();
+        Header = BuildHeader(workspaceHeader);
         _watchersContent = BuildWatchersTab();
         _watchersContent.IsVisible = false;
         SearchContent = BuildSearchTab();
@@ -254,7 +256,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal Control Footer { get; }
     internal TabControl Tabs => _tabs;
     internal Control SearchContent { get; }
-    internal string TitleText => _title.Text ?? string.Empty;
+    internal string TitleText { get; private set; } = string.Empty;
     internal event Action? ChromeChanged;
     internal bool IsModeDropDownOpen => _mode.IsDropDownOpen || _sourcePicker.IsDropDownOpen;
 
@@ -401,48 +403,40 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal Func<IBooruSearchPort, bool>? CanNavigateWatcher { get; set; }
     internal Func<IBooruSearchPort, string, bool>? ShowWatcherFindings { get; set; }
 
-    private Control BuildHeader()
+    private Control BuildHeader(bool workspaceHeader)
     {
-        StackPanel details = new() { Classes = { "workspace-page-header" }, VerticalAlignment = VerticalAlignment.Top, Children = { _title } };
         _searchHelp.Source = () => BuildSearchHelp(_model.Search.View);
-        CommandBindings.EnsureIconBeforeText(_openWatchers, "eye");
         _openWatchers.Click += (_, _) =>
         {
             if (ReferenceEquals(_tabs.SelectedItem, _watchersTab)) CloseWatchers();
             else ShowWatchers();
         };
-        InitializeContentProfiles();
-        WrapPanel actions = new()
-        {
-            Classes = { "workspace-toolbar" }, VerticalAlignment = VerticalAlignment.Top,
-            Children = { _openWatchers, _contentProfiles, _previewPrivacyButton, _more }
-        };
-        PageHeader.SetRole(actions, PageHeaderRole.Actions);
-        PageHeader.SetRole(_searchHelp, PageHeaderRole.Help);
-        PageHeader heading = new() { Children = { details, actions, _searchHelp } };
         _tabLimitHost.Child = _tabLimitText;
         AutomationProperties.SetLiveSetting(_tabLimitText, AutomationLiveSetting.Polite);
-        return new StackPanel { Spacing = WorkspaceTokens.Space(4), Children = { heading, _tabLimitHost } };
+        _title.Height = 0;
+        _title.Opacity = 0;
+        _title.IsHitTestVisible = false;
+        AutomationProperties.SetHeadingLevel(_title, 1);
+        AutomationProperties.SetAccessibilityView(_title, AccessibilityView.Content);
+        if (workspaceHeader) AutomationProperties.SetName(this, Texts.T("nav.booru"));
+
+        AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
+        AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_inputIssue, AutomationLiveSetting.Polite);
+        return new StackPanel { Spacing = WorkspaceTokens.Space(4), Children = { BuildToolbarHeader(), _inputIssue } };
     }
 
-    private Control BuildBody()
+    private Control BuildBody() => new Grid
     {
-        // Selection changes which pane is visible. The search toolbar and result scroll stay attached.
-        Grid.SetRow(SearchContent, 1);
-        Grid.SetRow(_watchersContent, 1);
-        return new Grid
-        {
-            RowDefinitions = new RowDefinitions("Auto,*"),
-            [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
-            Children = { _tabs, SearchContent, _watchersContent }
-        };
-    }
+        [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
+        Children = { SearchContent, _watchersContent }
+    };
 
     private Control BuildFooter()
     {
         AutomationProperties.SetAutomationId(_linkNote, LinkNoteName);
         AutomationProperties.SetLiveSetting(_linkNote, AutomationLiveSetting.Polite);
-        return new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _linkNote } };
+        return new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = WorkspaceTokens.Space(4), Children = { _tabLimitHost, _linkNote } };
     }
 
     private Control BuildSearchTab()
@@ -483,21 +477,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             e.Handled = true;
             await SubmitSearchAsync(alternate);
         }, RoutingStrategies.Tunnel);
-        _submit.Classes.Add("primary");
-        CommandBindings.EnsureIconBeforeText(_submit, "search");
-        CommandBindings.EnsureIconBeforeText(_cancel, CardMenuIcons.Cancel);
         CommandBindings.EnsureIconBeforeText(_retry, CardMenuIcons.Retry);
         _submit.Click += async (_, _) =>
         {
             DismissLocalTags();
             await SubmitSearchAsync();
         };
-        _cancel.Click += (_, _) => _model.Search.Cancel();
+        _cancel.Click += (_, _) => { if (IsCurrentSearchSurface()) _model.Search.Cancel(); };
         _retry.Click += async (_, _) => await RetrySearchAsync();
-        _previous.Click += async (_, _) => { if (IsCurrentSearchSurface()) await ChangePageAsync(-1, fromPagerButton: true); };
-        _next.Click += async (_, _) => { if (IsCurrentSearchSurface()) await ChangePageAsync(1, fromPagerButton: true); };
 
-        SearchToolbar searchToolbar = BuildSearchToolbar();
         StackPanel status = new() { Spacing = WorkspaceTokens.Space(8) };
         status.Children.Add(_statusText);
         status.Children.Add(_retry);
@@ -508,42 +496,30 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetLiveSetting(_statusText, AutomationLiveSetting.Polite);
 
         InitializePager();
-        _pager.Children.Add(_previous);
-        Grid.SetColumn(_pageInfo, 1);
-        _pager.Children.Add(_pageInfo);
-        Grid.SetColumn(_next, 2);
-        _pager.Children.Add(_next);
 
         _noticeHost.Child = _noticeText;
         AutomationProperties.SetLiveSetting(_noticeText, AutomationLiveSetting.Polite);
 
-        StackPanel tab = new() { Spacing = WorkspaceTokens.Space(8), Margin = new Thickness(0, WorkspaceTokens.Space(12), 0, 0) };
-        // Keep the live region in the search surface so its automation peer survives popup dismissal.
-        AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
-        AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);
-        tab.Children.Add(new Panel { Children = { searchToolbar, _localTagStatus, BuildLocalTagPopup() } });
-        tab.Children.Add(_contentLimit);
-        AutomationProperties.SetLiveSetting(_inputIssue, AutomationLiveSetting.Polite);
-        tab.Children.Add(_inputIssue);
-        tab.Children.Add(_noticeHost);
         Control resultTools = BuildResultTools();
-        tab.Children.Add(BuildBulkStatus());
-        tab.Children.Add(BuildDisabledSourcePanel());
-        tab.Children.Add(_statusHost);
-        tab.Children.Add(resultTools);
+        StackPanel statusLines = new()
+        {
+            Spacing = WorkspaceTokens.Space(4),
+            Children = { _noticeHost, BuildBulkStatus(), BuildDisabledSourcePanel(), _statusHost }
+        };
         Grid.SetIsSharedSizeScope(_results, true);
         AutomationProperties.SetAutomationId(_resultScroll, _resultScroll.Name);
         _resultScroll.Content = _results;
         Grid hits = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _resultScroll, BuildEmptySearchResults() } };
         Control footer = BuildBottomBar();
-        Grid.SetRow(footer, 1);
-        hits.Children.Add(footer);
+        statusLines.Children.Add(footer);
+        Grid.SetRow(statusLines, 1);
+        hits.Children.Add(statusLines);
         Grid layout = new()
         {
             ColumnDefinitions = new ColumnDefinitions("*,0,0"), RowDefinitions = new RowDefinitions("Auto,*"),
-            RowSpacing = WorkspaceTokens.Space(8), Children = { tab, hits }
+            RowSpacing = WorkspaceTokens.Space(8), Children = { resultTools, hits }
         };
-        Grid.SetColumnSpan(tab, 3);
+        Grid.SetColumnSpan(resultTools, 3);
         Grid.SetRow(hits, 1);
         InstallMediaSidebar(layout);
         return layout;
@@ -806,7 +782,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             Children = { _watchersIntro, _resetCooldown }
         };
         Grid.SetColumn(_resetCooldown, 1);
-        StackPanel tab = new() { Spacing = WorkspaceTokens.Space(8), Margin = new Thickness(0, WorkspaceTokens.Space(12), 0, 0) };
+        StackPanel tab = new() { Spacing = WorkspaceTokens.Space(8) };
+        if (!_workspaceHeader) tab.Margin = new Thickness(0, WorkspaceTokens.Space(12), 0, 0);
         tab.Children.Add(header);
         // The same repair route as on the Search tab: watcher checks fail the same way while the build mismatches.
         tab.Children.Add(BuildWatcherRepair());
@@ -946,9 +923,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // the next render; without a usable active source it shows the neutral page name instead of a raw id or hard-coded provider.
         bool watchersShown = ReferenceEquals(_tabs.SelectedItem, _watchersTab);
         BooruSearchView titleView = _model.Search.View;
-        _title.Text = BooruWorkbenchModel.TitleSourceName(watchersShown, DisplayedWatcherBinding.Source.ProviderName,
-            titleView.ProviderName, _model.Search.IsBound(titleView)) ?? Texts.T("workview.page.booru");
-        RenderContentProfiles();
+        string pageName = Texts.T("nav.booru");
+        TitleText = BooruWorkbenchModel.TitleSourceName(watchersShown, DisplayedWatcherBinding.Source.ProviderName,
+            titleView.ProviderName, _model.Search.IsBound(titleView)) ?? pageName;
+        _title.Text = pageName;
+        AutomationProperties.SetName(this, pageName);
+        AutomationProperties.SetName(_tabs, Texts.T("booru.tabs.searchTabs"));
         RenderPreviewPrivacyButton();
         if ((_linkNoteScope is { } scope && !IsCurrentResultLink(scope)) || _watcherLinkNoteCurrent?.Invoke() == false)
         {
@@ -956,7 +936,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _watcherLinkNoteCurrent = null;
             _linkNoteState = null;
         }
-        Footer.IsVisible = _linkNote.IsVisible = _linkNoteState is not null;
+        _linkNote.IsVisible = _linkNoteState is not null;
+        Footer.IsVisible = _linkNote.IsVisible || _tabLimitHost.IsVisible;
         _linkNote.Text = _linkNoteState is { } note ? Texts.T(note.Key, note.Argument) : string.Empty;
         _linkNote.Classes.Set("workspace-error", _linkNoteState is { Problem: true });
         ChromeChanged?.Invoke();
@@ -978,9 +959,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _mode.ItemsSource = modes;
             // A long translation ("Ссылка или ID публикации") that the narrow toolbar squeezes ends in an ellipsis instead of being cut mid-letter;
             // the open list and the tooltip carry the full text.
-            _mode.SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TextBlock
+            _mode.SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TrimTipTextBlock
             {
-                Text = (value as ComboBoxItem)?.Content as string ?? value?.ToString(), TextTrimming = TextTrimming.CharacterEllipsis
+                Text = (value as ComboBoxItem)?.Content as string ?? value?.ToString(), VerticalAlignment = VerticalAlignment.Center
             });
         }
         ComboBoxItem selected = modes[view.Mode == BooruInputMode.Post ? 1 : 0];
@@ -996,11 +977,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _input.Classes.Set("workspace-invalid", invalid);
         string issue = invalid ? BooruText.Issue(view.Parsed.Issue) : string.Empty;
         _inputIssue.Text = issue;
-        _inputIssue.IsVisible = invalid;
+        _inputIssue.IsVisible = invalid && !IsWatchersTabSelected;
 
         RenderSearchActions(view);
         RenderSearchToolbar(view);
-        _cancel.Content = Texts.T("booru.ui.cancel");
+        string cancel = Texts.T("booru.ui.cancel");
+        _cancelLabel.Text = cancel;
+        AutomationProperties.SetName(_cancel, cancel);
+        ToolTip.SetTip(_cancel, cancel);
+        _submit.Classes.Set("primary", view.ExecutedQuery is null && view.ExecutedPostId is null && view.Status == BooruSearchStatus.Idle);
 
         string help = string.Join(Environment.NewLine, new[]
         {
@@ -1044,18 +1029,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         RenderSearchAccount(view);
         RenderRepairControls(_searchRepair, repairShown);
 
-        bool paging = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && view.ExecutedQuery is not null && !view.IsPostResult;
-        // Keep recovery navigation reachable even when the failed/cancelled page has no results.
-        _pagerRow.IsVisible = _pager.IsVisible = paging || view.HasPreviousPage;
-        // The pager is icon-only like the Archive's: the chevron, with the text as tooltip and accessible name.
-        IconButtons.Apply(_previous, "chevron-left", Texts.T("booru.ui.page.previous"));
-        _previous.IsEnabled = view.HasPreviousPage && !paused;
-        IconButtons.Apply(_next, "chevron-right", Texts.T("booru.ui.page.next"));
-        _next.IsEnabled = view.HasNextPage && !paused;
-        RenderPager(view);
-        RenderResultViewBar(view);
-        RenderResultTools(view);
-
         int decodeEdge = _resultView == BooruResultView.List ? ListDecodeEdge : 0;
         BooruGallerySampleLimits previews = ReadGallerySampleSettings();
         var layout = (Texts.Language, view.Status, view.Page, view.ExecutedPostId, ListLayout, TagsShown(),
@@ -1084,6 +1057,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview)) UpdatePreview(row, preview, previews);
             if (!rebuild && _resultView == BooruResultView.Gallery && !shown.IsEmpty) ShowInGallery(view);
         }
+        RenderPager(view);
+        RenderGalleryActions(view);
+        RenderResultViewBar(view);
         RenderTagDraft(view);
         RenderMediaSidebar(view);
         RenderSearchNotice(view, shown);
@@ -2022,7 +1998,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         CloseSearchMemory();
         DismissSearchPopups();
         _pageMenu.Dispose();
-        _resultMenu.Dispose();
+        _galleryMenu.Dispose();
+        _inlineToolbarFocus?.Dispose();
         DismissResultViewer();
         _gallery.Dispose();
         DisposeMediaSidebar();

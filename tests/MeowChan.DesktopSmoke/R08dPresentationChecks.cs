@@ -162,87 +162,24 @@ internal static class R08dPresentationChecks
                 await fixture.ActivateAsync();
                 ListBox threads = fixture.FindControl<ListBox>("ArchiveThreads")!;
                 await Program.WaitUntilAsync(() => !fixture.IsBusy && threads.ItemCount == 1);
-                Button list = fixture.FindControl<Button>("ArchiveLayoutList")!;
-                Button table = fixture.FindControl<Button>("ArchiveLayoutTable")!;
-                Button favorites = fixture.FindControl<Button>("ArchiveFavoritesOverview")!;
-                ActionToolBar actions = fixture.FindControl<ActionToolBar>("ArchiveResultActions")!;
-                // Archive view toggle on the 8-dip rhythm: 8 below "Filters and sorting", 8 above the first card, one control size.
-                if (actions.Margin.Top != 8 || fixture.FindControl<Grid>("ArchiveListPane")!.RowSpacing != 8
-                    || list.MinHeight != 32 || table.MinHeight != 32 || list.Padding != table.Padding)
-                    throw new InvalidOperationException("The archive view toggle is off the 8-dip rhythm: " + actions.Margin + " " + list.Padding + " " + table.Padding);
-                bool ActionHit(Button button)
-                {
-                    TopLevel? root = TopLevel.GetTopLevel(button);
-                    Point? center = root == null ? null : button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), root);
-                    return root?.IsVisible == true && center.HasValue && root.InputHitTest(center.Value) is Visual hit
-                        && hit.GetSelfAndVisualAncestors().Contains(button);
-                }
-                void TraceActions(string stage) => Console.WriteLine("SMOKE r08d archive actions: " + System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    stage, columnMode = fixture.ArchiveColumnModePreference,
-                    moreVisible = actions.More?.IsEffectivelyVisible, moreOpen = actions.More?.IsChecked,
-                    entries = new[] { list, table, favorites }.Select(button => new
-                    {
-                        button.Name, inOverflow = actions.OverflowHost?.Children.Contains(button),
-                        button.IsEffectivelyVisible, button.IsEffectivelyEnabled, bounds = button.Bounds.ToString(),
-                        root = TopLevel.GetTopLevel(button)?.GetType().Name, hit = ActionHit(button),
-                        focused = ReferenceEquals(TopLevel.GetTopLevel(button)?.FocusManager?.GetFocusedElement(), button),
-                        ancestors = button.GetVisualAncestors().OfType<Control>().Select(control => new
-                        { type = control.GetType().Name, control.Name, control.ClipToBounds, bounds = control.Bounds.ToString() }).ToArray()
-                    }).ToArray()
-                }));
-                window.UpdateLayout();
-                TraceActions("before favorites reveal");
-                await Program.WaitUntilAsync(() =>
-                {
-                    // End-docked toolbar items can require a second native arrange pass after
-                    // the hosted archive fixture is activated. Drive that pass while polling;
-                    // otherwise a slow CI compositor can observe the old detached presentation
-                    // for the whole wait even though no product state is wrong.
-                    window.UpdateLayout();
-                    return FitsWindow(window, list) && FitsWindow(window, table)
-                        && ReferenceEquals(TopLevel.GetTopLevel(list), window)
-                        && ReferenceEquals(TopLevel.GetTopLevel(table), window);
-                }, () => $"list={list.Bounds}/{list.IsEffectivelyVisible}/{TopLevel.GetTopLevel(list)?.GetType().Name}; "
-                    + $"table={table.Bounds}/{table.IsEffectivelyVisible}/{TopLevel.GetTopLevel(table)?.GetType().Name}; "
-                    + $"overflow={actions.OverflowHost?.Children.Count}");
-                Require(actions.OverflowHost?.Children.Contains(list) != true && actions.OverflowHost?.Children.Contains(table) != true,
-                    "The archive layout choices were not direct toolbar actions.");
-                bool favoritesOverflow = actions.OverflowHost?.Children.Contains(favorites) == true;
-                if (favoritesOverflow)
-                {
-                    Require(actions.More?.IsEffectivelyVisible == true, "The archive favorites overflow is not reachable.");
-                    actions.More!.IsChecked = true;
-                }
-                try
-                {
-                    await Program.WaitUntilAsync(() => favorites.IsEffectivelyVisible && favorites.IsEffectivelyEnabled
-                        && favorites.Bounds.Width > 0 && favorites.Bounds.Height > 0 && ActionHit(favorites));
-                    Require(favorites.Focus(NavigationMethod.Tab), "The archive favorites entry could not receive real focus.");
-                    await Program.WaitUntilAsync(() => ReferenceEquals(TopLevel.GetTopLevel(favorites)?.FocusManager?.GetFocusedElement(), favorites));
-                    TraceActions("favorites reachable and focused");
-                    Require(threads.IsEffectivelyVisible && list.IsEffectivelyVisible && table.IsEffectivelyVisible
-                        && favorites.IsEffectivelyVisible && favorites.Bounds.Width > 0,
-                        "Archive layout choices or favorites entry were absent from the real page.");
-                    if (favoritesOverflow)
-                    {
-                        var escape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
-                        favorites.RaiseEvent(escape);
-                        Require(escape.Handled, "The actual favorites overflow did not handle Escape.");
-                        await Program.WaitUntilAsync(() => actions.More!.IsChecked != true
-                            && ReferenceEquals(window.FocusManager?.GetFocusedElement(), actions.More));
-                    }
-                }
-                catch { TraceActions("favorites reveal failed"); throw; }
-                finally { if (favoritesOverflow && actions.More != null) actions.More.IsChecked = false; }
-                TraceActions("favorites inspection complete");
+                Button pageMenu = fixture.FindControl<Button>("ArchivePageMenu")!;
+                MenuItem list = SmokeActionClick.ArchiveViewChoice(fixture, "List");
+                MenuItem table = SmokeActionClick.ArchiveViewChoice(fixture, "Table");
+                ContextMenu menu = pageMenu.ContextMenu!;
+                MenuItem favorites = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "favorites.open"));
+                await Program.WaitUntilAsync(() => favorites.IsEffectivelyVisible && favorites.IsEffectivelyEnabled
+                    && favorites.Bounds.Width > 0 && favorites.Bounds.Height > 0);
+                Require(favorites.Focus(NavigationMethod.Tab), "The archive favorites entry could not receive real focus.");
+                await Program.WaitUntilAsync(() => favorites.IsFocused);
+                Require(threads.IsEffectivelyVisible && list.IsChecked && !table.IsChecked,
+                    "The initial list layout did not match the page menu.");
+                favorites.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                await Program.WaitUntilAsync(() => !menu.IsOpen);
                 Program.CaptureWindow(window, "smoke-r08d-archive-list.png");
-                await Program.WaitUntilAsync(() => table.IsEffectivelyEnabled && FitsWindow(window, table) && ActionHit(table));
-                Click(table);
+                SmokeActionClick.SetArchiveView(fixture, "Table");
                 await Program.WaitUntilAsync(() => fixture.FindControl<DataGrid>("ArchiveThreadTable")!.IsEffectivelyVisible);
                 Program.CaptureWindow(window, "smoke-r08d-archive-table.png");
-                await Program.WaitUntilAsync(() => list.IsEffectivelyEnabled && FitsWindow(window, list) && ActionHit(list));
-                Click(list);
+                SmokeActionClick.SetArchiveView(fixture, "List");
                 await Program.WaitUntilAsync(() => threads.IsEffectivelyVisible);
                 threads.SelectedIndex = 0;
                 Button read = fixture.FindControl<Button>("ArchiveReadPosts")!;
@@ -251,19 +188,13 @@ internal static class R08dPresentationChecks
                 await Program.WaitUntilAsync(() => fixture.CurrentThread?.Summary.Id == id);
                 Button full = fixture.FindControl<Button>("ArchiveReaderFullscreen")!;
                 ActionToolBar readerBar = fixture.FindControl<ActionToolBar>("ReaderToolbar")!;
-                // Review 15.11.: full screen ends the reader bar while it fits and is the first action to move under More; the action
-                // is checked where the user finds it, on the bar or in the opened More popup.
-                bool fullUnderMore = readerBar.OverflowHost?.Children.Contains(full) == true;
-                if (fullUnderMore) readerBar.More!.IsChecked = true;
                 await Program.WaitUntilAsync(() => { window.UpdateLayout(); return full.IsAttachedToVisualTree() && full.Bounds.Width > 0; },
-                    () => "Full screen is shown neither on the reader bar nor in the opened More popup.");
-                Require(full.IsEnabled && full.Bounds.Width > 0
-                    && full.Content is StackPanel fullPanel && fullPanel.Children.Count == 2
-                    && fullPanel.Children[0] is Control
-                    && fullPanel.Children[1] is TextBlock fullLabel && !string.IsNullOrWhiteSpace(fullLabel.Text)
+                    () => "Full screen is missing from the reader bar.");
+                Require(full.IsEnabled && FitsWindow(window, full) && readerBar.DirectHost?.Children.Contains(full) == true
+                    && Math.Abs(full.Bounds.Width - full.Bounds.Height) <= 0.5
+                    && full.Content is Border { OpacityMask: ImageBrush }
                     && !string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(full)),
-                    "The reader's visible OS full-screen action is missing.");
-                if (fullUnderMore) readerBar.More!.IsChecked = false;
+                    "The reader's inline OS full-screen icon or its accessible name is missing.");
                 await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window,
                     wide.Client.Width, wide.Client.Height));
                 Button back = fixture.FindControl<Button>("ArchiveBackButton")!;

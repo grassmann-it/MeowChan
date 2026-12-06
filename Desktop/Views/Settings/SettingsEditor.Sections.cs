@@ -42,6 +42,7 @@ public partial class SettingsEditor
         bool changed = _selectedCategoryId != id;
         _selectedCategoryId = id;
         foreach (var item in CategoryPages()) item.Page.IsVisible = item.Id == id;
+        foreach (Grid header in SettingsSectionHeaders.Children.OfType<Grid>()) header.IsVisible = Equals(header.Tag, id);
         foreach (ToggleButton button in SettingsCategoryLinks.Children.OfType<ToggleButton>())
         {
             bool selected = Equals(button.Tag, id);
@@ -223,62 +224,34 @@ public partial class SettingsEditor
             SettingsCategoryLinks.Children.OfType<Button>().FirstOrDefault(button => Equals(button.Tag, focused))?.Focus();
     }
 
-    // Scroll to the complete section or group header, not the title TextBlock. This keeps
-    // adjacent actions (especially Reset) visible after a category or search jump.
-    private static Control SectionHeaderTarget(Control target)
-    {
-        static bool IsHeaderGrid(Grid grid) => grid.Classes.Contains("settings-section-header") || grid.Classes.Contains("settings-group-header");
-        Grid? visualHeader = target.GetVisualAncestors().OfType<Grid>().FirstOrDefault(IsHeaderGrid);
-        if (visualHeader != null) return visualHeader;
-
-        Grid? logicalHeader = target.GetLogicalAncestors().OfType<Grid>().FirstOrDefault(IsHeaderGrid);
-        return logicalHeader ?? target;
-    }
-
     private void RefreshSectionNavigation()
     {
         if (_sectionNavigation == null || _isClosed) return;
         var sections = new List<SectionDescriptor>
         {
-            new("settings.interface", InterfaceTitle, () => SectionHeaderTarget(SettingsInterfaceHeading), () => SelectCategory("settings.interface"), () => SettingsInterfaceHeading),
-            new("settings.reading-media", ReadingMediaTitle, () => SectionHeaderTarget(SettingsReadingMediaHeading), () => SelectCategory("settings.reading-media"), () => SettingsReadingMediaHeading),
-            new("settings.downloads", DownloadsTitle, () => SectionHeaderTarget(SettingsDownloadsHeading), () => SelectCategory("settings.downloads"), () => SettingsDownloadsHeading),
-            new("settings.worker-budgets", StorageLimitsLabel, () => SectionHeaderTarget(SettingsWorkerBudgetsPageTitle),
-                () => { SelectCategory("settings.worker-budgets"); SettingsLimitsGroup.IsExpanded = true; SettingsWorkerBudgetsHeading.IsExpanded = true; }, () => SettingsWorkerBudgetsPageTitle),
-            new("settings.updates", UpdatesTitle, () => SectionHeaderTarget(SettingsUpdatesHeading), () => SelectCategory("settings.updates"), () => SettingsUpdatesHeading)
+            PinnedSection("settings.interface", InterfaceTitle, SettingsInterfaceHeading),
+            PinnedSection("settings.reading-media", ReadingMediaTitle, SettingsReadingMediaHeading),
+            PinnedSection("settings.downloads", DownloadsTitle, SettingsDownloadsHeading),
+            PinnedSection("settings.worker-budgets", StorageLimitsLabel, SettingsWorkerBudgetsPageTitle,
+                () => { SettingsLimitsGroup.IsExpanded = true; SettingsWorkerBudgetsHeading.IsExpanded = true; }),
+            PinnedSection("settings.updates", UpdatesTitle, SettingsUpdatesHeading)
         };
         if (_booruAccountSource != null)
             sections.Insert(4, new("settings.booru-accounts", BooruAccountsLabel, () => SettingsBooruAccountsHeading,
                 () => SelectCategory("settings.booru-accounts"), () => SettingsBooruAccountsHeading));
-        AddOptional("settings.notifications", "SettingsNotificationsHeading");
-        sections.Add(new("settings.behavior", BehaviorTitle, () => SectionHeaderTarget(SettingsBehaviorHeading), () => SelectCategory("settings.behavior"), () => SettingsBehaviorHeading));
-        sections.Add(new("settings.workviews", WorkViewsTitle, () => SectionHeaderTarget(SettingsWorkViewsHeading), () => SelectCategory("settings.workviews"), () => SettingsWorkViewsHeading));
-        AddOptional("settings.shortcuts", "ShortcutsEditor");
+        sections.Add(PinnedSection("settings.notifications", NotificationsTitle, SettingsNotificationsHeading));
+        sections.Add(PinnedSection("settings.behavior", BehaviorTitle, SettingsBehaviorHeading));
+        sections.Add(new("settings.workviews", WorkViewsTitle, () => SettingsWorkViewsHeading, () => SelectCategory("settings.workviews")));
+        sections.Add(new("settings.shortcuts", MeowChan.Desktop.Localization.Texts.T("shortcuts.title"),
+            () => ShortcutsEditor.SectionHeading, () => SelectCategory("settings.shortcuts")));
         _sectionNavigation.SetSections(sections);
         SettingsSections.Refresh();
         SettingsSections.IsVisible = !SettingsCategories.IsVisible;
         RefreshCategoryLinks(sections);
         SearchLanguageRefreshed();
 
-        void AddOptional(string id, string name)
-        {
-            Control? target = this.FindControl<Control>(name);
-            if (target == null) return;
-            string title = target is TextBlock text ? text.Text ?? id
-                : MeowChan.Desktop.Localization.Texts.T("shortcuts.title");
-            sections.Add(new SectionDescriptor(id, title, () =>
-            {
-                Control? current = this.FindControl<Control>(name);
-                return name == "ShortcutsEditor"
-                    ? SectionHeaderTarget((current as MeowChan.Desktop.Commands.ShortcutEditor)?.SectionHeading ?? current)
-                    : SectionHeaderTarget(current);
-            }, () => SelectCategory(id), () =>
-            {
-                Control? current = this.FindControl<Control>(name);
-                return name == "ShortcutsEditor"
-                    ? (current as MeowChan.Desktop.Commands.ShortcutEditor)?.SectionHeading ?? current
-                    : current;
-            }));
-        }
+        // The form starts at the scroll target while focus goes to the heading above the viewport.
+        SectionDescriptor PinnedSection(string id, string title, Control heading, Action? open = null) =>
+            new(id, title, () => SettingsContent, () => { SelectCategory(id); open?.Invoke(); }, () => heading);
     }
 }

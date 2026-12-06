@@ -198,13 +198,19 @@
                         <PathIcon
                             Name="DropDownGlyph"
                             Grid.Column="1"
-                            Theme="{DynamicResource InnerPathIcon}"
+                            Classes="menu-chevron-host"
                             Width="{DynamicResource ComboBoxIconWidth}"
-                            Data="{DynamicResource ComboBoxIcon}"
+                            VerticalAlignment="Center"
                             Foreground="{DynamicResource Workspace.Muted}"
                             RenderTransformOrigin="0.5,0.5"
                             IsHitTestVisible="False"
-                            UseLayoutRounding="False" />
+                            UseLayoutRounding="False">
+                            <PathIcon.Template>
+                                <ControlTemplate TargetType="PathIcon">
+                                    <Path controls:IconRole.Glyph="chevron-down" Stroke="{TemplateBinding Foreground}" />
+                                </ControlTemplate>
+                            </PathIcon.Template>
+                        </PathIcon>
 
                         <Popup
                             Name="PART_Popup"
@@ -265,33 +271,23 @@
         <Style Selector="^:pointerover">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPointeroverBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPointeroverBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-            </Style>
         </Style>
 
         <!--  Focus State  -->
         <Style Selector="^:focus">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorFocusBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorFocusBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
-            </Style>
         </Style>
 
         <!--  Pressed State  -->
         <Style Selector="^:pressed">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorPressedBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
-            <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
-            </Style>
         </Style>
 
         <Style Selector="^:dropdownopen">
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorPressedBorderBrush}" />
             <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
                 <Setter Property="RenderTransform" Value="rotate(180deg)" />
             </Style>
         </Style>
@@ -309,7 +305,6 @@
                 <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
             </Style>
             <Style Selector="^ /template/ PathIcon#DropDownGlyph">
-                <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
                 <Setter Property="RenderTransform" Value="{x:Null}" />
             </Style>
         </Style>

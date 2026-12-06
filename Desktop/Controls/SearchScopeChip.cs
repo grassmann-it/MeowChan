@@ -49,11 +49,8 @@ public sealed class SearchScopeChip : Button
     private SearchScope[] _scopes = AllScopes;
 
     private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
-    private readonly Path _chevron = new() { Width = 10, Height = 6, Stretch = Stretch.None, StrokeThickness = 1.5,
-        StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center,
-        IsHitTestVisible = false, RenderTransformOrigin = RelativePoint.Center };
+    private readonly Path _chevron = WorkspaceIcons.CreateChevron();
     private SearchScope _scope = SearchScope.Text;
-    private bool _geometryApplied;
 
     public SearchScopeChip()
     {
@@ -63,12 +60,13 @@ public sealed class SearchScopeChip : Button
             Width = 1,
             Height = WorkspaceMetrics.Space16,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0),
+            Margin = new Thickness(WorkspaceMetrics.Space8, 0, 0, 0),
             IsHitTestVisible = false,
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong")
         };
         AutomationProperties.SetAccessibilityView(divider, AccessibilityView.Raw);
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, Children = { _label, _chevron, divider } };
+        _chevron.Margin = new Thickness(WorkspaceIcons.ChevronGap, 0, 0, 0);
+        Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { _label, _chevron, divider } };
         HorizontalContentAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
         // Inside the SearchBox (InnerLeftContent): no own frame or Tab stop; the field opens the menu with Alt+Down / F4.
@@ -165,8 +163,7 @@ public sealed class SearchScopeChip : Button
         bool open = enabled && OpenMenu?.IsOpen == true;
         string brush = open ? "Workspace.Accent" : enabled && (IsPointerOver || IsPressed) ? "Workspace.Text" : "Workspace.Muted";
         _label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(brush);
-        _chevron[!Shape.StrokeProperty] = new DynamicResourceExtension(brush);
-        _chevron.RenderTransform = open ? new ScaleTransform(1, -1) : null;
+        WorkspaceIcons.SetChevronExpanded(_chevron, open);
         Opacity = enabled ? 1 : 0.75;
     }
 
@@ -244,12 +241,6 @@ public sealed class SearchScopeChip : Button
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (!_geometryApplied)
-        {
-            // Geometry needs the rendering platform: build it when the chip is shown, not when it is constructed.
-            _chevron.Data = Geometry.Parse("M 1,1 L 5,5 L 9,1");
-            _geometryApplied = true;
-        }
         Texts.Changed += OnTextsChanged;
         if (Name is { } name) AutomationProperties.SetAutomationId(this, name);
         Refresh();

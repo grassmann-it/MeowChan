@@ -22,7 +22,6 @@ internal sealed class BooruWorkbenchWindow : Window, IDisposable
     internal const string StatusName = BooruWorkbenchView.StatusName;
     internal const string PreviousName = BooruWorkbenchView.PreviousName;
     internal const string NextName = BooruWorkbenchView.NextName;
-    internal const string CreateWatcherName = BooruWorkbenchView.CreateWatcherName;
     internal const string ResultsName = BooruWorkbenchView.ResultsName;
     internal const string WatchersName = BooruWorkbenchView.WatchersName;
     internal const string RemoveNoteName = BooruWorkbenchView.RemoveNoteName;

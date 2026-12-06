@@ -72,22 +72,23 @@ public sealed class RulesPageValidationContractTests
     }
 
     [Fact]
-    public void SubtitleIsOneSentenceInEveryLanguageAndHidesBelowTheWindowHeightThreshold()
+    public void ThePrecedenceHintIsOneSentenceAndRemainsReachableFromThePlainHeading()
     {
         string original = Texts.Language;
         try
         {
-            foreach (string language in new[] { "en", "de", "fr", "es", "ru" })
+            foreach (var language in Texts.Languages)
             {
-                Texts.SetLanguage(language);
-                string subtitle = Texts.T("rules.subtitle");
-                Assert.NotEqual("rules.subtitle", subtitle);
-                Assert.DoesNotContain(". ", subtitle.TrimEnd('.'));
+                Texts.SetLanguage(language.Code);
+                string hint = Texts.T("rules.precedence.hint");
+                Assert.NotEqual("rules.precedence.hint", hint);
+                Assert.DoesNotContain(". ", hint.TrimEnd('.'));
             }
         }
         finally { Texts.SetLanguage(original); }
-        Assert.Equal(600, RulesPage.SubtitleMinWindowHeight);
-        Assert.Contains("RulesSubtitle.IsVisible = !_subtitleHidden;", ReadSource("Desktop/Views/Rules/RulesPage.axaml.cs"));
+        string markup = ReadSource("Desktop/Views/Rules/RulesPage.axaml");
+        Assert.Contains("ToolTip.Tip=\"{Binding PrecedenceHint}\" AutomationProperties.HelpText=\"{Binding PrecedenceHint}\"", markup);
+        Assert.DoesNotContain("RulesSubtitle", markup);
     }
 
     private static string Between(string source, string start, string end)

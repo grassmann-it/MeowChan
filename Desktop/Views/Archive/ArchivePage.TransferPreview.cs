@@ -3,7 +3,6 @@ using System.IO;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -19,7 +18,6 @@ public partial class ArchivePage
     private NativeTransferPreviewDialog? _transferPreviewDialog;
     private NativeTransferImportDialog? _transferImportDialog;
     private bool _transferPreviewOpening;
-    private CommandRouter? _transferPreviewRouter;
 
     // Synthetic native-window fixtures only. Production uses the host-backed import dialog
     // once MainWindow attaches its ready DesktopSessionHost. The preview factory remains for
@@ -41,17 +39,6 @@ public partial class ArchivePage
         _transferImportHost = host ?? throw new ArgumentNullException(nameof(host));
         UpdateTransferPreviewAction();
     }
-
-    private void InitializeTransferPreview()
-    {
-        _transferPreviewRouter = new(this);
-        _transferPreviewRouter.RegisterOwned(new("archive.transfer-preview", this,
-            () => !_ended && IsEffectivelyVisible, () => CanOpenTransferPreview,
-            () => OpenActions.Start(OpenTransferPreviewAsync, "archive.transferPreview.open"), Priority: 100));
-        AddHandler(KeyDownEvent, RouteTransferPreviewCommand, RoutingStrategies.Bubble);
-    }
-
-    private void RouteTransferPreviewCommand(object? sender, KeyEventArgs e) => _transferPreviewRouter?.Route(e);
 
     private bool CanOpenTransferPreview => !_ended && !_busy && _available && !_urlTextExportBusy
         && !_transferPreviewOpening && _transferPreviewDialog == null && _transferImportDialog == null
@@ -267,8 +254,5 @@ public partial class ArchivePage
             _ = preview.TerminateAsync();
             preview.Close();
         }
-        _transferPreviewRouter?.Dispose();
-        _transferPreviewRouter = null;
-        RemoveHandler(KeyDownEvent, RouteTransferPreviewCommand);
     }
 }

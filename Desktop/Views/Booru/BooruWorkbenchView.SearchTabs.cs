@@ -94,7 +94,9 @@ internal sealed partial class BooruWorkbenchView
 
     internal void SetSearchTabsRestoring(bool restoring)
     {
-        Body.IsEnabled = _openWatchers.IsEnabled = !restoring;
+        Body.IsEnabled = Header.IsEnabled = !restoring;
+        if (restoring) DismissSearchPopups();
+        else Render(force: false);
     }
 
     internal void RestoreSearchTabs(BooruSearchTabState state, int tabLimit, int resultLimit)
@@ -118,11 +120,21 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_downloadAll, DownloadAllName);
         AutomationProperties.SetAutomationId(_downloadPage, DownloadPageName);
         AutomationProperties.SetAutomationId(_bulkHost, BulkStatusName);
-        _addTab.Header = _newTabButton;
         _tabs.Items.Add(_addTab);
         ViewportToolTip.OpenAbove(_newTabButton);
         _newTabButton.Click += (_, _) => OpenNewSearchTab();
         _tabs.SizeChanged += (_, e) => { if (e.WidthChanged) QueueActiveTabReveal(); };
+        _tabs.TemplateApplied += (_, e) =>
+        {
+            if (e.NameScope.Find<ScrollViewer>("BooruTabStrip") is not { } strip) return;
+            strip.AddHandler(PointerWheelChangedEvent, (_, wheel) =>
+            {
+                if (wheel.Handled || wheel.KeyModifiers != KeyModifiers.None || strip.Extent.Width <= strip.Viewport.Width) return;
+                double direction = wheel.Delta.X == 0 ? wheel.Delta.Y : wheel.Delta.X;
+                strip.Offset = new Vector(strip.Offset.X - direction * WorkspaceTokens.Space(32), 0);
+                wheel.Handled = true;
+            }, RoutingStrategies.Tunnel);
+        };
         _watcherHeader = MakeClosableHeader(_watchersTab, CloseWatchers, CloseWatchersName);
         _searchTabs.Changed += SyncSearchTabs;
         _tabs.SelectionChanged += OnTabsSelectionChanged;
@@ -188,26 +200,17 @@ internal sealed partial class BooruWorkbenchView
 
     private readonly Border _bottomStatusHost = new() { Name = "BooruResultsLine", IsVisible = false };
     private readonly TextBlock _bottomStatusText = new() { TextWrapping = TextWrapping.Wrap };
-    private bool _wideViewToggle;
-    private string? _viewToggleKey;
     private readonly Button _resetLoadFilter = new()
     {
         Name = "BooruResetLoadFilter", Classes = { "primary" }, HorizontalAlignment = HorizontalAlignment.Center, IsVisible = false
     };
     private WorkspaceEmptyState _emptySearchResults = null!;
-    /// <summary>The page is wide enough for the words "List" and "Grid" beside the icons of the view switch (dip).</summary>
-    private const double ViewToggleLabelsMinimumWidth = 720;
 
     /// <summary>The status of the visible results.</summary>
     private Control BuildBottomBar()
     {
         _bottomStatusHost.Child = _bottomStatusText;
         AutomationProperties.SetLiveSetting(_bottomStatusText, AutomationLiveSetting.Polite);
-        _tabs.PropertyChanged += (_, e) =>
-        {
-            if (e.Property != BoundsProperty || _closed) return;
-            if ((_tabs.Bounds.Width >= ViewToggleLabelsMinimumWidth) != _wideViewToggle) RenderViewToggleLabels(_tabs.Bounds.Width);
-        };
         _bottomBar.Children.Add(_bottomStatusHost);
         _bottomBar.Margin = new Thickness(0, WorkspaceTokens.Space(8), 0, 0);
         return _bottomBar;
@@ -221,7 +224,7 @@ internal sealed partial class BooruWorkbenchView
         CommandBindings.EnsureIconBeforeText(_resetLoadFilter, "filter", wrapLabel: true);
         _resetLoadFilter.Click += (_, _) =>
         {
-            _loadFilter.Focus(NavigationMethod.Tab);
+            _searchOverflow.Focus(NavigationMethod.Tab);
             _model.Search.SetLoadFilter(BooruLoadFilter.All);
         };
         return _emptySearchResults;
@@ -243,14 +246,13 @@ internal sealed partial class BooruWorkbenchView
             _resetLoadFilter.Content = Texts.T("booru.ui.loadFilter.all");
         }
         _bottomStatusHost.IsVisible = below && !empty && (!compact || filterSummary is not null);
-        _bottomBar.IsVisible = _bottomStatusHost.IsVisible;
+        _bottomBar.IsVisible = _bottomStatusHost.IsVisible
+            || !SelectionInGallery(view) && _resultSelection.IsVisible;
         WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
-        string? summary = compact ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
-        ToolTip.SetTip(_pageInfo, summary);
-        AutomationProperties.SetLiveSetting(_pageInfo, compact ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);
-        AutomationProperties.SetName(_pageInfo, compact ? $"{_pageInfo.Text} · {_statusText.Text}" : null);
-        AutomationProperties.SetHelpText(_pageInfo, executed);
+        _positionStatus = compact ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
+        AutomationProperties.SetLiveSetting(_position, compact ? AutomationLiveSetting.Polite : AutomationLiveSetting.Off);
+        RenderResultPosition(view, _compactResults);
         if (!below) return;
         _bottomStatusText.Text = compact ? filterSummary : _statusText.Text;
         AutomationProperties.SetName(_bottomStatusText, _bottomStatusText.Text);
@@ -263,27 +265,6 @@ internal sealed partial class BooruWorkbenchView
         string filter = Texts.T(view.LoadFilter == BooruLoadFilter.ToLoad ? "booru.ui.loadFilter.toLoad" : "booru.ui.loadFilter.saved");
         string counts = Texts.T("booru.ui.loadFilter.summary", visibleCount, view.Rows.Length, filter, view.Rows.Length - visibleCount);
         return visibleCount == 0 ? Texts.T("booru.ui.loadFilter.noMatches", filter) + Environment.NewLine + counts : counts;
-    }
-
-    /// <summary>The List/Grid switch shows the words next to its icons while there is room; narrow, it is the icons alone (the words stay tooltip and name).</summary>
-    internal void RenderViewToggleLabels(double width)
-    {
-        _wideViewToggle = width >= ViewToggleLabelsMinimumWidth;
-        string key = Texts.Language + "|" + _wideViewToggle;
-        foreach ((ToggleButton button, string icon, string textKey) in new[] { (_viewToggle.First, "list", "tagging.page.view.list"), (_viewToggle.Second, "grid", "tagging.page.view.grid"), (_viewToggle.Third, "image", "booru.gallery.name") })
-        {
-            if (!_wideViewToggle)
-            {
-                // Narrow: the icon alone. The switch leaves Content empty until it is attached, so never rely on an earlier wide pass.
-                if (_viewToggleKey != key || button.Content is not Control) button.Content = CommandBindings.NamedIcon(icon);
-                continue;
-            }
-            StackPanel content = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
-            content.Children.Add(CommandBindings.NamedIcon(icon));
-            content.Children.Add(new TextBlock { Text = Texts.T(textKey), VerticalAlignment = VerticalAlignment.Center });
-            button.Content = content;
-        }
-        _viewToggleKey = key;
     }
 
     // ---- tabs ------------------------------------------------------------------------------------------
@@ -314,7 +295,8 @@ internal sealed partial class BooruWorkbenchView
     {
         BooruSearchModel model = _model.Search;
         string label = Texts.T(view.Mode == BooruInputMode.Post ? "booru.ui.lookup" : "booru.ui.search");
-        _submit.Content = label;
+        _submitLabel.Text = label;
+        AutomationProperties.SetName(_submit, label);
         _submit.IsEnabled = model.CanSubmit;
         string? tip = view.Parsed.Kind == BooruInputKind.Invalid ? BooruText.Issue(view.Parsed.Issue)
             : model.IsPaused ? BooruText.SearchStatus(view, paused: true) : null;
@@ -328,7 +310,7 @@ internal sealed partial class BooruWorkbenchView
         string alternateTip = alternateKey == null ? alternateLabel : alternateLabel + " · " + alternateKey;
         ToolTip.SetTip(_alternateSubmit, alternateTip);
         AutomationProperties.SetHelpText(_alternateSubmit, alternateTip);
-        ToolTip.SetTip(_submit, tip);
+        ToolTip.SetTip(_submit, tip ?? label);
         ToolTip.SetShowOnDisabled(_submit, true);
         AutomationProperties.SetHelpText(_submit, tip ?? string.Empty);
     }
@@ -571,6 +553,7 @@ internal sealed partial class BooruWorkbenchView
     {
         _tabLimitText.Text = _refusedTabLimit is { } limit ? Texts.T("booru.tabs.limit", limit) : string.Empty;
         _tabLimitHost.IsVisible = _refusedTabLimit.HasValue;
+        if (Footer is not null) Footer.IsVisible = _linkNote.IsVisible || _tabLimitHost.IsVisible;
     }
 
     private TabItem ActiveSearchItem => SearchTabs.ActiveId is { } id ? _searchItems[id].Item : _addTab;
@@ -681,8 +664,12 @@ internal sealed partial class BooruWorkbenchView
     {
         bool showWatchers = IsWatchersTabSelected;
         if (_watchersContent.IsVisible == showWatchers) return;
-        if (showWatchers) DismissSearchPopups();
-        SearchContent.IsVisible = !showWatchers;
+        if (showWatchers)
+        {
+            DismissSearchPopups();
+            _inputIssue.IsVisible = false;
+        }
+        SearchContent.IsVisible = _searchHead.IsVisible = !showWatchers;
         _watchersContent.IsVisible = showWatchers;
         WatchersTabChanged?.Invoke();
     }
@@ -849,7 +836,7 @@ internal sealed partial class BooruWorkbenchView
 
     private TabHeader MakeClosableHeader(TabItem item, Action closeTab, string? closeName = null)
     {
-        TextBlock title = new() { MaxWidth = 160, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock title = new() { MaxWidth = 56, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         closeName ??= CloseSearchTabName;
         Button close = new() { Name = closeName, Focusable = false, IsTabStop = false, Classes = { "ghost", "booru-tab-close" } };
         AutomationProperties.SetAutomationId(close, closeName);
@@ -862,7 +849,7 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(draft, TabDraftMarkerName);
         AutomationProperties.SetAccessibilityView(draft, AccessibilityView.Raw);
         draft.AttachedToVisualTree += (_, _) => draft.Content ??= CommandBindings.NamedIcon("edit-2", 12);
-        StackPanel header = new() { Classes = { "workspace-tool-group" }, Children = { title, draft, close } };
+        StackPanel header = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceTokens.Space(4), Children = { title, draft, close } };
         item.Header = header;
         item.SizeChanged += (_, e) => { if (e.WidthChanged && item.IsSelected) QueueActiveTabReveal(); };
         return new TabHeader(title, close, draft);
@@ -872,8 +859,6 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_closed || _tabs.SelectedItem is not TabItem { IsEffectivelyVisible: true } item) return;
         item.BringIntoView();
-        int addIndex = _tabs.Items.IndexOf(_addTab);
-        if (addIndex > 0 && ReferenceEquals(_tabs.Items[addIndex - 1], item)) _newTabButton.BringIntoView();
     }, DispatcherPriority.Loaded);
 
     internal bool TryCloseActiveTab(KeyEventArgs e)
@@ -929,7 +914,6 @@ internal sealed partial class BooruWorkbenchView
         if (_searchTabs is not { } tabs) return;
         RenderBottomStatus(view);
         RenderPortabilityNotice(view);
-        RenderViewToggleLabels(_tabs.Bounds.Width);
         foreach (var (id, tab) in _searchItems)
         {
             BooruSearchView? snapshot = tabs.ViewOf(id);
@@ -948,7 +932,7 @@ internal sealed partial class BooruWorkbenchView
         string watchersLabel = Texts.Count("booru.ui.tab.watchers", activeWatchers);
         string watchersTip = Texts.Count("booru.tabs.watchersTip", activeWatchers);
         _openWatchers.IsVisible = _model.Search.SupportsWatchers(view);
-        _openWatchers.Content = watchersLabel;
+        _watcherLabel.Text = watchersLabel;
         AutomationProperties.SetName(_openWatchers, watchersLabel);
         AutomationProperties.SetHelpText(_openWatchers, watchersTip);
         ToolTip.SetTip(_openWatchers, watchersTip);
@@ -1016,7 +1000,7 @@ internal sealed partial class BooruWorkbenchView
             AutomationProperties.SetName(button, label);
             ToolTip.SetTip(button, tip);
         }
-        else if (hadFocus && !_resultMenuButton.Focus())
+        else if (hadFocus && !_searchOverflow.Focus())
             FocusSearchInput();
     }
 

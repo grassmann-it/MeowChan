@@ -215,7 +215,7 @@ internal static class TaggingPageChecks
             tagging.SetViewMode(TaggingViewMode.Grid, save: true);
             await SettleAsync(window);
             Require(tagging.ViewMode == TaggingViewMode.Grid && tagging.TileGrid.IsVisible && !tagging.List.IsVisible
-                && !tagging.ColumnsButton.IsEffectivelyVisible && tagging.ViewToggle.SelectedIndex == 1,
+                && !tagging.ColumnsButton.IsEffectivelyVisible && tagging.GridViewAction.IsChecked == true,
                 "The grid view is not shown after the switch.");
             Require(tagging.TileGrid.SelectedItems!.Count == 2 && tagging.SelectionText.Text == "2 selected", "The grid lost the selection: " + tagging.TileGrid.SelectedItems.Count);
             Require(tagging.TileGrid.ContainerFromIndex(0) is ListBoxItem, "The grid built no tile.");
@@ -286,7 +286,7 @@ internal static class TaggingPageChecks
             await SetThemeAsync(window, "Light");
             await FooterNavigationChecks.PersistLanguageAsync(window, "en");
             await ReopenAsync(window, tagging);
-            CheckSegments(tagging, labelsVisible: true);
+            CheckViewActions(tagging);
             Program.CaptureWindow(window, "smoke-tagging-page-wide-en.png");
 
             // Start: PT1's walk; the synthetic entries have no saved files, so the gallery does not open.
@@ -481,20 +481,20 @@ internal static class TaggingPageChecks
             await ResizeAsync(window, 1440);
             Program.CaptureWindow(window, "smoke-tagging-page-1440-de.png");
             CheckHeaderGeometry(tagging, 1, "wide growth start");
-            CheckSegments(tagging, labelsVisible: false);
+            CheckViewActions(tagging);
             var compact = CheckTrackBudget("1440");
 
             await ResizeAsync(window, 1600);
             Program.CaptureWindow(window, "smoke-tagging-page-1600-de.png");
             CheckHeaderGeometry(tagging, 1, "wide label restoration");
-            CheckSegments(tagging, labelsVisible: true);
+            CheckViewActions(tagging);
             var labelled = CheckTrackBudget("1600");
             Require(Math.Abs(labelled.Header - compact.Header - 160) <= 1 && labelled.Fixed > compact.Fixed,
                 "The additional header space did not restore the presentation labels.");
 
             await ResizeAsync(window, 1760);
             CheckHeaderGeometry(tagging, 1, "wide growth end");
-            CheckSegments(tagging, labelsVisible: true);
+            CheckViewActions(tagging);
             var wider = CheckTrackBudget("1760");
             Require(Math.Abs(wider.Header - labelled.Header - 160) <= 1 && Math.Abs(wider.Fixed - labelled.Fixed) <= 1
                 && Math.Abs(wider.Track - labelled.Track - 160) <= 1,
@@ -525,7 +525,7 @@ internal static class TaggingPageChecks
             Program.CaptureWindow(window, "smoke-tagging-page-narrow-de.png");
             tagging.MaxWidth = 440;
             await SettleAsync(window);
-            CheckSegments(tagging, labelsVisible: false);
+            CheckViewActions(tagging);
             CheckHeaderGeometry(tagging, null, "440 DIP page");
             Require(tagging.ViewMode == mode && Config.LoadConfig().TaggingPageView == mode.ToString(), "Resizing changed the saved view.");
             Require(tagging.StampButton.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "TaggingStampSummary").Text
@@ -551,7 +551,7 @@ internal static class TaggingPageChecks
                 await ResizeAsync(window, originalWidth);
             }, error => Console.Error.WriteLine("SMOKE tagging header cleanup failed: " + error));
         }
-        CheckSegments(tagging, labelsVisible: true);
+        CheckViewActions(tagging);
 
         (double Header, double Track, double Fixed) CheckTrackBudget(string stage)
         {
@@ -612,7 +612,7 @@ internal static class TaggingPageChecks
         Require(Math.Abs(groups[^1].Bounds.Right - header.Bounds.Width) <= 1, $"{stage}: view controls are not docked at the right edge.");
         ToggleButton more = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
         Control[] stops = [tagging.StartButton, tagging.AddButton, tagging.HelpButton, tagging.StampButton,
-            tagging.GroupBox, tagging.FilterBox, more, tagging.ColumnsButton, tagging.ViewToggle.First, tagging.ViewToggle.Second, tagging.PanelToggle];
+            tagging.GroupBox, tagging.FilterBox, more, tagging.ColumnsButton, tagging.PanelToggle];
         for (int i = 0; i < stops.Length; i++)
         {
             Control stop = stops[i];
@@ -630,8 +630,8 @@ internal static class TaggingPageChecks
         Require(!string.IsNullOrEmpty(AutomationProperties.GetName(more))
             && ToolTip.GetTip(more) is string { Length: > 0 }, $"{stage}: More lost its accessible name or tooltip.");
         Point panelToggle = tagging.PanelToggle.TranslatePoint(default, header)!.Value;
-        Require(tagging.PanelToggle.TabIndex > tagging.ViewToggle.Second.TabIndex,
-            $"{stage}: the Inspector toggle is not after List/Grid in the tab order.");
+        Require(tagging.PanelToggle.TabIndex > tagging.ColumnsButton.TabIndex,
+            $"{stage}: the Inspector toggle is not after Columns in the tab order.");
         Require(Math.Abs(panelToggle.X + tagging.PanelToggle.Bounds.Width - header.Bounds.Width) <= 1,
             $"{stage}: the Inspector toggle at {panelToggle} ({tagging.PanelToggle.Bounds.Width} DIP wide) leaves a gap at the right edge of the {header.Bounds.Width}-DIP header.");
         foreach (ComboBox box in new[] { tagging.GroupBox, tagging.FilterBox })
@@ -642,9 +642,6 @@ internal static class TaggingPageChecks
                 $"{stage}: {box.Name} clipped its dropdown chevron.");
         }
     }
-
-    private static bool SegmentLabelsVisible(TaggingPage tagging) =>
-        ((StackPanel)tagging.ViewToggle.First.Content!).Children.OfType<TextBlock>().Single().IsEffectivelyVisible;
 
     private static async Task CheckFiltersAsync(MainWindow window, TaggingPage tagging)
     {
@@ -767,7 +764,7 @@ internal static class TaggingPageChecks
                             Require(focusedView.ColumnDefinitions[3].MinWidth == tagging.ColumnHeader.ColumnDefinitions[3].MinWidth,
                                 stage + ": the focused row did not adopt the header's file-column width.");
                             CheckSelectionAction(tagging.SelectionMoreButton, tagging.SelectionClearButton);
-                            CheckSegments(tagging, SegmentLabelsVisible(tagging));
+                            CheckViewActions(tagging);
                             Program.CaptureWindow(window, $"smoke-tagging-{view}-{language}-{theme}-{width}.png");
                             Console.WriteLine($"SMOKE tagging geometry: {stage}, track {ProgressTrack(tagging).Bounds.Width} DIP, " +
                                 $"focus on queue row {target.Index + 1} before and after resize, {tagging.SelectedCount} selected.");
@@ -846,7 +843,7 @@ internal static class TaggingPageChecks
         ToggleButton more = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
         Require(!tagging.HelpButton.Focusable && !tagging.StampButton.Focusable, "A popup opener is a tab stop.");
         Control[] stops = [tagging.AddButton, tagging.GroupBox, tagging.FilterBox,
-            more, tagging.ColumnsButton, tagging.ViewToggle.First, tagging.PanelToggle, tagging.SelectionTagButton];
+            more, tagging.ColumnsButton, tagging.PanelToggle, tagging.SelectionTagButton];
         foreach (Control stop in stops)
         {
             await native.KeyAsync(MediaNativeInput.Tab);
@@ -863,33 +860,18 @@ internal static class TaggingPageChecks
                 await native.KeyAsync(MediaNativeInput.Escape);
                 await Program.WaitUntilAsync(() => more.IsChecked == false && more.IsFocused);
             }
-            if (ReferenceEquals(stop, tagging.ViewToggle.First))
-            {
-                ToggleButton active = tagging.ViewToggle.First;
-                ContentPresenter face = active.GetVisualDescendants().OfType<ContentPresenter>()
-                    .Single(presenter => presenter.Name == "PART_ContentPresenter" && ReferenceEquals(presenter.TemplatedParent, active));
-                Require(active.IsChecked == true && active.Classes.Contains(":focus-visible")
-                    && face.BorderBrush is ISolidColorBrush accent && accent.Color.A > 0,
-                    theme + ": the active view lost its accent or keyboard focus.");
-                string suffix = width == 1100 ? "" : $"-{width}";
-                Program.CaptureWindow(window, $"smoke-tagging-view-focus-{theme.ToLowerInvariant()}-de{suffix}.png");
-            }
+
         }
     }
 
-    private static void CheckSegments(TaggingPage tagging, bool labelsVisible)
+    private static void CheckViewActions(TaggingPage tagging)
     {
-        CheckSegment(tagging.ViewToggle.First, "tagging.page.view.list");
-        CheckSegment(tagging.ViewToggle.Second, "tagging.page.view.grid");
-
-        void CheckSegment(ToggleButton segment, string key)
-        {
-            string name = Texts.T(key);
-            Require(segment.IsEffectivelyVisible && AutomationProperties.GetName(segment) == name
-                && Equals(ToolTip.GetTip(segment), Texts.T(key + ".hint")), "Missing view segment semantics for " + name);
-            Require(segment.Content is StackPanel visual && visual.Children.OfType<TextBlock>().Single() is { } label
-                && label.Text == name && label.IsEffectivelyVisible == labelsVisible, "Wrong label presentation for " + name);
-        }
+        Require(tagging.ListViewAction.IsChecked != tagging.GridViewAction.IsChecked
+            && tagging.Actions.Items.Contains(tagging.ListViewAction)
+            && tagging.Actions.Items.Contains(tagging.GridViewAction), "View radio choices are missing from the Tagging menu.");
+        Require(Equals(tagging.ListViewAction.Content, Texts.T("archive.viewChoice", Texts.T("tagging.page.view.list")))
+            && Equals(tagging.GridViewAction.Content, Texts.T("archive.viewChoice", Texts.T("tagging.page.view.grid"))),
+            "Tagging view choices lost their localized names.");
     }
 
     private static async Task CheckQueueWalkProgressAsync(MainWindow window, TaggingPage tagging)

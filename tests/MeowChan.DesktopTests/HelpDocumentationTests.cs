@@ -729,7 +729,7 @@ public sealed class HelpDocumentationTests
         Assert.Contains("_mediaPage.SaveSortAsync = (sort, direction) => sort == MediaLibrarySort.Random", mediaHost);
         Assert.Contains("MediaSortPreference.Remember(config, sort, direction)", mediaHost);
         Assert.Contains("_mediaPage.RestoreSort(savedSort, savedDirection)", Read("Desktop/Shell/MainWindow.Media.cs"));
-        Assert.Contains("Use the Page menu (Seitenmenü) for Refresh and Managed images…", text);
+        Assert.Contains("Use Managed images… (Verwaltete Bilder…) in the Media toolbar", text);
         Assert.Contains("and direction stay at the right edge of the grid", text);
         foreach (WorkView view in Enum.GetValues<WorkView>())
             Assert.Equal(Presence.Required, WorkViewPolicy.Resolve("media.sort", view));
@@ -880,7 +880,7 @@ public sealed class HelpDocumentationTests
             Assert.Matches("<Button\\s+x:Name=\"" + name + "\"[^>]*controls:HeaderBar\\.IsEnd=\"True\"", xaml);
 
         // The reader header declares its ways back before its own title, so they are first in reading and Tab order.
-        int start = archive.IndexOf("<controls:HeaderBar x:Name=\"ReaderHeaderBar\">", StringComparison.Ordinal);
+        int start = archive.IndexOf("<controls:HeaderBar x:Name=\"ReaderHeaderBar\"", StringComparison.Ordinal);
         Assert.True(start >= 0);
         string header = archive[start..archive.IndexOf("</controls:HeaderBar>", start, StringComparison.Ordinal)];
         int title = header.IndexOf("ArchiveReaderTitle", StringComparison.Ordinal);

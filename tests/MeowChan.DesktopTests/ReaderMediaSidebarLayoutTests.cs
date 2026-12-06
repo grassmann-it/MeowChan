@@ -320,6 +320,82 @@ public sealed class ReaderMediaSidebarLayoutTests
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheReaderHostCrossesEachMediaSidebarBoundaryOnce(bool largeReader) => OnDispatcher(() =>
+    {
+        ArchivePage page = Page();
+        FieldInfo large = typeof(ArchivePage).GetField("_largeReader", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Grid pane = page.FindControl<Grid>("ArchiveReaderPane")!;
+        Control root = page.FindControl<Grid>("ArchiveRoot")!;
+        Grid host = pane;
+        try
+        {
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with
+            {
+                Sidebar = true, SidebarAlways = true, SidebarWidth = 550, SidebarMinimumReaderWidth = 900
+            });
+            if (largeReader)
+            {
+                ((Grid)pane.Parent!).Children.Remove(pane);
+                large.SetValue(page, true);
+                host = (Grid)typeof(ArchivePage).GetMethod("WrapLargeReader", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, [pane])!;
+                root = host;
+            }
+            host.Width = 960;
+            Layout(root, new Size(1600, 820));
+            Assert.True(page.IsMediaSidebarShown);
+            ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+            ActionToolBar toolbar = page.FindControl<ActionToolBar>("ReaderToolbar")!;
+            ToggleButton toggle = page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!;
+            int visibilityChanges = 0;
+            sidebar.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) visibilityChanges++; };
+
+            AtWidth(900, shown: true, changes: 0);
+            AtWidth(899, shown: true, changes: 0);
+            AtWidth(901, shown: true, changes: 0);
+            AtWidth(868, shown: true, changes: 0);
+            AtWidth(867, shown: false, changes: 1);
+            AtWidth(899, shown: false, changes: 1);
+            AtWidth(901, shown: false, changes: 1);
+            AtWidth(931, shown: false, changes: 1);
+            AtWidth(932, shown: true, changes: 2);
+            AtWidth(931, shown: true, changes: 2);
+            AtWidth(899, shown: true, changes: 2);
+
+            // Turning the panel off inside the band must preserve its width decision for the next explicit toggle.
+            page.ToggleMediaSidebar();
+            Layout(root, new Size(1600, 820));
+            Assert.False(page.IsMediaSidebarShown);
+            Assert.False(toggle.IsChecked);
+            Assert.Equal(3, visibilityChanges);
+            page.ToggleMediaSidebar();
+            AtWidth(899, shown: true, changes: 4);
+            Assert.True(page.ReaderMedia.Sidebar && page.ReaderMedia.SidebarAlways);
+
+            void AtWidth(int width, bool shown, int changes)
+            {
+                host.Width = width;
+                Layout(root, new Size(1600, 820));
+                int tier = toolbar.LabelTier;
+                Control[] overflow = toolbar.OverflowHost?.Children.ToArray() ?? [];
+                Layout(root, new Size(1600, 820));
+                Assert.Equal(width, host.Bounds.Width);
+                Assert.Equal(shown, page.IsMediaSidebarShown);
+                Assert.Equal(shown, sidebar.IsVisible);
+                Assert.Equal(changes, visibilityChanges);
+                Assert.Equal(tier, toolbar.LabelTier);
+                Assert.Equal(overflow, toolbar.OverflowHost?.Children.ToArray() ?? []);
+                Assert.True(toggle.IsChecked);
+                string collapsedHint = Texts.T("reader.sidebar.collapsed", 932);
+                string tip = Assert.IsType<string>(ToolTip.GetTip(toggle));
+                Assert.Equal(!shown, tip.Contains(collapsedHint, StringComparison.Ordinal));
+            }
+        }
+        finally { large.SetValue(page, false); page.EndLifetime(); }
+    });
+
+    [Theory]
     [InlineData(280)]
     [InlineData(360)]
     [InlineData(480)]

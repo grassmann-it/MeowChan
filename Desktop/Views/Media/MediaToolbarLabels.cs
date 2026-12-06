@@ -7,15 +7,9 @@ namespace MeowChan;
 
 internal static class MediaToolbarLabels
 {
-    internal const double FilterLabelWidth = 760;
-    internal const double SidebarLabelsWidth = 1280;
-
-    internal static bool ShowsFilterLabel(double rowWidth) => !double.IsFinite(rowWidth) || rowWidth <= 0 || rowWidth >= FilterLabelWidth;
-    internal static bool ShowsSidebarLabels(double rowWidth) => double.IsFinite(rowWidth) && rowWidth >= SidebarLabelsWidth;
-
     internal sealed class SidebarContent : Grid
     {
-        private readonly ContentControl _icon = new();
+        private readonly ContentControl _icon = new() { VerticalAlignment = VerticalAlignment.Center };
         private readonly TextBlock _label = new()
         {
             VerticalAlignment = VerticalAlignment.Center
@@ -25,6 +19,8 @@ internal static class MediaToolbarLabels
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,Auto");
             VerticalAlignment = VerticalAlignment.Center;
+            this[!ColumnSpacingProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Layout.Space.IconText");
+            SetColumn(_label, 1);
             AutomationProperties.SetAccessibilityView(_label, AccessibilityView.Raw);
             Children.Add(_icon);
             Children.Add(_label);
@@ -34,13 +30,6 @@ internal static class MediaToolbarLabels
 
         internal Control? Icon => _icon.Content as Control;
 
-        internal void Apply(string text, bool textFirst)
-        {
-            SetColumn(_icon, textFirst ? 1 : 0);
-            SetColumn(_label, textFirst ? 0 : 1);
-            _label.Margin = textFirst ? new Thickness(0, 0, 8, 0) : new Thickness(8, 0, 0, 0);
-            _label.Text = text;
-
-        }
+        internal void Apply(string text) => _label.Text = text;
     }
 }

@@ -1,5 +1,6 @@
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -66,6 +67,19 @@ internal static class BooruReviewTestPlatform
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
     }
+
+    internal static MenuItem OpenContentProfiles(Control workbench)
+    {
+        Button more = SidePanelDesignTests.ById<Button>(workbench, "BooruMore");
+        ContextGestures.Click(more);
+        return ContentProfiles(Assert.IsType<ContextMenu>(more.ContextMenu));
+    }
+
+    internal static MenuItem ContentProfiles(ContextMenu menu) =>
+        Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "BooruContentProfileQuickSelect");
+
+    internal static MenuItem ProfileChoice(MenuItem profiles, Guid id) =>
+        Assert.Single(profiles.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "BooruContentProfile:" + id);
 
     private sealed class PlatformScope(IDisposable locator, IDisposable tooltips, bool? previousMacOS) : IDisposable
     {

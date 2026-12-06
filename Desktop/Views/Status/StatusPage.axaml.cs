@@ -1,9 +1,12 @@
 using System;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 
@@ -13,8 +16,7 @@ namespace MeowChan;
 internal enum StatusSegment { Statistics, Diagnostics, Performance }
 
 /// <summary>
-/// The Status page: a thin container for the statistics, diagnostics and live performance monitor. It shows the title, the hint,
-/// one shared status line and the segment bar; the segments themselves are <see cref="StatisticsPage"/>,
+/// The Status page: a thin container for the statistics, diagnostics and live performance monitor. It shows one shared status line, the segment bar and a page menu; the segments themselves are <see cref="StatisticsPage"/>,
 /// <see cref="DiagnosticsPage"/> and <see cref="PerformancePage"/>, which the window builds, feeds and hands over
 /// (<see cref="AttachStatistics"/>, <see cref="AttachDiagnostics"/>, <see cref="AttachPerformance"/>).
 /// The page owns no timer and holds no claim: which segment shows is the window's choice (<see cref="ShowSegment"/>),
@@ -38,10 +40,20 @@ public partial class StatusPage : UserControl
     private readonly TextBlock _performanceLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _diagnosticsBadgeText = new() { Classes = { "chip-label" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _diagnosticsBadge;
+    private readonly MenuItem _copySummary = new() { IsEnabled = false };
 
     public StatusPage()
     {
         InitializeComponent();
+        StatusStrip.AlwaysTip = true;
+        var menu = new MenuFlyout { Items = { _copySummary }, Placement = PlacementMode.BottomEdgeAlignedRight };
+        PopupToggle.BindFlyout(StatusMoreButton, menu);
+        StatusMoreButton.Focusable = true;
+        _copySummary.Icon = CommandBindings.NamedIcon("copy");
+        _copySummary.Click += (_, _) =>
+        {
+            if (!_ended && _strip is { Length: > 0 } text) CopySummaryRequested?.Invoke(text);
+        };
         _diagnosticsBadge = new Border { Classes = { "chip-badge", "chip-compact" }, Child = _diagnosticsBadgeText, VerticalAlignment = VerticalAlignment.Center, IsVisible = false, IsHitTestVisible = false };
         _diagnosticsBadgeText.Classes.Add("tnum");
         AutomationProperties.SetAccessibilityView(_diagnosticsBadge, AccessibilityView.Raw);
@@ -62,6 +74,7 @@ public partial class StatusPage : UserControl
 
     /// <summary>A click or key on the segment bar asks the window for another segment; the window decides and calls <see cref="ShowSegment"/>.</summary>
     internal event Action<StatusSegment>? SegmentRequested;
+    internal event Action<string>? CopySummaryRequested;
 
     internal StatusSegment Segment => _segment;
     internal TabControl Segments => StatusSegments;
@@ -76,7 +89,7 @@ public partial class StatusPage : UserControl
 
     internal void AttachStatistics(StatisticsPage page)
     {
-        page.SetHosted(true); // the page's own title and margin would repeat this page's head
+        page.SetHosted(true); // Status owns the level-one heading and the shared inset.
         StatisticsPageHost.Content = page;
     }
 
@@ -171,8 +184,8 @@ public partial class StatusPage : UserControl
         StatusStrip.Text = text;
         StatusStrip.IsVisible = text.Length > 0;
         AutomationProperties.SetName(StatusStrip, text);
-        // A narrow page trims the one line (ellipsis): the full line stays reachable as its tooltip.
         ToolTip.SetTip(StatusStrip, text.Length > 0 ? text : null);
+        _copySummary.IsEnabled = text.Length > 0;
     }
 
     // A segment that cannot be chosen says why: tooltip (also on the disabled tab) and help text, only while it is unavailable.
@@ -209,8 +222,11 @@ public partial class StatusPage : UserControl
 
     private void ApplyLanguage()
     {
-        StatusTitle.Text = Texts.T("nav.status");
-        StatusHint.Text = Texts.T("status.hint");
+        string pageName = Texts.T("nav.status");
+        StatusPageHeader.PageName = pageName;
+        AutomationProperties.SetName(this, pageName);
+        WorkspaceIcons.MakeSquare(StatusMoreButton, WorkspaceIcons.More, Texts.T("workview.pageActions", pageName));
+        _copySummary.Header = Texts.T("status.copySummary");
         AutomationProperties.SetName(StatusSegments, Texts.T("status.segments"));
         ApplySegmentHeaders();
         ApplyStatisticsUnavailableReason();

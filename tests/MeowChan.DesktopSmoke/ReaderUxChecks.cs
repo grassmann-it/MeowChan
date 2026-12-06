@@ -1001,7 +1001,7 @@ internal static class ReaderUxChecks
                 Require(message.IsVisible == !string.IsNullOrWhiteSpace(previousMessage)
                     && Same(Bounds(results), left) && Same(Bounds(reader), right),
                     "Restoring the archive status message left a blank status item or moved the boxes.");
-                Require(page.FindControl<WrapPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
+                Require(page.FindControl<DockPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
                     "Embedded archive lost its reader status line.");
                 Ursa.Controls.PaginationButton next = pagination.GetVisualDescendants().OfType<Ursa.Controls.PaginationButton>()
                     .Single(button => button.Name == Ursa.Controls.Pagination.PART_NextButton);
@@ -1032,7 +1032,7 @@ internal static class ReaderUxChecks
             "ArchiveReaderFullscreen", "ExportArchiveButton", "ArchiveHistoryBack",
             "ReaderPreviousThread", "ReaderPreviousPost", "ReaderNextPost", "ReaderNextThread"
         };
-        string[] labeled = { "ArchiveCloseReader", "ArchiveOpenGallery", "ArchiveReaderFullscreen", "ExportArchiveButton", "ArchiveHistoryBack" };
+        string[] labeled = { "ArchiveCloseReader", "ArchiveOpenGallery", "ExportArchiveButton", "ArchiveHistoryBack" };
         try
         {
             foreach (string language in new[] { "de", "en" })
@@ -1049,6 +1049,10 @@ internal static class ReaderUxChecks
                     if (labeled.Contains(name))
                         Require(icon is StackPanel panel && panel.Children.OfType<TextBlock>().Any(text => !string.IsNullOrWhiteSpace(text.Text)),
                             name + " lost its visible action label.");
+                    if (name == "ArchiveReaderFullscreen")
+                        Require(icon is Border { OpacityMask: Avalonia.Media.ImageBrush }
+                            && Avalonia.Automation.AutomationProperties.GetName(button) == MeowChan.Desktop.Commands.CommandCatalog.Label("window.fullscreen"),
+                            "Full screen lost its icon or localized accessible name.");
                     if (name == "ArchiveHistoryBack")
                     {
                         string label = MeowChan.Desktop.Commands.CommandCatalog.Label("reader.history-back");

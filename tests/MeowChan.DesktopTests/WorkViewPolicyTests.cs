@@ -177,7 +177,7 @@ public sealed class WorkViewPolicyTests
             Assert.Equal(former, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("archive.results.other", view)));
             Assert.Equal(Ursa.Controls.OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("archive.results.gallery", view)));
             // WV2: the List/Table choice is no longer fixed on the bar in Barebones (plan §1.4); WorkViewArchiveTests covers the archive rows.
-            Assert.Equal(!barebones, WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve("downloads.header.heading", view)));
+            Assert.Null(WorkViewPolicy.Find("downloads.header.heading"));
             Assert.Null(WorkViewPolicy.Find("downloads.intake.url-hint"));
             // Footer (Tom 15.11.): Archive and Media are direct in every view, Barebones included; Tagging, Booru and Status from Simple on;
             // Rules and Plugins only in Advanced.

@@ -43,9 +43,8 @@ public partial class ArchivePage
         // AP2: the file name search has no own toolbar entry any more; the scope chip of the
         // archive field and of the reader find bar opens it (UpdateUnifiedSearch owns their state).
         UpdateUnifiedSearch();
-        foreach (object? item in ArchiveResultActions.Items)
-            if (item is Button { Name: "ArchivePostBookmarks" } manager)
-                MeowChan.Desktop.Commands.CommandBindings.Refresh(manager);
+        if (IsFilenameSearchOpen) CloseReaderBookmarks(restoreFocus: false);
+        RefreshPostBookmarksButton();
     }
 
     // query: the text of the scoped search field. A non-empty query is searched as soon as the dialog opens;

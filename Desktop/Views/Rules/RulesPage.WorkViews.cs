@@ -51,7 +51,7 @@ public partial class RulesPage
         ApplyStateful(RulePluginExpander, "filter|" + scope, viewChanged, PluginFilterActive);
         RefreshTemplatesPresentation(view, viewChanged);
         RefreshPluginFilterHeader();
-        WorkViewMoreSurface.Configure(RulesMoreButton, MoreEntries().Count);
+        WorkViewMoreSurface.Configure(RulesMoreButton, MoreEntries());
     }
 
     // R6: a block whose state needs attention opens when that state appears and on entering a view; between those the user's choice stays.

@@ -5,6 +5,17 @@ internal static class BooruPageCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("booru.toolbar.filter", "Filter", "Filter"),
+        ("booru.toolbar.filterActive", "Active filters", "Aktive Filter"),
+        ("booru.toolbar.draft", "Search draft", "Suchentwurf"),
+        ("booru.toolbar.displayed", "Displayed results", "Angezeigte Treffer"),
+        ("booru.toolbar.searchActions", "Actions for this search", "Aktionen für diese Suche"),
+        ("booru.toolbar.watchSearch", "Watch search", "Suche beobachten"),
+        ("booru.toolbar.downloadPage", "Download results on this page", "Treffer dieser Seite herunterladen"),
+        ("booru.toolbar.downloadSearch", "Download entire search", "Gesamte Suche herunterladen"),
+        ("booru.toolbar.ratingDefault", "Source default", "Standard der Quelle"),
+        ("booru.toolbar.ratingLimit", "Profile ceiling: {0} · Search rating: {1}", "Profilgrenze: {0} · Einstufung der Suche: {1}"),
+        ("booru.toolbar.ratingSelection", "Search rating: {0}", "Einstufung der Suche: {0}"),
         ("booru.content.title", "Content rules", "Inhaltsregeln"),
         ("booru.content.prompt", "Choose the highest rating this profile can show and download.", "Wähle die höchste Einstufung, die dieses Profil anzeigen und herunterladen darf."),
         ("booru.content.general", "General only (g)", "Nur allgemein (g)"),

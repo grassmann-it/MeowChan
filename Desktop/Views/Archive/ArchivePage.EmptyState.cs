@@ -29,6 +29,7 @@ public partial class ArchivePage
         UpdateArchiveSelectHint();
         LocalizeArchiveMediaEmptyState();
         ArchiveEmpty.Text = Texts.T(constrained ? "archive.noResults" : "archive.empty");
+        ArchiveEmptyDescription.IsVisible = !constrained;
         Button reset = ArchiveResetFilters;
         reset.Content = Texts.T("archive.resetFilters");
         reset.IsVisible = constrained;
@@ -113,6 +114,7 @@ public partial class ArchivePage
     /// </summary>
     private void UpdateReaderThreadActions()
     {
+        RefreshPostBookmarksButton();
         bool shown = !_ended && _thread != null;
         ReaderFindOpen.IsEnabled = shown && !_busy;
         ReaderThreadOpen.IsEnabled = shown;
@@ -156,20 +158,9 @@ public partial class ArchivePage
         foreach (Button button in new[] { ArchiveOpenGallery, ArchiveReadPosts, ExportArchiveButton }) ToolTip.SetShowOnDisabled(button, true);
     }
 
-    private bool _readerExpandShowsContinuation;
-
-    private void ApplyReaderExpandCommand()
-    {
-        bool continueReading = IsThreadListHiddenBySwitch;
-        if (continueReading)
-        {
-            // Same action, with an explicit destination. Only advertise the reader shortcut here, not Enter in the hidden list.
-            CommandBindings.ApplyLabeled(ArchiveReadPosts, "reader.expand", Texts.T("archive.reader.continue"),
-                tip => NoThreadSelectedReason() is { } reason ? tip + "\n" + reason : tip, keyContext: "reader");
-        }
-        else CommandBindings.Apply(ArchiveReadPosts, "reader.expand", NoThreadSelectedReason, iconWithLabel: true);
-        _readerExpandShowsContinuation = continueReading;
-    }
+    private void ApplyReaderExpandCommand() =>
+        CommandBindings.ApplyLabeled(ArchiveReadPosts, "reader.expand", Texts.T("command.reader.expand.compact"),
+            _ => CommandBindings.Tooltip("reader.expand", NoThreadSelectedReason(), Texts.T("archive.reader.continue"), "reader"));
 
     private static void SetReaderActionTip(Button button, string tip)
     {

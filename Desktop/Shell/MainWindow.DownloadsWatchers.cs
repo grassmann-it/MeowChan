@@ -600,6 +600,8 @@ public partial class MainWindow
         _downloadsWatcherMenu?.Close();
         bool listHadFocus = DownloadsWatcherList.IsKeyboardFocusWithin;
         _downloadsWatcherRows = rows.ToArray();
+        if (IsDownloadsWatcherTab && DownloadResultsCurrent)
+            DownloadsHeaderContext.Text = Texts.Count("downloads.searchCount", _downloadsWatcherRows.Length);
         _restoringDownloadsWatcherSelection = true;
         try
         {

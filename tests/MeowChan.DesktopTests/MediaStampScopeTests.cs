@@ -104,7 +104,7 @@ public sealed class MediaStampScopeTests
         grid.SelectedIndex = 0;
         Assert.Equal(Texts.T("media.matches.summary", "3", "2"), scope.Text);
         Button selectionMore = ById<Button>(page, "MediaSelectionMore");
-        Assert.StartsWith(Texts.T("media.toolbar.pageMenu") + " · ", AutomationProperties.GetName(more));
+        Assert.StartsWith(Texts.T("workview.pageActions", Texts.T("nav.media")) + " · ", AutomationProperties.GetName(more));
         Assert.StartsWith(Texts.T("media.selection.menu") + " · ", AutomationProperties.GetName(selectionMore));
         Assert.Contains("media.toolbar.tag-all", page.HeaderMoreIds);
         Assert.DoesNotContain("media.toolbar.tag-all", page.SelectionMoreIds);

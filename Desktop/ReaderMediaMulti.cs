@@ -113,12 +113,13 @@ internal static class ReaderMediaMultiRules
 
     /// <summary>
     /// The hint on the View menu's sidebar entry while the sidebar is off: only in the large reader, and only when the reader is wide
-    /// enough for it (an unknown width counts as wide enough). It names the shortcut the user currently has for it.
+    /// enough for it (an unknown width keeps the preceding width decision). It names the shortcut the user currently has for it.
     /// </summary>
-    internal static string? DiscoveryHint(ReaderMediaPreferences media, bool largeReader, double readerWidth, string? shortcut)
+    internal static string? DiscoveryHint(ReaderMediaPreferences media, bool largeReader, double readerWidth, string? shortcut,
+        bool? currentlyCollapsed = null)
     {
         if (media.Sidebar || !largeReader) return null;
-        if (ReaderMediaSidebarRules.IsCollapsedByWidth(media, readerWidth)) return null;
+        if (ReaderMediaSidebarRules.IsCollapsedByWidth(media, readerWidth, currentlyCollapsed)) return null;
         return string.IsNullOrWhiteSpace(shortcut) ? Texts.T("reader.sidebar.discoverNoKey") : Texts.T("reader.sidebar.discover", shortcut);
     }
 }
