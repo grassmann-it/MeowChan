@@ -50,14 +50,15 @@ internal sealed partial class BooruWorkbenchView
         Border card = new()
         {
             Name = "BooruResult:" + postId, Classes = { "workspace-card" },
-            Padding = new Thickness(listInset.Left, 0, listInset.Right, 0)
+            Padding = new Thickness(listInset.Left, 0, listInset.Right, 0),
+            ClipToBounds = true
         };
         Border frame = CreatePreview(row, 0, _renderedListDecodeEdge);
         Control preview = WithPreviewCorners(frame, post, 0);
         if (preview is Panel corners && corners.Children.Count > 1 && corners.Children[1] is Border kind)
         {
             kind.HorizontalAlignment = HorizontalAlignment.Left;
-            kind.Margin = new Thickness(4, 4, 0, 0);
+            kind.Margin = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0, 0);
         }
 
         WrapPanel viewerActions = CreateResultViewerActions(result, compact: true);
@@ -70,11 +71,11 @@ internal sealed partial class BooruWorkbenchView
         select.Classes.Add("booru-tile-select");
         select.HorizontalAlignment = HorizontalAlignment.Right;
         select.VerticalAlignment = VerticalAlignment.Top;
-        select.Margin = new Thickness(0, 4, 4, 0);
+        select.Margin = new Thickness(0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4, 0);
 
         Panel picture = new() { Name = "BooruResultPicture:" + postId, Children = { preview, select } };
         Border local = WorkspaceChips.CreateCornerMark("BooruResultLocal:" + postId, HorizontalAlignment.Right, VerticalAlignment.Bottom);
-        local.Margin = new Thickness(0, 0, 4, 4);
+        local.Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, WorkspaceMetrics.Space4);
         WorkspaceChips.SetCornerMark(local, row.Load == BooruRowLoad.AlreadyLoaded ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
         picture.Children.Add(local);
 
@@ -91,7 +92,7 @@ internal sealed partial class BooruWorkbenchView
             Text = Texts.T("booru.ui.post.title", postId), Classes = { "card-title" }, TextWrapping = TextWrapping.Wrap
         };
 
-        StackPanel notices = new() { Spacing = 4 };
+        StackPanel notices = new() { Spacing = WorkspaceMetrics.Space4 };
         AutomationProperties.SetAutomationId(notices, "BooruResultNotices:" + postId);
         if (CreateAttribution(post, result) is { } attribution) notices.Children.Add(attribution);
         bool withdrawn = post.IsDeleted || post.IsBanned;
@@ -161,7 +162,7 @@ internal sealed partial class BooruWorkbenchView
             if (original.Width is { } width && original.Height is { } height)
                 media.Append(width.ToString(CultureInfo.InvariantCulture)).Append('×').Append(height.ToString(CultureInfo.InvariantCulture));
             if (!string.IsNullOrEmpty(original.Extension))
-                media.Append(media.Length > 0 ? " " : string.Empty).Append(original.Extension.TrimStart('.'));
+                media.Append(media.Length > 0 ? " " : string.Empty).Append(original.Extension.TrimStart('.').ToUpperInvariant());
             string? size = original.ExpectedSize is { } bytes ? Size(bytes) : null;
             string file = media.ToString();
             if (file.Length > 0) values.Add(file);
@@ -190,9 +191,9 @@ internal sealed partial class BooruWorkbenchView
 
 internal sealed class BooruListFacts : Panel
 {
-    private const double InlineGap = 20;
+    private const double InlineGap = WorkspaceMetrics.Space16;
     private const double InlineMinimumWidth = 560;
-    private const double StackedGap = 4;
+    private const double StackedGap = WorkspaceMetrics.Space4;
 
     private readonly TextBlock _title;
     private readonly TextBlock _details;
@@ -241,7 +242,7 @@ internal sealed class BooruListFacts : Panel
 /// <summary>Uses the width offered by the scroll presenter, including on a resize of either host.</summary>
 internal sealed class BooruListCardLayout : Panel
 {
-    private const double Gap = 12;
+    private const double Gap = WorkspaceMetrics.Space12;
     private const double StackedTextWidth = 224;
 
     private readonly Border _card;

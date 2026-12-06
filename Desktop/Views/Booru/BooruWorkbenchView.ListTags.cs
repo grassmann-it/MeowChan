@@ -104,7 +104,7 @@ internal sealed partial class BooruWorkbenchView
             category[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + color);
             ToolTip.SetTip(category, Texts.T("booru.ui.tags.label"));
             AutomationProperties.SetAccessibilityView(category, AccessibilityView.Raw);
-            Grid group = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 4 };
+            Grid group = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space4 };
             Grid.SetColumn(chip, 1);
             group.Children.AddRange([category, chip]);
             return (group, chip, menu);
@@ -128,8 +128,8 @@ internal sealed partial class BooruWorkbenchView
 /// <summary>Wraps category marks with their first chip and folds whole chips into the available rows.</summary>
 internal sealed class BooruListTagFlow : Panel
 {
-    private const double Gap = 4;
-    private const double CategoryGap = 12;
+    private const double Gap = WorkspaceMetrics.Space4;
+    private const double CategoryGap = WorkspaceMetrics.Space12;
     private const double ChipRowHeight = 20;
     private const int ToggleIconSize = 12;
 
