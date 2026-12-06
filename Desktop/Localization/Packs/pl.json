@@ -6205,6 +6205,7 @@
     "profile.folderSession.adoptHint": "Dodaj folder do wybranego profilu jako źródło tylko do odczytu. Pliki multimedialne pozostaną na swoim miejscu.",
     "profile.folderSession.temporary": "Otwórz tymczasowo",
     "profile.folderSession.temporaryHint": "Otwórz folder w osobnym profilu tymczasowym. Zmiany w tym profilu zostaną odrzucone po jego zamknięciu.",
+    "profile.folderSession.recheck": "Sprawdź ponownie",
     "profile.folderSession.discard": "Odrzuć i zamknij",
     "profile.folderSession.discardHint": "Odrzucić profil tymczasowy i wszystkie jego zmiany? Folder multimediów pozostanie bez zmian.",
     "profile.startMedia.added": "Folder multimediów „{0}” został dodany jako folder tylko do odczytu. MeowChan właśnie go przegląda.",

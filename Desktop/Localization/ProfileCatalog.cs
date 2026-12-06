@@ -134,6 +134,7 @@ internal static class ProfileCatalog
         ("profile.folderSession.temporary", "Open temporarily", "Temporär öffnen"),
         ("profile.folderSession.temporaryHint", "Open the folder with a separate temporary profile. Changes in that profile are discarded when you close it.",
             "Öffne den Ordner mit einem separaten temporären Profil. Änderungen in diesem Profil werden beim Schließen verworfen."),
+        ("profile.folderSession.recheck", "Check again", "Erneut prüfen"),
         ("profile.folderSession.discard", "Discard and close", "Verwerfen und schließen"),
         ("profile.folderSession.discardHint", "Discard the temporary profile and all changes in it? The media folder will stay unchanged.",
             "Das temporäre Profil und alle Änderungen darin verwerfen? Der Medienordner bleibt unverändert."),

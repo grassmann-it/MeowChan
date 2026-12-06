@@ -6205,6 +6205,7 @@
     "profile.folderSession.adoptHint": "Přidejte složku do vybraného profilu jako zdroj jen pro čtení. Soubory médií zůstanou na svém místě.",
     "profile.folderSession.temporary": "Otevřít dočasně",
     "profile.folderSession.temporaryHint": "Otevřete složku v samostatném dočasném profilu. Změny v tomto profilu se při zavření zahodí.",
+    "profile.folderSession.recheck": "Zkontrolovat znovu",
     "profile.folderSession.discard": "Zahodit a zavřít",
     "profile.folderSession.discardHint": "Zahodit dočasný profil a všechny jeho změny? Složka médií zůstane beze změny.",
     "profile.startMedia.added": "Složka s médii „{0}“ byla přidána jako složka jen pro čtení. MeowChan ji právě prochází.",

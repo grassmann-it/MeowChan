@@ -6150,6 +6150,7 @@
     "profile.folderSession.adoptHint": "Aggiungi la cartella al profilo selezionato come fonte di sola lettura. I file multimediali rimangono al loro posto.",
     "profile.folderSession.temporary": "Apri temporaneamente",
     "profile.folderSession.temporaryHint": "Apri la cartella con un profilo temporaneo separato. Le modifiche a quel profilo vengono scartate alla chiusura.",
+    "profile.folderSession.recheck": "Controlla di nuovo",
     "profile.folderSession.discard": "Scarta e chiudi",
     "profile.folderSession.discardHint": "Scartare il profilo temporaneo e tutte le sue modifiche? La cartella multimediale rimarrà invariata.",
     "profile.startMedia.added": "La cartella multimediale «{0}» è stata aggiunta come cartella di sola lettura. MeowChan la sta esaminando.",

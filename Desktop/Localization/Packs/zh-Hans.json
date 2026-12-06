@@ -6035,6 +6035,7 @@
     "profile.folderSession.adoptHint": "将文件夹作为只读来源添加到所选配置。媒体文件会保留在原处。",
     "profile.folderSession.temporary": "临时打开",
     "profile.folderSession.temporaryHint": "使用独立的临时配置打开文件夹。关闭时会丢弃此配置中的更改。",
+    "profile.folderSession.recheck": "重新检查",
     "profile.folderSession.discard": "丢弃并关闭",
     "profile.folderSession.discardHint": "要丢弃临时配置及其中的所有更改吗？媒体文件夹将保持原样。",
     "profile.startMedia.added": "已将媒体文件夹“{0}”添加为只读文件夹。MeowChan 正在浏览其中的内容。",

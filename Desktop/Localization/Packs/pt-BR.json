@@ -6150,6 +6150,7 @@
     "profile.folderSession.adoptHint": "Adicione a pasta ao perfil selecionado como fonte somente leitura. Os arquivos de mídia permanecem no lugar.",
     "profile.folderSession.temporary": "Abrir temporariamente",
     "profile.folderSession.temporaryHint": "Abra a pasta com um perfil temporário separado. As alterações nesse perfil serão descartadas ao fechá-lo.",
+    "profile.folderSession.recheck": "Verificar novamente",
     "profile.folderSession.discard": "Descartar e fechar",
     "profile.folderSession.discardHint": "Descartar o perfil temporário e todas as alterações nele? A pasta de mídia ficará intacta.",
     "profile.startMedia.added": "A pasta de mídia “{0}” foi adicionada como pasta somente leitura. O MeowChan está examinando-a agora.",
