@@ -163,7 +163,8 @@ internal static class WindowMaterialPolicy
     // necessary instead of changing theme text colours or exposing illegible text.
     internal static byte ContrastSafeAlpha(Color background, WindowMaterialPreferences settings, params Color[] foregrounds)
     {
-        int lo = (int)Math.Round(Math.Clamp(settings.Opacity, OpacityMinimum, OpacityMaximum) * 255 / 100d);
+        int lo = (int)Math.Round(Math.Clamp(settings.Opacity,
+            WindowMaterialPreferences.OpacityMinimum, WindowMaterialPreferences.OpacityMaximum) * 255 / 100d);
         int hi = 255;
         while (lo < hi)
         {
