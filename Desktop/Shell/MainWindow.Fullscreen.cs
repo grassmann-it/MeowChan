@@ -761,7 +761,7 @@ public partial class MainWindow
         if (DiagnosticsSegmentShown && !_largeReaderOpen) ids.Insert(0, "input.focus-diagnostics-search");
         if (_selectedPage == WorkspacePage.Archive && !_largeReaderOpen)
             ids.InsertRange(0, new[] { "input.focus-search", "archive.select-page", "menu.context-open",
-                "archive.previous-page", "archive.next-page", "export.open-all-results-html-dialog", "archive.delete-permanently" });
+                "archive.previous-page", "archive.next-page", "export.open-all-results-html-dialog" });
         if ((_largeReaderOpen || _selectedPage == WorkspacePage.Archive) && CanRunQuoteForward)
             ids.Insert(0, "reader.history-forward");
         // The Status page's commands are those of the segment it shows (diagnostics or statistics).
@@ -776,6 +776,7 @@ public partial class MainWindow
             "watch.check", "watch.retry-media"
         };
         ids.AddRange(CommandCatalog.All.Where(command => command.IsImplemented
+            && command.Id != "archive.delete-permanently"
             && (command.ExecutionContexts.Contains(activeContext) || command.ExecutionContexts.Contains("shell"))
             && (activeContext != "downloads" || (!downloadSelectionCommands.Contains(command.Id)
                 && (!IsDownloadsWatcherTab || !command.ExecutionContexts.Contains("downloads"))))
