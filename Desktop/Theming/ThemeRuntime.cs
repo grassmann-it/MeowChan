@@ -218,7 +218,11 @@ internal sealed class ThemeRuntimeHost
     private ResourceDictionary WithTokens(ThemePalette palette)
     {
         ResourceDictionary resources = ToDictionary(palette);
-        if (CurrentTokens(palette.Theme) is { } tokens) DesignTokenRuntime.WriteResources(resources, tokens);
+        if (CurrentTokens(palette.Theme) is { } tokens)
+        {
+            DesignTokenRuntime.WriteResources(resources, tokens);
+            ThemeRuntime.WriteOverlayShadows(resources, tokens.Elevation.E4Shadow);
+        }
         return resources;
     }
 
@@ -240,6 +244,16 @@ internal static class ThemeRuntime
     private static string s_motionSetting = MotionPolicy.System;
 
     internal static bool IsInstalled => s_host != null;
+
+    /// <summary>
+    /// D6: every own-surface popup shadow (menu, flyout, drop-down, suggestion, toast and the overlay seed) is the profile-resolved E4 shadow,
+    /// so Flat, Subtle and Standard change all of them at once. Nothing else in the application carries a shadow.
+    /// </summary>
+    internal static void WriteOverlayShadows(ResourceDictionary target, BoxShadows e4Shadow)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        foreach (string key in ThemePalette.ShadowKeys) target[key] = e4Shadow;
+    }
 
     /// <summary>Reads the built-in bases from the application's styles and applies them unchanged. Idempotent.</summary>
     internal static void Install(Application application)
