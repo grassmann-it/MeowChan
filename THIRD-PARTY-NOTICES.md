@@ -243,8 +243,8 @@ Joda.org (http://www.joda.org/).
 
 ## Desktop themes and controls (2026-10-22)
 
-The 1.0 desktop uses Semi.Avalonia and Semi.Avalonia.DataGrid 12.1.0.1,
-Irihi.Ursa and Irihi.Ursa.Themes.Semi 2.2.0, and their Irihi.Avalonia.Shared /
+The desktop uses Semi.Avalonia and Semi.Avalonia.DataGrid 12.1.0.2,
+Irihi.Ursa and Irihi.Ursa.Themes.Semi 2.3.1, and their Irihi.Avalonia.Shared /
 Irihi.Avalonia.Shared.Contracts 0.5.0 dependencies. The six resolved NuGet
 archives each declare MIT and contain a full LICENSE file. Those texts and
 original hashes appear below. Package author metadata is IRIHI Technology Co.,
@@ -321,30 +321,30 @@ proprietary theme assemblies are no longer dependencies or distributed assets.
 
 | Package | Version | License information | Package attribution |
 | --- | --- | --- | --- |
-| [Semi.Avalonia](https://www.nuget.org/packages/Semi.Avalonia/12.1.0.1) | 12.1.0.1 | MIT | Copyright (c) 2022 IRIHI Technology |
-| [Semi.Avalonia.DataGrid](https://www.nuget.org/packages/Semi.Avalonia.DataGrid/12.1.0.1) | 12.1.0.1 | MIT | Copyright (c) 2022 IRIHI Technology |
-| [Irihi.Ursa](https://www.nuget.org/packages/Irihi.Ursa/2.2.0) | 2.2.0 | MIT | Copyright (c) 2025 .NET Foundation and Contributors |
-| [Irihi.Ursa.Themes.Semi](https://www.nuget.org/packages/Irihi.Ursa.Themes.Semi/2.2.0) | 2.2.0 | MIT | Copyright (c) 2025 .NET Foundation and Contributors |
+| [Semi.Avalonia](https://www.nuget.org/packages/Semi.Avalonia/12.1.0.2) | 12.1.0.2 | MIT | Copyright (c) 2022 IRIHI Technology |
+| [Semi.Avalonia.DataGrid](https://www.nuget.org/packages/Semi.Avalonia.DataGrid/12.1.0.2) | 12.1.0.2 | MIT | Copyright (c) 2022 IRIHI Technology |
+| [Irihi.Ursa](https://www.nuget.org/packages/Irihi.Ursa/2.3.1) | 2.3.1 | MIT | Copyright (c) 2025 .NET Foundation and Contributors |
+| [Irihi.Ursa.Themes.Semi](https://www.nuget.org/packages/Irihi.Ursa.Themes.Semi/2.3.1) | 2.3.1 | MIT | Copyright (c) 2025 .NET Foundation and Contributors |
 | [Irihi.Avalonia.Shared](https://www.nuget.org/packages/Irihi.Avalonia.Shared/0.5.0) | 0.5.0 | MIT | Copyright (c) 2023 iriHi Technology |
 | [Irihi.Avalonia.Shared.Contracts](https://www.nuget.org/packages/Irihi.Avalonia.Shared.Contracts/0.5.0) | 0.5.0 | MIT | Copyright (c) 2023 iriHi Technology |
-| [Avalonia](https://www.nuget.org/packages/Avalonia/12.1.4) | 12.1.4 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia](https://www.nuget.org/packages/Avalonia/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
 | [Avalonia.Angle.Windows.Natives](https://www.nuget.org/packages/Avalonia.Angle.Windows.Natives/2.1.27548.20260419) | 2.1.27548.20260419 | BSD; bundled LICENSE | Copyright 2013-2026 © The AvaloniaUI Project |
 | [Avalonia.Controls.DataGrid](https://www.nuget.org/packages/Avalonia.Controls.DataGrid/12.1.2) | 12.1.2 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
-| [Avalonia.Desktop](https://www.nuget.org/packages/Avalonia.Desktop/12.1.4) | 12.1.4 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
-| [Avalonia.Fonts.Inter](https://www.nuget.org/packages/Avalonia.Fonts.Inter/12.1.4) | 12.1.4 | MIT wrapper; SIL OFL 1.1 fonts | Copyright 2013-2026 © The AvaloniaUI Project |
-| [Avalonia.FreeDesktop](https://www.nuget.org/packages/Avalonia.FreeDesktop/12.1.4) | 12.1.4 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
-| [Avalonia.FreeDesktop.AtSpi](https://www.nuget.org/packages/Avalonia.FreeDesktop.AtSpi/12.1.4) | 12.1.4 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
-| [Avalonia.HarfBuzz](https://www.nuget.org/packages/Avalonia.HarfBuzz/12.1.4) | 12.1.4 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
-| [Avalonia.Native](https://www.nuget.org/packages/Avalonia.Native/12.1.4) | 12.1.4 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
-| [Avalonia.Remote.Protocol](https://www.nuget.org/packages/Avalonia.Remote.Protocol/12.1.4) | 12.1.4 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
-| [Avalonia.Skia](https://www.nuget.org/packages/Avalonia.Skia/12.1.4) | 12.1.4 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
-| [Avalonia.Win32](https://www.nuget.org/packages/Avalonia.Win32/12.1.4) | 12.1.4 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
-| [Avalonia.X11](https://www.nuget.org/packages/Avalonia.X11/12.1.4) | 12.1.4 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.Desktop](https://www.nuget.org/packages/Avalonia.Desktop/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.Fonts.Inter](https://www.nuget.org/packages/Avalonia.Fonts.Inter/12.2.1) | 12.2.1 | MIT wrapper; SIL OFL 1.1 fonts | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.FreeDesktop](https://www.nuget.org/packages/Avalonia.FreeDesktop/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.FreeDesktop.AtSpi](https://www.nuget.org/packages/Avalonia.FreeDesktop.AtSpi/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.HarfBuzz](https://www.nuget.org/packages/Avalonia.HarfBuzz/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.Native](https://www.nuget.org/packages/Avalonia.Native/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.Remote.Protocol](https://www.nuget.org/packages/Avalonia.Remote.Protocol/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.Skia](https://www.nuget.org/packages/Avalonia.Skia/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.Win32](https://www.nuget.org/packages/Avalonia.Win32/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.X11](https://www.nuget.org/packages/Avalonia.X11/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
 | [HarfBuzzSharp](https://www.nuget.org/packages/HarfBuzzSharp/8.3.1.3) | 8.3.1.3 | MIT; additional upstream notices | © Microsoft Corporation. All rights reserved. |
 | [HarfBuzzSharp.NativeAssets.Linux](https://www.nuget.org/packages/HarfBuzzSharp.NativeAssets.Linux/8.3.1.3) | 8.3.1.3 | MIT; additional upstream notices | © Microsoft Corporation. All rights reserved. |
 | [HarfBuzzSharp.NativeAssets.macOS](https://www.nuget.org/packages/HarfBuzzSharp.NativeAssets.macOS/8.3.1.3) | 8.3.1.3 | MIT; additional upstream notices | © Microsoft Corporation. All rights reserved. |
 | [HarfBuzzSharp.NativeAssets.Win32](https://www.nuget.org/packages/HarfBuzzSharp.NativeAssets.Win32/8.3.1.3) | 8.3.1.3 | MIT; additional upstream notices | © Microsoft Corporation. All rights reserved. |
-| [MicroCom.Runtime](https://www.nuget.org/packages/MicroCom.Runtime/0.11.6) | 0.11.6 | MIT | Copyright 2021 © Nikita Tsukanov |
+| [MicroCom.Runtime](https://www.nuget.org/packages/MicroCom.Runtime/0.11.7) | 0.11.7 | MIT | Copyright 2021 © Nikita Tsukanov |
 | [Microsoft.Data.Sqlite](https://www.nuget.org/packages/Microsoft.Data.Sqlite/10.0.12) | 10.0.12 | MIT | © Microsoft Corporation. All rights reserved. |
 | [Microsoft.Data.Sqlite.Core](https://www.nuget.org/packages/Microsoft.Data.Sqlite.Core/10.0.12) | 10.0.12 | MIT | © Microsoft Corporation. All rights reserved. |
 | [Microsoft.Extensions.DependencyInjection](https://www.nuget.org/packages/Microsoft.Extensions.DependencyInjection/8.0.0) | 8.0.0 | MIT; additional upstream notices | © Microsoft Corporation. All rights reserved. |
@@ -500,10 +500,10 @@ SOFTWARE.
 
 ## Semi for Avalonia — MIT
 
-Source: [LICENSE in Semi.Avalonia 12.1.0.1](https://api.nuget.org/v3-flatcontainer/semi.avalonia/12.1.0.1/semi.avalonia.12.1.0.1.nupkg).
-The byte-identical LICENSE is also included in Semi.Avalonia.DataGrid 12.1.0.1.
+Source: [LICENSE in Semi.Avalonia 12.1.0.2](https://api.nuget.org/v3-flatcontainer/semi.avalonia/12.1.0.2/semi.avalonia.12.1.0.2.nupkg).
+The byte-identical LICENSE is also included in Semi.Avalonia.DataGrid 12.1.0.2.
 Original SHA-256: `ed829fc24561e453700d3b617321a1af37c5000d64ba4ae0085955eb87d6b688`.
-The NuSpec records [upstream commit dc75ad45](https://github.com/irihitech/Semi.Avalonia/tree/dc75ad45e3ab2c9cf99eefc23352a6767aeb47c6).
+The NuSpec records [upstream commit b9b91a69](https://github.com/irihitech/Semi.Avalonia/tree/b9b91a69778afb2ea152a8a9da45a83c4f63fc66).
 
 ````text
 MIT License
@@ -531,10 +531,10 @@ SOFTWARE.
 
 ## Ursa for Avalonia — MIT
 
-Source: [LICENSE in Irihi.Ursa 2.2.0](https://api.nuget.org/v3-flatcontainer/irihi.ursa/2.2.0/irihi.ursa.2.2.0.nupkg).
-The byte-identical LICENSE is also included in Irihi.Ursa.Themes.Semi 2.2.0.
+Source: [LICENSE in Irihi.Ursa 2.3.1](https://api.nuget.org/v3-flatcontainer/irihi.ursa/2.3.1/irihi.ursa.2.3.1.nupkg).
+The byte-identical LICENSE is also included in Irihi.Ursa.Themes.Semi 2.3.1.
 Original SHA-256: `9053c8a1145c94b994011631ba3bcd2b01645bd3a1828fae3c76a10e2361fb9d`.
-The NuSpec records [upstream commit 00fef728](https://github.com/irihitech/Ursa.Avalonia/tree/00fef728ce87cc8cbc9085f3162867daa1d57490).
+The NuSpec records [upstream commit 28d87a18](https://github.com/irihitech/Ursa.Avalonia/tree/28d87a18b056eb4d2ce74651b49d1e3b010c80a3).
 
 ````text
 MIT License
@@ -593,11 +593,11 @@ SOFTWARE.
 
 ## Avalonia — MIT
 
-Source: [licence.md](https://raw.githubusercontent.com/AvaloniaUI/Avalonia/2d79ba55fae1b1e71c69f93a668080c9029e6a31/licence.md).
+Source: [licence.md](https://raw.githubusercontent.com/AvaloniaUI/Avalonia/f82550b9cd828c89a362de308cf57e433b6f147f/licence.md).
 
 Original SHA-256: `213814d306090074d234d760239ff0f67eb9b8d20eefb4d5631bb39dbe0b769b`.
 
-The commit is recorded in the 12.1.4 package metadata. The package metadata additionally states: Copyright 2013-2026 © The AvaloniaUI Project.
+The commit is recorded in the 12.2.1 package metadata. The package metadata additionally states: Copyright 2013-2026 © The AvaloniaUI Project.
 
 ````text
 The MIT License (MIT)
@@ -1012,7 +1012,7 @@ Source: [LICENSE.txt](https://raw.githubusercontent.com/rsms/inter/0a5106e0b/LIC
 
 Original SHA-256: `4d7d9c95e7d7f2f0ebf76d5e0b344826b74e903a34028ee18ab54bb639e45906`.
 
-Avalonia.Fonts.Inter 12.1.4 embeds Inter fonts. The Inter-Regular.ttf at the package source commit reports Version 3.019;git-0a5106e0b, Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter), and SIL Open Font License 1.1. This font license is separate from the MIT license of the Avalonia assembly.
+Avalonia.Fonts.Inter 12.2.1 embeds Inter fonts. The Inter-Regular.ttf at the package source commit reports Version 3.019;git-0a5106e0b, Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter), and SIL Open Font License 1.1. This font license is separate from the MIT license of the Avalonia assembly.
 
 ````text
 Copyright (c) 2016-2020 The Inter Project Authors.
@@ -1219,11 +1219,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## MicroCom.Runtime — MIT
 
-Source: [LICENSE](https://raw.githubusercontent.com/kekekeks/MicroCom/76785efcafd91b5902fd19dd11145f6dd655b7b4/LICENSE).
+Source: [LICENSE](https://raw.githubusercontent.com/kekekeks/MicroCom/cd2fa3c89525fbe7b46bd13f9ec8c77bd829e815/LICENSE).
 
 Original SHA-256: `6ee769c9ac4dac9abb16b98b1341e9528ff9f4ab685481410d3376d14148f3a9`.
 
-MicroCom.Runtime 0.11.6 metadata declares MIT and Copyright 2021 © Nikita Tsukanov. Its metadata names this repository but does not pin a source commit; the license text is retrieved from the recorded upstream revision above.
+MicroCom.Runtime 0.11.7 metadata declares MIT and Copyright 2021 © Nikita Tsukanov. The package metadata records the upstream revision above.
 
 ````text
 MIT License
@@ -1255,7 +1255,7 @@ Source: [COPYING](https://raw.githubusercontent.com/tmds/Tmds.DBus/b4a7fed0b878f
 
 Original SHA-256: `aca3b49277abcc7886ccb2f115603a9f5b15fc3f96019a10c00f2974098b210c`.
 
-The commit is recorded in the [0.94.1 package metadata](https://api.nuget.org/v3-flatcontainer/tmds.dbus.protocol/0.94.1/tmds.dbus.protocol.nuspec); the package credits Tom Deseyn. The MIT license text and its original SHA-256 are unchanged from the previously recorded 0.21.3 package source. Version 0.94.1 is the transitive desktop dependency selected by Avalonia.FreeDesktop 12.1.4; it does not add a dependency to the standalone downloader library.
+The commit is recorded in the [0.94.1 package metadata](https://api.nuget.org/v3-flatcontainer/tmds.dbus.protocol/0.94.1/tmds.dbus.protocol.nuspec); the package credits Tom Deseyn. The MIT license text and its original SHA-256 are unchanged from the previously recorded 0.21.3 package source. Version 0.94.1 is also required by Avalonia.FreeDesktop 12.2.1; it does not add a dependency to the standalone downloader library.
 
 ````text
 Copyright 2006 Alp Toker <alp@atoker.com>

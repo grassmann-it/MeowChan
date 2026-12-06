@@ -11,7 +11,7 @@
     <RepositoryUrl>https://github.com/grassmann-it/MeowChan</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <!-- The pinned Avalonia 12.1.4 native state callback distinguishes fullscreen feedback from explicit restore requests. -->
+    <!-- The native Avalonia state callback distinguishes fullscreen feedback from explicit restore requests. -->
     <AvaloniaAccessUnstablePrivateApis>true</AvaloniaAccessUnstablePrivateApis>
     <PublishTrimmed>false</PublishTrimmed>
     <!-- Desktop archives contain runtime files and notices; API docs/symbols stay in developer builds. -->
@@ -36,15 +36,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Semi.Avalonia" Version="12.1.0.1" />
-    <PackageReference Include="Semi.Avalonia.DataGrid" Version="12.1.0.1" />
-    <PackageReference Include="Irihi.Ursa" Version="2.2.0" />
-    <PackageReference Include="Irihi.Ursa.Themes.Semi" Version="2.2.0" />
-    <PackageReference Include="Avalonia" Version="12.1.4" />
+    <PackageReference Include="Semi.Avalonia" Version="$(SemiAvaloniaVersion)" />
+    <PackageReference Include="Semi.Avalonia.DataGrid" Version="$(SemiAvaloniaVersion)" />
+    <PackageReference Include="Irihi.Ursa" Version="$(UrsaVersion)" />
+    <PackageReference Include="Irihi.Ursa.Themes.Semi" Version="$(UrsaVersion)" />
+    <PackageReference Include="Avalonia" Version="$(MeowChanAvaloniaVersion)" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
-    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="$(AvaloniaDataGridVersion)" />
+    <PackageReference Include="Avalonia.Desktop" Version="$(MeowChanAvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="$(MeowChanAvaloniaVersion)" />
     <PackageReference Include="LibVLCSharp.Avalonia" Version="3.10.2" />
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24"
                       Condition="'$(RuntimeIdentifier)' == 'win-x64' Or $([System.String]::Copy('$(RuntimeIdentifiers)').Contains('win-x64')) Or ('$(RuntimeIdentifier)' == '' And '$(RuntimeIdentifiers)' == '')" />
