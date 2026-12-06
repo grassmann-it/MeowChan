@@ -53,6 +53,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             ["post-filters.json"] = (1, 1, 1),
             ["reader-groups.json"] = (1, 1, 1),
             ["archive-searches.json"] = (1, 1, 1),
+            [SavedFilterStore.FileName] = (1, SavedFilterStore.Version, 0),
             ["media_rules.json"] = (1, 1, 1),
             [ManualImportCatalogStore.FileName] = (1, ManualImportCatalogStore.CurrentVersion, 1),
             ["export-history.json"] = (1, 1, 1),

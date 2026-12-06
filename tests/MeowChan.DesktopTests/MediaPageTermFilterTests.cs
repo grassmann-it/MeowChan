@@ -4,6 +4,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
@@ -59,6 +60,61 @@ public sealed class MediaPageTermFilterTests : IDisposable
         string text = MediaFilterQuery.Serialize(terms);
         Assert.Equal("booru:cat_ears -booru:comic queue:no", text);
         Assert.Equal(terms, MediaFilterQuery.Parse(text).Terms);
+    }
+
+    [Fact]
+    public void ArtistQueryDistinguishesCategoryAndVisibilityAndRoundTrips()
+    {
+        const string artist = "same_name";
+        string source = BooruMediaIdentity.Source;
+        BooruPostRecord Post(string id, BooruPostClaimTagCategory category, BooruPostClaimRating rating) => new(source, id,
+            new BooruPostClaim(source, id, BooruPostClaimPresence.Tags | BooruPostClaimPresence.Rating, Rating: rating,
+                Tags: [new BooruPostClaimTag(artist, category)]), DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
+
+        var filter = new BooruContentFilter(1, new(BooruPostClaimRating.General, string.Empty, []));
+        BooruCatalogSnapshot catalog = new(BooruCatalogSnapshot.ScopedIdentitySchemaVersion,
+            [Post("10", BooruPostClaimTagCategory.Artist, BooruPostClaimRating.General),
+             Post("11", BooruPostClaimTagCategory.General, BooruPostClaimRating.General),
+             Post("12", BooruPostClaimTagCategory.Artist, BooruPostClaimRating.Explicit)], [])
+        {
+            PresentationFilter = filter
+        };
+        MediaLibraryEntry a = Entry(1, "10"), b = Entry(2, "11"), hidden = Entry(3, "12");
+        MediaFilterTerm onlyArtist = Assert.Single(MediaFilterQuery.Parse("booru-artist:Same_Name").Terms);
+        Assert.Equal("booru-artist:same_name", MediaFilterQuery.Serialize([onlyArtist]));
+        var index = new MediaSourceTagIndexCache(artistsOnly: true).For(catalog);
+        Assert.Equal([a], MediaPageTermFilter.From([onlyArtist])!.Apply([a, b, hidden], null, MediaSourceTagIndex.From(catalog)));
+        Assert.Equal([a, b], MediaPageTermFilter.From([MediaFilterTerm.SourceTag(artist)])!
+            .Apply([a, b, hidden], null, MediaSourceTagIndex.From(catalog)));
+
+        var rows = ArtistOverviewSession.Build([a, b, hidden], MediaLibraryUserData.Unavailable,
+            new MediaContentBoundary(filter, () => catalog), index, default);
+        ArtistOverviewRow row = Assert.Single(rows);
+        Assert.Equal((artist, 1, onlyArtist), (row.Name, row.MediaCount, row.Filter));
+    }
+
+    [Fact]
+    public void AStoredKindQueryFindsLaterAssignmentsWithEitherArtistTag()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore tags = new(temp.Path, lease);
+        SavedFilterStore saved = new(temp.Path, lease);
+        saved.Save("Artists", "kind:artist");
+        TagId alice = tags.DefineWithKind("Alice", PrivateTagKind.Artist).Tag;
+        TagId bob = tags.DefineWithKind("Bob", PrivateTagKind.Artist).Tag;
+        MediaLibraryEntry a = Entry(1), b = Entry(2), general = Entry(3);
+        string query = Assert.Single(saved.Load().Filters).QueryText;
+        var terms = MediaFilterQuery.Parse(query).Terms;
+        Assert.Equal(query, MediaFilterQuery.Serialize(terms));
+        var pageFilter = MediaPageTermFilter.From(terms)!;
+        Assert.Empty(pageFilter.Apply([a, b, general], null, null, userData: new(tags.ReadSnapshot(), null, null)));
+
+        tags.SetThread(alice, a.Thread, true);
+        tags.SetThread(bob, b.Thread, true);
+        Assert.Equal([a, b], pageFilter.Apply([a, b, general], null, null,
+            userData: new(tags.ReadSnapshot(), null, null)));
+        Assert.Equal("kind:artist", Assert.Single(saved.Load().Filters).QueryText);
     }
 
     [Fact]

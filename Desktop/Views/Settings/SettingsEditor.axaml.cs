@@ -150,6 +150,8 @@ namespace MeowChan
         private decimal? _privateTagLimit;
         private decimal? _privateTagFileMiB;
         private decimal? _privateTagCustomKindLimit;
+        private decimal? _privateTagParentLimit;
+        private decimal? _savedMediaFilterLimit;
         private decimal? _mediaIndexCacheMiB;
         private decimal? _writerManifestCacheMiB;
         private decimal? _journalStartupCacheMiB;
@@ -415,8 +417,14 @@ namespace MeowChan
         public string PrivateTagFileMiBHint => Texts.T("budgets.privateTagFileHint");
         public decimal? PrivateTagFileMiB { get => _privateTagFileMiB; set => SetField(ref _privateTagFileMiB, value, nameof(PrivateTagFileMiB)); }
         public string PrivateTagCustomKindLimitLabel => Texts.T("budgets.privateTagCustomKinds");
+        public string PrivateTagParentLimitLabel => Texts.T("budgets.privateTagParentLimit");
+        public string SavedMediaFilterLimitLabel => Texts.T("budgets.savedMediaFilterLimit");
         public string PrivateTagCustomKindLimitHint => Texts.T("budgets.privateTagCustomKindsHint");
+        public string PrivateTagParentLimitHint => Texts.T("budgets.privateTagParentLimitHint");
+        public string SavedMediaFilterLimitHint => Texts.T("budgets.savedMediaFilterLimitHint");
         public decimal? PrivateTagCustomKindLimit { get => _privateTagCustomKindLimit; set => SetField(ref _privateTagCustomKindLimit, value, nameof(PrivateTagCustomKindLimit)); }
+        public decimal? PrivateTagParentLimit { get => _privateTagParentLimit; set => SetField(ref _privateTagParentLimit, value, nameof(PrivateTagParentLimit)); }
+        public decimal? SavedMediaFilterLimit { get => _savedMediaFilterLimit; set => SetField(ref _savedMediaFilterLimit, value, nameof(SavedMediaFilterLimit)); }
         public string MediaIndexCacheMiBLabel => Texts.T("budgets.mediaIndexCache");
         public string WriterManifestCacheMiBLabel => Texts.T("budgets.writerManifestCache");
         public string MediaIndexCacheMiBHint => Texts.T("budgets.mediaIndexCacheHint");
@@ -1150,6 +1158,8 @@ namespace MeowChan
                     nameof(BooruRetryAfterCooldownHoursLabel), nameof(BooruRetryAfterCooldownHoursHint), nameof(BooruRetryAfterCooldownHoursHelp),
                     nameof(PrivateTagLimitLabel), nameof(PrivateTagLimitHint), nameof(PrivateTagLimitHelp),
                     nameof(PrivateTagCustomKindLimitLabel), nameof(PrivateTagCustomKindLimitHint), nameof(PrivateTagCustomKindLimitHelp),
+                    nameof(PrivateTagParentLimitLabel), nameof(PrivateTagParentLimitHint), nameof(PrivateTagParentLimitHelp),
+                    nameof(SavedMediaFilterLimitLabel), nameof(SavedMediaFilterLimitHint), nameof(SavedMediaFilterLimitHelp),
                     nameof(ProfileRegistryLimitLabel), nameof(ProfileRegistryLimitHint), nameof(ProfileRegistryLimitHelp), nameof(ProfileFolderLabel), nameof(ProfileFolderHint), nameof(ProfileFolderOpenLabel),
                     nameof(PrivateTagFileMiBLabel), nameof(PrivateTagFileMiBHint), nameof(PrivateTagFileMiBHelp), nameof(MediaIndexCacheMiBLabel), nameof(MediaIndexCacheMiBHint), nameof(MediaIndexCacheMiBHelp), nameof(WriterManifestCacheMiBLabel), nameof(WriterManifestCacheMiBHint), nameof(WriterManifestCacheMiBHelp), nameof(JournalStartupCacheMiBLabel), nameof(JournalStartupCacheMiBHint), nameof(JournalStartupCacheMiBHelp), nameof(FavoriteEntryLimitLabel), nameof(FavoriteEntryLimitHint), nameof(FavoriteEntryLimitHelp), nameof(FavoriteFileLimitMiBLabel), nameof(FavoriteFileLimitMiBHint), nameof(FavoriteFileLimitMiBHelp), nameof(PostBookmarkLimitLabel), nameof(PostBookmarkLimitHint), nameof(PostBookmarkLimitHelp), nameof(SavedSearchLimitLabel), nameof(SavedSearchLimitHint), nameof(SavedSearchLimitHelp), nameof(ReaderGroupLimitLabel), nameof(ReaderGroupLimitHint), nameof(ReaderGroupLimitHelp), nameof(SourcesWatchPreviewRowsLabel), nameof(SourcesWatchPreviewRowsHint), nameof(SourcesWatchPreviewRowsHelp), nameof(ExportConfirmFilesLabel), nameof(ExportConfirmFilesHint), nameof(ExportConfirmFilesHelp), nameof(ExportConfirmGiBLabel), nameof(ExportConfirmGiBHint), nameof(ExportConfirmGiBHelp), nameof(PosterCacheLimitMiBLabel), nameof(PosterCacheLimitMiBHint), nameof(PosterCacheLimitMiBHelp), nameof(PosterCacheFileLimitLabel), nameof(PosterCacheFileLimitHint), nameof(PosterCacheFileLimitHelp), nameof(AudioProbeCacheLimitMiBLabel), nameof(AudioProbeCacheLimitMiBHint), nameof(AudioProbeCacheLimitMiBHelp), nameof(AudioProbeCacheEntriesLabel), nameof(AudioProbeCacheEntriesHint), nameof(AudioProbeCacheEntriesHelp), nameof(ThumbnailCacheTilesLabel), nameof(ThumbnailCacheTilesHint), nameof(ThumbnailCacheTilesHelp), nameof(GalleryImageCacheMiBLabel), nameof(GalleryImageCacheMiBHint), nameof(GalleryImageCacheMiBHelp), nameof(GalleryPreloadAheadLabel), nameof(GalleryPreloadAheadHint), nameof(GalleryPreloadAheadHelp), nameof(GalleryPreloadBehindLabel), nameof(GalleryPreloadBehindHint), nameof(GalleryPreloadBehindHelp), nameof(ImageTileDiskCacheMiBLabel), nameof(ImageTileDiskCacheMiBHint), nameof(ImageTileDiskCacheMiBHelp), nameof(PixelBufferReleaseSecondsLabel), nameof(PixelBufferReleaseSecondsHint), nameof(PixelBufferReleaseSecondsHelp), nameof(ClipboardUrlLimitLabel), nameof(ClipboardUrlLimitHint), nameof(ClipboardUrlLimitHelp), nameof(ClipboardTextLimitKiBLabel), nameof(ClipboardTextLimitKiBHint), nameof(ClipboardTextLimitKiBHelp), nameof(ImportMaxFilesPerBatchLabel), nameof(ImportMaxFilesPerBatchHint), nameof(ImportMaxFilesPerBatchHelp), nameof(ImportMaxBatchGiBLabel), nameof(ImportMaxBatchGiBHint), nameof(ImportMaxBatchGiBHelp), nameof(ImportMaxFileMiBLabel), nameof(ImportMaxFileMiBHint), nameof(ImportMaxFileMiBHelp), nameof(ImportMaxTotalFilesLabel), nameof(ImportMaxTotalFilesHint), nameof(ImportMaxTotalFilesHelp), nameof(ImportCatalogLimitMiBLabel), nameof(ImportCatalogLimitMiBHint), nameof(ImportCatalogLimitMiBHelp), nameof(ImportMaxTagsPerBatchLabel), nameof(ImportMaxTagsPerBatchHint), nameof(ImportMaxTagsPerBatchHelp), nameof(ImportMaxBatchesLabel), nameof(ImportMaxBatchesHint), nameof(ImportMaxBatchesHelp), nameof(MediaIndexMaxEntriesLabel), nameof(MediaIndexMaxEntriesHint), nameof(MediaIndexMaxEntriesHelp), nameof(MediaIndexMaxThreadsLabel), nameof(MediaIndexMaxThreadsHint), nameof(MediaIndexMaxThreadsHelp), nameof(ListsGroupLabel), nameof(PreviewsGroupLabel), nameof(ImportGroupLabel), nameof(SettingsTitle), nameof(SettingsSubtitle), nameof(DownloadsTitle),
                     nameof(InterfaceTitle), nameof(ReadingMediaTitle), nameof(ReadingFontSizeLabel), nameof(ReaderPostWidthLabel), nameof(ReaderPostWidthHint), nameof(VideoAutoplayLabel),
@@ -1529,6 +1539,8 @@ namespace MeowChan
                 candidate.PrivateTagLimit = GetInteger(PrivateTagLimit, PrivateTagLimitLabel, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit);
                 candidate.PrivateTagFileLimitMiB = GetInteger(PrivateTagFileMiB, PrivateTagFileMiBLabel, Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB);
                 candidate.PrivateTagCustomKindLimit = GetInteger(PrivateTagCustomKindLimit, PrivateTagCustomKindLimitLabel, Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum);
+                candidate.PrivateTagParentLimit = GetInteger(PrivateTagParentLimit, PrivateTagParentLimitLabel, Config.PrivateTagParentMinimum, Config.PrivateTagParentMaximum);
+                candidate.SavedMediaFilterLimit = GetInteger(SavedMediaFilterLimit, SavedMediaFilterLimitLabel, Config.SavedMediaFilterMinimum, Config.SavedMediaFilterMaximum);
                 candidate.MediaIndexCacheLimitMiB = GetInteger(MediaIndexCacheMiB, MediaIndexCacheMiBLabel, Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB);
                 candidate.JournalStartupCacheMiB = GetInteger(JournalStartupCacheMiB, JournalStartupCacheMiBLabel, Persistence.WorkStateStore.JournalStartupCacheMinMiB, Persistence.WorkStateStore.JournalStartupCacheMaxMiB);
                 candidate.FavoriteEntryLimit = GetInteger(FavoriteEntryLimit, FavoriteEntryLimitLabel, Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum);

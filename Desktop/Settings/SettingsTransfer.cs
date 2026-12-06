@@ -409,6 +409,8 @@ public static class SettingsTransfer
             PrivateTagLimit = source.PrivateTagLimit,
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB,
             PrivateTagCustomKindLimit = source.PrivateTagCustomKindLimit,
+            PrivateTagParentLimit = source.PrivateTagParentLimit,
+            SavedMediaFilterLimit = source.SavedMediaFilterLimit,
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB,
             WriterManifestCacheMiB = source.WriterManifestCacheMiB,
             JournalStartupCacheMiB = source.JournalStartupCacheMiB,

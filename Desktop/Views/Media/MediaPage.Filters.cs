@@ -510,9 +510,9 @@ public sealed partial class MediaPage
     {
         if (term.Field == MediaFilterField.Tag) return ToggleTagFilter(Guid.Parse(term.Value));
         IReadOnlyList<MediaFilterTerm> next = MediaFilterTermSet.Toggled(_terms.ToArray(), term);
-        // MP4: a source tag that switches lists counts against the tags-per-list limit of its new list.
-        if (term.Field is MediaFilterField.SourceTag or MediaFilterField.SourceCategory && _terms.FirstOrDefault(other => MediaFilterTermSet.Identity(other) == MediaFilterTermSet.Identity(term)) is { } held
-            && SourceTagRefusal(held.Toggled()) is { } limit)
+        // A tag, artist or kind term that switches lists counts against its new list.
+        if (_terms.FirstOrDefault(other => MediaFilterTermSet.Identity(other) == MediaFilterTermSet.Identity(term)) is { } held
+            && TagListTermRefusal(held.Toggled()) is { } limit)
         {
             ShowFilterError(limit);
             return limit;

@@ -399,6 +399,8 @@ public partial class SettingsEditor
         PrivateTagLimit = defaults.PrivateTagLimit;
         PrivateTagFileMiB = defaults.PrivateTagFileLimitMiB;
         PrivateTagCustomKindLimit = defaults.PrivateTagCustomKindLimit;
+        PrivateTagParentLimit = defaults.PrivateTagParentLimit;
+        SavedMediaFilterLimit = defaults.SavedMediaFilterLimit;
         MediaIndexCacheMiB = defaults.MediaIndexCacheLimitMiB;
         JournalStartupCacheMiB = defaults.JournalStartupCacheMiB;
         ClipboardUrlLimit = defaults.ClipboardUrlLimit;
@@ -408,6 +410,8 @@ public partial class SettingsEditor
         ResetGroupNumber(PrivateTagLimitInput, defaults.PrivateTagLimit);
         ResetGroupNumber(PrivateTagFileMiBInput, defaults.PrivateTagFileLimitMiB);
         ResetGroupNumber(PrivateTagCustomKindLimitInput, defaults.PrivateTagCustomKindLimit);
+        ResetGroupNumber(PrivateTagParentLimitInput, defaults.PrivateTagParentLimit);
+        ResetGroupNumber(SavedMediaFilterLimitInput, defaults.SavedMediaFilterLimit);
         ResetGroupNumber(MediaIndexCacheMiBInput, defaults.MediaIndexCacheLimitMiB);
         ResetGroupNumber(JournalStartupCacheMiBInput, defaults.JournalStartupCacheMiB);
         ResetGroupNumber(ClipboardUrlLimitInput, defaults.ClipboardUrlLimit);

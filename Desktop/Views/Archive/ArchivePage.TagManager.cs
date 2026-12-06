@@ -22,6 +22,9 @@ public partial class ArchivePage
     private Func<CancellationToken, Task<LocalMediaTagInspection?>>? _inspectLocalTagOrphans;
     private Func<IReadOnlyCollection<PrivateLocalMediaTagAssignment>, long, CancellationToken, Task<PrivateTagCommit>>? _removeLocalTagOrphans;
     private TagMergeCommands? _tagMergeCommands;
+    private TagParentCommands? _tagParentCommands;
+    internal Func<CancellationToken, Task<IReadOnlyList<ArtistOverviewRow>>>? ReadArtistOverview { get; set; }
+    internal Action<MediaFilterTerm>? ArtistFilterRequested { get; set; }
     private bool _tagManagerOpen;
     internal TagManagerDialog? TagManagerWindow { get; private set; }
     internal Task TagManagerTask { get; private set; } = Task.CompletedTask;
@@ -42,10 +45,12 @@ public partial class ArchivePage
             || owner.OwnedWindows.Any(child => child.IsVisible)) return;
         _tagManagerOpen = true;
         UpdateTagManagerActions(); UpdateHashSearchAction();
+        MediaFilterTerm? artistFilter = null;
         try
         {
             TagManagerDialog dialog = new(new TagManagerSession(_loadPrivateTags!, _renamePrivateTag!, _deletePrivateTag!,
-                _inspectLocalTagOrphans, _removeLocalTagOrphans, _tagMergeCommands, deleteMany: _deletePrivateTags, scopeThread: scopeThread))
+                _inspectLocalTagOrphans, _removeLocalTagOrphans, _tagMergeCommands, deleteMany: _deletePrivateTags, scopeThread: scopeThread, parents: _tagParentCommands),
+                ReadArtistOverview, _lifetime.Token)
             {
                 Width = Math.Max(340, Math.Min(520, owner.ClientSize.Width - 32)),
                 Height = Math.Max(360, Math.Min(560, owner.ClientSize.Height - 32))
@@ -54,6 +59,7 @@ public partial class ArchivePage
             using CancellationTokenRegistration ending = _lifetime.Token.Register(() =>
                 Dispatcher.UIThread.Post(dialog.CloseForLifetime));
             await dialog.ShowDialog(owner);
+            artistFilter = dialog.ArtistFilter;
         }
         catch (Exception error) { if (!_ended) Message(error.Message); }
         finally
@@ -68,6 +74,7 @@ public partial class ArchivePage
                 if (origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }) origin.Focus();
             }
         }
+        if (!_ended && artistFilter is not null) ArtistFilterRequested?.Invoke(artistFilter);
     }
 
     // The large reader hosts the reader pane in the main window's reader host; the page itself is then hidden or

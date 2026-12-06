@@ -533,6 +533,12 @@ namespace MeowChan
         public int PrivateTagCustomKindLimit { get; set; } = Tags.PrivateTagLimits.DefaultCustomKindLimit;
         internal const int PrivateTagCustomKindMinimum = Tags.PrivateTagLimits.MinimumCustomKindLimit;
         internal const int PrivateTagCustomKindMaximum = Tags.PrivateTagLimits.MaximumCustomKindLimit;
+        public int PrivateTagParentLimit { get; set; } = Tags.PrivateTagLimits.DefaultMaximumParentsPerTag;
+        internal const int PrivateTagParentMinimum = Tags.PrivateTagLimits.MinimumMaximumParentsPerTag;
+        internal const int PrivateTagParentMaximum = Tags.PrivateTagLimits.MaximumMaximumParentsPerTag;
+        public int SavedMediaFilterLimit { get; set; } = Tags.SavedFilterStore.DefaultMaximumSavedFilters;
+        internal const int SavedMediaFilterMinimum = Tags.SavedFilterStore.MinimumMaximumSavedFilters;
+        internal const int SavedMediaFilterMaximum = Tags.SavedFilterStore.MaximumMaximumSavedFilters;
         /// <summary>
         /// Write limit of the saved media page index (cache/media-index-v1.json) in MiB. A larger index is not saved and the
         /// page says so; lowering the limit deletes nothing and a larger saved index stays readable up to the fixed ceiling.
@@ -2403,6 +2409,10 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(PrivateTagFileLimitMiB), "The own tag file limit must be between 8 and 128 MiB.");
             if (PrivateTagCustomKindLimit is < PrivateTagCustomKindMinimum or > PrivateTagCustomKindMaximum)
                 throw new ArgumentOutOfRangeException(nameof(PrivateTagCustomKindLimit));
+            if (PrivateTagParentLimit is < PrivateTagParentMinimum or > PrivateTagParentMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PrivateTagParentLimit));
+            if (SavedMediaFilterLimit is < SavedMediaFilterMinimum or > SavedMediaFilterMaximum)
+                throw new ArgumentOutOfRangeException(nameof(SavedMediaFilterLimit));
             if (WriterManifestCacheMiB is < Storage.MediaStore.WriterManifestCacheMinMiB or > Storage.MediaStore.WriterManifestCacheMaxMiB)
                 throw new ArgumentOutOfRangeException(nameof(WriterManifestCacheMiB));
             if (JournalStartupCacheMiB is < WorkStateStore.JournalStartupCacheMinMiB or > WorkStateStore.JournalStartupCacheMaxMiB)
@@ -2853,6 +2863,8 @@ namespace MeowChan
                 PrivateTagLimit = PrivateTagLimit,
                 PrivateTagFileLimitMiB = PrivateTagFileLimitMiB,
                 PrivateTagCustomKindLimit = PrivateTagCustomKindLimit,
+                PrivateTagParentLimit = PrivateTagParentLimit,
+                SavedMediaFilterLimit = SavedMediaFilterLimit,
                 MediaIndexCacheLimitMiB = MediaIndexCacheLimitMiB,
                 WriterManifestCacheMiB = WriterManifestCacheMiB,
                 JournalStartupCacheMiB = JournalStartupCacheMiB,
@@ -3328,6 +3340,8 @@ namespace MeowChan
             PrivateTagLimit = source.PrivateTagLimit;
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB;
             PrivateTagCustomKindLimit = source.PrivateTagCustomKindLimit;
+            PrivateTagParentLimit = source.PrivateTagParentLimit;
+            SavedMediaFilterLimit = source.SavedMediaFilterLimit;
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
             WriterManifestCacheMiB = source.WriterManifestCacheMiB;
             JournalStartupCacheMiB = source.JournalStartupCacheMiB;
@@ -3709,6 +3723,8 @@ namespace MeowChan
             PrivateTagLimit = source.PrivateTagLimit;
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB;
             PrivateTagCustomKindLimit = source.PrivateTagCustomKindLimit;
+            PrivateTagParentLimit = source.PrivateTagParentLimit;
+            SavedMediaFilterLimit = source.SavedMediaFilterLimit;
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
             WriterManifestCacheMiB = source.WriterManifestCacheMiB;
             JournalStartupCacheMiB = source.JournalStartupCacheMiB;

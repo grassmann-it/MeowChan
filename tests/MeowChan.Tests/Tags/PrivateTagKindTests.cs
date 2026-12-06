@@ -135,6 +135,47 @@ public sealed class PrivateTagKindTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void FirstParentLinkUpgradesV5WithoutLosingAnyV5Fields()
+    {
+        using TempDirectory temp = new();
+        string path = Path.Combine(temp.Path, PrivateTagStore.FileName);
+        string backup = Path.Combine(temp.Path, PrivateTagStore.PreHierarchyBackupFileName);
+        File.WriteAllText(path, Legacy(4).ToJsonString());
+
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        PrivateTagStoreSnapshot initial = store.ReadSnapshot();
+        TagId child = initial.Tags[0].Id;
+        TagId parent = initial.Tags[1].Id;
+        store.SetKind(child, PrivateTagKind.Artist);
+        var (kind, _) = store.CreateCustomKind("Attribution");
+        store.SetKind(parent, kind);
+        byte[] v5 = File.ReadAllBytes(path);
+        Assert.Equal(5, store.ReadSnapshot().FormatVersion);
+        Assert.Empty(store.ReadSnapshot().ParentLinks);
+        Assert.Equal(v5, File.ReadAllBytes(path));
+        Assert.False(File.Exists(backup));
+
+        store.AddParent(child, parent);
+
+        PrivateTagStoreSnapshot v6 = new PrivateTagStore(temp.Path, lease).ReadSnapshot();
+        Assert.Equal(6, v6.FormatVersion);
+        Assert.Equal(parent, Assert.Single(v6.ParentsOf(child)));
+        Assert.Equal(child, v6.Resolve("former name", out _)!.Id);
+        Assert.Equal(child, Assert.Single(v6.TagsOfKind(PrivateTagKind.Artist)).Id);
+        Assert.Equal(parent, Assert.Single(v6.TagsOfKind(kind)).Id);
+        JsonObject before = JsonNode.Parse(v5)!.AsObject();
+        JsonObject after = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
+        foreach (var (name, value) in before)
+            if (name is not ("Version" or "Revision")) Assert.True(JsonNode.DeepEquals(value, after[name]), name);
+        Assert.Equal(new ProfilePartFormat(6, "1.2.0", "1.2.0"), ProfileManifest.Inspect(lease)[PrivateTagStore.FileName]);
+        Assert.Equal(v5, File.ReadAllBytes(path + ".bak"));
+        store.RemoveParent(child, parent);
+        Assert.Equal(6, store.ReadSnapshot().FormatVersion);
+        Assert.Equal(v5, File.ReadAllBytes(backup));
+    }
+
+    [Fact]
     public void CustomKindRenameKeepsStableIdentityAndLowerLimitDoesNotDeleteOrBlockExistingKinds()
     {
         using TempDirectory temp = new();

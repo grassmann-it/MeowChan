@@ -149,6 +149,17 @@ public partial class MainWindow
                     _rulesPage?.EditScope(Rules.MediaRuleScope.ForThread(id.Source, id.Board, id.Thread!));
             }
         };
+        ArchivePage.ReadArtistOverview = token =>
+        {
+            EnsureMediaPage();
+            return _mediaPage is { } page ? page.ReadArtistOverviewAsync(token)
+                : Task.FromCanceled<IReadOnlyList<ArtistOverviewRow>>(new System.Threading.CancellationToken(true));
+        };
+        ArchivePage.ArtistFilterRequested = term =>
+        {
+            if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
+            if (NavigateWorkspace(WorkspacePage.Media)) _mediaPage?.ShowArtistInMedia(term);
+        };
         ArchivePage.ShowThreadInMediaRequested = ShowThreadInMedia; // QW-A #7: the archive list's and the reader's thread menus
         ArchivePage.ShowThreadsInMediaRequested = ShowThreadsInMedia; // several threads at once: a selection, or all results of the search
         ArchivePage.SelectionDetailsRequested = id =>

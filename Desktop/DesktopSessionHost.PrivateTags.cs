@@ -26,6 +26,7 @@ internal sealed partial class DesktopSessionHost
 {
     private readonly object _privateTagsSync = new();
     private PrivateTagStore? _privateTagStore;
+    private SavedFilterStore? _savedFilterStore;
     // Write limits from Settings, shared by every tag store instance of this profile (including media tag carry-over).
     private readonly PrivateTagLimits _privateTagLimits = new();
     private PrivateTagLoadSnapshot _publishedPrivateTags = new(PrivateTagLoadState.Unavailable, null, "Private tags are loading.");
@@ -39,6 +40,9 @@ internal sealed partial class DesktopSessionHost
         _privateTagLimits.TagLimit = Config.PrivateTagLimit;
         _privateTagLimits.DocumentLimitBytes = (long)Config.PrivateTagFileLimitMiB * 1024 * 1024;
         _privateTagLimits.CustomKindLimit = Config.PrivateTagCustomKindLimit;
+        _privateTagLimits.MaximumParentsPerTag = Config.PrivateTagParentLimit;
+        lock (_privateTagsSync)
+            if (_savedFilterStore is { } saved) saved.MaximumSavedFilters = Config.SavedMediaFilterLimit;
     }
 
     /// <summary>The own-tag write limits the profile's tag store currently enforces (diagnostics, tests).</summary>
@@ -48,6 +52,25 @@ internal sealed partial class DesktopSessionHost
     {
         lock (_privateTagsSync) return _privateTagStore ??= new(_profileLease.ProfileDirectory, _profileLease, _privateTagLimits);
     }
+
+    private SavedFilterStore EnsureSavedFilterStore()
+    {
+        lock (_privateTagsSync)
+            return _savedFilterStore ??= new(_profileLease.ProfileDirectory, _profileLease)
+            {
+                MaximumSavedFilters = Config.SavedMediaFilterLimit
+            };
+    }
+
+    internal SavedFilterSnapshot GetSavedFilters() => EnsureSavedFilterStore().Load();
+
+    internal Task<SavedFilterSnapshot> SaveMediaFilterAsync(string name, string queryText, bool anyTags,
+        CancellationToken token = default) => RunInteractiveWithAdmissionAsync(nameof(SaveMediaFilterAsync), "filter",
+        admission => Task.Run(() => EnsureSavedFilterStore().SaveAdmitted(name, queryText, anyTags, admission, token), token));
+
+    internal Task<SavedFilterSnapshot> DeleteMediaFilterAsync(Guid id,
+        CancellationToken token = default) => RunInteractiveWithAdmissionAsync(nameof(DeleteMediaFilterAsync), id.ToString("D"),
+        admission => Task.Run(() => EnsureSavedFilterStore().DeleteAdmitted(id, admission, token), token));
 
     private void AdoptRelocatedPrivateTags(PrivateTagStoreSnapshot snapshot)
     {
@@ -123,6 +146,16 @@ internal sealed partial class DesktopSessionHost
         CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(RenamePrivateTagAsync), tag.Value.ToString("N"),
             admission => MutatePrivateTagsAsync(store => store.RenameAdmitted(tag, name, admission, expectedRevision, token), token));
+
+    internal Task<PrivateTagCommit> AddPrivateTagParentAsync(TagId child, TagId parent, long expectedRevision,
+        CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(AddPrivateTagParentAsync), child.Value.ToString("N"),
+            admission => MutatePrivateTagsAsync(store => store.AddParentAdmitted(child, parent, admission, expectedRevision, token), token));
+
+    internal Task<PrivateTagCommit> RemovePrivateTagParentAsync(TagId child, TagId parent, long expectedRevision,
+        CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(RemovePrivateTagParentAsync), child.Value.ToString("N"),
+            admission => MutatePrivateTagsAsync(store => store.RemoveParentAdmitted(child, parent, admission, expectedRevision, token), token));
 
     /// <summary>Idempotent thread membership; media of the thread are not tagged.</summary>
     internal Task<PrivateTagCommit> SetThreadTagAsync(TagId tag, ResourceId thread, bool assigned,

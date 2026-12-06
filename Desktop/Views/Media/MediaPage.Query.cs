@@ -175,7 +175,7 @@ public sealed partial class MediaPage
         // Queue/source-tag terms are applied by MediaPage after the core filter. Their local-read
         // availability is deliberately handled by Present, not by query admission; they do not make
         // an otherwise empty own-tag filter invalid.
-        if (SourceTagRefusal(term, terms) != null) return MediaFilterQueryProblem.TooManyTags; // MP4: the same tags-per-list limit
+        if (TagListTermRefusal(term, terms) != null) return MediaFilterQueryProblem.TooManyTags; // MP4: the same tags-per-list limit
         if (MediaFilterTerms.IsPageTerm(term)) return null;
         // SP5: the configured tags-per-list limit is checked only for the list the term grows; the ceiling guards the filter itself.
         if (term.Field == MediaFilterField.Tag && TagTermCount(next, term.Exclude) > Math.Max(TagTermCount(terms, term.Exclude), ArchiveTagFilterTagsPerListPreference))
@@ -199,7 +199,7 @@ public sealed partial class MediaPage
     /// <summary>The names the query reads and writes, from the language pack, the own tags and the index (read once per call).</summary>
     private MediaFilterQueryVocabulary QueryVocabulary() => QueryVocabulary(out _);
 
-    private MediaFilterQueryVocabulary QueryVocabulary(out Func<ResourceId, string?> threadTitle)
+    private MediaFilterQueryVocabulary QueryVocabulary(out Func<ResourceId, string?> threadTitle, bool localized = true)
     {
         PrivateTagStoreSnapshot? tags = _userData.TagSnapshot;
         MediaPersonSnapshot? people = _userData.PersonSnapshot;
@@ -221,8 +221,10 @@ public sealed partial class MediaPage
         threadTitle = thread => entries.FirstOrDefault(entry => entry.Thread == thread)?.ThreadTitle;
         return new MediaFilterQueryVocabulary
         {
-            Aliases = _queryAliases ??= MediaFilterQueryVocabulary.AliasesFrom(key => Texts.T(key)),
-            ScopeAliases = _queryScopeAliases ??= MediaFilterQueryVocabulary.ScopeAliasesFrom(key => Texts.T(key)),
+            Aliases = localized
+                ? (_queryAliases ??= MediaFilterQueryVocabulary.AliasesFrom(key => Texts.T(key))) : MediaFilterQueryVocabulary.Empty.Aliases,
+            ScopeAliases = localized
+                ? (_queryScopeAliases ??= MediaFilterQueryVocabulary.ScopeAliasesFrom(key => Texts.T(key))) : MediaFilterQueryVocabulary.Empty.ScopeAliases,
             FindPeople = name => people?.Resolve(name).Select(person => person.PersonId).ToArray(),
             FindTag = name =>
             {
@@ -234,9 +236,14 @@ public sealed partial class MediaPage
             // A held chip may still name a merged-away tag: show (and serialise) the tag it stands for.
             TagName = id => tags?.ResolveId(new TagId(id)) is { } current ? tags.Find(current)?.Name.Display : null,
             FindSource = text => sources.Value.FirstOrDefault(source => string.Equals(source, text, StringComparison.OrdinalIgnoreCase))
-                ?? sources.Value.FirstOrDefault(source => string.Equals(SourceLabel(source), text, StringComparison.OrdinalIgnoreCase)),
+                ?? (localized ? sources.Value.FirstOrDefault(source => string.Equals(SourceLabel(source), text, StringComparison.OrdinalIgnoreCase)) : null),
             FindBoards = board => boards.Value.Where(pair => string.Equals(pair.Board, board, StringComparison.OrdinalIgnoreCase)).ToArray(),
-            FindThreads = number => threads.Value.TryGetValue(number, out List<ResourceId>? list) ? list : Array.Empty<ResourceId>()
+            FindThreads = number => threads.Value.TryGetValue(number, out List<ResourceId>? list) ? list : Array.Empty<ResourceId>(),
+            FindKind = key =>
+            {
+                if (!PrivateTagKind.TryParse(key.ToLowerInvariant(), out PrivateTagKind kind)) return null;
+                return !kind.IsCustom || tags?.CustomKinds.Any(item => item.Id == kind) == true ? kind : null;
+            }
         };
     }
 

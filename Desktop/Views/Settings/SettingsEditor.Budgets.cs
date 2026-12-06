@@ -28,6 +28,8 @@ public partial class SettingsEditor
         PrivateTagLimit = config.PrivateTagLimit;
         PrivateTagFileMiB = config.PrivateTagFileLimitMiB;
         PrivateTagCustomKindLimit = config.PrivateTagCustomKindLimit;
+        PrivateTagParentLimit = config.PrivateTagParentLimit;
+        SavedMediaFilterLimit = config.SavedMediaFilterLimit;
         MediaIndexCacheMiB = config.MediaIndexCacheLimitMiB;
         JournalStartupCacheMiB = config.JournalStartupCacheMiB;
         FavoriteEntryLimit = config.FavoriteEntryLimit;
@@ -83,6 +85,8 @@ public partial class SettingsEditor
         ResetNumber(PrivateTagLimitInput, config.PrivateTagLimit);
         ResetNumber(PrivateTagFileMiBInput, config.PrivateTagFileLimitMiB);
         ResetNumber(PrivateTagCustomKindLimitInput, config.PrivateTagCustomKindLimit);
+        ResetNumber(PrivateTagParentLimitInput, config.PrivateTagParentLimit);
+        ResetNumber(SavedMediaFilterLimitInput, config.SavedMediaFilterLimit);
         ResetNumber(MediaIndexCacheMiBInput, config.MediaIndexCacheLimitMiB);
         ResetNumber(JournalStartupCacheMiBInput, config.JournalStartupCacheMiB);
         ResetNumber(FavoriteEntryLimitInput, config.FavoriteEntryLimit);

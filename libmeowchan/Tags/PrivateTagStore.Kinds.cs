@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -12,6 +13,10 @@ internal sealed partial class PrivateTagStoreSnapshot
 {
     private Dictionary<PrivateTagKind, IReadOnlyList<PrivateTagDefinition>>? _byKind;
     private object? _kindIndexLock;
+    private ConcurrentDictionary<PrivateTagKind, IReadOnlySet<Guid>>? _idsByKind;
+
+    internal IReadOnlySet<Guid> TagIdsOfKind(PrivateTagKind kind) =>
+        LazyInitializer.EnsureInitialized(ref _idsByKind).GetOrAdd(kind, key => TagsOfKind(key).Select(tag => tag.Id.Value).ToHashSet());
 
     /// <summary>Definitions of this kind, in vocabulary order; does not enumerate or resolve media.</summary>
     internal IReadOnlyList<PrivateTagDefinition> TagsOfKind(PrivateTagKind kind)
@@ -158,16 +163,16 @@ internal sealed partial class PrivateTagStore
         writer.WriteEndArray();
     }
 
-    private void KeepPreKindBackup(byte[] prior, CancellationToken token)
+    private void KeepUpgradeBackup(string fileName, int newVersion, byte[] prior, CancellationToken token)
     {
-        string path = Path.Combine(_lease.ProfileDirectory, PreKindBackupFileName);
+        string path = Path.Combine(_lease.ProfileDirectory, fileName);
         if (Occupied(path))
         {
             // A pre-commit interruption can leave a candidate backup. Retrying after a normal legacy write
             // must secure the actual predecessor, not the older candidate. Never overwrite unusable data.
             byte[] previousCandidate = ReadDocumentBytes(path);
             if (prior.AsSpan().SequenceEqual(previousCandidate)) return;
-            if (Parse(previousCandidate).Version >= KindVersion) throw new InvalidDataException(Invalid);
+            if (Parse(previousCandidate).Version >= newVersion) throw new InvalidDataException(Invalid);
         }
         AtomicJsonFile.ReplaceUnderLease(path, prior, checkAuthority: null, token, flushDirectory: true);
     }

@@ -643,8 +643,15 @@ public sealed partial class MediaPage : UserControl
             RejectBoundary = _rejectsOnly ? (_presentIndex?.Boundary ?? CaptureRejectBoundary()) : null,
             SourceTags = pageTerms?.NeedsSourceTags != true ? null : () =>
             {
-                try { return readBooru == null ? null : sourceTagCache.For(readBooru()); }
-                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException) { return null; }
+                try
+                {
+                    if (readBooru is null) return default;
+                    return sourceTagCache.For(readBooru());
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+                {
+                    return default;
+                }
             }
         };
     }
@@ -700,12 +707,12 @@ public sealed partial class MediaPage : UserControl
                 passing = result.Passing;
                 // MP1/MP4: the tagging queue and the source tags narrow what the core filter let through.
                 tally = result.TextTally;
+                MediaSourceTagIndex? sourceTags = input.SourceTags?.Invoke();
                 if (input.PageTerms is { } pageTerms)
                 {
-                    MediaSourceTagIndex? sourceTags = input.SourceTags?.Invoke();
-                    passing = pageTerms.Apply(passing, input.Queue, sourceTags);
-                    // The row counts after the page-side terms too, so its numbers are exact with a queue or source tag term active.
-                    if (tally != null) tally = KeepTallied(tally, pageTerms.Apply(tally.Select(item => item.Entry).ToArray(), input.Queue, sourceTags));
+                    passing = pageTerms.Apply(passing, input.Queue, sourceTags, input.UserData, token);
+                    if (tally != null) tally = KeepTallied(tally,
+                        pageTerms.Apply(tally.Select(item => item.Entry).ToArray(), input.Queue, sourceTags, input.UserData, token));
                 }
                 if (input.OrientationMatches is { } orientationMatches)
                 {
@@ -736,7 +743,7 @@ public sealed partial class MediaPage : UserControl
                     // Count the same query before the content cap, while retaining only the admitted projection for actions.
                     IReadOnlyList<MediaLibraryEntry> beforeCap = filterActive
                         ? MediaLibraryFilterEngine.Evaluate(input.All, filter, input.UserData, input.Audio, token).Passing : input.All;
-                    if (input.PageTerms is { } terms) beforeCap = terms.Apply(beforeCap, input.Queue, input.SourceTags?.Invoke());
+                    if (input.PageTerms is { } terms) beforeCap = terms.Apply(beforeCap, input.Queue, sourceTags, input.UserData, token);
                     if (input.OrientationMatches != null)
                     {
                         // Only the admitted files have been inspected. Keep the withheld candidates in the action's

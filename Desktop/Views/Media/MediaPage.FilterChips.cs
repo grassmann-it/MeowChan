@@ -213,6 +213,11 @@ public sealed partial class MediaPage
                 // TA-01: a source tag of one reported kind, the kind named in the user's language (the term itself stays neutral).
                 string categoryName = Texts.T("booru.tagCategory." + category);
                 return (Texts.T(term.Exclude ? "media.filter.sourceCategoryExcludeChip" : "media.filter.sourceCategoryChip", categoryName, term.Value), term.Value);
+            case MediaFilterField.Kind:
+                // TA-06: private tags of a given kind.
+                string kindLabel = PrivateTagKind.TryParse(term.Value, out PrivateTagKind tagKind) && _userData.TagSnapshot is { } tags
+                    ? PrivateTagKindCatalog.Present(tagKind, tags).Label : term.Value;
+                return (Texts.T(term.Exclude ? "media.filter.tagKindExcludeChip" : "media.filter.tagKindChip", kindLabel), kindLabel);
             default:
                 return null;
         }

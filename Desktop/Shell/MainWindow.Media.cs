@@ -238,6 +238,7 @@ public partial class MainWindow
             if (previous != _config.SidebarFactsVisible)
                 _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarInfo]);
         }, "media.sidebar.info");
+        _mediaPage.AttachSavedFilters(_session);
         _mediaPage.SaveLayoutAsync = layout => _session.SaveViewPreferencesAsync(config => { config.MediaBooruMode = layout.TagList; config.MediaLayout = layout.Format(); });
         _session.StateChanged += OnMediaSessionChanged;
         Closed += (_, _) => _session.StateChanged -= OnMediaSessionChanged;

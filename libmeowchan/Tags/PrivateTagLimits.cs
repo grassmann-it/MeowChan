@@ -23,10 +23,14 @@ internal sealed class PrivateTagLimits
     internal const int DefaultCustomKindLimit = 16;
     internal const int MinimumCustomKindLimit = 1;
     internal const int MaximumCustomKindLimit = 128;
+    internal const int DefaultMaximumParentsPerTag = 8;
+    internal const int MinimumMaximumParentsPerTag = 1;
+    internal const int MaximumMaximumParentsPerTag = 64;
 
     private int _tagLimit = DefaultTagLimit;
     private long _documentLimitBytes = DefaultDocumentLimitBytes;
     private int _customKindLimit = DefaultCustomKindLimit;
+    private int _maximumParentsPerTag = DefaultMaximumParentsPerTag;
 
     /// <summary>Limits only new custom kinds, not assignments to existing kinds or renames.</summary>
     internal int CustomKindLimit
@@ -61,6 +65,18 @@ internal sealed class PrivateTagLimits
             if (value is < MinimumDocumentLimitBytes or > MaximumDocumentLimitBytes)
                 throw new ArgumentOutOfRangeException(nameof(value), "The own tag file limit is outside its supported range.");
             Interlocked.Exchange(ref _documentLimitBytes, value);
+        }
+    }
+
+    /// <summary>Maximum number of parent tags a single tag may have in the hierarchy.</summary>
+    internal int MaximumParentsPerTag
+    {
+        get => Volatile.Read(ref _maximumParentsPerTag);
+        set
+        {
+            if (value is < MinimumMaximumParentsPerTag or > MaximumMaximumParentsPerTag)
+                throw new ArgumentOutOfRangeException(nameof(value), "The maximum parents-per-tag limit is outside its supported range.");
+            Volatile.Write(ref _maximumParentsPerTag, value);
         }
     }
 }
