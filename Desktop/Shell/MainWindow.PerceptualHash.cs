@@ -9,7 +9,6 @@ using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
-using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Import;

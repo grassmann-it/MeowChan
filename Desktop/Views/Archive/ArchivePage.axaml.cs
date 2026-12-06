@@ -1063,8 +1063,10 @@ public partial class ArchivePage : UserControl
             if (allowsMedia?.Invoke() == false) return null;
             try
             {
-                verified = await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, cancellationToken).ConfigureAwait(false);
+                verified = await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, allowsMedia, cancellationToken)
+                    .ConfigureAwait(false);
             }
+            catch (UnauthorizedAccessException) when (allowsMedia?.Invoke() == false) { return null; }
             catch (InvalidDataException error) when (distinguishVerificationFailure) { throw new ThumbnailVerificationException(error); }
         }
         await using Stream stream = verified;

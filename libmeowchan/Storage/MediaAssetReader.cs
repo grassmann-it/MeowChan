@@ -173,13 +173,18 @@ public sealed class MediaAssetSnapshot
     internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo? memo, CancellationToken cancellationToken = default) =>
         OpenVerifiedReadCoreAsync(assetId, memo, cancellationToken);
 
+    internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo? memo,
+        Func<bool>? allowsOpen, CancellationToken token) =>
+        OpenVerifiedReadCoreAsync(assetId, memo, token, allowsOpen: allowsOpen);
+
     internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo memo,
         Func<int, CancellationToken, Task> reserveRead, Func<Func<FileStream>, FileStream> guardedOpen, CancellationToken token) =>
         OpenVerifiedReadCoreAsync(assetId, memo, token, reserveRead: reserveRead, guardedOpen: guardedOpen);
 
     private async Task<Stream> OpenVerifiedReadCoreAsync(string assetId, VerifiedFileMemo? memo,
         CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null, Action<string>? hashed = null,
-        Func<int, CancellationToken, Task>? reserveRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null)
+        Func<int, CancellationToken, Task>? reserveRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null,
+        Func<bool>? allowsOpen = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         FileStream? ownedStream = null;
@@ -203,6 +208,9 @@ public sealed class MediaAssetSnapshot
                 bool useIdentityMemo = memo != null && (!windows || directoryIdentity == null);
                 RegularProfileFileIdentity? identity = useIdentityMemo && !windows ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
                 long? changeSequence = null;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (allowsOpen?.Invoke() == false)
+                    throw new UnauthorizedAccessException("The media occurrence is no longer authorized.");
 #pragma warning disable CA2000 // The finally closes ownedStream unless successful verification transfers it to the caller.
                 if (reserveRead == null) ownedStream = OpenAssetStream(asset.Path, directoryIdentity);
 #pragma warning restore CA2000

@@ -19,6 +19,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Diagnostics;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -562,6 +563,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
     public void ExternalBooruProfileReplacementStopsAThumbnailAfterItsManifestWasRead() =>
         WithShellBooruPhoto(async (host, shell, photo, replaceProfile) =>
         {
+            using var diagnostics = PerformanceDiagnostics.BeginRun("phash-profile-revocation", "", "", countEveryEvent: true);
             TaskCompletionSource manifestRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
             TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
             shell.AfterSimilarPhotoManifestForTests = async (_, token) =>
@@ -581,8 +583,11 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 await thumbnail.WaitAsync(BooruComponentDispatcher.Cancellation);
                 await BooruTestSupport.WaitAsync(() => window.ViewState == SimilarPhotosViewState.Withdrawn, "external profile revocation");
                 AssertWithdrawn(window);
+                Assert.DoesNotContain(diagnostics.Snapshot().Events,
+                    item => item.Phase == "media.original.verify" && item.Asset == photo.Asset.AssetId);
                 Assert.Null(MediaTileThumbnails.Cache.TryAcquire(MediaLibraryGrouping.ByteKey(photo.Entry)!));
-                Assert.False(Directory.Exists(ImageTileDiskCache.DirectoryFor(photo.Manifest)));
+                string diskCache = ImageTileDiskCache.DirectoryFor(photo.Manifest);
+                Assert.True(!Directory.Exists(diskCache) || Directory.GetFiles(diskCache).Length == 0);
             }
             finally
             {

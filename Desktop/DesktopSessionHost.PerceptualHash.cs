@@ -68,11 +68,12 @@ internal sealed partial class DesktopSessionHost
         long generation = PhotoHashContentGeneration;
         if (!PhotoHashReady || Volatile.Read(ref _photoLibraryWatcher) == null
             || LocalMediaCatalog is not { HasObservationsInProgress: false } catalog) return null;
-        if (PhotoPreviewIdentity(BooruContentProfileStore.FileName) is not { } profile
-            || PhotoPreviewIdentity(BooruCatalogStore.FileName) is not { } catalogFile) return null;
+        if (PhotoPreviewIdentity(BooruCatalogStore.FileName) is not { } catalogFile) return null;
         var pending = PhotoPreviewIdentity(BooruPendingContentStore.FileName);
         if (pending == null && !PhotoManifestViews.IsMissing(Path.Combine(ProfileDirectory, BooruPendingContentStore.FileName)))
             return null;
+        if (PhotoPreviewIdentity(BooruContentProfileStore.FileName) is not { } profile
+            || generation != PhotoHashContentGeneration) return null;
         return new(generation, profile, catalogFile, pending, catalog.LocalRatingRevision, catalog.ObservationsInProgressRevision);
     }
 
