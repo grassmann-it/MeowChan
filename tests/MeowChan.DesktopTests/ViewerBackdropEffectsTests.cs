@@ -76,8 +76,9 @@ public sealed class ViewerBackdropEffectsTests
     [Theory]
     [InlineData("{}", "Solid", 40, true, 64)]
     [InlineData("{\"ViewerBackdropMode\":null,\"ViewerBackdropIntensityPercent\":null,\"DisableEffectsOnBatteryOrRdp\":null,\"ViewerBackdropCacheEntries\":null}", "Solid", 40, true, 64)]
-    [InlineData("{\"ViewerBackdropMode\":\"Ambient\",\"ViewerBackdropIntensityPercent\":-15,\"DisableEffectsOnBatteryOrRdp\":\"bad\",\"ViewerBackdropCacheEntries\":-3}", "Solid", 0, true, 0)]
+    [InlineData("{\"ViewerBackdropMode\":\"UnknownBackdrop\",\"ViewerBackdropIntensityPercent\":-15,\"DisableEffectsOnBatteryOrRdp\":\"bad\",\"ViewerBackdropCacheEntries\":-3}", "Solid", 0, true, 0)]
     [InlineData("{\"ViewerBackdropMode\":\" blurredmedia \",\"ViewerBackdropIntensityPercent\":250,\"DisableEffectsOnBatteryOrRdp\":false,\"ViewerBackdropCacheEntries\":9999}", "BlurredMedia", 100, false, 512)]
+    [InlineData("{\"ViewerBackdropMode\":\" ambient \",\"ViewerBackdropIntensityPercent\":65,\"DisableEffectsOnBatteryOrRdp\":true,\"ViewerBackdropCacheEntries\":128}", "Ambient", 65, true, 128)]
     [InlineData("{\"ViewerBackdropMode\":42,\"ViewerBackdropIntensityPercent\":\"nope\",\"ViewerBackdropCacheEntries\":\"nope\"}", "Solid", 40, true, 64)]
     public void ConfigJsonRepairsAndClampsMalformedFx05Values(
         string json, string expectedMode, int expectedIntensity, bool expectedBatteryGuard, int expectedCache)
@@ -620,7 +621,7 @@ public sealed class ViewerBackdropEffectsTests
         try
         {
             string[] expectedCodes = ["cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"];
-            Assert.Equal(11, ViewerBackdropCatalog.Entries.Length);
+            Assert.Equal(12, ViewerBackdropCatalog.Entries.Length);
 
             foreach ((string key, string english, string german) in ViewerBackdropCatalog.Entries)
             {
