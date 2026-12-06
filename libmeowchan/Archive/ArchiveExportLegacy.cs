@@ -6,6 +6,7 @@ using System.Net;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Archive;
 
@@ -87,6 +88,7 @@ public static class ArchiveExportLegacy
                 using FileStream input = new(htmlPath, FileMode.Open, FileAccess.Read, FileShare.Read);
                 byte[] sample = new byte[Math.Min(65_536, (int)info.Length)];
                 int count = input.Read(sample);
+                if (count > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, count);
                 string html = Encoding.UTF8.GetString(sample, 0, count);
                 bool sourceMatches = html.Contains(expected, StringComparison.Ordinal);
                 if (sourceMatches) matches.Add(new ArchiveLegacyExportCandidate(directory, true));

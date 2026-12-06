@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -8,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Archive;
 
@@ -56,7 +58,7 @@ public static class ArchiveExportMetadataFile
                     throw new InvalidDataException("Export inventory exceeds its safety limits.");
                 await using FileStream input = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
                 files.Add(new ArchiveExportFile(relative, info.Length,
-                    Convert.ToHexString(await SHA256.HashDataAsync(input, token).ConfigureAwait(false))));
+                    Convert.ToHexString(await HashFileAsync(input, token).ConfigureAwait(false))));
             }
         }
         ArchiveExportMetadata metadata = new(1, id, generation, view.Summary.Id, view.Summary.Url,
@@ -92,6 +94,7 @@ public static class ArchiveExportMetadataFile
             if (input.Length > MaxMarkerBytes) throw new InvalidDataException("Export marker exceeds its size limit.");
             markerBytes = new byte[(int)input.Length];
             await input.ReadExactlyAsync(markerBytes, token).ConfigureAwait(false);
+            if (markerBytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, markerBytes.Length);
             metadata = JsonSerializer.Deserialize<ArchiveExportMetadata>(markerBytes);
         }
         catch (JsonException ex) { throw new InvalidDataException("Export marker JSON is invalid.", ex); }
@@ -124,6 +127,7 @@ public static class ArchiveExportMetadataFile
         {
             byte[] sample = new byte[65_536];
             int count = htmlFile.Read(sample);
+            if (count > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, count);
             string header = System.Text.Encoding.UTF8.GetString(sample, 0, count);
             string identity = WebUtility.HtmlEncode(metadata.Thread.Source + " /" + metadata.Thread.Board + "/ " + metadata.Thread.Thread);
             if (!header.Contains(identity, StringComparison.Ordinal))
@@ -147,7 +151,7 @@ public static class ArchiveExportMetadataFile
             if (info.Length > MaxFileBytes) throw new InvalidDataException("An export file exceeds its safety limit.");
             if (info.Length != file.Length) modified.Add(file.Path);
             await using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
-            string hash = Convert.ToHexString(await SHA256.HashDataAsync(input, token).ConfigureAwait(false));
+            string hash = Convert.ToHexString(await HashFileAsync(input, token).ConfigureAwait(false));
             observed.Append(file.Path).Append(':').Append(hash).Append(';');
             if (!hash.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase) && !modified.Contains(file.Path)) modified.Add(file.Path);
         }
@@ -185,6 +189,31 @@ public static class ArchiveExportMetadataFile
         foreach (string item in extraObservations.OrderBy(item => item, StringComparer.Ordinal)) observed.Append(item).Append(';');
         return new ArchiveExportInspection(metadata, root, modified, extra.OrderBy(path => path, StringComparer.Ordinal).ToArray())
         { ObservedFingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(observed.ToString()))) };
+    }
+
+    internal static async Task<byte[]> HashFileAsync(FileStream input, CancellationToken token)
+    {
+        const int bufferSize = 64 * 1024;
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                int read = await input.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
+                if (read == 0) break;
+                Interlocked.Add(ref counters.DiskRead, read);
+                hash.AppendData(buffer, 0, read);
+            }
+            token.ThrowIfCancellationRequested();
+            return hash.GetHashAndReset();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
     internal static void RejectLinks(string path)

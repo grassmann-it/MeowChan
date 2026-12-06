@@ -1,9 +1,11 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Archive;
 
@@ -13,6 +15,15 @@ internal sealed record ArchiveCollectionExportJournal(string BackupName, Guid Ex
 
 internal static class ArchiveCollectionExportReplacement
 {
+    private static string ReadJournalText(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+        using MemoryStream input = new(bytes, writable: false);
+        using StreamReader reader = new(input, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
     private static string JournalPath(string destination) => Path.Combine(Path.GetDirectoryName(destination)!,
         ".meowchan-collection-export-journal-" + ArchiveExportTargetLease.Key(destination) + ".json");
 
@@ -28,7 +39,7 @@ internal static class ArchiveCollectionExportReplacement
         FileInfo info = new(journalPath);
         if (info.LinkTarget != null || info.Length > 2048) throw new InvalidDataException("Export recovery journal is unsafe.");
         ArchiveCollectionExportJournal? journal;
-        try { journal = JsonSerializer.Deserialize<ArchiveCollectionExportJournal>(File.ReadAllText(journalPath)); }
+        try { journal = JsonSerializer.Deserialize<ArchiveCollectionExportJournal>(ReadJournalText(journalPath)); }
         catch (JsonException ex) { throw new InvalidDataException("Export recovery journal is invalid.", ex); }
         if (journal == null || journal.ExportId != exportId || journal.Generation != (long)generation + 1 ||
             journal.BackupFingerprint == null || journal.BackupFingerprint.Length != 64 ||
@@ -52,7 +63,7 @@ internal static class ArchiveCollectionExportReplacement
         FileInfo journalInfo = new(journalPath);
         if (journalInfo.LinkTarget != null || journalInfo.Length > 2048) throw new InvalidDataException("Export recovery journal is unsafe.");
         ArchiveCollectionExportJournal? journal;
-        try { journal = JsonSerializer.Deserialize<ArchiveCollectionExportJournal>(File.ReadAllText(journalPath)); }
+        try { journal = JsonSerializer.Deserialize<ArchiveCollectionExportJournal>(ReadJournalText(journalPath)); }
         catch (JsonException ex) { throw new InvalidDataException("Export recovery journal is invalid.", ex); }
         if (journal == null || journal.ExportId == Guid.Empty || journal.Generation < 1 ||
             journal.BackupName == null || !journal.BackupName.StartsWith(".meowchan-collection-export-backup-", StringComparison.Ordinal) ||

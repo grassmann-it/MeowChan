@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -8,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Downloader;
 using MeowChan.FolderSources;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
@@ -256,7 +258,7 @@ internal static class ArchiveLocalFileCheck
                 await using FileStream file = RegularProfileFile.OpenReadRelative(root, name, allowRecall: false);
                 if (RegularProfileFile.TryGetIdentity(file) is not { } before) return ArchiveLocalFileState.Unverifiable;
                 bool matches = before.Size == asset.Length
-                    && string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false)),
+                    && string.Equals(Convert.ToHexString(await HashLocalFileAsync(file, token).ConfigureAwait(false)),
                         asset.Sha256, StringComparison.OrdinalIgnoreCase);
                 if (RegularProfileFile.TryGetIdentity(file) != before || RegularProfileFile.TryGetIdentity(physicalPath) != before)
                     return ArchiveLocalFileState.Unverifiable;
@@ -280,6 +282,37 @@ internal static class ArchiveLocalFileCheck
             return LegacyTrashStore.IsOriginalReserved(profile, asset.Path) ? ArchiveLocalFileState.InTrash : state;
         }
         catch (Exception error) when (IsReadFailure(error)) { return ArchiveLocalFileState.Unverifiable; }
+    }
+
+    private static async Task<byte[]> HashLocalFileAsync(FileStream file, CancellationToken token)
+    {
+        const int bufferSize = 64 * 1024;
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? readLimit = IntegrityReadMeter.ReadLimit;
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
+        long total = 0;
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                int read = await file.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
+                if (read == 0) break;
+                Interlocked.Add(ref counters.DiskRead, read);
+                total += read;
+                if (readLimit != null) await readLimit.ThrottleAsync(read, token).ConfigureAwait(false);
+                hash.AppendData(buffer, 0, read);
+            }
+            token.ThrowIfCancellationRequested();
+            return hash.GetHashAndReset();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            PageCacheAdvice.ReleaseRead(file);
+            IntegrityReadMeter.Add(total);
+        }
     }
 
     internal static bool IsReadFailure(Exception error) => error is IOException or InvalidDataException
