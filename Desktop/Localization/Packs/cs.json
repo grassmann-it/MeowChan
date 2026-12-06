@@ -3,6 +3,12 @@
   "code": "cs",
   "nativeName": "Čeština (Untested)",
   "strings": {
+    "budgets.httpHeaderDeadline": "Časový limit pro hlavičky odpovědi HTTP",
+    "budgets.httpHeaderDeadlineHint": "Omezuje čekání na hlavičky odpovědi po odeslání každého pokusu. Výchozí: {0} s. Rozsah: {1}–{2} s.",
+    "budgets.httpOverallDeadline": "Celkový časový limit HTTP",
+    "budgets.httpOverallDeadlineHint": "Omezuje čas na síť a vynucené pauzy včetně opakování a přesměrování originálních médií. Běžné čekání ve frontě před prvním pokusem se nepočítá. Stejný limit platí samostatně při čtení starších odpovědí JSON, nikoli pro celou dobu stahování médií. Výchozí: {0} s. Rozsah: {1}–{2} s.",
+    "budgets.httpBodyIdleDeadline": "Časový limit nečinnosti těla odpovědi HTTP",
+    "budgets.httpBodyIdleDeadlineHint": "Omezuje čekání na tělo odpovědi nebo na další data při stahování médií a čtení starších odpovědí JSON. Výchozí: {0} s. Rozsah: {1}–{2} s.",
     "work.confirmLocation": "Potvrdit umístění úložiště",
     "work.unconfirmedFiles": "Soubory s nepotvrzeným umístěním: {0}",
     "work.confirmLocationSummary": "Potvrďte složku pro stahování a spusťte místní kontrolu souborů ({0}).",

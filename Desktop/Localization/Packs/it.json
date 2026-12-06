@@ -3,6 +3,12 @@
   "code": "it",
   "nativeName": "Italiano (Untested)",
   "strings": {
+    "budgets.httpHeaderDeadline": "Timeout delle intestazioni di risposta HTTP",
+    "budgets.httpHeaderDeadlineHint": "Limita l’attesa delle intestazioni di risposta dopo l’invio di ciascun tentativo. Predefinito: {0} s. Intervallo: {1}–{2} s.",
+    "budgets.httpOverallDeadline": "Timeout complessivo HTTP",
+    "budgets.httpOverallDeadlineHint": "Limita il tempo di rete e le pause imposte, compresi i nuovi tentativi e i reindirizzamenti dei media originali. Esclude la normale attesa in coda prima del primo tentativo. Lo stesso limite si applica separatamente alla lettura del corpo delle risposte JSON legacy, non alla durata totale dei download dei media. Predefinito: {0} s. Intervallo: {1}–{2} s.",
+    "budgets.httpBodyIdleDeadline": "Timeout di inattività del corpo della risposta HTTP",
+    "budgets.httpBodyIdleDeadlineHint": "Limita l’attesa del corpo della risposta o di altri dati durante il download di media e la lettura di risposte JSON legacy. Predefinito: {0} s. Intervallo: {1}–{2} s.",
     "work.confirmLocation": "Conferma la posizione di archiviazione",
     "work.unconfirmedFiles": "File con posizione da confermare: {0}",
     "work.confirmLocationSummary": "Conferma la cartella di download per verificare {0} file in locale.",
