@@ -12,6 +12,13 @@ namespace MeowChan.Storage;
 internal sealed class PooledMediaSource : Stream
 {
     private const int SegmentBytes = 64 * 1024;
+    // Keep at most eight returned segments in this bucket; large preload bursts
+    // must not fill the process-wide shared pool with otherwise idle originals.
+    private static readonly ArrayPool<byte> Segments = ArrayPool<byte>.Create(SegmentBytes, 8);
+
+    internal static long BufferBytes(long length) =>
+        checked((Math.Max(1L, length) - 1) / SegmentBytes * SegmentBytes + SegmentBytes);
+
     private readonly List<byte[]> _segments = [];
     private bool _disposed;
     private long _length, _position;
@@ -54,7 +61,7 @@ internal sealed class PooledMediaSource : Stream
     private byte[] RentSegment()
     {
         _segments.EnsureCapacity(_segments.Count + 1);
-        byte[] segment = ArrayPool<byte>.Shared.Rent(SegmentBytes);
+        byte[] segment = Segments.Rent(SegmentBytes);
         _segments.Add(segment);
         return segment;
     }
@@ -104,7 +111,7 @@ internal sealed class PooledMediaSource : Stream
         if (disposing && !_disposed)
         {
             _disposed = true;
-            foreach (byte[] segment in _segments) ArrayPool<byte>.Shared.Return(segment, clearArray: true);
+            foreach (byte[] segment in _segments) Segments.Return(segment, clearArray: true);
             _segments.Clear();
         }
         base.Dispose(disposing);

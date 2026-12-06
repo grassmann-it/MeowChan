@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
@@ -14,7 +13,6 @@ internal sealed class BoundedPhotoSkipMemo
     private readonly object _gate = new();
     private readonly Dictionary<PhotoHashKey, LinkedListNode<PhotoHashKey>> _entries = new();
     private readonly LinkedList<PhotoHashKey> _order = new();
-    private ImmutableHashSet<PhotoHashKey> _snapshot = ImmutableHashSet<PhotoHashKey>.Empty;
     private int _capacity;
 
     internal BoundedPhotoSkipMemo(int capacity = Config.PhotoHashMemoEntriesDefault) =>
@@ -43,11 +41,6 @@ internal sealed class BoundedPhotoSkipMemo
         lock (_gate) return _entries.ContainsKey(key);
     }
 
-    internal ImmutableHashSet<PhotoHashKey> Snapshot()
-    {
-        lock (_gate) return _snapshot;
-    }
-
     internal void Add(PhotoHashKey key)
     {
         lock (_gate)
@@ -60,7 +53,6 @@ internal sealed class BoundedPhotoSkipMemo
             }
             LinkedListNode<PhotoHashKey> node = _order.AddLast(key);
             _entries.Add(key, node);
-            _snapshot = _snapshot.Add(key);
             TrimLocked();
         }
     }
@@ -70,7 +62,7 @@ internal sealed class BoundedPhotoSkipMemo
         lock (_gate)
         {
             _entries.Clear();
-            _snapshot = _snapshot.Clear();
+            _entries.TrimExcess();
             _order.Clear();
         }
     }
@@ -81,7 +73,6 @@ internal sealed class BoundedPhotoSkipMemo
         {
             _order.RemoveFirst();
             _entries.Remove(oldest.Value);
-            _snapshot = _snapshot.Remove(oldest.Value);
         }
     }
 }

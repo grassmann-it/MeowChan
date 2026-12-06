@@ -211,7 +211,9 @@ internal static class BooruMediaProjection
     /// times) without the manifest being opened: equal identity means equal bytes, so the lookup would find the same record.
     /// </summary>
     internal static async Task<Result> EntriesAsync(BooruCatalogSnapshot catalog, MediaManifestCache manifests, MediaLibrarySnapshot? previous,
-        CancellationToken cancellationToken = default, Func<ResourceId, bool>? mayRead = null)
+        CancellationToken cancellationToken = default, Func<ResourceId, bool>? mayRead = null,
+        Action<MediaLibraryEntry>? emitEntry = null, Action<MediaLibraryManifestState>? emitManifest = null,
+        int batchSize = 0, Func<CancellationToken, Task>? beforePage = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(manifests);
@@ -225,14 +227,28 @@ internal static class BooruMediaProjection
         }
         List<MediaLibraryEntry> entries = new();
         Dictionary<string, MediaLibraryManifestState> states = new(StringComparer.Ordinal);
+        void AddEntry(MediaLibraryEntry entry)
+        {
+            if (emitEntry == null) entries.Add(entry);
+            else emitEntry(entry);
+        }
+        void AddManifest(string directory, MediaLibraryManifestState state)
+        {
+            if (emitManifest == null) states.TryAdd(directory, state);
+            else emitManifest(state);
+        }
         int unreadable = 0;
-        foreach (BooruPostRecord record in catalog.Posts.Where(post => post.LocalAssetId != null)
-            .OrderBy(post => post.SourceId, StringComparer.Ordinal)
+        var posts = catalog.Posts.Where(post => post.LocalAssetId != null);
+        if (emitEntry == null) posts = posts.OrderBy(post => post.SourceId, StringComparer.Ordinal)
             .ThenBy(post => post.Identity.InstanceId, StringComparer.Ordinal)
             .ThenBy(post => post, Comparer<BooruPostRecord>.Create((left, right) => left.Identity.IsLegacyDanbooru
-                ? DanbooruPostReference.ComparePostIds(left.PostId, right.PostId) : string.CompareOrdinal(left.PostId, right.PostId))))
+                ? DanbooruPostReference.ComparePostIds(left.PostId, right.PostId) : string.CompareOrdinal(left.PostId, right.PostId)));
+        int projected = 0;
+        foreach (BooruPostRecord record in posts)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (beforePage != null && projected++ % batchSize == 0)
+                await beforePage(cancellationToken).ConfigureAwait(false);
             if (!record.Identity.IsValid || mayRead?.Invoke(BooruMediaIdentity.Thread(record.Identity)) == false) continue;
             MediaAssetReference? asset = null;
             MediaAssetSnapshot? manifest = null;
@@ -246,21 +262,21 @@ internal static class BooruMediaProjection
                 {
                     entries.Add(kept.FirstSeenAt == record.FirstSeenAtUtc && kept.LastCapturedAt == record.LastSeenAtUtc ? kept
                         : kept with { FirstSeenAt = record.FirstSeenAtUtc, LastCapturedAt = record.LastSeenAtUtc });
-                    states.TryAdd(directory, prior);
+                    AddManifest(directory, prior);
                     continue;
                 }
                 try
                 {
                     MediaManifestRead read = await manifests.ReadAsync(directory, cancellationToken).ConfigureAwait(false);
                     manifest = read.Snapshot;
-                    states.TryAdd(directory, new MediaLibraryManifestState(directory, manifest.HasReservedAssets ? null : manifest.Generation) { Identity = read.Identity });
+                    AddManifest(directory, new MediaLibraryManifestState(directory, manifest.HasReservedAssets ? null : manifest.Generation) { Identity = read.Identity });
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { unreadable++; }
                 if (manifest is { Status: MediaManifestStatus.Available }
                     && manifest.FindById(record.LocalAssetId!) is { } found && IsTheOriginalOf(found, record.Identity)) asset = found;
             }
-            entries.Add(EntryOf(record, directory, asset));
+            AddEntry(EntryOf(record, directory, asset));
         }
         return new(entries, unreadable, states.Values.ToArray());
     }

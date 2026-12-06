@@ -53,6 +53,7 @@ internal sealed class GalleryPreloadWindow
 /// of the cache (it stops before the images around the shown one would not fit, so it never pushes out its own work) and is
 /// cancelled as soon as the user moves on. Failures are ignored: the image is decoded normally when it is shown.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "The gate never allocates a native wait handle and remains usable while a canceled run drains.")]
 internal sealed class GalleryPreloader<T> where T : class, IDisposable
 {
     internal delegate Task<(T Bitmap, GalleryImageInfo Info)> Decoder(GalleryEntry entry, Stream verifiedSource,
@@ -61,16 +62,20 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
     private readonly GalleryImageCache<T> _cache;
     private readonly Decoder _decode;
     private readonly TimeSpan _delay;
+    private readonly PixelDecodeAdmission _originals;
     private CancellationTokenSource? _active;
+    private readonly SemaphoreSlim _runs = new(1, 1);
 
     /// <param name="cache">Where the images go (the shared cache of the gallery in the application).</param>
     /// <param name="decode">The background decoder (<see cref="GalleryImageDecoder.DecodeBackgroundAsync"/> in the application).</param>
     /// <param name="delay">Quiet time after the shown image before the first decode starts (default 150 ms), so holding the arrow key preloads nothing.</param>
-    internal GalleryPreloader(GalleryImageCache<T> cache, Decoder decode, TimeSpan? delay = null)
+    /// <param name="originals">Admission shared with the reader by default.</param>
+    internal GalleryPreloader(GalleryImageCache<T> cache, Decoder decode, TimeSpan? delay = null, PixelDecodeAdmission? originals = null)
     {
         _cache = cache;
         _decode = decode;
         _delay = delay ?? TimeSpan.FromMilliseconds(150);
+        _originals = originals ?? GalleryImageDecoder.BackgroundOriginals;
     }
 
     /// <summary>Decodes finished (stored in the cache) since the preloader was made; tests and diagnostics.</summary>
@@ -78,11 +83,11 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
     private int _decoded;
 
     /// <summary>Cancels what is running. Call it when the viewer moves on or closes.</summary>
-    internal void Cancel()
+    internal void Cancel() => CancelRun(Interlocked.Exchange(ref _active, null));
+
+    private static void CancelRun(CancellationTokenSource? source)
     {
-        CancellationTokenSource? active = Interlocked.Exchange(ref _active, null);
-        if (active == null) return;
-        try { active.Cancel(); } catch (ObjectDisposedException) { }
+        try { source?.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     /// <summary>
@@ -93,11 +98,14 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
         Func<IntegrityReadMeter.Scope>? measureBackgroundReads = null)
     {
         ArgumentNullException.ThrowIfNull(window);
-        Cancel();
         if ((window.Ahead <= 0 && window.Behind <= 0) || _cache.BudgetBytes <= 0
-            || window.Index < 0 || window.Index >= window.Entries.Count) return Task.CompletedTask;
+            || window.Index < 0 || window.Index >= window.Entries.Count)
+        {
+            Cancel();
+            return Task.CompletedTask;
+        }
         CancellationTokenSource source = new();
-        _active = source;
+        CancelRun(Interlocked.Exchange(ref _active, source));
         // RunAsync may reach identity/stat/hash work before its first await when the delay is zero or an await completes inline.
         // Queue the whole runner explicitly: Task.Yield would resume on the caller's context, while this keeps every filesystem
         // operation below on the pool even for a completed delay/verification task.
@@ -130,8 +138,12 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
         Func<GalleryEntry, bool>? allowsMedia, Func<IntegrityReadMeter.Scope>? measureBackgroundReads)
     {
         CancellationToken token = source.Token;
+        bool entered = false;
         try
         {
+            await _runs.WaitAsync(token).ConfigureAwait(false);
+            entered = true;
+            token.ThrowIfCancellationRequested();
             if (_delay > TimeSpan.Zero) await Task.Delay(_delay, token).ConfigureAwait(false);
             using IntegrityReadMeter.Scope? reads = measureBackgroundReads?.Invoke();
             long budget = _cache.BudgetBytes;
@@ -161,6 +173,18 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
                 (T bitmap, GalleryImageInfo info) decoded;
                 try
                 {
+                    // Charge every rented segment until the verified stream returns it.
+                    using IDisposable? input = await _originals.AcquireWithinBudgetAsync(PooledMediaSource.BufferBytes(entry.Asset.Length), token)
+                        .ConfigureAwait(false);
+                    if (input == null)
+                    {
+                        if (hasCandidate)
+                        {
+                            long kept = await TouchVerifiedAsync(entry, fit, token).ConfigureAwait(false);
+                            if (kept >= 0) window += kept;
+                        }
+                        continue;
+                    }
                     // A kept bitmap needs only the stable handle proof. A cold decode still receives one buffered,
                     // verified snapshot; a remembered handle is loaded without a second hash in that case.
                     MediaAssetSnapshot.PreloadVerifiedRead read = await entry.Manifest.OpenPreloadVerifiedReadAsync(
@@ -210,6 +234,7 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
         {
             Interlocked.CompareExchange(ref _active, null, source);
             source.Dispose();
+            if (entered) _runs.Release();
         }
     }
 }

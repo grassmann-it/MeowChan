@@ -1,9 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using Microsoft.Data.Sqlite;
 using MeowChan.Persistence;
@@ -11,15 +9,155 @@ using MeowChan.Persistence;
 namespace MeowChan.Gallery;
 
 /// <summary>Derived profile cache. The caller serializes initialization/writes and owns profile admission.</summary>
-internal sealed class PerceptualHashStore(string profile, int maxMiB)
+internal sealed class PerceptualHashStore(string profile, int maxMiB, long maxWarmBytes = 16 * 1048576L)
 {
     internal const string FileName = "media-phash.db";
     private const int Version = 1;
     // The v1 kind column is already part of the primary key. Old readers only load 'photo'.
     private const string VideoPosterKindPrefix = "video-poster:";
     private readonly string _path = Path.Combine(profile, FileName);
-    private ImmutableDictionary<PhotoHashKey, ulong> _hashes = ImmutableDictionary<PhotoHashKey, ulong>.Empty;
-    internal ImmutableDictionary<PhotoHashKey, ulong> Hashes => Volatile.Read(ref _hashes);
+    private readonly record struct WarmHash(PhotoHashKey Key, ulong Hash, long Bytes);
+    private readonly Dictionary<PhotoHashKey, LinkedListNode<WarmHash>> _warm = new();
+    private readonly LinkedList<WarmHash> _recent = new();
+    private long _warmBytes;
+    internal long WarmBytes { get { lock (_warm) return _warmBytes; } }
+
+    internal void ClearWarm()
+    {
+        lock (_warm)
+        {
+            _warm.Clear();
+            _warm.TrimExcess();
+            _recent.Clear();
+            _warmBytes = 0;
+        }
+    }
+
+    private void Warm(PhotoHashKey key, ulong hash)
+    {
+        // Charge key strings, recency node and dictionary backing arrays.
+        long bytes = 160L + (key.Sha256.Length + (key.PosterSha256?.Length ?? 0)) * 2L;
+        if (bytes > maxWarmBytes) return;
+        lock (_warm)
+        {
+            if (_warm.TryGetValue(key, out var previous))
+            {
+                _recent.Remove(previous);
+                _recent.AddLast(previous);
+                return;
+            }
+            while (_warmBytes > maxWarmBytes - bytes && _recent.First is { } oldest)
+            {
+                _warmBytes -= oldest.Value.Bytes;
+                _warm.Remove(oldest.Value.Key);
+                _recent.RemoveFirst();
+            }
+            _warm.Add(key, _recent.AddLast(new WarmHash(key, hash, bytes)));
+            _warmBytes += bytes;
+        }
+    }
+
+    internal bool TryGet(PhotoHashKey key, out ulong hash)
+    {
+        using var lookup = new Lookup(this);
+        return lookup.TryGet(key, out hash);
+    }
+
+    internal Lookup OpenLookup() => new(this);
+
+    // Opens SQLite lazily. Each scalar statement releases its read lock before returning,
+    // allowing the indexer's writer to publish progress during a long foreground search.
+    internal sealed class Lookup(PerceptualHashStore store) : IDisposable
+    {
+        private SqliteConnection? _db;
+        private SqliteCommand? _read;
+
+        internal bool TryGet(PhotoHashKey key, out ulong hash)
+        {
+            lock (store._warm)
+            {
+                if (store._warm.TryGetValue(key, out var warm))
+                {
+                    store._recent.Remove(warm);
+                    store._recent.AddLast(warm);
+                    hash = warm.Value.Hash;
+                    return true;
+                }
+            }
+
+            if (_read == null)
+            {
+                _db = store.Open(SqliteOpenMode.ReadOnly);
+                if (!Equals(Scalar(_db, "PRAGMA user_version"), (long)Version))
+                    throw new IOException("The photo hash cache version changed.");
+                _read = _db.CreateCommand();
+                _read.CommandText = """
+                    SELECT hash FROM photo_hashes
+                    WHERE algorithm=$algorithm AND kind=$kind AND sha=$sha AND length=$length
+                    """;
+                _read.Parameters.AddWithValue("$algorithm", PerceptualHash.Algorithm);
+                _read.Parameters.Add("$kind", SqliteType.Text);
+                _read.Parameters.Add("$sha", SqliteType.Text);
+                _read.Parameters.Add("$length", SqliteType.Integer);
+            }
+            _read.Parameters["$kind"].Value = KindOf(key);
+            _read.Parameters["$sha"].Value = key.Sha256;
+            _read.Parameters["$length"].Value = key.Length;
+            object? value = _read.ExecuteScalar();
+            hash = 0;
+            if (value is null) return false;
+            if (value is not byte[] { Length: 8 } bytes) throw new InvalidDataException("Invalid photo hash.");
+            hash = BinaryPrimitives.ReadUInt64BigEndian(bytes);
+            store.Warm(key, hash);
+            return true;
+        }
+
+        public void Dispose()
+        {
+            _read?.Dispose();
+            _db?.Dispose();
+        }
+    }
+
+    internal IEnumerable<(PhotoHashKey Key, ulong Hash)> ReadPhotos(int pageSize, CancellationToken token)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageSize);
+        using SqliteConnection db = Open(SqliteOpenMode.ReadOnly);
+        if (!Equals(Scalar(db, "PRAGMA user_version"), (long)Version))
+            throw new IOException("The photo hash cache version changed.");
+        using SqliteCommand query = db.CreateCommand();
+        query.CommandText = """
+            SELECT sha,length,hash FROM photo_hashes
+            WHERE algorithm=$algorithm AND kind='photo' AND (sha,length)>($sha,$length)
+            ORDER BY sha,length LIMIT $limit
+            """;
+        query.Parameters.AddWithValue("$algorithm", PerceptualHash.Algorithm);
+        query.Parameters.AddWithValue("$limit", pageSize);
+        var sha = query.Parameters.AddWithValue("$sha", "");
+        var length = query.Parameters.AddWithValue("$length", 0L);
+        List<(PhotoHashKey Key, ulong Hash)> page = new(pageSize);
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            page.Clear();
+            using (SqliteDataReader rows = query.ExecuteReader())
+                while (rows.Read())
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (rows.GetValue(2) is not byte[] { Length: 8 } hash) throw new InvalidDataException("Invalid photo hash.");
+                    page.Add((new(rows.GetString(0), rows.GetInt64(1)), BinaryPrimitives.ReadUInt64BigEndian(hash)));
+                }
+            // No SQLite read lock is held during use of this page.
+            foreach (var row in page) yield return row;
+            if (page.Count < pageSize) yield break;
+            sha.Value = page[^1].Key.Sha256;
+            length.Value = page[^1].Key.Length;
+        }
+    }
+
+    private static string KindOf(PhotoHashKey key) =>
+        key.PosterSha256 == null ? "photo" : VideoPosterKindPrefix + key.PosterSha256;
+
     private volatile bool _full;
     internal bool Full => _full;
 
@@ -84,21 +222,10 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
         if ((recovery && !Equals(Scalar(db, "PRAGMA quick_check(1)"), "ok"))
             || (long)Scalar(db, "SELECT count(*) FROM sqlite_schema WHERE name='photo_hashes' AND type='table'")! != 1)
             throw new InvalidDataException("Invalid photo hash cache.");
+        token.ThrowIfCancellationRequested();
         using SqliteCommand query = db.CreateCommand();
-        query.CommandText = "SELECT sha, length, hash, kind FROM photo_hashes WHERE algorithm=$algorithm AND (kind='photo' OR kind GLOB 'video-poster:*')";
-        query.Parameters.AddWithValue("$algorithm", PerceptualHash.Algorithm);
-        using SqliteDataReader rows = ReadRows(query);
-        var hashes = ImmutableDictionary.CreateBuilder<PhotoHashKey, ulong>();
-        while (rows.Read())
-        {
-            token.ThrowIfCancellationRequested();
-            if (rows.GetValue(2) is not byte[] { Length: 8 } hash) throw new InvalidDataException("Invalid photo hash.");
-            string kind = rows.GetString(3);
-            string? poster = kind == "photo" ? null : kind[VideoPosterKindPrefix.Length..];
-            if (poster != null && (poster.Length != 64 || !poster.All(char.IsAsciiHexDigit))) continue;
-            hashes[new(rows.GetString(0), rows.GetInt64(1), poster)] = BinaryPrimitives.ReadUInt64BigEndian(hash);
-        }
-        Volatile.Write(ref _hashes, hashes.ToImmutable());
+        query.CommandText = "SELECT sha,length,hash,kind FROM photo_hashes LIMIT 0";
+        using SqliteDataReader rows = ReadRows(query); // Validate the shape, without scanning or materializing hashes.
         return true;
     }
 
@@ -126,8 +253,7 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
             write.Parameters.AddWithValue("$hash", bytes);
             foreach (var (key, hash) in batch)
             {
-                if (Hashes.ContainsKey(key)) continue;
-                kind.Value = key.PosterSha256 == null ? "photo" : VideoPosterKindPrefix + key.PosterSha256;
+                kind.Value = KindOf(key);
                 sha.Value = key.Sha256;
                 length.Value = key.Length;
                 BinaryPrimitives.WriteUInt64BigEndian(bytes, hash);
@@ -141,12 +267,7 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
             _full = true;
             return;
         }
-        if (inserted.Count != 0)
-        {
-            var hashes = Hashes.ToBuilder();
-            foreach (var (key, hash) in inserted) hashes.Add(key, hash);
-            Volatile.Write(ref _hashes, hashes.ToImmutable());
-        }
+        foreach (var (key, hash) in inserted) Warm(key, hash);
     }
 
     private long PageLimit(SqliteConnection db) =>
@@ -171,7 +292,12 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
         RequirePlainFiles();
         SqliteConnection db = new(new SqliteConnectionStringBuilder
         { DataSource = _path, Mode = mode, Pooling = false, DefaultTimeout = 1 }.ToString());
-        try { db.Open(); return db; }
+        try
+        {
+            db.Open();
+            Scalar(db, "PRAGMA cache_size=-512");
+            return db;
+        }
         catch { db.Dispose(); throw; }
     }
 
@@ -204,6 +330,6 @@ internal sealed class PerceptualHashStore(string profile, int maxMiB)
     {
         RequirePlainFiles();
         foreach (string suffix in Suffixes) File.Delete(_path + suffix);
-        Volatile.Write(ref _hashes, ImmutableDictionary<PhotoHashKey, ulong>.Empty);
+        ClearWarm();
     }
 }

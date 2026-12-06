@@ -191,6 +191,17 @@ internal static class ImageOrientation
         if (!NeedsTransform(origin)) return new Bitmap(stream);
         using SKManagedStream managed = new(stream, disposeManagedStream: false);
         using SKCodec codec = OpenCodec(managed);
+        return DecodeOriginal(stream, codec, maximumPixels);
+    }
+
+    internal static Bitmap DecodeOriginal(Stream stream, SKCodec codec, long maximumPixels)
+    {
+        SKEncodedOrigin origin = codec.EncodedOrigin;
+        if (!NeedsTransform(origin))
+        {
+            stream.Position = 0;
+            return new Bitmap(stream);
+        }
         ValidateSize(new PixelSize(codec.Info.Width, codec.Info.Height), maximumPixels);
         Bitmap? scanlines = TryDecodeScanlines(codec, maximumPixels);
         if (scanlines != null) return scanlines;

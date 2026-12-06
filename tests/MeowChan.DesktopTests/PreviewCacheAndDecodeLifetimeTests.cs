@@ -200,7 +200,7 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
     {
         PixelDecodeAdmission admission = new(100);
         IDisposable huge = await admission.AcquireAsync(1_000, CancellationToken.None);
-        Assert.Equal(100, admission.BytesInUse);
+        Assert.Equal(1_000, admission.BytesInUse);
         using CancellationTokenSource cancel = new();
         Task<IDisposable> blocked = admission.AcquireAsync(50, cancel.Token);
         Task<IDisposable> next = admission.AcquireAsync(20, CancellationToken.None);

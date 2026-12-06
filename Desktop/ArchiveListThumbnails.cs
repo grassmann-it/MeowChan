@@ -13,6 +13,7 @@ namespace MeowChan.Desktop;
 internal static class ArchiveListThumbnails
 {
     internal const int MaximumWidth = 160, MaximumHeight = 120;
+    private static readonly ThumbnailInflight<Bitmap> PrefetchInflight = new(MediaTileThumbnails.Cache);
 
     internal static SavedMediaKind Kind(ArchiveAssetRow row) =>
         SavedMediaTypes.Classify(row.Asset.PreviewFileName);
@@ -39,9 +40,13 @@ internal static class ArchiveListThumbnails
         if (Kind(row) != SavedMediaKind.Image) return null;
         // P-063: rows missing the same key share one decode (each with its own lease); it uses the shared decode's token.
         Task<Bitmap?> Decode(CancellationToken decodeToken) => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
-            : ArchivePage.DecodeThumbnailAsync(row, decodeToken, MaximumWidth, MaximumHeight, MediaTileThumbnails.Verified, persistTile: true);
-        return await MediaTileThumbnails.KeepGatedAsync(gate, lowPriority ? ThumbnailDecodePriority.Prefetch : ThumbnailDecodePriority.Image,
-            CacheKey(row), Decode, token).ConfigureAwait(false);
+            : ArchivePage.DecodeThumbnailAsync(row, decodeToken, MaximumWidth, MaximumHeight, MediaTileThumbnails.Verified,
+                persistTile: true, allowsMedia: allowsMedia, hardDecodeBudget: lowPriority);
+        // A visible view cannot inherit a prefetch's hard limit through a shared flight.
+        string? key = CacheKey(row);
+        return await (lowPriority
+            ? MediaTileThumbnails.KeepGatedAsync(MediaTileThumbnails.Cache, PrefetchInflight, gate, ThumbnailDecodePriority.Prefetch, key, Decode, token)
+            : MediaTileThumbnails.KeepGatedAsync(gate, ThumbnailDecodePriority.Image, key, Decode, token)).ConfigureAwait(false);
     }
 
     // The byte path is also testable without Avalonia or a native decoder: a verified cached poster is enough.

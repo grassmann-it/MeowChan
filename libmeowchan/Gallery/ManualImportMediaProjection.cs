@@ -35,7 +35,9 @@ internal static class ManualImportMediaProjection
     /// records. The views are read without being kept, so many small batches do not pin their manifests in memory.
     /// </summary>
     internal static async Task<Result> EntriesAsync(ManualImportCatalogSnapshot catalog, MediaManifestCache manifests, MediaLibrarySnapshot? previous,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<MediaLibraryEntry>? emitEntry = null, Action<MediaLibraryManifestState>? emitManifest = null,
+        int batchSize = 0, Func<CancellationToken, Task>? beforePage = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(manifests);
@@ -49,17 +51,30 @@ internal static class ManualImportMediaProjection
         }
         List<MediaLibraryEntry> entries = new();
         Dictionary<string, MediaLibraryManifestState> states = new(StringComparer.Ordinal);
+        void AddEntry(MediaLibraryEntry entry)
+        {
+            if (emitEntry == null) entries.Add(entry);
+            else emitEntry(entry);
+        }
+        void AddManifest(string directory, MediaLibraryManifestState state)
+        {
+            if (emitManifest == null) states.TryAdd(directory, state);
+            else emitManifest(state);
+        }
         int unreadable = 0;
-        foreach (ManualImportBatch batch in catalog.Batches.OrderBy(batch => batch.CreatedAtUtc).ThenBy(batch => batch.Id))
+        IEnumerable<ManualImportBatch> batches = catalog.Batches;
+        if (emitEntry == null) batches = batches.OrderBy(batch => batch.CreatedAtUtc).ThenBy(batch => batch.Id);
+        int projected = 0;
+        foreach (ManualImportBatch batch in batches)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            ManualImportItem[] copied = batch.Items.Where(item => item.State == ManualImportItemState.Committed).ToArray();
-            if (copied.Length == 0) continue;
+            var copied = batch.Items.Where(item => item.State == ManualImportItemState.Committed);
+            if (!copied.Any()) continue;
             if (priorStates.TryGetValue(batch.Directory, out MediaLibraryManifestState? prior)
-                && TryKeep(batch, copied, prior, priorEntries, manifests, out List<MediaLibraryEntry>? kept))
+                && TryKeep(batch, copied.ToArray(), prior, priorEntries, manifests, out List<MediaLibraryEntry>? kept))
             {
                 entries.AddRange(kept);
-                states.TryAdd(batch.Directory, prior);
+                AddManifest(batch.Directory, prior);
                 continue;
             }
             MediaAssetSnapshot? manifest = null;
@@ -67,13 +82,18 @@ internal static class ManualImportMediaProjection
             {
                 MediaManifestRead read = await manifests.ReadAsync(batch.Directory, cancellationToken).ConfigureAwait(false);
                 manifest = read.Snapshot;
-                states.TryAdd(batch.Directory, new MediaLibraryManifestState(batch.Directory, manifest.HasReservedAssets ? null : manifest.Generation) { Identity = read.Identity });
+                AddManifest(batch.Directory, new MediaLibraryManifestState(batch.Directory, manifest.HasReservedAssets ? null : manifest.Generation) { Identity = read.Identity });
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { unreadable++; }
             if (manifest is { Status: MediaManifestStatus.Corrupt }) unreadable++;
             foreach (ManualImportItem item in copied)
-                entries.Add(EntryOf(batch, item, manifest is { Status: MediaManifestStatus.Available } && Matching(manifest, item) is { } asset ? asset : null));
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (beforePage != null && projected++ % batchSize == 0)
+                    await beforePage(cancellationToken).ConfigureAwait(false);
+                AddEntry(EntryOf(batch, item, manifest is { Status: MediaManifestStatus.Available } && Matching(manifest, item) is { } asset ? asset : null));
+            }
         }
         return new(entries, unreadable, states.Values.ToArray());
     }

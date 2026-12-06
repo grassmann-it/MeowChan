@@ -15,7 +15,7 @@ internal static class PhotoHashDecoder
 
     internal static async Task<ulong?> DecodeAsync(BudgetedMediaReadStream source, long maxPixels, long maxBytes,
         Func<long, CancellationToken, Task<IDisposable>> acquire, CancellationToken token,
-        Func<CancellationToken, Task>? afterPixelAdmission = null)
+        Func<CancellationToken, Task>? afterPixelAdmission = null, bool foreground = false)
     {
         if (ApngAnimation.HasAnimationControl(source, token, includeSingleFrame: true)) return null;
         source.CheckRead();
@@ -26,25 +26,27 @@ internal static class PhotoHashDecoder
             || (long)codec.Info.Width * codec.Info.Height > maxPixels || codec.EncodedFormat == SKEncodedImageFormat.Gif)
             return null;
 
-        long bytes = ImageOrientation.EstimateScaledDecodeBytes(codec, Target);
-        if (bytes <= 0 || bytes > maxBytes) return null;
+        SKSizeI supported = codec.GetScaledDimensions(Math.Min((float)Target.Width / codec.Info.Width, (float)Target.Height / codec.Info.Height));
+        if (supported.Width <= 0 || supported.Height <= 0) return null;
+        // Count the sampled source and both small output/orientation buffers before
+        // allocating pixels. Decode uses the exact same native sampling dimensions.
+        long bytes = ((long)supported.Width * supported.Height + 2L * Target.Width * Target.Height) * 4;
+        if (bytes > maxBytes) return null;
         using IDisposable admission = await acquire(bytes, token).ConfigureAwait(false);
-        using IDisposable shared = await PixelDecodeAdmission.Shared.AcquireAsync(bytes, token).ConfigureAwait(false);
+        using IDisposable shared = await PixelDecodeAdmission.Shared.AcquireAsync(bytes, token, foreground).ConfigureAwait(false);
         if (afterPixelAdmission != null) await afterPixelAdmission(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         int frames = codec.FrameCount;
         source.CheckRead();
         if (frames > 1) return null;
-        ulong? hash = Decode(codec, token);
+        ulong? hash = Decode(codec, supported, token);
         source.CheckRead();
         token.ThrowIfCancellationRequested();
         return hash;
     }
 
-    private static ulong? Decode(SKCodec codec, CancellationToken token)
+    private static ulong? Decode(SKCodec codec, SKSizeI supported, CancellationToken token)
     {
-        SKSizeI supported = codec.GetScaledDimensions(Math.Min((float)Target.Width / codec.Info.Width, (float)Target.Height / codec.Info.Height));
-        if (supported.Width <= 0 || supported.Height <= 0) return null;
         SKImageInfo info = new(supported.Width, supported.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
         using SKBitmap decoded = new(info);
         if (decoded.GetPixels() == IntPtr.Zero || codec.GetPixels(info, decoded.GetPixels()) != SKCodecResult.Success) return null;

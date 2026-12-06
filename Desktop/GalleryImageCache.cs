@@ -75,6 +75,24 @@ internal sealed class GalleryImageCache<T> where T : class, IDisposable
     /// <summary>Memory of the kept images in bytes (leased and not; a replaced or pushed-out image that is still shown is not counted).</summary>
     internal long Bytes { get { lock (_gate) return _bytes; } }
 
+    /// <summary>Unique leased and unleased pixels, including active images evicted from the LRU.</summary>
+    internal (long Active, long Warm) PixelBytes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                long active = 0, warm = 0;
+                foreach (Slot slot in _byBitmap.Values)
+                {
+                    if (slot.Leases > 0) active += slot.Bytes;
+                    else warm += slot.Bytes;
+                }
+                return (active, warm);
+            }
+        }
+    }
+
     /// <summary>Drops every kept image (an image that is still shown is disposed by its last <see cref="Release"/>); tests and diagnostics.</summary>
     internal void Clear()
     {

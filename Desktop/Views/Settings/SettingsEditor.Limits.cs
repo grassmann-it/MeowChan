@@ -85,6 +85,18 @@ public partial class SettingsEditor
             Config.DownloadLaterRetryMinutesDefault, Config.DownloadRetryMinutesMinimum, Config.DownloadRetryMinutesMaximum,
             config => config.DownloadLaterRetryMinutes, (config, value) => config.DownloadLaterRetryMinutes = value,
             "settings.unitMinutes", host: SettingsDownloadsPerformanceBody, scope: SettingsResetScope.DownloadsPerformance);
+        AddCatalogLimitRow(nameof(Config.BackgroundOriginalMiB), "budgets.backgroundOriginalMiB",
+            Config.BackgroundOriginalMiBDefault, Config.BackgroundOriginalMiBMinimum, Config.BackgroundOriginalMiBMaximum,
+            config => config.BackgroundOriginalMiB, (config, value) => config.BackgroundOriginalMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
+        AddCatalogLimitRow(nameof(Config.BackgroundDecodeMiB), "budgets.backgroundDecodeMiB",
+            Config.BackgroundDecodeMiBDefault, Config.BackgroundDecodeMiBMinimum, Config.BackgroundDecodeMiBMaximum,
+            config => config.BackgroundDecodeMiB, (config, value) => config.BackgroundDecodeMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
+        AddCatalogLimitRow(nameof(Config.ThumbnailCacheMiB), "budgets.thumbnailCacheMiB",
+            Config.ThumbnailCacheMiBDefault, Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum,
+            config => config.ThumbnailCacheMiB, (config, value) => config.ThumbnailCacheMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews);
         AddCatalogLimitRow(nameof(Config.GalleryImageFileMiB), "budgets.galleryImageFileMiB",
             Config.GalleryImageFileMiBDefault, Config.GalleryImageFileMiBMinimum, Config.GalleryImageFileMiBMaximum,
             config => config.GalleryImageFileMiB, (config, value) => config.GalleryImageFileMiB = value,
@@ -221,6 +233,18 @@ public partial class SettingsEditor
             Config.ReaderFindMaxTextMiBDefault, Config.ReaderFindMaxTextMiBMinimum, Config.ReaderFindMaxTextMiBMaximum,
             config => config.ReaderFindMaxTextMiB, (config, value) => config.ReaderFindMaxTextMiB = value,
             "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashWarmCacheMiB), "budgets.photoHashWarmCacheMiB",
+            Config.PhotoHashWarmCacheMiBDefault, Config.PhotoHashWarmCacheMiBMinimum, Config.PhotoHashWarmCacheMiBMaximum,
+            config => config.PhotoHashWarmCacheMiB, (config, value) => config.PhotoHashWarmCacheMiB = value,
+            "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashPosterBufferMiB), "budgets.photoHashPosterBufferMiB",
+            Config.PhotoHashPosterBufferMiBDefault, Config.PhotoHashPosterBufferMiBMinimum, Config.PhotoHashPosterBufferMiBMaximum,
+            config => config.PhotoHashPosterBufferMiB, (config, value) => config.PhotoHashPosterBufferMiB = value,
+            "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashPosterMemoEntries), "budgets.photoHashPosterMemoEntries",
+            Config.PhotoHashPosterMemoEntriesDefault, Config.PhotoHashPosterMemoEntriesMinimum, Config.PhotoHashPosterMemoEntriesMaximum,
+            config => config.PhotoHashPosterMemoEntries, (config, value) => config.PhotoHashPosterMemoEntries = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         AddCatalogLimitRow(nameof(Config.PhotoHashManifestCacheMiB), "budgets.photoHashManifestCacheMiB",
             Config.PhotoHashManifestCacheMiBDefault, Config.PhotoHashManifestCacheMiBMinimum, Config.PhotoHashManifestCacheMiBMaximum,
             config => config.PhotoHashManifestCacheMiB, (config, value) => config.PhotoHashManifestCacheMiB = value,

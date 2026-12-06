@@ -1076,7 +1076,7 @@ public partial class ArchivePage : UserControl
     /// opening the original file, accessing the tile disk cache, acquiring pixel admission and returning pixels.</param>
     internal static async Task<Bitmap?> DecodeThumbnailAsync(ArchiveAssetRow row, CancellationToken cancellationToken, int maximumWidth = 240, int maximumHeight = 180,
         VerifiedFileMemo? verifiedFiles = null, bool persistTile = false, bool distinguishVerificationFailure = false,
-        Func<bool>? allowsMedia = null)
+        Func<bool>? allowsMedia = null, bool hardDecodeBudget = false)
     {
         if (maximumWidth <= 0 || maximumHeight <= 0)
             throw new ArgumentOutOfRangeException(maximumWidth <= 0 ? nameof(maximumWidth) : nameof(maximumHeight));
@@ -1150,8 +1150,11 @@ public partial class ArchivePage : UserControl
         // P-063: probe, orientation and pixels use this one codec, and the decode waits until its native buffers fit next to
         // the other running thumbnail decodes in the configured memory budget.
         PixelSize target = ImageOrientation.DisplayTargetForWidth(codec, width);
-        using IDisposable admitted = await PixelDecodeAdmission.Shared.AcquireAsync(
-            ImageOrientation.EstimateScaledDecodeBytes(codec, target), cancellationToken).ConfigureAwait(false);
+        long bytes = ImageOrientation.EstimateScaledDecodeBytes(codec, target);
+        using IDisposable? admitted = hardDecodeBudget
+            ? await PixelDecodeAdmission.Shared.AcquireWithinBudgetAsync(bytes, cancellationToken).ConfigureAwait(false)
+            : await PixelDecodeAdmission.Shared.AcquireAsync(bytes, cancellationToken).ConfigureAwait(false);
+        if (admitted == null) return null;
         cancellationToken.ThrowIfCancellationRequested();
         if (allowsMedia?.Invoke() == false) return null;
         Bitmap? bitmap = null;

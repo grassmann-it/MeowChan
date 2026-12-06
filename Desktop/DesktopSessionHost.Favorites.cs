@@ -85,8 +85,7 @@ internal sealed partial class DesktopSessionHost
 
     /// <summary>
     /// Hands the configured limits of the private lists (favorites, ratings, bookmarks, saved searches, reader groups) to the
-    /// profile and the video/tile preview cache limits to their caches. ThumbnailCacheTiles remains the tile upper bound; its
-    /// decoded-byte budget is derived by MediaTileThumbnails.Configure. Lowering a limit never removes saved data.
+    /// profile and the independent count and byte limits to the video/tile preview caches.
     /// </summary>
     private void ApplyStoreLimits()
     {
@@ -110,7 +109,7 @@ internal sealed partial class DesktopSessionHost
         limits.TagQueueGroupNameCharacters = Config.TagQueueGroupNameLimit;
         VideoPosterCache.Configure((long)Config.PosterCacheLimitMiB * 1024 * 1024, Config.PosterCacheFileLimit);
         global::MeowChan.Config.MediaDecoderOptions.Configure(Config.GetMediaDecoderOptions());
-        MediaTileThumbnails.Configure(Config.ThumbnailCacheTiles);
+        MediaTileThumbnails.Configure(Config.ThumbnailCacheTiles, Config.ThumbnailCacheMiB);
         Controls.MediaBadgeLimits.Configure(Config); // MB1: the thumbnail sizes at which the badges collapse or hide, and the corner capacity
         GalleryImageCache.Configure(Config.GalleryImageCacheMiB, Config.GalleryPreloadAhead, Config.GalleryPreloadBehind);
         Effects.ViewerBlurredBackdropCache.Configure(Config.ViewerBackdropCacheEntries);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.FolderSources;
@@ -17,19 +18,21 @@ namespace MeowChan.Gallery;
 internal static class FolderSourceProjection
 {
     internal static IReadOnlyList<MediaLibraryEntry> EntriesOf(FolderSourceCatalogSnapshot catalog, CancellationToken cancellationToken = default,
-        LegacyTrashReservations? reservations = null)
+        LegacyTrashReservations? reservations = null) =>
+        Array.AsReadOnly(StreamEntries(catalog, cancellationToken, reservations).ToArray());
+
+    internal static IEnumerable<MediaLibraryEntry> StreamEntries(FolderSourceCatalogSnapshot catalog, CancellationToken token,
+        LegacyTrashReservations? reservations)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        List<MediaLibraryEntry> entries = new(catalog.Items.Count);
         foreach (FolderSourceItem item in catalog.Items)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
             if (catalog.Root(item.RootId) is not { } root) continue;
             if (reservations?.ContainsName(item.Name) == true
                 && reservations.Contains(FolderSourceIdentity.AbsolutePath(root.Path, item.RelativePath))) continue;
-            entries.Add(EntryOf(catalog.VirtualRoot, root, item));
+            yield return EntryOf(catalog.VirtualRoot, root, item);
         }
-        return entries.AsReadOnly();
     }
 
     internal static MediaLibraryEntry EntryOf(string virtualRoot, FolderSourceRoot root, FolderSourceItem item)

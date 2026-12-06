@@ -74,7 +74,9 @@ internal static class PreviewPngIntegrity
         internal byte ColorType { get; set; }
         internal byte BitDepth { get; set; }
         internal byte InterlaceMethod { get; set; }
-        internal List<(int Offset, int Length)> IdatSegments { get; } = new();
+        internal int IdatStart { get; set; }
+        internal int IdatEnd { get; set; }
+        internal int CompressedBytes { get; set; }
         internal int InflatedLength { get; set; }
     }
 
@@ -135,9 +137,10 @@ internal static class PreviewPngIntegrity
             {
                 if (idatRunEnded || (colorType == 3 && !sawPalette)) return false;
                 inIdatRun = true;
+                if (!sawIdat) candidate.IdatStart = offset - checked((int)length) - 12;
                 sawIdat = true;
-                // offset now points after the chunk; the IDAT payload starts eight bytes before that position minus its length.
-                candidate.IdatSegments.Add((offset - (int)length - 4, (int)length));
+                candidate.IdatEnd = offset;
+                candidate.CompressedBytes += (int)length;
                 continue;
             }
 
@@ -259,11 +262,13 @@ internal static class PreviewPngIntegrity
     /// Finds the one RFC 1951 member boundary without inflating it. ZLibStream is still the authority for the bytes and Adler-32;
     /// this pass supplies the missing BFINAL/EOB/boundary proof while limiting parsed output to the already-derived scanline length.
     /// </summary>
-    private static bool HasCompleteDeflateMember(byte[] compressed, int expectedOutput)
+    private static bool HasCompleteDeflateMember(IdatStream compressed, int compressedBytes, int expectedOutput)
     {
-        if (compressed.Length < 6 || !ValidZlibHeader(compressed)) return false;
-        int windowSize = 1 << ((compressed[0] >> 4) + 8);
-        DeflateBitReader reader = new(compressed.AsSpan(2, compressed.Length - 6));
+        if (compressedBytes < 6) return false;
+        int cmf = compressed.ReadByte(), flg = compressed.ReadByte();
+        if (!ValidZlibHeader(cmf, flg)) return false;
+        int windowSize = 1 << ((cmf >> 4) + 8);
+        DeflateBitReader reader = new(compressed, compressedBytes - 6);
         int output = 0;
         bool final;
         do
@@ -481,20 +486,13 @@ internal static class PreviewPngIntegrity
         }
     }
 
-    private ref struct DeflateBitReader
+    private struct DeflateBitReader(IdatStream data, int bytes)
     {
-        private readonly ReadOnlySpan<byte> _data;
-        private int _byteOffset;
-        private int _bitOffset;
+        private int _remaining = bytes;
+        private int _bitsLeft;
+        private int _current;
 
-        internal DeflateBitReader(ReadOnlySpan<byte> data)
-        {
-            _data = data;
-            _byteOffset = 0;
-            _bitOffset = 0;
-        }
-
-        internal bool AtEnd => _byteOffset == _data.Length && _bitOffset == 0;
+        internal bool AtEnd => _remaining == 0 && _bitsLeft == 0;
 
         internal bool TryReadBits(int count, out int value)
         {
@@ -509,67 +507,114 @@ internal static class PreviewPngIntegrity
 
         internal bool TryReadBit(out int value)
         {
-            if (_byteOffset >= _data.Length)
+            value = 0;
+            if (_bitsLeft == 0)
             {
-                value = 0;
-                return false;
+                if (_remaining == 0 || (_current = data.ReadByte()) < 0) return false;
+                _remaining--;
+                _bitsLeft = 8;
             }
-            value = (_data[_byteOffset] >> _bitOffset) & 1;
-            if (++_bitOffset == 8)
-            {
-                _bitOffset = 0;
-                _byteOffset++;
-            }
+            value = _current & 1;
+            _current >>= 1;
+            _bitsLeft--;
             return true;
         }
 
-        internal void AlignToByte()
-        {
-            if (_bitOffset != 0)
-            {
-                _bitOffset = 0;
-                _byteOffset++;
-            }
-        }
+        internal void AlignToByte() => _bitsLeft = 0;
 
         internal bool TrySkipBytes(int count)
         {
-            if (_bitOffset != 0 || count < 0 || _data.Length - _byteOffset < count) return false;
-            _byteOffset += count;
+            if (_bitsLeft != 0 || count < 0 || count > _remaining || !data.Skip(count)) return false;
+            _remaining -= count;
             return true;
         }
+    }
+
+    // The structure check already proved a consecutive run of complete IDAT chunks.
+    // Present just their payload bytes without copying a second full PNG-sized array
+    // or retaining a list proportional to the number of chunks.
+    private sealed class IdatStream(byte[] png, int firstChunk, int end) : Stream
+    {
+        private int _nextChunk = firstChunk;
+        private int _offset;
+        private int _remaining;
+
+        private bool NextPayload()
+        {
+            while (_remaining == 0 && _nextChunk < end)
+            {
+                _remaining = (int)BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(_nextChunk, 4));
+                _offset = _nextChunk + 8;
+                _nextChunk = _offset + _remaining + 4;
+            }
+            return _remaining != 0;
+        }
+
+        public override int ReadByte()
+        {
+            if (!NextPayload()) return -1;
+            _remaining--;
+            return png[_offset++];
+        }
+
+        internal bool Skip(int count)
+        {
+            while (count != 0 && NextPayload())
+            {
+                int skipped = Math.Min(_remaining, count);
+                _offset += skipped;
+                _remaining -= skipped;
+                count -= skipped;
+            }
+            return count == 0;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            int copied = 0;
+            while (copied < buffer.Length && NextPayload())
+            {
+                int count = Math.Min(_remaining, buffer.Length - copied);
+                png.AsSpan(_offset, count).CopyTo(buffer[copied..]);
+                _offset += count;
+                _remaining -= count;
+                copied += count;
+            }
+            return copied;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static bool HasCompleteScanlines(byte[] png, ParsedPng parsed)
     {
         try
         {
-            int compressedLength = 0;
-            foreach ((_, int length) in parsed.IdatSegments) compressedLength = checked(compressedLength + length);
-            if (compressedLength < 6) return false; // zlib header plus the mandatory Adler-32 trailer
-
-            byte[] compressedBytes = new byte[compressedLength];
-            int compressedOffset = 0;
-            foreach ((int offset, int length) in parsed.IdatSegments)
+            uint expectedAdler;
+            using (IdatStream member = new(png, parsed.IdatStart, parsed.IdatEnd))
             {
-                Buffer.BlockCopy(png, offset, compressedBytes, compressedOffset, length);
-                compressedOffset += length;
+                if (!HasCompleteDeflateMember(member, parsed.CompressedBytes, parsed.InflatedLength)) return false;
+                Span<byte> trailer = stackalloc byte[4];
+                member.ReadExactly(trailer);
+                expectedAdler = BinaryPrimitives.ReadUInt32BigEndian(trailer);
             }
-            if (!ValidZlibHeader(compressedBytes) || !HasCompleteDeflateMember(compressedBytes, parsed.InflatedLength)) return false;
 
-            // MemoryStream supplies blocks to the managed/native inflater. The previous one-byte adapter made every compressed byte
-            // an inflater roundtrip; exact scanline bounds plus the explicit zlib header/trailer checks below provide the same bound
-            // without that avoidable per-byte cost.
-            using MemoryStream compressed = new(compressedBytes, writable: false);
+            using IdatStream compressed = new(png, parsed.IdatStart, parsed.IdatEnd);
             using ZLibStream inflater = new(compressed, CompressionMode.Decompress, leaveOpen: true);
             byte[] discard = new byte[8192];
             uint adlerA = 1, adlerB = 0;
             if (!ValidateRows(inflater, parsed, discard, ref adlerA, ref adlerB)) return false;
             if (inflater.ReadByte() != -1) return false;
-
-            uint expectedAdler = BinaryPrimitives.ReadUInt32BigEndian(compressedBytes.AsSpan(compressedLength - 4));
-            uint actualAdler = (adlerB << 16) | adlerA;
-            return actualAdler == expectedAdler;
+            return ((adlerB << 16) | adlerA) == expectedAdler;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or OverflowException)
         {
@@ -577,15 +622,10 @@ internal static class PreviewPngIntegrity
         }
     }
 
-    private static bool ValidZlibHeader(byte[] compressed)
-    {
-        int cmf = compressed[0];
-        int flg = compressed[1];
-        return (cmf & 0x0F) == 8
-            && (cmf >> 4) <= 7
-            && ((cmf << 8) | flg) % 31 == 0
-            && (flg & 0x20) == 0; // PNG forbids a preset dictionary.
-    }
+    private static bool ValidZlibHeader(int cmf, int flg) =>
+        cmf >= 0 && flg >= 0 && (cmf & 0x0F) == 8
+        && (cmf >> 4) <= 7 && ((cmf << 8) | flg) % 31 == 0
+        && (flg & 0x20) == 0; // PNG forbids a preset dictionary.
 
     private static bool ValidateRows(ZLibStream inflater, ParsedPng png, byte[] discard,
         ref uint adlerA, ref uint adlerB)
