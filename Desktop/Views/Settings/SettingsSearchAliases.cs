@@ -69,6 +69,8 @@ internal static class SettingsSearchAliases
         ["ReaderSidebarVideoStartMuted"] = "media sidebar viewer video muted silent sound mute start medienleiste video stumm ton leise start",
         ["ReaderKeepImagesExpanded"] = "keep expanded images open stay enlarged scroll page rebuild remember in post aufgeklappt bilder offen lassen vergrößert scrollen seite merken im post",
         ["GalleryVideoRepeat"] = "repeat loop video again replay inline reader gallery wiederholen schleife video erneut wiedergabe reader galerie",
+        ["GalleryKeepVideoSpeed"] = "playback speed rate keep next video gallery geschwindigkeit tempo behalten nächstes video galerie",
+        ["GalleryFrameDirectory"] = "saved video frame folder directory snapshot still image path gallery ordner gespeicherte video einzelbilder standbild pfad galerie",
         ["ReaderInlineVideoMaxPlayers"] = "video players memory limit count instances player speicher grenze anzahl",
         ["ReaderInlineVideoMaxFileMiB"] = "video size large file limit mib megabytes größe groß datei grenze",
         ["MediaFolders"] = "folder folders directory directories library local files scan rescan hashing add folder ordner medienordner verzeichnis verzeichnisse bibliothek lokale dateien durchsuchen hinzufügen",

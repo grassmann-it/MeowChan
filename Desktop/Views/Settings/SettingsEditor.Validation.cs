@@ -356,6 +356,8 @@ public partial class SettingsEditor
         SettingsErrorDetails.IsExpanded = false;
         DownloadPathInputError.IsVisible = false;
         DownloadPathInputError.Text = null;
+        GalleryFrameDirectoryInputError.IsVisible = false;
+        GalleryFrameDirectoryInputError.Text = null;
         _fieldHelpErrors.Clear();
         foreach (var field in NumericFields())
         {
@@ -383,6 +385,48 @@ public partial class SettingsEditor
         if ((error != null || removedHelp) && _errorMessageState?.Key == "settings.notSaved"
             && _fieldHelpErrors.Count == 0 && !GallerySlideshowSecondsInputError.IsVisible)
             SetErrorMessage(null);
+    }
+
+    private void ClearGalleryFrameDirectoryError()
+    {
+        TextBlock? error = VisibleFieldError(GalleryFrameDirectoryInput);
+        if (error != null)
+        {
+            error.IsVisible = false;
+            error.Text = null;
+        }
+        bool removedHelp = _fieldHelpErrors.Remove(GalleryFrameDirectoryInput.Name!);
+        if (removedHelp) NotifyFieldHelpChanged();
+        if (_firstInvalidInput == GalleryFrameDirectoryInput) _firstInvalidInput = null;
+        if ((error != null || removedHelp) && _errorMessageState?.Key == "settings.notSaved" && _fieldHelpErrors.Count == 0)
+            SetErrorMessage(null);
+    }
+
+    private void ShowGalleryFrameDirectoryError(string message)
+    {
+        GalleryFrameDirectoryInputError.Text = message;
+        GalleryFrameDirectoryInputError.IsVisible = true;
+        SetFieldErrorHelp(GalleryFrameDirectoryInput, () => message);
+        _firstInvalidInput ??= GalleryFrameDirectoryInput;
+    }
+
+    private bool ValidateGalleryFrameDirectoryDraft(bool focusError = true)
+    {
+        string value = GalleryFrameDirectory;
+        string trimmed = value.Trim();
+        bool invalidPath = value.Length > 4096 || value.Any(char.IsControl);
+        bool exportConflict = !invalidPath && !string.IsNullOrWhiteSpace(trimmed)
+            && !GalleryFrameFile.IsDedicatedFolder(trimmed, _config.LastExportDirectory);
+        if (!invalidPath && !exportConflict)
+        {
+            ClearGalleryFrameDirectoryError();
+            return true;
+        }
+        string message = exportConflict
+            ? Texts.T("settings.galleryFrameDirectoryExportConflict")
+            : Texts.T("settings.pathInvalid");
+        ShowGalleryFrameDirectoryError(message);
+        return FinishFieldValidation(focusError);
     }
 
     private static string FieldLabelWithUnit(string label, string unit)

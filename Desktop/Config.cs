@@ -2903,6 +2903,7 @@ namespace MeowChan
                 GalleryPlaybackMode = GalleryPlaybackMode,
                 GallerySlideshowSeconds = GallerySlideshowSeconds,
                 GalleryVideoRepeat = GalleryVideoRepeat,
+                GalleryKeepVideoSpeed = GalleryKeepVideoSpeed,
                 GallerySlideshowVideoRule = GallerySlideshowVideoRule,
                 GallerySlideshowVideoSeconds = GallerySlideshowVideoSeconds,
                 GallerySlideshowVideoRepeats = GallerySlideshowVideoRepeats,
@@ -3468,6 +3469,7 @@ namespace MeowChan
             GalleryFilmstripFlagUntagged = source.GalleryFilmstripFlagUntagged;
             GalleryFilmstripPreload = source.GalleryFilmstripPreload;
             GalleryVideoSeekStepSeconds = source.GalleryVideoSeekStepSeconds;
+            GalleryFrameDirectory = source.GalleryFrameDirectory;
             // M1: only the tag list width of the draft's media layout, and only when the box was changed against its baseline. The media page changes the
             // rest of the layout (and the width, by its handle) directly; copying the layout as a whole would roll a dragged width back to a stale draft (H1).
             int draftTagListWidth = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode).TagListWidth;

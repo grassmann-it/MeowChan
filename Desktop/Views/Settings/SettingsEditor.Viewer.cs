@@ -43,6 +43,8 @@ public partial class SettingsEditor
     }
 
     private bool _galleryVideoRepeat;
+    private bool _galleryKeepVideoSpeed;
+    private string _galleryFrameDirectory = string.Empty;
     private SettingsChoice? _selectedGallerySlideshowVideoRule;
     private decimal? _gallerySlideshowVideoSeconds = Config.GallerySlideshowVideoSecondsDefault;
     private decimal? _gallerySlideshowVideoRepeats = Config.GallerySlideshowVideoRepeatsDefault;
@@ -76,6 +78,20 @@ public partial class SettingsEditor
     public IReadOnlyList<SettingsChoice> GalleryFilmstripFlagUntaggedChoices { get; private set; } = Array.Empty<SettingsChoice>();
 
     public bool GalleryVideoRepeat { get => _galleryVideoRepeat; set => SetField(ref _galleryVideoRepeat, value, nameof(GalleryVideoRepeat)); }
+
+    public bool GalleryKeepVideoSpeed { get => _galleryKeepVideoSpeed; set => SetField(ref _galleryKeepVideoSpeed, value, nameof(GalleryKeepVideoSpeed)); }
+
+    public string GalleryFrameDirectory
+    {
+        get => _galleryFrameDirectory;
+        set
+        {
+            SetField(ref _galleryFrameDirectory, value, nameof(GalleryFrameDirectory));
+            Raise(new[] { nameof(CanResetGalleryFrameDirectory) });
+        }
+    }
+
+    public bool CanResetGalleryFrameDirectory => !string.IsNullOrWhiteSpace(GalleryFrameDirectory);
 
     public SettingsChoice? SelectedGallerySlideshowVideoRule
     {
@@ -126,6 +142,41 @@ public partial class SettingsEditor
         GalleryFilmstrip = true; // the layout after the reset: the filmstrip follows the work view
     }
 
+    // Test seam: the folder the person would pick for saved video frames (null: no folder was chosen).
+    internal Func<Task<string?>>? PickGalleryFrameDirectoryForTests { get; set; }
+
+    private async void OnBrowseGalleryFrameDirectoryClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_isClosed || !IsEditable || IsBusy) return;
+        long revision = _draftRevision;
+        IsBusy = true;
+        try
+        {
+            string? path;
+            if (PickGalleryFrameDirectoryForTests is { } seam) path = await seam();
+            else
+            {
+                LocalFolderPickResult result = await LocalFolderPicker.PickAsync(
+                    TopLevel.GetTopLevel(this)?.StorageProvider, Texts.T("gallery.frame.pickFolder"));
+                path = result.Status == LocalFolderPickStatus.Selected ? result.Path : null;
+            }
+            if (_isClosed || !IsAvailable || revision != _draftRevision) return;
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                GalleryFrameDirectory = path;
+                ClearGalleryFrameDirectoryError();
+            }
+        }
+        finally { IsBusy = false; }
+    }
+
+    private void OnResetGalleryFrameDirectoryClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_isClosed || !IsEditable) return;
+        GalleryFrameDirectory = string.Empty;
+        ClearGalleryFrameDirectoryError();
+    }
+
     private SlideshowVideoRule SelectedVideoRule => GalleryPlaybackPreferences.ParseVideoRule(SelectedGallerySlideshowVideoRule?.Value);
     /// <summary>The seconds row is shown (and validated) only for the "at least X seconds" rule of a chosen slideshow.</summary>
     public bool IsGallerySlideshowVideoSeconds => IsGallerySlideshow && SelectedVideoRule == SlideshowVideoRule.LoopAtLeastSeconds;
@@ -134,6 +185,8 @@ public partial class SettingsEditor
 
     public string GalleryVideoRepeatLabel => GalleryPlaybackCatalog.Get("viewer.playback.repeat");
     public string GalleryVideoRepeatHint => GalleryPlaybackCatalog.Get("viewer.playback.repeatHelp");
+    public string GalleryKeepVideoSpeedLabel => GalleryPlaybackCatalog.Get("viewer.playback.keepSpeed");
+    public string GalleryKeepVideoSpeedHint => GalleryPlaybackCatalog.Get("viewer.playback.keepSpeedHelp");
     public string GallerySlideshowVideoRuleLabel => GalleryPlaybackCatalog.Get("viewer.playback.videoRule");
     public string GallerySlideshowVideoRuleHint => GalleryPlaybackCatalog.Get("viewer.playback.videoRuleHelp");
     public string GallerySlideshowVideoSecondsLabel => GalleryPlaybackCatalog.Get("viewer.playback.videoSeconds");
@@ -175,6 +228,9 @@ public partial class SettingsEditor
     public string GalleryVideoSeekStepSecondsLabel => Texts.T("settings.galleryVideoSeekStep");
     public string GalleryVideoSeekStepSecondsHint => Texts.T("settings.galleryVideoSeekStepHint",
         Config.GalleryVideoSeekStepSecondsDefault, Config.GalleryVideoSeekStepSecondsMinimum, Config.GalleryVideoSeekStepSecondsMaximum);
+    public string GalleryFrameDirectoryLabel => Texts.T("settings.galleryFrameDirectory");
+    public string GalleryFrameDirectoryHint => Texts.T("settings.galleryFrameDirectoryHint");
+    public string GalleryFrameDirectoryResetLabel => Texts.T("settings.galleryFrameDirectoryReset");
     public string MediaBadgeCollapseBelowLabel => Texts.T("settings.mediaBadgeCollapseBelow");
     public string MediaBadgeCollapseBelowHint => Texts.T("settings.mediaBadgeCollapseBelowHint",
         Config.MediaBadgeCollapseBelowDefault, Config.MediaBadgeCollapseBelowMinimum, Config.MediaBadgeCollapseBelowMaximum);
@@ -205,6 +261,7 @@ public partial class SettingsEditor
     public string GalleryFilmstripHeightHelp => FieldHelp(nameof(GalleryFilmstripHeightInput), Texts.T("settings.unitDip") + ". " + GalleryFilmstripHeightHint);
     public string GalleryFilmstripPreloadHelp => FieldHelp(nameof(GalleryFilmstripPreloadInput), Texts.T("settings.unitCount") + ". " + GalleryFilmstripPreloadHint);
     public string GalleryVideoSeekStepSecondsHelp => FieldHelp(nameof(GalleryVideoSeekStepSecondsInput), Texts.T("settings.unitSeconds") + ". " + GalleryVideoSeekStepSecondsHint);
+    public string GalleryFrameDirectoryHelp => FieldHelp(nameof(GalleryFrameDirectoryInput), GalleryFrameDirectoryHint);
     public string MediaBadgeCollapseBelowHelp => FieldHelp(nameof(MediaBadgeCollapseBelowInput), Texts.T("settings.unitDip") + ". " + MediaBadgeCollapseBelowHint);
     public string MediaBadgeHideBelowHelp => FieldHelp(nameof(MediaBadgeHideBelowInput), Texts.T("settings.unitDip") + ". " + MediaBadgeHideBelowHint);
     public string MediaBadgeMaxPerCornerHelp => FieldHelp(nameof(MediaBadgeMaxPerCornerInput), Texts.T("settings.unitCount") + ". " + MediaBadgeMaxPerCornerHint);
@@ -217,13 +274,15 @@ public partial class SettingsEditor
     {
         nameof(GallerySlideshowVideoSecondsHelp), nameof(GallerySlideshowVideoRepeatsHelp), nameof(ControlsIdleHideMsHelp),
         nameof(GalleryFilmstripHeightHelp), nameof(GalleryFilmstripPreloadHelp), nameof(GalleryVideoSeekStepSecondsHelp),
+        nameof(GalleryFrameDirectoryHelp),
         nameof(MediaBadgeCollapseBelowHelp), nameof(MediaBadgeHideBelowHelp), nameof(MediaBadgeMaxPerCornerHelp), nameof(GalleryStatusDwellMsHelp),
         nameof(GalleryFilmstripTileGapHelp), nameof(GalleryPostTagChipLimitHelp), nameof(HeaderTaglineIntervalMinutesHelp)
     };
 
     private static readonly string[] ViewerTextProperties =
     {
-        nameof(GalleryVideoRepeatLabel), nameof(GalleryVideoRepeatHint), nameof(GallerySlideshowVideoRuleLabel), nameof(GallerySlideshowVideoRuleHint),
+        nameof(GalleryVideoRepeatLabel), nameof(GalleryVideoRepeatHint), nameof(GalleryKeepVideoSpeedLabel), nameof(GalleryKeepVideoSpeedHint),
+        nameof(GallerySlideshowVideoRuleLabel), nameof(GallerySlideshowVideoRuleHint),
         nameof(GallerySlideshowVideoSecondsLabel), nameof(GallerySlideshowVideoSecondsHint), nameof(GallerySlideshowVideoRepeatsLabel),
         nameof(GallerySlideshowVideoRepeatsHint), nameof(ControlsIdleHideMsLabel), nameof(ControlsIdleHideMsHint),
         nameof(ReaderNavigationModeLabel), nameof(ReaderNavigationModeHint), nameof(ReaderNavigationShowPositionLabel), nameof(ReaderNavigationShowPositionHint),
@@ -231,6 +290,7 @@ public partial class SettingsEditor
         nameof(TileHoverPreviewLabel), nameof(TileHoverPreviewHint),
         nameof(GalleryFilmstripPreloadLabel), nameof(GalleryFilmstripPreloadHint), nameof(MediaFocusHidesHeaderLabel), nameof(MediaFocusHidesHeaderHint),
         nameof(GalleryLayoutResetLabel), nameof(GalleryLayoutResetHint), nameof(GalleryVideoSeekStepSecondsLabel), nameof(GalleryVideoSeekStepSecondsHint),
+        nameof(GalleryFrameDirectoryLabel), nameof(GalleryFrameDirectoryHint), nameof(GalleryFrameDirectoryResetLabel),
         nameof(MediaBadgeCollapseBelowLabel), nameof(MediaBadgeCollapseBelowHint), nameof(MediaBadgeHideBelowLabel), nameof(MediaBadgeHideBelowHint),
         nameof(MediaBadgeMaxPerCornerLabel), nameof(MediaBadgeMaxPerCornerHint), nameof(GalleryStatusDwellMsLabel), nameof(GalleryStatusDwellMsHint),
         nameof(GalleryFilmstripTileGapLabel), nameof(GalleryFilmstripTileGapHint), nameof(GalleryPostTagChipLimitLabel), nameof(GalleryPostTagChipLimitHint),
@@ -296,6 +356,7 @@ public partial class SettingsEditor
     private void LoadGalleryVideoDraft(GalleryPlaybackPreferences baseline)
     {
         GalleryVideoRepeat = baseline.VideoRepeat;
+        GalleryKeepVideoSpeed = baseline.KeepVideoSpeed;
         string rule = baseline.VideoRule.ToString();
         SelectedGallerySlideshowVideoRule = GallerySlideshowVideoRuleChoices.FirstOrDefault(item => item.Value == rule) ?? new(rule, rule);
         GallerySlideshowVideoSeconds = baseline.VideoSeconds;
@@ -337,6 +398,7 @@ public partial class SettingsEditor
         ResetNumber(GalleryFilmstripPreloadInput, config.GalleryFilmstripPreload);
         GalleryVideoSeekStepSeconds = config.GalleryVideoSeekStepSeconds;
         ResetNumber(GalleryVideoSeekStepSecondsInput, config.GalleryVideoSeekStepSeconds);
+        GalleryFrameDirectory = layoutReset ? string.Empty : config.GalleryFrameDirectory;
         MediaBadgeCollapseBelow = config.MediaBadgeCollapseBelow;
         ResetNumber(MediaBadgeCollapseBelowInput, config.MediaBadgeCollapseBelow);
         MediaBadgeHideBelow = config.MediaBadgeHideBelow;
@@ -373,6 +435,7 @@ public partial class SettingsEditor
         candidate.GalleryPostTagChipLimit = GetInteger(GalleryPostTagChipLimit, GalleryPostTagChipLimitLabel, Config.GalleryPostTagChipLimitMinimum, Config.GalleryPostTagChipLimitMaximum);
         candidate.GalleryFilmstripPreload = GetInteger(GalleryFilmstripPreload, GalleryFilmstripPreloadLabel, Config.GalleryFilmstripPreloadMinimum, Config.GalleryFilmstripPreloadMaximum);
         candidate.GalleryVideoSeekStepSeconds = GetInteger(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsLabel, Config.GalleryVideoSeekStepSecondsMinimum, Config.GalleryVideoSeekStepSecondsMaximum);
+        candidate.GalleryFrameDirectory = GalleryFrameDirectory;
         candidate.MediaBadgeCollapseBelow = GetInteger(MediaBadgeCollapseBelow, MediaBadgeCollapseBelowLabel, Config.MediaBadgeCollapseBelowMinimum, Config.MediaBadgeCollapseBelowMaximum);
         candidate.MediaBadgeHideBelow = GetInteger(MediaBadgeHideBelow, MediaBadgeHideBelowLabel, Config.MediaBadgeHideBelowMinimum, Config.MediaBadgeHideBelowMaximum);
         candidate.MediaBadgeMaxPerCorner = GetInteger(MediaBadgeMaxPerCorner, MediaBadgeMaxPerCornerLabel, Config.MediaBadgeMaxPerCornerMinimum, Config.MediaBadgeMaxPerCornerMaximum);
@@ -382,9 +445,10 @@ public partial class SettingsEditor
     private static int ViewerNumber(decimal? draft, int minimum, int maximum, int saved) =>
         draft.HasValue && draft >= minimum && draft <= maximum && decimal.Truncate(draft.Value) == draft.Value ? decimal.ToInt32(draft.Value) : saved;
 
-    private (bool Repeat, SlideshowVideoRule Rule, int Seconds, int Repeats) CaptureGalleryVideoDraft() => (GalleryVideoRepeat, SelectedVideoRule,
+    private (bool Repeat, SlideshowVideoRule Rule, int Seconds, int Repeats, bool KeepSpeed) CaptureGalleryVideoDraft() => (GalleryVideoRepeat, SelectedVideoRule,
         ViewerNumber(GallerySlideshowVideoSeconds, Config.GallerySlideshowVideoSecondsMinimum, Config.GallerySlideshowVideoSecondsMaximum, _initialGalleryPlayback.VideoSeconds),
-        ViewerNumber(GallerySlideshowVideoRepeats, Config.GallerySlideshowVideoRepeatsMinimum, Config.GallerySlideshowVideoRepeatsMaximum, _initialGalleryPlayback.VideoRepeats));
+        ViewerNumber(GallerySlideshowVideoRepeats, Config.GallerySlideshowVideoRepeatsMinimum, Config.GallerySlideshowVideoRepeatsMaximum, _initialGalleryPlayback.VideoRepeats),
+        GalleryKeepVideoSpeed);
 
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> ViewerNumericFields()
     {

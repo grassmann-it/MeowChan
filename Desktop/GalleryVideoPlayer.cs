@@ -86,6 +86,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private int _loopRestarts;
     internal static readonly float[] Rates = VideoRates.Cycle;
     private float _rate = VideoRates.Normal;
+    private bool _keepSpeed;
     private bool _repeatOwnedBySlideshow;
     private string? _repeatOwnedReason;
     private bool _canSeek;
@@ -383,6 +384,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         if (IsDisposed || !_speed.IsEnabled) return;
         SetRate(VideoRates.Normalize(rate));
     }
+
+    internal void SetKeepSpeed(bool keep) { _keepSpeed = keep; }
 
     private void SetRate(float rate)
     {
@@ -768,7 +771,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         PerformanceDiagnostics.Record("video.show", "begin", request.Id, asset: entry.Asset.AssetId, revision: generation);
         _loopRestarts = 0;
         ResetViewTransform();
-        _rate = VideoRates.Normal; // A new medium starts at normal speed; its new native player does too.
+        if (!_keepSpeed) _rate = VideoRates.Normal; // A new medium starts at normal speed; its new native player does too.
         ResetTransportExtras(); // Its A–B loop and audio tracks are its own.
         CancelSeekGesture();
         BeginScrubSession(entry, generation);

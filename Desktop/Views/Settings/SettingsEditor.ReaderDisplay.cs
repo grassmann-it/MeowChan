@@ -784,6 +784,10 @@ public partial class SettingsEditor
                     _initialGalleryPlayback = _initialGalleryPlayback with { VideoRepeat = _config.GalleryVideoRepeat };
                     GalleryVideoRepeat = _config.GalleryVideoRepeat;
                     break;
+                case SettingsFieldId.GalleryKeepVideoSpeed:
+                    _initialGalleryPlayback = _initialGalleryPlayback with { KeepVideoSpeed = _config.GalleryKeepVideoSpeed };
+                    GalleryKeepVideoSpeed = _config.GalleryKeepVideoSpeed;
+                    break;
                 case SettingsFieldId.ReaderInlineVideoMaxPlayers:
                     ReaderInlineVideoMaxPlayers = _config.ReaderInlineVideoMaxPlayers;
                     ResetNumber(ReaderInlineVideoMaxPlayersInput, _config.ReaderInlineVideoMaxPlayers);

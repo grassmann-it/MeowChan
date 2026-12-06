@@ -479,6 +479,7 @@ internal sealed partial class GalleryViewer
         bool slideshowOwns = _slideshow.IsRunning;
         _video.SetRepeatOwnedBySlideshow(slideshowOwns, GalleryPlaybackCatalog.Get("viewer.playback.repeatInSlideshow"));
         _video.SetLoopEnabled(_playbackPreferences.VideoRepeat && !slideshowOwns);
+        _video.SetKeepSpeed(_playbackPreferences.KeepVideoSpeed);
     }
 
     private void SetNumber(AccessibleNumberInput input, int value, bool visible, string name, string? help = null)
