@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
         x:Class="MeowChan.PostBookmarksDialog">
     <!-- UX103 P7 dialog frame: fixed header, local error strip, scrolling body, fixed footer. -->
     <Grid RowDefinitions="Auto,Auto,*,Auto" KeyboardNavigation.TabNavigation="Cycle">
@@ -13,20 +13,25 @@
             </Border>
         </Border>
         <ScrollViewer x:Name="DialogFrameBody" Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="16,0,16,8" Spacing="{StaticResource Workspace.Space.8}">
-                <ListBox x:Name="Bookmarks" MinHeight="120" MaxHeight="260" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-                <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                    <TextBlock x:Name="Target" Classes="workspace-meta" TextWrapping="Wrap" />
-                    <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
-                        <Button x:Name="OpenTarget" />
-                        <Button x:Name="Remove" Classes="danger" />
-                    </WrapPanel>
+            <Grid>
+                <controls:WorkspaceEmptyState x:Name="BookmarksEmpty" IsVisible="False">
+                    <TextBlock x:Name="BookmarksEmptyText" Classes="workspace-empty-text" />
+                </controls:WorkspaceEmptyState>
+                <StackPanel x:Name="BookmarksPopulated" Margin="16,0,16,8" Spacing="{StaticResource Workspace.Space.8}">
+                    <ListBox x:Name="Bookmarks" MinHeight="120" MaxHeight="260" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                    <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                        <TextBlock x:Name="Target" Classes="workspace-meta" TextWrapping="Wrap" />
+                        <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
+                            <Button x:Name="OpenTarget" />
+                            <Button x:Name="Remove" Classes="danger" />
+                        </WrapPanel>
+                    </StackPanel>
+                    <TextBlock x:Name="NoteLabel" Classes="section-title" TextWrapping="Wrap" />
+                    <TextBox x:Name="Note" MinHeight="96" MaxHeight="240" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.VerticalScrollBarVisibility="Auto" />
                 </StackPanel>
-                <TextBlock x:Name="NoteLabel" Classes="section-title" TextWrapping="Wrap" />
-                <TextBox x:Name="Note" MinHeight="96" MaxHeight="240" AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.VerticalScrollBarVisibility="Auto" />
-            </StackPanel>
+            </Grid>
         </ScrollViewer>
-        <!-- The footer content is filled in code (DialogFooter.Fill): status above, Reload and Close, Save primary right-most. -->
+        <!-- The footer content is filled in code (DialogFooter.Fill): status above, Reload leading, Close and Save primary right-most. -->
         <Border x:Name="DialogFrameFooter" Grid.Row="3" Classes="workspace-dialog-footer">
             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                 <ScrollViewer x:Name="StatusHost" MaxHeight="96" HorizontalScrollBarVisibility="Disabled">

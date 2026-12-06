@@ -41,7 +41,9 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
     private IReadOnlyList<MediaRatingEntry> _entries = Array.Empty<MediaRatingEntry>();
     private readonly MeowChan.Desktop.Controls.SearchBox _search = new() { Name = "MediaRatingsSearch" };
     private readonly ListBox _list = new() { Name = "MediaRatingsList" };
-    private readonly TextBox _identity = new() { Name = "MediaRatingsIdentity", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaRatingsEmpty", string.Empty, sentenceName: "MediaRatingsEmptyText");
+    private readonly Button _clearSearch = new() { Name = "MediaRatingsClearSearch" };
+    private readonly TextBox _identity = new() { Name = "MediaRatingsIdentity", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly TextBlock _summary = new() { Name = "MediaRatingsSummary", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { Name = "MediaRatingsError", TextWrapping = TextWrapping.Wrap };
     private readonly Button _remove;
@@ -51,6 +53,7 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
     private MediaRatingEntry? _frozen;
     private Control? _confirmationOrigin;
     private bool _closed;
+    private bool _loaded;
     private Func<string>? _errorLabel;
     private string? _errorDetails;
     private bool _busy;
@@ -60,8 +63,10 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         _host = host; Title = CommandCatalog.Label("media.rating.manage"); Name = "MediaRatingsManager";
         // Modals plan MD2: a modal list dialog on the form step (fitted to the screen); the title stands in the title bar only.
         DialogWindow.Configure(this, DialogSize.M, modal: true);
-        _remove = CommandBindings.CreateButton("media.rating.remove-selected", BeginRemove, () => !_busy && _frozen == null && _list.SelectedItem is Row);
+        _remove = CommandBindings.CreateButton("media.rating.remove-selected", BeginRemove, () => !_busy && _frozen == null && _list.SelectedItem is Row, RemoveUnavailableReason);
         _remove.Name = "MediaRatingsRemove"; _remove.IsEnabled = false;
+        ToolTip.SetShowOnDisabled(_remove, true);
+        _clearSearch.Click += (_, _) => _search.ClearAndFocus();
         _search.PlaceholderText = MediaRatingText.Catalog("media.rating.search");
         AutomationProperties.SetName(_search, _search.PlaceholderText);
         _search.TextChanged += (_, _) => Filter();
@@ -82,8 +87,10 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         _list.SelectionChanged += (_, _) =>
         {
             if (_frozen != null) return;
-            _identity.Text = (_list.SelectedItem as Row)?.ToString() ?? string.Empty;
-            CommandBindings.Refresh(_remove);
+            Row? selected = _list.SelectedItem as Row;
+            _identity.Text = selected?.ToString() ?? string.Empty;
+            _identity.IsVisible = selected != null;
+            RefreshRemoveState();
         };
         _confirm.Content = MediaRatingText.Catalog("media.rating.removeThis");
         _cancel.Content = MediaRatingText.Catalog("media.rating.cancel");
@@ -94,16 +101,18 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive); _error.Classes.Add("workspace-error");
         _remove.Classes.Add("danger"); _confirm.Classes.Add("danger");
         _identity.MaxHeight = 120;
+        _identity.Margin = new Thickness(0, WorkspaceMetrics.Space12, 0, 0);
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(_identity, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
-        // Close is the primary slot (right-most); Remove, its confirmation and Cancel come before it.
-        Border buttons = DialogFooter.Build(_close, new Control[] { _remove, _confirm, _cancel });
+        // Normal mode: Remove leads on the left and Close stands right-most; confirmation hides both so only Cancel and Remove-this remain.
+        Border buttons = DialogFooter.Build(_confirm, new Control[] { _close, _cancel }, leading: new Control[] { _remove });
         // UX103 P7: search draft and summary fixed on top, the load/remove error in the local
-        // strip below them, list plus selected identity in the body, and the actions in the footer.
+        // strip below them, list (or centered empty state) plus selected identity in the body, and the actions in the footer.
         // The list scrolls itself, so the body only bounds it and keeps the identity in view.
         StackPanel header = new() { Spacing = 8, Children = { _search, _summary } };
-        Grid body = new() { Margin = new Thickness(16, 0, 16, 16), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12 };
-        body.Children.Add(_list); body.Children.Add(_identity); Grid.SetRow(_identity, 1);
+        Grid body = new() { Margin = new Thickness(16, 0, 16, 16), RowDefinitions = new RowDefinitions("*,Auto") };
+        _empty.IsVisible = false;
+        body.Children.Add(_list); body.Children.Add(_empty); body.Children.Add(_identity); Grid.SetRow(_identity, 1);
         Grid frame = DialogFrame.Build(header, body, buttons, DialogFrame.ErrorStrip(_error));
         frame.Children.OfType<ScrollViewer>().Single(child => child.Name == DialogFrame.BodyName).VerticalScrollBarVisibility =
             Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
@@ -150,7 +159,9 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         Title = CommandCatalog.Label("media.rating.manage");
         _search.PlaceholderText = MediaRatingText.Catalog("media.rating.search");
         AutomationProperties.SetName(_search, _search.PlaceholderText);
-        CommandBindings.Apply(_remove, "media.rating.remove-selected");
+        AutomationProperties.SetName(_list, Title);
+        AutomationProperties.SetName(_identity, MediaRatingText.LocalizedLabel);
+        CommandBindings.Apply(_remove, "media.rating.remove-selected", RemoveUnavailableReason);
         _confirm.Content = MediaRatingText.Catalog("media.rating.removeThis");
         _cancel.Content = MediaRatingText.Catalog("media.rating.cancel");
         _close.Content = Texts.T("action.close");
@@ -173,6 +184,27 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         _summary.Text = count == 0
             ? MediaRatingText.Catalog(emptyQuery ? "media.rating.noSaved" : "media.rating.noMatching")
             : MediaRatingText.Catalog("media.rating.summary", count, _entries.Count);
+        _clearSearch.Content = Texts.T("search.clear");
+        if (count == 0)
+            _empty.Show(MediaRatingText.Catalog(_entries.Count == 0 ? "media.rating.noSaved" : "media.rating.noMatching"),
+                _entries.Count > 0 && !emptyQuery ? _clearSearch : null);
+    }
+
+    private string? RemoveUnavailableReason() => _busy ? Texts.T("menu.unavailable.busy")
+        : _frozen != null || _list.SelectedItem is Row ? null
+        : Texts.T("menu.unavailable.selection");
+
+    private void UpdateRemoveTooltip()
+    {
+        string tip = CommandBindings.Tooltip("media.rating.remove-selected", _remove.IsEnabled ? null : RemoveUnavailableReason());
+        ToolTip.SetTip(_remove, tip);
+        AutomationProperties.SetHelpText(_remove, tip);
+    }
+
+    private void RefreshRemoveState()
+    {
+        CommandBindings.Refresh(_remove);
+        UpdateRemoveTooltip();
     }
 
     private bool ReadAllowedEntries(out IReadOnlyList<MediaRatingEntry> allowed)
@@ -185,32 +217,53 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
                 ? _host.ReadLocalMediaBoundary() : null;
             allowed = boundary is null ? all
                 : all.Where(entry => !BooruMediaIdentity.IsBooruThread(entry.Key.Thread) || boundary.Allows(entry.Key.Thread)).ToArray();
+            _loaded = true;
             return true;
         }
         catch (Exception error)
         {
+            _loaded = false;
+            _empty.IsVisible = false; _list.IsVisible = true; _summary.IsVisible = false;
             _errorDetails = error.Message;
             _errorLabel = () => MediaRatingText.Catalog("media.rating.error.load");
-            RefreshErrorText(); _remove.IsEnabled = false;
+            RefreshErrorText(); _remove.IsEnabled = false; UpdateRemoveTooltip();
             allowed = Array.Empty<MediaRatingEntry>();
             return false;
         }
     }
 
-    private void Reload()
+    private bool Reload(int? selectIndex = null)
     {
-        if (!ReadAllowedEntries(out IReadOnlyList<MediaRatingEntry> allowed)) return;
+        if (!ReadAllowedEntries(out IReadOnlyList<MediaRatingEntry> allowed)) return false;
         _entries = allowed;
-        Filter();
+        Filter(selectIndex);
+        return true;
     }
-    private void Filter()
+    private void Filter(int? selectIndex = null)
     {
         if (_frozen != null || _busy) return;
         string query = _search.Text ?? string.Empty;
         Row[] visible = _entries.Select(entry => new Row(entry)).Where(row => row.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
         _list.ItemsSource = visible;
+        bool showEmpty = _loaded && visible.Length == 0;
+        _empty.IsVisible = showEmpty;
+        _list.IsVisible = !showEmpty;
+        _summary.IsVisible = _loaded && !showEmpty;
         RefreshSummary();
-        _list.SelectedItem = null; _identity.Text = string.Empty; _remove.IsEnabled = false;
+        if (selectIndex is int index && visible.Length > 0)
+        {
+            int nextIndex = Math.Clamp(index, 0, visible.Length - 1);
+            _list.SelectedIndex = nextIndex;
+            _identity.Text = visible[nextIndex].ToString();
+            _identity.IsVisible = true;
+        }
+        else
+        {
+            _list.SelectedItem = null;
+            _identity.Text = string.Empty;
+            _identity.IsVisible = false;
+        }
+        RefreshRemoveState();
     }
     private void BeginRemove()
     {
@@ -218,15 +271,20 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         _confirmationOrigin = FocusManager?.GetFocusedElement() as Control;
         _frozen = selected.Entry;
         _identity.Text = MediaRatingText.Catalog("media.rating.confirmRemove") + "\n" + selected;
+        _identity.IsVisible = true;
         _list.IsEnabled = _search.IsEnabled = _remove.IsEnabled = false;
+        _remove.IsVisible = _close.IsVisible = false;
         _confirm.IsVisible = _cancel.IsVisible = true; _cancel.Focus();
     }
     private void EndConfirmation(bool restoreFocus = true)
     {
         _frozen = null; _confirm.IsVisible = _cancel.IsVisible = false;
+        _remove.IsVisible = _close.IsVisible = true;
         _list.IsEnabled = _search.IsEnabled = true;
-        _identity.Text = (_list.SelectedItem as Row)?.ToString() ?? string.Empty;
-        CommandBindings.Refresh(_remove);
+        Row? selected = _list.SelectedItem as Row;
+        _identity.Text = selected?.ToString() ?? string.Empty;
+        _identity.IsVisible = selected != null;
+        RefreshRemoveState();
         Control? origin = _confirmationOrigin; _confirmationOrigin = null;
         if (!restoreFocus || !IsVisible) return;
         if (origin?.IsEffectivelyVisible == true && origin.IsEffectivelyEnabled && TopLevel.GetTopLevel(origin) == this)
@@ -234,9 +292,33 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
         else if (_remove.IsEnabled) _remove.Focus();
         else _search.Focus();
     }
+    private void FocusSelectedRowOrSearch()
+    {
+        if (_list.IsVisible && _list.SelectedIndex is int selectedIndex and >= 0 && _list.SelectedItem is Row targetRow)
+        {
+            _list.ScrollIntoView(selectedIndex);
+            if (_list.ContainerFromIndex(selectedIndex) is Control immediate && immediate.Focus()) return;
+            _list.Focus();
+            object? pendingFocus = FocusManager?.GetFocusedElement();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (Volatile.Read(ref _closed) || !IsVisible || _frozen != null || !_list.IsEffectivelyVisible) return;
+                if (_list.SelectedIndex != selectedIndex || !ReferenceEquals(_list.SelectedItem, targetRow)) return;
+                object? current = FocusManager?.GetFocusedElement();
+                if (current != null && !ReferenceEquals(current, pendingFocus) && !ReferenceEquals(current, _list)
+                    && !ReferenceEquals(current, this)) return;
+                _list.ScrollIntoView(selectedIndex);
+                (_list.ContainerFromIndex(selectedIndex) as Control ?? _list).Focus();
+            }, DispatcherPriority.Loaded);
+        }
+        else _search.Focus();
+    }
     private async Task ConfirmAsync()
     {
         if (_busy || _frozen is not MediaRatingEntry entry) return;
+        int removedIndex = _list.SelectedIndex;
+        if (removedIndex < 0)
+            removedIndex = _list.Items.OfType<Row>().ToList().FindIndex(row => row.Entry == entry);
         _busy = true; _confirm.IsEnabled = _cancel.IsEnabled = _close.IsEnabled = false; _errorLabel = null; _errorDetails = null; RefreshErrorText();
         bool success = false;
         try { await _host.SetMediaRatingAsync(entry.Key, null); success = true; }
@@ -247,7 +329,15 @@ internal sealed class MediaRatingsManagerDialog : Window, IDisposable
             RefreshErrorText();
         }
         finally { _busy = false; _confirm.IsEnabled = _cancel.IsEnabled = _close.IsEnabled = true; }
-        if (success) { _pendingBoundaryRefresh = false; EndConfirmation(restoreFocus: false); Reload(); if (IsVisible) _search.Focus(); }
+        if (success)
+        {
+            _pendingBoundaryRefresh = false;
+            EndConfirmation(restoreFocus: false);
+            if (Reload(removedIndex >= 0 ? removedIndex : 0) && IsVisible)
+                FocusSelectedRowOrSearch();
+            else if (IsVisible)
+                _search.Focus();
+        }
         else if (_pendingBoundaryRefresh) RefreshContentBoundary();
     }
 

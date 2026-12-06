@@ -125,12 +125,13 @@ public partial class ReaderGroupsDialog : Window
             ("add-members", "CandidateActions"), ("save", "GroupFooter"), ("read", "GroupFooter") })
         {
             string id = "reader-groups." + action;
-            Button button = CommandBindings.CreateButton(id, () => _ = ExecuteCommandAsync(id), () => CanExecute(id), iconWithLabel: true);
+            Button button = CommandBindings.CreateButton(id, () => _ = ExecuteCommandAsync(id), () => CanExecute(id), () => UnavailableReason(id), iconWithLabel: true);
             button.Name = "GroupCommand_" + action.Replace('-', '_');
+            ToolTip.SetShowOnDisabled(button, true);
             if (action == "save") button.Classes.Add("primary");
             if (action == "delete" || action == "remove-member") button.Classes.Add("danger");
             _buttons[id] = button;
-            C<WrapPanel>(panel).Children.Add(button);
+            C<Panel>(panel).Children.Add(button);
             _router.RegisterOwned(new CommandRegistration(id, this, () => IsVisible && !_closed && !_confirming,
                 () => CanExecute(id), () => _ = ExecuteCommandAsync(id), Priority: 300));
         }
@@ -200,7 +201,13 @@ public partial class ReaderGroupsDialog : Window
     {
         bool stacked = ClientSize.Width < 680;
         Grid workspace = C<Grid>("GroupWorkspace");
-        workspace.ColumnDefinitions = new(stacked ? "*" : "220,*");
+        workspace.ColumnDefinitions = stacked
+            ? new ColumnDefinitions("*")
+            : new ColumnDefinitions
+            {
+                new ColumnDefinition(GridLength.Auto) { MinWidth = 220, MaxWidth = 280 },
+                new ColumnDefinition(GridLength.Star)
+            };
         // Stacked: the group list takes only what a few rows need so the editor, with its member actions, keeps the rest.
         workspace.RowDefinitions = new(stacked ? "Auto,*" : "*");
         ScrollViewer editor = C<ScrollViewer>("GroupEditorScroll");
@@ -237,7 +244,7 @@ public partial class ReaderGroupsDialog : Window
         C<TextBlock>("GroupNameLabel").Text = Texts.T("readerGroups.nameLabel");
         C<TextBlock>("GroupMembersLabel").Text = Texts.T("readerGroups.membersLabel");
         C<TextBlock>("GroupSearchLabel").Text = Texts.T("readerGroups.searchLabel");
-        foreach (var pair in _buttons) CommandBindings.Apply(pair.Value, pair.Key);
+        foreach (var pair in _buttons) CommandBindings.Apply(pair.Value, pair.Key, () => UnavailableReason(pair.Key));
         _reload.Content = Texts.T("readerGroups.reload"); _recover.Content = Texts.T("readerGroups.recover"); _close.Content = Texts.T("readerGroups.close");
         foreach ((string name, string label) in new[] { ("Groups", Title), ("GroupName", Texts.T("readerGroups.nameAccessible")),
             ("GroupMembers", Texts.T("readerGroups.membersAccessible")), ("GroupSearch", Texts.T("readerGroups.searchAccessible")),
@@ -313,6 +320,40 @@ public partial class ReaderGroupsDialog : Window
         try { ReaderGroupsValidation.Copy(_draft!.Snapshot, normalizeNames: true); return true; }
         catch (Exception exception) when (exception is ArgumentException or System.IO.InvalidDataException) { return false; }
     }
+    private static string? GroupNameErrorText(ReaderGroup? group)
+    {
+        if (group == null) return null;
+        string name = group.Name.Trim();
+        return name.Length == 0
+            ? Texts.T("readerGroups.nameRequired")
+            : name.EnumerateRunes().Count() > 120 || name.Any(char.IsControl)
+                ? Texts.T("readerGroups.nameInvalid") : null;
+    }
+    private string? UnavailableReason(string id)
+    {
+        if (_closed || CanExecute(id)) return null;
+        if (_busy || _confirming) return Texts.T("menu.unavailable.busy");
+        if (_conflict) return Texts.T("readerGroups.conflict");
+        if (_host.State != DesktopSessionState.Ready || _draft == null || _loaded?.CanWrite != true)
+            return Texts.T("menu.unavailable.target");
+        ReaderGroup? group = SelectedGroup;
+        int index = group == null || SelectedMember == null ? -1 : group.Members.ToList().IndexOf(SelectedMember!);
+        return id switch
+        {
+            "reader-groups.create" => Texts.T("menu.unavailable.target"),
+            "reader-groups.rename" or "reader-groups.delete" => Texts.T("menu.unavailable.selection"),
+            "reader-groups.add-members" => group == null || _candidateSelectionOrder.Count == 0
+                ? Texts.T("menu.unavailable.selection")
+                : Texts.T("menu.unavailable.target"),
+            "reader-groups.remove-member" or "reader-groups.move-up" or "reader-groups.move-down" =>
+                Texts.T(index < 0 ? "menu.unavailable.selection" : "menu.unavailable.target"),
+            "reader-groups.save" => !_draft.IsDirty
+                ? Texts.T("shortcuts.window.noChanges")
+                : GroupNameErrorText(group) ?? Texts.T("readerGroups.nameInvalid"),
+            "reader-groups.read" => Texts.T(group == null ? "menu.unavailable.selection" : "menu.unavailable.target"),
+            _ => Texts.T("menu.unavailable.target")
+        };
+    }
 
     internal async Task ExecuteCommandAsync(string id)
     {
@@ -326,7 +367,10 @@ public partial class ReaderGroupsDialog : Window
             case "reader-groups.rename": C<TextBox>("GroupName").Focus(); C<TextBox>("GroupName").SelectAll(); break;
             case "reader-groups.delete":
                 if (!await ConfirmAsync(PresentationText.Localized("readerGroups.deletePrompt"), PresentationText.Localized("readerGroups.delete"))) return;
-                _draft!.Groups.RemoveAll(item => item.Id == group!.Id); _selected = null; Render(); C<ListBox>("Groups").Focus(); break;
+                int deleteIndex = _draft!.Groups.FindIndex(item => item.Id == group!.Id);
+                _draft.Groups.RemoveAll(item => item.Id == group!.Id);
+                _selected = _draft.Groups.Count == 0 ? null : _draft.Groups[Math.Min(Math.Max(deleteIndex, 0), _draft.Groups.Count - 1)].Id;
+                Render(); C<ListBox>("Groups").Focus(); break;
             case "reader-groups.add-members":
                 ResourceId[] additions = _candidateSelectionOrder.ToArray();
                 int added = additions.Except(group!.Members).Count(); _draft!.Add(group.Id, additions);
@@ -356,9 +400,10 @@ public partial class ReaderGroupsDialog : Window
             _loaded = loaded; _conflict = false;
             _draft = loaded.Snapshot == null ? null : new(loaded.Snapshot);
             _selected = _origin?.GroupId ?? _selected;
-            if (_draft?.Groups.Any(group => group.Id == _selected) != true) _selected = null;
+            if (_draft?.Groups.Any(group => group.Id == _selected) != true)
+                _selected = _draft?.Groups.FirstOrDefault()?.Id;
             ShowMessage(loaded.CanWrite ? OriginNoticePresentation(_origin) : LoadError(loaded));
-            Render(_origin?.MemberId);
+            Render(_origin?.GroupId == _selected ? _origin?.MemberId : null);
             _pendingMemberOrigin = _origin;
             _ = SearchAsync();
         }
@@ -469,7 +514,10 @@ public partial class ReaderGroupsDialog : Window
         if (_draft?.IsDirty != true) return true;
         if (!await ConfirmAsync(PresentationText.Localized("readerGroups.discardPrompt"),
             PresentationText.Localized("readerGroups.discard"), PresentationText.Localized("readerGroups.keepEditing"))) return false;
-        _draft.Discard(); Render(); return true;
+        _draft.Discard();
+        if (_draft.Groups.Any(group => group.Id == _selected) != true)
+            _selected = _draft.Groups.FirstOrDefault()?.Id;
+        Render(); return true;
     }
     private async Task RequestCloseAsync()
     {
@@ -507,16 +555,18 @@ public partial class ReaderGroupsDialog : Window
     }
     private void RefreshActions()
     {
-        string name = SelectedGroup?.Name.Trim() ?? "";
-        string? nameError = SelectedGroup == null ? null : name.Length == 0
-            ? Texts.T("readerGroups.nameRequired")
-            : name.EnumerateRunes().Count() > 120 || name.Any(char.IsControl)
-                ? Texts.T("readerGroups.nameInvalid") : null;
+        string? nameError = GroupNameErrorText(SelectedGroup);
         C<TextBlock>("GroupNameError").Text = nameError;
         C<TextBlock>("GroupNameError").IsVisible = nameError != null;
         AutomationProperties.SetHelpText(C<TextBox>("GroupName"), nameError ?? C<TextBlock>("GroupNameLabel").Text);
 
-        foreach (Button button in _buttons.Values) CommandBindings.Refresh(button);
+        foreach (var pair in _buttons)
+        {
+            CommandBindings.Refresh(pair.Value);
+            string tip = CommandBindings.Tooltip(pair.Key, pair.Value.IsEnabled ? null : UnavailableReason(pair.Key));
+            ToolTip.SetTip(pair.Value, tip);
+            AutomationProperties.SetHelpText(pair.Value, tip);
+        }
         bool editable = !_busy && !_confirming && _loaded?.CanWrite == true && !_conflict;
         C<TextBox>("GroupName").IsEnabled = editable && SelectedGroup != null;
         C<TextBox>("GroupSearch").IsEnabled = editable && SelectedGroup != null;

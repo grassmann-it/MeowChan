@@ -4,13 +4,17 @@
   <Grid RowDefinitions="*,Auto" KeyboardNavigation.TabNavigation="Cycle">
   <Grid Margin="16" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.12}">
     <ScrollViewer MaxHeight="96" HorizontalScrollBarVisibility="Disabled"><TextBlock x:Name="GroupMessage" TextWrapping="Wrap" /></ScrollViewer>
-    <Grid x:Name="GroupWorkspace" Grid.Row="1" ColumnDefinitions="220,*" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.12}">
+    <Grid x:Name="GroupWorkspace" Grid.Row="1" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.12}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" MinWidth="220" MaxWidth="280" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
       <Grid x:Name="GroupListPane" RowDefinitions="*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
         <ListBox x:Name="Groups" ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-        <!-- Polish 05.12.: the group actions stack under the 220-dip list, so all three take its full width (rule 2.2) instead of three random widths. -->
-        <WrapPanel x:Name="GroupActions" Grid.Row="1" ItemWidth="220" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
-          <WrapPanel.Styles><Style Selector="Button"><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Center" /></Style></WrapPanel.Styles>
-        </WrapPanel>
+        <!-- Stretch all three group actions to the list column width without squeezing long labels into a fixed 220 dip. -->
+        <StackPanel x:Name="GroupActions" Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}">
+          <StackPanel.Styles><Style Selector="Button"><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Center" /></Style></StackPanel.Styles>
+        </StackPanel>
       </Grid>
       <ScrollViewer x:Name="GroupEditorScroll" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
