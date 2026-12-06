@@ -98,7 +98,6 @@ internal sealed class PerformanceMonitorSubscription : IDisposable
 internal sealed class PerformanceMonitorHub : IDisposable
 {
     private static readonly TimeSpan MinuteBucketSpan = TimeSpan.FromSeconds(60);
-    private const int HighUnattributedMinutesRequired = 2;
 
     private readonly object _gate = new();
     private readonly IPerformanceProbe _probe;
@@ -220,7 +219,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
         lock (_gate)
         {
             if (_disposed || options == _options) return;
-            if (_options.UnattributedReadThresholdMiB != options.UnattributedReadThresholdMiB)
+            if (_options.UnattributedReadThresholdMiB != options.UnattributedReadThresholdMiB
+                || _options.UnattributedReadMinutes != options.UnattributedReadMinutes)
                 _highUnattributedMinutes = 0;
             _options = options;
             _ring?.Resize(options.HistorySamples);
@@ -282,7 +282,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                 PeakRssBytes = _peakRssBytes,
                 PeakDiskReadBytesPerMinute = _peakDiskReadPerMin,
                 PeakRecheckBytesPerMinute = _peakRecheckPerMin,
-                HasSustainedUnattributedDiskRead = _highUnattributedMinutes >= HighUnattributedMinutesRequired
+                HasSustainedUnattributedDiskRead = _highUnattributedMinutes >= _options.UnattributedReadMinutes
             };
         }
     }
@@ -572,7 +572,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                     double thresholdBytesPerMinute = _options.UnattributedReadThresholdMiB * 1048576.0;
                     _highUnattributedMinutes = minuteDelta.UnattributedDiskReadBytes is long bytes
                         && bytes * 60.0 / minuteDelta.ElapsedSeconds >= thresholdBytesPerMinute
-                        ? Math.Min(HighUnattributedMinutesRequired, _highUnattributedMinutes + 1) : 0;
+                        ? Math.Min(_options.UnattributedReadMinutes, _highUnattributedMinutes + 1) : 0;
                     _minuteHistory.Enqueue(minuteDelta);
                     TrimExportHistoryLocked(_minuteHistory);
                     _minuteStartReading = current;
