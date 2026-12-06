@@ -7587,6 +7587,12 @@
     "downloads.statusFilter.waiting": "Oczekujące",
     "downloads.statusFilter.problems": "Problemy",
     "downloads.statusFilter.chip": "{0} ({1})",
-    "downloads.statusFilter.reset": "Pokaż wszystkie wpisy"
+    "downloads.statusFilter.reset": "Pokaż wszystkie wpisy",
+    "budgets.droppedLinkFileMaxKiB": "Limit rozmiaru upuszczonego pliku linków (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "Maksymalny rozmiar upuszczonego pliku linków (.url, .webloc, .desktop, .txt) odczytywanego jako adresy URL. Domyślnie: {0} KiB (zakres: {1}–{2} KiB).",
+    "drop.linkFile.title": "Upuszczony plik linków",
+    "drop.linkFile.tooLarge": "Upuszczony plik linków przekracza limit {0} ({1}). Zwiększ limit w Ustawieniach lub upuść mniejszy plik.",
+    "drop.linkFile.empty": "W upuszczonym pliku linków nie znaleziono żadnych adresów URL.",
+    "drop.linkFile.unreadable": "Nie można odczytać upuszczonego pliku linków."
   }
 }

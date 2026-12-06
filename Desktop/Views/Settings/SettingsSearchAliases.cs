@@ -168,6 +168,7 @@ internal static class SettingsSearchAliases
         ["PhotoHashStartupSeconds"] = "phash similar photos startup delay start karenz hintergrund",
         ["PhotoHashBatchSize"] = "phash similar photos batch transaction sqlite stapel transaktion",
         ["PhotoHashFailureEntries"] = "phash similar photos failed files memo failure cache fehler dateien",
+        ["DroppedLinkFileMaxKiB"] = "drop link file url webloc desktop txt kib drag ziehen linkdatei",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)

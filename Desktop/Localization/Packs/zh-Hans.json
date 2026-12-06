@@ -7380,6 +7380,12 @@
     "downloads.statusFilter.waiting": "等待中",
     "downloads.statusFilter.problems": "问题",
     "downloads.statusFilter.chip": "{0}（{1}）",
-    "downloads.statusFilter.reset": "显示所有条目"
+    "downloads.statusFilter.reset": "显示所有条目",
+    "budgets.droppedLinkFileMaxKiB": "拖放的链接文件大小上限 (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "作为 URL 读取的拖放链接文件（.url、.webloc、.desktop、.txt）的最大大小。默认：{0} KiB（范围：{1}–{2} KiB）。",
+    "drop.linkFile.title": "拖放的链接文件",
+    "drop.linkFile.tooLarge": "拖放的链接文件超过了 {0} 上限（{1}）。请在设置中增大上限或拖放较小的文件。",
+    "drop.linkFile.empty": "在拖放的链接文件中未找到 URL。",
+    "drop.linkFile.unreadable": "无法读取拖放的链接文件。"
   }
 }

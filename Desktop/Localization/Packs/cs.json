@@ -7587,6 +7587,12 @@
     "downloads.statusFilter.waiting": "Čekající",
     "downloads.statusFilter.problems": "Problémy",
     "downloads.statusFilter.chip": "{0} ({1})",
-    "downloads.statusFilter.reset": "Zobrazit všechny položky"
+    "downloads.statusFilter.reset": "Zobrazit všechny položky",
+    "budgets.droppedLinkFileMaxKiB": "Limit velikosti přetaženého souboru s odkazy (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "Maximální velikost přetaženého souboru s odkazy (.url, .webloc, .desktop, .txt) čteného jako adresy URL. Výchozí: {0} KiB (rozsah: {1}–{2} KiB).",
+    "drop.linkFile.title": "Přetažený soubor s odkazy",
+    "drop.linkFile.tooLarge": "Přetažený soubor s odkazy překračuje limit {0} ({1}). Zvyšte limit v Nastavení nebo přetáhněte menší soubor.",
+    "drop.linkFile.empty": "V přetaženém souboru s odkazy nebyly nalezeny žádné adresy URL.",
+    "drop.linkFile.unreadable": "Přetažený soubor s odkazy se nepodařilo přečíst."
   }
 }

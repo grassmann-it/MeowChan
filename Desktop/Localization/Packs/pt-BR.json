@@ -7521,6 +7521,12 @@
     "downloads.statusFilter.waiting": "Em espera",
     "downloads.statusFilter.problems": "Problemas",
     "downloads.statusFilter.chip": "{0} ({1})",
-    "downloads.statusFilter.reset": "Mostrar todas as entradas"
+    "downloads.statusFilter.reset": "Mostrar todas as entradas",
+    "budgets.droppedLinkFileMaxKiB": "Limite de tamanho do arquivo de links solto (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "Tamanho máximo de um arquivo de links solto (.url, .webloc, .desktop, .txt) lido como URLs. Padrão: {0} KiB (intervalo: {1}–{2} KiB).",
+    "drop.linkFile.title": "Arquivo de links solto",
+    "drop.linkFile.tooLarge": "Um arquivo de links solto excede o limite de {0} ({1}). Aumente o limite nas Configurações ou solte um arquivo menor.",
+    "drop.linkFile.empty": "Nenhum URL foi encontrado no arquivo de links solto.",
+    "drop.linkFile.unreadable": "Não foi possível ler o arquivo de links solto."
   }
 }

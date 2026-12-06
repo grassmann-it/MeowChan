@@ -196,6 +196,9 @@ public partial class SettingsEditor
             Config.ProfileActivationTimeoutMillisecondsMaximum,
             config => config.ProfileActivationTimeoutMilliseconds, (config, value) => config.ProfileActivationTimeoutMilliseconds = value,
             "settings.unitMilliseconds");
+        AddCatalogLimitRow(nameof(Config.DroppedLinkFileMaxKiB), "budgets.droppedLinkFileMaxKiB",
+            Config.DroppedLinkFileMaxKiBDefault, Config.DroppedLinkFileMaxKiBMinimum, Config.DroppedLinkFileMaxKiBMaximum,
+            config => config.DroppedLinkFileMaxKiB, (config, value) => config.DroppedLinkFileMaxKiB = value, "settings.unitKiB");
         AddCatalogLimitRow(nameof(Config.DirtyResourceBudget), "budgets.dirtyResourceBudget",
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum,
             config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value);

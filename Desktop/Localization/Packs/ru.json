@@ -7565,6 +7565,12 @@
     "downloads.statusFilter.waiting": "Ожидающие",
     "downloads.statusFilter.problems": "Проблемы",
     "downloads.statusFilter.chip": "{0} ({1})",
-    "downloads.statusFilter.reset": "Показать все записи"
+    "downloads.statusFilter.reset": "Показать все записи",
+    "budgets.droppedLinkFileMaxKiB": "Лимит размера перетащенного файла со ссылками (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "Максимальный размер перетащенного файла со ссылками (.url, .webloc, .desktop, .txt), читаемого как URL. По умолчанию: {0} KiB (диапазон: {1}–{2} KiB).",
+    "drop.linkFile.title": "Перетащенный файл со ссылками",
+    "drop.linkFile.tooLarge": "Перетащенный файл со ссылками превышает лимит {0} ({1}). Увеличьте лимит в Настройках или перетащите файл меньшего размера.",
+    "drop.linkFile.empty": "В перетащенном файле со ссылками не найдены URL.",
+    "drop.linkFile.unreadable": "Не удалось прочитать перетащенный файл со ссылками."
   }
 }

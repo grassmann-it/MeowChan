@@ -7515,6 +7515,12 @@
     "downloads.statusFilter.waiting": "En attente",
     "downloads.statusFilter.problems": "Problèmes",
     "downloads.statusFilter.chip": "{0} ({1})",
-    "downloads.statusFilter.reset": "Afficher toutes les entrées"
+    "downloads.statusFilter.reset": "Afficher toutes les entrées",
+    "budgets.droppedLinkFileMaxKiB": "Limite de taille d'un fichier de liens déposé (KiB)",
+    "budgets.droppedLinkFileMaxKiBHint": "Taille maximale d'un fichier de liens déposé (.url, .webloc, .desktop, .txt) lu comme des URL. Par défaut : {0} KiB (plage : {1}–{2} KiB).",
+    "drop.linkFile.title": "Fichier de liens déposé",
+    "drop.linkFile.tooLarge": "Un fichier de liens déposé dépasse la limite de {0} ({1}). Augmentez la limite dans les Paramètres ou déposez un fichier plus petit.",
+    "drop.linkFile.empty": "Aucune URL n'a été trouvée dans le fichier de liens déposé.",
+    "drop.linkFile.unreadable": "Impossible de lire le fichier de liens déposé."
   }
 }

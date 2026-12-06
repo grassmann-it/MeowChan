@@ -309,6 +309,7 @@ public static class SettingsTransfer
             PhotoHashStartupSeconds = source.PhotoHashStartupSeconds,
             PhotoHashBatchSize = source.PhotoHashBatchSize,
             PhotoHashFailureEntries = source.PhotoHashFailureEntries,
+            DroppedLinkFileMaxKiB = source.DroppedLinkFileMaxKiB,
             FolderSourceMaxFiles = source.FolderSourceMaxFiles,
             FolderSourceMaxRoots = source.FolderSourceMaxRoots,
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes,
