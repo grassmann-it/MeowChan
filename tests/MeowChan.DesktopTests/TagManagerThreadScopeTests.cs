@@ -21,7 +21,12 @@ public sealed class TagManagerThreadScopeTests
     private static TagManagerSession Session(PrivateTagStore store, ResourceId? scope) => new(
         () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
         (id, name, revision, token) => Task.FromResult(store.Rename(id, name, revision, token)),
-        (id, revision, token) => Task.FromResult(store.Delete(id, revision, token)), scopeThread: scope);
+        (id, revision, token) => Task.FromResult(store.Delete(id, revision, token)),
+        merge: new TagMergeCommands(
+            (target, merged, revision, token) => Task.FromResult(store.Merge(target, merged, revision, token)),
+            (undo, token) => Task.FromResult(store.UndoMerge(undo, token)),
+            (tag, name, revision, token) => Task.FromResult(store.AddAlias(tag, name, revision, token)),
+            (name, revision, token) => Task.FromResult(store.RemoveAlias(name, revision, token))), scopeThread: scope);
 
     [Fact]
     public void ScopeKeepsTagsOnTheThreadOrItsMediaAndDropsTheRest()
@@ -75,5 +80,39 @@ public sealed class TagManagerThreadScopeTests
         Assert.Equal(2, session.ScopedRows().Count);
         await session.DeleteAsync(a);
         Assert.Equal("b", session.ScopedRows().Single().Name);
+    }
+
+    [Fact]
+    public async Task MergeRechecksTheSourceAndTargetWhenASharedTagLeavesScope()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        TagId local = store.Define("cat").Tag, shared = store.Define("/cat/").Tag;
+        PrivateMediaTagTarget media = Media("1");
+        store.SetThread(local, Thread("1"), true);
+        store.SetMedia(shared, media, true);
+        store.SetThread(shared, Thread("2"), true);
+
+        TagManagerSession session = Session(store, Thread("1"));
+        TagId[] tags = [local, shared];
+        Assert.NotNull(session.Preview(tags, local));
+        long revision = store.SetMedia(shared, media, false).Snapshot.Revision;
+        session.Reload();
+
+        await session.MergeAsync(tags, local);
+        Assert.Equal(revision, store.ReadSnapshot().Revision);
+        await session.MergeAsync([local], shared);
+        Assert.Equal(revision, store.ReadSnapshot().Revision);
+        Assert.Null(session.Preview(tags, local));
+        Assert.Null(session.Preview([local], shared));
+
+        store.SetMedia(shared, media, true);
+        session.Reload();
+        await session.MergeAsync(tags, local);
+
+        PrivateTagStoreSnapshot merged = store.ReadSnapshot();
+        Assert.Null(merged.Find(shared));
+        Assert.Equal(local, Assert.Single(merged.TagsOf(Thread("2"))).Id);
     }
 }

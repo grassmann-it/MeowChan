@@ -27,7 +27,7 @@ public sealed class TagManagerDialogSearchAndActionsTests : IDisposable
         Texts.SetLanguage(_language);
     }
 
-    private static TagManagerSession Manager(PrivateTagStore store) => new(
+    private static TagManagerSession Manager(PrivateTagStore store, ResourceId? scope = null) => new(
         () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
         (id, name, revision, token) => Task.FromResult(store.Rename(id, name, revision, token)),
         (id, revision, token) => Task.FromResult(store.Delete(id, revision, token)),
@@ -35,7 +35,7 @@ public sealed class TagManagerDialogSearchAndActionsTests : IDisposable
             (target, merged, revision, token) => Task.FromResult(store.Merge(target, merged, revision, token)),
             (undo, token) => Task.FromResult(store.UndoMerge(undo, token)),
             (tag, name, revision, token) => Task.FromResult(store.AddAlias(tag, name, revision, token)),
-            (name, revision, token) => Task.FromResult(store.RemoveAlias(name, revision, token))));
+            (name, revision, token) => Task.FromResult(store.RemoveAlias(name, revision, token))), scopeThread: scope);
 
     [Fact]
     public void SearchFiltersByNameAndAliasShowsFilteredEmptyStateAndPreservesMergeSelection() => BooruComponentDispatcher.Run(() =>
@@ -257,6 +257,69 @@ public sealed class TagManagerDialogSearchAndActionsTests : IDisposable
             Assert.True(dialog.MergePanel.IsVisible);
             Assert.True(dialog.MergeCancelButton.IsFocused);
             Assert.Equal(2, dialog.MergeTarget.ItemCount);
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Fact]
+    public void DuplicateSuggestionsAndMergeTargetsFollowTheThreadScope() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        ResourceId thread = new("source", "board", "1"), other = new("source", "board", "2");
+        TagId shared = store.Define("cat").Tag, localVariant = store.Define("#cat").Tag;
+        TagId foreignVariant = store.Define("/cat/").Tag;
+        TagId fox = store.Define("fox").Tag, foxVariant = store.Define("/fox/").Tag;
+        foreach (TagId tag in new[] { shared, foreignVariant, fox, foxVariant }) store.SetThread(tag, other, true);
+
+        TagManagerDialog dialog = new(Manager(store, thread));
+        try
+        {
+            dialog.Show();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            dialog.UpdateLayout();
+
+            Assert.True(dialog.ScopeOnlyCheck.IsChecked == true);
+            Assert.Equal(0, dialog.List.ItemCount);
+            Assert.Equal(0, dialog.DuplicateList.ItemCount);
+            Assert.False(dialog.DuplicatePanel.IsVisible);
+
+            dialog.ScopeOnlyCheck.IsChecked = false;
+            Assert.Equal(2, dialog.DuplicateList.ItemCount);
+            dialog.DuplicateList.SelectedItem = dialog.DuplicateList.ItemsSource!.Cast<TagDuplicateGroup>()
+                .Single(group => group.Tags.Any(tag => tag.Id == fox));
+            dialog.DuplicateMergeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(dialog.MergePanel.IsVisible);
+            Assert.Equal(2, dialog.MergeTarget.ItemCount);
+
+            dialog.ScopeOnlyCheck.IsChecked = true;
+            Assert.False(dialog.MergePanel.IsVisible);
+            Assert.Null(dialog.DuplicateList.SelectedItem);
+            Assert.Equal(0, dialog.DuplicateList.ItemCount);
+
+            store.SetThread(shared, thread, true);
+            store.SetThread(localVariant, thread, true);
+            dialog.Session.Reload();
+            dialog.SearchInput.Text = "cat";
+            Dispatcher.UIThread.RunJobs();
+
+            TagDuplicateGroup scoped = Assert.Single(dialog.DuplicateList.ItemsSource!.Cast<TagDuplicateGroup>());
+            TagId[] expected = new[] { shared, localVariant }.OrderBy(id => id.Value).ToArray();
+            Assert.Equal(expected, scoped.Tags.Select(tag => tag.Id).OrderBy(id => id.Value).ToArray());
+            dialog.DuplicateList.SelectedItem = scoped;
+            dialog.DuplicateMergeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(dialog.MergePanel.IsVisible);
+            Assert.Equal(expected, dialog.MergeTarget.ItemsSource!.Cast<TagManagerRow>()
+                .Select(row => row.Id).OrderBy(id => id.Value).ToArray());
+
+            long revision = store.SetThread(shared, thread, false).Snapshot.Revision;
+            dialog.Session.Reload();
+            // Confirm the question from before the refresh, after the shared tag lost its last use in this thread.
+            dialog.MergeConfirmButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(dialog.MergePanel.IsVisible);
+            Assert.Equal(revision, store.ReadSnapshot().Revision);
         }
         finally { dialog.Close(); }
     });

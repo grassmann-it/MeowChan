@@ -250,10 +250,10 @@ internal sealed class TagManagerDialog : Window
         ? _session.Rows.FirstOrDefault(row => _selectedIds.Contains(row.Id))
         : null;
 
-    /// <summary>The selected tags still present in the session (including ones hidden by the search filter).</summary>
+    /// <summary>The selected tags in the current scope, including ones hidden by the text search.</summary>
     private IReadOnlyList<TagManagerRow> SelectedRows => _selectedIds.Count == 0
         ? Array.Empty<TagManagerRow>()
-        : _session.Rows.Where(row => _selectedIds.Contains(row.Id)).ToArray();
+        : _session.ScopedRows().Where(row => _selectedIds.Contains(row.Id)).ToArray();
 
     private static string DuplicateText(TagDuplicateGroup group) => Texts.T(group.Reason == TagDuplicateReason.Spelling
         ? "tags.duplicates.spelling" : "tags.duplicates.similar", string.Join(", ", group.Tags.Select(tag => tag.Name.Display)));
@@ -274,8 +274,7 @@ internal sealed class TagManagerDialog : Window
     {
         if (_closed || _refreshing) return;
         _session.SetScopeActive(_scopeOnly.IsChecked == true);
-        // Tags that left the list must not stay selected: a merge or delete only acts on what the user can see.
-        if (_session.ScopeActive) _selectedIds.IntersectWith(_session.ScopedRows().Select(row => row.Id));
+        if (_session.ScopeActive) _selectedIds.IntersectWith(_session.ScopeTagIds());
         _merging = null; _confirming = null;
         Refresh();
     }
@@ -371,7 +370,7 @@ internal sealed class TagManagerDialog : Window
         _refreshing = true;
         try
         {
-            TagManagerRow[] rows = _session.Rows.Where(row => tags.Contains(row.Id)).ToArray();
+            TagManagerRow[] rows = _session.ScopedRows().Where(row => tags.Contains(row.Id)).ToArray();
             _mergeTarget.ItemsSource = rows;
             _mergeTarget.SelectedItem = rows.FirstOrDefault(row => row.Id == target);
         }
@@ -384,9 +383,14 @@ internal sealed class TagManagerDialog : Window
 
     private async void OnConfirmMerge(object? sender, RoutedEventArgs e)
     {
-        // Only the tags the question was asked about, and only while they are still the selection.
+        // The target and every source must still be selected within the current scope.
         if (_merging is not { } tags || _mergeTarget.SelectedItem is not TagManagerRow target
-            || !SelectedRows.Select(row => row.Id).ToHashSet().SetEquals(tags)) { _merging = null; Refresh(); return; }
+            || !tags.Contains(target.Id) || !SelectedRows.Select(row => row.Id).ToHashSet().SetEquals(tags))
+        {
+            _merging = null;
+            Refresh();
+            return;
+        }
         _merging = null;
         await _session.MergeAsync(tags, target.Id);
         if (_closed) return;
@@ -451,9 +455,11 @@ internal sealed class TagManagerDialog : Window
     private void ActivateDuplicateMerge()
     {
         if (_closed || !_duplicateMerge.IsEnabled || _duplicateList.SelectedItem is not TagDuplicateGroup group) return;
-        HashSet<TagId> ids = group.Tags.Select(tag => tag.Id).ToHashSet();
+        TagId[] tags = group.Tags.Select(tag => tag.Id).ToArray();
+        HashSet<TagId> ids = tags.ToHashSet();
+        if (_session.ScopeActive && !ids.IsSubsetOf(_session.ScopeTagIds())) return;
         _selectedIds.Clear();
-        foreach (TagId id in ids) _selectedIds.Add(id);
+        _selectedIds.UnionWith(ids);
         _refreshing = true;
         try
         {
@@ -463,7 +469,7 @@ internal sealed class TagManagerDialog : Window
             _name.Text = string.Empty;
         }
         finally { _refreshing = false; }
-        AskMerge(group.Tags.Select(tag => tag.Id).ToArray());
+        AskMerge(tags);
     }
 
     /// <summary>The preview sentence and the note of the open merge question, or null when no valid merge is open.</summary>
@@ -519,13 +525,13 @@ internal sealed class TagManagerDialog : Window
         AutomationProperties.SetName(_duplicateList, Texts.T("tags.duplicates.title"));
 
         string query = (_search.Text ?? string.Empty).Trim();
+        IReadOnlyList<TagManagerRow> scopedRows = _session.ScopedRows();
         int selectedBefore = _selectedIds.Count;
         if (!ReferenceEquals(_prunedSnapshot, _session.Snapshot))
         {
             if (_selectedIds.Count > 0)
             {
-                HashSet<TagId> existing = _session.Rows.Select(row => row.Id).ToHashSet();
-                _selectedIds.IntersectWith(existing);
+                _selectedIds.IntersectWith(scopedRows.Select(row => row.Id));
             }
             _prunedSnapshot = _session.Snapshot;
         }
@@ -540,7 +546,7 @@ internal sealed class TagManagerDialog : Window
         try
         {
             TagSortChoice.Localize(_sort);
-            rows = TagManagerRow.Sorted(FilterRows(_session.ScopedRows(), query), TagSortChoice.Of(_sort));
+            rows = TagManagerRow.Sorted(FilterRows(scopedRows, query), TagSortChoice.Of(_sort));
             _list.ItemsSource = rows;
             _list.SelectedItems?.Clear();
             foreach (TagManagerRow row in rows) if (_selectedIds.Contains(row.Id)) _list.SelectedItems?.Add(row);
