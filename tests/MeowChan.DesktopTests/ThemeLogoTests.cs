@@ -179,9 +179,9 @@ public sealed class ThemeLogoTests : IDisposable
 
     // TS-30: an own mascot replaces the header, the windows and the tray; the asset mapping and the About pair stay as they are.
     [Fact]
-    public void AnOwnMascotReplacesTheSurfacesButNotTheAboutPairOrTheAssetMapping()
+    public void AnOwnMascotReplacesTheSurfacesButNotTheAboutPairOrTheAssetMapping() => OnOwnedDispatcher(() =>
     {
-        using IDisposable assets = AssetScope();
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory directory = new();
         StoreMascot(directory.Path, (MascotSlot.Light, "light.png"), (MascotSlot.Dark, "dark.png"));
         MascotStore.Bind(directory.Path, Config.MascotModeCustom);
@@ -197,7 +197,7 @@ public sealed class ThemeLogoTests : IDisposable
         ThemeLogo.ShowPair(orange, grey);
         Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Light), orange.Source);
         Assert.Same(ThemeLogo.BuiltInBitmapFor(ThemeVariant.Dark), grey.Source);
-    }
+    });
 
     // A single picture serves both variants, and the tray follows the window picture of its variant when it has no slot of its own.
     [Fact]
@@ -250,7 +250,7 @@ public sealed class ThemeLogoTests : IDisposable
     [Fact]
     public void TheNoMascotModeHidesOnlyTheHeaderPicture() => OnOwnedDispatcher(() =>
     {
-        using IDisposable assets = AssetScope();
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         var header = new Border();
         ThemeLogo.FollowVisibility(header);
         Assert.True(header.IsVisible);
