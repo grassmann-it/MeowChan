@@ -11,6 +11,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Downloader;
 using MeowChan.Favorites;
 using MeowChan.Http;
 using MeowChan.Lifecycle;
@@ -101,7 +102,9 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
     private void Transfer(string path, FileStream input, IncrementalHash? hash, FileStream? output)
     {
         SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? readLimit = IntegrityReadMeter.ReadLimit;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        long total = 0;
         try
         {
             Report(path);
@@ -109,12 +112,18 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
             while ((count = input.Read(buffer)) != 0)
             {
                 Interlocked.Add(ref counters.DiskRead, count);
+                total += count;
+                readLimit?.ThrottleAsync(count, Token).GetAwaiter().GetResult();
                 hash?.AppendData(buffer, 0, count);
                 output?.Write(buffer, 0, count);
                 Report(path, input.Position);
             }
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            IntegrityReadMeter.Add(total);
+        }
     }
 }
 
@@ -291,7 +300,11 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         ProfileSnapshot? snapshot;
         try { snapshot = JsonSerializer.Deserialize<ProfileSnapshot>(file, Json); }
         catch (JsonException error) { throw new InvalidDataException("The profile snapshot index is damaged.", error); }
-        finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
+        finally
+        {
+            long read = file.Position;
+            if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+        }
         if (snapshot is null || snapshot.Version is not (ManualVersion or UpgradeVersion) || string.IsNullOrWhiteSpace(snapshot.SourceDirectory)
             || !Path.IsPathFullyQualified(snapshot.SourceDirectory)
             || snapshot.Profile is null || snapshot.Profile.ProfileId == Guid.Empty || snapshot.Profile.Generation == Guid.Empty

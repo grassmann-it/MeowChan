@@ -4,6 +4,8 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using MeowChan.Http;
 
 namespace MeowChan.Persistence;
 
@@ -33,8 +35,8 @@ internal sealed record ProfileInstanceIdentity(Guid Id, DateTimeOffset CreatedUt
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (stream.Length > MaximumBytes) throw new InvalidDataException("The profile identity is too large.");
             bytes = new byte[stream.Length];
-            try { stream.ReadExactly(bytes); }
-            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
+            stream.ReadExactly(bytes);
+            if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }

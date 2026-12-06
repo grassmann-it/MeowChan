@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Http;
 
 namespace MeowChan.Persistence;
 
@@ -50,7 +51,7 @@ internal static class BooruTabSnapshot
         string? text;
         try
         {
-            text = RegularProfileFile.ReadBoundedText(path, BooruTabDocument.MaximumFileBytes, countDiskRead: true);
+            text = ReadMeteredText(path, BooruTabDocument.MaximumFileBytes);
         }
         catch (ProfileDocumentTooLargeException)
         {
@@ -141,7 +142,7 @@ internal static class BooruTabSnapshot
     {
         try
         {
-            string? text = RegularProfileFile.ReadBoundedText(path, BooruTabDocument.MaximumTitlesBytes, countDiskRead: true);
+            string? text = ReadMeteredText(path, BooruTabDocument.MaximumTitlesBytes);
             if (text is null || ReadTitles(text) is not { } titles
                 || titles["version"] is not JsonValue version || !version.TryGetValue<int>(out int value)
                 || value is not (1 or 2))
@@ -242,15 +243,22 @@ internal static class BooruTabSnapshot
         long length = file.Length;
         if (length > maximumBytes) throw new ProfileDocumentTooLargeException();
         byte[] bytes = new byte[checked((int)length)];
-        try
-        {
-            file.ReadExactly(bytes);
-            if (file.ReadByte() != -1) throw new InvalidDataException("The Booru document changed during the snapshot.");
-        }
-        finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
+        file.ReadExactly(bytes);
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+        if (file.ReadByte() != -1) throw new InvalidDataException("The Booru document changed during the snapshot.");
         using MemoryStream input = new(bytes, writable: false);
         using StreamReader reader = new(input, Encoding.UTF8);
         return new(bytes, reader.ReadToEnd());
+    }
+
+    private static string? ReadMeteredText(string path, int maximumBytes)
+    {
+        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, maximumBytes);
+        if (bytes is null) return null;
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+        using MemoryStream input = new(bytes, writable: false);
+        using StreamReader reader = new(input, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));

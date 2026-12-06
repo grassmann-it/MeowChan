@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
+using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Http;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Persistence;
@@ -226,8 +229,14 @@ internal static class ProfileSnapshotRequest
 
     private static T? ReadValue<T>(string path) where T : struct
     {
-        string? json = RegularProfileFile.ReadBoundedText(path, 64, countDiskRead: true);
-        try { return json is null ? null : JsonSerializer.Deserialize<T>(json, Json); }
+        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, 64);
+        if (bytes is null) return null;
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+        string json;
+        using (MemoryStream input = new(bytes, writable: false))
+        using (StreamReader reader = new(input, Encoding.UTF8))
+            json = reader.ReadToEnd();
+        try { return JsonSerializer.Deserialize<T>(json, Json); }
         catch (JsonException error) { throw new InvalidDataException("The profile backup control file is damaged.", error); }
     }
 

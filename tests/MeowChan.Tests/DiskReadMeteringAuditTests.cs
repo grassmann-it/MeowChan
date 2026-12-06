@@ -7,6 +7,13 @@ using MeowChan.Storage;
 
 namespace MeowChan.Tests;
 
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class DiskReadMeteringCollection
+{
+    public const string Name = "Disk read metering audit";
+}
+
+[Collection(DiskReadMeteringCollection.Name)]
 public sealed class DiskReadMeteringAuditTests
 {
     private const long MiB = 1L << 20;
@@ -275,7 +282,7 @@ public sealed class DiskReadMeteringAuditTests
     }
 
     [Fact]
-    public void ProfileCopyOperationCopyAndVerifyCountLocalDiskRead()
+    public async Task ProfileCopyOperationCountsEachReadOnceAndHonorsTheBudget()
     {
         using TempDirectory directory = new();
         byte[] payload = new byte[512 * 1024];
@@ -284,17 +291,44 @@ public sealed class DiskReadMeteringAuditTests
         string destination = Path.Combine(directory.Path, "copy.bin");
         File.WriteAllBytes(source, payload);
 
-        ProfileCopyOperation operation = new(null, null, CancellationToken.None);
+        using CancellationTokenSource stop = new(TestWait.Timeout);
+        ProfileCopyOperation operation = new(null, null, stop.Token);
         SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        BudgetTime clock = new();
 
         long beforeCopy = Volatile.Read(ref local.DiskRead);
-        string sha256 = operation.Copy(source, destination, payload.Length);
-        // Copy reads source once during transfer and reads destination back once to verify its SHA-256.
-        Assert.True(Volatile.Read(ref local.DiskRead) - beforeCopy >= 2L * payload.Length);
+        string sha256;
+        using (IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure(new BandwidthLimiter(MiB, clock)))
+        {
+            Task<string> copy = Task.Run(() => operation.Copy(source, destination, payload.Length), stop.Token);
+            try
+            {
+                await TestWait.UntilAsync(() => clock.TimerCount > 0 || copy.IsCompleted);
+                Assert.False(copy.IsCompleted);
+                Assert.Equal(128 * 1024L, Volatile.Read(ref local.DiskRead) - beforeCopy);
+                while (!copy.IsCompleted)
+                {
+                    stop.Token.ThrowIfCancellationRequested();
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                    await Task.WhenAny(copy, Task.Delay(5, stop.Token));
+                }
+                sha256 = await copy;
+                Assert.Equal(2L * payload.Length, scope.Bytes);
+            }
+            finally
+            {
+                stop.Cancel();
+                await Task.WhenAny(copy).WaitAsync(TestWait.Timeout);
+            }
+        }
+        // Copy reads the source once and the destination once for the read-back checksum.
+        Assert.Equal(2L * payload.Length, Volatile.Read(ref local.DiskRead) - beforeCopy);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(payload)), sha256);
 
         long beforeVerify = Volatile.Read(ref local.DiskRead);
-        operation.Verify(destination, new ProfileSnapshotFile("copy.bin", payload.Length, sha256));
-        Assert.True(Volatile.Read(ref local.DiskRead) - beforeVerify >= payload.Length);
+        new ProfileCopyOperation(null, null, CancellationToken.None)
+            .Verify(destination, new ProfileSnapshotFile("copy.bin", payload.Length, sha256));
+        Assert.Equal(payload.LongLength, Volatile.Read(ref local.DiskRead) - beforeVerify);
     }
 
     [Fact]

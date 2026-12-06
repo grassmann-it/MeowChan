@@ -386,7 +386,11 @@ internal sealed class PostFilterStore
         {
             using FileStream stream = Open(path);
             try { return Convert.ToHexString(SHA256.HashData(stream)); }
-            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
+            finally
+            {
+                long read = stream.Position;
+                if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+            }
         }
         catch (FileNotFoundException) { return "missing"; }
     }
@@ -405,8 +409,8 @@ internal sealed class PostFilterStore
         using FileStream stream = Open(path);
         if (stream.Length > MaximumFileBytes) throw new InvalidDataException("Post filters exceed 32 MiB.");
         using MemoryStream contents = new();
-        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         byte[] chunk = new byte[64 * 1024];
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         int read;
         while ((read = stream.Read(chunk)) != 0)
         {
