@@ -16,8 +16,8 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>Tile presentation over a host-owned preview, badge state and actions.</summary>
 internal sealed class MediaTileView : Grid
 {
-    private const double CornerInset = 2;
-    private const double CornerGap = 2;
+    private const double CornerInset = WorkspaceMetrics.Space4;
+    private const double CornerGap = WorkspaceMetrics.Space4;
     internal const string QuietFavoriteClass = "tile-favorite-quiet";
 
     private readonly LetterboxPanel _preview = new() { MarksOnSlot = true };
@@ -104,7 +104,6 @@ internal sealed class MediaTileView : Grid
     {
         if (value == null)
         {
-            if (value != null) _loadingSkeleton.IsLoading = false;
             CompositionMotion.ClearThumbnailFade(_image, _hasThumbnailFade);
             _hasThumbnailFade = false;
             ResetHoverScale();
@@ -113,6 +112,7 @@ internal sealed class MediaTileView : Grid
             return;
         }
 
+        _loadingSkeleton.IsLoading = false;
         _image.Source = value;
         _preview.Aspect = MediaSlotGeometry.AspectOf(value);
         if (arrivedAsync)
@@ -188,7 +188,8 @@ internal sealed class MediaTileView : Grid
         foreach (PlacedBadge placed in Badges.Plan.Badges)
             if (placed.Badge.Corner == MediaBadgeCorner.TopRight)
                 reach = Math.Max(reach, Badges.Slot.Width - placed.Bounds.Left);
-        double inset = CornerInset + (reach > 0 ? reach + CornerGap : 0);
-        if (_selectionCheck.Margin.Right != inset) _selectionCheck.Margin = new Thickness(0, CornerInset, inset, 0);
+        double inset = reach > 0 ? reach + CornerGap : CornerInset;
+        if (_selectionCheck.Margin.Top != CornerInset || _selectionCheck.Margin.Right != inset)
+            _selectionCheck.Margin = new Thickness(0, CornerInset, inset, 0);
     }
 }
