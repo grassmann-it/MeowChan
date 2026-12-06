@@ -78,12 +78,21 @@ internal static class GalleryTagSidebarChecks
                 await ResizeAsync(window, width, height);
                 string key = $"{theme}-{width}x{height}".ToLowerInvariant();
                 await CaptureAsync(key + "-closed");
+                if (width == 1380 && height == 850)
+                    VerifyDisabledButtonsContrast(window, theme, output, surface.UndoButton, surface.StampButton);
                 PressAtFocus(window, Key.T, Primary);
                 await UntilAsync(() => dock.GetVisualDescendants().OfType<GalleryThreadTagSection>()
                     .Any(section => section.Input.IsKeyboardFocusWithin),
                     "Ctrl+T to focus thread tags");
                 Require(Find<Button>(dock, "GalleryStampStampAll").IsEnabled == false, "An empty stamp can be applied.");
                 await CaptureAsync(key + "-open-empty");
+                if (width == 1380 && height == 850)
+                {
+                    threadScroll.Offset = new Vector(0, threadScroll.Extent.Height);
+                    await LayoutAsync(window);
+                    VerifyDisabledButtonsContrast(window, theme, output,
+                        Find<Button>(dock, "GalleryStampStampAll"), Find<Button>(dock, "GalleryStampApply"));
+                }
                 PressAtFocus(window, Key.T, Primary);
                 Require(!dock.IsExpanded && surface.Input.IsKeyboardFocusWithin, "Ctrl+T did not return focus to the media editor.");
             }
@@ -227,6 +236,20 @@ internal static class GalleryTagSidebarChecks
             await LayoutAsync(window);
             Program.CaptureWindow(window, $"gallery-tags-{key}.png", output);
         }
+    }
+
+    private static void VerifyDisabledButtonsContrast(Window window, ThemeVariant theme, string output, params Button[] buttons)
+    {
+        List<string> failures = new();
+        Avalonia.Media.Color expectedMuted = SmokeThemeResources.Color(window, "Workspace.Muted");
+        foreach (Button button in buttons)
+        {
+            Require(!button.IsEnabled && button.IsEffectivelyVisible, $"Expected {button.Name} to be visible and disabled.");
+            string image = $"gallery-tags-{theme.ToString().ToLowerInvariant()}-disabled-{button.Name}.png";
+            CommandButtonContrastChecks.VerifyRenderedContrast(window, button, theme, "disabled", "gallery-tag-sidebar",
+                image, failures, output, expectedMuted);
+        }
+        Require(failures.Count == 0, "Disabled tag sidebar contrast: " + string.Join("; ", failures));
     }
 
     private static async Task<GalleryEntry> BoundEntryAsync(string profile, int index)

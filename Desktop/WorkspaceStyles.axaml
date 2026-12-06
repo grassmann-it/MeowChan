@@ -322,6 +322,7 @@
                     <SolidColorBrush x:Key="MenuItemDisabledInputGestureTextForeground">#AAA9B7</SolidColorBrush>
                     <SolidColorBrush x:Key="ListBoxItemDisabledForeground">#AAA9B7</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemHeaderDisabledForeground">#AAA9B7</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBlockDisabledForeground">#AAA9B7</SolidColorBrush>
                     <!-- Line tabs use Muted at rest and Text when hovered or selected. The pipe follows ControlBorder on hover and Accent on press or selection. -->
                     <SolidColorBrush x:Key="TabItemLineHeaderForeground">#AAA9B7</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemLineHeaderPointeroverForeground">#F2F1F6</SolidColorBrush>
@@ -650,6 +651,7 @@
                     <SolidColorBrush x:Key="MenuItemDisabledInputGestureTextForeground">#575148</SolidColorBrush>
                     <SolidColorBrush x:Key="ListBoxItemDisabledForeground">#575148</SolidColorBrush>
                     <SolidColorBrush x:Key="TabItemHeaderDisabledForeground">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBlockDisabledForeground">#575148</SolidColorBrush>
                     <!-- Line tabs (Threads/Boards): resting label Muted, hover/selected label Text; the 2-px pipe is ControlBorder on hover,
                          the accent when pressed or selected (7.00:1 on Panel). -->
                     <SolidColorBrush x:Key="TabItemLineHeaderForeground">#575148</SolidColorBrush>
@@ -2125,6 +2127,7 @@
     </Style>
     <Style Selector="Button.chip.chip-available:disabled /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Button.chip:disabled"><Setter Property="Opacity" Value="0.75" /></Style>
+    <Style Selector="Button.chip:disabled TextBlock"><Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" /></Style>
     <Style Selector="Path.chip-thread-mark">
         <Setter Property="Width" Value="9" /><Setter Property="Height" Value="9" /><Setter Property="Margin" Value="0,0,4,0" />
         <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" /><Setter Property="StrokeThickness" Value="1" />
