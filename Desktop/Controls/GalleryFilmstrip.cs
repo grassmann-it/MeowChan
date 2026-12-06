@@ -515,7 +515,7 @@ internal sealed class GalleryFilmstrip : Border
         _strip.Gap = _gap;
         _strip.InvalidateArrange();
         GalleryFilmstripPlan.TileRange decode = GalleryFilmstripPlan.Decode(visible, _preload, _count);
-        _thumbnails.SetWindow(decode, _current >= 0 ? _current : visible.IsEmpty ? 0 : (visible.First + visible.Last) / 2);
+        _thumbnails.SetWindow(decode, _current >= 0 ? _current : visible.IsEmpty ? 0 : (visible.First + visible.Last) / 2, visible);
         foreach ((int index, FilmstripTile tile) in _live)
             tile.SetLoading(!tile.HasPicture && _thumbnails.IsPending(index));
         _back.IsEnabled = _offset > 0.5;
@@ -640,7 +640,7 @@ internal sealed class GalleryFilmstrip : Border
         if (entry == null || AllowsMedia?.Invoke(entry) == false) return Task.FromResult<Bitmap?>(null);
         return ThumbnailLoader != null ? ThumbnailLoader(entry, token, _gate)
             : ArchiveListThumbnails.LoadAsync(new ArchiveAssetRow(entry.Manifest, entry.Asset), PosterCacheDirectory, token, _gate,
-                AllowsMedia is { } allows ? () => allows(entry) : null);
+                AllowsMedia is { } allows ? () => allows(entry) : null, lowPriority: !_live.ContainsKey(index));
     }
 
     private void OnThumbnailLoaded(int index)

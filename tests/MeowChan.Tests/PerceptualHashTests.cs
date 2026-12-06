@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Numerics;
 using MeowChan.Archive;
 using MeowChan.Gallery;
@@ -55,47 +54,137 @@ public sealed class PerceptualHashTests
         Assert.Null(PhotoHashKey.Of(source with { Presence = MediaLibraryPresence.Missing }, 100));
     }
 
-    [Fact]
-    public void ReadViewMatchesAFullScanAndPinsRankingsToSourceParametersAndCommittedHashes()
+    [Theory]
+    [InlineData(31)]
+    [InlineData(4096)]
+    public void PagedProjectionMatchesAFullScanWithABoundedPageAndDuplicateFallback(int librarySize)
     {
+        const int pageSize = 16;
+        CancellationToken token = CancellationToken.None;
+        using TempDirectory profile = new();
+        PerceptualHashStore store = new(profile.Path, 8, maxWarmBytes: 1024);
+        Assert.True(store.Initialize(token));
         MediaLibraryEntry source = new(new ResourceId("test", "g", "42"), "", 1, DateTimeOffset.UnixEpoch, null,
             null, null, null, null, null, "dir", "source", new string('0', 64), 100, "media", "original", "source.png",
             SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
-        MediaLibraryEntry alias = source with { AssetId = "alias" };
-        MediaLibraryEntry hidden = source with { AssetId = "hidden", Sha256 = new string('f', 64) };
-        MediaLibraryEntry[] entries = Enumerable.Range(1, 4096).Select(i => source with { AssetId = $"asset-{i}", Sha256 = i.ToString("x64") })
+        MediaLibraryEntry alias = source with { AssetId = "alias", ImportItemId = "import-id" };
+        MediaLibraryEntry hidden = source with { AssetId = "hidden", Directory = "hidden", Sha256 = new string('f', 64) };
+        MediaLibraryEntry[] entries = Enumerable.Range(1, librarySize)
+            .Select(i => source with { AssetId = $"asset-{i}", Sha256 = i.ToString("x64") })
             .Prepend(alias).Prepend(source).Append(hidden).ToArray();
-        PhotoHashReadView view = new(entries, 100, entry => !ReferenceEquals(entry, hidden), CancellationToken.None);
-        var requested = PhotoHashOccurrence.Of(source);
-        Assert.True(view.TryGetSource(requested, out var found));
-        Assert.False(view.TryGetSource(PhotoHashOccurrence.Of(hidden), out _));
-        var hashes = entries.Where(entry => entry != alias).Select((entry, i) => (Key: PhotoHashKey.Of(entry, 100)!.Value,
-            Hash: i == 1 ? 0x0001000100010001UL : (ulong)i)).ToImmutableDictionary(pair => pair.Key, pair => pair.Hash);
-        var skipped = ImmutableHashSet<PhotoHashKey>.Empty;
+
+        using PhotoLibraryProjection view = new(photoFileBytes: 100);
+        foreach (MediaLibraryEntry entry in entries) view.Add(entry);
+        view.Add(alias); // Repeated projection of the same occurrence.
+        view.AddManifest(new("dir", "generation"));
+        view.AddManifest(new("hidden", "original-generation"));
+        view.AddManifest(new("hidden", "different-generation")); // This occurrence cannot authorize a read.
+        view.Seal();
+        var found = Assert.IsType<PhotoLibraryOccurrence>(view.Find(PhotoHashOccurrence.Of(source)));
+        Assert.Null(view.Find(PhotoHashOccurrence.Of(hidden)));
+        var hashes = entries.Where(entry => entry != alias).Select((entry, i) =>
+            (Key: PhotoHashKey.Of(entry, 100)!.Value, Hash: (ulong)i)).ToDictionary(pair => pair.Key, pair => pair.Hash);
+        foreach (var batch in hashes.Select(pair => (pair.Key, pair.Value)).Chunk(128)) store.RememberBatch(batch);
+        Assert.InRange(store.WarmBytes, 1, 1024);
+
+        int read = 0, largest = 0;
+        long cursor = 0;
+        while (view.ReadPage(cursor, pageSize, videos: false, token) is { Count: > 0 } page)
+        {
+            read += page.Count;
+            largest = Math.Max(largest, page.Count);
+            cursor = page[^1].Row;
+        }
+        Assert.Equal(librarySize + 2, read);
+        Assert.Equal(pageSize, largest);
+
         var expected = entries.Where(entry => entry != source && entry != hidden)
             .Select(entry => (Entry: entry, Key: PhotoHashKey.Of(entry, 100)!.Value))
             .Select(pair => (pair.Entry, pair.Key, Distance: BitOperations.PopCount(hashes[pair.Key])))
             .Where(pair => pair.Distance <= 4).OrderBy(pair => pair.Distance).ThenBy(pair => pair.Key).ToArray();
-        var ranked = view.Rank(requested, found.Entry, found.Key, 0, 4, 500, hashes, skipped, CancellationToken.None);
-        Assert.Equal(expected.Take(500).Select(pair => (pair.Entry, pair.Distance)), ranked.Matches.Select(match => (match.Entry, match.Distance)));
-        Assert.Equal(4097, ranked.Indexed);
-        Assert.Equal(4097, ranked.Eligible);
-        Assert.Equal(1, ranked.Matches[0].OccurrenceCount);
-        Assert.Same(alias, ranked.Matches[0].Entry);
-        Assert.Same(ranked, view.Rank(requested, found.Entry, found.Key, 0, 4, 500, hashes, skipped, CancellationToken.None));
+        var ranked = Rank(limit: 16, distance: 4, after: null, skip: null, remove: null);
+        Assert.Equal(expected.Take(16).Select(pair => (pair.Key, pair.Distance)), ranked.Matches);
+        Assert.Equal(librarySize + 1, ranked.Indexed);
+        Assert.Equal(librarySize + 1, ranked.Eligible);
+        Assert.Equal(ranked.Matches, Rank(16, 4, null, null, null).Matches);
 
-        var onlyAlias = view.Rank(requested, found.Entry, found.Key, 0, 0, 1, hashes, skipped, CancellationToken.None);
-        Assert.Same(alias, Assert.Single(onlyAlias.Matches).Entry);
-        var after = view.RankAfter(found.Entry, found.Key, 0, 4, (0, found.Key), hashes, skipped, CancellationToken.None).ToArray();
-        Assert.Equal(expected.Skip(1).Select(pair => pair.Entry), after.Select(match => match.Entry));
+        var onlyAlias = Rank(1, 0, null, null, null);
+        PhotoHashKey aliasKey = Assert.Single(onlyAlias.Matches).Key;
+        var sibling = Assert.Single(view.ReadSiblings(aliasKey, video: false, after: 0, exclude: found.Row, pageSize, token));
+        Assert.Equal(alias, sibling.Entry);
+        Assert.Equal(alias.ImportItemId, sibling.Entry.ImportItemId);
+        Assert.Equal("generation", sibling.Generation);
+        var aliasSource = Assert.IsType<PhotoLibraryOccurrence>(view.Find(PhotoHashOccurrence.Of(alias)));
+        Assert.Equal(source, Assert.Single(view.ReadSiblings(aliasKey, false, 0, aliasSource.Row, pageSize, token)).Entry);
 
-        var withoutHash = hashes.Remove(expected[1].Key);
-        Assert.Equal(ranked.Indexed - 1, view.Rank(requested, found.Entry, found.Key, 0, 4, 500, withoutHash, skipped, CancellationToken.None).Indexed);
-        var withSkip = skipped.Add(expected[1].Key);
-        Assert.Equal(ranked.Eligible - 1, view.Rank(requested, found.Entry, found.Key, 0, 4, 500, hashes, withSkip, CancellationToken.None).Eligible);
-        Assert.True(view.TryGetSource(PhotoHashOccurrence.Of(alias), out var aliasSource));
-        var reversed = view.Rank(PhotoHashOccurrence.Of(alias), aliasSource.Entry, aliasSource.Key, 0, 0, 1, hashes, skipped, CancellationToken.None);
-        Assert.Same(source, Assert.Single(reversed.Matches).Entry);
+        Assert.Equal(expected.Skip(1).Take(16).Select(pair => (pair.Key, pair.Distance)),
+            Rank(16, 4, (0, aliasKey), null, null).Matches);
+        Assert.Equal(ranked.Indexed - 1, Rank(16, 4, null, null, expected[1].Key).Indexed);
+        Assert.Equal(ranked.Eligible - 1, Rank(16, 4, null, expected[1].Key, null).Eligible);
+
+        (List<(PhotoHashKey Key, int Distance)> Matches, int Eligible, int Indexed) Rank(int limit, int distance,
+            (int, PhotoHashKey)? after, PhotoHashKey? skip, PhotoHashKey? remove)
+        {
+            var top = new PhotoHashTopMatches<(PhotoHashKey, int)>(0, distance, limit, after);
+            int eligible = 0, indexed = 0;
+            PhotoHashKey afterKey = new("", 0);
+            using var persisted = store.ReadPhotos(pageSize, token).GetEnumerator();
+            bool more = persisted.MoveNext();
+            while (view.ReadGroups(false, afterKey, found.Row, pageSize, token) is { Count: > 0 } groupPage)
+            {
+                Assert.InRange(groupPage.Count, 1, pageSize);
+                afterKey = groupPage[^1].Key;
+                foreach (var (key, occurrences) in groupPage)
+                {
+                    Assert.Equal(1, occurrences);
+                    if (key == skip) continue;
+                    eligible++;
+                    while (more && persisted.Current.Key.CompareTo(key) < 0) more = persisted.MoveNext();
+                    if (!more || persisted.Current.Key != key || key == remove) continue;
+                    indexed++;
+                    top.Add(key, persisted.Current.Hash, key, static (candidate, d) => (candidate, d));
+                }
+            }
+            return (top.Ordered(), eligible, indexed);
+        }
+    }
+
+    [Fact]
+    public void DroppingTheProjectionClosesSqliteAfterTheLastReader()
+    {
+        using PhotoLibraryProjection projection = new(photoFileBytes: 100);
+        projection.Seal();
+        using var reader = projection.TryRetain();
+        Assert.NotNull(reader);
+        projection.Dispose();
+        Assert.Null(projection.TryRetain());
+        Assert.True(projection.IsOpenForTests);
+        Assert.Empty(projection.ReadPage(0, 16, false, CancellationToken.None));
+        reader.Dispose();
+        Assert.False(projection.IsOpenForTests);
+    }
+
+    [Fact]
+    public void WarmHashBudgetCanBeClearedOrDisabledWithoutRemovingSqliteRows()
+    {
+        using TempDirectory profile = new();
+        PerceptualHashStore store = new(profile.Path, 8, maxWarmBytes: 1024);
+        Assert.True(store.Initialize(CancellationToken.None));
+        var entries = Enumerable.Range(1, 64).Select(i => (new PhotoHashKey(i.ToString("x64"), i), (ulong)i)).ToArray();
+        store.RememberBatch(entries);
+        Assert.InRange(store.WarmBytes, 1, 1024);
+        store.ClearWarm();
+        Assert.Equal(0, store.WarmBytes);
+        Assert.True(store.TryGet(entries[0].Item1, out ulong first));
+        Assert.Equal(1UL, first);
+        Assert.InRange(store.WarmBytes, 1, 1024);
+
+        PerceptualHashStore diskOnly = new(profile.Path, 8, maxWarmBytes: 0);
+        Assert.True(diskOnly.Initialize(CancellationToken.None));
+        Assert.Equal(entries.Length, diskOnly.ReadPhotos(16, CancellationToken.None).Count());
+        Assert.True(diskOnly.TryGet(entries[^1].Item1, out ulong last));
+        Assert.Equal(64UL, last);
+        Assert.Equal(0, diskOnly.WarmBytes);
     }
 
     [Fact]
@@ -112,9 +201,10 @@ public sealed class PerceptualHashTests
         Assert.Equal("FEDCBA9876543210", ExecuteSql(path, "SELECT hex(hash) FROM photo_hashes"));
         PerceptualHashStore reopened = new(profile.Path, 8);
         Assert.True(reopened.Initialize(CancellationToken.None));
-        Assert.Equal(0xFEDCBA9876543210UL, reopened.Hashes[key]);
-        Assert.False(reopened.Hashes.ContainsKey(key with { Length = 124 }));
-        Assert.False(reopened.Hashes.ContainsKey(key with { Sha256 = new string('b', 64) }));
+        Assert.True(reopened.TryGet(key, out ulong hash));
+        Assert.Equal(0xFEDCBA9876543210UL, hash);
+        Assert.False(reopened.TryGet(key with { Length = 124 }, out _));
+        Assert.False(reopened.TryGet(key with { Sha256 = new string('b', 64) }, out _));
     }
 
     [Fact]
@@ -130,20 +220,23 @@ public sealed class PerceptualHashTests
             BEGIN SELECT RAISE(ABORT, 'test write failure'); END;
             """);
         Assert.Throws<SqliteException>(() => store.RememberBatch([(first, 1UL), (second, 2UL)]));
-        Assert.Empty(store.Hashes);
+        Assert.Empty(store.ReadPhotos(1, CancellationToken.None));
         Assert.Equal(0L, ExecuteSql(path, "SELECT count(*) FROM photo_hashes"));
 
         ExecuteSql(path, "DROP TRIGGER fail_second");
-        var previous = store.Hashes;
+        var previous = store.ReadPhotos(1, CancellationToken.None).ToArray();
         store.RememberBatch([(first, 1UL), (first, 99UL), (second, 2UL)]);
         PerceptualHashStore reopened = new(profile.Path, 8);
         Assert.True(reopened.Initialize(CancellationToken.None));
-        Assert.Equal(2, reopened.Hashes.Count);
+        Assert.Equal(2, reopened.ReadPhotos(1, CancellationToken.None).Count());
         Assert.Empty(previous);
-        Assert.Equal(2, store.Hashes.Count);
-        Assert.Equal(1UL, store.Hashes[first]);
-        Assert.Equal(1UL, reopened.Hashes[first]);
-        Assert.Equal(2UL, reopened.Hashes[second]);
+        Assert.Equal(2, store.ReadPhotos(1, CancellationToken.None).Count());
+        Assert.True(store.TryGet(first, out ulong firstHash));
+        Assert.True(reopened.TryGet(first, out ulong reopenedFirst));
+        Assert.True(reopened.TryGet(second, out ulong reopenedSecond));
+        Assert.Equal(1UL, firstHash);
+        Assert.Equal(1UL, reopenedFirst);
+        Assert.Equal(2UL, reopenedSecond);
     }
 
     [Fact]
@@ -158,7 +251,7 @@ public sealed class PerceptualHashTests
         // One oversized row forces SQLITE_FULL after a small row has already been inserted.
         store.RememberBatch([(new(new string('a', 64), 1), 1UL), (new(new string('b', 8 * 1024 * 1024), 1), 2UL)]);
         Assert.True(store.Full);
-        Assert.Equal(existing, Assert.Single(store.Hashes).Key);
+        Assert.Equal(existing, Assert.Single(store.ReadPhotos(1, CancellationToken.None)).Key);
         Assert.Equal(1L, ExecuteSql(path, "SELECT count(*) FROM photo_hashes"));
     }
 
@@ -191,10 +284,12 @@ public sealed class PerceptualHashTests
         writer.Remember(poster, 23);
         PerceptualHashStore reopened = new(profile.Path, 8);
         Assert.True(reopened.Initialize(CancellationToken.None));
-        Assert.Equal(17UL, reopened.Hashes[original]);
-        Assert.Equal(23UL, reopened.Hashes[poster]);
-        Assert.False(reopened.Hashes.ContainsKey(poster with { Sha256 = new string('c', 64) }));
-        Assert.False(reopened.Hashes.ContainsKey(poster with { PosterSha256 = new string('c', 64) }));
+        Assert.True(reopened.TryGet(original, out ulong originalHash));
+        Assert.True(reopened.TryGet(poster, out ulong posterHash));
+        Assert.Equal(17UL, originalHash);
+        Assert.Equal(23UL, posterHash);
+        Assert.False(reopened.TryGet(poster with { Sha256 = new string('c', 64) }, out _));
+        Assert.False(reopened.TryGet(poster with { PosterSha256 = new string('c', 64) }, out _));
         Assert.Equal(1L, ExecuteSql(path, "SELECT count(*) FROM photo_hashes WHERE kind='photo'"));
         Assert.Equal(1L, ExecuteSql(path, "PRAGMA user_version"));
     }

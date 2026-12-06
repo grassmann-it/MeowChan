@@ -238,6 +238,25 @@ public sealed class GalleryFilmstripTests : IDisposable
     }
 
     [Fact]
+    public async Task APreviewSkippedDuringPrefetchIsRetriedWhenItBecomesVisible()
+    {
+        using Fixture f = new();
+        f.Failing.Add(2);
+        f.Window.SetWindow(new(0, 4), 0, visible: new(0, 1));
+        await Until(() => f.Window.PendingCount == 0);
+        Assert.Null(f.Window.TryGet(2));
+        Assert.Equal(1, f.Started.Count(index => index == 2));
+
+        f.Failing.Clear();
+        f.Window.SetWindow(new(0, 4), 2, visible: new(1, 2));
+        await Until(() => f.Window.IsHeld(2));
+        Assert.Equal(2, f.Started.Count(index => index == 2));
+        f.Window.Dispose();
+        Assert.Equal(0, f.Window.HeldCount);
+        Assert.All(f.Leases, lease => Assert.True(lease.Released));
+    }
+
+    [Fact]
     public async Task ResetAndDisposeReleaseEverythingAndSilenceLaterResults()
     {
         using Fixture f = new();

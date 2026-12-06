@@ -23,25 +23,32 @@ public sealed class MediaThumbnailCacheBudgetTests
         Assert.Equal(expected, MediaTileThumbnails.BitmapBytes(width, height));
     }
 
-    [Fact]
-    public void TileSettingDerivesTheBudgetWithoutChangingItsConfiguredUpperBound()
+    [Theory]
+    [InlineData(32)]
+    [InlineData(384)]
+    [InlineData(8192)]
+    public void TileAndByteSettingsLimitTheCacheIndependently(int tiles)
     {
         Assert.Equal(Config.ThumbnailCacheTilesDefault, MediaThumbnailCache.DefaultCapacity);
-        Assert.Equal(384L * MediaThumbnailCache.ReferencePreviewBytes,
-            MediaThumbnailCache.ByteBudgetForTiles(Config.ThumbnailCacheTilesDefault));
-        Assert.Equal(32L * MediaThumbnailCache.ReferencePreviewBytes,
-            MediaThumbnailCache.ByteBudgetForTiles(Config.ThumbnailCacheTilesMinimum));
-        Assert.Equal(8192L * MediaThumbnailCache.ReferencePreviewBytes,
-            MediaThumbnailCache.ByteBudgetForTiles(Config.ThumbnailCacheTilesMaximum));
+        Assert.Equal(64L * 1048576L, MediaThumbnailCache.DefaultBudgetBytes);
+        Assert.Equal(8L * 1048576L, MediaThumbnailCache.ByteBudget(0));
+        Assert.Equal(256L * 1048576L, MediaThumbnailCache.ByteBudget(int.MaxValue));
 
-        MediaThumbnailCache<Preview> cache = Cache(2, MediaThumbnailCache.ByteBudgetForTiles(2));
-        Preview first = cache.Add("a", new(MediaThumbnailCache.ReferencePreviewBytes));
-        Preview second = cache.Add("b", new(MediaThumbnailCache.ReferencePreviewBytes));
-        cache.Release(first); cache.Release(second);
-        Preview overCount = cache.Add("c", new(MediaThumbnailCache.ReferencePreviewBytes));
-        Assert.Equal(2, cache.Capacity);
-        Assert.Equal(2, cache.Count);
-        cache.Release(overCount);
+        long bytes = MediaThumbnailCache.ByteBudget(8);
+        var cache = Cache(tiles, bytes);
+        Preview first = cache.Add("a", new(bytes));
+        cache.Release(first);
+        Preview second = cache.Add("b", new(bytes));
+        Assert.Equal(tiles, cache.Capacity);
+        Assert.Equal(bytes, cache.BudgetBytes);
+        Assert.Equal(1, cache.Count);
+        Assert.True(first.Disposed);
+        Assert.Equal((bytes, 0L), cache.PixelBytes);
+        cache.Release(second);
+        Assert.Equal((0L, bytes), cache.PixelBytes);
+        Assert.Equal(1, cache.ReleaseUnused());
+        Assert.True(second.Disposed);
+        Assert.Equal((0L, 0L), cache.PixelBytes);
     }
 
     [Fact]
@@ -98,11 +105,13 @@ public sealed class MediaThumbnailCacheBudgetTests
         cache.BudgetBytes = 0;
         Assert.Equal(0, cache.Count);
         Assert.Equal(0, cache.Bytes);
+        Assert.Equal((4L, 0L), cache.PixelBytes);
         Assert.False(active.Disposed);
         cache.Release(activeLease);
         Assert.False(active.Disposed);
         cache.Release(active);
         Assert.True(active.Disposed);
+        Assert.Equal((0L, 0L), cache.PixelBytes);
     }
 
     [Fact]

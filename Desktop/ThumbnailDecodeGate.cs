@@ -188,10 +188,11 @@ internal sealed class ThumbnailDecodeTicket
 /// </summary>
 internal sealed class PixelDecodeAdmission
 {
-    private sealed class Request(long bytes)
+    private sealed class Request(long bytes, bool hard)
     {
         internal long Bytes { get; } = bytes;
-        internal readonly TaskCompletionSource<IDisposable> Granted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal bool Hard { get; } = hard;
+        internal readonly TaskCompletionSource<IDisposable?> Granted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal LinkedListNode<Request>? Node;
     }
 
@@ -204,8 +205,8 @@ internal sealed class PixelDecodeAdmission
         }
     }
 
-    /// <summary>The admission shared by the archive, media and reader thumbnails; its budget follows the thumbnail memory budget.</summary>
-    internal static PixelDecodeAdmission Shared { get; } = new(MediaThumbnailCache.DefaultBudgetBytes);
+    /// <summary>Native pixel admission shared by gallery, thumbnails and perceptual hashing.</summary>
+    internal static PixelDecodeAdmission Shared { get; } = new(Config.BackgroundDecodeMiBDefault * 1048576L);
 
     private readonly object _lock = new();
     private readonly LinkedList<Request> _waiting = new();
@@ -213,99 +214,90 @@ internal sealed class PixelDecodeAdmission
     private long _inUse;
     private int _running;
 
-    internal PixelDecodeAdmission(long budgetBytes) => _budget = Math.Max(1, budgetBytes);
+    internal PixelDecodeAdmission(long budgetBytes) => _budget = Math.Max(0, budgetBytes);
 
-    /// <summary>The budget in bytes; raising it admits waiting decodes at once, lowering it only affects new admissions.</summary>
+    /// <summary>A lower budget takes effect on the next grant. Outstanding leases remain fully charged.</summary>
     internal long BudgetBytes
     {
         get { lock (_lock) return _budget; }
-        set
-        {
-            List<Request> granted;
-            lock (_lock) { _budget = Math.Max(1, value); granted = Drain(); }
-            Grant(granted);
-        }
+        set { lock (_lock) { _budget = Math.Max(0, value); Drain(); } }
     }
 
     internal long BytesInUse { get { lock (_lock) return _inUse; } }
     internal int Waiting { get { lock (_lock) return _waiting.Count; } }
 
-    /// <summary>Waits until <paramref name="bytes"/> fit into the budget next to the running decodes; dispose the result afterwards.</summary>
-    internal async Task<IDisposable> AcquireAsync(long bytes, CancellationToken token)
+    /// <summary>Foreground work above the budget runs alone and is charged its actual estimated bytes.</summary>
+    internal async Task<IDisposable> AcquireAsync(long bytes, CancellationToken token, bool foreground = false) =>
+        (await AcquireCoreAsync(bytes, hard: false, foreground, token).ConfigureAwait(false))!;
+
+    /// <summary>Returns null if the request exceeds the hard limit, including after a settings change while queued.</summary>
+    internal Task<IDisposable?> AcquireWithinBudgetAsync(long bytes, CancellationToken token) =>
+        AcquireCoreAsync(bytes, hard: true, foreground: false, token);
+
+    private async Task<IDisposable?> AcquireCoreAsync(long bytes, bool hard, bool foreground, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         Request request;
         lock (_lock)
         {
-            long weight = Math.Clamp(bytes, 0, _budget);
-            if (_waiting.Count == 0 && Fits(weight)) return Take(weight);
-            request = new Request(weight);
-            request.Node = _waiting.AddLast(request);
+            if (hard && bytes > _budget) return null;
+            if (_waiting.Count == 0 && Fits(bytes)) return Take(bytes);
+            request = new Request(bytes, hard);
+            LinkedListNode<Request>? before = null;
+            if (foreground)
+            {
+                before = _waiting.First;
+                while (before != null && !before.Value.Hard) before = before.Next;
+            }
+            request.Node = before == null ? _waiting.AddLast(request) : _waiting.AddBefore(before, request);
+            if (before != null) Drain();
         }
         using CancellationTokenRegistration registration = token.Register(() =>
         {
-            List<Request> granted;
             lock (_lock)
             {
                 if (request.Node?.List is null) return; // Already admitted: the caller disposes the lease.
                 _waiting.Remove(request.Node);
                 request.Node = null;
-                granted = Drain(); // The head may have been the only one blocking smaller requests behind it.
+                request.Granted.TrySetCanceled(token);
+                Drain();
             }
-            request.Granted.TrySetCanceled(token);
-            Grant(granted);
         });
         return await request.Granted.Task.ConfigureAwait(false);
     }
 
-    private bool Fits(long weight) => _running == 0 || _inUse + weight <= _budget;
+    private bool Fits(long bytes) => _running == 0 || bytes <= _budget - _inUse;
 
-    private Lease Take(long weight)
+    private Lease Take(long bytes)
     {
-        _inUse += weight;
+        _inUse += bytes;
         _running++;
-        return new Lease(this, weight);
+        return new Lease(this, bytes);
     }
 
     private void Return(long bytes)
     {
-        List<Request> granted;
         lock (_lock)
         {
-            _inUse = Math.Max(0, _inUse - bytes);
-            _running = Math.Max(0, _running - 1);
-            granted = Drain();
+            _inUse -= bytes;
+            _running--;
+            Drain();
         }
-        Grant(granted);
     }
 
-    // Under the lock: admits waiting requests in arrival order while they fit. A request keeps the weight it was queued with.
-    private List<Request> Drain()
+    // Under the lock. Completions always dispatch continuations asynchronously.
+    private void Drain()
     {
-        List<Request> granted = new();
-        while (_waiting.First is { } head && Fits(head.Value.Bytes))
+        while (_waiting.First is { } head)
         {
             Request request = head.Value;
+            bool rejected = request.Hard && request.Bytes > _budget;
+            if (!rejected && !Fits(request.Bytes)) return;
             _waiting.RemoveFirst();
             request.Node = null;
-            granted.Add(request);
-            _inUse += request.Bytes;
-            _running++;
-        }
-        return granted;
-    }
-
-    // Outside the lock. A request is only granted after it left the queue, so a cancellation can no longer win.
-    private void Grant(List<Request> granted)
-    {
-        foreach (Request request in granted)
-        {
-            Lease? lease = new(this, request.Bytes);
-            try
-            {
-                if (request.Granted.TrySetResult(lease)) lease = null;
-            }
-            finally { lease?.Dispose(); }
+            Lease? lease = rejected ? null : Take(request.Bytes);
+            if (!request.Granted.TrySetResult(lease)) lease?.Dispose();
         }
     }
 }

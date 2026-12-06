@@ -200,7 +200,7 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
     {
         PixelDecodeAdmission admission = new(100);
         IDisposable huge = await admission.AcquireAsync(1_000, CancellationToken.None);
-        Assert.Equal(100, admission.BytesInUse);
+        Assert.Equal(1_000, admission.BytesInUse);
         using CancellationTokenSource cancel = new();
         Task<IDisposable> blocked = admission.AcquireAsync(50, cancel.Token);
         Task<IDisposable> next = admission.AcquireAsync(20, CancellationToken.None);
@@ -223,6 +223,51 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         admission.BudgetBytes = 100;
         using IDisposable granted = await second.WaitAsync(Wait);
         Assert.Equal(80, admission.BytesInUse);
+    }
+
+    [Fact]
+    public async Task HardRequestsRejectOversizeAndQueuedDowngradesWithoutFreeingActiveMemory()
+    {
+        PixelDecodeAdmission admission = new(100);
+        Assert.Null(await admission.AcquireWithinBudgetAsync(101, CancellationToken.None));
+        using var first = await admission.AcquireWithinBudgetAsync(80, CancellationToken.None);
+        Assert.NotNull(first);
+        Task<IDisposable?> second = admission.AcquireWithinBudgetAsync(60, CancellationToken.None);
+        Assert.False(second.IsCompleted);
+        admission.BudgetBytes = 50;
+        Assert.Null(await second.WaitAsync(Wait));
+        Assert.Equal(80, admission.BytesInUse);
+        first.Dispose();
+        Assert.Equal(0, admission.BytesInUse);
+        Assert.Equal(0, admission.Waiting);
+    }
+
+    [Fact]
+    public async Task VisibleDecodePassesQueuedSpeculativeWork()
+    {
+        PixelDecodeAdmission admission = new(100);
+        using var first = await admission.AcquireAsync(70, CancellationToken.None);
+        Task<IDisposable?> speculative = admission.AcquireWithinBudgetAsync(70, CancellationToken.None);
+        Task<IDisposable> shown = admission.AcquireAsync(30, CancellationToken.None, foreground: true);
+        using var shownLease = await shown.WaitAsync(Wait);
+        Assert.False(speculative.IsCompleted);
+        Assert.Equal(100, admission.BytesInUse);
+        first.Dispose();
+        using var next = await speculative.WaitAsync(Wait);
+        Assert.NotNull(next);
+        Assert.Equal(100, admission.BytesInUse);
+    }
+
+    [Fact]
+    public void ClearingAVerificationMemoDiscardsItsBackingStorage()
+    {
+        VerifiedFileMemo memo = new();
+        for (int i = 0; i < 2048; i++) memo.Remember(i.ToString(), default(MeowChan.Persistence.RegularProfileFileIdentity), "sha");
+        Assert.Equal(2048, memo.Count);
+        Assert.True(memo.BackingCapacityForTests >= 4096);
+        memo.Clear();
+        Assert.Equal(0, memo.Count);
+        Assert.Equal(0, memo.BackingCapacityForTests);
     }
 
     // ---- P-042: persisted image tiles ----

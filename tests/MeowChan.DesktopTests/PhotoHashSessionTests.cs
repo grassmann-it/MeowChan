@@ -74,11 +74,13 @@ public sealed class PhotoHashSessionTests
                 await Task.Delay(TimeSpan.FromMilliseconds(10), token);
             Assert.Equal(1, pixels.Waiting);
             Assert.False(search.IsCompleted);
+            Assert.Equal(Png.LongLength, host.PhotoPosterBytesForTests);
         }
 
         PhotoHashSearchResult result = await search;
         Assert.True(result.Status is PhotoHashSearchStatus.Indexing or PhotoHashSearchStatus.Ready);
         Assert.Equal(new VideoPosterCoverage(1, 1, 0), result.VideoPosters);
+        Assert.Equal(0, host.PhotoPosterBytesForTests);
     }
 
     [Fact]

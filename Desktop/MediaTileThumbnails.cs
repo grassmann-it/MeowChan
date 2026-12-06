@@ -27,18 +27,13 @@ internal static class MediaTileThumbnails
     /// <summary>Files fully verified for a preview in this session and unchanged since (see <see cref="VerifiedFileMemo"/>).</summary>
     internal static VerifiedFileMemo Verified { get; } = new(MediaThumbnailCache.DefaultCapacity * VerifiedFilesPerPreview);
 
-    /// <summary>
-    /// Sets the configured tile upper bound and derives its retained decoded-byte budget from the existing poster-sized preview;
-    /// the memory of verified files follows it. A smaller setting trims immediately and leases remain safe.
-    /// </summary>
-    internal static void Configure(int tiles)
+    /// <summary>Applies the independent count and byte limits, preserving any active leases.</summary>
+    internal static void Configure(int tiles, int cacheMiB)
     {
-        int effectiveTiles = Math.Max(1, tiles);
-        Cache.BudgetBytes = MediaThumbnailCache.ByteBudgetForTiles(effectiveTiles);
+        int effectiveTiles = Math.Clamp(tiles, Config.ThumbnailCacheTilesMinimum, Config.ThumbnailCacheTilesMaximum);
+        Cache.BudgetBytes = MediaThumbnailCache.ByteBudget(cacheMiB);
         Cache.Capacity = effectiveTiles;
         Verified.Capacity = effectiveTiles * VerifiedFilesPerPreview;
-        // P-063: running thumbnail decodes together may hold at most as many native pixel bytes as the retained previews.
-        PixelDecodeAdmission.Shared.BudgetBytes = Cache.BudgetBytes;
     }
 
     /// <summary>Decoded storage charged to a bitmap: Avalonia's 32-bit pixel buffer dimensions, not its compressed source size.</summary>
@@ -271,7 +266,8 @@ internal static class MediaTileThumbnails
                 decodeToken,
                 verifiedFiles: Verified,
                 persistTile: true,
-                allowsMedia: allowsOccurrence),
+                allowsMedia: allowsOccurrence,
+                hardDecodeBudget: true),
             token);
 
     internal static async Task<T?> LoadAuthorizedImageAsync<T>(

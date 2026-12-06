@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using MeowChan.Desktop;
 
 namespace MeowChan;
 
@@ -12,6 +13,14 @@ public partial class Config
     internal const int GalleryAnimationFramesDefault = 1024, GalleryAnimationFramesMinimum = 1, GalleryAnimationFramesMaximum = 2048;
     internal const int VideoPreviewFileMiBDefault = 512, VideoPreviewFileMiBMinimum = 1, VideoPreviewFileMiBMaximum = 2048;
 
+    internal const int BackgroundOriginalMiBDefault = 16, BackgroundOriginalMiBMinimum = 0, BackgroundOriginalMiBMaximum = 64;
+    internal const int BackgroundDecodeMiBDefault = 64, BackgroundDecodeMiBMinimum = 8, BackgroundDecodeMiBMaximum = 256;
+    internal const int ThumbnailCacheMiBDefault = 64, ThumbnailCacheMiBMinimum = 8, ThumbnailCacheMiBMaximum = 256;
+
+    public int BackgroundOriginalMiB { get; set; } = BackgroundOriginalMiBDefault;
+    public int BackgroundDecodeMiB { get; set; } = BackgroundDecodeMiBDefault;
+    public int ThumbnailCacheMiB { get; set; } = ThumbnailCacheMiBDefault;
+
     public int GalleryImageFileMiB { get; set; } = GalleryImageFileMiBDefault;
     public int GalleryImageMegapixels { get; set; } = GalleryImageMegapixelsDefault;
     public int GalleryAnimationFileMiB { get; set; } = GalleryAnimationFileMiBDefault;
@@ -20,7 +29,8 @@ public partial class Config
     public int VideoPreviewFileMiB { get; set; } = VideoPreviewFileMiBDefault;
 
     internal MediaDecoderOptions GetMediaDecoderOptions() => new(GalleryImageFileMiB, GalleryImageMegapixels,
-        GalleryAnimationFileMiB, GalleryAnimationMegapixels, GalleryAnimationFrames, VideoPreviewFileMiB);
+        GalleryAnimationFileMiB, GalleryAnimationMegapixels, GalleryAnimationFrames, VideoPreviewFileMiB,
+        BackgroundOriginalMiB, BackgroundDecodeMiB, ThumbnailCacheMiB);
 
     internal void SetMediaDecoderOptions(MediaDecoderOptions options)
     {
@@ -30,10 +40,15 @@ public partial class Config
         GalleryAnimationMegapixels = options.AnimationMP;
         GalleryAnimationFrames = options.AnimationFrames;
         VideoPreviewFileMiB = options.VideoMiB;
+        BackgroundOriginalMiB = options.BackgroundOriginalMiB;
+        BackgroundDecodeMiB = options.BackgroundDecodeMiB;
+        ThumbnailCacheMiB = options.ThumbnailCacheMiB;
     }
 
     internal sealed record MediaDecoderOptions(int ImageMiB, int ImageMP, int AnimationMiB, int AnimationMP,
-        int AnimationFrames, int VideoMiB)
+        int AnimationFrames, int VideoMiB,
+        int BackgroundOriginalMiB = BackgroundOriginalMiBDefault, int BackgroundDecodeMiB = BackgroundDecodeMiBDefault,
+        int ThumbnailCacheMiB = ThumbnailCacheMiBDefault)
     {
         internal static MediaDecoderOptions Default { get; } = new(GalleryImageFileMiBDefault, GalleryImageMegapixelsDefault,
             GalleryAnimationFileMiBDefault, GalleryAnimationMegapixelsDefault, GalleryAnimationFramesDefault, VideoPreviewFileMiBDefault);
@@ -41,7 +56,13 @@ public partial class Config
 
         // Publish all bounds together for consumers that run on background workers.
         internal static MediaDecoderOptions Current => Volatile.Read(ref _current);
-        internal static void Configure(MediaDecoderOptions options) => Volatile.Write(ref _current, options.Clamped());
+        internal static void Configure(MediaDecoderOptions options)
+        {
+            options = options.Clamped();
+            GalleryImageDecoder.BackgroundOriginals.BudgetBytes = options.BackgroundOriginalMiB * 1048576L;
+            PixelDecodeAdmission.Shared.BudgetBytes = options.BackgroundDecodeMiB * 1048576L;
+            Volatile.Write(ref _current, options);
+        }
 
         internal MediaDecoderOptions Clamped() => new(
             Math.Clamp(ImageMiB, GalleryImageFileMiBMinimum, GalleryImageFileMiBMaximum),
@@ -49,7 +70,10 @@ public partial class Config
             Math.Clamp(AnimationMiB, GalleryAnimationFileMiBMinimum, GalleryAnimationFileMiBMaximum),
             Math.Clamp(AnimationMP, GalleryAnimationMegapixelsMinimum, GalleryAnimationMegapixelsMaximum),
             Math.Clamp(AnimationFrames, GalleryAnimationFramesMinimum, GalleryAnimationFramesMaximum),
-            Math.Clamp(VideoMiB, VideoPreviewFileMiBMinimum, VideoPreviewFileMiBMaximum));
+            Math.Clamp(VideoMiB, VideoPreviewFileMiBMinimum, VideoPreviewFileMiBMaximum),
+            Math.Clamp(BackgroundOriginalMiB, BackgroundOriginalMiBMinimum, BackgroundOriginalMiBMaximum),
+            Math.Clamp(BackgroundDecodeMiB, BackgroundDecodeMiBMinimum, BackgroundDecodeMiBMaximum),
+            Math.Clamp(ThumbnailCacheMiB, ThumbnailCacheMiBMinimum, ThumbnailCacheMiBMaximum));
 
         internal long ImageBytes => ImageMiB * 1048576L;
         internal long ImagePixels => ImageMP * 1_000_000L;

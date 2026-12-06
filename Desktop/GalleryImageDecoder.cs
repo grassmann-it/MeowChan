@@ -71,6 +71,11 @@ internal static class GalleryImageDecoder
     private static readonly object UserVisibleLimit = new();
     // A canceled waiter leaves immediately; a noncancelable codec holds just this single worker.
     private static readonly SemaphoreSlim Gate = new(1, 1);
+    internal static PixelDecodeAdmission BackgroundOriginals { get; } = new(Config.BackgroundOriginalMiBDefault * 1048576L);
+
+    internal static Task<IDisposable?> ReserveBackgroundOriginalAsync(long length, CancellationToken token) =>
+        BackgroundOriginals.AcquireWithinBudgetAsync(PooledMediaSource.BufferBytes(length), token);
+
     internal static Action<GalleryDecodeRequest>? DecodeStarted { get; set; }
 
     internal static GalleryImageInfo Inspect(Stream stream, long maximumPixels = ImageOrientation.MaximumPixels, bool preview = false,
@@ -82,6 +87,11 @@ internal static class GalleryImageDecoder
         using SKManagedStream managed = new(input, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(managed);
         if (codec == null) throw new InvalidDataException(Localization.Texts.T("gallery.image.error.unsupported"));
+        return ReadInfo(codec, apng, maximumPixels, preview, configuredMegapixels);
+    }
+
+    private static GalleryImageInfo ReadInfo(SKCodec codec, bool apng, long maximumPixels, bool preview, int? configuredMegapixels)
+    {
         PixelSize shown = ImageOrientation.DisplaySize(codec); // as displayed: width and height exchanged for a rotated photo
         if (shown.Width <= 0 || shown.Height <= 0)
             throw new InvalidDataException(Localization.Texts.T("gallery.image.error.pixelLimit"));
@@ -118,45 +128,40 @@ internal static class GalleryImageDecoder
     /// A decode for the preloader: it starts only while no decode of the shown image is waiting, does not report to
     /// <see cref="DecodeStarted"/> and never queues ahead of a foreground decode. A decode already running is not interrupted.
     /// </summary>
-    internal static async Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeBackgroundAsync(GalleryEntry entry,
+    internal static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeBackgroundAsync(GalleryEntry entry,
         Stream verifiedSource, GalleryDecodeRequest request, CancellationToken cancellationToken)
     {
         Config.MediaDecoderOptions limits = Config.MediaDecoderOptions.Current;
         RequireImageLength(entry, limits);
-        await EnterGateAsync(entry, background: true, cancellationToken).ConfigureAwait(false);
-        try { return DecodeVerified(verifiedSource, entry, request, limits, null, cancellationToken); }
-        finally { Gate.Release(); }
+        return DecodeVerifiedAsync(verifiedSource, entry, request, limits, null, background: true, cancellationToken);
     }
 
     private static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeCoreAsync(GalleryEntry entry,
         GalleryDecodeRequest request, bool background, CancellationToken cancellationToken,
         Config.MediaDecoderOptions limits, int? previewMaximumPixels = null, Action? verified = null) => Task.Run(async () =>
     {
-        if (background && previewMaximumPixels.HasValue && IntegrityReadMeter.ReadLimit != null)
+        if (background)
         {
-            // Verify and buffer before the codec gate so a budget wait cannot block the shown image.
+            // Reserve before the first Rent and keep the lease until every
+            // segment is returned, even if cancellation arrives at the gate.
             if (entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
+            using IDisposable? inputLease = await ReserveBackgroundOriginalAsync(entry.Asset.Length, cancellationToken).ConfigureAwait(false);
+            if (inputLease == null) throw new GalleryPreviewTooLargeException();
             using Stream input = await GallerySidebarOriginal.OpenBufferedAsync(entry, MaximumBytes, cancellationToken)
                 .ConfigureAwait(false);
-            await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
-            try { return DecodeVerified(input, entry, request, limits, previewMaximumPixels, cancellationToken); }
-            finally { Gate.Release(); }
+            return await DecodeVerifiedAsync(input, entry, request, limits, previewMaximumPixels, background, cancellationToken)
+                .ConfigureAwait(false);
         }
 
-        await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (!background) DecodeStarted?.Invoke(request);
-            if (!previewMaximumPixels.HasValue) RequireImageLength(entry, limits);
-            await using Stream raw = await (previewMaximumPixels.HasValue
-                ? GallerySidebarOriginal.OpenAsync(entry, cancellationToken)
-                : entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken)).ConfigureAwait(false);
-            using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
-            verified?.Invoke();
-            if (previewMaximumPixels.HasValue && entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
-            return DecodeVerified(metered ?? raw, entry, request, limits, previewMaximumPixels, cancellationToken);
-        }
-        finally { Gate.Release(); }
+        if (!previewMaximumPixels.HasValue) RequireImageLength(entry, limits);
+        await using Stream raw = await (previewMaximumPixels.HasValue
+            ? GallerySidebarOriginal.OpenAsync(entry, cancellationToken)
+            : entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken)).ConfigureAwait(false);
+        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
+        verified?.Invoke();
+        if (previewMaximumPixels.HasValue && entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
+        return await DecodeVerifiedAsync(metered ?? raw, entry, request, limits, previewMaximumPixels, background, cancellationToken)
+            .ConfigureAwait(false);
     }, cancellationToken);
 
     internal static void RequireImageLength(GalleryEntry entry, Config.MediaDecoderOptions limits)
@@ -194,23 +199,47 @@ internal static class GalleryImageDecoder
         finally { if (!background) Interlocked.Decrement(ref _foregroundWaiting); }
     }
 
-    private static (Bitmap Bitmap, GalleryImageInfo Info) DecodeVerified(Stream stream, GalleryEntry entry,
-        GalleryDecodeRequest request, Config.MediaDecoderOptions limits, int? previewMaximumPixels, CancellationToken cancellationToken)
+    private static async Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeVerifiedAsync(Stream stream, GalleryEntry entry,
+        GalleryDecodeRequest request, Config.MediaDecoderOptions limits, int? previewMaximumPixels, bool background,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         GalleryImageInfo info;
+        using SKManagedStream managed = new(stream, disposeManagedStream: false);
+        SKCodec opened;
         using (PerformanceDiagnostics.Measure("gallery.decoder.inspect", asset: entry.Asset.AssetId))
-            info = Inspect(stream, (long?)previewMaximumPixels ?? limits.ImagePixels, preview: previewMaximumPixels.HasValue,
-                inspectApng: !previewMaximumPixels.HasValue, token: cancellationToken, configuredMegapixels: limits.ImageMP);
-        cancellationToken.ThrowIfCancellationRequested();
-        stream.Position = 0;
+        {
+            bool apng = !previewMaximumPixels.HasValue && ApngAnimation.HasAnimationControl(stream, cancellationToken);
+            stream.Position = 0;
+            opened = ImageOrientation.OpenCodec(managed);
+            try
+            {
+                info = ReadInfo(opened, apng, (long?)previewMaximumPixels ?? limits.ImagePixels, previewMaximumPixels.HasValue, limits.ImageMP);
+            }
+            catch { opened.Dispose(); throw; }
+        }
+        using SKCodec codec = opened;
         PixelSize target = request is GalleryDecodeRequest.Fit fit
             ? GalleryFitTarget.Calculate(info, fit) : new PixelSize(info.Width, info.Height);
+        long bytes = request is GalleryDecodeRequest.Original
+            ? info.Pixels * 8 : ImageOrientation.EstimateScaledDecodeBytes(codec, target);
+        using IDisposable? admission = background
+            ? await PixelDecodeAdmission.Shared.AcquireWithinBudgetAsync(bytes, cancellationToken).ConfigureAwait(false)
+            : await PixelDecodeAdmission.Shared.AcquireAsync(bytes, cancellationToken, foreground: true).ConfigureAwait(false);
+        if (admission == null) throw new GalleryPreviewTooLargeException();
+        await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
         Bitmap bitmap;
-        using (PerformanceDiagnostics.Measure(request is GalleryDecodeRequest.Original
-            ? "gallery.decoder.original" : "gallery.decoder.fit", asset: entry.Asset.AssetId))
-            bitmap = request is GalleryDecodeRequest.Original
-                ? ImageOrientation.DecodeOriginal(stream, limits.ImagePixels) : DecodeFit(stream, target, limits.ImagePixels);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!background) DecodeStarted?.Invoke(request);
+            using (PerformanceDiagnostics.Measure(request is GalleryDecodeRequest.Original
+                ? "gallery.decoder.original" : "gallery.decoder.fit", asset: entry.Asset.AssetId))
+                bitmap = request is GalleryDecodeRequest.Original
+                    ? ImageOrientation.DecodeOriginal(stream, codec, limits.ImagePixels)
+                    : ImageOrientation.DecodeScaled(codec, target, limits.ImagePixels);
+        }
+        finally { Gate.Release(); }
         PerformanceDiagnostics.Record("gallery.decoder.pixels", "decoded", asset: entry.Asset.AssetId,
             value: (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height);
         if (cancellationToken.IsCancellationRequested) { bitmap.Dispose(); cancellationToken.ThrowIfCancellationRequested(); }

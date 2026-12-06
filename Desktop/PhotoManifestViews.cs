@@ -13,13 +13,32 @@ namespace MeowChan.Desktop;
 /// <summary>Raw local manifest views. A cache hit is evidence about the bytes, not permission to open an original.</summary>
 internal sealed class PhotoManifestViews
 {
-    private sealed record View(string Name, RegularProfileFileIdentity Identity, MediaAssetSnapshot Snapshot);
+    private sealed record View(string Directory, string Name, RegularProfileFileIdentity Identity, MediaAssetSnapshot Snapshot);
     private readonly OrderedDictionary<string, View> _views = new(StringComparer.Ordinal);
+    private readonly AsyncLocal<ActiveView?> _active = new();
+
+    // Each search/build/pass can reuse one oversized manifest while it is active.
+    // Parallel page workers share the scope, but hold their in-use view locally.
+    private sealed class ActiveView(PhotoManifestViews owner) : IDisposable
+    {
+        private readonly ActiveView? _parent = owner._active.Value;
+        internal View? Current { get; set; }
+        public void Dispose()
+        {
+            lock (owner._views) Current = null;
+            owner._active.Value = _parent;
+        }
+    }
+
+    internal IDisposable BeginUse() => _active.Value = new ActiveView(this);
+    internal long ActiveBytesForTests => _active.Value?.Current?.Snapshot.EstimatedBytes ?? 0;
+
     private long _bytes;
     private int _maxViews;
     private long _maxBytes;
 
-    internal PhotoManifestViews(int maxViews = MediaManifestBudget.DefaultViews, long maxBytes = MediaManifestBudget.DefaultBytes)
+    internal PhotoManifestViews(int maxViews = Config.PhotoHashManifestCacheViewsDefault,
+        long maxBytes = Config.PhotoHashManifestCacheMiBDefault * 1048576L)
     {
         _maxViews = ClampViews(maxViews);
         _maxBytes = ClampBytes(maxBytes);
@@ -81,7 +100,11 @@ internal sealed class PhotoManifestViews
         View? cached = null;
         if (physical)
         {
-            lock (_views) _views.TryGetValue(full, out cached);
+            lock (_views)
+            {
+                if (!_views.TryGetValue(full, out cached) && _active.Value?.Current is { } active && active.Directory == full)
+                    cached = active;
+            }
             if (cached != null && IsCurrent(full, cached))
             {
                 lock (_views)
@@ -115,10 +138,15 @@ internal sealed class PhotoManifestViews
 
     private void Store(string full, string name, RegularProfileFileIdentity identity, MediaAssetSnapshot snapshot)
     {
-        View view = new(name, identity, snapshot);
+        View view = new(full, name, identity, snapshot);
         lock (_views)
         {
             if (_views.Remove(full, out View? replaced)) _bytes -= replaced.Snapshot.EstimatedBytes;
+            if (snapshot.EstimatedBytes > _maxBytes || _maxBytes == 0)
+            {
+                if (_active.Value is { } scope) scope.Current = view;
+                return;
+            }
             _views.Add(full, view);
             _bytes += snapshot.EstimatedBytes;
             EvictLocked();
@@ -127,8 +155,7 @@ internal sealed class PhotoManifestViews
 
     private void EvictLocked()
     {
-        // Keep even one large manifest: reparsing that manifest for every member is quadratic.
-        while (_views.Count > _maxViews || (_views.Count > 1 && _bytes > _maxBytes))
+        while (_views.Count > _maxViews || _bytes > _maxBytes)
         {
             _bytes -= _views.GetAt(0).Value.Snapshot.EstimatedBytes;
             _views.RemoveAt(0);
@@ -140,6 +167,7 @@ internal sealed class PhotoManifestViews
         lock (_views)
         {
             _views.Clear();
+            _views.TrimExcess();
             _bytes = 0;
         }
     }

@@ -52,7 +52,7 @@ internal sealed record SavedPhotoPoster(string FilePath, RegularProfileFileIdent
 
     internal async Task<byte[]> ReadAsync(FileStream file, Func<int, CancellationToken, Task> reserve, CancellationToken token)
     {
-        byte[] bytes = new byte[checked((int)Identity.Size)];
+        byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)Identity.Size));
         using BudgetedMediaReadStream input = new(file, reserve, token);
         await input.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
         if (RegularProfileFile.TryGetIdentity(file) != Identity || !IsCurrent)

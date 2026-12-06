@@ -43,6 +43,12 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
 
     private static readonly Dictionary<string, IntSetting> NewLimitSettings = new(StringComparer.Ordinal)
     {
+        [nameof(Config.PhotoHashWarmCacheMiB)] = new(c => c.PhotoHashWarmCacheMiB, (c, v) => c.PhotoHashWarmCacheMiB = v),
+        [nameof(Config.PhotoHashPosterBufferMiB)] = new(c => c.PhotoHashPosterBufferMiB, (c, v) => c.PhotoHashPosterBufferMiB = v),
+        [nameof(Config.PhotoHashPosterMemoEntries)] = new(c => c.PhotoHashPosterMemoEntries, (c, v) => c.PhotoHashPosterMemoEntries = v),
+        [nameof(Config.BackgroundOriginalMiB)] = new(c => c.BackgroundOriginalMiB, (c, v) => c.BackgroundOriginalMiB = v),
+        [nameof(Config.BackgroundDecodeMiB)] = new(c => c.BackgroundDecodeMiB, (c, v) => c.BackgroundDecodeMiB = v),
+        [nameof(Config.ThumbnailCacheMiB)] = new(c => c.ThumbnailCacheMiB, (c, v) => c.ThumbnailCacheMiB = v),
         [nameof(Config.PhotoHashManifestCacheMiB)] = new(c => c.PhotoHashManifestCacheMiB, (c, v) => c.PhotoHashManifestCacheMiB = v),
         [nameof(Config.PhotoHashManifestCacheViews)] = new(c => c.PhotoHashManifestCacheViews, (c, v) => c.PhotoHashManifestCacheViews = v),
         [nameof(Config.PhotoHashMemoEntries)] = new(c => c.PhotoHashMemoEntries, (c, v) => c.PhotoHashMemoEntries = v),
@@ -53,6 +59,12 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
 
     public static TheoryData<string, int, int, int> NewLimitRanges => new()
     {
+        { nameof(Config.PhotoHashWarmCacheMiB), Config.PhotoHashWarmCacheMiBDefault, Config.PhotoHashWarmCacheMiBMinimum, Config.PhotoHashWarmCacheMiBMaximum },
+        { nameof(Config.PhotoHashPosterBufferMiB), Config.PhotoHashPosterBufferMiBDefault, Config.PhotoHashPosterBufferMiBMinimum, Config.PhotoHashPosterBufferMiBMaximum },
+        { nameof(Config.PhotoHashPosterMemoEntries), Config.PhotoHashPosterMemoEntriesDefault, Config.PhotoHashPosterMemoEntriesMinimum, Config.PhotoHashPosterMemoEntriesMaximum },
+        { nameof(Config.BackgroundOriginalMiB), Config.BackgroundOriginalMiBDefault, Config.BackgroundOriginalMiBMinimum, Config.BackgroundOriginalMiBMaximum },
+        { nameof(Config.BackgroundDecodeMiB), Config.BackgroundDecodeMiBDefault, Config.BackgroundDecodeMiBMinimum, Config.BackgroundDecodeMiBMaximum },
+        { nameof(Config.ThumbnailCacheMiB), Config.ThumbnailCacheMiBDefault, Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum },
         { nameof(Config.PhotoHashManifestCacheMiB), Config.PhotoHashManifestCacheMiBDefault, Config.PhotoHashManifestCacheMiBMinimum, Config.PhotoHashManifestCacheMiBMaximum },
         { nameof(Config.PhotoHashManifestCacheViews), Config.PhotoHashManifestCacheViewsDefault, Config.PhotoHashManifestCacheViewsMinimum, Config.PhotoHashManifestCacheViewsMaximum },
         { nameof(Config.PhotoHashMemoEntries), Config.PhotoHashMemoEntriesDefault, Config.PhotoHashMemoEntriesMinimum, Config.PhotoHashMemoEntriesMaximum },
@@ -63,6 +75,18 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
 
     private static readonly string[] NewCatalogKeys =
     [
+        "budgets.photoHashWarmCacheMiB",
+        "budgets.photoHashWarmCacheMiBHint",
+        "budgets.photoHashPosterBufferMiB",
+        "budgets.photoHashPosterBufferMiBHint",
+        "budgets.photoHashPosterMemoEntries",
+        "budgets.photoHashPosterMemoEntriesHint",
+        "budgets.backgroundOriginalMiB",
+        "budgets.backgroundOriginalMiBHint",
+        "budgets.backgroundDecodeMiB",
+        "budgets.backgroundDecodeMiBHint",
+        "budgets.thumbnailCacheMiB",
+        "budgets.thumbnailCacheMiBHint",
         "budgets.photoHashManifestCacheMiB",
         "budgets.photoHashManifestCacheMiBHint",
         "budgets.photoHashManifestCacheViews",
@@ -129,7 +153,7 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
     }
 
     [Fact]
-    public void PhotoManifestViewsRespectsConfiguredByteBudgetEvictsOnLoweringAndKeepsOneLargeView()
+    public void PhotoManifestViewsRespectsConfiguredByteBudgetAndDropsAnOversizedManifestAfterUse()
     {
         using TempDirectory root = new();
         MediaAssetSnapshot snap1 = CreateSizedSnapshot(Path.Combine(root.Path, "d1"), assetCount: 6_000);
@@ -155,12 +179,19 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
         Assert.Equal(1, views.Count);
         Assert.Equal(one, views.TotalBytes);
 
-        // Keep even one manifest larger than the byte budget to prevent quadratic reparsing.
         MediaAssetSnapshot huge = CreateSizedSnapshot(Path.Combine(root.Path, "huge"), assetCount: 12_000);
         Assert.True(huge.EstimatedBytes > 8L * 1048576L);
-        views.StoreForTests(huge.Directory, huge);
-        Assert.Equal(1, views.Count);
-        Assert.Equal(huge.EstimatedBytes, views.TotalBytes);
+        using (views.BeginUse())
+        {
+            views.StoreForTests(huge.Directory, huge);
+            Assert.Equal(huge.EstimatedBytes, views.ActiveBytesForTests);
+            Assert.Equal(1, views.Count);
+            Assert.Equal(one, views.TotalBytes);
+        }
+        Assert.Equal(0, views.ActiveBytesForTests);
+        views.Configure(maxViews: 256, maxBytes: 0);
+        Assert.Equal(0, views.TotalBytes);
+        Assert.Equal(0, views.Count);
     }
 
     [Fact]
@@ -243,10 +274,10 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
                 Assert.Equal(Config.PhotoHashPreviewParallelismDefault, defaultWindow.PreviewParallelismForTests);
                 Assert.Equal(Config.PhotoHashPreviewParallelismDefault, defaultWindow.ThumbnailGateAvailableForTests);
             }
-            using (SimilarPhotosWindow customWindow = new(EmptyServices(7)))
+            using (SimilarPhotosWindow customWindow = new(EmptyServices(3)))
             {
-                Assert.Equal(7, customWindow.PreviewParallelismForTests);
-                Assert.Equal(7, customWindow.ThumbnailGateAvailableForTests);
+                Assert.Equal(3, customWindow.PreviewParallelismForTests);
+                Assert.Equal(3, customWindow.ThumbnailGateAvailableForTests);
             }
             using (SimilarPhotosWindow highWindow = new(EmptyServices(99)))
             {
@@ -358,7 +389,7 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
         updated.PhotoHashMemoEntries = 2048;
         updated.PhotoHashPassIntervalSeconds = 45;
         updated.PhotoHashCandidateBatchSize = 256;
-        updated.PhotoHashPreviewParallelism = 6;
+        updated.PhotoHashPreviewParallelism = 3;
         await host.ApplySettingsAsync(updated).WaitAsync(TimeSpan.FromSeconds(15));
 
         Assert.Equal(64, host.PhotoManifestCacheMaxViewsForTests);
@@ -367,7 +398,7 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
         Assert.Equal(2048, host.PhotoSkippedCapacityForTests);
         Assert.Equal(45, host.Config.PhotoHashPassIntervalSeconds);
         Assert.Equal(256, host.Config.PhotoHashCandidateBatchSize);
-        Assert.Equal(6, host.Config.PhotoHashPreviewParallelism);
+        Assert.Equal(3, host.Config.PhotoHashPreviewParallelism);
     }
 
     [Theory]
@@ -459,7 +490,8 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
             Assert.Equal(defaultValue, setting.Get(Assert.IsType<Config>(saved)));
 
             input.Value = maximum;
-            editor.ResetDraft(SettingsEditor.SettingsResetScope.LimitsArchiveIndex);
+            editor.ResetDraft(name is nameof(Config.BackgroundOriginalMiB) or nameof(Config.BackgroundDecodeMiB) or nameof(Config.ThumbnailCacheMiB)
+                ? SettingsEditor.SettingsResetScope.LimitsPreviews : SettingsEditor.SettingsResetScope.LimitsArchiveIndex);
             Assert.Equal((decimal?)defaultValue, input.Value);
         });
 
@@ -519,7 +551,8 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
         Assert.Contains("_photoVerified.Capacity = options.MemoEntries;", hostSource, StringComparison.Ordinal);
         Assert.Contains("_photoSkipped.Capacity = options.MemoEntries;", hostSource, StringComparison.Ordinal);
         Assert.Contains("options.PassIntervalSeconds", hostSource, StringComparison.Ordinal);
-        Assert.Contains(".Chunk(options.CandidateBatchSize)", hostSource, StringComparison.Ordinal);
+        Assert.Contains("frame.Index.ReadPage(after, options.CandidateBatchSize", hostSource, StringComparison.Ordinal);
+        Assert.Contains("index.ReadGroups(video, cursor, exclude, options.CandidateBatchSize", hostSource, StringComparison.Ordinal);
 
         string windowSource = File.ReadAllText(Path.Combine(RepositoryRoot(), "Desktop", "Views", "Media", "SimilarPhotosWindow.cs"));
         Assert.DoesNotContain("new(4, 4)", windowSource, StringComparison.Ordinal);

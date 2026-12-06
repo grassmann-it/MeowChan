@@ -33,7 +33,6 @@ public partial class MainWindow
         GalleryEntry? FixedEntry,
         Func<bool> AllowsSource);
 
-    private readonly ConcurrentDictionary<(string Sha256, long Length), PixelSize> _similarPhotoDimensions = new();
     private SimilarPhotosWindow? _similarPhotosWindow;
     [SuppressMessage("Usage", "CA2213", Justification = "Non-owning reference to the active using scope in CompareSimilarMatchAsync; closed on boundary revocation and window close.")]
     private MediaComparisonDialog? _similarComparisonDialog;
@@ -74,6 +73,7 @@ public partial class MainWindow
     {
         if (_isClosing) return;
         CloseSimilarPhotosWindow();
+        var dimensions = new ConcurrentDictionary<(string Sha256, long Length), PixelSize>();
         SimilarPhotosServices services = new(
             SearchAsync: searchAsync,
             ReadContentGeneration: () => _session.PhotoHashContentGeneration,
@@ -88,7 +88,7 @@ public partial class MainWindow
             SourceName: sourceName,
             SourceIsVideo: sourceIsVideo,
             CreatePresentationPolicy: CreateSimilarPresentationPolicy,
-            ReadDimensionsAsync: ReadSimilarPhotoDimensionsAsync,
+            ReadDimensionsAsync: (entry, expectedGeneration, token) => ReadSimilarPhotoDimensionsAsync(entry, expectedGeneration, dimensions, token),
             PreviewParallelism: _config.GetPhotoHashOptions().Clamped().PreviewParallelism,
             CompareEntryAsync: (match, expectedGeneration, token) =>
                 CompareSimilarMatchAsync(comparisonSource, match, expectedGeneration, token));
@@ -223,21 +223,20 @@ public partial class MainWindow
 
     private bool IsSimilarPreviewPermitted(MediaLibraryEntry entry, long expectedGeneration, SimilarPhotoPresentationPolicy policy) =>
         !_isClosing && _session.PhotoHashContentGeneration == expectedGeneration
-        && (!SimilarPhotoPresentationPolicy.IsBooru(entry) || policy.IsCurrent?.Invoke() == true)
-        && policy.ReadTreatment(entry) is BooruPreviewTreatment.Show or BooruPreviewTreatment.Blur;
+        && policy.ReadTreatment(entry) is BooruPreviewTreatment.Show or BooruPreviewTreatment.Blur
+        && (!SimilarPhotoPresentationPolicy.IsBooru(entry) || policy.IsCurrent?.Invoke() == true);
 
-    private Task<PixelSize?> ReadSimilarPhotoDimensionsAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token)
+    private Task<PixelSize?> ReadSimilarPhotoDimensionsAsync(MediaLibraryEntry entry, long expectedGeneration,
+        ConcurrentDictionary<(string Sha256, long Length), PixelSize> dimensions, CancellationToken token)
     {
         if (_isClosing || token.IsCancellationRequested || entry.Directory == null || entry.AssetId == null)
             return Task.FromResult<PixelSize?>(null);
-        SimilarPhotoPresentationPolicy policy = CreateSimilarPresentationPolicy();
-        bool Permitted() => !token.IsCancellationRequested && IsSimilarPreviewPermitted(entry, expectedGeneration, policy);
-        if (!Permitted()) return Task.FromResult<PixelSize?>(null);
-        if (TryGetCachedSimilarDimensions(entry, _similarPhotoDimensions, out PixelSize cached))
-            return Task.FromResult<PixelSize?>(Permitted() ? cached : null);
-        return Task.Run(
-            () => ReadSimilarPhotoDimensionsCoreAsync(entry, _session.OpenMediaManifestAsync, Permitted, _similarPhotoDimensions, token),
-            token);
+        return Task.Run(() =>
+        {
+            SimilarPhotoPresentationPolicy policy = CreateSimilarPresentationPolicy();
+            bool Permitted() => !token.IsCancellationRequested && IsSimilarPreviewPermitted(entry, expectedGeneration, policy);
+            return ReadSimilarPhotoDimensionsCoreAsync(entry, _session.OpenMediaManifestAsync, Permitted, dimensions, token);
+        }, token);
     }
 
     private static bool TryGetCachedSimilarDimensions(

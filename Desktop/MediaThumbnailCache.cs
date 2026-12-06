@@ -10,7 +10,7 @@ namespace MeowChan.Desktop;
 /// length), so scrolling back shows a tile at once instead of reading, hashing and decoding its file again, and equal bytes in
 /// several threads share one preview. A tile view takes a lease with <see cref="TryAcquire"/> or <see cref="Add"/> and gives it back
 /// with <see cref="Release"/>; a preview that was pushed out of the set is disposed when its last view lets go of it, never while a
-/// tile still shows it. The configured tile count is an upper bound and the retained decoded bytes have a derived budget. No file is
+/// tile still shows it. The configured tile count and the retained decoded bytes have independent upper bounds. No file is
 /// read here.
 /// </summary>
 internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
@@ -76,6 +76,24 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
 
     /// <summary>Decoded bytes of previews still retained in the set; leased and unleased previews both count.</summary>
     internal long Bytes { get { lock (_gate) return _bytes; } }
+
+    /// <summary>Unique leased and unleased pixels, including active previews evicted from the LRU.</summary>
+    internal (long Active, long Warm) PixelBytes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                long active = 0, warm = 0;
+                foreach (Slot slot in _byBitmap.Values)
+                {
+                    if (slot.Leases > 0) active = SaturatingAdd(active, slot.Bytes);
+                    else warm = SaturatingAdd(warm, slot.Bytes);
+                }
+                return (active, warm);
+            }
+        }
+    }
 
     /// <summary>Decoded bytes attributed to a preview. The production bitmap implementation uses its pixel dimensions.</summary>
     internal long BytesOf(T bitmap) => CostOf(bitmap);
@@ -252,13 +270,10 @@ internal static class MediaThumbnailCache
     /// <summary>Default number of previews kept (the limit is a setting).</summary>
     internal const int DefaultCapacity = 384;
 
-    // The largest ordinary retained preview is the existing 340x250 video poster (32-bit decoded pixels). The setting remains in
-    // tile units by deriving one byte budget from it; actual bitmaps are charged by their own pixel dimensions.
-    internal const long ReferencePreviewBytes =
-        (long)MediaTileThumbnails.PosterWidth * 2 * MediaTileThumbnails.PosterHeight * 2 * 4;
-    internal const long DefaultBudgetBytes = DefaultCapacity * ReferencePreviewBytes;
+    internal const long DefaultBudgetBytes = Config.ThumbnailCacheMiBDefault * 1048576L;
 
-    internal static long ByteBudgetForTiles(int tiles) => (long)Math.Max(1, tiles) * ReferencePreviewBytes;
+    internal static long ByteBudget(int mib) =>
+        Math.Clamp(mib, Config.ThumbnailCacheMiBMinimum, Config.ThumbnailCacheMiBMaximum) * 1048576L;
 }
 
 /// <summary>

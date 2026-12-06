@@ -16,8 +16,8 @@ namespace MeowChan.Storage;
 internal sealed class VerifiedFileMemo
 {
     private readonly object _gate = new();
-    private readonly Dictionary<string, Stamp> _files = new(StringComparer.Ordinal);
-    private readonly Queue<string> _order = new();
+    private Dictionary<string, Stamp> _files = new(StringComparer.Ordinal);
+    private Queue<string> _order = new();
     private int _capacity;
 
     private readonly record struct Stamp(RegularProfileFileIdentity Identity, string Sha256, long? ChangeSequence);
@@ -27,10 +27,24 @@ internal sealed class VerifiedFileMemo
     internal int Capacity
     {
         get { lock (_gate) return _capacity; }
-        set { lock (_gate) { _capacity = Math.Max(1, value); Trim(); } }
+        set
+        {
+            lock (_gate)
+            {
+                int previous = _capacity;
+                _capacity = Math.Max(1, value);
+                Trim();
+                if (_capacity < previous)
+                {
+                    _files.TrimExcess();
+                    _order.TrimExcess();
+                }
+            }
+        }
     }
 
     internal int Count { get { lock (_gate) return _files.Count; } }
+    internal int BackingCapacityForTests { get { lock (_gate) return _files.EnsureCapacity(0) + _order.EnsureCapacity(0); } }
 
     internal bool IsVerified(string path, RegularProfileFileIdentity? identity, string sha256, long? changeSequence = null)
         => FindSha256(path, identity, changeSequence) is { } verified
@@ -62,7 +76,11 @@ internal sealed class VerifiedFileMemo
 
     internal void Clear()
     {
-        lock (_gate) { _files.Clear(); _order.Clear(); }
+        lock (_gate)
+        {
+            _files = new(StringComparer.Ordinal);
+            _order = new();
+        }
     }
 
     private void Trim()

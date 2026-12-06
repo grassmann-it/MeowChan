@@ -92,48 +92,42 @@ internal static class PerceptualHash
     internal static IReadOnlyList<PhotoHashMatch> Rank(ulong source, int threshold, int limit,
         IEnumerable<(PhotoHashKey Key, ulong Hash, MediaLibraryEntry Entry, int Count)> candidates, CancellationToken token)
     {
-        var best = new PriorityQueue<PhotoHashMatch, (int, PhotoHashKey)>(
-            Comparer<(int, PhotoHashKey)>.Create((a, b) => b.CompareTo(a)));
-        foreach (var candidate in candidates)
+        var best = new PhotoHashTopMatches<PhotoHashMatch>(source, threshold, limit);
+        foreach (var (key, hash, entry, count) in candidates)
         {
             token.ThrowIfCancellationRequested();
-            int distance = BitOperations.PopCount(source ^ candidate.Hash);
-            if (distance > threshold) continue;
-            var priority = (distance, candidate.Key);
-            if (best.Count == limit)
-            {
-                if (best.TryPeek(out _, out var worst) && priority.CompareTo(worst) >= 0) continue;
-                best.Dequeue();
-            }
-            best.Enqueue(new(candidate.Entry, distance, candidate.Count) { Key = candidate.Key }, priority);
+            best.Add(key, hash, (key, entry, count), static (candidate, distance) =>
+                new(candidate.entry, distance, candidate.count) { Key = candidate.key });
         }
-        PhotoHashMatch[] ordered = new PhotoHashMatch[best.Count];
-        for (int i = ordered.Length - 1; i >= 0; i--) ordered[i] = best.Dequeue();
-        return Array.AsReadOnly(ordered);
+        return best.Ordered();
+    }
+}
+
+/// <summary>Retains only one result page, including when a search continues past failed verifications.</summary>
+internal sealed class PhotoHashTopMatches<T>(ulong source, int threshold, int limit, (int, PhotoHashKey)? after = null)
+{
+    private readonly PriorityQueue<T, (int, PhotoHashKey)> _best =
+        new(Comparer<(int, PhotoHashKey)>.Create((left, right) => right.CompareTo(left)));
+
+    internal void Add<TCandidate>(PhotoHashKey key, ulong hash, TCandidate candidate, Func<TCandidate, int, T> make)
+    {
+        int distance = BitOperations.PopCount(source ^ hash);
+        var order = (distance, key);
+        if (distance > threshold || after is { } previous && order.CompareTo(previous) <= 0) return;
+        if (_best.Count == limit)
+        {
+            _best.TryPeek(out _, out var worst);
+            if (order.CompareTo(worst) >= 0) return;
+            _best.Dequeue();
+        }
+        _best.Enqueue(make(candidate, distance), order);
     }
 
-    // The usual search selects just top-K. Only if one of those fails verification do we
-    // heapify the tail in linear time and pop additional matches, without rescanning per miss.
-    internal static IEnumerable<PhotoHashMatch> RankAfter(ulong source, int threshold, (int, PhotoHashKey) after,
-        IEnumerable<(PhotoHashKey Key, ulong Hash, MediaLibraryEntry Entry, int Count)> candidates, CancellationToken token)
+    internal List<T> Ordered()
     {
-        IEnumerable<(PhotoHashMatch Element, (int, PhotoHashKey) Priority)> Tail()
-        {
-            foreach (var candidate in candidates)
-            {
-                token.ThrowIfCancellationRequested();
-                int distance = BitOperations.PopCount(source ^ candidate.Hash);
-                var priority = (distance, candidate.Key);
-                if (distance <= threshold && priority.CompareTo(after) > 0)
-                    yield return (new(candidate.Entry, distance, candidate.Count) { Key = candidate.Key }, priority);
-            }
-        }
-
-        var remaining = new PriorityQueue<PhotoHashMatch, (int, PhotoHashKey)>(Tail());
-        while (remaining.TryDequeue(out var match, out _))
-        {
-            token.ThrowIfCancellationRequested();
-            yield return match;
-        }
+        List<T> ordered = new(_best.Count);
+        while (_best.TryDequeue(out var match, out _)) ordered.Add(match);
+        ordered.Reverse();
+        return ordered;
     }
 }
