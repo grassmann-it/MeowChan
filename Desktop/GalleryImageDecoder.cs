@@ -136,10 +136,8 @@ internal static class GalleryImageDecoder
         {
             // Verify and buffer before the codec gate so a budget wait cannot block the shown image.
             if (entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
-            if (entry.Manifest.FindById(entry.Asset.AssetId) != entry.Asset)
-                throw new InvalidDataException("The requested original does not belong to this manifest.");
-            using Stream input = await entry.Manifest.OpenBufferedVerifiedReadAsync(entry.Asset.AssetId,
-                MaximumBytes, cancellationToken).ConfigureAwait(false);
+            using Stream input = await GallerySidebarOriginal.OpenBufferedAsync(entry, MaximumBytes, cancellationToken)
+                .ConfigureAwait(false);
             await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
             try { return DecodeVerified(input, entry, request, limits, previewMaximumPixels, cancellationToken); }
             finally { Gate.Release(); }

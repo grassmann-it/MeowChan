@@ -137,8 +137,15 @@ internal static class ArchiveCleanupExecutionFiles
         string profile, Func<Task> revalidate, Action<long> committed, Action<Action>? commitFile,
         string? journalBinding, Action? checkAuthority, CancellationToken token,
         Action? atDeletionBoundaryForTests = null, Action? afterStagingForTests = null,
-        Action? beforeJournalFlushForTests = null, Action? afterUnlinkForTests = null)
+        Action? beforeJournalFlushForTests = null, Action? afterUnlinkForTests = null,
+        Action? beforeFileCommitForTests = null)
     {
+        void RunFileCommit(Action operation)
+        {
+            if (commitFile is null) operation();
+            else commitFile(operation);
+        }
+
         var reservations = LegacyTrashStore.ReadDirectoryReservations(profile);
         foreach (ArchiveCleanupDirectoryFiles directory in directories)
         {
@@ -195,7 +202,7 @@ internal static class ArchiveCleanupExecutionFiles
                         || manifest != null && RegularProfileFile.TryGetIdentity(manifest.Path) != manifest.Identity)
                         throw new InvalidDataException("Owned media changed before deletion.");
                 }
-                void DeleteFile()
+                void BeginDeletion(Action stageOrDelete)
                 {
                     token.ThrowIfCancellationRequested();
                     RequireCurrentFiles();
@@ -211,33 +218,7 @@ internal static class ArchiveCleanupExecutionFiles
                             journal.Write(profile, directory.Evidence.Directory, checkAuthority!, token, beforeJournalFlushForTests);
                             RequireCurrentFiles();
                         }
-                        if (OperatingSystem.IsWindows())
-                        {
-                            atDeletionBoundaryForTests?.Invoke();
-                            checkAuthority?.Invoke();
-                            if (RegularProfileFile.TryGetIdentity(file.Path) != identity || RegularProfileFile.TryGetIdentity(held) != identity)
-                                throw new InvalidDataException("Owned media changed at the deletion boundary.");
-                            SafeFileHandle deleteHandle = held.SafeFileHandle;
-                            uint posixFlags = 0x1 | 0x2 | 0x4; // DELETE | POSIX_SEMANTICS | FORCE_IMAGE_SECTION_CHECK
-                            if (!SetDispositionEx(deleteHandle, 21 /* FileDispositionInfoEx */, ref posixFlags, sizeof(uint)))
-                            {
-                                int posixError = Marshal.GetLastPInvokeError();
-                                if (!ShouldFallbackToLegacyDisposition(posixError))
-                                    throw new IOException($"The owned media could not be deleted (native error {posixError}).");
-                                byte delete = 1;
-                                if (!SetDisposition(deleteHandle, 4 /* FileDispositionInfo */, ref delete, 1))
-                                    throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
-                            }
-                            // Close the marked handle inside the commit fence. The enclosing scope owns the stream.
-                            deleteHandle.Dispose();
-                            removed = true;
-                        }
-                        else
-                        {
-                            string stageName = journal?.StageName ?? ".meowchan-cleanup-" + Guid.NewGuid().ToString("N");
-                            ArchiveCleanupPosixStage.Delete(media, stageName, file, held, identity, alreadyStaged,
-                                atDeletionBoundaryForTests, afterStagingForTests, checkAuthority, afterUnlinkForTests, ref removed);
-                        }
+                        stageOrDelete();
                     }
                     catch
                     {
@@ -250,8 +231,50 @@ internal static class ArchiveCleanupExecutionFiles
                 }
                 try
                 {
-                    if (commitFile is null) DeleteFile();
-                    else commitFile(DeleteFile);
+                    beforeFileCommitForTests?.Invoke();
+                    if (OperatingSystem.IsWindows())
+                    {
+                        RunFileCommit(() => BeginDeletion(() =>
+                        {
+                            atDeletionBoundaryForTests?.Invoke();
+                            checkAuthority?.Invoke();
+                            if (RegularProfileFile.TryGetIdentity(file.Path) != identity || RegularProfileFile.TryGetIdentity(held) != identity)
+                                throw new InvalidDataException("Owned media changed at the deletion boundary.");
+                            DeleteWindowsFile(held.SafeFileHandle);
+                            removed = true;
+                        }));
+                    }
+                    else
+                    {
+                        SafeFileHandle? stage = null;
+                        string stageName = string.Empty;
+                        RegularProfileFileIdentity stagedIdentity = default;
+                        try
+                        {
+                            RunFileCommit(() => BeginDeletion(() =>
+                            {
+                                stageName = journal?.StageName ?? ".meowchan-cleanup-" + Guid.NewGuid().ToString("N");
+                                stage = ArchiveCleanupPosixStage.Move(media, stageName, file, held, identity, alreadyStaged,
+                                    atDeletionBoundaryForTests, out stagedIdentity);
+                            }));
+
+                            await ArchiveCleanupPosixStage.VerifyAsync(held, stagedIdentity, file.Sha256, token).ConfigureAwait(false);
+                            afterStagingForTests?.Invoke();
+                            await revalidate().ConfigureAwait(false);
+                            RunFileCommit(() =>
+                            {
+                                checkAuthority?.Invoke();
+                                RequireDirectoryIdentity(directory, profile).EnsureMatches(media);
+                                ValidateEntries(directory.Evidence.Directory, remaining, stageName, file.Path);
+                                if (manifest != null && RegularProfileFile.TryGetIdentity(manifest.Path) != manifest.Identity)
+                                    throw new InvalidDataException("Owned media changed before deletion.");
+                                token.ThrowIfCancellationRequested();
+                                ArchiveCleanupPosixStage.Delete(media, stage!, stageName, held, stagedIdentity,
+                                    afterUnlinkForTests, ref removed);
+                            });
+                        }
+                        finally { stage?.Dispose(); }
+                    }
                 }
                 finally
                 {
@@ -263,13 +286,12 @@ internal static class ArchiveCleanupExecutionFiles
             }
             if (!OperatingSystem.IsWindows() && directory.Files.Count == 0 && journal != null)
             {
-                void Finish()
+                beforeFileCommitForTests?.Invoke();
+                RunFileCommit(() =>
                 {
                     using SafeFileHandle media = RequireDirectoryIdentity(directory, profile).OpenMatchingDirectory(directory.Evidence.Directory);
                     ArchiveCleanupPosixStage.Finish(media, journal.StageName);
-                }
-                if (commitFile is null) Finish();
-                else commitFile(Finish);
+                });
             }
         }
     }
@@ -403,7 +425,7 @@ internal static class ArchiveCleanupExecutionFiles
         return identity;
     }
 
-    internal static async Task<byte[]> HashCleanupFileAsync(FileStream stream, CancellationToken token, bool synchronousRead = false)
+    internal static async Task<byte[]> HashCleanupFileAsync(FileStream stream, CancellationToken token)
     {
         const int bufferSize = 64 * 1024;
         SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
@@ -416,8 +438,7 @@ internal static class ArchiveCleanupExecutionFiles
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                int read = synchronousRead ? stream.Read(buffer, 0, bufferSize)
-                    : await stream.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
+                int read = await stream.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
                 if (read == 0) break;
                 Interlocked.Add(ref counters.DiskRead, read);
                 total += read;
@@ -449,6 +470,22 @@ internal static class ArchiveCleanupExecutionFiles
 
     internal static bool ShouldFallbackToLegacyDisposition(int win32Error) =>
         win32Error is 1 /* ERROR_INVALID_FUNCTION */ or 50 /* ERROR_NOT_SUPPORTED */ or 87 /* ERROR_INVALID_PARAMETER */;
+
+    private static void DeleteWindowsFile(SafeFileHandle deleteHandle)
+    {
+        uint posixFlags = 0x1 | 0x2 | 0x4; // DELETE | POSIX_SEMANTICS | FORCE_IMAGE_SECTION_CHECK
+        if (!SetDispositionEx(deleteHandle, 21 /* FileDispositionInfoEx */, ref posixFlags, sizeof(uint)))
+        {
+            int posixError = Marshal.GetLastPInvokeError();
+            if (!ShouldFallbackToLegacyDisposition(posixError))
+                throw new IOException($"The owned media could not be deleted (native error {posixError}).");
+            byte delete = 1;
+            if (!SetDisposition(deleteHandle, 4 /* FileDispositionInfo */, ref delete, 1))
+                throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
+        }
+        // Close the marked handle inside the commit fence. The enclosing scope owns the stream.
+        deleteHandle.Dispose();
+    }
 
     [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", ExactSpelling = true, SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

@@ -19,6 +19,15 @@ internal sealed class PooledMediaSource : Stream
     internal async Task<byte[]> LoadAndHashAsync(FileStream source, long expectedLength, CancellationToken token)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await LoadAsync(source, expectedLength, hash, token).ConfigureAwait(false);
+        return hash.GetHashAndReset();
+    }
+
+    internal Task LoadAsync(FileStream source, long expectedLength, CancellationToken token) =>
+        LoadAsync(source, expectedLength, null, token);
+
+    private async Task LoadAsync(FileStream source, long expectedLength, IncrementalHash? hash, CancellationToken token)
+    {
         var meter = new MediaAssetSnapshot.AssetReadMeter(source);
         while (_length < expectedLength)
         {
@@ -30,7 +39,7 @@ internal sealed class PooledMediaSource : Stream
                 int read = await meter.ReadAsync(segment.AsMemory(offset, length - offset), token)
                     .ConfigureAwait(false);
                 if (read == 0) throw new EndOfStreamException();
-                hash.AppendData(segment, offset, read);
+                hash?.AppendData(segment, offset, read);
                 offset += read;
             }
             _length += length;
@@ -40,7 +49,6 @@ internal sealed class PooledMediaSource : Stream
         if (await meter.ReadAsync(probe.AsMemory(0, 1), token).ConfigureAwait(false) != 0)
             throw new InvalidDataException("The recorded media asset has changed length.");
         token.ThrowIfCancellationRequested();
-        return hash.GetHashAndReset();
     }
 
     private byte[] RentSegment()

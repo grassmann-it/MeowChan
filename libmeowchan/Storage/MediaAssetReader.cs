@@ -177,12 +177,13 @@ public sealed class MediaAssetSnapshot
         Func<int, CancellationToken, Task> reserveRead, Func<Func<FileStream>, FileStream> guardedOpen, CancellationToken token) =>
         OpenVerifiedReadCoreAsync(assetId, memo, token, reserveRead: reserveRead, guardedOpen: guardedOpen);
 
-    internal async Task<Stream> OpenBufferedVerifiedReadAsync(string assetId, long maximumBytes, CancellationToken token)
+    internal async Task<Stream> OpenBufferedVerifiedReadAsync(string assetId, long maximumBytes, CancellationToken token,
+        VerifiedFileMemo? memo = null)
     {
         var buffered = new PooledMediaSource();
         try
         {
-            await using (await OpenVerifiedReadCoreAsync(assetId, null, token, buffered: buffered, maximumBytes: maximumBytes)
+            await using (await OpenVerifiedReadCoreAsync(assetId, memo, token, buffered: buffered, maximumBytes: maximumBytes)
                 .ConfigureAwait(false)) { }
             return buffered;
         }
@@ -220,27 +221,35 @@ public sealed class MediaAssetSnapshot
                 // that handle. Without such an identity (another file system, refused query) the file is hashed as before.
                 bool windows = OperatingSystem.IsWindows();
                 bool useIdentityMemo = memo != null && (!windows || directoryIdentity == null);
-                RegularProfileFileIdentity? identity = useIdentityMemo && !windows ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
+                RegularProfileFileIdentity? identity = null;
                 long? changeSequence = null;
 #pragma warning disable CA2000 // The finally closes ownedStream unless successful verification transfers it to the caller.
-                if (reserveRead == null) ownedStream = OpenAssetStream(asset.Path, directoryIdentity);
+                if (reserveRead == null) ownedStream = OpenAssetStream(asset.Path, directoryIdentity, buffered != null);
 #pragma warning restore CA2000
                 else
                 {
                     using var parent = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(asset.Path)!);
                     ownedStream = guardedOpen!(() => RegularProfileFile.OpenReadRelative(parent, Path.GetFileName(asset.Path),
                         allowRecall: false, bufferSize: 1));
-                    if (identity != RegularProfileFile.TryGetIdentity(ownedStream)) identity = null;
                 }
-                if (useIdentityMemo && windows
-                    && RegularProfileFile.TryGetStableWindowsHandleIdentity(ownedStream, deniesWriters: true) is { } stable)
-                    (identity, changeSequence) = (stable.Identity, stable.ChangeSequence);
+                if (useIdentityMemo)
+                {
+                    if (!windows) identity = RegularProfileFile.TryGetIdentity(ownedStream);
+                    else if (RegularProfileFile.TryGetStableWindowsHandleIdentity(ownedStream, deniesWriters: true) is { } stable)
+                        (identity, changeSequence) = (stable.Identity, stable.ChangeSequence);
+                }
                 RequireReadableOriginal(asset.Path);
                 if (ownedStream.Length != asset.Length)
                     throw new InvalidDataException("The recorded media asset has changed length.");
                 // The identity is confirmed once more after the open, so a file swapped in between is hashed like any other.
                 if (useIdentityMemo && memo!.IsVerified(asset.Path, identity, asset.Sha256, changeSequence) && RegularProfileFile.TryGetIdentity(asset.Path) == identity)
                 {
+                    if (buffered != null)
+                    {
+                        await buffered.LoadAsync(ownedStream, asset.Length, cancellationToken).ConfigureAwait(false);
+                        if (RegularProfileFile.TryGetIdentity(ownedStream) != identity || RegularProfileFile.TryGetIdentity(asset.Path) != identity)
+                            throw new IOException("The recorded media file changed while it was being opened.");
+                    }
                     Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "remembered", asset: assetId, value: asset.Length);
                 }
                 else
@@ -252,7 +261,8 @@ public sealed class MediaAssetSnapshot
                     if (!string.Equals(Convert.ToHexString(digest), asset.Sha256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("The recorded media asset no longer matches its committed checksum.");
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (useIdentityMemo && identity is { } before && before.Size == asset.Length && RegularProfileFile.TryGetIdentity(asset.Path) == before)
+                    if (useIdentityMemo && identity is { } before && before.Size == asset.Length
+                        && RegularProfileFile.TryGetIdentity(ownedStream) == before && RegularProfileFile.TryGetIdentity(asset.Path) == before)
                         memo!.Remember(asset.Path, before, asset.Sha256, changeSequence);
                     if (buffered == null) ownedStream.Position = 0;
                     Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "verified", asset: assetId, value: asset.Length);
@@ -310,10 +320,10 @@ public sealed class MediaAssetSnapshot
         }
     }
 
-    private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity)
+    private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity, bool buffered)
     {
         if (directoryIdentity != null) return directoryIdentity.OpenRegularFile(Directory, Path.GetFileName(path));
-        if (ProfileDirectory != null) return RegularProfileFile.OpenRead(path);
+        if (ProfileDirectory != null || buffered) return RegularProfileFile.OpenRead(path);
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
