@@ -83,7 +83,8 @@ public partial class MainWindow
         InspectorSplitMedia.GalleryRequested += (_, _) => OpenCurrentInspectorSplitGallery();
         InspectorSplitMedia.PictureActivated += (_, _) =>
         {
-            if (InspectorSplitVideo.IsOffered) _ = InspectorSplitVideo.PlayAsync();
+            if (InspectorSplitVideo.IsOffered)
+                OpenActions.Start(() => InspectorSplitVideo.PlayAsync(), "downloads.inspector.split.video.play");
             else OpenCurrentInspectorSplitGallery();
         };
         InspectorSplitMedia.StripSelected += (_, index) => SelectInspectorSplitMedia(index);
@@ -268,7 +269,8 @@ public partial class MainWindow
     {
         if (InspectorSplitMedia == null) return;
         _inspectorSplitVideoController.ScrubCache = _galleryScrubHost?.Cache;
-        _ = _inspectorSplitVideoController.ConfigureAsync(ReaderInlineVideoOptions.From(_config) with { Enabled = true });
+        OpenActions.Start(() => _inspectorSplitVideoController.ConfigureAsync(ReaderInlineVideoOptions.From(_config) with { Enabled = true }),
+            "downloads.inspector.split.video.configure");
         InspectorSplitMedia.ConfigureInfo(ReaderMediaPreferences.From(_config));
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_config);
         if (_inspectorSplitFit != fit)
