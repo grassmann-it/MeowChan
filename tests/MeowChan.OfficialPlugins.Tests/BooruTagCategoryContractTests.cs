@@ -158,6 +158,43 @@ public sealed class BooruTagCategoryContractTests
     }
 
     [Theory]
+    [InlineData("e621", "e621.net")]
+    [InlineData("e926", "e926.net")]
+    public async Task E621MarksAmbiguousRepeatedCategoryGroupsAsIncompleteAndKeepsEveryOccurrence(string sourceId, string host)
+    {
+        foreach (string body in new[]
+        {
+            """{"post":{"id":42,"rating":"s","tags":{"general":["blocked_tag"],"general":["other_tag"]}}}""",
+            """{"post":{"id":42,"rating":"s","tags":{"general":["other_tag"],"general":["blocked_tag"]}}}""",
+            """{"post":{"id":42,"rating":"s","tags":{"artist":["creator_a"],"artist":null,"general":["other_tag"]}}}""",
+            """{"post":{"id":42,"rating":"s","tags":{"brand_new":["a"],"brand_new":["blocked_tag"]}}}"""
+        })
+        {
+            (BooruPost post, HostHttpRequest request) = await ReadPostAsync(E621, sourceId, "42", body);
+            Assert.Equal($"https://{host}/posts/42.json", request.Url.AbsoluteUri);
+            Assert.True(post.Fields.HasFlag(BooruFieldPresence.Tags), body);
+            Assert.True(post.TagsIncomplete, body);
+        }
+
+        (BooruPost both, _) = await ReadPostAsync(E621, sourceId, "42",
+            """{"post":{"id":42,"rating":"s","tags":{"general":["first_tag"],"general":["blocked_tag"]}}}""");
+        Assert.Equal(new BooruTag[]
+        {
+            new("first_tag", BooruTagCategory.General),
+            new("blocked_tag", BooruTagCategory.General)
+        }, both.Tags);
+
+        // Unambiguous groups stay complete; an all-null repeated group publishes nothing.
+        (BooruPost clean, _) = await ReadPostAsync(E621, sourceId, "42",
+            """{"post":{"id":42,"rating":"s","tags":{"artist":["creator_a"],"general":["other_tag"]}}}""");
+        Assert.False(clean.TagsIncomplete);
+        (BooruPost nulls, _) = await ReadPostAsync(E621, sourceId, "42",
+            """{"post":{"id":42,"rating":"s","tags":{"general":null,"general":null}}}""");
+        Assert.False(nulls.TagsIncomplete);
+        Assert.False(nulls.Fields.HasFlag(BooruFieldPresence.Tags));
+    }
+
+    [Theory]
     [InlineData("yandere", "yande.re")]
     [InlineData("konachan", "konachan.com")]
     public async Task MoebooruSeparatesGroupedFlatMissingUnknownAndConflictingTagCategories(string sourceId, string host)

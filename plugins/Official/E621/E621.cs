@@ -423,7 +423,7 @@ internal static class E621Parser
             if (favorites < 0) throw Malformed();
         }
 
-        IReadOnlyList<BooruTag>? tags = ParseTags(element, ref fields);
+        IReadOnlyList<BooruTag>? tags = ParseTags(element, ref fields, out bool tagsIncomplete);
 
         // The first nonempty string in "sources" becomes the inert source claim.
         string? sourceClaim = null;
@@ -450,14 +450,16 @@ internal static class E621Parser
         IReadOnlyList<BooruMediaVariant>? media = ParseMedia(profile, element, isDeleted, ref fields);
 
         return new BooruPost(new BooruPostId(profile.SourceId, postId), fields, new Uri($"https://{profile.MetadataHost}/posts/{postId}"),
-            createdAt, rating, rawRating, score, favorites, tags, media, sourceClaim, isDeleted, false);
+            createdAt, rating, rawRating, score, favorites, tags, media, sourceClaim, isDeleted, false)
+        { TagsIncomplete = tagsIncomplete };
     }
 
     private static bool IsKnownTagField(string property) => property is "artist" or "copyright"
         or "character" or "species" or "general" or "meta" or "lore";
 
-    private static ReadOnlyCollection<BooruTag>? ParseTags(JsonElement element, ref BooruFieldPresence fields)
+    private static ReadOnlyCollection<BooruTag>? ParseTags(JsonElement element, ref BooruFieldPresence fields, out bool incomplete)
     {
+        incomplete = false;
         int tagProperties = 0;
         JsonElement tagObject = default;
         foreach (JsonProperty property in element.EnumerateObject())
@@ -479,14 +481,20 @@ internal static class E621Parser
         else if (tagObject.ValueKind == JsonValueKind.Object)
         {
             bool observed = false;
+            // A repeated property name makes the grouping ambiguous: every occurrence is read and the
+            // list is published as incomplete, so a tag rule never trusts it as the full tag set.
+            HashSet<string> seen = new(StringComparer.Ordinal);
+            foreach (JsonProperty entry in tagObject.EnumerateObject())
+                if (!seen.Add(entry.Name)) incomplete = true;
             // The "invalid" list holds retired tags and is deliberately not read.
             // Known categories are read first so their labels win over any unknown category array.
             foreach ((string property, BooruTagCategory category) in TagFields)
-                if (tagObject.TryGetProperty(property, out JsonElement list) && list.ValueKind != JsonValueKind.Null)
-                {
-                    observed = true;
-                    AddTags(list, category);
-                }
+                foreach (JsonProperty entry in tagObject.EnumerateObject())
+                    if (entry.NameEquals(property) && entry.Value.ValueKind != JsonValueKind.Null)
+                    {
+                        observed = true;
+                        AddTags(entry.Value, category);
+                    }
             foreach (JsonProperty entry in tagObject.EnumerateObject())
             {
                 if (entry.Value.ValueKind == JsonValueKind.Null || IsKnownTagField(entry.Name))
@@ -502,7 +510,11 @@ internal static class E621Parser
                     AddTags(entry.Value, BooruTagCategory.Unknown);
                 }
             }
-            if (!observed) return null;
+            if (!observed)
+            {
+                incomplete = false;
+                return null;
+            }
         }
         else throw Malformed();
         fields |= BooruFieldPresence.Tags;
