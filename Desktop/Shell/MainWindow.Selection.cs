@@ -60,15 +60,16 @@ public partial class MainWindow
     {
         ThreadRow[] frozen = selection.Where(isCurrent).DistinctBy(row => row.WatchId).ToArray();
         bool available = ready && canExecute();
-        bool CanExecute() => available && canExecute();
         foreach (bool high in new[] { true, false })
         {
             ThreadRow[] affected = frozen.Where(row => row.IsHighPriority != high).ToArray();
             if (affected.Length == 0) continue;
+            bool CanExecute() => available && canExecute() && affected.Any(row => IsUserPriorityTarget(row, high, isCurrent));
             string key = high ? "priority.menuHigh" : "priority.menuNormal";
             string label = Texts.T(key, affected.Length);
             menu.Item(key, label, () =>
             {
+                if (!CanExecute()) return;
                 // Never expand to a later selection, a newly eligible row, or a
                 // replacement watch. State may have changed while the menu was open.
                 ThreadRow[] targets = affected.Where(row => IsUserPriorityTarget(row, high, isCurrent)).ToArray();

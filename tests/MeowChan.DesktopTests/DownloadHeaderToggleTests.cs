@@ -400,6 +400,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             Assert.True(stop.IsEffectivelyVisible && stop.IsEnabled);
             Assert.Equal(CommandCatalog.Label("watch.remove"), AutomationProperties.GetName(stop));
             stop.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            InspectorRemoveTests.ConfirmStopWatching(window);
             await BooruTestSupport.WaitAsync(() => host.GetView().Threads.Count == 0, "the stopped watch");
             Assert.Equal("captured media fixture", await File.ReadAllTextAsync(path));
         }

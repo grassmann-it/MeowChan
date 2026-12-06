@@ -506,7 +506,7 @@ public partial class MainWindow
             ClearInspectorPreviews();
             RefreshDownloadsDockSelection(false);
             BindInspectorCopyValues(null, null, null);
-            RefreshInspectorOptions([], false);
+            RefreshInspectorOptions([], 0, false);
             RenderDownloadsWatcherInspector();
             return;
         }
@@ -514,7 +514,6 @@ public partial class MainWindow
         DownloadsWatcherHeading.IsVisible = false;
         DownloadsWatcherInspector.IsVisible = false;
         if (_sessionRowsApplying) return;
-        RefreshInspectorRemoveLabel();
         if (_selectedPage != WorkspacePage.Downloads)
         {
             ClearInspectorPreviews();
@@ -536,23 +535,19 @@ public partial class MainWindow
         InspectorEmptyState.IsVisible = selected == null;
         InspectorSummaryScroll.IsVisible = selected != null;
         InspectorFooter.IsVisible = selected != null;
-        InspectorMoreActions.IsVisible = selected is ThreadRow;
-        if (!InspectorMoreActions.IsVisible) InspectorMoreActions.Flyout?.Hide();
         RefreshInspectorPreviews(selected, single);
         if (selected == null)
         {
             BindInspectorCopyValues(null, null, null);
-            RefreshInspectorOptions([], false);
+            RefreshInspectorOptions([], 0, false);
             return;
         }
 
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(single ? selected as ThreadRow : null);
-        InspectorSourceDetails.IsVisible = single && (_inspectorSourceDetailsOpen || !isThread);
+        WorkViewGate.Apply(InspectorSourceDetails, ConfiguredWorkView, single && (_inspectorSourceDetailsOpen || !isThread));
         InspectorMediaSection.IsVisible = isThread;
         InspectorStatusChip.IsVisible = single;
-        InspectorOpenFolderButton.IsVisible = single;
-        InspectorOpenBrowserButton.IsVisible = single;
         InspectorOpenBrowserButton.IsEnabled = !WorkspaceCommandBusy;
 
         string title, source, status, error, context, url, directory;
@@ -600,8 +595,8 @@ public partial class MainWindow
         InspectorErrorSection.Classes.Set("workspace-status-active", waitingOnly);
         InspectorErrorSection.Classes.Set("workspace-status-warning", !waitingOnly);
         InspectorErrorSection.IsVisible = InspectorError.IsVisible || showRetry || hasGuidance;
-        InspectorMediaRetryButton.IsVisible = showRetry;
-        RefreshInspectorOptions(threads, showRetry);
+        WorkViewGate.Apply(InspectorMediaRetryButton, ConfiguredWorkView, showRetry);
+        RefreshInspectorOptions(threads, boards.Length, InspectorMediaRetryButton.IsVisible);
         InspectorNextStep.IsVisible = showRetry || hasGuidance;
         bool confirmLocation = selected is ThreadRow { Snapshot.Work.UnconfirmedTargets: > 0 };
         string retryLabel = Texts.T(confirmLocation ? "work.confirmLocation" : "work.retry");
@@ -611,7 +606,6 @@ public partial class MainWindow
 
         InspectorRemoveHint.Text = Texts.T(isThread ? "detail.removeHint" : "detail.boardRemoveHint");
         ToolTip.SetTip(InspectorRemoveHint, InspectorRemoveHint.Text);
-        InspectorRemoveButton.IsEnabled = _restoreCompleted && !_isClosing;
         bool canCheck = isThread
             ? threads.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Thread, row.WatchId)))
             : boards.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Board, row.WatchId)));
@@ -857,23 +851,6 @@ public partial class MainWindow
     }
     private void OnSettingsNavigationClick(object? sender, RoutedEventArgs e) => OnSettingsMenuItemClick(sender, e);
 
-    private void OnInspectorOpenFolderClick(object? sender, RoutedEventArgs e)
-    {
-        if (GetWorkspaceSelection() is ThreadRow) OnOpenThreadDirectoryClick(sender, e);
-        else if (GetWorkspaceSelection() is BoardRow) OnOpenBoardDirectoryClick(sender, e);
-    }
-
-    private void OnInspectorOpenBrowserClick(object? sender, RoutedEventArgs e)
-    {
-        if (GetWorkspaceSelection() is ThreadRow) OnOpenThreadInBrowserClick(sender, e);
-        else if (GetWorkspaceSelection() is BoardRow) OnOpenBoardInBrowserClick(sender, e);
-    }
-
-    private void OnInspectorRemoveClick(object? sender, RoutedEventArgs e)
-    {
-        if (GetWorkspaceSelection() is ThreadRow) OnRemoveThreadMenuItemClick(sender, e);
-        else if (GetWorkspaceSelection() is BoardRow) OnRemoveBoardMenuItemClick(sender, e);
-    }
 }
 
 // Owns the Barebones restore geometry, not inspector/view state. The enabled startup case retains
