@@ -55,17 +55,20 @@ public sealed class InspectorPostProjectionTests
     [InlineData("Hide", false)]
     [InlineData("Hover", false)]
     [InlineData("Always", true)]
-    public void ExpandedRecentTextKeepsLongBodyAndHonorsSpoilerSetting(string spoilerSetting, bool showsSpoilers)
+    public void ExcerptsKeepTheConfigurableLinesAndBothTextsHonorTheSpoilerSetting(string spoilerSetting, bool showsSpoilers)
     {
         ArchivedThreadView thread = Thread("100", Post("100", "Opening"),
             Post("101", null),
-            Post("102", "First line<br><span class='spoiler'>private text</span><br>Last line"));
+            Post("102", "First line<br><span class='spoiler'>private text</span><br>Third line<br>Fourth line<br>Fifth line<br>Sixth line<br>Seventh line<br>Eighth line<br>Ninth line"));
         InspectorPostProjection projection = InspectorPostProjection.Build(thread, null, 5,
             ReaderDateStyle.System, Enum.Parse<ReaderSpoilerMode>(spoilerSetting), CancellationToken.None);
 
         InspectorRecentPost recent = projection.Recent[0];
-        Assert.DoesNotContain("Last line", recent.Excerpt);
-        Assert.Contains("Last line", recent.ExpandedText);
+        Assert.Contains("Third line", recent.Excerpt);
+        Assert.Contains("Eighth line", recent.Excerpt);
+        Assert.DoesNotContain("Ninth line", recent.Excerpt);
+        Assert.Contains("Ninth line", recent.ExpandedText);
+        Assert.Equal(showsSpoilers, recent.Excerpt.Contains("private text", StringComparison.Ordinal));
         Assert.Equal(showsSpoilers, recent.ExpandedText.Contains("private text", StringComparison.Ordinal));
         Assert.Empty(projection.Recent[1].ExpandedText);
         Assert.Empty(projection.Recent[1].Excerpt);

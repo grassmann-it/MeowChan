@@ -21,6 +21,7 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
     internal IReadOnlyList<InspectorRecentPost> DockPosts => Opening is { } op ? [op.Row, .. Recent] : Recent;
 
     private const int PostTextLimit = 65536;
+    private const int ExcerptTextLimit = 2048;
 
     internal static ReaderPostVerdict[]? Classify(ArchivedThreadView thread, CompiledPostFilters filters, CancellationToken token, bool mediaOnly = false, ReaderQuoteGraph? graph = null)
     {
@@ -80,7 +81,7 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
             int mediaCount = post.Attachments?.Count(ThreadMediaPositions.Includes) ?? 0;
             string text = LimitText(VisibleText(post.Html, spoilers)).Trim();
             return new InspectorRecentPost(post.PostId, metadata, ReaderDateText.PostedFull(post.PostedAt),
-                ArchivePage.ShortenText(text, 2, 160), text, Texts.T("detail.mediaCount", mediaCount),
+                ArchivePage.ShortenText(text, Config.InspectorExcerptLinesMaximum, ExcerptTextLimit), text, Texts.T("detail.mediaCount", mediaCount),
                 new Lazy<ReaderBodyDocument>(body));
         }
 

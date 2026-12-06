@@ -983,8 +983,8 @@ internal sealed class InspectorRecentPostList : ListBox
             _media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
             _media.Configure(_owner._gate, _owner._previewGate, _owner.MediaLimits, _owner.TakePreloaded);
             _media.SetDecodePaused(_owner._paused);
-            if (_owner.SplitMode) _media.Release();
-            else _media.SetEntries(expanded && !_owner._paused ? images : null);
+            if (!_owner.SplitMode) _media.SetEntries(expanded && !_owner._paused ? images : null);
+            else if (_media.ImageCount > 0) _media.Release();
             // The help text of the opened reply names Space for its images; they can arrive after the reply opened.
             if (expanded && post != null && Item is { } item) _owner.SetRowAutomation(item, post);
             GalleryEntry? next = !_owner._paused && !expanded ? images?.FirstOrDefault() : null;

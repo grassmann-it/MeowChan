@@ -675,7 +675,8 @@
                                         <docking:PanelResizeGrip x:Name="InspectorSplitGrip" Grid.Column="1" Orientation="Vertical" ResizeDirection="Columns"
                                                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="False" />
                                         <Grid x:Name="InspectorSplitPane" Grid.Column="2" RowDefinitions="*,Auto" IsVisible="False" ClipToBounds="True">
-                                            <controls:InspectorPostMediaView x:Name="InspectorSplitMedia" IsVisible="False" />
+                                            <controls:InspectorPostMediaView x:Name="InspectorSplitMedia" IsVisible="False"
+                                                                             FocusAdorner="{StaticResource Workspace.FocusAdorner}" />
                                             <TextBlock x:Name="InspectorSplitEmpty" Classes="workspace-meta" Margin="8"
                                                        TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" />
                                             <TextBlock x:Name="InspectorSplitPosition" Grid.Row="1" Classes="workspace-meta tnum"
