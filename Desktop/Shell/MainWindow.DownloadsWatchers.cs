@@ -243,12 +243,28 @@ public partial class MainWindow
             if (!_rebindingDownloadsWatcherFindings) ++_downloadsWatcherNavigationRevision;
             UpdateDownloadsWatcherFindingActions();
         };
-        DownloadsWatcherFindingsList.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        DownloadsWatcherFindingsList.DoubleTapped += (_, e) =>
         {
-            if (!ItemActivation.IsPrimaryKey(e)
+            if (!DownloadsWatcherTabShowing || !ItemActivation.IsItemDoubleClick(e, DownloadsWatcherFindingsList)
                 || ItemActivation.ItemAt<DownloadsWatcherFinding>(e.Source, DownloadsWatcherFindingsList) is not { } finding) return;
             DownloadsWatcherFindingsList.SelectedItem = finding;
             e.Handled = true;
+            OpenDownloadsWatcherFinding(finding);
+        };
+        DownloadsWatcherFindingsList.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (!DownloadsWatcherTabShowing || !ItemActivation.IsPrimaryKey(e)) return;
+            DownloadsWatcherFinding? finding = ItemActivation.ItemAt<DownloadsWatcherFinding>(e.Source, DownloadsWatcherFindingsList);
+            if (finding is null)
+            {
+                if (!ReferenceEquals(e.Source, DownloadsWatcherFindingsList)) return;
+                finding = SelectedDownloadsWatcherFinding(SelectedDownloadsWatcher);
+                if (finding is null) return;
+            }
+            else if (ItemActivation.IsOwnedByInteractivePart(e.Source, DownloadsWatcherFindingsList)) return;
+            DownloadsWatcherFindingsList.SelectedItem = finding;
+            e.Handled = true;
+            OpenDownloadsWatcherFinding(finding);
         }, RoutingStrategies.Tunnel);
         DownloadsWatcherFindingsPrevious.Click += (_, _) => ChangeDownloadsWatcherFindingsPage(-1);
         DownloadsWatcherFindingsNext.Click += (_, _) => ChangeDownloadsWatcherFindingsPage(1);
@@ -999,6 +1015,14 @@ public partial class MainWindow
     {
         WatcherRow? target = SelectedDownloadsWatcher;
         RunDownloadsWatcherAction(target, action, SelectedDownloadsWatcherFinding(target));
+    }
+
+    private void OpenDownloadsWatcherFinding(DownloadsWatcherFinding finding)
+    {
+        WatcherRow? target = SelectedDownloadsWatcher;
+        if (target is null || !CurrentDownloadsWatcherFinding(target, finding)) return;
+        RunDownloadsWatcherAction(target, finding.State == DownloadsWatcherFindingState.Local
+            ? WatcherAction.OpenOriginal : WatcherAction.OpenPost, finding);
     }
 
     private void ChangeDownloadsWatcherFindingsPage(int step)

@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -32,8 +33,21 @@ public partial class MainWindow
         ToolTip.SetTip(InspectorDirectory, hasDirectory ? directory : null);
         InspectorCopyUrlButton.IsEnabled = !_isClosing && !string.IsNullOrWhiteSpace(url);
         InspectorCopyDirectoryButton.IsEnabled = !_isClosing && hasDirectory;
+        UpdateInspectorCopyDirectoryTip(row == null || hasDirectory);
         InspectorCopyUrlMenu.IsEnabled = InspectorCopyUrlButton.IsEnabled;
         InspectorCopyDirectoryMenu.IsEnabled = InspectorCopyDirectoryButton.IsEnabled;
+    }
+
+    private void UpdateInspectorCopyDirectoryTip(bool hasDirectory)
+    {
+        string label = Texts.T("detail.copyDirectory");
+        string tip = hasDirectory ? label : label + " · " + Texts.T("detail.noDirectory");
+        ToolTip.SetShowOnDisabled(InspectorCopyDirectoryButton, true);
+        ToolTip.SetTip(InspectorCopyDirectoryButton, tip);
+        AutomationProperties.SetHelpText(InspectorCopyDirectoryButton, tip);
+        ToolTip.SetShowOnDisabled(InspectorCopyDirectoryMenu, true);
+        ToolTip.SetTip(InspectorCopyDirectoryMenu, tip);
+        AutomationProperties.SetHelpText(InspectorCopyDirectoryMenu, tip);
     }
 
     private void OnInspectorCopyUrlClick(object? sender, RoutedEventArgs e) =>

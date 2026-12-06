@@ -1,0 +1,248 @@
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+using MeowChan.Tests.Shared;
+using static MeowChan.DesktopTests.DownloadWindowFixture;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class DownloadsInspectorUx5Tests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void InspectorExplainsDisabledActionsAndUsesPlatformEscapeKey() => Run(fixture =>
+    {
+        DesktopThreadEntry uncaptured = Thread(1, directory: "");
+        uncaptured = uncaptured with
+        {
+            Snapshot = uncaptured.Snapshot with { Content = new ThreadContentStatus(true, null, null, null, 0) }
+        };
+        fixture.ShowThreads([uncaptured]);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        Button close = fixture.Find<Button>("InspectorCloseButton");
+        ToggleButton details = fixture.Find<ToggleButton>("DetailsToggleButton");
+        Button openFolder = fixture.Find<Button>("InspectorOpenFolderButton");
+        Button copyFolder = fixture.Find<Button>("InspectorCopyDirectoryButton");
+        Button gallery = fixture.Find<Button>("InspectorGallery");
+        Button check = fixture.Find<Button>("InspectorCheckButton");
+
+        string expectedEsc = ShortcutGesture.Parse("Escape").Display(EffectiveShortcutBindings.CurrentPlatform);
+        string expectedHideTip = Texts.T("action.hideDetails") + " · " + expectedEsc;
+        Assert.Equal(expectedHideTip, ToolTip.GetTip(close));
+        Assert.Equal(expectedHideTip, ToolTip.GetTip(details));
+
+        AssertDisabledExplained(openFolder, CommandBindings.Tooltip("location.open-folder", Texts.T("detail.noDirectory")));
+        AssertDisabledExplained(copyFolder, Texts.T("detail.copyDirectory") + " · " + Texts.T("detail.noDirectory"));
+        Assert.Equal(Texts.T("detail.copyDirectory"), AutomationProperties.GetName(copyFolder));
+        AssertDisabledExplained(gallery, CommandBindings.Tooltip("gallery.open", Texts.T("menu.unavailable.nothingCaptured")));
+        AssertDisabledExplained(check, CommandBindings.Tooltip("watch.check", Texts.T("menu.unavailable.nothingToCheck"),
+            visibleLabel: Texts.T("check.action")));
+
+        string previous = Texts.Language;
+        try
+        {
+            Texts.SetLanguage("de");
+            fixture.CallWindow("LocalizeInspectorActions");
+            fixture.Layout();
+
+            AssertDisabledExplained(openFolder, CommandBindings.Tooltip("location.open-folder", Texts.T("detail.noDirectory")));
+            AssertDisabledExplained(copyFolder, Texts.T("detail.copyDirectory") + " · " + Texts.T("detail.noDirectory"));
+            AssertDisabledExplained(gallery, CommandBindings.Tooltip("gallery.open", Texts.T("menu.unavailable.nothingCaptured")));
+            AssertDisabledExplained(check, CommandBindings.Tooltip("watch.check", Texts.T("menu.unavailable.nothingToCheck"),
+                visibleLabel: Texts.T("check.action")));
+        }
+        finally { Texts.SetLanguage(previous); }
+        fixture.CallWindow("LocalizeInspectorActions");
+
+        using TempDirectory folder = new();
+        fixture.ShowThreads([Thread(1, directory: folder.Path)], 1);
+        fixture.Layout();
+
+        Assert.True(openFolder.IsEnabled);
+        Assert.Equal(CommandBindings.Tooltip("location.open-folder"), ToolTip.GetTip(openFolder));
+        Assert.True(copyFolder.IsEnabled);
+        Assert.Equal(Texts.T("detail.copyDirectory"), ToolTip.GetTip(copyFolder));
+        Assert.True(gallery.IsEnabled);
+        Assert.Equal(CommandBindings.Tooltip("gallery.open"), ToolTip.GetTip(gallery));
+        Assert.True(check.IsEnabled);
+        Assert.Equal(CommandBindings.Tooltip("watch.check", visibleLabel: Texts.T("check.action")), ToolTip.GetTip(check));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void PausedSessionExplainsDisabledInspectorCheckButton() => Run(fixture =>
+    {
+        fixture.ShowThreads([Thread(1)], 1);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        Button check = fixture.Find<Button>("InspectorCheckButton");
+        Assert.True(check.IsEnabled);
+
+        DesktopSessionHost host = fixture.Window.SessionHost;
+        FieldInfo published = typeof(DesktopSessionHost).GetField("_published", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        DesktopSessionProjection current = host.Projection;
+        published.SetValue(host, current with { Version = current.Version + 1, IsPaused = true });
+        fixture.CallWindow("RefreshSession");
+        fixture.Layout();
+
+        AssertDisabledExplained(check, CommandBindings.Tooltip("watch.check", Texts.T("check.paused"),
+            visibleLabel: Texts.T("check.action")));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void WatcherFindingsEnterAndDoubleClickOpenLocalInMediaAndRemoteInBooru() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        try
+        {
+            using TempDirectory profile = new();
+            new Config
+            {
+                DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+                ShowBooruTools = true, AutomaticUpdateChecks = false
+            }.SaveConfig(profile.Path);
+            using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+            {
+                lease.Admission.CompleteStartup();
+                using ProfileAdmissionToken writer = lease.Admission.EnterStoreWriter();
+                new BooruContentProfileStore(lease).SaveAdmitted(new(BooruPostClaimRating.General, string.Empty, []), 0, writer);
+            }
+
+            await using DesktopSessionHost session = new(profile.Path, [],
+                updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+            BooruUiHarness harness = new();
+            harness.Watchers.Seed(BooruUiFixtures.Watcher("w", "sky", clock: harness.Clock));
+            harness.Watchers.OnOpenFinding = (watcherId, _) => watcherId == "w";
+            FakeBooruSearchPort search = new()
+            {
+                OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(BooruUiFixtures.Post(id, preview: false)))
+            };
+            BooruContentSettings settings = new(BooruPostClaimRating.General, string.Empty, []);
+            BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)));
+            session.BooruServices = new(search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
+
+            await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask;
+
+            BooruPostKey localKey = BooruPostKey.FromLegacy("danbooru", "41");
+            BooruPostKey remoteKey = BooruPostKey.FromLegacy("danbooru", "42");
+            string localDirectory = Path.Combine(profile.Path, "watcher-fixture", "41");
+            Directory.CreateDirectory(localDirectory);
+            byte[] png = BooruUiFixtures.Png(10);
+            string localPath = Path.Combine(localDirectory, "41.png");
+            File.WriteAllBytes(localPath, png);
+            File.WriteAllText(Path.Combine(localDirectory, ".meowchan-manifest.json"), JsonSerializer.Serialize(new
+            {
+                Version = 1,
+                Entries = new Dictionary<string, object>
+                {
+                    ["41.png"] = new
+                    {
+                        MediaIdentifier = BooruMediaKey.Original(localKey).StorageId,
+                        Variant = "original",
+                        SourceUrl = "https://cdn.donmai.us/original/41.png",
+                        FileName = "41.png",
+                        OriginalFileName = "41.png",
+                        Length = png.Length,
+                        Sha256 = Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant(),
+                        Md5 = Convert.ToBase64String(MD5.HashData(png))
+                    }
+                }
+            }));
+            string assetId = (await MediaAssetReader.OpenAsync(localDirectory)).GetPage().Single().AssetId;
+
+            BooruCatalogStore catalog = new(profile.Path, session.ProfileLeaseForTests);
+            BooruPostClaim general = new("danbooru", "41", BooruPostClaimPresence.Rating,
+                Rating: BooruPostClaimRating.General, RawRating: "g");
+            catalog.RecordObservation(general, Now, BooruFindingKind.Watcher, "w", "sky");
+            catalog.LinkLocalAsset("danbooru", "41", assetId, localPath);
+            catalog.RecordObservation(general with { PostId = "42" }, Now.AddMinutes(1), BooruFindingKind.Watcher, "w", "sky");
+
+            window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+            ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
+            ListBox findings = window.FindControl<ListBox>("DownloadsWatcherFindingsList")!;
+            await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the seeded watcher");
+            watchers.SelectedIndex = 0;
+            await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 2,
+                "both remote and local findings in the inspector");
+            Assert.Equal("42", Assert.IsType<DownloadsWatcherFinding>(findings.Items[0]).Post.PostId);
+            Assert.Equal(DownloadsWatcherFindingState.Found, Assert.IsType<DownloadsWatcherFinding>(findings.Items[0]).State);
+            Assert.Equal("41", Assert.IsType<DownloadsWatcherFinding>(findings.Items[1]).Post.PostId);
+            Assert.Equal(DownloadsWatcherFindingState.Local, Assert.IsType<DownloadsWatcherFinding>(findings.Items[1]).State);
+
+            window.UpdateLayout();
+            ListBoxItem localRow = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
+            localRow.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await BooruTestSupport.WaitAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } media
+                && media.CurrentFilter().Thread == BooruMediaIdentity.Thread(localKey),
+                "Enter on a local finding opened its original in Media");
+            Assert.Equal(0, search.Requests);
+
+            window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 2,
+                "returning to watcher findings before opening a remote post");
+            window.UpdateLayout();
+            ListBoxItem remoteRow = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(0));
+            remoteRow.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await BooruTestSupport.WaitAsync(() => window.BooruPageForTests is { IsEffectivelyVisible: true } booru
+                && booru.Model.Search.View.ExecutedPostIdentity == remoteKey,
+                "Enter on a remote-only finding opened the post in Booru");
+            Assert.Equal(["42"], search.PostReads);
+
+            window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 2,
+                "returning to watcher findings before double-clicking a local finding");
+            Assert.False(window.MediaPageForTests!.IsEffectivelyVisible);
+            window.UpdateLayout();
+            ListBoxItem localRowAgain = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
+            using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))
+            {
+                localRowAgain.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
+                    new PointerEventArgs(InputElement.PointerReleasedEvent, localRowAgain, pointer, localRowAgain, default, 0,
+                        PointerPointProperties.None, KeyModifiers.None)));
+            }
+            await BooruTestSupport.WaitAsync(() => window.MediaPageForTests is { IsEffectivelyVisible: true } media
+                && media.CurrentFilter().Thread == BooruMediaIdentity.Thread(localKey),
+                "Double-clicking a local finding opened its original in Media");
+            Assert.Equal(["42"], search.PostReads);
+        }
+        finally { Texts.SetLanguage(previousLanguage); }
+    });
+
+    private static void AssertDisabledExplained(Button button, string expectedTip)
+    {
+        Assert.False(button.IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(button));
+        Assert.Equal(expectedTip, ToolTip.GetTip(button));
+        Assert.Equal(expectedTip, AutomationProperties.GetHelpText(button));
+    }
+}

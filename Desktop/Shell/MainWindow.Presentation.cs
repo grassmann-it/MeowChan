@@ -354,7 +354,7 @@ public partial class MainWindow
         ShowStoreLimitWarning();
         LocalizeHeaderTagline();
         string closeDetails = Texts.T("action.hideDetails");
-        string closeDetailsTip = closeDetails + " · Esc";
+        string closeDetailsTip = closeDetails + " · " + EscapeKeyDisplay();
         ToolTip.SetTip(InspectorCloseButton, closeDetailsTip);
         AutomationProperties.SetName(InspectorCloseButton, closeDetails);
         AutomationProperties.SetHelpText(InspectorCloseButton, closeDetailsTip);
@@ -444,12 +444,15 @@ public partial class MainWindow
         RefreshStoreLimitWarning();
     }
 
+    private static string EscapeKeyDisplay() =>
+        ShortcutGesture.Parse("Escape").Display(EffectiveShortcutBindings.CurrentPlatform);
+
     private void RefreshDetailsToggleIcon()
     {
         bool visible = WorkspaceInspector.IsVisible;
         DetailsToggleButton.IsChecked = visible;
         CommandBindings.ApplyLabeled(DetailsToggleButton, "thread.details", Texts.T("detail.title"),
-            tip => visible ? Texts.T("action.hideDetails") + " · Esc" : tip);
+            tip => visible ? Texts.T("action.hideDetails") + " · " + EscapeKeyDisplay() : tip);
         DetailsToggleButton.Classes.Set("compact-details", _intakeCompact && !IsDownloadsWatcherTab);
         if (_workspaceInitialized) RefreshDownloadsToolbarEmptiness(!string.IsNullOrWhiteSpace(DownloadSearchText));
     }
@@ -526,12 +529,13 @@ public partial class MainWindow
 
         bool isThread = selected is ThreadRow;
         RefreshInspectorLocalActions(isThread, single);
+        RefreshInspectorGalleryAction(isThread, single);
         InspectorSourceDetails.IsVisible = single;
         InspectorMediaSection.IsVisible = isThread;
         InspectorStatusChip.IsVisible = single;
         InspectorOpenFolderButton.IsVisible = single;
         InspectorOpenBrowserButton.IsVisible = single;
-        InspectorOpenFolderButton.IsEnabled = InspectorOpenBrowserButton.IsEnabled = !WorkspaceCommandBusy;
+        InspectorOpenBrowserButton.IsEnabled = !WorkspaceCommandBusy;
 
         string title, source, status, error, context, url, directory;
         if (selected is ThreadRow thread)
@@ -547,6 +551,8 @@ public partial class MainWindow
             (title, source, status, error, context, url, directory) =
                 (board.NiceName, board.HostName, board.Status, board.ErrorDetails, string.Empty, board.Url, board.DownloadDirectory);
         }
+        InspectorOpenFolderButton.IsEnabled = !WorkspaceCommandBusy && !string.IsNullOrWhiteSpace(directory);
+        ApplyInspectorOpenFolder(single, directory);
 
         if (!single)
         {
@@ -592,11 +598,8 @@ public partial class MainWindow
             ? threads.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Thread, row.WatchId)))
             : boards.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Board, row.WatchId)));
         InspectorCheckButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy && canCheck;
-        if (_inspectorCheckIsThread != isThread)
-        {
-            _inspectorCheckIsThread = isThread;
-            LocalizeInspectorCheck();
-        }
+        _inspectorCheckIsThread = isThread;
+        ApplyInspectorCheck(canCheck);
     }
 
     private void RefreshInspectorProgress(ThreadRow[] threads)
