@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
@@ -35,15 +36,23 @@ public sealed class TaggingQueueRowLayoutTests
                 Name = "A filename long enough to wrap into a second line in the normal preview of the tagging queue.png"
             }).ToArray();
             TagQueueSnapshot queue = new(1, 0, [], items, TagQueueLoadState.Ready, [group]);
-            page.CompactDensity = () => false;
             TaggingLayoutRhythmTests.RenderSnapshot(page, queue);
             page.RestorePreviewColumn(true);
 
             object? chevron = null;
+            ResourceDictionary? published = null;
             foreach (bool compact in new[] { false, true })
             {
-                page.CompactDensity = () => compact;
-                TaggingLayoutRhythmTests.RenderSnapshot(page, queue);
+                var config = new Config { CompactDensity = compact };
+                var resources = new ResourceDictionary();
+                DesignTokenRuntime.WriteResources(resources,
+                    ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
+                ListBoxItem realized = ScrollTo(page.List, 0);
+                var dictionaries = window.Resources.MergedDictionaries;
+                if (published == null) dictionaries.Add(resources);
+                else dictionaries[dictionaries.IndexOf(published)] = resources;
+                published = resources;
+                Assert.Same(realized, ScrollTo(page.List, 0));
                 foreach (bool preview in new[] { true, false, true })
                 {
                     page.RestorePreviewColumn(preview);

@@ -15,6 +15,7 @@ internal static class DensityScrollBenchmark
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Downloads);
         Config saved = window.SessionHost.Config;
         Config draft = saved.Clone();
+        draft.CompactDensity = false;
         using var import = new MemoryStream("""
             {"format":"meowchan-theme","version":2,"tokens":1,
              "meta":{"id":"fixture.scroll-reference","name":"Scroll reference","version":"1.0.0"},
@@ -46,7 +47,7 @@ internal static class DensityScrollBenchmark
             // and the outer form (title bar 40, square caption, fixed footer) is identical in all of them.
             foreach ((ThemeVariant variant, string variantName) in new[] { (ThemeVariant.Dark, "dark"), (ThemeVariant.Light, "light") })
             foreach ((string profile, int? shape, int? density, double height) in new (string, int?, int?, double)[]
-                     { ("imported-reference", null, null, 32), ("square-compact", 0, 80, 28), ("round-roomy", 150, 125, 40) })
+                     { ("imported-reference", null, null, 44), ("square-compact", 0, 80, 35), ("round-roomy", 150, 125, 55) })
             foreach (double width in new[] { 860d, 900d, 1440d })
             {
                 app.RequestedThemeVariant = variant;

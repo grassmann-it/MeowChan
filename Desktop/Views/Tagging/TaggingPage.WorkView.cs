@@ -69,7 +69,6 @@ public sealed partial class TaggingPage
         WorkViewPresenter.ApplyToolBar(_actions, _workView, menuOnly: true); // Queue management and destructive cleanup share one menu.
         WorkViewPresenter.ApplyToolBar(_listPresentation, _workView);
         ApplyToolbarIcons();
-        ApplyDensity();
         _actions.RefreshOverflowLabel();
         RefreshQueueOverflowName();
         WorkViewGate.Apply(_selectionBar, _workView, stateVisible: SelectedCount > 0);

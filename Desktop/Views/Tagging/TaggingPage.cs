@@ -18,7 +18,6 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
-using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Tags;
 
@@ -71,7 +70,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly TaggingThumbnails _thumbnails;
     private readonly IDisposable _keyContext;
     private MediaLibraryUserData? _userData;
-    private bool _compactRows;
     private bool _compactTable;
     // TQ6: the Type and Group columns stand only while the shown rows differ in them (they said the same thing on every row of a typical queue).
     private bool _showKindColumn = true, _showGroupColumn = true;
@@ -139,8 +137,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     /// attachment revision key use this index. A missing or ambiguous match leaves the tag count unknown (a dash).
     /// </summary>
     internal Func<IReadOnlyList<MediaLibraryEntry>?>? ReadIndexEntries { get; set; }
-    /// <summary>True when the profile asks for the compact row density (Barebones always does); read whenever the list is shown.</summary>
-    internal Func<bool>? CompactDensity { get; set; }
 
     internal TagQueueSnapshot Queue => _queueWork.Queue;
     internal IReadOnlyList<TaggingQueueRow> Rows => _rows;
@@ -295,13 +291,11 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         return layout;
     }
 
-    // The row template reads the density when the rows are built; a change of density builds it again (ApplyDensity).
     private FuncDataTemplate<TaggingQueueRow> RowTemplate()
     {
-        bool compact = _compactRows;
         bool kind = _showKindColumn, group = _showGroupColumn;
-        return new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueRowView(_thumbnails, TagCountOf, compact, ShowPreviewColumn, _compactTable, kind, group,
-            decisionOf: DecisionOf));
+        return new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueRowView(_thumbnails, TagCountOf,
+            ShowPreviewColumn, _compactTable, kind, group, decisionOf: DecisionOf));
     }
 
     /// <summary>The number of own media tags of an entry, or null when the tag store is not known (shown as a dash).</summary>
@@ -329,16 +323,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
 
     /// <summary>The media index entry the page uses for tags: <see cref="TagQueueItem.ToLibraryEntry"/> of <see cref="Effective"/>.</summary>
     internal MediaLibraryEntry EntryOf(TagQueueItem item) => Effective(item).ToLibraryEntry();
-
-    // The profile's density (or Barebones) changed what a row should be: the rows are built again.
-    private void ApplyDensity()
-    {
-        bool compact = WorkViewDensity.Compact(_workView) || CompactDensity?.Invoke() == true;
-        if (compact == _compactRows) return;
-        _compactRows = compact;
-        _list.Classes.Set("compact", compact);
-        _list.ItemTemplate = RowTemplate();
-    }
 
     /// <summary>
     /// Keeps the table's information columns in the viewport at small widths. The compact geometry trims text with a tooltip and the
@@ -558,7 +542,6 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     {
         _userData = ReadUserData?.Invoke();
         ApplyTileAppearance();
-        ApplyDensity();
         Render(keepScroll: keepScroll);
         RefreshWorkView();
         ApplyPendingSelect();

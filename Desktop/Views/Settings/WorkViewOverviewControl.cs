@@ -12,6 +12,7 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -19,6 +20,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.Desktop.Views.Settings;
@@ -111,7 +113,8 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
             Setters =
             {
                 new Setter(AutomationProperties.NameProperty, new Binding(nameof(WorkViewOverview.Row.AccessibleName))),
-                new Setter(DataGridRow.HeaderProperty, new Binding(nameof(WorkViewOverview.Row.Label)))
+                new Setter(DataGridRow.HeaderProperty, new Binding(nameof(WorkViewOverview.Row.Label))),
+                new Setter(MinHeightProperty, new DynamicResourceExtension(DesignTokenKeys.LayoutRowHeightActive))
             }
         });
         _table.Columns.Add(new DataGridTemplateColumn

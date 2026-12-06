@@ -6,6 +6,7 @@ using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Views.Settings;
 using MeowChan.Desktop.WorkViews;
 
@@ -34,6 +35,7 @@ public sealed class FooterOverviewQuickWinTests : IDisposable
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         FooterLayoutEditor editor = new();
+        editor.Resources[DesignTokenKeys.LayoutRowHeightActive] = 32d;
 
         Assert.Equal(WorkspaceMetrics.Space4, editor.Rows.Spacing);
         Assert.Equal(WorkspaceMetrics.Space8, Assert.IsType<StackPanel>(editor.Content).Spacing);
@@ -44,7 +46,7 @@ public sealed class FooterOverviewQuickWinTests : IDisposable
         foreach (Grid row in rows)
         {
             Assert.Equal(5, row.Children.Count);
-            Assert.True(row.MinHeight >= WorkspaceMetrics.CompactRowHeight);
+            Assert.Equal(32d, row.MinHeight);
             Assert.Equal(220, row.ColumnDefinitions[1].MaxWidth);
 
             TextBlock title = Assert.IsType<TextBlock>(row.Children[0]);
@@ -74,6 +76,9 @@ public sealed class FooterOverviewQuickWinTests : IDisposable
                 Assert.Null(ToolTip.GetTip(title));
             }
         }
+
+        editor.Resources[DesignTokenKeys.LayoutRowHeightActive] = 40d;
+        Assert.All(rows, row => Assert.Equal(40d, row.MinHeight));
     });
 
     [Fact]

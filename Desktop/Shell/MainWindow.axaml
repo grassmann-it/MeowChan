@@ -311,7 +311,7 @@
                         </controls:HeaderBar>
                         </StackPanel>
                                 <Grid x:Name="ThreadsResultPanel" Grid.Row="1">
-<controls:RowFocusDataGrid x:Name="ThreadsDataGrid" Classes="row-focus"
+<controls:RowFocusDataGrid x:Name="ThreadsDataGrid" Classes="row-focus downloads-table"
                               ItemsSource="{Binding VisibleThreads}"
                               AutoGenerateColumns="False" HeadersVisibility="Column" CanUserReorderColumns="True" CanUserSortColumns="True"
                               GridLinesVisibility="Horizontal"
@@ -421,7 +421,7 @@
                                     </controls:WorkspaceEmptyState>
                                 </Grid>
                                 <Grid x:Name="BoardsResultPanel" Grid.Row="1" IsVisible="False">
-                    <controls:RowFocusDataGrid x:Name="BoardsDataGrid" Classes="row-focus"
+                    <controls:RowFocusDataGrid x:Name="BoardsDataGrid" Classes="row-focus downloads-table"
                               ItemsSource="{Binding VisibleBoards}"
                               AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" CanUserReorderColumns="True"
                               GridLinesVisibility="Horizontal"

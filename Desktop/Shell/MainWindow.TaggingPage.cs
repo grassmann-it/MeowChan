@@ -65,7 +65,6 @@ public partial class MainWindow
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadUserData = ReadMediaLibraryUserData,
             ReadIndexEntries = () => _mediaPage?.Snapshot?.Entries,
-            CompactDensity = () => _config.CompactDensity,
             OpenGallery = OpenTaggingEntriesGalleryAsync,
             FindSimilar = FindSimilarForTaggingEntryAsync,
             ShowInThread = ShowTaggingEntryInThreadAsync,

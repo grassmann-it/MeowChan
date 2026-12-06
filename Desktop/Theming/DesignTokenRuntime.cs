@@ -83,7 +83,7 @@ internal static class DesignTokenRuntime
         resources["Workspace.Size.TagPill"] = tagHeight;
         WriteShapeRoles(resources, shape);
 
-        WriteLayoutRoles(resources, tokens.Layout, tokens.Typography);
+        WriteLayoutRoles(resources, tokens);
         WriteTypography(resources, tokens.Typography);
     }
 
@@ -119,15 +119,36 @@ internal static class DesignTokenRuntime
         };
     }
 
-    private static void WriteLayoutRoles(ResourceDictionary resources, LayoutTokens layout, TypographyTokens type)
+    private static void WriteLayoutRoles(ResourceDictionary resources, ResolvedDesignTokens tokens)
     {
+        LayoutTokens layout = tokens.Layout;
+        TypographyTokens type = tokens.Typography;
         resources[WorkspaceTokens.SizeControl] = layout.ActiveControlHeight;
         resources[WorkspaceTokens.SizeInput] = Math.Max(layout.ActiveControlHeight,
             Math.Ceiling(type.Body.LineHeightDip + 2 * layout.Inset(3) + 2));
         resources["Workspace.Size.TableHeader"] = layout.TableHeaderHeight(type);
-        resources["Workspace.Size.TableRow"] = layout.TableRowHeight(layout.ActiveRowHeight, type);
-        resources["Workspace.Size.TableRowCompact"] = layout.TableRowHeight(layout.RowHeightCompact, type);
-        resources["Workspace.Size.TaggingRowPreview"] = Math.Max(56, Math.Max(layout.Target(56), 2 * type.Body.LineHeightDip + 1));
+        double tableRow = layout.TableRowHeight(layout.ActiveRowHeight, type);
+        resources["Workspace.Size.TableRow"] = tableRow;
+        // Downloads includes a progress indicator under the text. Restore its 44 DIP standard row.
+        double downloadsRow = layout.Preset switch
+        {
+            DensityPreset.Compact => WorkspaceMetrics.CompactRowHeight,
+            DensityPreset.Comfortable => 52,
+            _ => 44
+        };
+        resources["Workspace.Size.DownloadsTableRow"] = layout.TableRowHeight(layout.Target(downloadsRow), type);
+        bool compact = layout.Preset == DensityPreset.Compact;
+        resources["Workspace.Layout.IsCompact"] = compact;
+        resources["Workspace.Size.TaggingRowPreview"] = compact
+            ? tableRow
+            : Math.Max(WorkspaceMetrics.TwoLineRowHeight, Math.Max(
+                layout.Target(layout.Preset == DensityPreset.Comfortable ? 64 : WorkspaceMetrics.TwoLineRowHeight),
+                Math.Ceiling(2 * type.Body.LineHeightDip + 1)));
+        double listPadding = Math.Max(0, (layout.ActiveRowHeight - WorkspaceMetrics.Space24) / 2);
+        double listLeft = Math.Max(0, WorkspaceMetrics.Space12 - tokens.AccentRole.SelectionBarWidthDip);
+        resources["Workspace.Inset.ListItem"] = new Thickness(listLeft, listPadding, WorkspaceMetrics.Space12, listPadding);
+        resources["Workspace.Layout.ListRowHeightAdjustment"] =
+            layout.ActiveRowHeight - DesignTokenCatalog.BuiltIn(tokens.Theme).Layout.RowHeightNormal;
         resources[WorkspaceTokens.InsetPage] = layout.PageInset;
         resources[WorkspaceTokens.InsetPageHeader] = layout.PageHeaderInset;
         resources[WorkspaceTokens.InsetPageHeading] = layout.PageHeadingInset;

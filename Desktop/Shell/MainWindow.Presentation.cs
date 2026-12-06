@@ -279,8 +279,6 @@ public partial class MainWindow
             }
             }
             finally { _applyingColumnProfile = false; }
-            threads.Classes.Set("workspace-compact-table", barebones);
-            BoardsDataGrid.Classes.Set("workspace-compact-table", barebones);
             LocalizeWorkspace();
             UpdateWorkspaceLayout();
             RefreshWorkspace();
