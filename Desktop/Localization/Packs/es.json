@@ -6988,6 +6988,7 @@
     "booru.searchMemory.clear": "Borrar historial",
     "booru.searchMemory.clearPrompt": "¿Borrar todo el historial de búsqueda de esta instancia de la fuente?",
     "booru.searchMemory.pin": "Fijar etiqueta",
+    "booru.searchMemory.pinned": "Etiqueta {0} fijada.",
     "booru.searchMemory.unpin": "Desfijar etiqueta",
     "booru.searchMemory.tag": "Etiqueta de la fuente",
     "booru.searchMemory.noPins": "No hay etiquetas fijadas para esta fuente.",

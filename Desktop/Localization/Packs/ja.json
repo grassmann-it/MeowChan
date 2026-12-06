@@ -6859,6 +6859,7 @@
     "booru.searchMemory.clear": "履歴を消去",
     "booru.searchMemory.clearPrompt": "このソースインスタンスの検索履歴をすべて消去しますか？",
     "booru.searchMemory.pin": "タグをピン留め",
+    "booru.searchMemory.pinned": "タグ {0} をピン留めしました。",
     "booru.searchMemory.unpin": "タグのピン留めを解除",
     "booru.searchMemory.tag": "ソースのタグ",
     "booru.searchMemory.noPins": "このソースにはピン留めしたタグがありません。",

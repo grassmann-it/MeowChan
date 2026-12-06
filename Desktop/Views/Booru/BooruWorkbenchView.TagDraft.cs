@@ -18,6 +18,7 @@ internal sealed partial class BooruWorkbenchView
     internal static readonly string MenuTagRemove = "booru.menu.tag-remove";
     internal static readonly string MenuTagOpenWiki = "booru.menu.tag-open-wiki";
     internal const string MenuTagFollow = "booru.menu.tag-follow";
+    internal const string MenuTagPin = "booru.menu.tag-pin";
     private static readonly string DraftIncluded = "booru-draft-included";
     private static readonly string DraftExcluded = "booru-draft-excluded";
     private readonly List<ContextMenuHost> _resultTagMenus = new();
@@ -43,6 +44,16 @@ internal sealed partial class BooruWorkbenchView
                 if (CanFollow()) OpenActions.Start(() => _model.FollowTagAsync(tag, target), MenuTagFollow);
             }, availableWhen: CanFollow, icon: "eye",
                 tooltip: Texts.T("booru.ui.watchers.intro", _model.Search.View.ProviderName));
+        }
+        BooruSearchView view = _model.Search.View;
+        BooruSearchMemoryScope memoryScope = new(target?.Post.SourceId ?? view.ProviderId, target?.Post.Identity.InstanceId ?? view.InstanceId);
+        if (CanPinSearchMemoryTag(tag, memoryScope))
+        {
+            bool CanPin() => Available() && CanPinSearchMemoryTag(tag, memoryScope);
+            menu.Item(MenuTagPin, Texts.T("booru.searchMemory.pin"), () =>
+            {
+                if (CanPin()) OpenActions.Start(() => PinTagFromMenuAsync(tag, memoryScope, scope), MenuTagPin);
+            }, availableWhen: CanPin, icon: "tag");
         }
         if ((target?.Post.SourceId ?? _model.Search.View.ProviderId) == DanbooruPostReference.ProviderId && !string.IsNullOrWhiteSpace(tag))
         {

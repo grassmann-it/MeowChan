@@ -7034,6 +7034,7 @@
     "booru.searchMemory.clear": "Очистить историю",
     "booru.searchMemory.clearPrompt": "Очистить всю историю поиска для этого экземпляра источника?",
     "booru.searchMemory.pin": "Закрепить тег",
+    "booru.searchMemory.pinned": "Тег {0} закреплён.",
     "booru.searchMemory.unpin": "Открепить тег",
     "booru.searchMemory.tag": "Тег источника",
     "booru.searchMemory.noPins": "У этого источника нет закреплённых тегов.",

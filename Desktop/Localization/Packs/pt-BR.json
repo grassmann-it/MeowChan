@@ -6994,6 +6994,7 @@
     "booru.searchMemory.clear": "Limpar histórico",
     "booru.searchMemory.clearPrompt": "Limpar todo o histórico de pesquisa desta instância da fonte?",
     "booru.searchMemory.pin": "Fixar tag",
+    "booru.searchMemory.pinned": "Tag {0} fixada.",
     "booru.searchMemory.unpin": "Desafixar tag",
     "booru.searchMemory.tag": "Tag da fonte",
     "booru.searchMemory.noPins": "Nenhuma tag fixada para esta fonte.",

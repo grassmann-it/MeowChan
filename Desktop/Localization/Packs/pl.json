@@ -7056,6 +7056,7 @@
     "booru.searchMemory.clear": "Wyczyść historię",
     "booru.searchMemory.clearPrompt": "Wyczyścić całą historię wyszukiwania tej instancji źródła?",
     "booru.searchMemory.pin": "Przypnij tag",
+    "booru.searchMemory.pinned": "Przypięto tag {0}.",
     "booru.searchMemory.unpin": "Odepnij tag",
     "booru.searchMemory.tag": "Tag źródła",
     "booru.searchMemory.noPins": "To źródło nie ma przypiętych tagów.",

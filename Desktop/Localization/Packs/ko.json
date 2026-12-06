@@ -6859,6 +6859,7 @@
     "booru.searchMemory.clear": "기록 지우기",
     "booru.searchMemory.clearPrompt": "이 소스 인스턴스의 검색 기록을 모두 지울까요?",
     "booru.searchMemory.pin": "태그 고정",
+    "booru.searchMemory.pinned": "태그 {0}을(를) 고정했습니다.",
     "booru.searchMemory.unpin": "태그 고정 해제",
     "booru.searchMemory.tag": "소스 태그",
     "booru.searchMemory.noPins": "이 소스에 고정된 태그가 없습니다.",
