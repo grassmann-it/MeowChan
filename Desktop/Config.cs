@@ -1175,6 +1175,16 @@ namespace MeowChan
             get => _mediaLayout;
             set => _mediaLayout = Desktop.MediaPageLayout.Canonical(value);
         }
+        // R15: the person's toolbar layouts (which actions stand on a bar or under "More", pinned, order, icons or icons and text) as one short JSON text
+        // (Desktop/WorkViews/ToolbarLayout.cs). A direct view preference like MediaLayout, exported with the settings; a damaged text reads as far as it can
+        // be read, so it never makes the settings file invalid.
+        private string _toolbarLayouts = string.Empty;
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string ToolbarLayouts
+        {
+            get => _toolbarLayouts;
+            set => _toolbarLayouts = Desktop.WorkViews.ToolbarLayoutSet.Canonical(value);
+        }
         // The tile size (Small, Medium, Large) of the archive's saved-media tiles (the reader's Media tab, tile view); a view preference of the profile.
         // The media page and the tagging grid share the size inside MediaLayout; the archive tiles are another surface with their own measures. An
         // unknown or empty text reads as Medium, so a damaged entry never makes the settings file invalid.
@@ -2940,6 +2950,7 @@ namespace MeowChan
                 MediaBooruMode = MediaBooruMode,
                 MediaTagListSort = MediaTagListSort,
                 MediaLayout = MediaLayout,
+                ToolbarLayouts = ToolbarLayouts,
                 ArchiveMediaTileSize = ArchiveMediaTileSize,
                 TaggingPageView = TaggingPageView,
                 BooruPageView = BooruPageView,
@@ -3346,6 +3357,7 @@ namespace MeowChan
             MediaBooruMode = source.MediaBooruMode;
             MediaTagListSort = source.MediaTagListSort;
             MediaLayout = source.MediaLayout;
+            ToolbarLayouts = source.ToolbarLayouts;
             ArchiveMediaTileSize = source.ArchiveMediaTileSize;
             TaggingPageView = source.TaggingPageView;
             BooruPageView = source.BooruPageView;

@@ -258,6 +258,7 @@ public partial class MainWindow
         InitializeTaggingPage();
         InitializePostFilters();
         InitializeGalleryFilmstripFlags();
+        InitializeToolbarLayouts();
         InitializeLocalBooruPreviewPresentation();
         InitializeFolderSources();
         InitializeBooru();

@@ -45,7 +45,7 @@ public static partial class WorkViewPolicy
     /// </summary>
     public static bool GalleryCommandReduced(string commandId, WorkView view) => Entries.FirstOrDefault(entry =>
         entry.Page == WorkViewPage.Gallery && entry.Kind == WorkViewKind.Action && entry.CommandId == commandId) is { } row
-        && Rank(row.For(view)) < Rank(Collapsed);
+        && Rank(Resolve(row.Id, view)) < Rank(Collapsed); // R15: through Resolve, so the person's toolbar layout counts
 
     private static int GalleryOrder(string id) => 10 * (System.Array.IndexOf(GalleryMovable(), id) + 1);
 

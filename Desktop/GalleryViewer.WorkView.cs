@@ -34,7 +34,7 @@ internal sealed partial class GalleryViewer
         /// <summary>The control the flyout row sits before (null: at the end); stable because no view moves it.</summary>
         internal Control? Anchor { get; } = anchor;
         internal Action<Button>? AddRow { get; } = addRow;
-        internal int Order => WorkViewPolicy.Get(Id).OverflowOrder;
+        internal int Order => ToolbarCustomization.OrderOf(Id); // R15: the person's order, else the policy's
         internal bool OnBar { get; set; }
     }
 

@@ -2,6 +2,10 @@
 
 ## 1.2.0
 
+- Customize the toolbars of the reader, the archive results, Downloads, the media library header and the gallery: right-click a bar (or press the menu
+  key) and choose **Customize toolbar…**. Choose which actions stand on the bar and which always sit under **More (⋯)**, pin actions so they leave the
+  bar last when the window is narrow, reorder them by dragging the handle or with Alt+↑/↓ (⌥ on macOS), and show icons only or icons with text.
+  **Restore defaults** brings back the work view's layout. The choice is saved per profile and included in the settings export.
 - Open What's new from the About window to read the installed version's changes offline.
 - Choose which bundled sources to enable during setup. If a bundled plugin needs
   repair, review it from the startup warning and confirm it for the next start.
