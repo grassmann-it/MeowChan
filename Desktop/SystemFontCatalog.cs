@@ -85,7 +85,7 @@ internal static class SystemFontCatalog
     internal static bool IsPickableName(string? name) => !string.IsNullOrEmpty(name)
         && name.Length <= Theming.PersonalAppearance.FontFamilyMaxLength
         && name[0] is not ('.' or '@')
-        && name.IndexOfAny(['/', '\\', ':', '#', ',', ' ', ' ']) < 0
+        && name.IndexOfAny(['/', '\\', ':', '#', ',', '\u2028', '\u2029']) < 0
         && !name.Any(char.IsControl);
 
     /// <summary>The platform's system font candidates for a slot, best first. The first one that verifies is the head.</summary>
