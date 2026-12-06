@@ -45,7 +45,7 @@ internal sealed class StartupFolderWindow : Window
         _adopt.Classes.Add("primary");
         _temporary.Content = Texts.T("profile.folderSession.temporary");
         _browse.Content = Texts.T("profile.new.choose");
-        _cancel.Content = Texts.T("profile.new.cancel");
+        _cancel.Content = Texts.T("action.cancel");
         _profiles.PlaceholderText = Texts.T("profile.switch.list");
         AutomationProperties.SetName(_browse, Texts.T("profile.new.chooseFolder"));
         TextBlock label = new() { Text = Texts.T("profile.new.folder") };
@@ -64,8 +64,11 @@ internal sealed class StartupFolderWindow : Window
                 Help("profile.folderSession.temporaryHint")
             }
         };
-        DialogWindow.Frame(this, DialogFrame.Build(new TextBlock { Text = session.Source, TextWrapping = TextWrapping.Wrap },
-            body, DialogFooter.Build(_adopt, new Control[] { _cancel, _temporary }), DialogFrame.ErrorStrip(_error)), modal: false);
+        TextBlock source = new() { Text = session.Source, TextWrapping = TextWrapping.Wrap };
+        source.Classes.Add("workspace-meta");
+        // The temporary profile is a managing action of its own: it never sits between Cancel and the primary action.
+        DialogWindow.Frame(this, DialogFrame.Build(source,
+            body, DialogFooter.Build(_adopt, new Control[] { _cancel }, leading: [_temporary]), DialogFrame.ErrorStrip(_error)), modal: false);
         DialogEscape.Attach(this, isBusy: () => _applying);
         Closing += (_, e) => e.Cancel = _applying && !_handingOff;
         Opened += async (_, _) =>

@@ -124,7 +124,8 @@ internal static class CommandPaletteDialog
         row.Children.Add(label);
         if (entry.Shortcut != null)
         {
-            TextBlock shortcut = new() { Text = entry.Shortcut, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            // The shortcut column is secondary data: muted, and tabular so the rows line up.
+            TextBlock shortcut = new() { Text = entry.Shortcut, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Classes = { "workspace-meta", "tnum" } };
             Grid.SetColumn(shortcut, 2);
             row.Children.Add(shortcut);
         }
