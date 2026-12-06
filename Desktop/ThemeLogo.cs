@@ -25,9 +25,9 @@ internal static class ThemeLogo
     internal const string LightAsset = "avares://MeowChan/Assets/meowchan.png";
     internal const string DarkAsset = "avares://MeowChan/Assets/meowchan-dark.png";
 
-    private static readonly ConditionalWeakTable<StyledElement, object> s_followed = new();
-    private static readonly ConditionalWeakTable<StyledElement, object> s_visibilityFollowed = new();
-    private static readonly List<Follower> s_followers = [];
+    private static readonly ConditionalWeakTable<StyledElement, Follower> s_followed = new();
+    private static readonly ConditionalWeakTable<StyledElement, Follower> s_visibilityFollowed = new();
+    private static readonly List<WeakReference<Follower>> s_followers = [];
     private static Bitmap? s_lightBitmap, s_darkBitmap;
     private static WindowIcon? s_lightIcon, s_darkIcon;
     private static bool s_allWindows;
@@ -114,24 +114,20 @@ internal static class ThemeLogo
     internal static void Follow(Window window) => Follow(window, variant => window.Icon = IconFor(variant));
 
     /// <summary>Applies the element's current variant now and again on every change; once per element.</summary>
-    internal static void Follow(StyledElement element, Action<ThemeVariant?> apply)
-    {
-        if (s_followed.TryGetValue(element, out _)) return;
-        var follower = new Follower(element, apply);
-        s_followed.Add(element, follower);
-        Add(follower);
-        apply(element.ActualThemeVariant);
-        element.ActualThemeVariantChanged += (_, _) => apply(element.ActualThemeVariant);
-    }
+    internal static void Follow(StyledElement element, Action<ThemeVariant?> apply, Window? owner = null) =>
+        Register(s_followed, element, apply, owner ?? element as Window, followTheme: true);
 
     /// <summary>Keeps a header picture visible only while a mascot is shown; once per element.</summary>
-    internal static void FollowVisibility(Control control)
+    internal static void FollowVisibility(Control control, Window? owner = null) =>
+        Register(s_visibilityFollowed, control, _ => control.IsVisible = IsHeaderVisible, owner, followTheme: false);
+
+    private static void Register(ConditionalWeakTable<StyledElement, Follower> registrations, StyledElement element,
+        Action<ThemeVariant?> apply, Window? owner, bool followTheme)
     {
-        if (s_visibilityFollowed.TryGetValue(control, out _)) return;
-        var follower = new Follower(control, _ => control.IsVisible = IsHeaderVisible);
-        s_visibilityFollowed.Add(control, follower);
-        Add(follower);
-        control.IsVisible = IsHeaderVisible;
+        if (registrations.TryGetValue(element, out _)) return;
+        var follower = new Follower(element, apply, owner, followTheme);
+        registrations.Add(element, follower);
+        follower.Reapply();
     }
 
     /// <summary>The tray is outside the visual tree, so it follows the application's variant until disposed.</summary>
@@ -163,39 +159,47 @@ internal static class ThemeLogo
         Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => Follow(window));
     }
 
-    private static void Add(Follower follower)
-    {
-        lock (s_followers) s_followers.Add(follower);
-    }
-
     private static void OnMascotChanged()
     {
-        Follower[] snapshot;
-        lock (s_followers) snapshot = s_followers.ToArray();
-        foreach (Follower follower in snapshot) follower.TryReapply();
+        WeakReference<Follower>[] snapshot;
+        lock (s_followers)
+        {
+            s_followers.RemoveAll(reference => !reference.TryGetTarget(out _));
+            snapshot = s_followers.ToArray();
+        }
+        foreach (WeakReference<Follower> reference in snapshot)
+            if (reference.TryGetTarget(out Follower? follower)) follower.Reapply();
         Changed?.Invoke();
     }
 
-    /// <summary>
-    /// A followed element and what to apply to it. The weak element reference lets a closed view drop out; the apply
-    /// action already keeps its element alive through <see cref="s_followed"/>, exactly as it did before TS-30.
-    /// </summary>
+    // The weak table keeps the callback while its element is alive, even when the callback captures the element.
+    // Windows also stop following on Close, including any registrations for their child controls.
     private sealed class Follower
     {
-        private readonly WeakReference<StyledElement> _element;
-        private readonly Action<ThemeVariant?> _apply;
+        private readonly StyledElement _element;
+        private readonly WeakReference<Follower> _registration;
+        private Action<ThemeVariant?>? _apply;
 
-        internal Follower(StyledElement element, Action<ThemeVariant?> apply)
+        internal Follower(StyledElement element, Action<ThemeVariant?> apply, Window? owner, bool followTheme)
         {
-            _element = new WeakReference<StyledElement>(element);
+            _element = element;
             _apply = apply;
+            _registration = new WeakReference<Follower>(this);
+            lock (s_followers) s_followers.Add(_registration);
+            if (followTheme) element.ActualThemeVariantChanged += OnThemeChanged;
+            if (owner != null) owner.Closed += OnClosed;
         }
 
-        internal bool TryReapply()
+        internal void Reapply() => _apply?.Invoke(_element.ActualThemeVariant);
+
+        private void OnThemeChanged(object? sender, EventArgs e) => Reapply();
+
+        private void OnClosed(object? sender, EventArgs e)
         {
-            if (!_element.TryGetTarget(out StyledElement? element)) return false;
-            _apply(element.ActualThemeVariant);
-            return true;
+            _apply = null;
+            _element.ActualThemeVariantChanged -= OnThemeChanged;
+            if (sender is Window owner) owner.Closed -= OnClosed;
+            lock (s_followers) s_followers.Remove(_registration);
         }
     }
 

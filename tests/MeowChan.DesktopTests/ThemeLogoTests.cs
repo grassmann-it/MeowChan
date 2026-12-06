@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
+using Avalonia.Skia;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan;
@@ -116,7 +117,7 @@ public sealed class ThemeLogoTests : IDisposable
         Assert.Matches(@"<Image x:Name=""WorkspaceLogo"" Width=""(\d+)"" Height=""\1""", mainAxaml);
         Assert.DoesNotContain("WorkspaceLogoDark", mainAxaml);
         Assert.DoesNotContain("WorkspaceLogoPair", mainAxaml);
-        Assert.Contains("ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant));", mainCode);
+        Assert.Contains("ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant), owner: this);", mainCode);
         Assert.DoesNotContain("ThemeLogo.ShowPair(WorkspaceLogo", mainCode);
 
         string aboutAxaml = Read("Desktop/Views/About/AboutWindow.axaml"), aboutCode = Read("Desktop/Views/About/AboutWindow.axaml.cs");
@@ -285,10 +286,64 @@ public sealed class ThemeLogoTests : IDisposable
         Assert.Equal([false, true, false], own);
     });
 
+    [Fact]
+    public void ClosedWindowAndItsHeaderStopFollowingWhileAnOpenWindowStillUpdates() => OnOwnedDispatcher(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var header = new Border();
+        var closed = new Window { Content = header };
+        var open = new Window();
+        try
+        {
+            int closedUpdates = 0;
+            int openUpdates = 0;
+            ThemeLogo.Follow(closed, _ => closed.Tag = ++closedUpdates);
+            ThemeLogo.Follow(open, _ => open.Tag = ++openUpdates);
+            ThemeLogo.FollowVisibility(header, owner: closed);
+            Assert.Equal(1, closedUpdates);
+            Assert.Equal(1, openUpdates);
+
+            closed.Show();
+            open.Show();
+            closed.Close();
+            int updatesAtClose = closedUpdates;
+            int openUpdatesBeforeSwitch = openUpdates;
+            MascotStore.SetMode(Config.MascotModeHidden);
+
+            Assert.Equal(updatesAtClose, closedUpdates);
+            Assert.True(header.IsVisible);
+            Assert.Equal(openUpdatesBeforeSwitch + 1, openUpdates);
+        }
+        finally
+        {
+            if (closed.IsVisible) closed.Close();
+            open.Close();
+        }
+    });
+
+    [Fact]
+    public void ACallbackThatCapturesItsElementDoesNotRootIt() => OnOwnedDispatcher(() =>
+    {
+        WeakReference consumer = FollowDiscardedConsumer();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(consumer.IsAlive);
+    });
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference FollowDiscardedConsumer()
+    {
+        var consumer = new Border();
+        ThemeLogo.Follow(consumer, variant => consumer.Tag = variant);
+        return new WeakReference(consumer);
+    }
+
     private static IDisposable AssetScope()
     {
         IDisposable scope = AvaloniaLocator.EnterScope();
         AvaloniaLocator.CurrentMutable.Bind<IAssetLoader>().ToConstant(new StandardAssetLoader());
+        SkiaPlatform.Initialize();
         return scope;
     }
 
