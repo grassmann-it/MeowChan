@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -497,17 +498,115 @@ public sealed class MediaLibraryBadgeTests : IDisposable
         finally { window.Close(); }
     });
 
+    private static string QualifiedDirectory() =>
+        Path.GetFullPath(Path.Combine(Path.GetTempPath(), "uix13-badge-fixture"));
+
     [Fact]
-    public void RebindingAnUnchangedStateAllocatesNothing()
+    public void RebindingAnUnchangedStateAllocatesNothing() => BooruComponentDispatcher.Run(() =>
     {
-        MediaLibraryEntry entry = Entry("a.gif");
-        MediaLibraryTileView view = new() { InTagQueue = _ => true, DataContext = Row(entry, MediaLibraryFlag.Yes, tags: 2) };
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        // Astra review UIX-13: the production path with the reject query connected. The tile asks the page (IsEntryRejected), the page asks the
+        // session's lookup (DesktopSessionHost.IsMediaRejected: one identity per ask, then the published index and the boundary). The earlier
+        // check left IsRejected unset and so never saw what every realized tile paid on every refresh.
+        MediaLibraryEntry entry = Entry("a.gif") with { Directory = QualifiedDirectory(), Sha256 = new string('b', 64) };
+        MediaRejectSnapshot rejects = new(1, new[] { MediaRejectStore.KeyOf(entry)! }.ToFrozenSet());
+        int lookups = 0;
+        MediaPage page = new(_ => throw new InvalidOperationException("The badge query opens no archive."));
+        page.AttachMediaRejects(() => rejects.Revision, _ => Task.FromResult(rejects.Revision), SessionLookup, (_, _, _) => Task.CompletedTask);
+        MediaLibraryTileView view = new() { InTagQueue = _ => true, IsRejected = page.IsEntryRejected, DataContext = Row(entry, MediaLibraryFlag.Yes, tags: 2) };
+        Assert.True(view.Badges.State.Rejected);
+        Assert.Contains(Texts.T("gallery.deleteMark.badge"), view.BadgeDescription);
+        Assert.Equal(1, lookups); // one bind, one lookup: the page hands the entry over and projects no identity of its own
+
+        // An occurrence without a stable identity (a missing file) gets its "no" from the lookup's own check, as before.
+        Assert.False(page.IsEntryRejected(entry with { Presence = MediaLibraryPresence.Missing }));
+        Assert.Equal(2, lookups);
+
         for (int warm = 0; warm < 8; warm++) view.RefreshQueueBadge();
         string sentence = view.BadgeDescription;
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int index = 0; index < 2000; index++) view.RefreshQueueBadge();
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Same(sentence, view.BadgeDescription);
+        Assert.Equal(2, lookups);
         Assert.True(allocated < 16 * 1024, "A refresh of an unchanged state must not allocate: " + allocated + " bytes over 2000 refreshes.");
-    }
+
+        // The session's lookup for the media page: the identity once, then the published index and the boundary.
+        bool SessionLookup(MediaLibraryEntry asked, MediaContentBoundary boundary)
+        {
+            lookups++;
+            return MediaRejectStore.KeyOf(asked) is { } key && rejects.Contains(key) && boundary.Allows(asked);
+        }
+    });
+
+    [Fact]
+    public void ThePagesRejectQueryAsksTheLookupOncePerQueryAndAllocatesNothingItself() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryEntry entry = Entry("a.png") with { Directory = QualifiedDirectory(), Sha256 = new string('c', 64) };
+        int lookups = 0;
+        MediaPage page = new(_ => throw new InvalidOperationException("The badge query opens no archive."));
+        page.AttachMediaRejects(() => 1L, _ => Task.FromResult(1L), (_, _) => { lookups++; return true; }, (_, _, _) => Task.CompletedTask);
+        Assert.True(page.IsEntryRejected(entry));
+        Assert.Equal(1, lookups);
+        // Before the fix the page projected a key for its pre-check on every query, and the lookup a second one.
+        for (int warm = 0; warm < 8; warm++) page.IsEntryRejected(entry);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 2000; index++) page.IsEntryRejected(entry);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(2009, lookups);
+        Assert.True(allocated < 16 * 1024, "A query of an unchanged entry must not allocate: " + allocated + " bytes over 2000 queries.");
+    });
+
+    [Fact]
+    public void TheDeletionMarkIsAskedAtABindOnThePagesReportAndWhenTheTileReturnsToTheTree() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryEntry entry = Entry("a.png") with { Directory = QualifiedDirectory(), Sha256 = new string('d', 64) };
+        MediaLibraryTileRow row = Row(entry);
+        bool marked = false;
+        int asks = 0;
+        MediaLibraryTileView view = new() { IsRejected = _ => { asks++; return marked; }, DataContext = row };
+        Assert.Equal(1, asks);
+        Assert.False(view.Badges.State.Rejected);
+        for (int index = 0; index < 5; index++) view.RefreshQueueBadge();
+        Assert.Equal(1, asks); // a refresh of something else (the queue, a caption part) keeps the known answer
+
+        // The answer stays until the page reports a change; the report asks again and the badge and the name follow.
+        marked = true;
+        view.RefreshQueueBadge();
+        Assert.Equal(1, asks);
+        Assert.False(view.Badges.State.Rejected);
+        view.RefreshRejectBadge();
+        Assert.Equal(2, asks);
+        Assert.True(view.Badges.State.Rejected);
+        Assert.Contains(Texts.T("gallery.deleteMark.badge"), AutomationProperties.GetName(view));
+
+        // Another row is another bind.
+        view.DataContext = Row(Entry("b.png") with { Directory = QualifiedDirectory(), Sha256 = new string('e', 64) });
+        Assert.Equal(3, asks);
+
+        // A tile that left the tree may have missed the page's report: back in the tree it asks again before it shows the old mark.
+        Border host = new();
+        Window window = new() { Width = 500, Height = 400, Content = host };
+        try
+        {
+            window.Show();
+            view.DataContext = row;
+            Assert.Equal(4, asks);
+            Assert.True(view.Badges.State.Rejected);
+            host.Child = view; // attached: the known answer stays
+            window.UpdateLayout();
+            Assert.Equal(4, asks);
+            Assert.True(view.Badges.State.Rejected);
+            host.Child = null; // left the tree: the page's reports no longer reach it
+            marked = false;
+            host.Child = view; // back: asks again before it shows the old mark
+            window.UpdateLayout();
+            Assert.Equal(5, asks);
+            Assert.False(view.Badges.State.Rejected);
+            Assert.DoesNotContain(Texts.T("gallery.deleteMark.badge"), AutomationProperties.GetName(view));
+        }
+        finally { window.Close(); }
+    });
 }

@@ -95,11 +95,14 @@ public sealed partial class MediaPage
     /// Q3-C: reads whether <paramref name="entry"/> is persistently marked for deletion from the published in-memory index
     /// without touching the disk. For Booru entries, uses the already-evaluated presentation boundary and fails closed while a
     /// boundary refresh is pending so no file I/O runs on the UI thread.
+    /// <para>Astra review UIX-13: the session's lookup resolves the entry's identity itself, once per ask, and answers "no" for an entry
+    /// without one. The page projects no key of its own for a pre-check (it did, and the lookup projected a second one on every refresh of
+    /// every realized tile). A tile asks here once per bind and again when the page reports a change (RefreshRejectBadges); an unchanged
+    /// badge refresh asks nothing.</para>
     /// </summary>
     internal bool IsEntryRejected(MediaLibraryEntry entry)
     {
-        if (_lifetime.IsCancellationRequested || !RejectsWired || ReadMediaRejectRevision!() == null
-            || MediaRejectStore.KeyOf(entry) == null)
+        if (_lifetime.IsCancellationRequested || !RejectsWired || ReadMediaRejectRevision!() == null)
             return false;
         bool isBooru = entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread);
         MediaContentBoundary? boundary = isBooru

@@ -313,6 +313,34 @@ public sealed class MediaRejectWorkflowTests
         }, duplicateBytes: true);
 
     [Fact]
+    public void AnUnchangedTileBadgeRefreshAllocatesNothingThroughTheSessionsRejectLookup() =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page, session) =>
+        {
+            // Astra review UIX-13: the real path, end to end. The tile asks the page (IsEntryRejected), the page asks the session's lookup.
+            // Each refresh of a realized tile used to project the entry's identity twice (the page's pre-check and the lookup).
+            await window.MediaRejectsLoadTaskForTests;
+            MediaLibraryTileView tile = Assert.Single(page.Grid.GetRealizedContainers()
+                .SelectMany(container => container.GetVisualDescendants().OfType<MediaLibraryTileView>()));
+            MediaLibraryEntry entry = Assert.Single(page.ShownEntries);
+            Assert.False(tile.Badges.State.Rejected);
+
+            // The shell's path after a commit (MainWindow.NotifyMediaRejectsChanged → MediaPage.RefreshMediaRejects): the realized tile asks again.
+            await session.SetMediaRejectedAsync(entry, true);
+            page.RefreshMediaRejects();
+            Assert.True(tile.Badges.State.Rejected);
+            Assert.Contains("Marked for deletion", tile.BadgeDescription, StringComparison.Ordinal);
+
+            string sentence = tile.BadgeDescription;
+            for (int warm = 0; warm < 8; warm++) tile.RefreshQueueBadge();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int index = 0; index < 2000; index++) tile.RefreshQueueBadge();
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Same(sentence, tile.BadgeDescription);
+            Assert.True(allocated < 16 * 1024, "2000 unchanged badge refreshes through the session's reject lookup allocated " + allocated + " bytes.");
+            Assert.True(tile.Badges.State.Rejected);
+        });
+
+    [Fact]
     public void HiddenBooruPostNeverAppearsOrLeaksCountsInReviewFilter() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
