@@ -33,7 +33,14 @@ internal sealed class GalleryDecisionRow : StackPanel
     private readonly TextBlock _error = new() { Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Grid _group = new()
     {
-        ColumnDefinitions = new ColumnDefinitions("Auto,8,Auto,8,Auto"),
+        ColumnDefinitions = new ColumnDefinitions
+        {
+            new(GridLength.Auto),
+            new(WorkspaceMetrics.Space8, GridUnitType.Pixel),
+            new(GridLength.Auto),
+            new(WorkspaceMetrics.Space8, GridUnitType.Pixel),
+            new(GridLength.Auto)
+        },
         HorizontalAlignment = HorizontalAlignment.Left
     };
     private readonly TextBlock _favoriteLabel = new() { Classes = { "panel-action-label" }, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
@@ -54,12 +61,12 @@ internal sealed class GalleryDecisionRow : StackPanel
         _popover = !compact;
         _sidebar = sidebar;
         _keyboardRating = !sidebar || keyboardInSidebar;
-        Spacing = 4;
+        Spacing = WorkspaceMetrics.Space4;
         _group.Children.Add(_bar);
         FavoriteVisible = favorite;
         _favorite.Name = name + "Favorite"; _clear.Name = name + "RatingClear"; _group.Name = name + "Rating";
         _favorite.IsThreeState = true;
-        _favoriteContent = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8,
+        _favoriteContent = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8,
             Children = { FavoriteStar.Create(false, FavoriteGlyphSize), _favoriteLabel } };
         Grid.SetColumn(_favoriteLabel, 1);
         _favorite.Content = _favoriteContent;
@@ -108,15 +115,19 @@ internal sealed class GalleryDecisionRow : StackPanel
         double labelWidth = new FormattedText(_favoriteLabel.Text ?? "", Texts.Culture, FlowDirection,
             new Typeface(_favoriteLabel.FontFamily, _favoriteLabel.FontStyle, _favoriteLabel.FontWeight),
             _favoriteLabel.FontSize, _favoriteLabel.Foreground).Width;
-        double favoriteWidth = 2 + 24 + FavoriteGlyphSize + 8 + Math.Ceiling(labelWidth);
-        const double galleryLabelWidth = 320 - 2 * WorkspaceMetrics.SectionInset - 2;
-        bool labelFits = availableSize.Width >= width * _stars.Length + 48 + favoriteWidth
+        double labelPadding = _gallerySidebarChrome ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space12;
+        double labelGap = _gallerySidebarChrome ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
+        double favoriteWidth = 2 + 2 * labelPadding + FavoriteGlyphSize + labelGap + Math.Ceiling(labelWidth);
+        const double galleryLabelWidth = Config.GalleryPanelWidthDefault
+            - 2 * WorkspaceMetrics.SectionInset - WorkspaceMetrics.PanelScrollGutter - 2;
+        const double clearWidthWithGaps = WorkspaceMetrics.InputHeight + 2 * WorkspaceMetrics.Space8;
+        bool labelFits = availableSize.Width >= width * _stars.Length + clearWidthWithGaps + favoriteWidth
             && (!_gallerySidebarChrome || availableSize.Width >= galleryLabelWidth);
         _favoriteLabel.IsVisible = labelFits;
-        _favoriteContent.ColumnSpacing = labelFits ? 8 : 0;
+        _favoriteContent.ColumnSpacing = labelFits ? labelGap : 0;
         _favorite.Width = labelFits ? favoriteWidth : WorkspaceMetrics.InputHeight;
-        _favorite.Padding = new Thickness(labelFits ? 12 : 0, 0);
-        _group.ColumnDefinitions[3].Width = new GridLength(FavoriteVisible ? 8 : 0);
+        _favorite.Padding = new Thickness(labelFits ? labelPadding : 0, 0);
+        _group.ColumnDefinitions[3].Width = new GridLength(FavoriteVisible ? WorkspaceMetrics.Space8 : 0);
         _starOffset.X = (_starGlyphSize - width) / 2;
         foreach (ToggleButton star in _stars)
         {
