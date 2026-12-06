@@ -438,6 +438,41 @@ public sealed class BackgroundPolicySettingsTests
     }
 
     [Theory]
+    [InlineData(nameof(Config.CompletedMediaVerificationReadMiBPerMinute))]
+    [InlineData(nameof(Config.FolderSourceHashReadMiBPerMinute))]
+    public void ReadBudgetRowsUseThePerMinuteUnitInTheirAccessibleHelp(string name) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        try
+        {
+            Texts.SetLanguage("en");
+            SettingsEditor editor = new(new Config()) { IsAvailable = true };
+            try
+            {
+                NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
+                    control => AutomationProperties.GetAutomationId(control) == name + "Input");
+                foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
+                {
+                    Texts.SetLanguage(language);
+                    string unit = Texts.T("settings.unitMiBPerMinute");
+                    Assert.False(string.IsNullOrWhiteSpace(unit));
+                    string help = AutomationProperties.GetHelpText(input) ?? string.Empty;
+                    Assert.StartsWith(unit + ". ", help, StringComparison.Ordinal);
+                    Assert.False(help.StartsWith(Texts.T("settings.unitMiB") + ". ", StringComparison.Ordinal),
+                        $"[{language}] {name} still used settings.unitMiB instead of settings.unitMiBPerMinute: {help}");
+                }
+            }
+            finally { editor.EndLifetime(); }
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+        }
+    });
+
+    [Theory]
     [InlineData("settings.unitMilliseconds")]
     [InlineData("settings.unitMiBPerMinute")]
     [InlineData("settings.downloads.performanceTitle")]

@@ -11,6 +11,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Stats;
 
 namespace MeowChan;
 
@@ -228,8 +229,200 @@ public partial class SettingsEditor
             Number(PerfExportMinutesInput, () => PerfExportMinutes, value => PerfExportMinutes = value, config => config.PerfExportMinutes),
             Text(DownloadPathInput, () => DownloadPath, value => DownloadPath = value, config => config.DownloadPath),
             Text(ExportFilenameTemplateInput, () => ExportFilenameTemplate, value => ExportFilenameTemplate = value, config => config.ExportFilenameTemplate),
-    }.Concat(BooruListDefaults()).Concat(BoardSuggestionDefaults()).Concat(CatalogLimitDefaults())
+    }
+        .Concat(InterfaceDefaults())
+        .Concat(ReaderDefaults())
+        .Concat(ViewerDefaults())
+        .Concat(TaggingDefaults())
+        .Concat(TagQueueDefaults())
+        .Concat(FolderSourceDefaults())
+        .Concat(LimitsDefaults())
+        .Concat(QuickTagDefaults())
+        .Concat(StatisticsDefaults())
+        .Concat(BooruListDefaults())
+        .Concat(BoardSuggestionDefaults())
+        .Concat(CatalogLimitDefaults())
         .ToDictionary(setting => setting.Input, StringComparer.Ordinal);
+
+    private IEnumerable<DefaultSetting> InterfaceDefaults()
+    {
+        yield return new(LanguageInput.Name!,
+            config => string.Equals(SelectedLanguage?.Code, config.Language, StringComparison.OrdinalIgnoreCase),
+            config => SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, config.Language, StringComparison.OrdinalIgnoreCase)) ?? SelectedLanguage);
+        yield return Flag(ShowBooruActionsInput, () => ShowBooruActions, value => ShowBooruActions = value, config => config.ShowBooruTools);
+        yield return Flag(ShrinkWindowForBarebonesInput, () => ShrinkWindowForBarebones, value => ShrinkWindowForBarebones = value, config => config.ShrinkWindowForBarebones);
+        yield return new(HeaderTaglineFixedIdInput.Name!,
+            config => string.Equals(SelectedHeaderTaglineFixed?.Value, ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId)?.Value, StringComparison.Ordinal),
+            config => SelectedHeaderTaglineFixed = ResolveHeaderTaglineFixedChoice(config.HeaderTaglineFixedId) ?? SelectedHeaderTaglineFixed);
+        yield return Flag(StatsHeaderMonitorInput, () => StatsHeaderMonitorShown, value => StatsHeaderMonitorShown = value, config => !IoStatsDisplay.HeaderIsOff(config.StatsHeaderGraph));
+    }
+
+    private IEnumerable<DefaultSetting> ReaderDefaults()
+    {
+        yield return Number(ReaderThumbnailWidthInput, () => ReaderThumbnailWidth, value => ReaderThumbnailWidth = value, config => config.ReaderThumbnailWidth);
+        yield return Choice(ReaderDateStyleInput, () => SelectedReaderDateStyle?.Value,
+            value => SelectedReaderDateStyle = Choice(ReaderDateStyleChoices, value) ?? SelectedReaderDateStyle, config => config.ReaderDateStyle);
+        yield return Choice(ReaderSpoilersInput, () => SelectedReaderSpoilers?.Value,
+            value => SelectedReaderSpoilers = Choice(ReaderSpoilersChoices, value) ?? SelectedReaderSpoilers, config => config.ReaderSpoilers);
+        yield return Number(ReaderFoldLinesInput, () => ReaderFoldLines, value => ReaderFoldLines = value, config => config.ReaderFoldLines);
+        yield return Number(ReaderPreviewLinesInput, () => ReaderPreviewLines, value => ReaderPreviewLines = value, config => config.ReaderPreviewLines);
+        yield return Number(ReaderPreviewDelayMsInput, () => ReaderPreviewDelayMs, value => ReaderPreviewDelayMs = value, config => config.ReaderPreviewDelayMs);
+        yield return Number(ReaderReplyStepInput, () => ReaderReplyStep, value => ReaderReplyStep = value, config => config.ReaderReplyStep);
+        yield return Number(ReaderReplyLinesInput, () => ReaderReplyLines, value => ReaderReplyLines = value, config => config.ReaderReplyLines);
+        yield return Number(ReaderThreadingDepthInput, () => ReaderThreadingDepth, value => ReaderThreadingDepth = value, config => config.ReaderThreadingDepth);
+        yield return Flag(ReaderTextlessLargeImagesInput, () => ReaderTextlessLargeImages, value => ReaderTextlessLargeImages = value, config => config.ReaderTextlessLargeImages);
+        yield return Number(ReaderTextlessMediaWidthInput, () => ReaderTextlessMediaWidth, value => ReaderTextlessMediaWidth = value, config => config.ReaderTextlessMediaWidth);
+        yield return Flag(ReaderFocusedMediaEnlargeInput, () => ReaderFocusedMediaEnlarge, value => ReaderFocusedMediaEnlarge = value, config => config.ReaderFocusedMediaEnlarge);
+        yield return Number(ReaderFocusedMediaScalePercentInput, () => ReaderFocusedMediaScalePercent, value => ReaderFocusedMediaScalePercent = value, config => config.ReaderFocusedMediaScalePercent);
+        yield return Flag(ReaderHoverEnlargeInput, () => ReaderHoverEnlarge, value => ReaderHoverEnlarge = value, config => config.ReaderHoverEnlarge);
+        yield return Number(ReaderHoverEnlargeSizeInput, () => ReaderHoverEnlargeSize, value => ReaderHoverEnlargeSize = value, config => config.ReaderHoverEnlargeSize);
+        yield return Number(ReaderHoverEnlargeDelayMsInput, () => ReaderHoverEnlargeDelayMs, value => ReaderHoverEnlargeDelayMs = value, config => config.ReaderHoverEnlargeDelayMs);
+        yield return Flag(ReaderMediaSidebarInput, () => ReaderMediaSidebar, value => ReaderMediaSidebar = value, config => config.ReaderMediaSidebar);
+        yield return Choice(ReaderMediaSidebarScopeInput, () => SelectedReaderMediaSidebarScope?.Value,
+            value => SelectedReaderMediaSidebarScope = Choice(ReaderMediaSidebarScopeChoices, value) ?? SelectedReaderMediaSidebarScope, config => config.ReaderMediaSidebarScope);
+        yield return Choice(ReaderMediaSidebarSideInput, () => SelectedReaderMediaSidebarSide?.Value,
+            value => SelectedReaderMediaSidebarSide = Choice(ReaderMediaSidebarSideChoices, value) ?? SelectedReaderMediaSidebarSide, config => config.ReaderMediaSidebarSide);
+        yield return Number(ReaderMediaSidebarWidthInput, () => ReaderMediaSidebarWidth, value => ReaderMediaSidebarWidth = value, config => config.ReaderMediaSidebarWidth);
+        yield return Number(ReaderMediaSidebarMinimumWidthInput, () => ReaderMediaSidebarMinimumWidth, value => ReaderMediaSidebarMinimumWidth = value, config => config.ReaderMediaSidebarMinimumWidth);
+        yield return Choice(ReaderMediaClickInput, () => SelectedReaderMediaClick?.Value,
+            value => SelectedReaderMediaClick = Choice(ReaderMediaClickChoices, value) ?? SelectedReaderMediaClick, config => ReaderMediaClickRules.ToKey(config.EffectiveReaderMediaClick));
+        yield return Flag(ReaderInlineVideoAutoplayMutedInput, () => ReaderInlineVideoAutoplayMuted, value => ReaderInlineVideoAutoplayMuted = value, config => config.ReaderInlineVideoAutoplayMuted);
+        yield return Flag(ReaderKeepImagesExpandedInput, () => ReaderKeepImagesExpanded, value => ReaderKeepImagesExpanded = value, config => config.ReaderKeepImagesExpanded);
+        yield return Flag(ReaderSidebarVideoAutoplayInput, () => ReaderSidebarVideoAutoplay, value => ReaderSidebarVideoAutoplay = value, config => config.ReaderSidebarVideoAutoplay);
+        yield return Flag(ReaderSidebarVideoLoopInput, () => ReaderSidebarVideoLoop, value => ReaderSidebarVideoLoop = value, config => config.ReaderSidebarVideoLoop);
+        yield return Flag(ReaderSidebarVideoStartMutedInput, () => ReaderSidebarVideoStartMuted, value => ReaderSidebarVideoStartMuted = value, config => config.ReaderSidebarVideoStartMuted);
+        yield return Flag(ReaderQuotePreviewAutoplayInput, () => ReaderQuotePreviewAutoplay, value => ReaderQuotePreviewAutoplay = value, config => config.ReaderQuotePreviewAutoplay);
+        yield return Flag(ReaderQuotePreviewMutedInput, () => ReaderQuotePreviewMuted, value => ReaderQuotePreviewMuted = value, config => config.ReaderQuotePreviewMuted);
+        yield return Number(ReaderInlineVideoMaxPlayersInput, () => ReaderInlineVideoMaxPlayers, value => ReaderInlineVideoMaxPlayers = value, config => config.ReaderInlineVideoMaxPlayers);
+        yield return Number(ReaderInlineVideoMaxFileMiBInput, () => ReaderInlineVideoMaxFileMiB, value => ReaderInlineVideoMaxFileMiB = value, config => config.ReaderInlineVideoMaxFileMiB);
+        yield return Number(ReaderMediaStripLimitInput, () => ReaderMediaStripLimit, value => ReaderMediaStripLimit = value, config => config.ReaderMediaStripLimit);
+        yield return Flag(ReaderMediaGridInput, () => ReaderMediaGrid, value => ReaderMediaGrid = value, config => config.ReaderMediaGrid);
+        yield return Number(ReaderMediaGridTextLimitInput, () => ReaderMediaGridTextLimit, value => ReaderMediaGridTextLimit = value, config => config.ReaderMediaGridTextLimit);
+        yield return Number(ReaderPreviewPrefetchPostsInput, () => ReaderPreviewPrefetchPosts, value => ReaderPreviewPrefetchPosts = value, config => config.ReaderPreviewPrefetchPosts);
+        yield return Number(ReaderPreviewSizeMemoryInput, () => ReaderPreviewSizeMemory, value => ReaderPreviewSizeMemory = value, config => config.ReaderPreviewSizeMemory);
+        yield return Choice(GalleryFitUpscaleInput, () => SelectedGalleryFitUpscale?.Value,
+            value => SelectedGalleryFitUpscale = Choice(GalleryFitUpscaleChoices, value) ?? SelectedGalleryFitUpscale, config => config.GalleryFitUpscaleLimited ? "Limited" : "Unlimited");
+        yield return Number(GalleryFitMaxUpscalePercentInput, () => GalleryFitMaxUpscalePercent, value => GalleryFitMaxUpscalePercent = value, config => config.GalleryFitMaxUpscalePercent);
+        yield return Number(GalleryMaxZoomPercentInput, () => GalleryMaxZoomPercent, value => GalleryMaxZoomPercent = value, config => config.GalleryMaxZoomPercent);
+        yield return Number(ReadingHistoryLimitInput, () => ReadingHistoryLimit, value => ReadingHistoryLimit = value, config => config.ReadingHistoryLimit);
+        yield return Number(ReadingHistoryMenuEntriesInput, () => ReadingHistoryMenuEntries, value => ReadingHistoryMenuEntries = value, config => config.ReadingHistoryMenuEntries);
+    }
+
+    private IEnumerable<DefaultSetting> ViewerDefaults()
+    {
+        yield return Choice(GalleryPlaybackModeInput, () => SelectedGalleryPlaybackMode?.Value,
+            value => SelectedGalleryPlaybackMode = Choice(GalleryPlaybackModeChoices, value) ?? SelectedGalleryPlaybackMode, config => GalleryPlaybackPreferences.FromConfig(config).Mode.ToString());
+        yield return Choice(GallerySlideshowVideoRuleInput, () => SelectedGallerySlideshowVideoRule?.Value,
+            value => SelectedGallerySlideshowVideoRule = Choice(GallerySlideshowVideoRuleChoices, value) ?? SelectedGallerySlideshowVideoRule, config => GalleryPlaybackPreferences.FromConfig(config).VideoRule.ToString());
+        yield return Number(GallerySlideshowVideoSecondsInput, () => GallerySlideshowVideoSeconds, value => GallerySlideshowVideoSeconds = value, config => GalleryPlaybackPreferences.FromConfig(config).VideoSeconds);
+        yield return Number(GallerySlideshowVideoRepeatsInput, () => GallerySlideshowVideoRepeats, value => GallerySlideshowVideoRepeats = value, config => GalleryPlaybackPreferences.FromConfig(config).VideoRepeats);
+        yield return Flag(GalleryVideoRepeatInput, () => GalleryVideoRepeat, value => GalleryVideoRepeat = value, config => GalleryPlaybackPreferences.FromConfig(config).VideoRepeat);
+        yield return Number(GalleryVideoSeekStepSecondsInput, () => GalleryVideoSeekStepSeconds, value => GalleryVideoSeekStepSeconds = value, config => config.GalleryVideoSeekStepSeconds);
+        yield return Flag(GalleryMediaFocusInput, () => GalleryMediaFocus, value => GalleryMediaFocus = value, config => GalleryPlaybackPreferences.FromConfig(config).MediaFocus);
+        yield return Flag(GalleryOverlayControlsInput, () => GalleryOverlayControls, value => GalleryOverlayControls = value, config => GalleryPlaybackPreferences.FromConfig(config).OverlayControls);
+        yield return Flag(GalleryOverlayPostContextInput, () => GalleryOverlayPostContext, value => GalleryOverlayPostContext = value, config => GalleryPlaybackPreferences.FromConfig(config).OverlayPostContext);
+        yield return Number(ControlsIdleHideMsInput, () => ControlsIdleHideMs, value => ControlsIdleHideMs = value, config => config.ControlsIdleHideMs);
+        yield return Flag(GalleryFilmstripInput, () => GalleryFilmstrip, value => GalleryFilmstrip = value, config => config.GalleryFilmstrip);
+        yield return Number(GalleryFilmstripHeightInput, () => GalleryFilmstripHeight, value => GalleryFilmstripHeight = value, config => config.GalleryFilmstripHeight);
+        yield return Number(GalleryFilmstripPreloadInput, () => GalleryFilmstripPreload, value => GalleryFilmstripPreload = value, config => config.GalleryFilmstripPreload);
+        yield return Number(MediaBadgeCollapseBelowInput, () => MediaBadgeCollapseBelow, value => MediaBadgeCollapseBelow = value, config => config.MediaBadgeCollapseBelow);
+        yield return Number(MediaBadgeHideBelowInput, () => MediaBadgeHideBelow, value => MediaBadgeHideBelow = value, config => config.MediaBadgeHideBelow);
+        yield return Number(MediaBadgeMaxPerCornerInput, () => MediaBadgeMaxPerCorner, value => MediaBadgeMaxPerCorner = value, config => config.MediaBadgeMaxPerCorner);
+        yield return Number(GalleryStatusDwellMsInput, () => GalleryStatusDwellMs, value => GalleryStatusDwellMs = value, config => config.GalleryStatusDwellMs);
+        yield return Number(GalleryPostTagChipLimitInput, () => GalleryPostTagChipLimit, value => GalleryPostTagChipLimit = value, config => config.GalleryPostTagChipLimit);
+        yield return Number(GalleryFilmstripTileGapInput, () => GalleryFilmstripTileGap, value => GalleryFilmstripTileGap = value, config => config.GalleryFilmstripTileGap);
+        if (_videoAutoplayInput != null)
+            yield return Flag(_videoAutoplayInput, () => VideoAutoplay, value => VideoAutoplay = value, config => config.VideoAutoplay);
+        yield return Flag(VideoStartMutedInput, () => VideoStartMuted, value => VideoStartMuted = value, config => config.VideoStartMuted);
+        yield return Number(VideoVolumeInput, () => VideoVolume, value => VideoVolume = decimal.ToInt32(value!.Value), config => config.VideoVolume);
+    }
+
+    private IEnumerable<DefaultSetting> TaggingDefaults()
+    {
+        yield return Number(TagStampSizeInput, () => TagStampSize, value => TagStampSize = value, config => config.TagStampSize);
+        yield return Number(TagQueueWalkWindowInput, () => TagQueueWalkWindow, value => TagQueueWalkWindow = value, config => config.TagQueueWalkWindow);
+        yield return Number(TagQueueUndoDepthInput, () => TagQueueUndoDepth, value => TagQueueUndoDepth = value, config => config.TagQueueUndoDepth);
+        yield return Number(TaggingCardCountInput, () => TaggingCardCount, value => TaggingCardCount = value, config => config.TaggingCardCount);
+        yield return Flag(TaggingCardsDefaultInput, () => TaggingCardsDefault, value => TaggingCardsDefault = value, config => config.TaggingCardsDefault);
+        yield return Choice(TaggingCard1Input, () => SelectedTaggingCard1?.Value,
+            value => SelectedTaggingCard1 = Choice(TaggingCardChoices, value) ?? SelectedTaggingCard1, config => TaggingSettings.CardSlotIds(config)[0]);
+        yield return Choice(TaggingCard2Input, () => SelectedTaggingCard2?.Value,
+            value => SelectedTaggingCard2 = Choice(TaggingCardChoices, value) ?? SelectedTaggingCard2, config => TaggingSettings.CardSlotIds(config)[1]);
+        yield return Choice(TaggingCard3Input, () => SelectedTaggingCard3?.Value,
+            value => SelectedTaggingCard3 = Choice(TaggingCardChoices, value) ?? SelectedTaggingCard3, config => TaggingSettings.CardSlotIds(config)[2]);
+        yield return Choice(TaggingCard4Input, () => SelectedTaggingCard4?.Value,
+            value => SelectedTaggingCard4 = Choice(TaggingCardChoices, value) ?? SelectedTaggingCard4, config => TaggingSettings.CardSlotIds(config)[3]);
+        yield return Choice(TaggingCard5Input, () => SelectedTaggingCard5?.Value,
+            value => SelectedTaggingCard5 = Choice(TaggingCardChoices, value) ?? SelectedTaggingCard5, config => TaggingSettings.CardSlotIds(config)[4]);
+    }
+
+    private IEnumerable<DefaultSetting> TagQueueDefaults()
+    {
+        yield return Number(BooruRetryAfterCooldownHoursInput, () => BooruRetryAfterCooldownHours, value => BooruRetryAfterCooldownHours = value, config => config.BooruRetryAfterCooldownHours);
+        yield return Number(ProfileRegistryLimitInput, () => ProfileRegistryLimit, value => ProfileRegistryLimit = value, config => config.ProfileRegistryLimit);
+        yield return Number(PostFilterRuleLimitInput, () => PostFilterRuleLimit, value => PostFilterRuleLimit = value, config => config.PostFilterRuleLimit);
+        yield return Number(HiddenPostLimitInput, () => HiddenPostLimit, value => HiddenPostLimit = value, config => config.HiddenPostLimit);
+        yield return Number(TagQueueLimitInput, () => TagQueueLimit, value => TagQueueLimit = value, config => config.TagQueueLimit);
+        yield return Number(TagQueueFileLimitMiBInput, () => TagQueueFileLimitMiB, value => TagQueueFileLimitMiB = value, config => config.TagQueueFileLimitMiB);
+        yield return Number(TagQueueHistoryInput, () => TagQueueHistory, value => TagQueueHistory = value, config => config.TagQueueHistory);
+        yield return Number(TagQueueGroupLimitInput, () => TagQueueGroupLimit, value => TagQueueGroupLimit = value, config => config.TagQueueGroupLimit);
+        yield return Number(TagQueueGroupNameLimitInput, () => TagQueueGroupNameLimit, value => TagQueueGroupNameLimit = value, config => config.TagQueueGroupNameLimit);
+        yield return Number(TagQueueConfirmAboveInput, () => TagQueueConfirmAbove, value => TagQueueConfirmAbove = value, config => config.TagQueueConfirmAbove);
+        yield return Number(MediaTagListTopInput, () => MediaTagListTop, value => MediaTagListTop = value, config => config.MediaTagListTop);
+        yield return Number(BooruResultTagsShownInput, () => BooruResultTagsShown, value => BooruResultTagsShown = value, config => config.BooruResultTagsShown);
+        yield return Number(MediaTagListWidthInput, () => MediaTagListWidth, value => MediaTagListWidth = value, config => MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode).TagListWidth);
+        yield return Number(MediaPanelWidthInput, () => MediaPanelWidth, value => MediaPanelWidth = value, config => MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode).PanelWidth);
+        yield return Number(MediaPanelMinimumPageWidthInput, () => MediaPanelMinimumPageWidth, value => MediaPanelMinimumPageWidth = value, config => config.MediaPanelMinimumPageWidth);
+    }
+
+    private IEnumerable<DefaultSetting> FolderSourceDefaults()
+    {
+        yield return Number(FolderSourceMaxFilesInput, () => FolderSourceMaxFiles, value => FolderSourceMaxFiles = value, config => config.FolderSourceMaxFiles);
+        yield return Number(FolderSourceMaxRootsInput, () => FolderSourceMaxRoots, value => FolderSourceMaxRoots = value, config => config.FolderSourceMaxRoots);
+        yield return Number(FolderSourceHashParallelismInput, () => FolderSourceHashParallelism, value => FolderSourceHashParallelism = value, config => config.FolderSourceHashParallelism);
+        yield return Number(FolderSourceHashMaxFileGiBInput, () => FolderSourceHashMaxFileGiB, value => FolderSourceHashMaxFileGiB = value, config => config.FolderSourceHashMaxFileGiB);
+        yield return Flag(FolderSourceBackgroundHashingInput, () => FolderSourceBackgroundHashing, value => FolderSourceBackgroundHashing = value, config => config.FolderSourceBackgroundHashing);
+        yield return Number(FolderSourceRescanMinutesInput, () => FolderSourceRescanMinutes, value => FolderSourceRescanMinutes = value, config => config.FolderSourceRescanMinutes);
+        yield return Number(FolderSourceCatalogLimitMiBInput, () => FolderSourceCatalogLimitMiB, value => FolderSourceCatalogLimitMiB = value, config => config.FolderSourceCatalogLimitMiB);
+        yield return Number(FolderSourceGalleryHashWindowInput, () => FolderSourceGalleryHashWindow, value => FolderSourceGalleryHashWindow = value, config => config.FolderSourceGalleryHashWindow);
+    }
+
+    private IEnumerable<DefaultSetting> LimitsDefaults()
+    {
+        yield return Number(ArchiveTagFilterTagsPerListInput, () => ArchiveTagFilterTagsPerList, value => ArchiveTagFilterTagsPerList = value, config => config.ArchiveTagFilterTagsPerList);
+        yield return Number(UrlTextExportLimitMiBInput, () => UrlTextExportLimitMiB, value => UrlTextExportLimitMiB = value, config => config.UrlTextExportLimitMiB);
+        yield return Number(ExportHistorySizeMiBInput, () => ExportHistorySizeMiB, value => ExportHistorySizeMiB = value, config => config.ExportHistorySizeMiB);
+        yield return Number(ExportHistoryEntryLimitInput, () => ExportHistoryEntryLimit, value => ExportHistoryEntryLimit = value, config => config.ExportHistoryEntryLimit);
+        yield return Number(BoardAdmissionSizeMiBInput, () => BoardAdmissionSizeMiB, value => BoardAdmissionSizeMiB = value, config => config.BoardAdmissionSizeMiB);
+        yield return Number(SlashTagSuggestionCountInput, () => SlashTagSuggestionCount, value => SlashTagSuggestionCount = value, config => config.SlashTagSuggestionCount);
+        yield return Number(VideoScrubCacheLimitMiBInput, () => VideoScrubCacheLimitMiB, value => VideoScrubCacheLimitMiB = value, config => config.VideoScrubCacheLimitMiB);
+    }
+
+    private IEnumerable<DefaultSetting> QuickTagDefaults()
+    {
+        yield return Number(QuickTagSuggestionCountInput, () => QuickTagSuggestionCount, value => QuickTagSuggestionCount = value, config => config.QuickTagSuggestionCount);
+        yield return Number(QuickTagPanelSuggestionLimitInput, () => QuickTagPanelSuggestionLimit, value => QuickTagPanelSuggestionLimit = value, config => config.QuickTagPanelSuggestionLimit);
+        yield return Number(QuickTagRecentCountInput, () => QuickTagRecentCount, value => QuickTagRecentCount = value, config => config.QuickTagRecentCount);
+        yield return Number(QuickTagUndoDepthInput, () => QuickTagUndoDepth, value => QuickTagUndoDepth = value, config => config.QuickTagUndoDepth);
+        yield return Number(QuickTagNeighbourScanInput, () => QuickTagNeighbourScan, value => QuickTagNeighbourScan = value, config => config.QuickTagNeighbourScan);
+        yield return Number(QuickTagFilenameTokensInput, () => QuickTagFilenameTokens, value => QuickTagFilenameTokens = value, config => config.QuickTagFilenameTokens);
+        yield return Number(QuickTagSourceTagsPerMediumInput, () => QuickTagSourceTagsPerMedium, value => QuickTagSourceTagsPerMedium = value, config => config.QuickTagSourceTagsPerMedium);
+        yield return Number(QuickTagMarkedMediaLimitInput, () => QuickTagMarkedMediaLimit, value => QuickTagMarkedMediaLimit = value, config => config.QuickTagMarkedMediaLimit);
+    }
+
+    private IEnumerable<DefaultSetting> StatisticsDefaults()
+    {
+        yield return Flag(StatsHeaderIconsInput, () => StatsHeaderIcons, value => StatsHeaderIcons = value, config => config.StatsHeaderIcons);
+        yield return Number(StatsSampleIntervalMsInput, () => StatsSampleIntervalMs, value => StatsSampleIntervalMs = value, config => config.StatsSampleIntervalMs);
+        yield return Number(StatsHistorySamplesInput, () => StatsHistorySamples, value => StatsHistorySamples = value, config => config.StatsHistorySamples);
+        yield return Flag(StatsTrayTooltipInput, () => StatsTrayTooltip, value => StatsTrayTooltip = value, config => config.StatsTrayTooltip);
+        yield return Number(StatsBackgroundIntervalMsInput, () => StatsBackgroundIntervalMs, value => StatsBackgroundIntervalMs = value, config => config.StatsBackgroundIntervalMs);
+        yield return Flag(StatsTrayMenuInput, () => StatsTrayMenu, value => StatsTrayMenu = value, config => config.StatsTrayMenu);
+        yield return Flag(StatsPersistInput, () => StatsPersist, value => StatsPersist = value, config => config.StatsPersist);
+        yield return Number(StatsRetentionDaysInput, () => StatsRetentionDays, value => StatsRetentionDays = value, config => config.StatsRetentionDays);
+        yield return Number(StatsPersistIntervalMinutesInput, () => StatsPersistIntervalMinutes, value => StatsPersistIntervalMinutes = value, config => config.StatsPersistIntervalMinutes);
+        yield return Number(StatsMaxSourcesInput, () => StatsMaxSources, value => StatsMaxSources = value, config => config.StatsMaxSources);
+    }
 
     /// <summary>The names of the inputs that can be reset (tests check that each one is an input of this page).</summary>
     internal IReadOnlyCollection<string> ResettableInputNames => DefaultSettings().Keys;

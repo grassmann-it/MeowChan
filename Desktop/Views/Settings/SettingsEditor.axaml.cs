@@ -111,6 +111,7 @@ namespace MeowChan
         private SettingsChoice? _selectedReadingFontSize;
         private SettingsChoice? _selectedReaderPostWidth;
         private bool _videoAutoplay;
+        private readonly ToggleSwitch? _videoAutoplayInput;
         private bool _videoStartMuted;
         private int _videoVolume;
         private bool _showShortcutHelp;
@@ -242,6 +243,8 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(config);
             InitializeComponent();
+            _videoAutoplayInput = VideoAutoplayFieldLabel.FindLogicalAncestorOfType<Grid>()?.Children.OfType<ToggleSwitch>().FirstOrDefault();
+            if (_videoAutoplayInput != null) _videoAutoplayInput.Name = "VideoAutoplayInput";
             MarketplaceSettingsRow.IsVisible = _marketplaceEnabled;
             SettingsLocalTaggerLimits.IsVisible = _localTaggerEnabled;
             InitializeBooruListFields();
@@ -335,6 +338,7 @@ namespace MeowChan
             ResetNumber(ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource!.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB!.Value);
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
+            ResetNumber(VideoVolumeInput, VideoVolume);
             InitializeWorkViews();
 
             Texts.Changed += OnLanguageChanged;
@@ -955,6 +959,7 @@ namespace MeowChan
             ResetNumber(ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource!.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB!.Value);
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
+            ResetNumber(VideoVolumeInput, VideoVolume);
             ResetGroupBaselines();
 
             SetErrorMessage(null);
@@ -1580,6 +1585,7 @@ namespace MeowChan
             ResetNumber(ParallelDownloadsPerSourceInput, ParallelDownloadsPerSource!.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB!.Value);
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
+            ResetNumber(VideoVolumeInput, VideoVolume);
             ResetGroupBaselines();
 
         }
