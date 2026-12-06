@@ -80,7 +80,7 @@ public sealed class BooruClosedTabTests
         });
 
     [Fact]
-    public async Task HistoryIsOneEntryAndStaysInMemoryWhileAtCapacity()
+    public async Task HistoryIsMultiLevelLifoAndStaysInMemoryWhileAtCapacity()
     {
         BooruUiHarness harness = new();
         harness.Serve();
@@ -96,6 +96,7 @@ public sealed class BooruClosedTabTests
         Assert.True(tabs.Close(cat));
         BooruTabPosition position = new(200, "101");
         Assert.True(tabs.Close(dog, position));
+        Assert.Equal(2, tabs.ClosedTabCount);
 
         Assert.Equal("bird", Assert.Single(tabs.CaptureTargets().Tabs)!.Query);
         using BooruSearchModel nextSession = new(harness.Search, harness.Queue, harness.Previews, harness.Clock);
@@ -107,14 +108,117 @@ public sealed class BooruClosedTabTests
         limit = 2;
         Assert.Null(tabs.ReopenLast());
         Assert.True(tabs.HasClosedTab);
+        Assert.Equal(2, tabs.ClosedTabCount);
         limit = 3;
-        var reopened = Assert.IsType<(int Id, BooruTabPosition? Position, bool Refresh)>(tabs.ReopenLast());
-        Assert.Equal(position, reopened.Position);
-        Assert.False(reopened.Refresh);
+        var reopenedDog = Assert.IsType<(int Id, BooruTabPosition? Position, bool Refresh)>(tabs.ReopenLast());
+        Assert.Equal(position, reopenedDog.Position);
+        Assert.False(reopenedDog.Refresh);
         Assert.Equal("dog", search.View.ExecutedQuery);
         Assert.Contains(bird, tabs.Ids);
+        Assert.Equal(1, tabs.ClosedTabCount);
+        Assert.Null(tabs.ReopenLast());
+        Assert.True(tabs.HasClosedTab);
+
+        limit = 4;
+        var reopenedCat = Assert.IsType<(int Id, BooruTabPosition? Position, bool Refresh)>(tabs.ReopenLast());
+        Assert.False(reopenedCat.Refresh);
+        Assert.Equal("cat", search.View.ExecutedQuery);
+        Assert.Equal(0, tabs.ClosedTabCount);
+        Assert.False(tabs.HasClosedTab);
         Assert.Null(tabs.ReopenLast());
     }
+
+    [Fact]
+    public async Task ClosedTabsDepthLimitsStackAndDropsOldestEntry()
+    {
+        BooruUiHarness harness = new();
+        harness.Serve();
+        using BooruSearchModel search = new(harness.Search, harness.Queue, harness.Previews, harness.Clock);
+        int depth = 2;
+        BooruSearchTabs tabs = new(search, () => 6, () => depth);
+        await BooruTestSupport.SearchAsync(search, "cat");
+        int cat = Assert.Single(tabs.Ids);
+        int dog = tabs.Add(copyCurrent: false);
+        await BooruTestSupport.SearchAsync(search, "dog");
+        int bird = tabs.Add(copyCurrent: false);
+        await BooruTestSupport.SearchAsync(search, "bird");
+        int fox = tabs.Add(copyCurrent: false);
+        await BooruTestSupport.SearchAsync(search, "fox");
+
+        Assert.True(tabs.Close(cat));
+        Assert.True(tabs.Close(dog));
+        Assert.True(tabs.Close(bird));
+        Assert.Equal(2, tabs.ClosedTabCount);
+        Assert.Equal(fox, Assert.Single(tabs.Ids));
+
+        Assert.NotNull(tabs.ReopenLast());
+        Assert.Equal("bird", search.View.ExecutedQuery);
+        Assert.NotNull(tabs.ReopenLast());
+        Assert.Equal("dog", search.View.ExecutedQuery);
+        Assert.Null(tabs.ReopenLast());
+        Assert.False(tabs.HasClosedTab);
+
+        depth = 0;
+        Assert.Equal(Config.BooruClosedTabsDepthMinimum, tabs.ClosedDepth);
+        depth = 999;
+        Assert.Equal(Config.BooruClosedTabsDepthMaximum, tabs.ClosedDepth);
+    }
+
+    [Fact]
+    public void CloseOtherTabsReopensAllClosedTabsInReverseOrder() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruUiHarness harness = new();
+            harness.Serve();
+            using BooruPage page = new(harness.Services);
+            BooruWorkbenchView view = page.View;
+            Window window = new() { Content = page, Width = 1000, Height = 650 };
+            try
+            {
+                window.Show();
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
+                int cat = Assert.Single(view.SearchTabs.Ids);
+                Assert.True(view.TryShowQueryInNewTab("dog"));
+                BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+                Assert.True(view.TryShowQueryInNewTab("bird"));
+                BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+                Settle();
+
+                TabItem catTab = Assert.Single(view.Tabs.Items.OfType<TabItem>(), item => item.Tag is int id && id == cat);
+                catTab.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Apps });
+                MenuItem closeOthers = Assert.Single(catTab.ContextMenu!.Items.OfType<MenuItem>(),
+                    item => Equals(item.Tag, "booru.tabs.closeOthers"));
+                Assert.True(closeOthers.Command!.CanExecute(closeOthers.CommandParameter));
+                closeOthers.Command.Execute(closeOthers.CommandParameter);
+                Settle();
+
+                Assert.Equal([cat], view.SearchTabs.Ids);
+                Assert.Equal(2, view.SearchTabs.ClosedTabCount);
+                Assert.True(view.CanReopenSearchTab);
+
+                view.ReopenSearchTab();
+                Settle();
+                Assert.Equal("bird", page.Model.Search.View.ExecutedQuery);
+                Assert.Equal(1, view.SearchTabs.ClosedTabCount);
+
+                view.ReopenSearchTab();
+                Settle();
+                Assert.Equal("dog", page.Model.Search.View.ExecutedQuery);
+                Assert.Equal(0, view.SearchTabs.ClosedTabCount);
+                Assert.False(view.CanReopenSearchTab);
+            }
+            finally { window.Close(); }
+
+            void Settle()
+            {
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                }
+            }
+        });
 
     [Theory]
     [InlineData(false)]

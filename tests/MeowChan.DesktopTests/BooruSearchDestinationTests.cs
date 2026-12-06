@@ -708,7 +708,9 @@ public sealed class BooruSearchDestinationTests
                 Assert.Equal("plus", IconButtons.KeyOf(plus));
                 Assert.IsAssignableFrom<Control>(plus.Content);
                 Assert.Equal(Texts.T("booru.tabs.new"), AutomationProperties.GetName(plus));
-                Assert.Equal(AutomationProperties.GetName(plus), ToolTip.GetTip(plus));
+                string? newTabShortcut = CommandCatalog.ShortcutTooltipDisplay(BooruWorkbenchView.NewSearchTabCommand, "booru");
+                Assert.NotNull(newTabShortcut);
+                Assert.Equal($"{Texts.T("booru.tabs.new")} · {newTabShortcut}", ToolTip.GetTip(plus));
             }
             Assert.True(scroll.Offset.X > 0);
             Assert.InRange(Center(plus).X, 0, window.ClientSize.Width);

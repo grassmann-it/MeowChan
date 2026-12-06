@@ -7620,6 +7620,17 @@
     "budgets.readerFindMaxHits": "Wyszukiwanie w czytniku: maksymalna liczba trafień",
     "budgets.readerFindMaxHitsHint": "Maksymalna liczba trafień zbieranych przez „Znajdź w wątku” przed zatrzymaniem. Domyślnie: {0}. Zakres: {1}–{2}.",
     "budgets.readerFindMaxTextMiB": "Wyszukiwanie w czytniku: maksymalna ilość tekstu (MiB)",
-    "budgets.readerFindMaxTextMiBHint": "Maksymalny budżet tekstu UTF-16 przeszukiwany przez „Znajdź w wątku” podczas jednego wyszukiwania. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.readerFindMaxTextMiBHint": "Maksymalny budżet tekstu UTF-16 przeszukiwany przez „Znajdź w wątku” podczas jednego wyszukiwania. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "booru.tabs.previous": "Poprzednia karta Booru",
+    "booru.tabs.next": "Następna karta Booru",
+    "booru.tabs.moveLeft": "Przesuń kartę w lewo",
+    "booru.tabs.moveRight": "Przesuń kartę w prawo",
+    "settings.booru.closedTabsDepth": "Zapamiętane zamknięte karty Booru do ponownego otwarcia",
+    "settings.booru.closedTabsDepth.hint": "Maksymalna liczba zamkniętych kart wyszukiwania Booru przechowywanych w tej sesji. Domyślnie: {0} (zakres: {1}–{2}).",
+    "booru.bulk.pageButton": "Pobierz tę stronę",
+    "booru.bulk.pageShort": "Pobierz stronę",
+    "booru.bulk.pageHint": "Dodaje do kolejki wczytane posty z bieżącej strony bez wysyłania nowego zapytania wyszukiwania.",
+    "booru.bulk.pageRunning": "Kolejkowanie strony {0} z „{1}”: sprawdzone posty {2}, w kolejce {3}.",
+    "booru.bulk.pageResult": "Pobieranie strony {0} z „{1}”: posty {2}, w kolejce {3}, już w kolejce {4}, już zapisane {5}, bez oferowanego oryginału {6}, nieudane {7}."
   }
 }

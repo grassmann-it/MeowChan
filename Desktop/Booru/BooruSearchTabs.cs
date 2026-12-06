@@ -10,13 +10,32 @@ namespace MeowChan.Desktop.Booru;
 
 internal sealed record BooruTabPosition(double Offset, string? Cursor);
 
-/// <summary>One closed search in the current desktop session.</summary>
+/// <summary>Closed searches kept for reopening in the current desktop session (LIFO stack).</summary>
 internal sealed class ClosedBooruSearchTab
 {
     internal sealed record Entry(BooruSearchView View, IBooruSearchPort? Source, BooruContentProfileSnapshot? Content,
         string? CustomTitle, bool IsSafebooru, BooruTabPosition? Position, bool HadResults);
 
-    internal Entry? Last { get; set; }
+    private readonly List<Entry> _entries = new();
+
+    internal Entry? Last => _entries.Count > 0 ? _entries[^1] : null;
+    internal int Count => _entries.Count;
+
+    internal void Push(Entry entry, int maximumDepth)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        int limit = Math.Clamp(maximumDepth, Config.BooruClosedTabsDepthMinimum, Config.BooruClosedTabsDepthMaximum);
+        _entries.Add(entry);
+        while (_entries.Count > limit) _entries.RemoveAt(0);
+    }
+
+    internal Entry? Pop()
+    {
+        if (_entries.Count == 0) return null;
+        Entry entry = _entries[^1];
+        _entries.RemoveAt(_entries.Count - 1);
+        return entry;
+    }
 }
 
 /// <summary>Search tabs share one model. Leaving a tab stores its view and entering it restores it without sending a request.</summary>
@@ -26,6 +45,7 @@ internal sealed class BooruSearchTabs
 
     private readonly BooruSearchModel _search;
     private readonly Func<int> _limit;
+    private readonly Func<int> _closedDepth;
     private readonly List<Slot> _slots = new();
     private int _nextId = PrimaryId;
     private int? _activeId;
@@ -42,19 +62,22 @@ internal sealed class BooruSearchTabs
         internal bool IsDeferred { get; set; }
     }
 
-    internal BooruSearchTabs(BooruSearchModel search, Func<int>? limit = null)
+    internal BooruSearchTabs(BooruSearchModel search, Func<int>? limit = null, Func<int>? closedDepth = null)
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _search.EnsureSearchTab = EnsureActive;
         _limit = limit ?? (() => Config.BooruSearchTabsDefault);
+        _closedDepth = closedDepth ?? (() => Config.BooruClosedTabsDepthDefault);
     }
 
     internal ClosedBooruSearchTab ClosedTab { get; set; } = new();
     internal event Action? Changed;
     internal bool HasClosedTab => ClosedTab.Last is not null;
+    internal int ClosedTabCount => ClosedTab.Count;
     internal int? ActiveId => _activeId;
     internal IReadOnlyList<int> Ids => _slots.Where(slot => !slot.IsDeferred).Select(slot => slot.Id).ToArray();
     internal int Limit => Math.Clamp(_limit(), Config.BooruSearchTabsMinimum, Config.BooruSearchTabsMaximum);
+    internal int ClosedDepth => Math.Clamp(_closedDepth(), Config.BooruClosedTabsDepthMinimum, Config.BooruClosedTabsDepthMaximum);
     internal bool CanAdd
     {
         get
@@ -132,7 +155,7 @@ internal sealed class BooruSearchTabs
     {
         if (!CanAdd || ClosedTab.Last is not { } closed) return null;
         (BooruSearchView view, bool refresh) = _search.RevalidateClosedTab(closed);
-        ClosedTab.Last = null;
+        _ = ClosedTab.Pop();
         StoreBeforeAdd(_search.View);
         Slot slot = new(_nextId++)
         {
@@ -210,7 +233,7 @@ internal sealed class BooruSearchTabs
         if (index < 0) return false;
         Slot slot = _slots[index];
         BooruSearchView view = ViewOf(id) ?? _search.NewDefaultSourceView();
-        ClosedTab.Last = _search.CaptureClosedTab(view, slot.CustomTitle, slot.IsSafebooru, position);
+        ClosedTab.Push(_search.CaptureClosedTab(view, slot.CustomTitle, slot.IsSafebooru, position), ClosedDepth);
         _search.CancelBulk(id);
         _slots.RemoveAt(index);
         if (id == _activeId)
@@ -221,6 +244,41 @@ internal sealed class BooruSearchTabs
         }
         else Changed?.Invoke();
         return true;
+    }
+
+    internal bool CanMove(int id, int delta)
+    {
+        if (delta == 0) return false;
+        List<int> visibleIndices = VisibleSlotIndices();
+        int visibleIndex = visibleIndices.FindIndex(slotIndex => _slots[slotIndex].Id == id);
+        if (visibleIndex < 0) return false;
+        int targetVisibleIndex = visibleIndex + delta;
+        return targetVisibleIndex >= 0 && targetVisibleIndex < visibleIndices.Count;
+    }
+
+    internal bool Move(int id, int delta)
+    {
+        if (delta == 0) return false;
+        List<int> visibleIndices = VisibleSlotIndices();
+        int visibleIndex = visibleIndices.FindIndex(slotIndex => _slots[slotIndex].Id == id);
+        if (visibleIndex < 0) return false;
+        int targetVisibleIndex = visibleIndex + delta;
+        if (targetVisibleIndex < 0 || targetVisibleIndex >= visibleIndices.Count) return false;
+        int sourceSlotIndex = visibleIndices[visibleIndex];
+        int targetSlotIndex = visibleIndices[targetVisibleIndex];
+        Slot moved = _slots[sourceSlotIndex];
+        _slots.RemoveAt(sourceSlotIndex);
+        _slots.Insert(targetSlotIndex, moved);
+        Changed?.Invoke();
+        return true;
+    }
+
+    private List<int> VisibleSlotIndices()
+    {
+        List<int> indices = new();
+        for (int index = 0; index < _slots.Count; index++)
+            if (!_slots[index].IsDeferred) indices.Add(index);
+        return indices;
     }
 
     internal BooruSearchTabState CaptureTargets(int tabLimit = Config.BooruSavedTabsMaximum,

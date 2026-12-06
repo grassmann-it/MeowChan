@@ -38,6 +38,7 @@ public partial class MainWindow
         view.FindSimilar = (identity, isCurrent) => FindSimilarBooruPostAsync(view, identity, isCurrent);
         view.ResultTagsShown = () => _session.Config.BooruResultTagsShown;
         view.SearchTabsLimit = () => _session.Config.BooruSearchTabs;
+        view.ClosedTabsDepth = () => _session.Config.BooruClosedTabsDepth;
         view.Model.Search.ReadPagerLimits = () => new(_session.Config.BooruSearchPages, _session.Config.BooruSearchPostsPerPage);
         view.GallerySampleMiB = () => _session.Config.BooruGallerySampleMiB;
         view.GalleryCacheMiB = () => _session.Config.BooruGalleryCacheMiB;

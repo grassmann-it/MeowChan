@@ -7620,6 +7620,17 @@
     "budgets.readerFindMaxHits": "Hledání ve čtečce: maximum shod",
     "budgets.readerFindMaxHitsHint": "Maximální počet shod shromážděných funkcí „Hledat ve vlákně“, než se hledání zastaví. Výchozí: {0}. Rozsah: {1}–{2}.",
     "budgets.readerFindMaxTextMiB": "Hledání ve čtečce: maximum prohledaného textu (MiB)",
-    "budgets.readerFindMaxTextMiBHint": "Maximální rozpočet textu UTF-16 prohledaný funkcí „Hledat ve vlákně“ při jednom hledání. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
+    "budgets.readerFindMaxTextMiBHint": "Maximální rozpočet textu UTF-16 prohledaný funkcí „Hledat ve vlákně“ při jednom hledání. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "booru.tabs.previous": "Předchozí karta Booru",
+    "booru.tabs.next": "Další karta Booru",
+    "booru.tabs.moveLeft": "Posunout kartu doleva",
+    "booru.tabs.moveRight": "Posunout kartu doprava",
+    "settings.booru.closedTabsDepth": "Uchované zavřené karty Booru pro znovuotevření",
+    "settings.booru.closedTabsDepth.hint": "Nejvyšší počet zavřených karet hledání Booru uchovaných v této relaci. Výchozí: {0} (rozsah: {1}–{2}).",
+    "booru.bulk.pageButton": "Stáhnout tuto stránku",
+    "booru.bulk.pageShort": "Stáhnout stránku",
+    "booru.bulk.pageHint": "Zařadí do fronty načtené příspěvky z aktuální stránky bez odeslání nového dotazu hledání.",
+    "booru.bulk.pageRunning": "Řadí se do fronty stránka {0} z „{1}“: zkontrolované příspěvky {2}, ve frontě {3}.",
+    "booru.bulk.pageResult": "Stažení stránky {0} z „{1}“: příspěvky {2}, ve frontě {3}, už ve frontě {4}, už uloženo {5}, bez nabízeného originálu {6}, selhalo {7}."
   }
 }

@@ -7409,6 +7409,17 @@
     "budgets.readerFindMaxHits": "阅读器查找：最多匹配数",
     "budgets.readerFindMaxHitsHint": "“在串中查找”停止前最多收集的匹配结果数量。默认：{0}。范围：{1}–{2}。",
     "budgets.readerFindMaxTextMiB": "阅读器查找：最多扫描的文本量 (MiB)",
-    "budgets.readerFindMaxTextMiBHint": "“在串中查找”每次搜索最多扫描的 UTF-16 文本预算。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.readerFindMaxTextMiBHint": "“在串中查找”每次搜索最多扫描的 UTF-16 文本预算。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "booru.tabs.previous": "上一个 Booru 标签页",
+    "booru.tabs.next": "下一个 Booru 标签页",
+    "booru.tabs.moveLeft": "将标签页左移",
+    "booru.tabs.moveRight": "将标签页右移",
+    "settings.booru.closedTabsDepth": "保留用于重新打开的已关闭 Booru 标签页数",
+    "settings.booru.closedTabsDepth.hint": "此会话中最多保留的已关闭 Booru 搜索标签页数量。默认：{0}（范围：{1}–{2}）。",
+    "booru.bulk.pageButton": "下载此页",
+    "booru.bulk.pageShort": "下载本页",
+    "booru.bulk.pageHint": "将当前页面已加载的帖子加入队列，不发送新的搜索请求。",
+    "booru.bulk.pageRunning": "正在将“{1}”第 {0} 页加入队列：已检查帖子 {2}，已入队 {3}。",
+    "booru.bulk.pageResult": "下载“{1}”第 {0} 页：帖子 {2}，已入队 {3}，已在队列 {4}，已保存 {5}，无原图 {6}，失败 {7}。"
   }
 }

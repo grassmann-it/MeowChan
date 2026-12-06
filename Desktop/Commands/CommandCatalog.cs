@@ -129,6 +129,10 @@ public static class CommandCatalog
         new("booru.search.watch", "booru.tabs.command.watch", "Watch a Booru query", "Booru-Suche beobachten", "plus", "Primary+Shift+F7", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.search.download-all", "booru.tabs.command.downloadAll", "Start or stop Booru bulk download", "Booru-Sammeldownload starten oder stoppen", "download", "Primary+Shift+F8", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.tabs.reopen", "booru.tabs.reopen", "Reopen last closed Booru tab", "Letzten geschlossenen Booru-Tab wieder öffnen", "rotate-ccw", "Primary+Shift+T", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.new", "booru.tabs.new", "New search tab", "Neuer Such-Tab", "plus", "Primary+T", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.close", "booru.tabs.close", "Close tab", "Tab schließen", "x", "Primary+W", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.previous", "booru.tabs.previous", "Previous Booru tab", "Voriger Booru-Tab", "chevron-left", "Primary+PageUp", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
+        new("booru.tabs.next", "booru.tabs.next", "Next Booru tab", "Nächster Booru-Tab", "chevron-right", "Primary+PageDown", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
         new("booru.preview-privacy", "booru.previewPrivacy.toggle", "Preview privacy", "Privatmodus für Vorschauen", "eye", "Primary+Shift+F9", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru" }),
         new("booru.open", "booru.ui.command.open", "Booru search and watchers…", "Booru-Suche und Suchbeobachtungen…", "search", null, CommandScope.Application, new[] { "app-menu", "tools-menu" }),
         new("workspace.command-palette", "command.workspace.command-palette", "Command palette", "Befehlspalette", "search", "Primary+K", CommandScope.Application, new[] { "app-menu" }),
@@ -577,7 +581,7 @@ public static class CommandCatalog
         return id switch
         {
             "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all" => Texts.T("booru.ui.input.label"),
-            "booru.tabs.reopen" => Texts.T("command.navigation.booru"),
+            "booru.tabs.reopen" or "booru.tabs.new" or "booru.tabs.close" or "booru.tabs.previous" or "booru.tabs.next" => Texts.T("command.navigation.booru"),
             "archive.select-page" => Texts.T("command.scope.archive.select-page"),
             "archive.previous-page" or "archive.next-page" => Texts.T("command.scope.archive.page-navigation"),
             "selection.select-all" => Texts.T("command.scope.selection.select-all"),

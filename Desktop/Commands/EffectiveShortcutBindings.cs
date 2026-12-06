@@ -141,6 +141,7 @@ public sealed class EffectiveShortcutBindings
         ["media.next-untagged"] = 38, ["tags.quick.copy-previous"] = 38,
         ["media.similar.find"] = 38,
         ["media.select-invert"] = 38,
+        ["booru.tabs.new"] = 38, ["booru.tabs.close"] = 38, ["booru.tabs.previous"] = 38, ["booru.tabs.next"] = 38,
         ["booru.preview-privacy"] = 37,
         ["booru.tabs.reopen"] = 36,
         ["workspace.command-palette"] = 35,
@@ -502,6 +503,11 @@ public sealed class EffectiveShortcutBindings
             "booru.preview-privacy" => Of("Primary+Alt+P", "Primary+Shift+F9"),
             // Revision 38: Option+S types a character on macOS; Ctrl+Cmd+S matches Ctrl+Cmd+F/K/M and avoids macOS system keys.
             "media.similar.find" => Of("Control+Primary+S"),
+            // Revision 38: ⌘W stays on window.close (which closes the active Booru tab first on the Booru page), avoiding a shell/booru default conflict.
+            // PageUp/PageDown need Fn on Apple keyboards, so ⇧⌘[ and ⇧⌘] come first for tab switching and ⌘⇞/⌘⇟ stay extras.
+            "booru.tabs.close" => Array.Empty<ShortcutGesture>(),
+            "booru.tabs.previous" => Of("Primary+Shift+OemOpenBrackets", "Primary+PageUp"),
+            "booru.tabs.next" => Of("Primary+Shift+OemCloseBrackets", "Primary+PageDown"),
             _ => null
         };
     }
@@ -604,7 +610,8 @@ public sealed class EffectiveShortcutBindings
                     {
                         var gesture = new ShortcutGesture(g.GetProperty("Key").GetString()!, Array.AsReadOnly(g.GetProperty("Modifiers").EnumerateArray().Select(m => m.GetString()!).ToArray()), g.TryGetProperty("Symbol", out var symbol) ? symbol.GetString() : null);
                         if (InvalidIssueReason(gesture, os) is { } reason) throw reason.ToException();
-                        if (entry.Name is "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all" or "booru.tabs.reopen"
+                        if (entry.Name is "booru.search.submit" or "booru.search.alternate" or "booru.search.watch" or "booru.search.download-all"
+                            or "booru.tabs.reopen" or "booru.tabs.new" or "booru.tabs.close" or "booru.tabs.previous" or "booru.tabs.next"
                             && !IsBooruSearchInputGesture(gesture.Resolve(os)))
                             throw new ShortcutIssueReason("booruTextInput", "Use Enter, a function key or a Ctrl/Cmd shortcut in the Booru search field.") { Platform = os }.ToException();
                         gestures.Add(gesture);

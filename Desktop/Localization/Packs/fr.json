@@ -7546,6 +7546,17 @@
     "budgets.readerFindMaxHits": "Recherche du lecteur : nombre maximal d’occurrences",
     "budgets.readerFindMaxHitsHint": "Nombre maximal d’occurrences recueillies par « Rechercher dans le fil » avant l’arrêt. Défaut : {0}. Plage : {1}–{2}.",
     "budgets.readerFindMaxTextMiB": "Recherche du lecteur : volume maximal de texte analysé (MiB)",
-    "budgets.readerFindMaxTextMiBHint": "Budget maximal de texte UTF-16 analysé par « Rechercher dans le fil » pour chaque recherche. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.readerFindMaxTextMiBHint": "Budget maximal de texte UTF-16 analysé par « Rechercher dans le fil » pour chaque recherche. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "booru.tabs.previous": "Onglet Booru précédent",
+    "booru.tabs.next": "Onglet Booru suivant",
+    "booru.tabs.moveLeft": "Déplacer l’onglet vers la gauche",
+    "booru.tabs.moveRight": "Déplacer l’onglet vers la droite",
+    "settings.booru.closedTabsDepth": "Onglets Booru fermés conservés pour réouverture",
+    "settings.booru.closedTabsDepth.hint": "Nombre maximal d’onglets de recherche Booru fermés conservés pendant cette session. Défaut : {0} (plage : {1}–{2}).",
+    "booru.bulk.pageButton": "Télécharger cette page",
+    "booru.bulk.pageShort": "Télécharger la page",
+    "booru.bulk.pageHint": "Met en file les publications chargées de la page actuelle sans envoyer de nouvelle requête de recherche.",
+    "booru.bulk.pageRunning": "Mise en file de la page {0} de « {1} » : publications vérifiées {2}, en file {3}.",
+    "booru.bulk.pageResult": "Téléchargement de la page {0} de « {1} » : publications {2}, en file {3}, déjà en file {4}, déjà enregistrées {5}, sans original proposé {6}, échecs {7}."
   }
 }

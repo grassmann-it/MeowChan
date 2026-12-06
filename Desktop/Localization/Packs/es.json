@@ -7546,6 +7546,17 @@
     "budgets.readerFindMaxHits": "Búsqueda del lector: máximo de coincidencias",
     "budgets.readerFindMaxHitsHint": "Número máximo de coincidencias recopiladas por «Buscar en el hilo» antes de detenerse. Predeterminado: {0}. Rango: {1}–{2}.",
     "budgets.readerFindMaxTextMiB": "Búsqueda del lector: máximo de texto analizado (MiB)",
-    "budgets.readerFindMaxTextMiBHint": "Presupuesto máximo de texto UTF-16 analizado por «Buscar en el hilo» en cada búsqueda. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.readerFindMaxTextMiBHint": "Presupuesto máximo de texto UTF-16 analizado por «Buscar en el hilo» en cada búsqueda. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "booru.tabs.previous": "Pestaña de Booru anterior",
+    "booru.tabs.next": "Pestaña de Booru siguiente",
+    "booru.tabs.moveLeft": "Mover pestaña a la izquierda",
+    "booru.tabs.moveRight": "Mover pestaña a la derecha",
+    "settings.booru.closedTabsDepth": "Pestañas de Booru cerradas conservadas para reabrir",
+    "settings.booru.closedTabsDepth.hint": "Número máximo de pestañas de búsqueda de Booru cerradas que se conservan en esta sesión. Predeterminado: {0} (rango: {1}–{2}).",
+    "booru.bulk.pageButton": "Descargar esta página",
+    "booru.bulk.pageShort": "Descargar página",
+    "booru.bulk.pageHint": "Pone en cola las publicaciones cargadas de la página actual sin enviar una nueva solicitud de búsqueda.",
+    "booru.bulk.pageRunning": "Poniendo en cola la página {0} de «{1}»: publicaciones comprobadas {2}, en cola {3}.",
+    "booru.bulk.pageResult": "Descargar página {0} de «{1}»: publicaciones {2}, en cola {3}, ya en cola {4}, ya guardadas {5}, sin original ofrecido {6}, fallidas {7}."
   }
 }
