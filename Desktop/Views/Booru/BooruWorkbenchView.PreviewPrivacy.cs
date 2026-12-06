@@ -13,7 +13,7 @@ namespace MeowChan.Desktop.Booru;
 internal sealed partial class BooruWorkbenchView
 {
     private const string PreviewPrivacyCommand = "booru.preview-privacy";
-    private readonly ToggleButton _previewPrivacyButton = new() { Classes = { "bar-flat" } };
+    private readonly ToggleButton _previewPrivacyButton = new() { Classes = { "bar-flat", "toolbar-toggle" } };
     private BooruWorkspaceContent? _previewContent;
 
     private void InitializePreviewPrivacy()
@@ -51,8 +51,15 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderPreviewPrivacyButton()
     {
+        bool enabled = _previewContent?.PreviewPrivacyEnabled == true;
         _previewPrivacyButton.IsVisible = _previewContent is not null;
-        _previewPrivacyButton.IsChecked = _previewContent?.PreviewPrivacyEnabled == true;
+        _previewPrivacyButton.IsChecked = enabled;
+        string icon = enabled ? "eye-off" : CommandCatalog.Get(PreviewPrivacyCommand).Icon;
+        if (IconButtons.KeyOf(_previewPrivacyButton) != icon)
+        {
+            _privacyLabel.SetIcon(icon);
+            IconButtons.Record(_previewPrivacyButton, icon);
+        }
         string label = Texts.T("booru.previewPrivacy.toggle");
         _privacyLabel.Text = label;
         AutomationProperties.SetName(_previewPrivacyButton, label);

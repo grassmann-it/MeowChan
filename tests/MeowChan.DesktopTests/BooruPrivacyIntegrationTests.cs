@@ -1,13 +1,20 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Persistence;
@@ -28,6 +35,41 @@ public sealed class BooruPrivacyIntegrationTests
     private const string SensitivePost = "102";
     private const string BlacklistedPost = "103";
     private static readonly Guid NarrowProfile = Guid.Parse("64893b3f-4fb9-458a-8732-4cffdf17c0a3");
+
+    [Fact]
+    public void PrivacyShowsItsStateWithoutHoverAndKeepsItThroughAProfileChange() =>
+        WithWorkbench(async (window, page, _, content, _) =>
+        {
+            ToggleButton toggle = ById<ToggleButton>(page.View.Header, PrivacyAction);
+            ContentPresenter presenter = Assert.Single(toggle.GetVisualDescendants().OfType<ContentPresenter>(),
+                descendant => descendant.Name == "PART_ContentPresenter");
+            Assert.Equal("shield", IconButtons.KeyOf(toggle));
+            Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
+            ContextGestures.Click(toggle);
+            window.MouseMove(new Point(window.ClientSize.Width / 2, window.ClientSize.Height / 2));
+            ContextGestures.Settle(window);
+            AssertActive();
+
+            await SwitchProfile(window, page, content, NarrowProfile);
+            BooruReviewTestPlatform.Resize(window, 800);
+            AssertActive();
+
+            ContextGestures.KeyStroke(toggle, Key.Space, PhysicalKey.Space);
+            Assert.False(content.PreviewPrivacyEnabled);
+            Assert.False(toggle.IsChecked);
+            Assert.Equal("shield", IconButtons.KeyOf(toggle));
+
+            void AssertActive()
+            {
+                Assert.False(toggle.IsPointerOver);
+                Assert.True(toggle.IsChecked == true && content.PreviewPrivacyEnabled);
+                Assert.Equal("eye-off", IconButtons.KeyOf(toggle));
+                Assert.Equal(Texts.T("booru.previewPrivacy.toggle"), AutomationProperties.GetName(toggle));
+                Assert.True(toggle.TryFindResource("Workspace.ToolbarToggleSurface", out object? surface));
+                Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(surface).Color,
+                    Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
+            }
+        });
 
     [Fact]
     public void PrivacySuppressesHistoryAndClosesPinListInTheRealShell() =>

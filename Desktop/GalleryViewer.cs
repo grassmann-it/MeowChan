@@ -392,8 +392,14 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         return ShowAsync(entry, cancellationToken);
     }
 
-    internal GalleryViewer()
+    private readonly bool _externalChrome;
+
+    internal GalleryViewer() : this(externalChrome: false) { }
+
+    // Preview hosts can supply their own actions and context while reusing the image surface.
+    internal GalleryViewer(bool externalChrome)
     {
+        _externalChrome = externalChrome;
         // The "where am I" line goes through the work-view gate (ApplyChrome), which needs its id from the first frame.
         WorkViewElement.SetId(_scope, "gallery.info.scope");
         // Subscribe before any of these subtrees can enter a presentation root.
@@ -594,22 +600,31 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         };
         _context.ReserveScrollGutter(postScroll, new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0));
         CreateSidePanel(postScroll);
-        _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 2); Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 3);
-        root.Children.Add(_close); // First child: first in the tab order, as the toolbar button was.
-        GalleryControlTransfer.Track(_close, () => !_terminalRetirement);
+        if (!_externalChrome)
+        {
+            _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 2); Grid.SetRow(_contextPanel, 0); Grid.SetRowSpan(_contextPanel, 3);
+            root.Children.Add(_close); // First child: first in the tab order, as the toolbar button was.
+            GalleryControlTransfer.Track(_close, () => !_terminalRetirement);
+        }
         root.Children.Add(_body);
-        _dockStack.Children.Add(_chrome);
-        _dockStack.Children.Add(_infoOverlay);
-        _body.Children.Add(_dockStack); Grid.SetColumn(_dockStack, 0); Grid.SetRow(_dockStack, 1);
-        root.Children.Add(_helpPanel);
-        root.Children.Add(_modeAnnouncement); // the mode's live region, at no size (GalleryViewer.Chrome.cs)
-        AutomationProperties.SetLiveSetting(_pictureOnlyAnnouncement, AutomationLiveSetting.Polite);
-        root.Children.Add(_pictureOnlyAnnouncement);
+        if (!_externalChrome)
+        {
+            _dockStack.Children.Add(_chrome);
+            _dockStack.Children.Add(_infoOverlay);
+            _body.Children.Add(_dockStack); Grid.SetColumn(_dockStack, 0); Grid.SetRow(_dockStack, 1);
+            root.Children.Add(_helpPanel);
+            root.Children.Add(_modeAnnouncement); // the mode's live region, at no size (GalleryViewer.Chrome.cs)
+            AutomationProperties.SetLiveSetting(_pictureOnlyAnnouncement, AutomationLiveSetting.Polite);
+            root.Children.Add(_pictureOnlyAnnouncement);
+        }
         Content = root;
-        InitializeOverlayInteraction();
-        InitializeFavoriteIndicators();
-        InitializeRatingIndicators(); // the five stars right of the heart, a badge of their own in each root (Tom, 25.11.2026)
-        InitializeFavoriteConfirm();
+        if (!_externalChrome)
+        {
+            InitializeOverlayInteraction();
+            InitializeFavoriteIndicators();
+            InitializeRatingIndicators(); // the five stars right of the heart, a badge of their own in each root (Tom, 25.11.2026)
+            InitializeFavoriteConfirm();
+        }
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         _nativeVideoOverlay.AddHandler(KeyUpEvent, OnFavoriteKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         _nativeVideoOverlay.AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -701,6 +716,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ApplyCloseLabel();
     }
 
+    internal void SetViewportBackgroundResource(string key) => _viewport[!BackgroundProperty] = new DynamicResourceExtension(key);
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {

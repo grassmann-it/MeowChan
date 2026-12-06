@@ -134,6 +134,14 @@ public sealed class BooruSearchOverflowTests
         Assert.True(mode.IsEffectivelyVisible && mode.Focus());
         mode.SelectedIndex = 1;
         Assert.Equal(BooruInputMode.Post, page.Model.Search.View.Mode);
+        MenuFlyout wideMenu = Open(window, filter);
+        Assert.DoesNotContain(wideMenu.Items.OfType<MenuItem>(), item =>
+            Equals(item.Header, Texts.T("booru.ui.mode.tags")) || Equals(item.Header, Texts.T("booru.ui.mode.post")));
+        input.Text = "101";
+        BooruComponentDispatcher.Wait(page.View.SubmitSearchAsync());
+        Assert.Equal("101", Assert.Single(harness.Search.PostReads));
+        Assert.Empty(harness.Search.Searches);
+        wideMenu.Hide();
 
         BooruReviewTestPlatform.Resize(window, 800);
         Assert.False(mode.IsEffectivelyVisible);
@@ -151,7 +159,10 @@ public sealed class BooruSearchOverflowTests
         BooruReviewTestPlatform.Resize(window, 1920);
         Assert.True(mode.IsEffectivelyVisible);
         Assert.Equal(0, mode.SelectedIndex);
-        Assert.Equal(0, harness.ProviderRequests);
+        input.Text = "cat";
+        BooruComponentDispatcher.Wait(page.View.SubmitSearchAsync());
+        Assert.Equal(("cat", 1), Assert.Single(harness.Search.Searches));
+        Assert.Equal("101", Assert.Single(harness.Search.PostReads));
     });
 
     [Theory]
@@ -206,8 +217,10 @@ public sealed class BooruSearchOverflowTests
         Assert.True(submit.IsEffectivelyVisible);
     }, sixSources: true);
 
-    [Fact]
-    public void LatePreviewUpdatesItsExistingCardAndKeepsKeyboardFocus() => WithPage(1100, (window, page, harness) =>
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1920)]
+    public void LatePreviewKeepsTheCardAndResultToolbarStable(int width) => WithPage(width, (window, page, harness) =>
     {
         TaskCompletionSource<byte[]?> preview = new(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.Previews.OnPreviewAsync = (_, token) => preview.Task.WaitAsync(token);
@@ -222,6 +235,10 @@ public sealed class BooruSearchOverflowTests
         BooruComponentDispatcher.WaitUntil(() => harness.Previews.Requests == 1, "the pending preview request");
         Assert.True(card.Focus(NavigationMethod.Tab));
         Assert.Same(card, window.FocusManager?.GetFocusedElement());
+        Control toolbar = page.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "BooruResultTools");
+        ToggleButton[] segments = [page.View.ViewToggle.First, page.View.ViewToggle.Second, page.View.ViewToggle.Third];
+        Control[] labels = segments.Select(segment => Assert.IsAssignableFrom<Control>(segment.Content)).ToArray();
+        Rect[] original = Snapshot();
 
         preview.SetResult(BooruUiFixtures.Png(1));
         BooruComponentDispatcher.WaitUntil(() => frame.Child is BooruPreviewPresentation presentation
@@ -229,6 +246,11 @@ public sealed class BooruSearchOverflowTests
             "the decoded preview in the existing frame");
         Assert.Same(frame, Find<Border>(page, "BooruPreviewFrame:101"));
         Assert.Same(card, window.FocusManager?.GetFocusedElement());
+        Settle(window);
+        Assert.Equal(original, Snapshot());
+        for (int i = 0; i < labels.Length; i++) Assert.Same(labels[i], segments[i].Content);
+
+        Rect[] Snapshot() => [toolbar.Bounds, .. segments.Select(segment => segment.Bounds)];
     });
 
     [Fact]

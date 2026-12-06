@@ -141,7 +141,7 @@ public static class CommandCatalog
         new("booru.tabs.close", "booru.tabs.close", "Close tab", "Tab schließen", "x", "Primary+W", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
         new("booru.tabs.previous", "booru.tabs.previous", "Previous Booru tab", "Voriger Booru-Tab", "chevron-left", "Primary+PageUp", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
         new("booru.tabs.next", "booru.tabs.next", "Next Booru tab", "Nächster Booru-Tab", "chevron-right", "Primary+PageDown", CommandScope.None, new[] { "workspace-keyboard" }, new[] { "booru" }),
-        new("booru.preview-privacy", "booru.previewPrivacy.toggle", "Preview privacy", "Privatmodus für Vorschauen", "eye", "Primary+Shift+F9", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru" }),
+        new("booru.preview-privacy", "booru.previewPrivacy.toggle", "Preview privacy", "Privatmodus für Vorschauen", "shield", "Primary+Shift+F9", CommandScope.None, new[] { "booru-toolbar" }, new[] { "booru" }),
         new("booru.open", "booru.ui.command.open", "Booru search and watchers…", "Booru-Suche und Suchbeobachtungen…", "search", null, CommandScope.Application, new[] { "app-menu", "tools-menu" }),
         new("workspace.command-palette", "command.workspace.command-palette", "Command palette", "Befehlspalette", "search", "Primary+K", CommandScope.Application, new[] { "app-menu" }),
         new("navigation.settings", "command.navigation.settings", "Settings", "Einstellungen", "settings", "Primary+,", CommandScope.Application, new[] { "footer", "app-menu" }),

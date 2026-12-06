@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
@@ -22,7 +23,7 @@ internal static class BooruResultViewerChecks
         BooruUiHarness h = new();
         h.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
             BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("701"), BooruUiFixtures.Post("702"),
-                BooruUiFixtures.Post("703", BooruOriginalAccess.Restricted, preview: false))));
+                BooruUiFixtures.Post("703", BooruOriginalAccess.Restricted, tags: [], preview: false))));
         using BooruWorkbenchModel model = new(h.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
         Window host = new() { Content = view, Width = 1000, Height = 760 };
@@ -42,7 +43,8 @@ internal static class BooruResultViewerChecks
             Image image = Find<Image>(viewer, "GalleryImage");
             await Program.WaitUntilAsync(() => image.Bounds.Width > 112 && image.Bounds.Height > 112,
                 () => "The viewer did not enlarge the card preview: image=" + image.Bounds + ", window=" + viewer.Bounds);
-            Require(!Find<Control>(viewer, "GalleryOverlayControls").IsEffectivelyVisible,
+            Require(!viewer.GetVisualDescendants().OfType<Control>().Any(control => control.Name is
+                "GalleryDock" or "GalleryOverlayFooter" or "GalleryOverlayControls" or "GalleryFilmstrip" or "GalleryClose"),
                 "Local-original gallery tools leaked into the Booru preview.");
             Require(h.Queue.Loads.Count == 0 && h.Search.Requests == 1 && h.Previews.Requests == 2,
                 "Opening the preview fetched an original or repeated a provider request.");
@@ -53,6 +55,23 @@ internal static class BooruResultViewerChecks
                     .OfType<SelectableTextBlock>().Any(tags => tags.Text!.Contains("cat")
                         && AutomationProperties.GetName(tags)!.Contains(Texts.T("booru.ui.tagCategory.General"))),
                 "The popout is missing the shared position, actions or read-only source tags.");
+            ToggleButton tagToggle = Find<ToggleButton>(viewer, "BooruViewerTagsToggle");
+            BooruGalleryTags dock = Find<BooruGalleryTags>(viewer, "BooruGalleryTags");
+            Control stage = Find<Control>(viewer, "GalleryViewport");
+            Require(tagToggle.IsChecked == true && dock.IsEffectivelyVisible && dock.Bounds.Width == 224,
+                "The tagged preview did not open with its source-tag dock.");
+            double dockedWidth = stage.Bounds.Width;
+            Require(dock.Focus(), "The source tags are not keyboard reachable.");
+            Send(dock, Key.Down);
+            Require(viewer.CurrentPostId == "701", "Scrolling source tags advanced the image.");
+            Click(tagToggle);
+            await SmokeDispatcher.SettleAsync();
+            Require(tagToggle.IsChecked == false && !dock.IsEffectivelyVisible && stage.Bounds.Width > dockedWidth
+                && TopLevel.GetTopLevel(stage)?.FocusManager?.GetFocusedElement() is GalleryViewer,
+                "Closing the tag dock did not free the image area and return focus.");
+            Click(tagToggle);
+            await SmokeDispatcher.SettleAsync();
+            Require(dock.IsEffectivelyVisible, "The source tags did not reopen.");
             Send(image, Key.F);
             Require(viewer.WindowState == WindowState.Normal, "Plain F must retain its gallery meaning.");
             Send(image, Key.F11);
@@ -90,6 +109,8 @@ internal static class BooruResultViewerChecks
             Send(image, Key.End);
             Require(viewer.CurrentPostId == "703" && !Find<Button>(viewer, "BooruViewerDownload").IsEnabled,
                 "Restricted original was downloadable.");
+            Require(!tagToggle.IsEffectivelyVisible && !dock.IsEffectivelyVisible,
+                "A result without source tags retained the tag dock or its toggle.");
             Send(image, Key.Right);
             Require(viewer.CurrentPostId == "703", "Next wrapped past the last result.");
             await SmokeDispatcher.SettleAsync();
@@ -110,7 +131,12 @@ internal static class BooruResultViewerChecks
             var expected = DialogFit.Compute(remembered.Size, frame, minimum, restoreScreen.WorkingArea, restoreScreen.Scaling, remembered.Position);
             Send(Find<Border>(view, "BooruResult:701"), Key.Enter);
             Require(view.ResultView == BooruResultView.Gallery && view.Gallery.CurrentPostId == "701", "Card Enter did not open the inline gallery.");
-            Click(Find<Button>(view, "BooruGalleryOpenWindow"));
+            Button more = Find<Button>(view, "BooruGalleryActions");
+            Click(more);
+            ContextMenu menu = more.ContextMenu ?? throw new InvalidOperationException("The post actions did not open.");
+            MenuItem openWindow = menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetAutomationId(item) == "BooruGalleryOpenWindow");
+            openWindow.Command!.Execute(null);
+            menu.Close();
             viewer = host.OwnedWindows.OfType<BooruResultViewerWindow>().Single();
             await SmokeDispatcher.SettleAsync();
             await Program.WaitUntilAsync(() => viewer.NormalBounds == (expected.Client, expected.Position),

@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 using MeowChan.Tests.Shared;
@@ -103,7 +104,20 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(compactDensity ? 76 : 84, Bounds(view.Gallery.Stage).Top);
                 Near(page.Bounds.Width - 12, Bounds(toggle).Right);
                 Assert.InRange(input.Bounds.Width, 160, 512 + tolerance);
-                Assert.InRange(source.Bounds.Width, 84, 168 + tolerance);
+                TrimTipTextBlock sourceLabel = Assert.Single(source.GetVisualDescendants().OfType<TrimTipTextBlock>(),
+                    label => label.Text == search.ProviderName);
+                if (width == 1920)
+                {
+                    Assert.True(source.Bounds.Width > 168, $"Source width: {source.Bounds.Width} DIP");
+                    Assert.False(sourceLabel.IsTrimmed, $"Source '{sourceLabel.Text}' is trimmed at {source.Bounds.Width} DIP");
+                }
+                else
+                {
+                    Near(width == 800 ? 96 : 144, source.Bounds.Width);
+                    Assert.True(sourceLabel.IsTrimmed);
+                }
+                Assert.Equal(search.ProviderName, ToolTip.GetTip(source));
+                Assert.True(Bounds(source).Right < Bounds(input).Left);
                 Assert.True(Bounds(view.Tabs).Right <= Bounds(searchToolbar).Left + tolerance);
                 Assert.True(Bounds(Find<Button>(BooruWorkbenchView.NewSearchTabName)).Right <= Bounds(searchToolbar).Left + tolerance);
                 Assert.True(Bounds(previous).Right < Bounds(position).Left && Bounds(position).Right < Bounds(next).Left);
@@ -123,7 +137,7 @@ public sealed class BooruSearchTabsViewToggleTests
                 }
             }
 
-            Rect[] Snapshot() => [Bounds(input), Bounds(position), Bounds(split), Bounds(toggle), Bounds(view.Gallery.Stage)];
+            Rect[] Snapshot() => [Bounds(source), Bounds(input), Bounds(position), Bounds(split), Bounds(toggle), Bounds(view.Gallery.Stage)];
             Rect Bounds(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
             T Find<T>(string name) where T : Control => page.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
             void Near(double expected, double actual) => Assert.InRange(Math.Abs(expected - actual), 0, tolerance);

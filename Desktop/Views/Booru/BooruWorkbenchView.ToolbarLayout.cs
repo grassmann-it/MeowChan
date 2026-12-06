@@ -56,7 +56,6 @@ internal sealed partial class BooruWorkbenchView
         IconButtons.Record(_openWatchers, "eye");
         _previewPrivacyButton.Content = _privacyLabel;
         IconButtons.Record(_previewPrivacyButton, CommandCatalog.Get(PreviewPrivacyCommand).Icon);
-        _previewPrivacyButton.Classes.Add("toolbar-toggle");
         _submit.Content = _submitLabel;
         IconButtons.Record(_submit, "search");
         _cancel.Content = _cancelLabel;
@@ -140,6 +139,7 @@ internal sealed partial class BooruWorkbenchView
     {
         private readonly BooruWorkbenchView _view;
         private readonly Grid _tabs;
+        private readonly TextBlock _sourceMeasure = new();
         private int _tier = -1;
         private int _sourceTier = -1;
         private double _tabsWidth, _searchWidth, _searchX, _height;
@@ -193,21 +193,46 @@ internal sealed partial class BooruWorkbenchView
             double available = _wrap ? width : width - _searchX - Math.Max(actions, actionBudget) - gap;
             if (!_wrap && available < minSearch) available = width - _searchX - actions - gap;
             if (_wrap && width < minSearch) source = Math.Max(0, source - (minSearch - width));
-            _searchWidth = Math.Max(0, Math.Min(available, _tier == 0 ? 1016 : compact ? 456 : 720));
+            double searchBudget = _tier == 0 ? 1016 : compact ? 456 : 720;
+            if (source > 0 && _tier == 0 && available > minSearch)
+            {
+                // Use the free space in the wide head while keeping the query at least editable.
+                double extra = Math.Clamp(NaturalSourceWidth() - source, 0, available - minSearch);
+                source += extra;
+                searchBudget += extra;
+            }
+            _searchWidth = Math.Max(0, Math.Min(available, searchBudget));
 
             // A zero-width mode slot stays out of the input order. Its command remains in the filter flyout.
-            if (_tier != 0)
+            bool showMode = _tier == 0;
+            if (_view._mode.IsVisible != showMode) _view._searchOverflow.Flyout?.Hide();
+            if (!showMode)
             {
                 _view._mode.IsDropDownOpen = false;
                 if (_view._mode.IsKeyboardFocusWithin) _view.QueueSearchInputFocus(_view.SearchTabs.ActiveId);
             }
-            _view._mode.IsVisible = _tier == 0;
+            _view._mode.IsVisible = showMode;
             _view._submitLabel.ShowLabel = _view._cancelLabel.ShowLabel = _view._filterLabel.ShowLabel = !compact;
             SetSearchColumns(source, mode, submit, filter, gaps);
             _tabs.Measure(new Size(_tabsWidth, _height));
             _view._searchHead.Measure(new Size(_searchWidth, _height));
             _view._title.Measure(new Size(width, 0));
             return new Size(width, _wrap ? 2 * _height + WorkspaceTokens.Space(8) : _height);
+        }
+
+        private double NaturalSourceWidth()
+        {
+            ComboBox picker = _view._sourcePicker;
+            _sourceMeasure.Text = (picker.SelectedItem as ComboBoxItem)?.Content as string ?? picker.PlaceholderText;
+            _sourceMeasure.FontFamily = picker.FontFamily;
+            _sourceMeasure.FontSize = picker.FontSize;
+            _sourceMeasure.FontWeight = picker.FontWeight;
+            _sourceMeasure.FontStyle = picker.FontStyle;
+            _sourceMeasure.FontStretch = picker.FontStretch;
+            _sourceMeasure.Measure(Size.Infinity);
+            double glyphWidth = picker.TryFindResource("ComboBoxIconWidth", out object? token) && token is double width
+                ? width : _height;
+            return Math.Ceiling(_sourceMeasure.DesiredSize.Width + picker.Padding.Left + picker.Padding.Right + glyphWidth) + 1;
         }
 
         private void SetSearchColumns(double source, double mode, double submit, double filter, double gaps)

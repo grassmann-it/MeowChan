@@ -957,9 +957,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _mode.ItemsSource = modes;
             // A long translation ("Ссылка или ID публикации") that the narrow toolbar squeezes ends in an ellipsis instead of being cut mid-letter;
             // the open list and the tooltip carry the full text.
-            _mode.SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TextBlock
+            _mode.SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TrimTipTextBlock
             {
-                Text = (value as ComboBoxItem)?.Content as string ?? value?.ToString(), TextTrimming = TextTrimming.CharacterEllipsis
+                Text = (value as ComboBoxItem)?.Content as string ?? value?.ToString(), VerticalAlignment = VerticalAlignment.Center
             });
         }
         ComboBoxItem selected = modes[view.Mode == BooruInputMode.Post ? 1 : 0];

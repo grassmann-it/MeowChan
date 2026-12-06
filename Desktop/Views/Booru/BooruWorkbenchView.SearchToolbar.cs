@@ -25,10 +25,10 @@ internal sealed partial class BooruWorkbenchView
     private readonly ComboBox _sourcePicker = new()
     {
         Name = "BooruSourcePicker",
-        HorizontalAlignment = HorizontalAlignment.Left,
-        // Limit the closed selection. The popup measures its own item labels.
-        MaxWidth = 168,
-        SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TrimTipTextBlock { Text = name }),
+        SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TrimTipTextBlock
+        {
+            Text = name, VerticalAlignment = VerticalAlignment.Center
+        }),
         IsVisible = false
     };
 
@@ -98,6 +98,8 @@ internal sealed partial class BooruWorkbenchView
         _sourcePicker.SelectedItem = selection;
         string selectedName = selection?.Content as string ?? label;
         AutomationProperties.SetName(_sourcePicker, selection is null ? label : label + " · " + selectedName);
+        if (!Equals(ToolTip.GetTip(_sourcePicker), selectedName) && _searchHead.Parent is Control header)
+            header.InvalidateMeasure();
         ToolTip.SetTip(_sourcePicker, selectedName);
         // A restored draft can refer to a removed source or instance. Let the user choose its replacement.
         bool visible = items.Length > 1 || (items.Length == 1 && selection is null);

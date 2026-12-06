@@ -27,6 +27,7 @@ internal sealed class ContextMenuHost : IDisposable
     private readonly Func<Control>? _resolveOrigin;
     private readonly Func<object?, bool>? _acceptSource;
     private readonly bool _toggle;
+    private readonly Button? _toggleAnchor;
     private readonly bool _allowNativeContextKey;
     private Control? _openOn;
     private readonly Action? _fallbackFocus;
@@ -42,10 +43,12 @@ internal sealed class ContextMenuHost : IDisposable
     /// <param name="acceptSource">Optional: whether this source belongs to the surface rather than to a child with its own actions.</param>
     /// <param name="toggle">Whether explicit activations toggle a button menu on the same anchor.</param>
     /// <param name="allowNativeContextKey">Whether the origin owns the menu gesture even when it is normally a native input.</param>
+    /// <param name="toggleAnchor">A separate toggle button for the origin's menu, such as a button inside a card.</param>
     internal ContextMenuHost(Control origin, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null, Func<Control>? resolveOrigin = null,
-        Func<object?, bool>? acceptSource = null, bool toggle = false, bool allowNativeContextKey = false)
+        Func<object?, bool>? acceptSource = null, bool toggle = false, bool allowNativeContextKey = false, Button? toggleAnchor = null)
     {
         _toggle = toggle;
+        _toggleAnchor = toggleAnchor;
         _allowNativeContextKey = allowNativeContextKey;
         _resolveOrigin = resolveOrigin;
         _acceptSource = acceptSource;
@@ -68,10 +71,11 @@ internal sealed class ContextMenuHost : IDisposable
     internal ContextMenu? OpenMenu => _menu is { IsOpen: true } ? _menu : null;
 
     internal static ContextMenuHost Install(Control origin, Func<ContextMenuBuilder?> compose,
-        Action? fallbackFocus = null, bool toggle = false)
+        Action? fallbackFocus = null, bool toggle = false, Button? toggleAnchor = null)
     {
         Uninstall(origin);
-        ContextMenuHost host = Installed.GetValue(origin, control => new ContextMenuHost(control, compose, fallbackFocus, toggle: toggle));
+        ContextMenuHost host = Installed.GetValue(origin, control => new ContextMenuHost(control, compose, fallbackFocus,
+            toggle: toggle, toggleAnchor: toggleAnchor));
         origin.DetachedFromVisualTree += UninstallOnDetach;
         return host;
     }
@@ -123,7 +127,7 @@ internal sealed class ContextMenuHost : IDisposable
     {
         Control origin = _resolveOrigin?.Invoke() ?? _origin;
         if (_toggle && ReferenceEquals(_openOn, origin) && OpenMenu != null) { Close(); return; }
-        if (_toggle && origin is Button anchor && PopupToggle.ConsumeActivation(anchor)) return;
+        if (_toggle && (_toggleAnchor ?? origin as Button) is { } anchor && PopupToggle.ConsumeActivation(anchor)) return;
         Show(atPointer);
     }
 
@@ -136,7 +140,11 @@ internal sealed class ContextMenuHost : IDisposable
         ContextMenu? menu = _compose()?.Build();
         if (menu == null) return;
         object? previousFocus = TopLevel.GetTopLevel(origin)?.FocusManager?.GetFocusedElement();
-        if (!atPointer) menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+        if (!atPointer)
+        {
+            menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+            if (_toggleAnchor is not null) menu.PlacementTarget = _toggleAnchor;
+        }
         _menu = menu;
         _openOn = origin;
         origin.ContextMenu = menu;
@@ -151,7 +159,7 @@ internal sealed class ContextMenuHost : IDisposable
         };
         if (_toggle)
         {
-            if (origin is Button button) PopupToggle.Track(button, menu);
+            if ((_toggleAnchor ?? origin as Button) is { } button) PopupToggle.Track(button, menu);
             menu.AddHandler(InputElement.KeyDownEvent, (_, e) =>
             {
                 if (!PopupToggle.CanToggleMenuFromKey(menu, e)) return;

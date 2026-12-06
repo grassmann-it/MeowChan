@@ -31,7 +31,7 @@ internal sealed class BooruGalleryToolbar : Border
     private WindowState _beforeFullscreen;
     private readonly bool _inline;
 
-    internal BooruGalleryToolbar(string prefix, bool popout = false, bool inline = false)
+    internal BooruGalleryToolbar(string prefix, bool popout = false, bool inline = false, Control? panelToggle = null)
     {
         _inline = inline;
         Name = prefix + "Bar";
@@ -49,13 +49,19 @@ internal sealed class BooruGalleryToolbar : Border
         AutomationProperties.SetAccessibilityView(keycap, AccessibilityView.Raw);
         Select.Content = inline ? _selectionLabel : Group(_selectionLabel, keycap);
         Select.VerticalAlignment = VerticalAlignment.Center;
+        if (popout) Select.HorizontalAlignment = HorizontalAlignment.Left;
 
         if (!inline)
+        {
+            Download.Classes.Add("gallery-toolbar-action");
+            StackPanel actions = Group(Download, _openPost, _openWindow, _fullscreen);
+            if (panelToggle is not null) actions.Children.Add(panelToggle);
             Child = new GalleryToolbarPanel
             {
                 WrapWhenNarrow = true,
-                Children = { Group(_close, Select), Group(Previous, _position, Next), Group(Download, _openPost, _openWindow, _fullscreen) }
+                Children = { popout ? Group(_close) : Group(_close, Select), Group(Previous, _position, Next), actions }
             };
+        }
         Previous.Click += (_, _) => Move?.Invoke(-1);
         Next.Click += (_, _) => Move?.Invoke(1);
         Select.Click += (_, _) => ToggleSelection?.Invoke();
