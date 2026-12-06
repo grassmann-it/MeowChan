@@ -360,7 +360,7 @@ internal readonly record struct PerformanceMinuteDelta(
         long downloadFinished = Math.Max(work.DownloadJobs, queueFinished);
         long downloadReceived = Math.Max(0L, current.Queue.ReceivedMediaBytes - previous.Queue.ReceivedMediaBytes);
         long procCpuDeltaMs = Math.Max(0L, current.Runtime.CpuMs - previous.Runtime.CpuMs);
-        double procCpuPct = elapsedMs > 0.0 ? procCpuDeltaMs * 100.0 / elapsedMs : 0.0;
+        double procCpuPct = PerformanceCpu.OneCorePercent(procCpuDeltaMs, elapsedMs);
 
         return new(
             TimestampUtc: current.TimestampUtc,
@@ -425,6 +425,15 @@ internal static class PerformanceMinuteFormatter
         + "\tdiag_work_sql_count\tdiag_work_sql_ms\tdiag_queue_count\tdiag_queue_ms\tdiag_hashes\tdiag_manifests\tdiag_top";
 
     internal const string TsvHeader = LegacyTsvHeader + "\tproc_disk_read_mib\tdisk_read_unattributed_mib\tproc_disk_read_source";
+
+    internal const string ExportTsvHeader = TsvHeader + "\tproc_cpu_display_pct\tproc_cpu_display_basis\tlogical_cores";
+
+    internal static string FormatExportTsvRow(in PerformanceMinuteDelta d, int logicalCores, bool singleCore)
+    {
+        double displayPercent = PerformanceCpu.Percent(d.ProcessCpuPct, logicalCores, singleCore);
+        string basis = singleCore ? "one_core" : "all_cores";
+        return FormatTsvRow(in d) + string.Create(CultureInfo.InvariantCulture, $"\t{displayPercent:0.0#}\t{basis}\t{logicalCores}");
+    }
 
     /// <summary>Compact binary unit token with no embedded space (e.g. <c>0B</c>, <c>512KiB</c>, <c>64.0MiB</c>, <c>1.5GiB</c>).</summary>
     internal static string FormatSize(long bytes) =>

@@ -32,7 +32,6 @@ public partial class PerformancePage : UserControl, IDisposable
     private PerformanceMonitorHub? _hub;
     private Func<bool>? _canApplySnapshot;
     private PerformanceMonitorSnapshot? _last;
-    private string? _cpuGraphName, _memoryGraphName, _diskGraphName, _recheckGraphName, _workersGraphName, _downloadsGraphName, _threadsGraphName;
     private Func<string>? _formatStatus;
     private bool _exporting;
     private bool _ended;
@@ -187,13 +186,16 @@ public partial class PerformancePage : UserControl, IDisposable
         })
             ToolTip.SetTip(label, label.Text);
 
-        string now = Texts.T("perf.now");
-        foreach (TextBlock end in new[]
-        {
-            CpuAxisEnd, MemoryAxisEnd, DiskAxisEnd, RecheckAxisEnd,
-            WorkersAxisEnd, DownloadsAxisEnd, ThreadsAxisEnd
-        })
-            end.Text = now;
+        string cpuHelp = Texts.T("perf.cpu.explanation");
+        ToolTip.SetTip(CpuValue, cpuHelp);
+        ToolTip.SetTip(CpuCoreValue, cpuHelp);
+        AutomationProperties.SetHelpText(CpuValue, cpuHelp);
+        AutomationProperties.SetHelpText(CpuCoreValue, cpuHelp);
+        AutomationProperties.SetHelpText(CpuGraph, cpuHelp);
+        PerformanceExplanation.Header = Texts.T("perf.explanation.title");
+        CpuExplanation.Text = cpuHelp;
+        MemoryExplanation.Text = Texts.T("perf.explanation.memory");
+        ActivityExplanation.Text = Texts.T("perf.explanation.activity");
 
         if (_formatStatus is { } formatStatus) PerformanceStatus.Text = formatStatus();
         RefreshActionTooltips();
@@ -203,7 +205,7 @@ public partial class PerformancePage : UserControl, IDisposable
     {
         RecordingSummaryText.Text = Texts.T("perf.recording.waiting");
         WindowMaterialLoadHint.IsVisible = false;
-        CpuValue.Text = MemoryRssValue.Text = MemoryHeapValue.Text = Dash;
+        CpuValue.Text = CpuCoreValue.Text = MemoryRssValue.Text = MemoryHeapValue.Text = Dash;
         DiskReadValue.Text = DiskWriteValue.Text = Dash;
         ApplyProcessDiskRead(default, false, false);
         RecheckRateValue.Text = RecheckPendingValue.Text = RecheckRoundValue.Text = RecheckBudgetValue.Text = Dash;
@@ -216,8 +218,7 @@ public partial class PerformancePage : UserControl, IDisposable
         SetVerificationBadge(Texts.T("perf.recheck.state.idle"), BadgeTone.Neutral);
         PhasesSummaryText.Text = Texts.T("perf.phases.none");
         ApplyActionStates(canExport: false, canClear: false);
-        string span = PerformanceUnits.HistorySpanAxis(Config.PerfHistorySamplesDefault, Config.PerfSampleIntervalMsDefault);
-        ApplyAxisSpan(span);
+        ApplyGraphs(_last?.Series ?? PerformanceSeries.Empty, _last?.CpuSingleCore ?? false, _last?.LogicalCores ?? Environment.ProcessorCount);
     }
 
     private void ApplyActionStates(bool canExport, bool canClear)
@@ -241,21 +242,18 @@ public partial class PerformancePage : UserControl, IDisposable
         if (_ended || _canApplySnapshot?.Invoke() == false) return;
         _last = snapshot;
 
-        string span = PerformanceUnits.HistorySpanAxis(snapshot.HistoryCapacity, snapshot.SampleIntervalMs);
-        ApplyAxisSpan(span);
-
         if (!snapshot.HasBaseline)
         {
             ApplyEmptyValues();
             ApplyActionStates(snapshot.CanExport, snapshot.SampleCount > 0 || snapshot.CompletedMinutesCount > 0);
-            ApplyAxisSpan(span);
             return;
         }
 
+        ApplyGraphs(snapshot.Series, snapshot.CpuSingleCore, snapshot.LogicalCores);
         ApplyActionStates(snapshot.CanExport, snapshot.HasBaseline || snapshot.SampleCount > 0 || snapshot.CompletedMinutesCount > 0);
 
         PerformanceLiveSample latest = snapshot.Latest;
-        RecordingSummaryText.Text = Texts.T(
+        RecordingSummaryText.Text = !snapshot.HasRates ? Texts.T("perf.recording.firstInterval") : Texts.T(
             "perf.recording.active",
             snapshot.SampleIntervalMs.ToString("N0", Texts.Culture),
             snapshot.SampleCount.ToString("N0", Texts.Culture),
@@ -263,15 +261,15 @@ public partial class PerformancePage : UserControl, IDisposable
             snapshot.CompletedMinutesCount.ToString("N0", Texts.Culture),
             PerformanceUnits.Duration(latest.UptimeSeconds));
 
-        // 1. CPU
         WindowMaterialLoadHint.IsVisible = snapshot.HasSustainedWindowMaterialLoad;
-        SetText(CpuValue, snapshot.HasRates ? PerformanceUnits.Percent(latest.CpuPct) : Dash);
-        SetText(CpuPeakDetail, snapshot.HasRates ? Texts.T("perf.cpu.peak", PerformanceUnits.Percent(snapshot.PeakCpuPct)) : string.Empty);
-        ApplySparkline(CpuGraph, CpuScaleText, CpuAxisTop, CpuAxisHalf, "perf.cpu.title",
-            snapshot.Series.CpuPct, null, snapshot.Series.Capacity,
-            v => PerformanceUnits.Percent(v), ref _cpuGraphName);
+        SetText(CpuValue, snapshot.HasRates ? PerformanceCpu.Value(latest.CpuPct, snapshot.LogicalCores, snapshot.CpuSingleCore) : Dash);
+        SetText(CpuCoreValue, snapshot.HasRates
+            ? Texts.T("perf.cpu.cores", PerformanceCpu.CoreEquivalents(latest.CpuPct).ToString("0.##", Texts.Culture))
+            : Dash);
+        SetText(CpuPeakDetail, snapshot.HasRates
+            ? Texts.T("perf.cpu.peak", PerformanceUnits.Percent(PerformanceCpu.Percent(snapshot.PeakCpuPct, snapshot.LogicalCores, snapshot.CpuSingleCore)))
+            : string.Empty);
 
-        // 2. Memory (RSS + Managed Heap)
         SetText(MemoryRssValue, PerformanceUnits.Size(latest.RssBytes));
         SetText(MemoryPeakRssDetail, Texts.T("perf.memory.peakRss", PerformanceUnits.Size(Math.Max(snapshot.PeakRssBytes, latest.PeakRssBytes))));
         SetText(MemoryHeapValue, PerformanceUnits.Size(latest.ManagedHeapBytes));
@@ -283,51 +281,30 @@ public partial class PerformancePage : UserControl, IDisposable
             latest.GcGen0.ToString("N0", Texts.Culture),
             latest.GcGen1.ToString("N0", Texts.Culture),
             latest.GcGen2.ToString("N0", Texts.Culture)));
-        ApplySparkline(MemoryGraph, MemoryScaleText, MemoryAxisTop, MemoryAxisHalf, "perf.memory.title",
-            snapshot.Series.RssMiB, snapshot.Series.ManagedHeapMiB, snapshot.Series.Capacity,
-            v => PerformanceUnits.SizeFromMiB(v), ref _memoryGraphName);
 
-        // 3. Disk I/O per minute (Read solid + Write dashed)
         SetText(DiskReadValue, snapshot.HasRates ? PerformanceUnits.RatePerMinute(latest.DiskReadBytesPerMinute) : Dash);
         SetText(DiskWriteValue, snapshot.HasRates ? PerformanceUnits.RatePerMinute(latest.DiskWriteBytesPerMinute) : Dash);
         ApplyProcessDiskRead(latest, snapshot.HasRates, snapshot.HasSustainedUnattributedDiskRead);
         SetText(DiskPeakDetail, snapshot.HasRates ? Texts.T("perf.disk.peak", PerformanceUnits.RatePerMinute(snapshot.PeakDiskReadBytesPerMinute)) : string.Empty);
-        ApplySparkline(DiskGraph, DiskScaleText, DiskAxisTop, DiskAxisHalf, "perf.disk.title",
-            snapshot.Series.DiskReadMiBPerMin, snapshot.Series.DiskWriteMiBPerMin, snapshot.Series.Capacity,
-            v => PerformanceUnits.RatePerMinuteFromMiB(v), ref _diskGraphName);
 
-        // 4. Plugin Workers (Count + RAM)
         SetText(WorkersCountValue, PerformanceUnits.Count(latest.WorkerProcesses));
         SetText(WorkersRamValue, PerformanceUnits.Size(latest.WorkerRssBytes));
         SetText(WorkersDetail, Texts.T("perf.workers.details", latest.WorkerSlots.ToString("N0", Texts.Culture), PerformanceUnits.Size(latest.WorkerTempBytes)));
-        ApplySparkline(WorkersGraph, WorkersScaleText, WorkersAxisTop, WorkersAxisHalf, "perf.workers.title",
-            snapshot.Series.WorkerRssMiB, null, snapshot.Series.Capacity,
-            v => PerformanceUnits.SizeFromMiB(v), ref _workersGraphName);
 
-        // 5. Background Verification / Nachprüfung
         ApplyVerification(snapshot, latest);
 
-        // 6. Active Downloads
         SetText(DownloadsActiveValue, PerformanceUnits.Count(latest.ActiveDownloads));
         SetText(DownloadsQueueDetail, Texts.T(
             "perf.downloads.details",
             latest.PendingDownloads.ToString("N0", Texts.Culture),
             latest.WaitingAdmissionDownloads.ToString("N0", Texts.Culture)));
-        ApplySparkline(DownloadsGraph, DownloadsScaleText, DownloadsAxisTop, DownloadsAxisHalf, "perf.downloads.title",
-            snapshot.Series.ActiveDownloads, null, snapshot.Series.Capacity,
-            v => PerformanceUnits.Count(v), ref _downloadsGraphName);
 
-        // 7. Threads
         SetText(ThreadsProcessValue, PerformanceUnits.Count(latest.ProcessThreads));
         SetText(ThreadsPoolDetail, Texts.T(
             "perf.threads.details",
             latest.ThreadPoolThreads.ToString("N0", Texts.Culture),
             latest.ThreadPoolQueue.ToString("N0", Texts.Culture)));
-        ApplySparkline(ThreadsGraph, ThreadsScaleText, ThreadsAxisTop, ThreadsAxisHalf, "perf.threads.title",
-            snapshot.Series.ProcessThreads, null, snapshot.Series.Capacity,
-            v => PerformanceUnits.Count(v), ref _threadsGraphName);
 
-        // 8. Diagnostics phases footer
         string phasesText = latest.Phases.TotalEvents > 0 && !string.Equals(latest.Phases.TopPhases, "none", StringComparison.Ordinal)
             ? Texts.T("perf.phases.summary", latest.Phases.TotalEvents.ToString("N0", Texts.Culture), latest.Phases.TopPhases)
             : Texts.T("perf.phases.none");
@@ -424,9 +401,6 @@ public partial class PerformancePage : UserControl, IDisposable
             AutomationProperties.SetName(RecheckBudgetProgress, Texts.T("perf.recheck.budget") + ": " + unlimited);
         }
 
-        ApplySparkline(RecheckGraph, RecheckScaleText, RecheckAxisTop, RecheckAxisHalf, "perf.recheck.title",
-            snapshot.Series.RecheckMiBPerMin, null, snapshot.Series.Capacity,
-            val => PerformanceUnits.RatePerMinuteFromMiB(val), ref _recheckGraphName);
     }
 
     private enum BadgeTone { Neutral, Active, Success, Warning }
@@ -439,41 +413,41 @@ public partial class PerformancePage : UserControl, IDisposable
         VerificationStateBadge.Classes.Set("workspace-status-warning", tone == BadgeTone.Warning);
     }
 
-    private void ApplyAxisSpan(string span)
+    private void ApplyGraphs(PerformanceSeries series, bool singleCore, int logicalCores)
     {
-        foreach (TextBlock start in new[]
-        {
-            CpuAxisStart, MemoryAxisStart, DiskAxisStart, RecheckAxisStart,
-            WorkersAxisStart, DownloadsAxisStart, ThreadsAxisStart
-        })
-            SetText(start, span);
-    }
+        string start = series.SpanSeconds > 0 ? PerformanceUnits.HistorySpanAxis(series.SpanSeconds) : string.Empty;
+        string end = series.SpanSeconds > 0 ? Texts.T("perf.now") : string.Empty;
+        ApplyGraph(CpuGraph, CpuAxisTop, CpuAxisHalf, CpuAxisZero, CpuAxisStart, CpuAxisEnd,
+            "perf.cpu.title", series.CpuPct, null,
+            v => PerformanceUnits.Percent(v), PerformanceCpu.Percent(1, logicalCores, singleCore));
+        ApplyGraph(MemoryGraph, MemoryAxisTop, MemoryAxisHalf, MemoryAxisZero, MemoryAxisStart, MemoryAxisEnd,
+            "perf.memory.title", series.RssMiB, series.ManagedHeapMiB, binaryUnits: true);
+        ApplyGraph(DiskGraph, DiskAxisTop, DiskAxisHalf, DiskAxisZero, DiskAxisStart, DiskAxisEnd,
+            "perf.disk.title", series.DiskReadMiBPerMin, series.DiskWriteMiBPerMin, binaryUnits: true, perMinute: true);
+        ApplyGraph(WorkersGraph, WorkersAxisTop, WorkersAxisHalf, WorkersAxisZero, WorkersAxisStart, WorkersAxisEnd,
+            "perf.workers.ram", series.WorkerRssMiB, null, binaryUnits: true);
+        ApplyGraph(RecheckGraph, RecheckAxisTop, RecheckAxisHalf, RecheckAxisZero, RecheckAxisStart, RecheckAxisEnd,
+            "perf.recheck.rate", series.RecheckMiBPerMin, null, binaryUnits: true, perMinute: true);
+        ApplyGraph(DownloadsGraph, DownloadsAxisTop, DownloadsAxisHalf, DownloadsAxisZero, DownloadsAxisStart, DownloadsAxisEnd,
+            "perf.downloads.title", series.ActiveDownloads, null, v => PerformanceUnits.Count(v));
+        ApplyGraph(ThreadsGraph, ThreadsAxisTop, ThreadsAxisHalf, ThreadsAxisZero, ThreadsAxisStart, ThreadsAxisEnd,
+            "perf.threads.process", series.ProcessThreads, null, v => PerformanceUnits.Count(v));
 
-    private static void ApplySparkline(
-        MetricSparkline graph,
-        TextBlock scaleText,
-        TextBlock axisTop,
-        TextBlock axisHalf,
-        string metricKey,
-        float[] primary,
-        float[]? secondary,
-        int capacity,
-        Func<double, string> format,
-        ref string? cachedName)
-    {
-        graph.SetSeries(primary, secondary, capacity);
-        string top = format(graph.Peak);
-        string half = format(graph.Peak / 2.0);
-        SetText(scaleText, Texts.T("perf.scale", top));
-        // Y-axis labels stay visible when idle so every chart keeps the same left gutter.
-        axisTop.IsVisible = true;
-        axisHalf.IsVisible = true;
-        SetText(axisTop, top);
-        SetText(axisHalf, half);
-        string graphName = Texts.T("perf.graph.name", Texts.T(metricKey), top);
-        if (string.Equals(graphName, cachedName, StringComparison.Ordinal)) return;
-        cachedName = graphName;
-        AutomationProperties.SetName(graph, graphName);
+        void ApplyGraph(MetricSparkline graph, TextBlock top, TextBlock middle, TextBlock zero,
+            TextBlock left, TextBlock right, string titleKey, float[] primary, float[]? secondary,
+            Func<double, string>? format = null, double multiplier = 1, bool binaryUnits = false, bool perMinute = false)
+        {
+            graph.SetSeries(primary, secondary, series, multiplier, binaryUnits);
+            format ??= value => PerformanceUnits.SizeAxis(value, graph.Peak, perMinute);
+            string topValue = format(graph.Peak);
+            SetText(top, topValue);
+            SetText(middle, format(graph.Peak / 2));
+            SetText(zero, format(0));
+            SetText(left, start);
+            SetText(right, end);
+            string title = Texts.T("perf.graph.name", Texts.T(titleKey), topValue);
+            if (AutomationProperties.GetName(graph) != title) AutomationProperties.SetName(graph, title);
+        }
     }
 
     private static void SetText(TextBlock block, string value)
@@ -661,11 +635,6 @@ public partial class PerformancePage : UserControl, IDisposable
         PerformanceMonitorHub? hub = _hub;
         if (_ended || hub == null || _exporting) return;
         hub.Clear();
-        foreach (MetricSparkline graph in new[]
-        {
-            CpuGraph, MemoryGraph, DiskGraph, RecheckGraph, WorkersGraph, DownloadsGraph, ThreadsGraph
-        })
-            graph.Clear();
         ShowTransientStatus(static () => Texts.T("perf.clear.done"));
         if (_canApplySnapshot?.Invoke() != false) Apply(hub.Snapshot());
     }

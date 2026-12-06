@@ -33,7 +33,8 @@ public sealed class PerformancePageTests
         page.Apply(snapshot);
         Settle(window);
 
-        Assert.Contains("24.5\u00A0%", page.FindControl<TextBlock>("CpuValue")!.Text);
+        Assert.Equal("20.0\u00A0% of total CPU (10 logical cores)", page.FindControl<TextBlock>("CpuValue")!.Text);
+        Assert.Equal("≈ 2 cores in use", page.FindControl<TextBlock>("CpuCoreValue")!.Text);
         Assert.Contains("420.0\u00A0MiB", page.FindControl<TextBlock>("MemoryRssValue")!.Text);
         Assert.Contains("180.0\u00A0MiB", page.FindControl<TextBlock>("MemoryHeapValue")!.Text);
         Assert.Contains("64\u00A0MiB/min", page.FindControl<TextBlock>("DiskReadValue")!.Text);
@@ -177,7 +178,7 @@ public sealed class PerformancePageTests
         Assert.True(page.StatusOverlay.IsVisible);
         string exported = Encoding.UTF8.GetString(file.Stream.ToArray());
         string[] lines = exported.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(PerformanceMinuteFormatter.TsvHeader, lines[0]);
+        Assert.Equal(PerformanceMinuteFormatter.ExportTsvHeader, lines[0]);
         Assert.Equal(3, lines.Length); // header + 1 completed minute + 1 final partial row
 
         Assert.Equal(Texts.T("perf.export.done", "2"), page.StatusMessage.Text);
@@ -270,6 +271,64 @@ public sealed class PerformancePageTests
                 Assert.Equal(caption.Text, ToolTip.GetTip(caption));
             }
         }
+    });
+
+    [Fact]
+    public void SwitchingCpuBasisUpdatesValuePeakAndAxisWithoutChangingCoreEquivalents() => Run(() =>
+    {
+        using PerformancePage page = new();
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64));
+
+        Assert.Equal("Peak: 20.0\u00A0%", page.FindControl<TextBlock>("CpuPeakDetail")!.Text);
+        Assert.Equal("−4\u00A0s", page.FindControl<TextBlock>("CpuAxisStart")!.Text);
+        Assert.Equal("20.0\u00A0%", page.FindControl<TextBlock>("CpuAxisTop")!.Text);
+        Assert.Equal("10.0\u00A0%", page.FindControl<TextBlock>("CpuAxisHalf")!.Text);
+        Assert.Equal("0.0\u00A0%", page.FindControl<TextBlock>("CpuAxisZero")!.Text);
+        Point[] points = page.CpuSparkline.Layout(new Size(400, 72)).Primary;
+        Assert.Equal(2, points[0].X);
+        Assert.Equal(398, points[^1].X);
+
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, singleCore: true));
+        Assert.Equal("200\u00A0% of one core (10 logical cores)", page.FindControl<TextBlock>("CpuValue")!.Text);
+        Assert.Equal("≈ 2 cores in use", page.FindControl<TextBlock>("CpuCoreValue")!.Text);
+        Assert.Equal("Peak: 200\u00A0%", page.FindControl<TextBlock>("CpuPeakDetail")!.Text);
+        Assert.Equal("200\u00A0%", page.FindControl<TextBlock>("CpuAxisTop")!.Text);
+
+        Assert.Contains("CPU 20.0\u00A0% of all cores", TrayStatsModel.Tooltip(default, PerformanceCpu.Compact(200, 10, false)));
+        Assert.Contains("CPU 200\u00A0% of one core", TrayStatsModel.Tooltip(default, PerformanceCpu.Compact(200, 10, true)));
+    });
+
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1280)]
+    [InlineData(1920)]
+    public void ChartsStayInsideStatusViewportAndDiagnosticsFooterScrollsFullyIntoView(int width) => Run(() =>
+    {
+        StatusPage status = new();
+        using PerformancePage page = new();
+        status.AttachPerformance(page);
+        status.ShowSegment(StatusSegment.Performance);
+        using PageHostWindow window = new(status) { Width = width };
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, materialLoad: true));
+        page.FindControl<Expander>("PerformanceExplanation")!.IsExpanded = true;
+        Settle(window);
+
+        ScrollViewer scroll = page.FindControl<ScrollViewer>("PerformanceScroll")!;
+        Assert.True(scroll.Extent.Width <= scroll.Viewport.Width + 1);
+        foreach (MetricSparkline chart in new[] { page.CpuSparkline, page.MemorySparkline, page.DiskSparkline,
+            page.RecheckSparkline, page.WorkersSparkline, page.DownloadsSparkline, page.ThreadsSparkline })
+        {
+            Assert.Equal(72, chart.Bounds.Height);
+            Assert.True(chart.Bounds.Width > 0);
+            Point chartRight = chart.TranslatePoint(new Point(chart.Bounds.Width, 0), scroll)!.Value;
+            Assert.InRange(chartRight.X, 0, scroll.Bounds.Width + 1);
+        }
+
+        scroll.Offset = new Vector(0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
+        Settle(window);
+        Border footer = page.FindControl<Border>("DiagnosticsFooterBar")!;
+        Point footerTop = footer.TranslatePoint(default, scroll)!.Value;
+        Assert.InRange(footerTop.Y, 0, scroll.Bounds.Height - footer.Bounds.Height + 1);
     });
 
     [Fact]
@@ -416,7 +475,7 @@ public sealed class PerformancePageTests
 
         foreach (string prefix in new[] { "Cpu", "Memory", "Disk", "Recheck", "Workers", "Downloads", "Threads" })
         {
-            foreach (string suffix in new[] { "AxisTop", "AxisHalf", "AxisStart", "AxisEnd" })
+            foreach (string suffix in new[] { "AxisTop", "AxisHalf", "AxisZero", "AxisStart", "AxisEnd" })
             {
                 TextBlock label = page.FindControl<TextBlock>(prefix + suffix)!;
                 Assert.Contains("workspace-meta", label.Classes);
@@ -533,6 +592,7 @@ public sealed class PerformancePageTests
                 Texts.SetLanguage(language.Code);
                 foreach ((string key, _, _) in PerformanceCatalog.Entries)
                 {
+                    Assert.NotNull(Texts.Own(key));
                     string formatted = Texts.T(key, "10", "20", "30", "40", "50", "60");
                     Assert.NotEqual(key, formatted);
                     Assert.False(string.IsNullOrWhiteSpace(formatted), $"{language.Code}:{key}");
@@ -558,7 +618,7 @@ public sealed class PerformancePageTests
         Assert.False(page.DiskSparkline.HasActivity);
         Assert.False(page.WorkersSparkline.HasActivity);
         foreach (string prefix in new[] { "Cpu", "Memory", "Disk", "Recheck", "Workers", "Downloads", "Threads" })
-            foreach (string suffix in new[] { "AxisTop", "AxisHalf" })
+            foreach (string suffix in new[] { "AxisTop", "AxisHalf", "AxisZero" })
             {
                 TextBlock label = page.FindControl<TextBlock>(prefix + suffix)!;
                 Assert.True(label.IsVisible, prefix + suffix);
@@ -642,7 +702,7 @@ public sealed class PerformancePageTests
     }
 
     private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB,
-        int completedVerifications = 18, bool processDiskReadAvailable = true, bool canExport = true, bool idle = false, bool materialLoad = false)
+        int completedVerifications = 18, bool processDiskReadAvailable = true, bool canExport = true, bool idle = false, bool materialLoad = false, bool singleCore = false)
     {
         static float[] Series(bool idle, float[] values) => idle ? new float[values.Length] : values;
         VerificationDiagnosticsSnapshot verification = new(
@@ -680,7 +740,7 @@ public sealed class PerformancePageTests
             TimestampUtc: BaseUtc.AddMinutes(2),
             UptimeSeconds: 120,
             ElapsedSeconds: 2.0,
-            CpuPct: 24.5,
+            CpuPct: 200,
             RssBytes: 420L << 20,
             PeakRssBytes: 460L << 20,
             ManagedHeapBytes: 180L << 20,
@@ -716,7 +776,7 @@ public sealed class PerformancePageTests
         PerformanceSeries series = new(
             capacity: 30,
             count: 3,
-            cpuPct: Series(idle, [10f, 18f, 24.5f]),
+            cpuPct: Series(idle, [100f, 180f, 200f]),
             rssMiB: Series(idle, [400f, 410f, 420f]),
             managedHeapMiB: Series(idle, [160f, 170f, 180f]),
             diskReadMiBPerMin: Series(idle, [30f, 50f, 64f]),
@@ -724,7 +784,12 @@ public sealed class PerformancePageTests
             recheckMiBPerMin: Series(idle, [16f, 24f, 32f]),
             workerRssMiB: Series(idle, [80f, 88f, 96f]),
             activeDownloads: Series(idle, [2f, 3f, 4f]),
-            processThreads: Series(idle, [34f, 36f, 38f]));
+            processThreads: Series(idle, [34f, 36f, 38f]))
+        {
+            SpanSeconds = 4,
+            Positions = [0, 0.5, 1],
+            SegmentStarts = [true, false, false]
+        };
 
         return new PerformanceMonitorSnapshot
         {
@@ -733,13 +798,15 @@ public sealed class PerformancePageTests
             Mode = PerformanceMonitorMode.Visible,
             SampleIntervalMs = 2000,
             HistoryCapacity = 30,
+            LogicalCores = 10,
+            CpuSingleCore = singleCore,
             SampleCount = 3,
             CompletedMinutesCount = 1,
             CanExport = canExport,
             RecordingStartedUtc = BaseUtc,
             Latest = latest,
             Series = series,
-            PeakCpuPct = 24.5,
+            PeakCpuPct = 200,
             PeakRssBytes = 460L << 20,
             PeakDiskReadBytesPerMinute = 64L << 20,
             PeakRecheckBytesPerMinute = 32L << 20,

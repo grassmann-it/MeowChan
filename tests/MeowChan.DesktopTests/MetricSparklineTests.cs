@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Performance;
 
 namespace MeowChan.DesktopTests;
 
@@ -12,7 +13,7 @@ namespace MeowChan.DesktopTests;
 public sealed class MetricSparklineTests
 {
     [Fact]
-    public void ScalingDualSeriesLayoutAndClearBehaveLikeIoGraph()
+    public void ScalingDualSeriesLayoutAndIdleResetBehaveLikeIoGraph()
     {
         MetricSparkline sparkline = new()
         {
@@ -26,13 +27,22 @@ public sealed class MetricSparklineTests
         Assert.False(sparkline.HasActivity);
         Assert.Equal(10, sparkline.Peak);
 
-        sparkline.SetSeries([2f, 8f, 18f], [1f, 22f, 12f], capacity: 10);
+        PerformanceSeries timeline = new(
+            capacity: 10, count: 3,
+            cpuPct: [2f, 8f, 18f], rssMiB: [], managedHeapMiB: [1f, 22f, 12f],
+            diskReadMiBPerMin: [], diskWriteMiBPerMin: [], recheckMiBPerMin: [],
+            workerRssMiB: [], activeDownloads: [], processThreads: [])
+        {
+            Positions = [0, 0.5, 1],
+            SegmentStarts = [true, false, false]
+        };
+        sparkline.SetSeries([2f, 8f, 18f], [1f, 22f, 12f], timeline);
 
         Assert.True(sparkline.HasActivity);
         Assert.Equal(18, sparkline.PrimaryPeak);
         Assert.Equal(22, sparkline.SecondaryPeak);
         Assert.Equal(22, sparkline.ValuePeak);
-        Assert.Equal(30, sparkline.Peak);
+        Assert.Equal(40, sparkline.Peak);
 
         (Point[] primary, Point[] secondary) = sparkline.Layout(new Size(120, 56));
         Assert.Equal(3, primary.Length);
@@ -40,7 +50,7 @@ public sealed class MetricSparklineTests
         Assert.True(primary[0].X < primary[1].X && primary[1].X < primary[2].X);
         Assert.True(secondary[1].Y < secondary[0].Y);
 
-        sparkline.Clear();
+        sparkline.SetSeries([], null, PerformanceSeries.Empty);
         Assert.True(sparkline.IsIdle);
         Assert.Equal(0, sparkline.SampleCount);
         Assert.Equal(10, sparkline.Peak);

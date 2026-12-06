@@ -18,6 +18,7 @@ public sealed class PerformanceSettingsTests
     [
         (nameof(Config.PerfSampleIntervalMs), 2000, 500, 60_000),
         (nameof(Config.PerfHistorySamples), 180, 30, 3600),
+        (nameof(Config.PerfGraphMinutes), 6, 1, 60),
         (nameof(Config.PerfExportMinutes), 180, 10, 1440),
         (nameof(Config.PerfUnattributedReadThresholdMiB), 64, 1, 16384),
         (nameof(Config.PerfUnattributedReadMinutes), 2, 1, 60)
@@ -63,6 +64,10 @@ public sealed class PerformanceSettingsTests
         PerformanceMonitorOptions defaults = PerformanceMonitorOptions.FromConfig(new Config());
         Assert.Equal(PerformanceMonitorOptions.Default, defaults);
         Assert.Equal((2000, 180, 180), (defaults.SampleIntervalMs, defaults.HistorySamples, defaults.ExportMinutes));
+        Assert.Equal(6, defaults.GraphMinutes);
+        Assert.False(defaults.CpuSingleCore);
+        Assert.Equal(181, defaults.HistoryCapacity);
+        Assert.Equal(7201, (defaults with { SampleIntervalMs = 500, GraphMinutes = 60 }).HistoryCapacity);
         Assert.Equal(64, defaults.UnattributedReadThresholdMiB);
         Assert.Equal(2, defaults.UnattributedReadMinutes);
 
@@ -70,11 +75,13 @@ public sealed class PerformanceSettingsTests
         {
             SampleIntervalMs = 1,
             HistorySamples = 1,
+            GraphMinutes = 0,
             ExportMinutes = 1,
             UnattributedReadThresholdMiB = 0,
             UnattributedReadMinutes = 0
         }.Normalized();
         Assert.Equal((500, 30, 10), (low.SampleIntervalMs, low.HistorySamples, low.ExportMinutes));
+        Assert.Equal(1, low.GraphMinutes);
         Assert.Equal(1, low.UnattributedReadThresholdMiB);
         Assert.Equal(1, low.UnattributedReadMinutes);
 
@@ -82,11 +89,13 @@ public sealed class PerformanceSettingsTests
         {
             SampleIntervalMs = 999_999,
             HistorySamples = 999_999,
+            GraphMinutes = 999_999,
             ExportMinutes = 999_999,
             UnattributedReadThresholdMiB = 999_999,
             UnattributedReadMinutes = 999_999
         }.Normalized();
         Assert.Equal((60_000, 3600, 1440), (high.SampleIntervalMs, high.HistorySamples, high.ExportMinutes));
+        Assert.Equal(60, high.GraphMinutes);
         Assert.Equal(16384, high.UnattributedReadThresholdMiB);
         Assert.Equal(60, high.UnattributedReadMinutes);
     }
@@ -99,6 +108,8 @@ public sealed class PerformanceSettingsTests
         {
             PerfSampleIntervalMs = 5000,
             PerfHistorySamples = 600,
+            PerfGraphMinutes = 30,
+            PerfCpuSingleCore = true,
             PerfExportMinutes = 720,
             PerfUnattributedReadThresholdMiB = 128,
             PerfUnattributedReadMinutes = 5
@@ -120,6 +131,9 @@ public sealed class PerformanceSettingsTests
         {
             Assert.Equal(5000, candidate.PerfSampleIntervalMs);
             Assert.Equal(600, candidate.PerfHistorySamples);
+            PerformanceMonitorOptions options = PerformanceMonitorOptions.FromConfig(candidate);
+            Assert.Equal(30, options.GraphMinutes);
+            Assert.True(options.CpuSingleCore);
             Assert.Equal(720, candidate.PerfExportMinutes);
             Assert.Equal(128, PerformanceMonitorOptions.FromConfig(candidate).UnattributedReadThresholdMiB);
             Assert.Equal(5, candidate.PerfUnattributedReadMinutes);

@@ -278,6 +278,8 @@ public partial class SettingsEditor
             Choice(StatsHeaderGraphInput, () => SelectedStatsHeaderGraph?.Value, value => SelectedStatsHeaderGraph = StatsHeaderGraphChoices.FirstOrDefault(item => item.Value == value) ?? SelectedStatsHeaderGraph, config => config.StatsHeaderGraph),
             Number(PerfSampleIntervalMsInput, () => PerfSampleIntervalMs, value => PerfSampleIntervalMs = value, config => config.PerfSampleIntervalMs),
             Number(PerfHistorySamplesInput, () => PerfHistorySamples, value => PerfHistorySamples = value, config => config.PerfHistorySamples),
+            Number(PerfGraphMinutesInput, () => PerfGraphMinutes, value => PerfGraphMinutes = value, config => config.PerfGraphMinutes),
+            Flag(PerfCpuDisplayInput, () => PerfCpuDisplayIndex == 1, value => PerfCpuDisplayIndex = value ? 1 : 0, config => config.PerfCpuSingleCore),
             Number(PerfExportMinutesInput, () => PerfExportMinutes, value => PerfExportMinutes = value, config => config.PerfExportMinutes),
             Number(PerfUnattributedReadThresholdMiBInput, () => PerfUnattributedReadThresholdMiB, value => PerfUnattributedReadThresholdMiB = value, config => config.PerfUnattributedReadThresholdMiB),
             Number(PerfUnattributedReadMinutesInput, () => PerfUnattributedReadMinutes, value => PerfUnattributedReadMinutes = value, config => config.PerfUnattributedReadMinutes),

@@ -158,7 +158,7 @@ public partial class MainWindow
     private void UpdateFooterStatusStrip(bool replan = true)
     {
         bool showStatus = WorkspaceStatisticsButton.IsVisible || FooterNetworkRate.IsVisible
-            || FooterDiskRate.IsVisible || WorkspaceStoreWarningButton.IsVisible || _updateNotice?.IsVisible == true;
+            || FooterDiskRate.IsVisible || FooterCpuUsage.IsVisible || WorkspaceStoreWarningButton.IsVisible || _updateNotice?.IsVisible == true;
         if (!showStatus) _footerStatusMenu?.Close();
         // The status strip hides on its own when no status display is on; the navigation band keeps its row.
         bool show = WorkspaceNavigation.IsVisible && showStatus;

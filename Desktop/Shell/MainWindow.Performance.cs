@@ -1,7 +1,9 @@
+using System;
 using System.Threading;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Performance;
 
 namespace MeowChan;
@@ -27,7 +29,7 @@ public partial class MainWindow
 
     private void StopPerformanceSampling()
     {
-        if (_perfMonitor != null) _perfMonitor.Sampled -= OnPerformanceSampled;
+        if (_perfMonitor != null) _perfMonitor.ReadingUpdated -= OnPerformanceSampled;
         _perfClaim?.Dispose();
         _perfClaim = null;
         _perfUpdate?.Dispose();
@@ -75,9 +77,10 @@ public partial class MainWindow
             shellHidden: ShellHiddenNow);
         PerformanceMonitorMode previous = _perfClaim.Mode;
         if (previous == want) return;
-        if (previous == PerformanceMonitorMode.Visible) _perfMonitor.Sampled -= OnPerformanceSampled;
-        if (want == PerformanceMonitorMode.Visible) _perfMonitor.Sampled += OnPerformanceSampled;
+        if (previous == PerformanceMonitorMode.None) _perfMonitor.ReadingUpdated += OnPerformanceSampled;
+        if (want == PerformanceMonitorMode.None) _perfMonitor.ReadingUpdated -= OnPerformanceSampled;
         _perfClaim.Mode = want;
+        RefreshPerformanceChrome();
         if (want == PerformanceMonitorMode.Visible)
         {
             RefreshWindowMaterialPerformance();
@@ -94,9 +97,31 @@ public partial class MainWindow
 
     private void ApplyPerformanceSnapshot()
     {
+        if (_isClosing) return;
+        RefreshPerformanceChrome();
         PerformanceMonitorHub? monitor = _perfMonitor;
         if (!SpeedSamplingWanted || !PerformanceSegmentShown || _performancePage == null || monitor == null) return;
         if (PerformanceMonitorClaim != PerformanceMonitorMode.Visible) return;
         _performancePage.Apply(monitor.Snapshot());
+    }
+
+    private string? PerformanceCpuStatus() =>
+        PerformanceMonitorClaim != PerformanceMonitorMode.None && _perfMonitor?.CurrentCpu is { } cpu
+            ? PerformanceCpu.Compact(cpu.OneCorePercent, Environment.ProcessorCount, cpu.SingleCore)
+            : null;
+
+    private void RefreshPerformanceChrome()
+    {
+        string? text = PerformanceMonitorClaim == PerformanceMonitorMode.Visible ? PerformanceCpuStatus() : null;
+        bool visibilityChanged = FooterCpuUsage.IsVisible != (text != null);
+        if (FooterCpuUsage.Text != text) FooterCpuUsage.Text = text;
+        string? help = text == null ? null : text + "\n" + Texts.T("perf.cpu.explanation");
+        if (!Equals(ToolTip.GetTip(FooterCpuUsage), help)) ToolTip.SetTip(FooterCpuUsage, help);
+        if (visibilityChanged)
+        {
+            FooterCpuUsage.IsVisible = text != null;
+            UpdateFooterStatusStrip();
+        }
+        _trayStats?.Refresh();
     }
 }

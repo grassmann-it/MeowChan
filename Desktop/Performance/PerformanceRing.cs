@@ -43,6 +43,7 @@ internal readonly record struct PerformanceLiveSample(
     internal double? UnattributedDiskReadBytesPerMinute => ProcessDiskReadBytesPerMinute is double read
         ? Math.Max(0.0, read - DiskReadBytesPerMinute) : null;
     internal int RecordingGeneration { get; init; }
+    internal double UptimeExactSeconds { get; init; }
 
     internal static PerformanceLiveSample FromBaseline(PerformanceProbeReading reading, long peakRssBytes) => new(
         TimestampUtc: reading.Minute.TimestampUtc,
@@ -115,6 +116,9 @@ internal sealed class PerformanceSeries
 
     internal int Capacity { get; }
     internal int Count { get; }
+    internal double SpanSeconds { get; init; }
+    internal double[] Positions { get; init; } = [];
+    internal bool[] SegmentStarts { get; init; } = [];
     internal float[] CpuPct { get; }
     internal float[] RssMiB { get; }
     internal float[] ManagedHeapMiB { get; }
@@ -229,26 +233,57 @@ internal sealed class PerformanceRing
         return result;
     }
 
-    internal PerformanceSeries ToSeries()
+    internal PerformanceSeries ToSeries(double windowSeconds)
     {
         if (_count == 0)
             return new PerformanceSeries(_items.Length, 0, [], [], [], [], [], [], [], [], []);
 
-        float[] cpu = new float[_count];
-        float[] rss = new float[_count];
-        float[] heap = new float[_count];
-        float[] diskRead = new float[_count];
-        float[] diskWrite = new float[_count];
-        float[] recheck = new float[_count];
-        float[] workerRss = new float[_count];
-        float[] activeDl = new float[_count];
-        float[] threads = new float[_count];
-
         int capacity = _items.Length;
         int start = (_head - _count + capacity) % capacity;
-        for (int i = 0; i < _count; i++)
+        double endTime = _items[(_head - 1 + capacity) % capacity].UptimeExactSeconds;
+        double startTime = Math.Max(endTime - windowSeconds, _items[start].UptimeExactSeconds);
+        int count = _count;
+        while (_items[start].UptimeExactSeconds < startTime && count > 1)
+        {
+            start = (start + 1) % capacity;
+            count--;
+        }
+        bool interpolateStart = false;
+        double boundaryFraction = 0;
+        if (count < _count)
+        {
+            PerformanceLiveSample first = _items[start];
+            PerformanceLiveSample prior = _items[(start - 1 + capacity) % capacity];
+            if (first.RecordingGeneration != prior.RecordingGeneration)
+                startTime = first.UptimeExactSeconds;
+            else if (first.UptimeExactSeconds > startTime)
+            {
+                // A slightly late reading can otherwise erase the entire line at the longest sample interval.
+                interpolateStart = true;
+                boundaryFraction = (startTime - prior.UptimeExactSeconds) / (first.UptimeExactSeconds - prior.UptimeExactSeconds);
+                start = (start - 1 + capacity) % capacity;
+                count++;
+            }
+        }
+        double span = endTime - startTime;
+
+        double[] positions = new double[count];
+        bool[] segmentStarts = new bool[count];
+        float[] cpu = new float[count];
+        float[] rss = new float[count];
+        float[] heap = new float[count];
+        float[] diskRead = new float[count];
+        float[] diskWrite = new float[count];
+        float[] recheck = new float[count];
+        float[] workerRss = new float[count];
+        float[] activeDl = new float[count];
+        float[] threads = new float[count];
+
+        for (int i = 0; i < count; i++)
         {
             PerformanceLiveSample s = _items[(start + i) % capacity];
+            positions[i] = span > 0 ? (s.UptimeExactSeconds - startTime) / span : 0.5;
+            segmentStarts[i] = i == 0 || s.RecordingGeneration != _items[(start + i - 1) % capacity].RecordingGeneration;
             cpu[i] = (float)Math.Max(0.0, s.CpuPct);
             rss[i] = (float)(Math.Max(0L, s.RssBytes) / BytesPerMiB);
             heap[i] = (float)(Math.Max(0L, s.ManagedHeapBytes) / BytesPerMiB);
@@ -260,9 +295,16 @@ internal sealed class PerformanceRing
             threads[i] = Math.Max(0, s.ProcessThreads);
         }
 
+        if (interpolateStart)
+        {
+            positions[0] = 0;
+            foreach (float[] values in new[] { cpu, rss, heap, diskRead, diskWrite, recheck, workerRss, activeDl, threads })
+                values[0] = (float)(values[0] + (values[1] - values[0]) * boundaryFraction);
+        }
+
         return new PerformanceSeries(
             capacity: capacity,
-            count: _count,
+            count: count,
             cpuPct: cpu,
             rssMiB: rss,
             managedHeapMiB: heap,
@@ -271,6 +313,11 @@ internal sealed class PerformanceRing
             recheckMiBPerMin: recheck,
             workerRssMiB: workerRss,
             activeDownloads: activeDl,
-            processThreads: threads);
+            processThreads: threads)
+        {
+            SpanSeconds = span,
+            Positions = positions,
+            SegmentStarts = segmentStarts
+        };
     }
 }

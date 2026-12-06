@@ -12,6 +12,9 @@ internal sealed record PerformanceMonitorOptions
 
     internal int SampleIntervalMs { get; init; } = Config.PerfSampleIntervalMsDefault;
     internal int HistorySamples { get; init; } = Config.PerfHistorySamplesDefault;
+    internal int GraphMinutes { get; init; } = Config.PerfGraphMinutesDefault;
+    internal bool CpuSingleCore { get; init; }
+    internal int HistoryCapacity => Math.Max(HistorySamples, (int)Math.Ceiling(GraphMinutes * 60_000.0 / SampleIntervalMs) + 1);
     internal int ExportMinutes { get; init; } = Config.PerfExportMinutesDefault;
     internal int UnattributedReadThresholdMiB { get; init; } = Config.PerfUnattributedReadThresholdMiBDefault;
     internal int UnattributedReadMinutes { get; init; } = Config.PerfUnattributedReadMinutesDefault;
@@ -23,6 +26,8 @@ internal sealed record PerformanceMonitorOptions
         {
             SampleIntervalMs = config.PerfSampleIntervalMs,
             HistorySamples = config.PerfHistorySamples,
+            GraphMinutes = config.PerfGraphMinutes,
+            CpuSingleCore = config.PerfCpuSingleCore,
             ExportMinutes = config.PerfExportMinutes,
             UnattributedReadThresholdMiB = config.PerfUnattributedReadThresholdMiB,
             UnattributedReadMinutes = config.PerfUnattributedReadMinutes
@@ -33,6 +38,7 @@ internal sealed record PerformanceMonitorOptions
     {
         SampleIntervalMs = Math.Clamp(SampleIntervalMs, Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum),
         HistorySamples = Math.Clamp(HistorySamples, Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum),
+        GraphMinutes = Math.Clamp(GraphMinutes, Config.PerfGraphMinutesMinimum, Config.PerfGraphMinutesMaximum),
         ExportMinutes = Math.Clamp(ExportMinutes, Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum),
         UnattributedReadThresholdMiB = Math.Clamp(UnattributedReadThresholdMiB, Config.PerfUnattributedReadThresholdMiBMinimum, Config.PerfUnattributedReadThresholdMiBMaximum),
         UnattributedReadMinutes = Math.Clamp(UnattributedReadMinutes, Config.PerfUnattributedReadMinutesMinimum, Config.PerfUnattributedReadMinutesMaximum)
