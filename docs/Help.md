@@ -42,6 +42,18 @@ supplied examples and how to add a trusted source file.
 [shortcut customization](#customizing-shortcuts) and
 [archive cleanup](#clean-up-small-archive-threads).
 
+## Downloads
+
+| Platform · Plattform | Download 1.2.0 |
+| --- | --- |
+| Windows x64 | [MeowChan-1.2.0-win-x64.zip](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip) |
+| macOS — Apple Silicon | [MeowChan-1.2.0-osx-arm64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg) |
+| macOS — Intel | [MeowChan-1.2.0-osx-x64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg) |
+| Linux x64 | [MeowChan-1.2.0-linux-x64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage) |
+| Linux ARM64 | [MeowChan-1.2.0-linux-arm64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage) |
+
+[All 1.2.0 packages & Linux tarballs](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [SHA256SUMS](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/SHA256SUMS) · [1.2.0 release notes (EN/DE)](releases/v1.2.0.md)
+
 ## Repository location and update checks
 
 MeowChan is now hosted at [grassmann-it/MeowChan](https://github.com/grassmann-it/MeowChan).
@@ -787,7 +799,10 @@ no downloads. Click **Add URLs (Enter)**, or focus that button and press
 Enter/Space, to submit the offer through the normal Add flow. Enter in the
 preview or another field does not accept the suggestion. **Dismiss**, or Escape
 inside the suggestion panel, rejects it. The confirmed list is the displayed
-frozen batch, without a second clipboard read.
+frozen batch, without a second clipboard read. Saving new clipboard text or URL
+limits withdraws any stale offer and re-evaluates the current clipboard under
+the new limits while respecting deliberate dismissals for unchanged text and
+active hosts.
 
 The monitor does not keep a persistent clipboard history. This is not a blanket
 claim that no URL can occur in diagnostics: if optional performance diagnostics
@@ -1235,12 +1250,12 @@ report placeholder until a new check has been recorded.
 **Deutsch:** Öffne auf der Seite **Booru** die **Suchbeobachtungen**. **Suche in
 MeowChan öffnen** öffnet oder verwendet einen Suchtab mit der Abfrage, Quelle
 und Instanz dieser Suchbeobachtung. **Funde in Downloads ansehen** öffnet
-dieselbe Suchbeobachtung unter **Downloads → Booru-Watcher**. Auf der Karte öffnet
+dieselbe Suchbeobachtung unter **Downloads → Booru-Suchbeobachtungen**. Auf der Karte öffnet
 **Post im Browser öffnen** die Anbieterseite zum neuesten verfügbaren Fund.
 **Link kopieren** kopiert dessen Adresse.
 
-**Downloads → Booru-Watcher (n)** zeigt die Suchbeobachtungen dieses Profils über
-aktive Quellen hinweg; die Zahl im Reitertitel ist die Anzahl der Watcher.
+**Downloads → Booru-Suchbeobachtungen (n)** zeigt die Suchbeobachtungen dieses Profils über
+aktive Quellen hinweg; die Zahl im Reitertitel ist die Anzahl der Suchbeobachtungen.
 **Anzeigen:** filtert nach Status (**Alle**, **Aktiv**, **Wird geprüft**,
 **Pausiert** und **Blockiert**, jeweils mit Anzahl). Bei höchstens einem Watcher
 und gewähltem **Alle** bleibt der Filter ausgeblendet. **+ Neuer Watcher…** öffnet
@@ -1473,6 +1488,7 @@ restart. Image-filter access is still granted per rule scope, not by opening
 this page.
 
 The **Marketplace** button appears on this page with `MEOWCHAN_ENABLE_MARKETPLACE=1`.
+Under Marketplace settings, **Maximum repositories** defaults to **8** (range **1–32**).
 
 Bundled source plugins can share one worker process: up to the configured
 number of delivered source plugins run as separate slots in the same host and
@@ -1480,9 +1496,24 @@ reuse its runtime and protocol memory, while every plugin keeps its own context
 and permissions. Own builds, marketplace packages, filters and taggers always
 run in a process of their own. The limit **Bundled source plugins per worker**
 (German: **Mitgelieferte Quell-Plugins je Worker-Prozess**) under
-**Settings → Storage and limits** sets how many may share one worker (default
+**Settings → Storage and limits → Advanced: plugin processes** sets how many may share one worker (default
 **8**, range **1–32**; **1** gives every source plugin its own process). The
 change applies after the next start of MeowChan.
+
+If a plugin worker exits unexpectedly or loses its channel, the host restarts it
+automatically in the background with shared backoff (**1 / 5 / 30 s**) and
+restart limits instead of leaving an active source stalled until the next call.
+Regular disable/unload and app shutdown never trigger restarts. When consecutive
+failures exhaust the restart budget, the Plugins page offers an explicit
+**Retry** action. When repeated crashes in a shared worker can be attributed
+unambiguously to a single active plugin slot, that plugin build runs in its own
+process for the rest of the session so sibling plugins in the shared worker stay
+undisturbed (idle slots, overlapping calls and load/unload failures are not
+blamed). **Shared worker crashes before isolation** under **Settings → Storage
+and limits → Advanced: plugin processes** sets the threshold (default **2**,
+range **2–10**; applies after restart). The Plugins page distinguishes live
+isolation (**Runs in its own process after repeated crashes**) from pending
+isolation (**Scheduled to use its own process at the next start**).
 
 **Deutsch:** Öffne **Plugins** über die Fußleiste oder **Mehr**. Wähle unter
 **Anzeigen** zwischen **Quellen**, **Bildfilter** und **Alle Plugins**. Unter **Quellen**
@@ -1532,17 +1563,36 @@ ersetzt weder Prüfung noch nötigen Neustart. Bildfilterzugriff erteilst du nac
 wie vor je Regelbereich, nicht durch Öffnen der Seite.
 
 Mit `MEOWCHAN_ENABLE_MARKETPLACE=1` erscheint auf der Seite **Marktplatz**.
+In den Marktplatz-Einstellungen lässt sich **Maximale Anzahl an Repositories**
+einstellen (Standard **8**, Bereich **1–32**).
 
 Mitgelieferte Quell-Plugins können sich einen Worker-Prozess teilen: Bis zur
 eingestellten Zahl laufen mitgelieferte Quell-Plugins als getrennte Slots im
 selben Host und nutzen dessen Laufzeit- und Protokollspeicher gemeinsam, während
 jedes Plugin seinen eigenen Kontext und seine Berechtigungen behält. Eigene
-Builds, Marketplace-Pakete, Filter und Tagger laufen immer im eigenen Prozess.
+Builds, Marktplatz-Pakete, Filter und Tagger laufen immer im eigenen Prozess.
 Die Grenze **Mitgelieferte Quell-Plugins je Worker-Prozess** unter
-**Einstellungen → Speicher und Grenzen** legt fest, wie viele sich einen Worker
+**Einstellungen → Speicher und Grenzen → Erweitert: Pluginprozesse** legt fest, wie viele sich einen Worker
 teilen dürfen (Standard **8**, Bereich **1–32**; **1** gibt jedem Quell-Plugin
 einen eigenen Prozess). Die Änderung wirkt nach dem nächsten Start von
 MeowChan.
+
+Beendet sich ein Plugin-Worker unerwartet oder verliert seine Verbindung,
+startet ihn der Host im Hintergrund mit gestaffelter Wartezeit (**1 / 5 / 30 s**)
+und Neustartbudget selbstständig neu, statt eine aktive Quelle bis zum nächsten
+Aufruf stillstehen zu lassen. Reguläres Deaktivieren, Entladen und das Beenden
+der App lösen keinen Neustart aus. Ist das Neustartbudget nach wiederholten
+Fehlstarts erschöpft, bietet die Pluginseite ausdrücklich **Wiederholen** an.
+Lässt sich ein wiederholter Absturz im gemeinsamen Worker eindeutig einem
+einzelnen aktiven Plugin-Slot zuordnen, startet dieses Plugin für den Rest der
+Sitzung im eigenen Prozess, sodass die übrigen Plugins im gemeinsamen Worker
+ungestört bleiben (Leerlauf, gleichzeitige Aufrufe und Lade-/Entladefehler
+werden nicht angelastet). **Abstürze im gemeinsamen Worker bis zur Isolation**
+unter **Einstellungen → Speicher und Grenzen → Erweitert: Pluginprozesse** legt
+die Schwelle fest (Standard **2**, Bereich **2–10**; wirkt nach Neustart). Die
+Pluginseite unterscheidet laufende Isolation (**Läuft nach wiederholten
+Abstürzen im eigenen Prozess**) von vorgemerkter Isolation (**Eigener Prozess
+für den nächsten Start vorgesehen**).
 
 <!-- RELEASE-GALLERY-1.2.0:START:help-plugins -->
 <!--
@@ -1874,7 +1924,9 @@ are marked and prevent saving until resolved.
 Review any conflict before saving. **Take over conflicting gesture** deliberately
 removes that gesture from conflicting actions in the draft. **Reset all known
 actions** restores defaults for the known actions in the draft. Escape cancels
-recording and Tab leaves the capture field. Text editing, Tab and Escape retain
+recording and Tab leaves the capture field. Outside recording, Ctrl+F (Command+F
+on macOS) focuses the search field and Ctrl+S (Command+S) saves the draft;
+recording buttons stay disabled until a valid gesture is captured. Text editing, Tab and Escape retain
 their normal roles; the operating system may intercept a combination. A custom
 binding still needs the action's normal context and selection. Menus, tooltips
 and F1 help show the active bindings; the table above lists defaults.
@@ -2203,6 +2255,41 @@ preempted, paused work stays paused, and source limits still apply. **Normal
 priority** removes the boost. Priority is session-local and belongs to the exact
 watch, not to any later watch with the same URL.
 
+**HTTP 429 backoff, browser challenges and watch-removal undo.** When a server
+returns repeated HTTP `429` responses without a `Retry-After` header, MeowChan
+escalates the host pause between **Initial download pause after HTTP 429**
+(default **15 s**, range **1–60 s**) and **Maximum download pause after repeated
+HTTP 429** (default **300 s**, range **60–3600 s**). The per-host error counter
+is kept after a pause ends until the host stays quiet for **Quiet period for
+resetting the HTTP 429 counter** (default **10 min**, range **1–60 min**); all
+three limits sit under **Settings → Storage and limits → Advanced: background,
+tray & pacing**. Marked Cloudflare and browser-challenge pages (including
+CAPTCHA responses) are reported as browser checks, honor `Retry-After` and host
+cooldowns, and avoid blind immediate retries. Moving a download folder on the
+same volume also unbinds legacy journal entries whose stored SHA-256 cannot be
+verified against a matching copy so they properly offer **Confirm storage
+location**. Removing a watch shows a 10-second **Undo** card in its own stack
+so regular info notifications cannot displace it early, even when info popups
+are off.
+
+**HTTP-429-Backoff, Browser-Prüfungen und Rückgängig.** Antwortet ein Server
+wiederholt mit HTTP `429` ohne `Retry-After`, steigert MeowChan die Host-Pause
+zwischen **Erste Downloadpause nach HTTP 429** (Standard **15 s**, Bereich
+**1–60 s**) und **Maximale Downloadpause nach wiederholtem HTTP 429** (Standard
+**300 s**, Bereich **60–3600 s**). Der Fehlerzähler je Host bleibt nach Ablauf
+einer Pause erhalten, bis der Host über die **Ruhezeit zum Zurücksetzen des
+HTTP-429-Zählers** (Standard **10 Min.**, Bereich **1–60 Min.**) ruhig bleibt;
+alle drei Werte stehen unter **Einstellungen → Speicher und Grenzen →
+Erweitert: Hintergrund, Tray & Taktung**. Markierte Cloudflare- und
+Browser-Prüfungen (einschließlich CAPTCHA-Seiten) werden ausdrücklich als
+Browser-Prüfung gemeldet, beachten `Retry-After` sowie Host-Sperren und vermeiden
+blinde Sofort-Wiederholungen. Beim Umzug eines Downloadordners innerhalb
+desselben Laufwerks werden nicht eindeutig bestätigte Altbestandszeilen sauber
+entbunden, sodass sie **Speicherort bestätigen** anbieten. Nach dem Entfernen
+einer Beobachtung erscheint **Rückgängig** für 10 Sekunden in einem eigenen
+Stapel und wird nicht durch normale Info-Meldungen verdrängt – auch bei
+ausgeschalteten Info-Popups.
+
 ### Storage and limits
 
 Settings → **Storage and limits** contains configurable catalog, collection,
@@ -2225,8 +2312,6 @@ minimum confidence and the suggestion store limit.
 | Free-space reserve (GiB) | 1 | 0 to 65536 |
 | Shutdown time limit (seconds) | 30 | 5 to 600 |
 | Known profiles | 32 | 1 to 256 |
-| Bundled source plugins per worker | 8 | 1 to 32 |
-| Start window for restored threads (seconds) | 120 | 0 to 900 |
 | Folder sources: files | 200000 | 1000 to 2000000 |
 | Folder sources: roots | 8 | 1 to 64 |
 | Folder sources: parallel hashing | 2 | 1 to 8 |
@@ -2234,8 +2319,6 @@ minimum confidence and the suggestion store limit.
 | Folder sources: rescan interval (minutes) | 0 | 0 to 1440 |
 | Folder sources: catalog size (MiB) | 256 | 16 to 4096 |
 | Folder sources: gallery hash window | 16 | 0 to 200 |
-| Folder sources: background read budget (MiB per minute) | 64 | 1 to 4096 |
-| Background recheck read budget (MiB per minute) | 64 | 1 to 256 |
 | Local image tagger: manifest size (KiB) | 1024 | 64 to 8192 |
 | Local image tagger: model weights (MiB) | 1024 | 64 to 2048 |
 | Local image tagger: input tensor (MiB) | 64 | 1 to 256 |
@@ -2339,9 +2422,10 @@ wiederhergestellte Threads (Sekunden)** verteilt die erste automatische Prüfung
 jedes wiederhergestellten Threads nach einem Start (Standard 120, 0 bis 900;
 **0** startet alle ersten Prüfungen sofort, neue Threads und **Jetzt prüfen**
 starten immer sofort). Die beiden Lesebudgets begrenzen, wie viele MiB pro
-Minute die Nachprüfung gespeicherter Dateien und das Hashen im Hintergrund von
-Ordnerquellen lesen dürfen (jeweils Standard 64 MiB, 1 bis 4096 MiB); die
-Galerie und manuelle Ordneranfragen lesen mit voller Geschwindigkeit, und
+Minute die Nachprüfung gespeicherter Dateien (Standard 64 MiB/min, 1 bis
+256 MiB/min) sowie das Hashen im Hintergrund von Medienordnern und die lokale
+Foto-Ähnlichkeitsindizierung (Standard 64 MiB/min, 1 bis 4096 MiB/min) lesen
+dürfen; die Galerie und manuelle Ordneranfragen lesen mit voller Geschwindigkeit, und
 Downloads, Reparaturen und Wiederholungen begrenzen sie nicht.
 Alle Größen sind binär: 1 KiB = 1024 Byte, 1 MiB = 1024 KiB.
 
@@ -2392,6 +2476,45 @@ configured write limit is lower; the saved media index is read up to 1 GiB.
 A video poster is at most 4 MiB and is generated for videos up to 512 MiB.
 A selected original export (favorites or selection) is bounded at 50000 entries.
 The gallery's image/GIF decoder limits remain separate, as described below.
+
+### Performance, photo similarity and plugin worker limits
+
+MeowChan 1.2.0 adds background pacing, photo similarity and plugin worker limits
+under **Settings → Storage and limits** (grouped under **Archive, media index &
+export history**, **Advanced: background, tray & pacing** and **Advanced: plugin
+processes**, each with **Reset group…**):
+
+| Setting | Default | Allowed |
+| --- | --- | --- |
+| Bundled source plugins per worker process | 8 | 1 to 32 |
+| Shared worker crashes before isolation | 2 | 2 to 10 |
+| Start window for restored threads (seconds) | 120 | 0 to 900 |
+| Background recheck read budget (MiB/min) | 64 | 1 to 256 |
+| Folder sources: background read budget (MiB/min) | 64 | 1 to 4096 |
+| Initial download pause after HTTP 429 (seconds) | 15 | 1 to 60 |
+| Maximum download pause after repeated HTTP 429 (seconds) | 300 | 60 to 3600 |
+| Quiet period for resetting the HTTP 429 counter (minutes) | 10 | 1 to 60 |
+| Local photo similarity index | off | on / off |
+| Photo similarity: maximum bit distance (bits) | 8 | 0 to 64 |
+| Photo similarity: maximum results | 100 | 1 to 500 |
+| Photo similarity: background CPU target (%) | 50 | 5 to 100 |
+| Photo similarity: concurrent indexing jobs | 1 | 1 to 2 |
+| Photo similarity: maximum file size (MiB) | 32 | 1 to 64 |
+| Photo similarity: maximum source resolution (MP) | 24 | 1 to 40 |
+| Photo similarity: decoder buffer budget (MiB) | 32 | 8 to 128 |
+| Photo similarity: index cache limit (MiB) | 64 | 8 to 512 |
+
+**Deutsch:** Diese 1.2.0-Grenzen stehen unter **Einstellungen → Speicher und
+Grenzen** in den Gruppen **Archiv, Medienindex & Exporthistorie**, **Erweitert:
+Hintergrund, Tray & Taktung** und **Erweitert: Pluginprozesse** (jeweils mit
+**Gruppe zurücksetzen…**). **Mitgelieferte Quell-Plugins je Worker-Prozess**
+(Standard 8, Bereich 1–32) und **Abstürze im gemeinsamen Worker bis zur
+Isolation** (Standard 2, Bereich 2–10) gelten nach einem Neustart. Das
+Lesebudget für Medienordner (Standard 64 MiB/min, Bereich 1–4096 MiB/min) gilt
+gemeinsam für das Hintergrund-Hashing von Medienordnern und die optionale lokale
+Foto-Ähnlichkeitsindizierung; das Lesebudget der Nachprüfung im Hintergrund
+(Standard 64 MiB/min, Bereich 1–256 MiB/min) gilt gemeinsam für
+Prüfquittungen, Speicherort-Bestätigung und lokale Archiv-Dateiprüfungen.
 
 ### Settings and session messages
 
@@ -2656,31 +2779,37 @@ möchtest. Die ungespeicherte Ansichtsauswahl allein ändert die Fenstergröße 
 
 ### Status page
 
-**English:** **Status** combines **Statistics** and **Diagnostics** on one page.
+**English:** **Status** combines **Statistics**, **Performance** and **Diagnostics** on one page.
 The shared status line counts active transfers, waiting transfers and current
 problems; while sampling is active it also shows download and disk-write rates.
 Without fresh sampling it omits the rates, rather than presenting stale numbers.
-The Diagnostics tab names the current problem count. The footer button and
+The Diagnostics tab names the current problem count, groups similar entries
+(including known classified failures such as HTTP 429 or 404 under localized
+summaries while preserving individual details and text search), trims long
+paths cleanly and confirms clipboard copies. The footer button and
 the Status shortcut (Ctrl+Shift+S, and a digit that follows the footer: Ctrl+8 in Barebones and Advanced,
 Ctrl+6 in Simple; Command instead of Ctrl on macOS) open the last-used segment; the header graph and tray
 open Statistics. A source's Diagnostics action opens Status → Diagnostics with
 that source selected. Recovery failure opens Diagnostics; Statistics becomes
-available after session recovery. You can assign each segment a shortcut, and
+available after session recovery, as does Performance. You can assign each segment a shortcut, and
 previously saved segment shortcuts keep working. Booru is a separate main page,
 not a Status segment. For the digits of Status, Plugins and Booru, and for how those digits follow
 the footer, see [Page shortcuts and footer numbering](#page-shortcuts-and-footer-numbering);
 for Booru visibility and the saved Plugins shortcut override, see
 [Booru page and display switch](#booru-page-and-display-switch).
 
-**Deutsch:** **Status** vereint **Statistik** und **Diagnose** auf einer Seite.
+**Deutsch:** **Status** vereint **Statistik**, **Leistung** und **Diagnose** auf einer Seite.
 Die gemeinsame Statuszeile zählt aktive und wartende Übertragungen und aktuelle
 Probleme. Solange gemessen wird, zeigt sie auch Download- und Schreibrate; ohne
 frische Messung lässt sie die Raten weg. Der Diagnose-Reiter nennt die Zahl der
-aktuellen Probleme. Der Fußleistenknopf und das Status-Kürzel (Strg+Umschalt+S sowie eine Ziffer, die der
+aktuellen Probleme, fasst gleichartige Einträge einschließlich bekannter
+klassifizierter Fehlerursachen (wie HTTP 429 oder 404) unter lokalisierten
+Kurzformen zusammen (bei Erhalt von Einzeldetails und Textfilter), kürzt lange
+Pfade sauber und bestätigt Kopiervorgänge. Der Fußleistenknopf und das Status-Kürzel (Strg+Umschalt+S sowie eine Ziffer, die der
 Fußleiste folgt: in Minimal und Erweitert Strg+8, in Einfach Strg+6; ⌘ statt Strg auf macOS) öffnen den zuletzt
 benutzten Bereich; Kopfleisten-Graph und Tray öffnen Statistik. Die Diagnose-Aktion
 einer Quelle öffnet Status → Diagnose mit dieser Quelle als Filter. Nach einer
-fehlgeschlagenen Wiederherstellung öffnet sich Diagnose; Statistik ist nach der
+fehlgeschlagenen Wiederherstellung öffnet sich Diagnose; Statistik und Leistung sind nach der
 Sitzungswiederherstellung verfügbar. Du kannst jedem Bereich ein Kürzel zuweisen;
 früher gespeicherte Bereichskürzel funktionieren weiter. Booru ist eine eigene
 Hauptseite, kein Status-Bereich. Die Ziffern von Status, Plugins und Booru und wie sie
@@ -2808,6 +2937,77 @@ Settings or with the Statistics page’s header-display checkbox; the tray’s
 Statistics entry can open that page even with the header display hidden.
 These controls do not alter provider limits, download rules or the saved-media
 progress count.
+
+### Performance diagnostics
+
+**English:** **Status → Performance** records live main-process CPU, memory
+(RSS and managed heap), disk I/O per minute, background verification progress,
+plugin worker memory, active downloads and process threads while the tab is
+open (including while hidden in the tray without rendering). Sampling stops
+completely when you leave the tab.
+
+Alongside MeowChan's own app-side disk-read accounting (covering storage,
+manifests, media library, thumbnails, archive exports, native transfers and
+plugins), **Disk I/O per minute** reads the operating system's process-wide
+read counter — Linux `/proc/self/io` (`read_bytes`, fallback `rchar`), Windows
+`GetProcessIoCounters` (`ReadTransferCount`) and macOS `proc_pid_rusage`
+(`ri_diskio_bytesread`). The tab displays **App reads / min**, **Total disk
+read (process)** and **Unattributed** (`max(0, process − app)`) over the same
+rolling window in binary units (`KiB`/`MiB`/`GiB`). Cached reads may not appear
+in Linux `read_bytes` or macOS disk counters, while Windows and the Linux
+`rchar` fallback can include non-disk I/O; separate plugin worker processes are
+not folded into the main-process total.
+
+After two consecutive completed minute windows at or above **Unattributed read
+warning threshold (MiB/min)**, the tab shows a calm diagnostic note in its
+diagnostics area (no toast and no change to playback or throttling). Under
+**Settings → Session and window → Statistics**, configure:
+
+| Setting | Default | Allowed |
+| --- | --- | --- |
+| Performance sample interval (ms) | 2000 | 500 to 60000 |
+| Performance graph history (samples) | 180 | 30 to 3600 |
+| Performance TSV export history (minutes) | 180 | 10 to 1440 |
+| Unattributed read warning threshold (MiB/min) | 64 | 1 to 16384 |
+
+**Export TSV** (and the opt-in `MEOWCHAN_PERF_MINUTES_FILE` minute log) writes
+66 columns including `proc_disk_read_mib`, `disk_read_unattributed_mib` and
+`proc_disk_read_source`. Existing 63-column log files remain byte-identical and
+automatically continue in a `.schema-66` sibling file. Leaving and reopening
+the Performance tab keeps sub-minute partial rows (`final`) separately without
+displacing completed full minutes. **Clear history** clears both histories. See
+the [per-minute performance format](development/performance-minutes.md).
+
+**Deutsch:** **Status → Leistung** zeichnet Live-Messwerte zu Hauptprozess-CPU,
+Speicher (RSS und Managed Heap), Datenträger-I/O pro Minute, Nachprüfung im
+Hintergrund, Plugin-Workern, aktiven Downloads und Prozess-Threads auf, solange
+der Reiter geöffnet ist (auch im Infobereich ohne Zeichnen). Beim Verlassen des
+Reiters stoppt die Messung vollständig.
+
+Neben MeowChans eigener App-Lesezählung (Speicher, Manifeste, Medienbibliothek,
+Vorschauen, Archivexporte, native Transfers und Plugins) liest **Datenträger-I/O
+pro Minute** den prozessweiten Lesezähler des Betriebssystems – unter Linux
+`/proc/self/io` (`read_bytes`, ersatzweise `rchar`), unter Windows
+`GetProcessIoCounters` (`ReadTransferCount`) und unter macOS `proc_pid_rusage`
+(`ri_diskio_bytesread`). Der Reiter zeigt **Lesen (App) / Min.**, **Disk-Read
+gesamt (Prozess)** und **Davon nicht zugeordnet** (`max(0, Prozess − App)`) im
+selben rollierenden Fenster in binären Einheiten (`KiB`/`MiB`/`GiB`).
+Cache-Treffer können bei Linux-`read_bytes` und macOS fehlen, während Windows
+und der Linux-`rchar`-Fallback auch I/O ohne Datenträgerzugriff enthalten
+können; separat laufende Plugin-Worker werden nicht eingerechnet.
+
+Liegt der nicht zugeordnete Anteil zwei abgeschlossene Minutenfenster in Folge
+mindestens bei der **Hinweisschwelle für nicht zugeordnete Lesezugriffe
+(MiB/min)** (unter **Einstellungen → Sitzung und Fenster → Statistik**, Standard
+**64 MiB/min**, Bereich **1–16 384 MiB/min**), zeigt der Reiter im
+Diagnosebereich einen ruhigen Hinweis – ohne Popup und ohne Änderung an
+Wiedergabe oder Drosselung. **TSV exportieren** (und das optionale
+Minutenprotokoll `MEOWCHAN_PERF_MINUTES_FILE`) schreiben 66 Spalten samt
+`proc_disk_read_mib`, `disk_read_unattributed_mib` und `proc_disk_read_source`;
+vorhandene 63-Spalten-Dateien bleiben unverändert und laufen automatisch in
+einer `.schema-66`-Nachbardatei weiter. Beim Verlassen und Wiederöffnen des
+Reiters bleiben Teilzeilen unter einer Minute (`final`) getrennt erhalten, ohne
+volle Minutenzeilen zu verdrängen.
 
 ### Animations
 
@@ -3820,7 +4020,9 @@ selection counts for
 group tagging, and **Undo** for the last dialog edit. Tag-name suggestions put your
 own tags first and Danbooru source tags in a separate group. Choosing a source tag as an
 own tag creates a local tag; it does not edit Danbooru. Clicking a tag chip on a
-media tile filters the view by that tag.
+media tile filters the view by that tag. In **Manage own tags** (German:
+**Eigene Tags verwalten**), use the live search field to filter large tag
+lists before renaming, merging or editing aliases.
 
 Tagging an older loose file records that local occurrence/revision. Equal file
 bytes alone do not merge tags between unrelated files. Back up the profile's
@@ -4165,6 +4367,70 @@ the Media page's More menu, the Archive rating row and the gallery's More menu,
 not Diagnostics. It lets you inspect stored entries and remove an individual
 rating, including one whose original is no longer available.
 
+### Find similar photos
+
+**English:** Right-click any locally saved static original photo in **Media**
+or the **Gallery** (including the filmstrip and context menus) and choose
+**Find similar…**. The action is available only for single locally saved
+original photos — videos, animated images, preview-only entries, missing files
+and multi-selections are excluded.
+
+The non-modal **Similar photos** window compares verified 64-bit perceptual DCT
+hashes (`photo-dct-v1`) offline and ranks matches by smallest Hamming bit
+distance. Each row shows the bit distance, similarity percentage and grouped
+occurrence count, with actions to **Open in gallery** or jump to the thread,
+plus live index progress (`x of y photos indexed`).
+
+The **Local photo similarity index** is **off by default**. Enable it under
+**Settings → Storage and limits → Archive, media index & export history** (or
+choose **Open settings…** directly in the Similar photos window when it is
+off). Derived hashes are stored in a disposable per-profile SQLite cache
+(`<profile>/media-phash.db`) created only after opt-in; original files and
+manifests are never modified. Eight tuning settings sit beside the switch (see
+[Performance, photo similarity and plugin worker limits](#performance-photo-similarity-and-plugin-worker-limits)):
+maximum bit distance (default 8 bits, range 0–64), maximum results (default
+100, range 1–500), background CPU target (default 50%, range 5–100%),
+concurrent indexing jobs (default 1, range 1–2), maximum file size (default
+32 MiB, range 1–64), maximum source resolution (default 24 MP, range 1–40),
+decoder buffer budget (default 32 MiB, range 8–128) and index cache limit
+(default 64 MiB, range 8–512).
+
+Background indexing shares the **64 MiB/min** media-folder read budget,
+respects the tray pause profile, and yields to user activity and foreground
+gallery decodes. Booru content rules and preview privacy (`Show` / `Blur` /
+`Hide`) are enforced before and after verification and decoding: a cached hash
+never bypasses content rules, and any change to content rules, blacklist,
+ratings or a held Booru page immediately cancels running searches/decodes and
+withdraws displayed results and the source filename from the window title.
+
+**Deutsch:** Klicke bei einem lokal gespeicherten statischen Originalfoto unter
+**Medien** oder in der **Galerie** (einschließlich Filmstreifen und
+Kontextmenüs) mit der rechten Maustaste und wähle **Ähnliche finden…**. Die
+Aktion steht nur für einzelne lokal gespeicherte Originalfotos zur Verfügung –
+Videos, Animationen, reine Vorschauen, fehlende Dateien und Mehrfachauswahlen
+sind ausgeschlossen.
+
+Das nicht-modale Fenster **Ähnliche Fotos** vergleicht geprüfte
+64-Bit-Wahrnehmungs-Hashes (`photo-dct-v1`) offline und sortiert Treffer nach
+dem kleinsten Hamming-Bit-Abstand. Jede Zeile nennt Abstand, Ähnlichkeit in
+Prozent und die gebündelten Fundstellen, öffnet Treffer auf Wunsch in der
+Galerie oder im Thread und zeigt den laufenden Indexfortschritt (*x von y Fotos
+indiziert*).
+
+Der **Lokale Foto-Ähnlichkeitsindex** ist **standardmäßig aus**. Schalte ihn
+unter **Einstellungen → Speicher und Grenzen → Archiv, Medienindex &
+Exporthistorie** ein (oder direkt über **Einstellungen öffnen…** im Dialog).
+Abgeleitete Hashes liegen in einem wegwerfbaren Cache je Profil
+(`<Profil>/media-phash.db`), der erst nach Aktivierung entsteht; Originale und
+Manifeste bleiben unverändert. Die Hintergrund-Indizierung teilt sich das
+Lesebudget von **64 MiB/min** mit dem Medienordner-Hashing, folgt dem
+Tray-Pausenprofil und tritt bei Nutzeraktivität und Galerie-Decodes zurück.
+Booru-Inhaltsregeln und Vorschauschutz (`Anzeigen` / `Weichzeichnen` /
+`Ausblenden`) gelten durchgehend: Ein Cachetreffer umgeht keine Inhaltsregel,
+und jede Regel- oder Bewertungsänderung sowie eine gehaltene Booru-Seite bricht
+laufende Suchen und Decodes sofort ab und zieht angezeigte Treffer samt
+Quelldateiname im Fenstertitel zurück.
+
 ### Saving a video frame
 
 In the gallery, **Save frame as image** (German: **Einzelbild speichern**,
@@ -4485,7 +4751,8 @@ an error. To make a new copy, select the same source file with **Import as manag
 - In **Managed images**, select an image and choose **Move to trash**. In the
   **Trash** tab, choose **Restore** to return it to the list, or confirm
   **Delete permanently…** or **Empty trash…**. Moving an image to Trash keeps
-  its bytes in the profile database.
+  its bytes in the profile database. Stopping a batch import or trash purge
+  reports the exact confirmed count of images already processed.
 - For a suitable 24-bit BMP, select **Compress losslessly…** and review the
   estimated net savings and temporary space before choosing **Compress**.
   **Export original…** delivers the original bytes. After compression or
@@ -4539,7 +4806,9 @@ wähle dieselbe Quelldatei mit **Verwaltet importieren…** aus.
 - Wähle unter **Verwaltete Bilder** ein Bild und **In den Papierkorb**. Im Tab
   **Papierkorb** holst du es mit **Wiederherstellen** zurück in die Liste. Du
   kannst dort auch **Endgültig löschen…** oder **Papierkorb leeren…** bestätigen.
-  Im Papierkorb bleiben die Bilddaten in der Profildatenbank.
+  Im Papierkorb bleiben die Bilddaten in der Profildatenbank. Beim Anhalten
+  eines Stapelimports oder beim Leeren des Papierkorbs nennt MeowChan die
+  genaue bestätigte Anzahl bereits verarbeiteter Bilder.
 - Wähle bei einem geeigneten 24-Bit-BMP **Verlustfrei komprimieren…**. Prüfe die
   geschätzte Nettoersparnis und den vorübergehend benötigten Speicherplatz,
   bevor du **Komprimieren** wählst. **Original exportieren…** liefert die

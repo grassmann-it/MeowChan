@@ -1,14 +1,16 @@
-# Passive diagnostics — next-release preview
+# Passive diagnostics
 
-**Status:** This guide describes the current implementation for the upcoming
-release candidate. The extension has not shipped; full cross-platform release
-validation is still pending.
+**Status:** MeowChan 1.2.0. This guide describes the diagnostics view under
+**Status → Diagnostics**.
 
 ## Understanding an entry
 
-Open the existing **Diagnostics** page and select an entry under **Current
+Open **Status → Diagnostics** and select an entry under **Current
 requests and problems**. This is a snapshot of the current state, not a complete
-request history. The added details separate:
+request history. In the overview, MeowChan groups entries of the same kind —
+including known classified failure causes such as HTTP 429 or 404 — under
+localized summaries while preserving individual details and text filtering. The
+details separate:
 
 - **Operation:** for example, a thread check, board catalogue check, media download,
   storing captured posts, or media selection/filtering.
@@ -28,6 +30,7 @@ request or its CDN server.
 | **HTTP 403** | The server refused the request. This alone proves neither a ban nor an account-login problem. Check the source settings and reported status before retrying. |
 | **HTTP 404 for a media file** | That file was not found. It does not mean the thread is gone. |
 | **HTTP 429** | The server is throttling requests. The code alone establishes neither a current cooldown nor an already scheduled retry. |
+| **Browser check** | Marked Cloudflare or browser-challenge pages (including CAPTCHA responses) are classified distinctly; `Retry-After` and host cooldowns still apply without blind immediate retries. |
 | **DNS, connection or TLS failure** | These distinctions require corresponding typed error data, not words found in an error message. A TLS failure does not establish a certificate problem. |
 | **Cancellation or timeout** | Cancellation is not proof of a network timeout. An expired deadline does not automatically identify the affected network phase. |
 | **Unknown cause** | The available data is insufficient. Missing additional facts, for example after a restart, are not reconstructed from old messages. |
@@ -57,7 +60,7 @@ file. “Scheduled” does not mean “fixed.”
 
 ## Sharing details carefully
 
-**Copy details** may put unchanged URLs, local paths and raw error messages on the
+**Copy details** confirms the copy action and may put unchanged URLs, local paths and raw error messages on the
 clipboard. These values may be private. Review and remove sensitive information
 yourself before sharing: this is **not a sanitized or anonymized support report**.
 

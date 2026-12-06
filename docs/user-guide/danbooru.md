@@ -33,9 +33,11 @@
    deaktiviert, wähle sie im Booru-Tab und klicke auf **Aktivieren**.
 3. Für Gelbooru.com schaltest du die Quelle ein und speicherst unter
    **Einstellungen → Quellen / Konten** den API-Schlüssel und die numerische
-   Benutzer-ID. Gib das Konto für Suche und Einzelposts frei. Suchbeobachtungen
-   brauchen eine eigene Freigabe. Bei AIBooru und Derpibooru ist das Konto
-   optional. [Konten je Quelle](../Help.md#booru-accounts)
+   Benutzer-ID (nicht-geheime Kontofelder wie Benutzername und Benutzer-ID
+   erscheinen im Klartext). Gib das Konto für Suche und Einzelposts frei.
+   **Suchbeobachtungen für Gelbooru.com bleiben in 1.2.0 gesperrt:** Weder
+   Zugangsdaten noch eine Kontofreigabe schalten sie frei. Bei AIBooru und
+   Derpibooru ist das Konto optional. [Konten je Quelle](../Help.md#booru-accounts)
 4. **Post-Link oder ID → Post abrufen** zeigt die Metadaten und verfügbare Vorschauen.
    **Original herunterladen** (kurz **Laden**) reiht ein verfügbares Original ein.
    Über **Downloads → Hinzufügen** fordert ein unterstützter Postlink das Original
@@ -347,7 +349,7 @@ legt, zeigt MeowChan eine Info-Meldung mit dem Titel **Booru-Suchbeobachtung**.
 Sie nennt die Beobachtung und die Zahl der hinzugefügten Originale; bei manuellen
 Treffern erscheint diese Meldung nicht automatisch.
 
-**Entfernen** (auf der Booru-Karte sowie unter **Downloads → Booru-Watcher** im
+**Entfernen** (auf der Booru-Karte sowie unter **Downloads → Booru-Suchbeobachtungen** im
 Menü **⋯**, im Kontextmenü der Zeile oder mit **Entf**) beendet nur die
 Beobachtung. Bereits geladene Medien,
 Provider-Metadaten, Quelltags, Fundstellen und private MeowChan-Tags werden nicht

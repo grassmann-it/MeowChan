@@ -15,8 +15,9 @@ Im Commit für den finalen Kandidaten die freigegebenen Signaturen aus den
 beiden `PublicAPI.Unshipped.txt` in die jeweilige `PublicAPI.Shipped.txt`
 übernehmen. Aktuell sind das:
 
-- `MeowChan.PluginSdk`: zwei Signaturen für den Getter und Init-Accessor von
-  `SourceAttachment.ThumbnailUrl` (`System.Uri?`).
+- `MeowChan.PluginSdk`: vier Signaturen für die Getter und Init-Accessoren von
+  `BooruPost.TagsIncomplete` (`bool`) sowie `SourceAttachment.ThumbnailUrl`
+  (`System.Uri?`).
 - `libmeowchan`: elf Signaturen für `ArchiveReader.ReadThreadRevisionAsync`,
   `ThreadContentRuntime.DecisionBatchSize` (Getter und Setter) und dessen drei
   Grenz-/Standardkonstanten, `DownloadQueue.DisposeAsync`, die dreiparametrige
@@ -110,13 +111,16 @@ Release-Body. Für den Draft die Fassung vom freigegebenen Commit unverändert
 übernehmen. Die Downloadlinks müssen auf die Namen aus der Tabelle zeigen.
 Validierungsstatus und manuelle Plattformnachweise am konkreten Run festmachen.
 
-Die stabilen Release Notes enthalten keine Alpha2-Messwerte. Falls finale
-Leistungswerte veröffentlicht werden, nur belegte Messungen mit Build-SHA,
-Plattform, Profilgröße und Szenario verwenden (Tray-Leerlauf und erste
-Quittungsrunde getrennt). Einen Vergleich mit 1.1.3 nur bei gleicher
-Messgrundlage angeben. Änderungen am kanonischen Release-Body vor der Bindung
-des freigegebenen SHA einarbeiten; keine Messwerte nachträglich nur in den
-Draft eintragen.
+Die stabilen Release Notes (`docs/releases/v1.2.0.md`) gelten direkt für
+1.2.0 und enthalten keine vorläufigen Messwerte. Vor dem Binden des freigegebenen SHA alle `TODO-PERF`-Platzhalter
+im Abschnitt *Performance* durch belegte Endmessungen ersetzen (mit Build-SHA,
+Plattform, Profilgröße und Szenario; Tray-Leerlauf, gemeinsame Plugin-Worker,
+erste Quittungsrunde und Foto-Ähnlichkeitsindex getrennt, alle Größen in
+`KiB`/`MiB`/`GiB`). Einen Vergleich mit 1.1.3 nur bei gleicher Messgrundlage
+angeben. Änderungen am kanonischen Release-Body vor der Bindung des
+freigegebenen SHA einarbeiten; keine Messwerte nachträglich nur in den Draft
+eintragen. Danach `scripts/release/check-1.2.0.sh` vollständig grün laufen
+lassen.
 
 ```bash
 test "$(git ls-remote --exit-code origin "refs/heads/$BR" | cut -f1)" = "$SHA"
