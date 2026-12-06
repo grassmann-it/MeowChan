@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Desktop.Theming;
@@ -156,7 +157,10 @@ internal static class ThemeFilePicker
             if (reader != null)
             {
                 var firstByte = new byte[1];
-                if (await reader.ReadAsync(firstByte, cancellationToken).ConfigureAwait(false) != 0)
+                int probed = await reader.ReadAsync(firstByte, cancellationToken).ConfigureAwait(false);
+                if (probed > 0 && reader is FileStream)
+                    Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, probed);
+                if (probed != 0)
                     throw new ThemeExportUnsafeTargetException();
             }
         }

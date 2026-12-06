@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Desktop.Theming;
 
@@ -38,6 +39,8 @@ internal static class ThemeFile
         var buffer = new byte[MaximumBytes + 1];
         int length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken)
             .ConfigureAwait(false);
+        if (length > 0 && source is FileStream)
+            Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, length);
         if (length > MaximumBytes) throw new ThemeFileException(ThemeFileError.TooLarge);
         cancellationToken.ThrowIfCancellationRequested();
         return Path.GetExtension(fileName)?.ToLowerInvariant() switch

@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using MeowChan.Gallery;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -540,6 +541,7 @@ internal sealed class ManualImportCatalogStore
             if (stream.Length > MaximumDocumentBytes) throw new ManualImportException(ManualImportError.CatalogDamaged);
             byte[] bytes = new byte[checked((int)stream.Length)];
             stream.ReadExactly(bytes);
+            if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
             return bytes;
         }
         catch (FileNotFoundException) { return null; }

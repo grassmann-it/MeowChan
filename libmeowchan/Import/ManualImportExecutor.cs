@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -211,8 +212,10 @@ internal sealed class ManualImportExecutor
             { return item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Changed }; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
             { return item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Unreadable }; }
+            await using MeteredReadStream metered = new(stream, TransferMeter.For(TransferMeter.LocalKey));
+            stream = null;
             MediaCommitResult committed = await _media.CommitLocalFileAsync(directory, item.RequestedFileName, item.MediaIdentifier,
-                item.Name, stream, item.Sha256, item.Length, token, sourceUrl, targetVolume).ConfigureAwait(false);
+                item.Name, metered, item.Sha256, item.Length, token, sourceUrl, targetVolume).ConfigureAwait(false);
             return item with { State = ManualImportItemState.Committed, AssetId = committed.AssetId };
         }
         catch (Exception error) when ((error is IOException or UnauthorizedAccessException) &&
@@ -389,5 +392,63 @@ internal sealed class ManualImportExecutor
             return root == null ? null : new DriveInfo(probe).AvailableFreeSpace;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
+    private sealed class MeteredReadStream : Stream
+    {
+        private readonly FileStream _inner;
+        private readonly SourceCounters _counters;
+
+        internal MeteredReadStream(FileStream inner, SourceCounters counters)
+        {
+            _inner = inner;
+            _counters = counters;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => _inner.CanSeek;
+        public override bool CanWrite => false;
+        public override long Length => _inner.Length;
+        public override long Position { get => _inner.Position; set => _inner.Position = value; }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => _inner.Seek(offset, origin);
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int read = _inner.Read(buffer, offset, count);
+            if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
+            return read;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            int read = _inner.Read(buffer);
+            if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
+            return read;
+        }
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            int read = await _inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+            if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
+            return read;
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int read = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
+            return read;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _inner.Dispose();
+            base.Dispose(disposing);
+        }
+
+        public override ValueTask DisposeAsync() => _inner.DisposeAsync();
     }
 }
