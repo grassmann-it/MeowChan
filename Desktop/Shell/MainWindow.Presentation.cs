@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -28,6 +29,7 @@ public partial class MainWindow
     private bool _workspaceNarrowInspectorVisible;
     private bool _normalWorkspaceNarrowInspectorVisible;
     private bool _workspaceNarrowLayout;
+    private bool _workspaceInspectorOverlayStyle;
     private CoalescedUiUpdate? _workspaceRefresh;
     private string? _appliedWorkspaceMode;
     private double _workspaceInspectorWidth;
@@ -439,9 +441,17 @@ public partial class MainWindow
             _ => "shell.starting"
         };
         // A running storage check is background work of a ready session: it takes the state text until it ends.
-        WorkspaceStatus.Text = (stateKey is "shell.ready" or "shell.paused") && StorageCheckStatus is { } checking
+        string statusText = (stateKey is "shell.ready" or "shell.paused") && StorageCheckStatus is { } checking
             ? checking : Texts.T(stateKey);
-        ToolTip.SetTip(WorkspaceStatus, _session.StartupError);
+        WorkspaceStatus.Text = statusText;
+        string? startupError = _session.StartupError;
+        string statusTip = string.IsNullOrWhiteSpace(startupError)
+            ? statusText
+            : string.Equals(statusText, startupError, StringComparison.Ordinal)
+                ? startupError
+                : statusText + Environment.NewLine + startupError;
+        ToolTip.SetTip(WorkspaceStatus, statusTip);
+        AutomationProperties.SetName(WorkspaceStatus, statusTip);
         RefreshStoreLimitWarning();
     }
 
@@ -733,6 +743,25 @@ public partial class MainWindow
             }
             ApplyDownloadsDockLayout(narrow);
             bool docked = visible && !narrow;
+            bool overlay = visible && narrow;
+            if (_workspaceInspectorOverlayStyle != overlay)
+            {
+                _workspaceInspectorOverlayStyle = overlay;
+                if (overlay)
+                {
+                    inspector[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Overlay");
+                    inspector[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
+                    inspector[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay");
+                    inspector.BorderThickness = new Thickness(1);
+                }
+                else
+                {
+                    inspector.ClearValue(Border.BackgroundProperty);
+                    inspector.ClearValue(Border.BorderBrushProperty);
+                    inspector.ClearValue(Border.BoxShadowProperty);
+                    inspector.ClearValue(Border.BorderThicknessProperty);
+                }
+            }
             splitter.IsVisible = docked;
             // A narrow window opens details over the right side of the table. Reserving a
             // fixed lower row would consume the entire list at small window heights.
