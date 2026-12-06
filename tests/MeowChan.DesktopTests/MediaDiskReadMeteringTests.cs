@@ -46,7 +46,7 @@ public sealed class MediaDiskReadMeteringTests
 
         CountingClock clock = new();
         BandwidthLimiter limiter = new(1, clock);
-        IntegrityReadMeter.Scope? capturedScope = null;
+        Func<long>? readScopeBytes = null;
         int opened = 0;
         ImageShapeMemo memo = new();
         MediaOrientationFilter filter = new("landscape", memo, (entry, _, _) =>
@@ -62,7 +62,7 @@ public sealed class MediaDiskReadMeteringTests
         }, parallelism: 1, measureBackgroundReads: () =>
         {
             IntegrityReadMeter.Scope created = IntegrityReadMeter.Measure(limiter);
-            capturedScope = created;
+            readScopeBytes = () => created.Bytes;
             return created;
         });
 
@@ -72,14 +72,14 @@ public sealed class MediaDiskReadMeteringTests
 
         await clock.WaitForTimerCountAsync(1, cancel.Token);
         Assert.Equal(1, Volatile.Read(ref opened));
-        Assert.NotNull(capturedScope);
-        long afterFirst = capturedScope!.Bytes;
+        Assert.NotNull(readScopeBytes);
+        long afterFirst = readScopeBytes!();
         Assert.True(afterFirst > 0);
 
         clock.Advance(TimeSpan.FromSeconds(afterFirst + 1));
         await clock.WaitForTimerCountAsync(2, cancel.Token);
         Assert.Equal(2, Volatile.Read(ref opened));
-        long afterSecond = capturedScope.Bytes;
+        long afterSecond = readScopeBytes();
         Assert.True(afterSecond > afterFirst);
 
         clock.Advance(TimeSpan.FromSeconds(afterSecond + 1));
@@ -232,7 +232,7 @@ public sealed class MediaDiskReadMeteringTests
         await File.WriteAllBytesAsync(sidecarPath, sidecarBytes);
         long beforeSidecar = Volatile.Read(ref local.DiskRead);
         MediaSidecarImport importedSidecar = await MediaSidecarImport.ReadAsync(sidecarPath, CancellationToken.None);
-        Assert.Equal(["landscape", "night"], importedSidecar.Tags);
+        Assert.Equal(new[] { "landscape", "night" }, importedSidecar.Tags);
         Assert.True(Volatile.Read(ref local.DiskRead) - beforeSidecar >= sidecarBytes.Length);
     }
 
