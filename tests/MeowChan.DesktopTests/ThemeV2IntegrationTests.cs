@@ -101,6 +101,28 @@ public sealed class ThemeV2IntegrationTests
     }
 
     [Fact]
+    public void PersonalCompactDensityIsIdenticalWithAnOmittedOrEmptyDensitySection()
+    {
+        const string manifest = """
+            {"format":"meowchan-theme","version":2,"tokens":1,
+             "meta":{"id":"example.compact","name":"Compact","version":"1"},"base":"Dark"}
+            """;
+        ThemeFileData omitted = ThemeFile.Parse(Encoding.UTF8.GetBytes(manifest));
+        ThemeFileData empty = ThemeFile.Parse(Encoding.UTF8.GetBytes(manifest.Insert(manifest.Length - 1, ",\"density\":{}")));
+        Config profile = new() { CompactDensity = true };
+
+        ThemeTokenResolutionResult withoutSection = ThemeTokenResolver.Resolve(omitted.Document, ThemeTokenTheme.Dark, profile.PersonalDesignTokens);
+        ThemeTokenResolutionResult withSection = ThemeTokenResolver.Resolve(empty.Document, ThemeTokenTheme.Dark, profile.PersonalDesignTokens);
+
+        Assert.True(withoutSection.Accepted);
+        Assert.True(withSection.Accepted);
+        LayoutTokens layout = withoutSection.Tokens!.Layout;
+        Assert.Equal(withSection.Tokens!.Layout, layout);
+        Assert.Equal(DensityPreset.Compact, layout.Preset);
+        Assert.Equal(0.85, layout.DensityScale);
+    }
+
+    [Fact]
     public void InvalidFilesAndRejectedVariantKeepThePublishedPaletteAndTokens()
     {
         var resources = new ResourceDictionary();

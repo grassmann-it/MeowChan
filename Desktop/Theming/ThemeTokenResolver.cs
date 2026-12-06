@@ -249,8 +249,10 @@ internal static class ThemeTokenResolver
         PersonalDesignOverrides personal)
     {
         DensityPreset preset = personal.DensityPreset ?? themeSection?.Preset ?? builtIn.Preset;
-        double scale = Math.Clamp(personal.DensityScale ?? (themeSection != null && personal.DensityPreset is { } personalPreset ? PresetScale(personalPreset) :
-                themeSection?.Scale ?? (themeSection?.Preset is { } themePreset ? PresetScale(themePreset) : builtIn.DensityScale)),
+        double themeScale = themeSection?.Scale
+            ?? (themeSection?.Preset is { } themePreset ? PresetScale(themePreset) : builtIn.DensityScale);
+        double scale = Math.Clamp(personal.DensityScale
+            ?? (personal.DensityPreset is { } personalPreset ? PresetScale(personalPreset) : themeScale),
             DesignTokenBounds.DensityScaleMin, DesignTokenBounds.DensityScaleMax);
 
         double ScaleSpace(double value) => Math.Round(value * scale, 1, MidpointRounding.AwayFromZero);
