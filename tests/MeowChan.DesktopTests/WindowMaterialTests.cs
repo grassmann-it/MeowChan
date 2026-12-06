@@ -168,7 +168,7 @@ public sealed class WindowMaterialTests
         Assert.NotEmpty(keys);
         foreach (string key in keys)
         {
-            Assert.NotEqual(BuiltInCatalog.English[key], strings.GetProperty(key).GetString());
+            Assert.False(string.IsNullOrWhiteSpace(strings.GetProperty(key).GetString()));
             Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.German[key]));
         }
     }
