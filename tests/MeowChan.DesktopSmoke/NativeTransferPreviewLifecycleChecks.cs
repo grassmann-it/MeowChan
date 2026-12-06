@@ -58,11 +58,20 @@ internal static class NativeTransferPreviewLifecycleChecks
             File.WriteAllText(Path.Combine(directory, "retained.marker"), "synthetic cleanup blocker");
         };
 
-        NativeTransferPreviewDialog dialog = fixture.CreateDialog(selections.Dequeue, key => key switch
+        int threadFormats = 0;
+        NativeTransferPreviewDialog dialog = fixture.CreateDialog(selections.Dequeue, key =>
         {
-            "transfer.preview.source" => "{0}",
-            "transfer.preview.thread" => "{2}",
-            _ => key
+            if (key == "transfer.preview.thread") Interlocked.Increment(ref threadFormats);
+            return key switch
+            {
+                "transfer.preview.source" => "{0}",
+                "transfer.preview.lastSuccessful" => "last:{0}",
+                "transfer.preview.readingFile" => "reading:{0}",
+                "transfer.preview.rejectedFile" => "rejected:{0}",
+                "transfer.preview.errorFile" => "error:{0}",
+                "transfer.preview.thread" => "{2}",
+                _ => key
+            };
         });
         Task shown = dialog.ShowDialog(owner);
         Task? choosing = null;
@@ -80,23 +89,29 @@ internal static class NativeTransferPreviewLifecycleChecks
             Require(!string.IsNullOrEmpty(summaryA) && noticeA?.Contains("transfer.preview.cleanupRetained", StringComparison.Ordinal) == true,
                 "The first inspection did not render inventory and the forced cleanup warning.");
 
+            int formatsAfterA = Volatile.Read(ref threadFormats);
             choosing = dialog.ChooseForTestsAsync();
             Require(dialog.StateText.Text == "transfer.preview.choosing", "The delayed picker was not active.");
             RequireA("opening the picker");
             picker.SetResult(null);
             await choosing.WaitAsync(Deadline);
             RequireA("dismissing the picker");
+            Require(Volatile.Read(ref threadFormats) == formatsAfterA,
+                "Opening and dismissing the picker reformatted the unchanged thread details.");
             Require(dialog.StateText.Text == "transfer.preview.ready" && fixture.Session.Current == completed
                 && Volatile.Read(ref reads) == 1, "Picker dismissal changed the completed inspection or reopened A.");
 
             await dialog.ChooseForTestsAsync().WaitAsync(Deadline);
-            Require(dialog.StateText.Text == "transfer.preview.rejected" && !string.IsNullOrEmpty(dialog.ErrorText.Text),
-                "A failed replacement did not report its error.");
+            Require(dialog.StateText.Text == "rejected:" + Path.GetFileName(missing)
+                && dialog.ErrorText.Text?.StartsWith("error:" + Path.GetFileName(missing), StringComparison.Ordinal) == true,
+                "A failed replacement did not name its own file in the state and error.");
             RequireA("rejecting a replacement");
+            Require(Volatile.Read(ref threadFormats) == formatsAfterA, "A rejected replacement reformatted the kept details.");
 
             choosing = dialog.ChooseForTestsAsync();
             await replacementEntered.Task.WaitAsync(Deadline);
-            Require(dialog.StateText.Text == "transfer.preview.reading", "The replacement inspection was not active.");
+            Require(dialog.StateText.Text == "reading:" + Path.GetFileName(replacement),
+                "The running replacement inspection was not named.");
             RequireA("reading a replacement");
             releaseReplacement.SetResult();
             await choosing.WaitAsync(Deadline);
@@ -105,7 +120,8 @@ internal static class NativeTransferPreviewLifecycleChecks
                 && Volatile.Read(ref reads) == 3, "Only the successful replacement should publish its inventory and filename.");
 
             TextBlock FindText(string name) => dialog.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == name);
-            void RequireA(string step) => Require(source.Text == Path.GetFileName(fixture.Source) && details.Text == "7001"
+            void RequireA(string step) => Require(source.Text == (dialog.StateText.Text == "transfer.preview.ready" || dialog.StateText.Text == "transfer.preview.choosing" && dialog.ErrorText.Text == string.Empty
+                    ? Path.GetFileName(fixture.Source) : "last:" + Path.GetFileName(fixture.Source)) && details.Text == "7001"
                 && dialog.SummaryText.Text == summaryA && notice.Text == noticeA,
                 $"The completed filename, inventory or cleanup warning changed while {step}.");
         }
