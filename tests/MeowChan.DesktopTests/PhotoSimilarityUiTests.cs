@@ -88,6 +88,75 @@ public sealed class PhotoSimilarityUiTests : IDisposable
     }
 
     [Fact]
+    public void RapidVisibleRequestsCoalesceAndHidingCancelsTheActiveSearch() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+            TaskCompletionSource<CancellationToken> running = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            int calls = 0;
+            SimilarPhotosServices services = new(
+                SearchAsync: async token =>
+                {
+                    if (++calls == 2)
+                    {
+                        running.TrySetResult(token);
+                        await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                    }
+                    return new(PhotoHashSearchStatus.Ready, 1, [], 0, 0);
+                },
+                ReadContentGeneration: () => 1, SubscribeContentChanged: null, AllowsEntry: null, PreviewTreatment: null,
+                DecodeThumbnailAsync: null, ReleaseThumbnail: null, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null);
+
+            using SimilarPhotosWindow window = new(services);
+            await window.StartSearch();
+            Assert.Equal(0, calls);
+            try
+            {
+                window.Show();
+                var first = window.StartSearch();
+                var second = window.StartSearch();
+                var latest = window.StartSearch();
+                await Task.WhenAll(first, second, latest).WaitAsync(deadline);
+                Assert.Equal(1, calls);
+
+                var active = window.StartSearch();
+                CancellationToken token = await running.Task.WaitAsync(deadline);
+                window.Hide();
+                await active.WaitAsync(deadline);
+                Assert.True(token.IsCancellationRequested);
+                await window.StartSearch();
+                Assert.Equal(2, calls);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void PresentationDenialWithdrawsCountsEvenBeforeTheGenerationEvent() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            MediaLibraryEntry denied = BooruPhoto("b9", "900", "private.jpg");
+            MediaLibraryEntry allowed = ChanPhoto("c1", "allowed.jpg", "9", "p1");
+            using SimilarPhotosWindow window = new(new SimilarPhotosServices(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(PhotoHashSearchStatus.Indexing, 1,
+                    [new(denied, 0, 2), new(allowed, 1, 1)], 42, 100)),
+                ReadContentGeneration: () => 1, SubscribeContentChanged: null, AllowsEntry: null, PreviewTreatment: null,
+                DecodeThumbnailAsync: null, ReleaseThumbnail: null, OpenEntryAsync: null, ShowInThreadAsync: null, OpenSettings: null,
+                CreatePresentationPolicy: () => entry => entry == denied ? null : BooruPreviewTreatment.Show));
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Assert.Equal(SimilarPhotosViewState.Withdrawn, window.ViewState);
+                Assert.Equal(0, window.DisplayedRowCount);
+                Assert.False(ByName<ProgressBar>(window, "SimilarPhotosIndexProgress").IsVisible);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
     public void WindowDistinguishesIndexingFromEmptyReadyShowsPartialResultsAndProgress() =>
         BooruComponentDispatcher.Run(async () =>
         {
@@ -425,13 +494,16 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             int decodeCalls = 0;
             int openCalls = 0;
             TaskCompletionSource<PhotoHashSearchResult>? pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource searchStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
             MediaLibraryEntry booru = BooruPhoto("b9", "900", "stale.jpg");
 
             SimilarPhotosServices services = new(
-                SearchAsync: _ => pending != null
-                    ? pending.Task
-                    : Task.FromResult(new PhotoHashSearchResult(PhotoHashSearchStatus.Ready, Volatile.Read(ref generation),
-                        [new PhotoHashMatch(booru, 1, 1)], 10, 10)),
+                SearchAsync: _ =>
+                {
+                    searchStarted.TrySetResult();
+                    return pending?.Task ?? Task.FromResult(new PhotoHashSearchResult(PhotoHashSearchStatus.Ready, Volatile.Read(ref generation),
+                        [new PhotoHashMatch(booru, 1, 1)], 10, 10));
+                },
                 ReadContentGeneration: () => Volatile.Read(ref generation),
                 SubscribeContentChanged: null,
                 AllowsEntry: _ => true,
@@ -452,6 +524,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             {
                 window.Show();
                 Dispatcher.UIThread.RunJobs();
+                await searchStarted.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
                 Assert.Equal(SimilarPhotosViewState.Searching, window.ViewState);
 
                 // Generation advances before the in-flight search finishes.
