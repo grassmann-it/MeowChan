@@ -60,6 +60,8 @@ public partial class SettingsEditor
     public string UserThemesHint => Texts.T(UserThemeText + "hint");
     public string CreateThemeLabel => Texts.T(UserThemeText + (HasSelectedUserTheme ? "saveAs" : "create"));
     public string ImportThemeLabel => Texts.T(UserThemeText + "import");
+    public bool CanImportDesktopTheme => DesktopThemeDiscovery.IsAvailable;
+    public string ImportDesktopThemeLabel => Texts.T(UserThemeText + "importDesktop");
     public string ExportThemeLabel => Texts.T(UserThemeText + "export");
     public string RemoveThemeLabel => Texts.T(UserThemeText + "remove");
 
@@ -97,7 +99,7 @@ public partial class SettingsEditor
     private void RaiseThemeEditorTextsChanged()
     {
         Raise(new[] { nameof(AccentColorLabel), nameof(ThemeColorsLabel), nameof(UserThemesLabel), nameof(UserThemesHint),
-            nameof(ImportThemeLabel), nameof(ExportThemeLabel), nameof(RemoveThemeLabel) });
+            nameof(ImportThemeLabel), nameof(ImportDesktopThemeLabel), nameof(ExportThemeLabel), nameof(RemoveThemeLabel) });
         RaiseSelectedThemeActions();
     }
 
@@ -407,37 +409,109 @@ public partial class SettingsEditor
 
     private async void OnImportThemeClick(object? sender, RoutedEventArgs e)
     {
+        if (GetThemeDialogOwner() is not { } owner) return;
         try
         {
-            if (GetThemeDialogOwner() is not { } owner) return;
+            int limit = _config.GtkCssImportLimitKiB;
             // A file with several color schemes asks on the UI thread; the file itself is read off it.
             ThemeSchemeSelector chooseScheme = (names, _) => Dispatcher.UIThread.InvokeAsync(() => ThemeSchemeChoiceDialog.ChooseAsync(owner, names));
             ThemeFileData? file = await PickThemeFileAsync(cancellation => ThemeFilePicker.ImportAsync(owner.StorageProvider,
-                Texts.T(UserThemeText + "importTitle"), Texts.T(UserThemeText + "importFileType"), cancellation,
-                _config.ForeignThemeFileKiB, chooseScheme));
-            if (file != null && !_isClosed && IsEditable)
-            {
-                if (file.Origin != null)
-                    file = ExternalThemeContrast.Fit(file, BuiltInPalette(file.BaseTheme));
-                await ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin, file.AdjustedForContrast, file.ImportReport);
-            }
+                Texts.T(UserThemeText + "importTitle"), Texts.T(UserThemeText + "importFileType"), cancellation, _config.ForeignThemeFileKiB, chooseScheme, limit));
+            if (file != null) await PreviewImportedThemeAsync(owner, file);
         }
         catch (OperationCanceledException) { }
-        catch (ThemeFileException error)
-        {
-            ReportThemeError(UserThemeText + (error.Reason switch
-            {
-                ThemeFileError.UnsupportedVersion => "importVersion",
-                ThemeFileError.TooLarge => "importSize",
-                _ => "importFailed"
-            }));
-        }
+        catch (ThemeFileException error) { await ShowThemeImportErrorAsync(owner, error.Reason); }
         catch (Exception)
         {
             // Picker failures may include the user's file path.
             ReportThemeError(UserThemeText + "importFailed");
         }
     }
+
+    private async void OnImportDesktopThemeClick(object? sender, RoutedEventArgs e)
+    {
+        if (!CanImportDesktopTheme || GetThemeDialogOwner() is not { } owner) return;
+        try
+        {
+            bool dark = Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark;
+            var entries = await PickThemeFileAsync(cancellation => Task.Run(() =>
+                DesktopThemeDiscovery.DiscoverCurrentAsync(dark, cancellation), cancellation));
+            if (_isClosed || !IsEditable) return;
+            if (entries.Count == 0)
+            {
+                await ShowThemeImportNoticeAsync(owner, "importDesktopEmpty", "NoDesktopThemes");
+                return;
+            }
+
+            var entry = await ChooseDesktopThemeAsync(owner, entries);
+            if (entry == null || _isClosed || !IsEditable) return;
+            int limit = _config.GtkCssImportLimitKiB;
+            ThemeFileData file = await PickThemeFileAsync(cancellation => Task.Run(() =>
+                DesktopThemeDiscovery.ReadAsync(entry, limit, cancellation), cancellation));
+            await PreviewImportedThemeAsync(owner, file);
+        }
+        catch (OperationCanceledException) { }
+        catch (ThemeFileException error) { await ShowThemeImportErrorAsync(owner, error.Reason); }
+        catch (Exception)
+        {
+            // Desktop discovery failures may contain local paths.
+            ReportThemeError(UserThemeText + "importFailed");
+        }
+    }
+
+    private static Task<DesktopThemeDiscovery.Entry?> ChooseDesktopThemeAsync(Window owner, IReadOnlyList<DesktopThemeDiscovery.Entry> entries)
+    {
+        string title = Texts.T(UserThemeText + "importDesktopTitle");
+        Window dialog = DialogWindow.Create(title, DialogSize.S, modal: true, heightToContent: true);
+        ComboBox list = new() { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+        list.ItemsSource = entries.Select(entry =>
+        {
+            string label = $"{entry.Name} · {entry.Format.ToString().ToUpperInvariant()}";
+            return entry.Active ? Texts.T(UserThemeText + "importDesktopActive", label) : label;
+        }).ToArray();
+        list.SelectedIndex = 0;
+        AutomationProperties.SetName(list, title);
+        AutomationProperties.SetAutomationId(list, "DesktopThemeChoices");
+        Button cancel = new() { Content = Texts.T("action.cancel") };
+        Button preview = new() { Content = Texts.T(UserThemeText + "importDesktopPreview"), Classes = { "primary" }, IsDefault = true };
+        StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16), Children = { list } };
+        DialogWindow.Frame(dialog, DialogFrame.Build(header: null, body, DialogFooter.Build(preview, [cancel])), modal: true);
+        preview.Click += (_, _) =>
+        {
+            if (list.SelectedIndex >= 0) dialog.Close(entries[list.SelectedIndex]);
+        };
+        cancel.Click += (_, _) => dialog.Close(null);
+        dialog.Opened += (_, _) => list.Focus();
+        DialogEscape.Attach(dialog);
+        return dialog.ShowDialog<DesktopThemeDiscovery.Entry?>(owner);
+    }
+
+    private Task PreviewImportedThemeAsync(Window owner, ThemeFileData file)
+    {
+        if (_isClosed || !IsEditable) return Task.CompletedTask;
+        if (file.Origin != null)
+            file = ExternalThemeContrast.Fit(file, BuiltInPalette(file.BaseTheme));
+        return ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin,
+            file.AdjustedForContrast, file.ImportReport);
+    }
+
+    private Task ShowThemeImportErrorAsync(Window owner, ThemeFileError error)
+    {
+        if (_isClosed) return Task.CompletedTask;
+        if (error == ThemeFileError.GtkResources)
+            return ShowThemeImportNoticeAsync(owner, "importGtkResources", "GtkThemeResources");
+        ReportThemeError(UserThemeText + (error switch
+        {
+            ThemeFileError.UnsupportedVersion => "importVersion",
+            ThemeFileError.TooLarge => "importSize",
+            _ => "importFailed"
+        }));
+        return Task.CompletedTask;
+    }
+
+    private static Task ShowThemeImportNoticeAsync(Window owner, string key, string automationId) =>
+        DialogPrompt.BuildNotice(Texts.T(UserThemeText + "importTitle"), Texts.T(UserThemeText + key),
+            Texts.T("action.close"), automationId).ShowDialog(owner);
 
     private async void OnExportThemeClick(object? sender, RoutedEventArgs e)
     {

@@ -6592,7 +6592,7 @@
     "settings.userThemes.export": "Exporter le thème…",
     "settings.userThemes.remove": "Retirer le thème…",
     "settings.userThemes.fileType": "Thème MeowChan",
-    "settings.userThemes.importFileType": "Fichiers de thème (.json, .jsonc, .colors, .yaml, .yml)",
+    "settings.userThemes.importFileType": "Fichiers de thème (.json, .jsonc, .colors, .yaml, .yml, .css)",
     "settings.userThemes.importKdeNotice": "Importation de couleurs KDE. MeowChan a déduit la base des couleurs du fond et du texte et a repris les rôles de couleur du schéma. Les bordures et effets de fenêtre KDE ne sont pas importés.",
     "settings.userThemes.importBase16Notice": "Importation de couleurs Base16. Le fichier indique la base et associe les 16 emplacements de la palette aux rôles de couleur. Les rôles dérivés et les éventuels ajustements de contraste figurent dans le rapport ci-dessous.",
     "settings.userThemes.importBase16InferredNotice": "Importation de couleurs Base16. MeowChan a déduit la base des couleurs du fond et du texte et a associé les 16 emplacements de la palette aux rôles de couleur. Les rôles dérivés et les éventuels ajustements de contraste figurent dans le rapport ci-dessous.",
@@ -7919,6 +7919,15 @@
     "settings.userThemes.importWindowsTerminalNotice": "Import des couleurs Windows Terminal. MeowChan a déduit la base de l’arrière-plan et de la couleur du texte et a associé les couleurs du schéma aux rôles de couleur. Les couleurs de schéma inutilisées figurent dans le rapport ci-dessous.",
     "settings.userThemes.schemeTitle": "Choisir un jeu de couleurs",
     "settings.userThemes.schemeIntro": "Jeux de couleurs dans ce fichier : {0}. Choisissez celui à importer.",
-    "settings.userThemes.schemeAccept": "Importer le jeu"
+    "settings.userThemes.schemeAccept": "Importer le jeu",
+    "settings.userThemes.importDesktop": "Importer depuis le bureau…",
+    "settings.userThemes.importDesktopTitle": "Thèmes de couleurs du bureau",
+    "settings.userThemes.importDesktopActive": "{0} (actif)",
+    "settings.userThemes.importDesktopPreview": "Aperçu des couleurs",
+    "settings.userThemes.importDesktopEmpty": "Aucun thème de couleurs KDE ou GTK n’a été trouvé.",
+    "settings.userThemes.importGtkNotice": "Importation des couleurs de GTK et de libadwaita. MeowChan associe les définitions de la palette à ses propres rôles de couleur.",
+    "settings.userThemes.importGtkResources": "Ce thème utilise les ressources intégrées de GTK. Pour importer les couleurs, choisissez un thème doté d’une palette dans un fichier CSS.",
+    "settings.userThemes.gtkCssLimit": "Limite d’importation des couleurs GTK",
+    "settings.userThemes.gtkCssLimitHint": "Total des données CSS lues par importation, en Kio. Par défaut : {0}, minimum : {1}, maximum : {2}."
   }
 }

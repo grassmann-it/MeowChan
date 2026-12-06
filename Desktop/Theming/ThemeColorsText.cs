@@ -99,6 +99,7 @@ internal static class ThemeColorsText
     internal static string? ImportOriginNoticeKey(ThemeImportOrigin? origin) => origin switch
     {
         ThemeImportOrigin.Kde => "settings.userThemes.importKdeNotice",
+        ThemeImportOrigin.Gtk => "settings.userThemes.importGtkNotice",
         ThemeImportOrigin.Base16 => "settings.userThemes.importBase16Notice",
         ThemeImportOrigin.Base16Inferred => "settings.userThemes.importBase16InferredNotice",
         ThemeImportOrigin.Base24 => "settings.userThemes.importBase24Notice",

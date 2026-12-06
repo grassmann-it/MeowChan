@@ -481,6 +481,7 @@ public partial class SettingsEditor
     private void ResetLimitsImportGroupDraft()
     {
         Config defaults = ResetDefaults.Values;
+        ResetCatalogRows(SettingsResetScope.LimitsImport, defaults);
         ImportMaxFilesPerBatch = defaults.ImportMaxFilesPerBatch;
         ImportMaxBatchGiB = defaults.ImportMaxBatchGiB;
         ImportMaxFileMiB = defaults.ImportMaxFileMiB;

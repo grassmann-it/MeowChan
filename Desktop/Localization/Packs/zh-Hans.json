@@ -6437,7 +6437,7 @@
     "settings.userThemes.export": "导出主题…",
     "settings.userThemes.remove": "移除主题…",
     "settings.userThemes.fileType": "MeowChan 主题",
-    "settings.userThemes.importFileType": "主题文件（.json、.jsonc、.colors、.yaml、.yml）",
+    "settings.userThemes.importFileType": "主题文件（.json、.jsonc、.colors、.yaml、.yml、.css）",
     "settings.userThemes.importKdeNotice": "KDE 配色导入。MeowChan 根据背景色和文字色推断了基础主题，并映射了该配色的颜色角色。不会导入窗口边框和 KDE 窗口效果。",
     "settings.userThemes.importBase16Notice": "Base16 配色导入。基础主题由文件指定，全部 16 个调色板槽位均已映射到颜色角色。派生角色和对比度调整会列在下方报告中。",
     "settings.userThemes.importBase16InferredNotice": "Base16 配色导入。MeowChan 根据背景色和文字色推断了基础主题，并将全部 16 个调色板槽位映射到颜色角色。派生角色和对比度调整会列在下方报告中。",
@@ -7782,6 +7782,15 @@
     "settings.userThemes.importWindowsTerminalNotice": "Windows Terminal 颜色导入。MeowChan 根据背景色和文字颜色推断了基础模式，并将配色方案的颜色映射到颜色角色。未使用的配色方案颜色会列在下方的报告中。",
     "settings.userThemes.schemeTitle": "选择配色方案",
     "settings.userThemes.schemeIntro": "此文件中的配色方案数量：{0}。请选择要导入的方案。",
-    "settings.userThemes.schemeAccept": "导入方案"
+    "settings.userThemes.schemeAccept": "导入方案",
+    "settings.userThemes.importDesktop": "从桌面导入…",
+    "settings.userThemes.importDesktopTitle": "桌面配色主题",
+    "settings.userThemes.importDesktopActive": "{0}（当前使用）",
+    "settings.userThemes.importDesktopPreview": "预览颜色",
+    "settings.userThemes.importDesktopEmpty": "未找到 KDE 或 GTK 配色主题。",
+    "settings.userThemes.importGtkNotice": "从 GTK 和 libadwaita 导入颜色。MeowChan 会将调色板中的定义映射到自己的颜色角色。",
+    "settings.userThemes.importGtkResources": "此主题使用 GTK 内置资源。要导入颜色，请选择调色板保存在 CSS 文件中的主题。",
+    "settings.userThemes.gtkCssLimit": "GTK 颜色导入大小上限",
+    "settings.userThemes.gtkCssLimitHint": "每次导入读取的 CSS 数据总量，单位为 KiB。默认 {0}，最小 {1}，最大 {2}。"
   }
 }

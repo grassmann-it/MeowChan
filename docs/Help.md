@@ -2758,6 +2758,13 @@ In the **Theme library** you can keep several named themes in the same profile.
    file the import opens is **Settings → Storage and limits → Advanced: background, tray & pacing → Foreign
    theme file: largest size (KiB)**: default 256, range 32 to 2048 KiB. A larger file is refused with a
    message. MeowChan's own `.theme.json` stays limited to 32 KiB.
+7. Open a GTK or libadwaita `.css` palette in the same picker. MeowChan reads
+   named colors and palette variables from the selected file. On Linux,
+   **Import from desktop…** lists installed KDE and GTK palettes with the
+   active ones first. A desktop palette can include CSS files from its theme
+   directory. Adwaita may store its palette in GTK itself, in which case the
+   dialog explains how to choose a palette on disk. Set the CSS read limit
+   under **Storage and limits → Import**.
 
 **Remove theme…** asks before removing the selected named theme from the profile.
 If it was active, MeowChan uses its built-in Light or Dark base afterward.
@@ -2833,6 +2840,14 @@ Profil speichern.
    Standard 256, Bereich 32 bis 2048 KiB. Eine größere Datei wird mit einer
    Meldung abgelehnt. Das eigene `.theme.json` von MeowChan bleibt auf 32 KiB
    begrenzt.
+7. Öffne eine GTK- oder libadwaita-Palette als `.css` in derselben Dateiauswahl.
+   MeowChan liest benannte Farben und Palettenvariablen aus der gewählten Datei.
+   Unter Linux listet **Vom Desktop importieren…** installierte KDE- und
+   GTK-Paletten auf und zeigt aktive Paletten zuerst. Eine Desktop-Palette
+   kann CSS-Dateien aus ihrem Theme-Verzeichnis einbinden. Wenn Adwaita seine
+   Palette in GTK selbst speichert, erklärt der Dialog, wie du eine Palette
+   als Datei auswählst. Das CSS-Leselimit findest du unter
+   **Speicher und Grenzen → Import**.
 
 **Theme entfernen…** fragt nach, bevor das ausgewählte eigene Theme aus dem
 Profil entfernt wird. War es aktiv, verwendet MeowChan danach seine eingebaute

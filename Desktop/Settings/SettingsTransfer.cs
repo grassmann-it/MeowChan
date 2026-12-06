@@ -479,6 +479,7 @@ public static class SettingsTransfer
             ImportCatalogLimitMiB = source.ImportCatalogLimitMiB,
             YtDlpExecutablePath = source.YtDlpExecutablePath,
             YtDlpSocketTimeoutSeconds = source.YtDlpSocketTimeoutSeconds,
+            GtkCssImportLimitKiB = source.GtkCssImportLimitKiB,
             ReaderThumbnailWidth = source.ReaderThumbnailWidth,
             ReaderFoldLines = source.ReaderFoldLines,
             ReaderPreviewLines = source.ReaderPreviewLines,

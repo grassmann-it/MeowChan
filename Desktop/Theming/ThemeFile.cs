@@ -10,7 +10,7 @@ using MeowChan.Http;
 
 namespace MeowChan.Desktop.Theming;
 
-internal enum ThemeFileError { Invalid, UnsupportedVersion, TooLarge, SchemeChoiceRequired }
+internal enum ThemeFileError { Invalid, UnsupportedVersion, TooLarge, SchemeChoiceRequired, GtkResources }
 
 internal sealed class ThemeFileException(ThemeFileError reason) : Exception(reason.ToString())
 {
@@ -40,9 +40,12 @@ internal static class ThemeFile
     /// (the "foreign theme file" setting). A file with several color schemes asks <paramref name="selectScheme"/>.
     /// </summary>
     internal static async Task<ThemeFileData> ReadAsync(Stream source, string? fileName, CancellationToken cancellationToken = default,
-        int foreignLimitKiB = Config.ForeignThemeFileKiBDefault, ThemeSchemeSelector? selectScheme = null)
+        int foreignLimitKiB = Config.ForeignThemeFileKiBDefault, ThemeSchemeSelector? selectScheme = null, int gtkCssLimitKiB = GtkCssColorExtractor.DefaultKiB)
     {
         string? extension = Path.GetExtension(fileName)?.ToLowerInvariant();
+        if (extension == ".css")
+            return await GtkCssColorExtractor.ReadManualAsync(source, fileName, gtkCssLimitKiB, cancellationToken).ConfigureAwait(false);
+
         bool fixedFormat = extension is ".colors" or ".yaml" or ".yml";
         int foreignLimit = Math.Max(MaximumBytes,
             Math.Clamp(foreignLimitKiB, Config.ForeignThemeFileKiBMinimum, Config.ForeignThemeFileKiBMaximum) * 1024);

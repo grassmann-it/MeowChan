@@ -6655,7 +6655,7 @@
     "settings.userThemes.export": "Exportovat motiv…",
     "settings.userThemes.remove": "Odebrat motiv…",
     "settings.userThemes.fileType": "Motiv MeowChan",
-    "settings.userThemes.importFileType": "Soubory motivů (.json, .jsonc, .colors, .yaml, .yml)",
+    "settings.userThemes.importFileType": "Soubory motivů (.json, .jsonc, .colors, .yaml, .yml, .css)",
     "settings.userThemes.importKdeNotice": "Barevný import KDE. MeowChan odvodil základ z barvy pozadí a textu a převzal barevné role schématu. Rámečky oken ani efekty oken KDE se neimportují.",
     "settings.userThemes.importBase16Notice": "Barevný import Base16. Základ určuje soubor a všech 16 pozic palety se přiřadí barevným rolím. Odvozené role a případné úpravy kontrastu jsou uvedeny v přehledu níže.",
     "settings.userThemes.importBase16InferredNotice": "Barevný import Base16. MeowChan odvodil základ z barvy pozadí a textu a všech 16 pozic palety přiřadil barevným rolím. Odvozené role a případné úpravy kontrastu jsou uvedeny v přehledu níže.",
@@ -7993,6 +7993,15 @@
     "settings.userThemes.importWindowsTerminalNotice": "Barevný import Windows Terminal. MeowChan odvodil základ z barvy pozadí a textu a barvy schématu přiřadil barevným rolím. Nepoužité barvy schématu jsou uvedeny v přehledu níže.",
     "settings.userThemes.schemeTitle": "Vyberte barevné schéma",
     "settings.userThemes.schemeIntro": "Počet barevných schémat v tomto souboru: {0}. Vyberte to, které chcete importovat.",
-    "settings.userThemes.schemeAccept": "Importovat schéma"
+    "settings.userThemes.schemeAccept": "Importovat schéma",
+    "settings.userThemes.importDesktop": "Importovat z plochy…",
+    "settings.userThemes.importDesktopTitle": "Barevné motivy plochy",
+    "settings.userThemes.importDesktopActive": "{0} (aktivní)",
+    "settings.userThemes.importDesktopPreview": "Náhled barev",
+    "settings.userThemes.importDesktopEmpty": "Nebyly nalezeny žádné barevné motivy KDE ani GTK.",
+    "settings.userThemes.importGtkNotice": "Import barev z GTK a libadwaita. MeowChan přiřadí definice z palety vlastním barevným rolím.",
+    "settings.userThemes.importGtkResources": "Tento motiv používá vestavěné prostředky GTK. Pro import barev zvolte motiv s paletou uloženou v souboru CSS.",
+    "settings.userThemes.gtkCssLimit": "Limit importu barev GTK",
+    "settings.userThemes.gtkCssLimitHint": "Celkový objem načtených dat CSS na jeden import v KiB. Výchozí {0}, minimum {1}, maximum {2}."
   }
 }

@@ -6633,7 +6633,7 @@
     "settings.userThemes.export": "Экспортировать тему…",
     "settings.userThemes.remove": "Удалить тему…",
     "settings.userThemes.fileType": "Тема MeowChan",
-    "settings.userThemes.importFileType": "Файлы тем (.json, .jsonc, .colors, .yaml, .yml)",
+    "settings.userThemes.importFileType": "Файлы тем (.json, .jsonc, .colors, .yaml, .yml, .css)",
     "settings.userThemes.importKdeNotice": "Импорт цветов из KDE. MeowChan определил основу по цветам фона и текста и сопоставил цветовые роли схемы. Рамки и эффекты окон KDE не импортируются.",
     "settings.userThemes.importBase16Notice": "Импорт цветов из Base16. Основа указана в файле, все 16 ячеек палитры сопоставлены цветовым ролям. Производные роли и возможные поправки контрастности указаны в отчёте ниже.",
     "settings.userThemes.importBase16InferredNotice": "Импорт цветов из Base16. MeowChan определил основу по цветам фона и текста и сопоставил все 16 ячеек палитры цветовым ролям. Производные роли и возможные поправки контрастности указаны в отчёте ниже.",
@@ -7971,6 +7971,15 @@
     "settings.userThemes.importWindowsTerminalNotice": "Импорт цветов Windows Terminal. MeowChan определил основу по цвету фона и текста и сопоставил цвета схемы с цветовыми ролями. Неиспользованные цвета схемы перечислены в отчёте ниже.",
     "settings.userThemes.schemeTitle": "Выберите цветовую схему",
     "settings.userThemes.schemeIntro": "Цветовых схем в этом файле: {0}. Выберите ту, которую нужно импортировать.",
-    "settings.userThemes.schemeAccept": "Импортировать схему"
+    "settings.userThemes.schemeAccept": "Импортировать схему",
+    "settings.userThemes.importDesktop": "Импортировать из рабочего стола…",
+    "settings.userThemes.importDesktopTitle": "Цветовые темы рабочего стола",
+    "settings.userThemes.importDesktopActive": "{0} (активна)",
+    "settings.userThemes.importDesktopPreview": "Предпросмотр цветов",
+    "settings.userThemes.importDesktopEmpty": "Цветовые темы KDE и GTK не найдены.",
+    "settings.userThemes.importGtkNotice": "Импорт цветов GTK и libadwaita. MeowChan сопоставляет цвета из палитры со своими цветовыми ролями.",
+    "settings.userThemes.importGtkResources": "Эта тема использует встроенные ресурсы GTK. Для импорта цветов выберите тему с палитрой в файле CSS.",
+    "settings.userThemes.gtkCssLimit": "Лимит импорта цветов GTK",
+    "settings.userThemes.gtkCssLimitHint": "Общий объём данных CSS за один импорт в КиБ. По умолчанию {0}, минимум {1}, максимум {2}."
   }
 }

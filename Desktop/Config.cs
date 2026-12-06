@@ -1281,6 +1281,7 @@ namespace MeowChan
         public int ImportMaxBatchGiB { get; set; } = (int)(Import.ManualImportLimits.DefaultMaximumBatchBytes / (1024L * 1024 * 1024));
         /// <summary>Largest single file an import accepts, in MiB.</summary>
         public int ImportMaxFileMiB { get; set; } = (int)(Import.ManualImportLimits.DefaultMaximumFileBytes / (1024L * 1024));
+        public int GtkCssImportLimitKiB { get; set; } = Desktop.Theming.GtkCssColorExtractor.DefaultKiB;
         /// <summary>Most imported files over all batches.</summary>
         public int ImportMaxTotalFiles { get; set; } = Import.ManualImportCatalogStore.DefaultMaximumTotalItems;
         /// <summary>Most own tags one import batch may carry.</summary>
@@ -1468,6 +1469,8 @@ namespace MeowChan
             NormalizeGalleryControls();
             BooruCatalogLimitMiB = Math.Clamp(BooruCatalogLimitMiB, BooruCatalogMinimumLimitMiB, BooruCatalogMaximumLimitMiB);
             ImportCatalogLimitMiB = Math.Clamp(ImportCatalogLimitMiB, ImportCatalogLimitMiBMinimum, ImportCatalogLimitMiBMaximum);
+            GtkCssImportLimitKiB = Math.Clamp(GtkCssImportLimitKiB, Desktop.Theming.GtkCssColorExtractor.MinimumKiB,
+                Desktop.Theming.GtkCssColorExtractor.MaximumKiB);
             FolderSourceCatalogLimitMiB = Math.Clamp(FolderSourceCatalogLimitMiB, FolderSourceCatalogLimitMiBMinimum, FolderSourceCatalogLimitMiBMaximum);
             ReaderThumbnailWidth = Math.Clamp(ReaderThumbnailWidth, ReaderThumbnailWidthMinimum, ReaderThumbnailWidthMaximum);
             ReaderFoldLines = Math.Clamp(ReaderFoldLines, ReaderFoldLinesMinimum, ReaderFoldLinesMaximum);
@@ -2657,6 +2660,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ImportMaxBatchGiB), "ImportMaxBatchGiB is outside its supported range (" + ImportMaxBatchGiBMinimum + " to " + ImportMaxBatchGiBMaximum + ").");
             if (ImportMaxFileMiB is < ImportMaxFileMiBMinimum or > ImportMaxFileMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ImportMaxFileMiB), "ImportMaxFileMiB is outside its supported range (" + ImportMaxFileMiBMinimum + " to " + ImportMaxFileMiBMaximum + ").");
+            if (GtkCssImportLimitKiB is < Desktop.Theming.GtkCssColorExtractor.MinimumKiB or > Desktop.Theming.GtkCssColorExtractor.MaximumKiB)
+                throw new ArgumentOutOfRangeException(nameof(GtkCssImportLimitKiB));
             if (ImportMaxTotalFiles is < ImportMaxTotalFilesMinimum or > ImportMaxTotalFilesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ImportMaxTotalFiles), "ImportMaxTotalFiles is outside its supported range (" + ImportMaxTotalFilesMinimum + " to " + ImportMaxTotalFilesMaximum + ").");
             if (ImportMaxTagsPerBatch is < ImportMaxTagsPerBatchMinimum or > ImportMaxTagsPerBatchMaximum)
@@ -2997,6 +3002,7 @@ namespace MeowChan
                 ImportMaxFilesPerBatch = ImportMaxFilesPerBatch,
                 ImportMaxBatchGiB = ImportMaxBatchGiB,
                 ImportMaxFileMiB = ImportMaxFileMiB,
+                GtkCssImportLimitKiB = GtkCssImportLimitKiB,
                 ImportMaxTotalFiles = ImportMaxTotalFiles,
                 ImportMaxTagsPerBatch = ImportMaxTagsPerBatch,
                 ImportMaxBatches = ImportMaxBatches,
@@ -3471,6 +3477,7 @@ namespace MeowChan
             ImportMaxFilesPerBatch = source.ImportMaxFilesPerBatch;
             ImportMaxBatchGiB = source.ImportMaxBatchGiB;
             ImportMaxFileMiB = source.ImportMaxFileMiB;
+            GtkCssImportLimitKiB = source.GtkCssImportLimitKiB;
             ImportMaxTotalFiles = source.ImportMaxTotalFiles;
             ImportMaxTagsPerBatch = source.ImportMaxTagsPerBatch;
             ImportMaxBatches = source.ImportMaxBatches;
@@ -3879,6 +3886,7 @@ namespace MeowChan
             ImportMaxFilesPerBatch = source.ImportMaxFilesPerBatch;
             ImportMaxBatchGiB = source.ImportMaxBatchGiB;
             ImportMaxFileMiB = source.ImportMaxFileMiB;
+            GtkCssImportLimitKiB = source.GtkCssImportLimitKiB;
             ImportMaxTotalFiles = source.ImportMaxTotalFiles;
             ImportMaxTagsPerBatch = source.ImportMaxTagsPerBatch;
             ImportMaxBatches = source.ImportMaxBatches;

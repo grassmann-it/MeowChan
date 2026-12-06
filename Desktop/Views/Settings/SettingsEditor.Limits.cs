@@ -10,6 +10,7 @@ using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.PluginHost.Contracts;
 
 namespace MeowChan;
@@ -35,6 +36,10 @@ public partial class SettingsEditor
 
     private void InitializeCatalogLimitRows()
     {
+        AddCatalogLimitRow(nameof(Config.GtkCssImportLimitKiB), "settings.userThemes.gtkCssLimit",
+            GtkCssColorExtractor.DefaultKiB, GtkCssColorExtractor.MinimumKiB, GtkCssColorExtractor.MaximumKiB,
+            config => config.GtkCssImportLimitKiB, (config, value) => config.GtkCssImportLimitKiB = value,
+            "settings.unitKiB", host: LimitsThemeImportRows, scope: SettingsResetScope.LimitsImport);
         AddCatalogLimitRow(nameof(Config.DownloadAttemptsPerFile), "settings.downloadAttemptsPerFile",
             Config.DownloadAttemptsPerFileDefault, Config.DownloadAttemptsPerFileMinimum, Config.DownloadAttemptsPerFileMaximum,
             config => config.DownloadAttemptsPerFile, (config, value) => config.DownloadAttemptsPerFile = value,
