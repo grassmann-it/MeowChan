@@ -142,6 +142,10 @@ public partial class SettingsEditor
             Config.PhotoHashFailuresDefault, Config.PhotoHashFailuresMin, Config.PhotoHashFailuresMax,
             config => config.PhotoHashFailureEntries, (config, value) => config.PhotoHashFailureEntries = value,
             "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.ContactSheetMaxTiles), "budgets.contactSheetMaxTiles",
+            Config.ContactSheetMaxTilesDefault, Config.ContactSheetMaxTilesMinimum, Config.ContactSheetMaxTilesMaximum,
+            config => config.ContactSheetMaxTiles, (config, value) => config.ContactSheetMaxTiles = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         AddCatalogLimitRow(nameof(Config.PluginSourcesPerWorker), "budgets.pluginSourcesPerWorker",
             Config.PluginSourcesPerWorkerDefault, Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum,
             config => config.PluginSourcesPerWorker, (config, value) => config.PluginSourcesPerWorker = value,

@@ -7388,6 +7388,10 @@
     "drop.linkFile.title": "拖放的链接文件",
     "drop.linkFile.tooLarge": "拖放的链接文件超过了 {0} 上限（{1}）。请在设置中增大上限或拖放较小的文件。",
     "drop.linkFile.empty": "在拖放的链接文件中未找到 URL。",
-    "drop.linkFile.unreadable": "无法读取拖放的链接文件。"
+    "drop.linkFile.unreadable": "无法读取拖放的链接文件。",
+    "command.media.select-invert": "反选",
+    "media.selection.invert.hint": "选择当前显示的所有未选项目",
+    "budgets.contactSheetMaxTiles": "缩略图汇总页：最大图块数",
+    "budgets.contactSheetMaxTilesHint": "单次导出缩略图汇总页 PNG 允许的最大已选图块数。更高的值会增加渲染时的内存占用。默认：{0}。范围：{1}–{2}。"
   }
 }

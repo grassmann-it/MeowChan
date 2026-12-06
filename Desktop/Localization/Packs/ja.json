@@ -7388,6 +7388,10 @@
     "drop.linkFile.title": "ドロップされたリンクファイル",
     "drop.linkFile.tooLarge": "ドロップされたリンクファイルが上限の {0}（{1}）を超えています。設定で上限を増やすか、より小さいファイルをドロップしてください。",
     "drop.linkFile.empty": "ドロップされたリンクファイルにURLが見つかりませんでした。",
-    "drop.linkFile.unreadable": "ドロップされたリンクファイルを読み取れませんでした。"
+    "drop.linkFile.unreadable": "ドロップされたリンクファイルを読み取れませんでした。",
+    "command.media.select-invert": "選択を反転",
+    "media.selection.invert.hint": "現在表示されている未選択の項目をすべて選択します",
+    "budgets.contactSheetMaxTiles": "コンタクトシート: 最大タイル数",
+    "budgets.contactSheetMaxTilesHint": "1回のコンタクトシート PNG 書き出しに含められる選択タイルの最大数です。大きい値ほど描画時のメモリ使用量が増えます。既定: {0}。範囲: {1}〜{2}。"
   }
 }

@@ -7523,6 +7523,10 @@
     "drop.linkFile.title": "Fichier de liens déposé",
     "drop.linkFile.tooLarge": "Un fichier de liens déposé dépasse la limite de {0} ({1}). Augmentez la limite dans les Paramètres ou déposez un fichier plus petit.",
     "drop.linkFile.empty": "Aucune URL n'a été trouvée dans le fichier de liens déposé.",
-    "drop.linkFile.unreadable": "Impossible de lire le fichier de liens déposé."
+    "drop.linkFile.unreadable": "Impossible de lire le fichier de liens déposé.",
+    "command.media.select-invert": "Inverser la sélection",
+    "media.selection.invert.hint": "Sélectionne tous les éléments actuellement affichés qui ne sont pas sélectionnés",
+    "budgets.contactSheetMaxTiles": "Planche-contact : nombre maximal de vignettes",
+    "budgets.contactSheetMaxTilesHint": "Nombre maximal de vignettes sélectionnées autorisées dans un seul export PNG de planche-contact. Des valeurs plus élevées augmentent la mémoire utilisée lors du rendu. Défaut : {0}. Plage : {1}–{2}."
   }
 }

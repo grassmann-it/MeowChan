@@ -162,6 +162,9 @@ public static class CommandCatalog
         new("media.folders", "command.media.folders", "Media folders…", "Medienordner…", "folder", null, CommandScope.Media, new[] { "media-page" }),
         new("media.focus-mode", "command.media.focus-mode", "Focus mode", "Fokusmodus", "maximize", "Shift+F", CommandScope.Media, new[] { "media-toolbar", "media-tiles" }, new[] { "media" }),
         new("media.select-all", "command.media.select-all", "Select all media", "Alle Medien auswählen", "check-square", "Primary+A", CommandScope.Media | CommandScope.Gallery, new[] { "media-tiles", "gallery-tag-panel" }, new[] { "media", "gallery" }),
+        // Primary+Shift+A belongs to navigation.archive (PageKeyScheme) and Primary+Shift+I to import.open (both shell-wide);
+        // Primary+Shift+V (Ctrl+Shift+V / ⇧⌘V) is conflict-free across every context and platform.
+        new("media.select-invert", "command.media.select-invert", "Invert selection", "Auswahl umkehren", "refresh-cw", "Primary+Shift+V", CommandScope.Media, new[] { "media-tiles", "media-selection-bar" }, new[] { "media" }),
         // Interaction audit 1.1.0: the Layout menu tile-size steps also have direct Ctrl/Cmd bindings. The tagging page's grid shares the media page's
         // tile size (it is one setting), so these commands also run there (the "tagging" context); the reset key (Ctrl/Cmd+0) is new in revision 20.
         // The Booru page's tile view (context "booru", E1) answers the same three commands: the same keys, no new default, a tile size of its own (Config.BooruTileSize).

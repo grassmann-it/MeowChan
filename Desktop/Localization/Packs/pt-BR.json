@@ -7529,6 +7529,10 @@
     "drop.linkFile.title": "Arquivo de links solto",
     "drop.linkFile.tooLarge": "Um arquivo de links solto excede o limite de {0} ({1}). Aumente o limite nas Configurações ou solte um arquivo menor.",
     "drop.linkFile.empty": "Nenhum URL foi encontrado no arquivo de links solto.",
-    "drop.linkFile.unreadable": "Não foi possível ler o arquivo de links solto."
+    "drop.linkFile.unreadable": "Não foi possível ler o arquivo de links solto.",
+    "command.media.select-invert": "Inverter seleção",
+    "media.selection.invert.hint": "Seleciona todos os itens exibidos no momento que não estão selecionados",
+    "budgets.contactSheetMaxTiles": "Folha de contatos: máximo de itens",
+    "budgets.contactSheetMaxTilesHint": "Número máximo de itens selecionados permitidos em uma única exportação PNG da folha de contatos. Valores maiores aumentam o uso de memória durante a renderização. Padrão: {0}. Faixa: {1}–{2}."
   }
 }

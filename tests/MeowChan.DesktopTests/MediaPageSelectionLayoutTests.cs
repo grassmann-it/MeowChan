@@ -39,8 +39,8 @@ public sealed class MediaPageSelectionLayoutTests
             StackPanel actions = page.GetLogicalDescendants().OfType<StackPanel>().Single(control => control.Name == "MediaSelectionActions");
             Grid row = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionRow");
             string[] priority = ["media.selection.queue", "media.selection.tag", "media.selection.gallery",
-                "media.selection.contact-sheet", "media.selection.copy-table"];
-            string[] Visible() => actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionMore")
+                "media.selection.contact-sheet", "media.selection.copy-table", "media.selection.invert"];
+            string[] Visible() => actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionInvert", "MediaSelectionMore")
                 .Select(child => WorkViewElement.GetId(child)!).ToArray();
             Dictionary<int, (double RowWidth, string[] Actions)> fromWide = new();
             void Resize(int width)
@@ -149,22 +149,22 @@ public sealed class MediaPageSelectionLayoutTests
             Assert.Equal(0, actions.Bounds.X);
             Assert.True(actions.Bounds.Right <= end.Bounds.X);
             Assert.Equal(row.Bounds.Width, clear.TranslatePoint(new Point(clear.Bounds.Width, 0), row)!.Value.X, 0);
-            Assert.Equal(MediaLibraryCatalog.SelectionCount(MediaPage.CounterReserveSample(fixture.Rows.Length)), count.ReserveText);
+            Assert.Equal(MediaPage.SelectionCounterReserveText(fixture.Rows.Length), count.ReserveText);
             double reserved = count.DesiredSize.Width;
             fixture.Grid.Selection.SelectRange(0, 2);
             Layout();
             Assert.Equal(reserved, count.DesiredSize.Width);
             Assert.Equal(32, row.Bounds.Height);
-            // Exercise digit boundaries on the actual status control with the four-digit
+            // Exercise digit and size boundaries on the actual status control with the four-digit
             // reservation used for larger libraries, without manufacturing thousands of tiles.
-            count.ReserveText = MediaLibraryCatalog.SelectionCount(MediaPage.CounterReserveSample(1000));
-            count.Text = MediaLibraryCatalog.SelectionCount(1);
+            count.ReserveText = MediaPage.SelectionCounterReserveText(1000);
+            count.Text = MediaPage.FormatSelectionStatus(1, 0, 1024);
             Layout();
             double fourDigitWidth = count.DesiredSize.Width;
             double clearX = clear.TranslatePoint(default, row)!.Value.X;
-            foreach (int selected in new[] { 9, 10, 99, 100, 999, 1000 })
+            foreach ((int selected, long bytes) in new[] { (9, 512L), (10, 10L * 1024), (99, 500L * 1024), (100, 3L * 1024 * 1024), (999, 128L * 1024 * 1024), (1000, 999L * 1024 * 1024) })
             {
-                count.Text = MediaLibraryCatalog.SelectionCount(selected);
+                count.Text = MediaPage.FormatSelectionStatus(selected, 0, bytes);
                 Layout();
                 Assert.Equal(fourDigitWidth, count.DesiredSize.Width);
                 Assert.Equal(32, row.Bounds.Height);

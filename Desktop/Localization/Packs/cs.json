@@ -7595,6 +7595,10 @@
     "drop.linkFile.title": "Přetažený soubor s odkazy",
     "drop.linkFile.tooLarge": "Přetažený soubor s odkazy překračuje limit {0} ({1}). Zvyšte limit v Nastavení nebo přetáhněte menší soubor.",
     "drop.linkFile.empty": "V přetaženém souboru s odkazy nebyly nalezeny žádné adresy URL.",
-    "drop.linkFile.unreadable": "Přetažený soubor s odkazy se nepodařilo přečíst."
+    "drop.linkFile.unreadable": "Přetažený soubor s odkazy se nepodařilo přečíst.",
+    "command.media.select-invert": "Invertovat výběr",
+    "media.selection.invert.hint": "Vybere všechny právě zobrazené položky, které nejsou vybrány",
+    "budgets.contactSheetMaxTiles": "Kontaktní arch: maximální počet dlaždic",
+    "budgets.contactSheetMaxTilesHint": "Maximální počet vybraných dlaždic povolený v jednom exportu kontaktního archu do PNG. Vyšší hodnoty zvyšují spotřebu paměti při vykreslování. Výchozí: {0}. Rozsah: {1}–{2}."
   }
 }

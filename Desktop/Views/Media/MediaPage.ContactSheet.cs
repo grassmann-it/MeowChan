@@ -20,6 +20,18 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     private (CancellationTokenSource Cancellation, bool IncludesBooru)? _contactSheet;
+    private int? _contactSheetMaxTiles;
+    internal Func<int>? ContactSheetMaxTilesSource { get; set; }
+    internal int ContactSheetMaxTiles
+    {
+        get => Math.Clamp(_contactSheetMaxTiles ?? ContactSheetMaxTilesSource?.Invoke() ?? Config.ContactSheetMaxTilesDefault,
+            Config.ContactSheetMaxTilesMinimum, Config.ContactSheetMaxTilesMaximum);
+        set
+        {
+            _contactSheetMaxTiles = Math.Clamp(value, Config.ContactSheetMaxTilesMinimum, Config.ContactSheetMaxTilesMaximum);
+            UpdateSelectionBar();
+        }
+    }
     private Window? ContactSheetSaveOwner => TopLevel.GetTopLevel(this) is Window { StorageProvider.CanSave: true } owner ? owner : null;
 
     private void RevokeContactSheetForContentBoundary()
@@ -37,8 +49,9 @@ public sealed partial class MediaPage
             return;
         }
 
+        int maxTiles = ContactSheetMaxTiles;
         MediaLibraryTile[] tiles = SelectedTiles.ToArray();
-        if (tiles.Length is < 1 or > MediaContactSheet.MaximumTiles) return;
+        if (tiles.Length < 1 || tiles.Length > maxTiles) return;
         Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         // The preview admission checks every occurrence, even when the representative is local.
@@ -49,7 +62,7 @@ public sealed partial class MediaPage
         UpdateSelectionBar();
         try
         {
-            await ShowContactSheetDialogAsync(owner, tiles, cancellation);
+            await ShowContactSheetDialogAsync(owner, tiles, maxTiles, cancellation);
         }
         finally
         {
@@ -64,7 +77,7 @@ public sealed partial class MediaPage
     }
 
     private async Task<(RenderTargetBitmap? Bitmap, int Missing)> RenderContactSheetAsync(
-        MediaLibraryTile[] tiles, bool includeNames, CancellationToken token, Action<int, int>? progress = null)
+        MediaLibraryTile[] tiles, bool includeNames, int maxTiles, CancellationToken token, Action<int, int>? progress = null)
     {
         Bitmap?[] previews = new Bitmap?[tiles.Length];
         string?[]? names = includeNames ? new string?[tiles.Length] : null;
@@ -86,7 +99,7 @@ public sealed partial class MediaPage
                 if (previews[i] == null) missing++;
             }
             token.ThrowIfCancellationRequested();
-            return (missing == tiles.Length ? null : MediaContactSheet.Render(previews, names, Texts.Culture), missing);
+            return (missing == tiles.Length ? null : MediaContactSheet.Render(previews, names, Texts.Culture, maxTiles), missing);
         }
         finally
         {
@@ -118,7 +131,7 @@ public sealed partial class MediaPage
     internal static string FormatContactSheetProgress(int current, int total) =>
         $"{Texts.T("media.selection.contactSheet.preparing")} ({current.ToString("N0", Texts.Culture)} / {total.ToString("N0", Texts.Culture)})";
 
-    private async Task ShowContactSheetDialogAsync(Window owner, MediaLibraryTile[] tiles, CancellationTokenSource cancellation)
+    private async Task ShowContactSheetDialogAsync(Window owner, MediaLibraryTile[] tiles, int maxTiles, CancellationTokenSource cancellation)
     {
         Window dialog = DialogWindow.Create(Texts.T("media.selection.contactSheet.title"), DialogSize.S, modal: true, heightToContent: true);
         AutomationProperties.SetAutomationId(dialog, "MediaContactSheetOptions");
@@ -186,7 +199,7 @@ public sealed partial class MediaPage
                 using IStorageFile? destination = await dialog.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
                 {
                     Title = Texts.T("media.selection.contactSheet.save"),
-                    SuggestedFileName = "contact-sheet.png",
+                    SuggestedFileName = MediaContactSheet.SuggestedFileName(DateTimeOffset.Now),
                     DefaultExtension = "png",
                     FileTypeChoices = [new FilePickerFileType("PNG") { Patterns = ["*.png"] }]
                 });
@@ -196,7 +209,7 @@ public sealed partial class MediaPage
                 if (!Path.IsPathFullyQualified(path) || !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
                     throw new IOException("The destination is not a local PNG file name.");
                 Report(Texts.T("media.selection.contactSheet.preparing"));
-                var (rendered, missing) = await RenderContactSheetAsync(tiles, includeNames, token,
+                var (rendered, missing) = await RenderContactSheetAsync(tiles, includeNames, maxTiles, token,
                     (current, total) => { if (!closed) Report(FormatContactSheetProgress(current, total)); });
                 using RenderTargetBitmap? bitmap = rendered;
                 if (bitmap == null)
@@ -204,7 +217,8 @@ public sealed partial class MediaPage
                     Report(Texts.T("media.selection.contactSheet.empty"));
                     return;
                 }
-                if (!await Task.Run(() => MediaContactSheet.TrySave(bitmap, path, token), token))
+                string? publishedPath = await Task.Run(() => MediaContactSheet.TrySaveUnique(bitmap, path, token), token);
+                if (publishedPath == null)
                 {
                     Report(Texts.T("media.selection.contactSheet.existing"));
                     return;

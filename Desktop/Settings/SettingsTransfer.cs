@@ -311,6 +311,7 @@ public static class SettingsTransfer
             PhotoHashBatchSize = source.PhotoHashBatchSize,
             PhotoHashFailureEntries = source.PhotoHashFailureEntries,
             DroppedLinkFileMaxKiB = source.DroppedLinkFileMaxKiB,
+            ContactSheetMaxTiles = source.ContactSheetMaxTiles,
             FolderSourceMaxFiles = source.FolderSourceMaxFiles,
             FolderSourceMaxRoots = source.FolderSourceMaxRoots,
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes,

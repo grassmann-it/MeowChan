@@ -140,6 +140,7 @@ public sealed class EffectiveShortcutBindings
         ["tagging.start"] = 38, ["tagging.mark-open"] = 38, ["tagging.tag-together"] = 38,
         ["media.next-untagged"] = 38, ["tags.quick.copy-previous"] = 38,
         ["media.similar.find"] = 38,
+        ["media.select-invert"] = 38,
         ["booru.preview-privacy"] = 37,
         ["booru.tabs.reopen"] = 36,
         ["workspace.command-palette"] = 35,

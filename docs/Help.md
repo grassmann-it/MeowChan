@@ -2440,6 +2440,9 @@ once, while new watches and **Check now** always start immediately. The two
 read budgets cap how many MiB per minute the background recheck of saved files
 and background folder hashing may read; gallery and manual folder requests read
 at full speed, and downloads, repairs and retries are not limited by them.
+**Contact sheet: maximum tiles** caps how many selected tiles a single PNG contact
+sheet export accepts (default 100, range 1 to 500); higher values increase memory
+use while rendering the sheet.
 The table gives their defaults and minimum/maximum values from Config.
 
 **Deutsch (zusätzliche Grenzen):** **Archiv-Tagfilter: Tags je Liste** begrenzt jede
@@ -2470,6 +2473,9 @@ Minute die Nachprüfung gespeicherter Dateien (Standard 64 MiB/min, 1 bis
 Foto-Ähnlichkeitsindizierung (Standard 64 MiB/min, 1 bis 4096 MiB/min) lesen
 dürfen; die Galerie und manuelle Ordneranfragen lesen mit voller Geschwindigkeit, und
 Downloads, Reparaturen und Wiederholungen begrenzen sie nicht.
+**Kontaktbogen: maximale Kachelzahl** begrenzt, wie viele ausgewählte Kacheln ein
+einzelner Kontaktbogen-PNG-Export aufnehmen darf (Standard 100, 1 bis 500); höhere
+Werte erhöhen den Speicherbedarf beim Erzeugen.
 Alle Größen sind binär: 1 KiB = 1024 Byte, 1 MiB = 1024 KiB.
 
 The last seven rows form the **Quick tagging** group (German: **Schnell-Taggen**).
@@ -3576,6 +3582,31 @@ gespeichert. Die aktuellen Filter und die Sortierung gelten für das Medienraste
 Ein Album kann eine andere verfügbare Fundstelle derselben Datei verwenden.
 Nicht verfügbare Mitglieder bleiben bis zum Entfernen an ihrer Position. Beim
 Entfernen eines Mitglieds und beim Löschen des Albums bleiben die Dateien erhalten.
+
+### Contact sheet / Kontaktbogen
+
+Select media tiles in **Media** and choose **Contact sheet…** in the selection bar
+(under **More** when the bar is narrow). Optionally tick **Include file names in
+the PNG**, then choose a destination folder and file name. The save dialog suggests
+a timestamped name (`contact-sheet-YYYYMMDD-HHMMSS.png`); if a file already exists
+at the chosen destination, MeowChan writes to a unique sibling name (`-2`, `-3`, …)
+in the same folder without overwriting existing files. The selection bar also shows
+the total size of the selected saved files and offers **Invert selection**
+(`Ctrl+Shift+V`, macOS `⇧⌘V`). You can configure the maximum tile count per contact
+sheet under **Settings → Storage and limits** (**Contact sheet: maximum tiles**,
+default 100, range 1–500).
+
+Markiere in **Medien** Kacheln und wähle in der Auswahlleiste **Kontaktbogen…**
+(bei schmaler Leiste unter **Mehr**). Optional kannst du **Dateinamen ins PNG
+übernehmen** aktivieren und anschließend Zielordner und Dateinamen wählen. Der
+Speicherdialog schlägt einen Namen mit Zeitstempel vor
+(`contact-sheet-YYYYMMDD-HHMMSS.png`); existiert am Ziel bereits eine Datei,
+schreibt MeowChan im selben Ordner unter einem eindeutigen Namen (`-2`, `-3`, …),
+ohne vorhandene Dateien zu überschreiben. Die Auswahlleiste zeigt zudem die
+Gesamtgröße der ausgewählten gespeicherten Dateien und bietet **Auswahl umkehren**
+(`Strg+Umschalt+V`, macOS `⇧⌘V`). Die maximale Kachelzahl pro Kontaktbogen lässt
+sich unter **Einstellungen → Speicher und Grenzen** einstellen (**Kontaktbogen:
+maximale Kachelzahl**, Standard 100, Bereich 1–500).
 
 ### Filter chips and focus mode
 

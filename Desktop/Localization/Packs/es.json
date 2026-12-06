@@ -7523,6 +7523,10 @@
     "drop.linkFile.title": "Archivo de enlaces soltado",
     "drop.linkFile.tooLarge": "Un archivo de enlaces soltado supera el límite de {0} ({1}). Aumenta el límite en Configuración o suelta un archivo más pequeño.",
     "drop.linkFile.empty": "No se encontraron URL en el archivo de enlaces soltado.",
-    "drop.linkFile.unreadable": "No se pudo leer el archivo de enlaces soltado."
+    "drop.linkFile.unreadable": "No se pudo leer el archivo de enlaces soltado.",
+    "command.media.select-invert": "Invertir selección",
+    "media.selection.invert.hint": "Selecciona todos los elementos mostrados actualmente que no estén seleccionados",
+    "budgets.contactSheetMaxTiles": "Hoja de contactos: máximo de mosaicos",
+    "budgets.contactSheetMaxTilesHint": "Número máximo de mosaicos seleccionados permitidos en una sola exportación PNG de hoja de contactos. Valores más altos aumentan el uso de memoria al renderizar. Predeterminado: {0}. Rango: {1}–{2}."
   }
 }

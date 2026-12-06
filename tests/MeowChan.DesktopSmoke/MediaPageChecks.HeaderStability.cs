@@ -350,6 +350,9 @@ internal static partial class MediaPageChecks
                 await SettleAsync();
             }
 
+            string ExpectedSelectionStatus(int count) => MediaPage.FormatSelectionStatus(count, 0,
+                page.SelectedTiles.Sum(tile => tile.Entry.Presence == MediaLibraryPresence.Present && tile.Entry.Length is > 0 and long length ? length : 0L));
+
             // (a) and (c): the four states of the selection line over one row width, captured.
             async Task StatesAsync(string code, string theme, double width)
             {
@@ -589,7 +592,7 @@ internal static partial class MediaPageChecks
                 double centerWidth = selectionRow.Bounds.Width;
                 Require(ReferenceEquals(selectionCount.Parent, selectionEnd) && ReferenceEquals(clear.Parent, selectionEnd)
                     && ReferenceEquals(frame.Parent, selectionEnd) && frame.IsEffectivelyVisible
-                    && selectionCount.Text == MediaLibraryCatalog.SelectionCount(picked.Length)
+                    && selectionCount.Text == ExpectedSelectionStatus(picked.Length)
                     && Equals(clear.Content, "Quitar selección")
                     && AutomationName(clear) == Texts.Own("media.selection.clear")
                     && X(actions, selectionRow) + actions.Bounds.Width <= X(selectionEnd, selectionRow) + 0.5
@@ -692,8 +695,8 @@ internal static partial class MediaPageChecks
                         Rect actual = GridBounds();
                         double delta = new[] { Math.Abs(actual.X - baseline.X), Math.Abs(actual.Y - baseline.Y), Math.Abs(actual.Width - baseline.Width), Math.Abs(actual.Height - baseline.Height) }.Max();
                         if (delta > 0.5) failures.Add(cell + ": grid bounds shifted from " + baseline + " to " + actual);
-                        if (selectionCount.Text != MediaLibraryCatalog.SelectionCount(count))
-                            failures.Add(cell + ": the selection count is not formatted for this language");
+                        if (selectionCount.Text != ExpectedSelectionStatus(count))
+                            failures.Add(cell + ": the selection count and size are not formatted for this language");
                         if (visible.Any(control => control.TranslatePoint(default, selectionRow) is not { } at || at.X < -0.5 || at.X + control.Bounds.Width > selectionRow.Bounds.Width + 0.5))
                             failures.Add(cell + ": selection controls overflow the available width");
                         counterTable.Add(string.Join(",", code, F(width), count, page.Grid.Selection.Count, lines, F(actual.X), F(actual.Y), F(actual.Width), F(actual.Height), F(delta), clear.Content, AutomationName(clear)));
