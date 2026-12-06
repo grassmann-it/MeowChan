@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -136,6 +137,13 @@ internal sealed partial class BooruWorkbenchView
         card.KeyDown += (_, e) =>
         {
             if (!result.IsCurrent()) return;
+            if (!e.Handled && !ShortcutServiceCapturing() && !CommandRouter.IsNativeInput(e.Source, e.Key)
+                && ShortcutService.Current.Matches(e, PhotoSimilarityMenu.CommandId, "booru"))
+            {
+                e.Handled = true;
+                TryRunFindSimilar(result);
+                return;
+            }
             if (TryToggleSelectionKey(e, card, postId)) { e.Handled = true; return; }
             BooruHitKey key = BooruHitKeys.Route(e, card, ShortcutServiceCapturing(), tiles: card.Parent is BooruTilePanel);
             switch (key)

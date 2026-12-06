@@ -216,6 +216,7 @@ internal static class CommandLabelCatalog
         ("command.media.export-original", "Export", "Exportieren"),
         ("command.media.show-in-folder", "Show in folder", "Im Ordner anzeigen"),
         ("command.media.details", "Show media details", "Mediendetails anzeigen"),
+        ("command.media.similar.find", "Find similar…", "Ähnliche finden…"),
         ("command.media.next-untagged", "Next untagged medium", "Nächstes Medium ohne Tags"),
         ("command.media.copy-path", "Copy file path", "Dateipfad kopieren"),
         ("command.media.copy-booru-tags", "Copy tags as Booru text", "Tags als Booru-Text kopieren"),

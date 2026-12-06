@@ -80,6 +80,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string DetailsPrefix = "BooruResultDetails:";
     internal const string MoreTagsPrefix = "BooruResultMoreTags:";
     internal const string ShowInMediaPrefix = "BooruShowInMedia:";
+    internal const string FindSimilarPrefix = "BooruFindSimilar:";
     internal const string WatcherShowInMediaPrefix = "BooruWatcherShowInMedia:";
 
     private readonly HashSet<string> _expandedTagPosts = new(StringComparer.Ordinal);
@@ -192,6 +193,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private long _watcherTimesMinute;
     private Func<BooruPostKey, Func<bool>, Task<bool>>? _showInMedia;
     private Func<BooruPostKey, bool>? _isPostSavedInMedia;
+    private Func<BooruPostKey, Func<bool>, Task<bool>>? _findSimilar;
+    private Func<BooruPostKey, (bool Available, string? Reason)>? _canFindSimilar;
     private bool _paused;
     private string _cooling = string.Empty;
     private bool _applying;
@@ -355,6 +358,25 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         get => _isPostSavedInMedia;
         set { _isPostSavedInMedia = value; Render(force: true); }
+    }
+
+    /// <summary>Opens local similarity results for an already saved provider post. Never performs provider I/O.</summary>
+    internal Func<BooruPostKey, Func<bool>, Task<bool>>? FindSimilar
+    {
+        get => _findSimilar;
+        set
+        {
+            _findSimilar = value;
+            Interlocked.Increment(ref _linkActionRevision);
+            Render(force: true);
+        }
+    }
+
+    /// <summary>Passive local eligibility probe for similarity search on a saved provider post.</summary>
+    internal Func<BooruPostKey, (bool Available, string? Reason)>? CanFindSimilar
+    {
+        get => _canFindSimilar;
+        set { _canFindSimilar = value; Render(force: true); }
     }
 
     /// <summary>
@@ -1350,6 +1372,23 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Log.Warning(exception, "Could not show a Booru post in local media");
+            SetLinkNote(("booru.crossLinks.navigationFailed", identity.PostId, true), revision, scope, watcherCurrent);
+        }
+    }
+
+    private async Task FindSimilarAsync(BooruPostKey identity, Func<bool> isCurrent, ResultLinkScope? scope = null)
+    {
+        if (!isCurrent()) return;
+        if (_findSimilar is not { } find || !TryBeginLinkAction(out long revision)) return;
+        Func<bool>? watcherCurrent = scope is null ? isCurrent : null;
+        try
+        {
+            if (!await find(identity, isCurrent))
+                SetLinkNote(("booru.crossLinks.missingLocal", identity.PostId, true), revision, scope, watcherCurrent);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Log.Warning(exception, "Could not open local similarity results for a Booru post");
             SetLinkNote(("booru.crossLinks.navigationFailed", identity.PostId, true), revision, scope, watcherCurrent);
         }
     }

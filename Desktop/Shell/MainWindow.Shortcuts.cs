@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
@@ -24,6 +25,11 @@ public partial class MainWindow
                 && _booruPage?.HasSources(_session.ActiveBooruServices) == true,
             () => _booruPage?.View.CanReopenSearchTab == true, () => _booruPage?.View.ReopenSearchTab(),
             Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, BooruPageHost,
+            () => !_isClosing && _selectedPage == WorkspacePage.Booru && _gallery == null && !_largeReaderOpen && CanOpenBooru
+                && _booruPage?.HasSources(_session.ActiveBooruServices) == true,
+            () => _booruPage?.View.CanFindSimilarCursor() == true, () => _booruPage?.View.TryFindSimilarCursor(),
+            Priority: 100));
         ShortcutService.Changed += OnShortcutsChanged;
     }
 
@@ -108,6 +114,8 @@ public partial class MainWindow
                 () => live.CanStepMediaSidebar(-1), () => live.StepMediaSidebar(-1), Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration("reader.sidebar.next-media", readerPane, ReaderShown,
                 () => live.CanStepMediaSidebar(1), () => live.StepMediaSidebar(1), Priority: 100));
+            _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, readerPane, ReaderShown,
+                () => live.CanFindSimilarCurrentMedium(), live.FindSimilarCurrentMedium, Priority: 100));
         }
         // The saved-ratings manager is a dialog of the shell; it opens from the media page, the archive and the gallery (which routes it itself).
         _shortcutRouter.RegisterOwned(new CommandRegistration("media.rating.manage", this,
@@ -131,6 +139,9 @@ public partial class MainWindow
         _shortcutRouter.RegisterOwned(new CommandRegistration(MeowChan.Desktop.MediaPanelKeys.ToggleCommandId, media,
             () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
             () => media.CanTogglePanel, media.TogglePanelByShortcut, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+            () => media.CanFindSimilarByShortcut, media.TryFindSimilarByShortcut, Priority: 100));
     }
 
     private void RegisterRuleTemplateCommands()

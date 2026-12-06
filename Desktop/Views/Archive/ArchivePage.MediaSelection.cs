@@ -70,6 +70,7 @@ public partial class ArchivePage
         };
         CommandBindings.ObservePresentation(ArchiveMediaSelectionStamp, UpdateMediaSelectionBar);
         CommandBindings.ObservePresentation(ArchiveMediaTiles, () => { if (!_ended) RefreshMediaSelectionHelp(); });
+        CommandBindings.ObservePresentation(ArchiveMediaSelectionSimilar, UpdateMediaSelectionBar);
         AutomationProperties.SetLiveSetting(ArchiveMediaSelectionStatus, AutomationLiveSetting.Polite);
     }
 
@@ -224,6 +225,9 @@ public partial class ArchivePage
     {
         ArchiveThreadMediaMenuButton.Content = Texts.T("tags.quick.archive.menu");
         ArchiveMediaSelectionStamp.Content = CommandCatalog.Label(QuickTagCommands.StampApply);
+        string similarLabel = CommandCatalog.Label(PhotoSimilarityMenu.CommandId);
+        ArchiveMediaSelectionSimilar.Content = similarLabel;
+        AutomationProperties.SetName(ArchiveMediaSelectionSimilar, similarLabel);
         ArchiveMediaStampUndo.Content = Texts.T("tags.quick.undo");
         ArchiveMediaSelectionTag.Content = Texts.T("media.selection.tag");
         ArchiveMediaSelectionQueue.Content = Texts.T("media.selection.queue");
@@ -256,6 +260,13 @@ public partial class ArchivePage
         UpdateArchiveStampResult();
         if (showActions)
             SetArchiveStampAction(ArchiveMediaSelectionStamp, QuickTagCommands.StampApply, SelectionStampBlocked());
+        bool showSimilar = showActions && FindSimilarMediaRequested != null;
+        ArchiveMediaSelectionSimilar.IsVisible = showSimilar;
+        if (showSimilar)
+        {
+            (bool similarAvailable, string? similarReason) = EvaluateArchiveSelectionSimilar(count);
+            SetArchiveStampAction(ArchiveMediaSelectionSimilar, PhotoSimilarityMenu.CommandId, similarAvailable ? null : similarReason ?? MediaMenuReasons.Unavailable);
+        }
         if (!show) return;
         ArchiveMediaSelectionStatus.Text = ArchiveMediaSelection.Status(count);
         bool ready = _available && !_busy && !_ended && !IsReaderDialogOpen && !_mediaSelectionBusy && _thread != null;

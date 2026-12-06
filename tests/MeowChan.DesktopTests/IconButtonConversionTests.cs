@@ -102,7 +102,7 @@ public sealed class IconButtonConversionTests
             "ArchiveFilterApply", "ArchiveLayoutList", "ArchiveLayoutTable", "ArchiveManageRatingsButton",
             "ArchiveMediaLayoutTable", "ArchiveMediaLayoutTiles",
             "ArchiveMediaSelectionClear", "ArchiveMediaSelectionExport", "ArchiveMediaSelectionGallery", "ArchiveMediaSelectionQueue",
-            "ArchiveMediaSelectionStamp", "ArchiveMediaSelectionTag", "ArchiveMediaStampUndo", "ArchiveResetFilters", "ArchiveRetrySearch", "ArchiveRetrySuggestions", "ArchiveTagManage",
+            "ArchiveMediaSelectionSimilar", "ArchiveMediaSelectionStamp", "ArchiveMediaSelectionTag", "ArchiveMediaStampUndo", "ArchiveResetFilters", "ArchiveRetrySearch", "ArchiveRetrySuggestions", "ArchiveTagManage",
             "ArchiveThreadMediaMenuButton", "ArchiveUseDeviceZone", "PreviewArchiveMediaButton",
             "ReaderFindListToggle", "ReaderFindRetry", "ReaderFindSearch", "ReaderFindShowHit",
             "ReaderReferenceClose", "ReaderReferenceToggle", "ReaderReplyDraftCopy", "ReaderReplyDraftHide",

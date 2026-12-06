@@ -3831,6 +3831,7 @@
     "command.media.export-original": "Экспортировать",
     "command.media.show-in-folder": "Показать в папке",
     "command.media.details": "Показать подробности медиафайла",
+    "command.media.similar.find": "Найти похожие…",
     "command.post.copy-link": "Копировать ссылку на пост",
     "command.post.open-source": "Открыть пост на источнике",
     "command.media.copy-path": "Копировать путь к файлу",

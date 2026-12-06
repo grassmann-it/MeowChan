@@ -21,7 +21,7 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryViewer
 {
     /// <summary>The width of the drag handle between the picture and the docked side panel.</summary>
-    internal const double PanelSplitterWidth = 6;
+    internal const double PanelSplitterWidth = WorkspaceMetrics.GalleryChromeGap;
 
     /// <summary>The distance one arrow key moves the panel handle (the dock grip's keyboard step).</summary>
     internal const double PanelSplitterStep = 16;

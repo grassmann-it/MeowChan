@@ -49,6 +49,8 @@ public sealed partial class TaggingPage
     // The seams of the commands that leave the page (the shell wires them; a page without it has none and those entries are off).
     /// <summary>Opens the gallery over these entries (queue order) starting at the given index of the list.</summary>
     internal Func<IReadOnlyList<TagQueueItem>, int, Task>? OpenGallery { get; set; }
+    /// <summary>Opens local similarity results for the chosen queue entry (supplied by the shell).</summary>
+    internal Func<TagQueueItem, Task>? FindSimilar { get; set; }
     /// <summary>Shows the entry's post in its thread (the archive reader).</summary>
     internal Func<TagQueueItem, Task>? ShowInThread { get; set; }
     /// <summary>Opens the media page on the entry.</summary>
@@ -268,7 +270,7 @@ public sealed partial class TaggingPage
     internal ContextMenu? OpenListMenu => ActiveMenuHost?.OpenMenu;
 
     private TaggingCapabilities Capabilities => new(CanChange, StartTagging != null && CanChange, CanTag, _queueWork.StampNames.Count > 0,
-        OpenGallery != null, ShowInThread != null, ShowInMedia != null, ShowInFolder != null, CopyPath != null);
+        OpenGallery != null, ShowInThread != null, ShowInMedia != null, ShowInFolder != null, CopyPath != null, FindSimilar != null);
 
     private TaggingCommandContext CommandContext() => new(_queueWork.Queue, Filter, Selected, Lead, Capabilities, _effectiveScope);
 
@@ -370,6 +372,7 @@ public sealed partial class TaggingPage
             TaggingCommands.MarkOpen => AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Open)),
             TaggingCommands.MarkSkipped => AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Skipped)),
             TaggingCommands.OpenGallery => OpenGalleryAsync(selected, lead),
+            TaggingCommands.FindSimilar => Leaving(FindSimilar, Effective(lead.Item)),
             TaggingCommands.ShowInThread => Leaving(ShowInThread, lead.Item),
             TaggingCommands.ShowInMedia => Leaving(ShowInMedia, lead.Item),
             TaggingCommands.ShowInFolder => Leaving(ShowInFolder, lead.Item),
@@ -537,7 +540,21 @@ public sealed partial class TaggingPage
             OpenActions.Start(panel.EditTagsFromShortcutAsync, "tagging.panel.tags");
             return;
         }
+        if (ShortcutService.Current.Matches(e, TaggingCommands.FindSimilar, "tagging"))
+        {
+            e.Handled = true;
+            FindSimilarForPanelRow(_panelRow);
+            return;
+        }
         TryPanelDecisionKey(e, _panelRow, restrictSelection: false);
+    }
+
+    private void FindSimilarForPanelRow(TaggingQueueRow? row)
+    {
+        if (_queueWork.Ended || row == null || !RowsAllowed([row])) return;
+        (bool available, string? reason) = PhotoSimilarityMenu.Evaluate(EntryOf(row.Item), several: false, wired: FindSimilar != null);
+        if (available) OpenActions.Start(() => Leaving(FindSimilar, Effective(row.Item)), "tagging.panel.similar");
+        else if (!string.IsNullOrWhiteSpace(reason)) ShowStatus(reason);
     }
 
     private static readonly string[] PanelDecisionCommands = ["favorites.toggle", "media.rating.clear",

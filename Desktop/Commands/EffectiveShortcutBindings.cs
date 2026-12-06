@@ -139,6 +139,7 @@ public sealed class EffectiveShortcutBindings
         // the four previously unbound tagging commands and the new "Copy tags from previous media" command get yielding defaults.
         ["tagging.start"] = 38, ["tagging.mark-open"] = 38, ["tagging.tag-together"] = 38,
         ["media.next-untagged"] = 38, ["tags.quick.copy-previous"] = 38,
+        ["media.similar.find"] = 38,
         ["booru.preview-privacy"] = 37,
         ["booru.tabs.reopen"] = 36,
         ["workspace.command-palette"] = 35,
@@ -498,6 +499,8 @@ public sealed class EffectiveShortcutBindings
             "booru.search.watch" => Of("Primary+Alt+W", "Primary+Shift+F7"),
             "booru.search.download-all" => Of("Primary+Alt+L", "Primary+Shift+F8"),
             "booru.preview-privacy" => Of("Primary+Alt+P", "Primary+Shift+F9"),
+            // Revision 38: Option+S types a character on macOS; Ctrl+Cmd+S matches Ctrl+Cmd+F/K/M and avoids macOS system keys.
+            "media.similar.find" => Of("Control+Primary+S"),
             _ => null
         };
     }

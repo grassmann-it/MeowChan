@@ -3811,6 +3811,7 @@
     "command.media.export-original": "Exportar",
     "command.media.show-in-folder": "Mostrar en la carpeta",
     "command.media.details": "Mostrar detalles del medio",
+    "command.media.similar.find": "Buscar similares…",
     "command.post.copy-link": "Copiar enlace de la publicación",
     "command.post.open-source": "Abrir la publicación en la fuente",
     "command.media.copy-path": "Copiar ruta del archivo",

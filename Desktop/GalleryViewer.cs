@@ -25,6 +25,7 @@ using MeowChan.Persistence;
 using MeowChan.Archive;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Diagnostics;
 
 namespace MeowChan.Desktop;
@@ -198,6 +199,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal event Action? ManageRatingsRequested;
     private readonly Button _manageRatingsButton = new() { Name = "GalleryManageRatings" };
     internal Button ManageRatingsButton => _manageRatingsButton;
+    private readonly Button _findSimilarButton = new() { Name = "GalleryFindSimilar" };
+    internal Button FindSimilarButton => _findSimilarButton;
     internal event Action<GalleryEntry, int?>? RatingSetRequested;
     /// <summary>"Rate and tag…" of a filmstrip tile's menu: the shell opens the popover for that tile's medium on the filmstrip.</summary>
     internal event Action<GalleryEntry, Control>? RateAndTagTileRequested;
@@ -475,6 +478,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         CommandBindings.Apply(_manageRatingsButton, "media.rating.manage");
         _manageRatingsButton.Click += (_, _) => { PauseSlideshow(); ManageRatingsRequested?.Invoke(); };
         AddOverflowItem(_manageRatingsButton, "media.rating.manage", label: () => CommandCatalog.Label("media.rating.manage"));
+        ToolTip.SetShowOnDisabled(_findSimilarButton, true);
+        _findSimilarButton.Click += (_, _) => RequestFindSimilar(explain: false);
+        AddOverflowItem(_findSimilarButton, PhotoSimilarityMenu.CommandId, label: () => CommandCatalog.Label(PhotoSimilarityMenu.CommandId));
         CreateTagsButton(_overflowPanel);
         AddOverflowSeparator();
         _exportOriginal = Command(_overflowPanel, "GalleryExportOriginal", Texts.T("viewer.menu.exportOriginal"), () =>
@@ -665,6 +671,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         InitializeWheelMode();
         UpdateFavorite();
         _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false;
+        UpdateFindSimilarButton();
         UpdateContextButton();
         UpdateHelp();
         UpdateHelpButtonTooltip();
@@ -1048,6 +1055,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_viewerInteractionStopped || _sessionCancellation.IsCancellationRequested) return Task.CompletedTask;
         Task cleanup = SetMediaUnavailable(message);
         _readPosts.IsVisible = canReadPosts; _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false;
+        UpdateFindSimilarButton();
         SetPosition(string.Empty, false, false);
         return cleanup;
     }
@@ -1073,6 +1081,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _imageReadyRequest = _videoReadyRequest = -1;
         SetImageCommands(false); _exportOriginal.IsEnabled = _saveFrame.IsEnabled = false;
         _importSidecar.IsEnabled = CanImportSidecar;
+        UpdateFindSimilarButton();
         _info = null; ClearBitmaps();
         UpdateBlurredBackdropForCurrentImage();
         StopSlideshow();
@@ -1456,6 +1465,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         RefreshPanelCounter();
         _exportOriginal.IsEnabled = true;
         _importSidecar.IsEnabled = CanImportSidecar;
+        UpdateFindSimilarButton();
         _saveFrame.IsEnabled = false; // a frame can be saved once the video is ready (RefreshFrameCommands)
         RefreshTaggingStrip(); // the decisions follow the shown medium (PT3)
         ResetMediaTags(); // A new medium's tags are unknown until the owner reports them.
@@ -2054,6 +2064,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         else if (CommandBindings.Matches(e, QuickTagCommands.ThreadSection)) RequestTagsByKey(expandThreadDock: true);
         else if (CommandBindings.Matches(e, "media.queue.add")) { if (_entry != null && QueueRequested != null) QueueRequested.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.export-original")) { if (_entry != null) ExportOriginalRequested?.Invoke(_entry); }
+        else if (CommandBindings.Matches(e, PhotoSimilarityMenu.CommandId)) RequestFindSimilar(explain: true);
         else if (CommandBindings.Matches(e, "media.show-in-folder")) { if (_entry != null) ShowInFolderRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.copy-path")) { if (_entry != null) CopyPathRequested?.Invoke(_entry); }
         else if (CommandBindings.Matches(e, "media.copy-file")) { if (_entry != null) CopyFileRequested?.Invoke(_entry); }
@@ -2285,6 +2296,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         UpdateAlbumDragControls();
         _provenance.Text = string.Empty; _provenance.IsVisible = false;
         _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false; _saveFrame.IsEnabled = false;
+        UpdateFindSimilarButton();
         _associationIndex = null; ClearPostSections(); _contextDirty = false; ++_contextGeneration;
         ReleaseTagPanel(); _contextOpen = false; _videoSuspended = false; SetHelp(false); LayoutContext(); UpdateContextButton();
         if (_video != null) await _video.DisposeAsync();

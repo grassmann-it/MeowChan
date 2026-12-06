@@ -1003,6 +1003,8 @@
                                 </WrapPanel>
                                 <Button x:Name="ArchiveMediaSelectionStamp" AutomationProperties.AutomationId="ArchiveMediaSelectionStamp"
                                         Click="OnMediaSelectionStampClick" ToolTip.ShowOnDisabled="True" />
+                                <Button x:Name="ArchiveMediaSelectionSimilar" AutomationProperties.AutomationId="ArchiveMediaSelectionSimilar"
+                                        Click="OnFindSimilarMediaClick" ToolTip.ShowOnDisabled="True" IsVisible="False" />
                             </WrapPanel>
                             <WrapPanel x:Name="ArchiveMediaStampResult" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
                                 <TextBlock x:Name="ArchiveMediaStampStatus" AutomationProperties.AutomationId="ArchiveMediaStampStatus"
