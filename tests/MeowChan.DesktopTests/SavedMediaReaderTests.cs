@@ -274,6 +274,89 @@ public sealed class SavedMediaReaderTests
     });
 
     [Fact]
+    public void BacklinkPagerRejectsAnotherClickUntilThePendingPageTurnFinishes() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        using TempDirectory profile = new();
+        CapturedPost[] posts = Enumerable.Range(42, 102).Select(id => new CapturedPost(
+            id.ToString(System.Globalization.CultureInfo.InvariantCulture), id, PostFieldPresence.All,
+            Html: id == 42 ? "Opening post" : "<a href='#42'>&gt;&gt;42</a>")).ToArray();
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile.Path, lease))
+            await catalog.CaptureAsync(new(ThreadId, "https://offline.invalid/g/thread/42", "References",
+                ThreadSourceState.Active, DateTimeOffset.UnixEpoch, profile.Path, posts));
+
+        TaskCompletionSource finishFirstTurn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool failPageTurns = false;
+        int pageTurns = 0;
+        ArchivePage page = new(async token =>
+        {
+            if (!failPageTurns) return await ArchiveReader.OpenAsync(profile.Path, token);
+            if (++pageTurns == 1) await finishFirstTurn.Task.WaitAsync(token);
+            throw new IOException("Simulated backlink page turn failure");
+        }, (_, _) => Task.CompletedTask, _ => { }) { IsAvailable = true };
+        Window window = new() { Width = 1440, Height = 840, Content = page };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await page.LoadThreadAsync(ThreadId);
+            await page.LoadBacklinksAsync(new(ThreadId, "42"));
+
+            TabItem tab = page.FindControl<TabItem>("ArchiveReferencesTab")!;
+            TextBlock title = page.FindControl<TextBlock>("ArchiveReferencesTitle")!;
+            TextBlock pageLabel = page.FindControl<TextBlock>("ArchiveReferencesPage")!;
+            ListBox references = page.FindControl<ListBox>("ArchiveReferences")!;
+            Button next = page.FindControl<Button>("NextReferences")!;
+            Button previous = page.FindControl<Button>("PreviousReferences")!;
+            Control errorBanner = page.FindControl<Control>("ArchiveErrorBanner")!;
+            object? firstHeader = tab.Header;
+            string? firstPageLabel = pageLabel.Text;
+            string[] ReplyIds() => references.Items.Cast<ArchiveQuoteRow>().Select(row => row.Quote.Origin.PostId).ToArray();
+            string[] firstPage = ReplyIds();
+            Assert.Equal(50, firstPage.Length);
+            Assert.True(next.IsEnabled);
+
+            failPageTurns = true;
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, pageTurns);
+            Assert.Equal(Texts.T("archive.loading"), title.Text);
+            bool pagerLocked = !next.IsEnabled && !previous.IsEnabled;
+            // Raise the routed event even if the button is disabled, as for an already queued click.
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            finishFirstTurn.SetResult();
+            await BooruTestSupport.WaitAsync(() => errorBanner.IsVisible, "the backlink page turn error");
+
+            Assert.True(tab.IsVisible);
+            Assert.True(tab.IsSelected);
+            Assert.Equal(firstHeader, tab.Header);
+            Assert.Equal(Texts.T("archive.backlinks", "42"), title.Text);
+            Assert.Equal(firstPageLabel, pageLabel.Text);
+            Assert.Equal(firstPage, ReplyIds());
+            Assert.Equal(1, pageTurns);
+            Assert.True(pagerLocked);
+            Assert.False(previous.IsEnabled);
+            Assert.True(next.IsEnabled);
+
+            failPageTurns = false;
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => next.IsEnabled, "the successful retry of the second page");
+            Assert.True(previous.IsEnabled);
+            Assert.False(errorBanner.IsVisible);
+            Assert.NotEqual(firstPageLabel, pageLabel.Text);
+            string[] secondPage = ReplyIds();
+            Assert.Equal(50, secondPage.Length);
+            Assert.Empty(firstPage.Intersect(secondPage));
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+    });
+
+    [Fact]
     public void ReferenceListKeepsItsNativeArrowNavigationFromTheLink() => Run((page, window) =>
     {
         ListBox references = page.FindControl<ListBox>("ArchiveReferences")!;

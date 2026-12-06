@@ -423,6 +423,9 @@ public partial class ArchivePage
         _referenceCancellation?.Cancel();
         using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _referenceCancellation = loading;
+        // A page turn must not replace the only rollback state with another loading state.
+        PreviousReferences.IsEnabled = false;
+        NextReferences.IsEnabled = false;
         ClearOperationError("reference");
         ArchivePostId? previousPost = _backlinkPost;
         int previousOffset = _referenceOffset;
@@ -443,8 +446,6 @@ public partial class ArchivePage
             ArchiveReferencesPage.Text = PageLabel(_referenceOffset, _referenceTotal);
             // A5: no "0–0 of 0" pager under an empty reference list.
             ArchiveReferencesNavigation.IsVisible = _referenceTotal > 0;
-            PreviousReferences.IsEnabled = _referenceOffset > 0;
-            NextReferences.IsEnabled = _referenceOffset + PageSize < _referenceTotal;
             // A post nobody replied to has nothing to list: the tab goes away and the reader shows the posts again.
             ShowReferencesTab(_referenceTotal);
             if (_referenceTotal == 0) ArchiveContentTabs.SelectedIndex = 0;
@@ -464,10 +465,21 @@ public partial class ArchivePage
                 OperationMessage("reference", UserFacingError.Report(exception, "Opening an archive reference"), true);
             }
         }
-        finally { if (ReferenceEquals(_referenceCancellation, loading)) _referenceCancellation = null; }
+        finally
+        {
+            if (ReferenceEquals(_referenceCancellation, loading))
+            {
+                _referenceCancellation = null;
+                if (!_ended && request == _referenceRequest && _referenceTotal > 0)
+                {
+                    PreviousReferences.IsEnabled = _referenceOffset > 0;
+                    NextReferences.IsEnabled = _referenceOffset + PageSize < _referenceTotal;
+                }
+            }
+        }
     }
     private async void OnPreviousReferences(object? sender, RoutedEventArgs e)
-    { if (_backlinkPost is { } post) await LoadBacklinksAsync(post, Math.Max(0, _referenceOffset - PageSize)); }
+    { if (_referenceCancellation == null && _backlinkPost is { } post && _referenceOffset > 0) await LoadBacklinksAsync(post, Math.Max(0, _referenceOffset - PageSize)); }
     private async void OnNextReferences(object? sender, RoutedEventArgs e)
-    { if (_backlinkPost is { } post && _referenceOffset + PageSize < _referenceTotal) await LoadBacklinksAsync(post, _referenceOffset + PageSize); }
+    { if (_referenceCancellation == null && _backlinkPost is { } post && _referenceOffset + PageSize < _referenceTotal) await LoadBacklinksAsync(post, _referenceOffset + PageSize); }
 }

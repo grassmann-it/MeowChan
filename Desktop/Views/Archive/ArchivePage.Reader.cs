@@ -1163,7 +1163,7 @@ public partial class ArchivePage
         if (e.Handled || ShortcutService.IsCapturing || ArchiveContentTabs.SelectedItem != ArchiveReferencesTab) return false;
         bool previous = ShortcutService.Current.Matches(e, "pagination.previous");
         if (!previous && !ShortcutService.Current.Matches(e, "pagination.next")) return false;
-        bool readReady = CanRead && !_busy && !_ended && !IsFilenameSearchOpen;
+        bool readReady = CanRead && !_busy && !_ended && !IsFilenameSearchOpen && _referenceCancellation == null;
         if (!ReaderPaging.CanPageReferences(previous, readReady, _thread != null, _backlinkPost != null,
             _referenceOffset, _referenceTotal, PageSize)) return false;
         e.Handled = true;
