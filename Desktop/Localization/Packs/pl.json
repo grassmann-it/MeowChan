@@ -1860,6 +1860,7 @@
     "export.historyLimit": "Osiągnięto limit historii eksportu. Sprawdź w ustawieniach limity rozmiaru pliku i liczby wpisów.",
     "export.historyWriteLimit": "Nowy wpis nie został zapisany, ponieważ osiągnięto limit historii eksportu. Sprawdź w ustawieniach limity rozmiaru pliku i liczby wpisów.",
     "export.openFailed": "Nie udało się otworzyć folderu eksportu: {0}",
+    "export.rememberDirectoryFailed": "Nie udało się zapisać folderu eksportu jako ostatniego miejsca docelowego: {0}",
     "export.changed": "Wybrany eksport się zmienił. Zamknij i ponownie otwórz to okno, aby go przejrzeć.",
     "export.failed": "Eksport nie został ukończony. Przejrzyj błąd i ewentualną ścieżkę zachowanego folderu poniżej.",
     "export.resultsAction": "Eksportuj wszystkie wyniki ({0})",

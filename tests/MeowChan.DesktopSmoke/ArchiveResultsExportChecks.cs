@@ -2,12 +2,16 @@ using System.Security.Cryptography;
 using MeowChan.Boards.FourChan;
 using MeowChan.Downloader;
 using MeowChan.Storage;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Platform;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Commands;
 using MeowChan.Favorites;
@@ -231,6 +235,78 @@ internal static class ArchiveResultsExportChecks
             }
         }
         Texts.SetLanguage("en");
+        await CheckOriginalFolderPickerRetryAsync(owner, asset, originalDestination);
+    }
+
+    private static async Task CheckOriginalFolderPickerRetryAsync(Window owner, FavoriteExportAsset asset, string originalDestination)
+    {
+        const string pickerFailure = "fixture denied folder picker access";
+        const string saveFailure = "fixture could not save export directory";
+        const string scopeLabel = "Picker retry fixture";
+        string target = Directory.CreateDirectory(Path.Combine(originalDestination, "picker-retry")).FullName;
+        using IDisposable scope = AvaloniaLocator.EnterScope();
+        var provider = new SettingsChecks.FixtureStorageProvider();
+        AvaloniaLocator.CurrentMutable.Bind<IStorageProviderFactory>().ToConstant(new SettingsChecks.FixtureStorageProviderFactory(provider));
+        List<string> saves = new();
+        ArchivePage page = new()
+        {
+            LastExportDirectoryPreference = originalDestination,
+            SaveExportDirectory = async path =>
+            {
+                saves.Add(path);
+                await Task.Yield();
+                if (saves.Count == 1) throw new IOException(saveFailure);
+            }
+        };
+        Window host = new() { Content = page };
+        host.Show(owner);
+        Task shown = page.OpenOriginalExportAsync([asset], scopeLabel: scopeLabel);
+        try
+        {
+            await Program.WaitUntilAsync(() => host.OwnedWindows.Any(window => window.IsVisible));
+            Window dialog = host.OwnedWindows.Single(window => window.IsVisible);
+            T Find<T>(string name) where T : Control => dialog.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+            Button browse = Find<Button>("OriginalExportBrowse");
+            Button start = Find<Button>("OriginalExportStart");
+            TextBox destination = Find<TextBox>("OriginalExportDestination");
+            TextBlock error = Find<TextBlock>("OriginalExportError");
+            TextBlock selection = Find<TextBlock>("OriginalExportScopeFixed");
+            CheckBox xmp = dialog.GetVisualDescendants().OfType<CheckBox>()
+                .Single(box => AutomationProperties.GetAutomationId(box) == "OriginalExportDigiKamXmp");
+            SettingsNumberInput pairLimit = dialog.GetVisualDescendants().OfType<SettingsNumberInput>()
+                .Single(input => AutomationProperties.GetAutomationId(input) == "OriginalExportSidecarPairLimit");
+            xmp.IsChecked = true;
+            pairLimit.Value = 42;
+
+            async Task Pick(int attempt, Task<IReadOnlyList<IStorageFolder>> result, string? expectedError, string expectedTarget)
+            {
+                Check(browse.IsEffectivelyEnabled, "Original export did not allow a folder retry.");
+                provider.Result = result;
+                browse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Program.WaitUntilAsync(() => provider.PickerCalls == attempt && browse.IsEnabled);
+                Check(dialog.IsVisible && (expectedError == null ? string.IsNullOrEmpty(error.Text) : error.Text == expectedError)
+                    && destination.Text == expectedTarget && page.LastExportDirectoryPreference == expectedTarget && start.IsEnabled,
+                    "Original export did not preserve or update the destination and its error strip as expected.");
+                Check(selection.Text == Texts.Count("viewer.export.scope", 1, scopeLabel, 1) && xmp.IsChecked == true && pairLimit.Value == 42,
+                    "Folder selection changed the frozen export scope or export options.");
+            }
+
+            await Pick(1, Task.FromException<IReadOnlyList<IStorageFolder>>(new UnauthorizedAccessException(pickerFailure)),
+                Texts.T("settings.pickerFailed", pickerFailure), originalDestination);
+            Check(saves.Count == 0, "A failed picker attempted to save a destination.");
+            var failedFolder = new SettingsChecks.FixtureStorageFolder(new Uri(target));
+            await Pick(2, Task.FromResult<IReadOnlyList<IStorageFolder>>([failedFolder]),
+                Texts.T("export.rememberDirectoryFailed", saveFailure), originalDestination);
+            Check(failedFolder.Disposed && saves.SequenceEqual([target]), "The save failure did not dispose the folder or save exactly once.");
+            var selectedFolder = new SettingsChecks.FixtureStorageFolder(new Uri(target));
+            await Pick(3, Task.FromResult<IReadOnlyList<IStorageFolder>>([selectedFolder]), null, target);
+            Check(selectedFolder.Disposed && saves.SequenceEqual([target, target]), "The retry did not dispose the folder or save exactly once.");
+        }
+        finally
+        {
+            host.Close();
+            await shown;
+        }
     }
 
     private static void Check(bool condition, string message)

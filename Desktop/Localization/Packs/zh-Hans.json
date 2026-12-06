@@ -2178,6 +2178,7 @@
     "export.historyLimit": "已达到导出历史记录限制。请在设置中检查文件大小和记录条数上限。",
     "export.historyWriteLimit": "已达到导出历史记录限制，新的记录未保存。请在设置中检查文件大小和记录条数上限。",
     "export.openFailed": "无法打开导出文件夹：{0}",
+    "export.rememberDirectoryFailed": "无法将导出文件夹保存为上次使用的目标位置：{0}",
     "export.changed": "所选导出已更改。请关闭并重新打开此对话框以进行检查。",
     "export.failed": "导出未完成。请查看下方的错误和任何已保留的文件夹路径。",
     "export.resultsAction": "导出全部 {0} 个结果",

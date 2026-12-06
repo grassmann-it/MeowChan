@@ -2313,6 +2313,7 @@
     "export.historyLimit": "Une limite de l’historique des exports a été atteinte. Vérifiez les limites de taille et de nombre d’entrées dans les paramètres.",
     "export.historyWriteLimit": "La nouvelle entrée n’a pas été enregistrée car une limite de l’historique des exports a été atteinte. Vérifiez les limites de taille et de nombre d’entrées dans les paramètres.",
     "export.openFailed": "Impossible d’ouvrir le dossier d’export : {0}",
+    "export.rememberDirectoryFailed": "Impossible d’enregistrer le dossier d’export comme dernière destination : {0}",
     "export.changed": "L’export sélectionné a changé. Fermez puis rouvrez cette boîte de dialogue pour le vérifier.",
     "export.failed": "L’export ne s’est pas terminé. Vérifiez l’erreur et, le cas échéant, le chemin du dossier conservé ci-dessous.",
     "export.resultsAction": "Exporter les {0} résultats",
