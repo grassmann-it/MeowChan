@@ -17,7 +17,7 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaPageSelectionLayoutTests
 {
     [Fact]
-    public void TheSameWidthKeepsTheSameActionPrefixFromEitherResizeDirection() => BooruComponentDispatcher.Run(() =>
+    public void TrashAndTheWorkingActionStayTogetherAcrossWidthsAndSelectionCounts() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize();
@@ -27,6 +27,11 @@ public sealed class MediaPageSelectionLayoutTests
         page.TagServices = new(() => new(PrivateTagLoadState.Unavailable, null, null), (_, _, _, _) => throw new InvalidOperationException(),
             (_, _, _, _, _) => throw new InvalidOperationException());
         page.AddToTagQueue = _ => throw new InvalidOperationException("No queue action is invoked.");
+        page.FindSimilarPhotosRequested = _ => throw new InvalidOperationException("No similarity search is invoked.");
+        page.ResolveComparisonAsync = (_, _) => throw new InvalidOperationException("No comparison is invoked.");
+        page.ExportOriginals = (_, _, _) => throw new InvalidOperationException("No export is invoked.");
+        page.AttachMediaTrash(() => Task.CompletedTask,
+            (_, _, _) => throw new InvalidOperationException("Layout must not move any files."));
         page.IsAvailable = true;
         page.ApplyLayout(page.PageLayout with { Panel = false, TagList = false }, save: false);
         page.ApplyWorkView(WorkView.Advanced, viewChanged: true);
@@ -35,52 +40,94 @@ public sealed class MediaPageSelectionLayoutTests
         try
         {
             window.Show();
-            fixture.Grid.SelectedIndex = MediaTileEnterTests.Fixture.LocalIndex;
             StackPanel actions = page.GetLogicalDescendants().OfType<StackPanel>().Single(control => control.Name == "MediaSelectionActions");
             Grid row = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionRow");
-            string[] priority = ["media.selection.gallery", "media.selection.tag", "media.selection.queue"];
-            string[] secondary = ["media.selection.contact-sheet", "media.selection.copy-table", "media.selection.invert"];
+            Button trash = Assert.Single(actions.Children.OfType<Button>(), button => button.Name == "MediaSelectionTrash");
+            string[] priority = ["media.selection.gallery", "media.selection.trash", "media.selection.tag", "media.selection.queue"];
+            string[] secondary = ["media.selection.export", "media.selection.contact-sheet", "media.selection.copy-table", "media.selection.invert"];
             string[] Visible() => actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionMore")
                 .Select(child => WorkViewElement.GetId(child)!).ToArray();
             Dictionary<int, (double RowWidth, string[] Actions)> fromWide = new();
+            void Layout()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
             void Resize(int width)
             {
                 BooruReviewTestPlatform.Resize(window, width);
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
+                Layout();
                 Assert.True(row.IsEffectivelyVisible && row.Bounds.Width > 0);
             }
+            void CheckActions(string[] order, int expectedDirect)
+            {
+                Assert.Equal(order.Take(expectedDirect), Visible());
+                string[] contextual = fixture.Grid.Selection.Count switch
+                {
+                    1 => ["media.selection.similar"],
+                    2 => ["media.selection.compare"],
+                    _ => []
+                };
+                Assert.Equal(order.Skip(expectedDirect).Concat(contextual).Concat(secondary), page.SelectionMoreIds);
+                Assert.DoesNotContain("media.toolbar.export-all", page.SelectionMoreIds);
+                Assert.Contains("media.toolbar.export-all", page.HeaderMoreIds);
+                Assert.DoesNotContain("media.selection.export", page.HeaderMoreIds);
+                Button primary = Assert.Single(actions.Children.OfType<Button>(), button => button.Classes.Contains("primary"));
+                Assert.Equal(order[0], WorkViewElement.GetId(primary));
+                Assert.True(trash.IsEffectivelyVisible);
+                Assert.Equal("trash-2", IconButtons.KeyOf(trash));
+                Assert.Equal(Texts.T("existingMediaTrash.action"), AutomationProperties.GetName(trash));
+                if (row.Bounds.Width >= 640)
+                {
+                    Grid end = Assert.Single(row.Children.OfType<Grid>(), control => control.Name == "MediaSelectionEnd");
+                    Assert.True(actions.Bounds.Right <= end.Bounds.Left + 0.5);
+                }
+            }
 
+            Assert.False(row.IsEffectivelyVisible);
+            Assert.Empty(page.SelectionMoreIds);
+            Control status = page.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "MediaStatusRow");
+            bool statusOnEntry = status.IsEffectivelyVisible;
+            fixture.Grid.SelectedIndex = MediaTileEnterTests.Fixture.LocalIndex;
             int[] widths = [1920, 1280, 800, 650, 550, 450, 340];
             foreach (int width in widths)
             {
                 Resize(width);
                 string[] inline = Visible();
-                Assert.Equal(priority.Take(inline.Length), inline);
-                Assert.Equal(priority.Skip(inline.Length).Concat(secondary), page.SelectionMoreIds);
+                Assert.InRange(inline.Length, 2, 3);
+                CheckActions(priority, inline.Length);
                 fromWide.Add(width, (row.Bounds.Width, inline));
             }
-            Assert.Equal(priority.Take(1), fromWide[800].Actions);
+            Assert.Equal(priority.Take(2), fromWide[800].Actions);
             Assert.Equal(priority.Take(2), fromWide[1280].Actions);
-            Assert.Equal(priority, fromWide[1920].Actions);
+            Assert.Equal(priority.Take(3), fromWide[1920].Actions);
             foreach (int width in widths.Reverse())
             {
                 Resize(width);
                 Assert.Equal(fromWide[width].RowWidth, row.Bounds.Width);
                 Assert.Equal(fromWide[width].Actions, Visible());
-                Assert.Equal(priority.Skip(Visible().Length).Concat(secondary), page.SelectionMoreIds);
+                CheckActions(priority, fromWide[width].Actions.Length);
             }
 
             fixture.Grid.Selection.Select((fixture.Grid.SelectedIndex + 1) % fixture.Grid.ItemCount);
-            string[] multi = ["media.selection.queue", "media.selection.gallery", "media.selection.tag"];
-            foreach ((int width, int direct) in new[] { (800, 1), (1280, 2), (1920, 3) })
+            Assert.Equal(2, fixture.Grid.Selection.Count);
+            string[] multi = ["media.selection.queue", "media.selection.trash", "media.selection.gallery", "media.selection.tag"];
+            foreach ((int width, int direct) in new[] { (800, 2), (1280, 2), (1920, 3), (800, 2) })
             {
                 Resize(width);
-                Assert.Equal(multi.Take(direct), Visible());
-                Assert.Equal(multi.Skip(direct).Concat(secondary), page.SelectionMoreIds);
-                Button primary = Assert.Single(actions.Children.OfType<Button>(), button => button.Classes.Contains("primary"));
-                Assert.Equal(multi[0], WorkViewElement.GetId(primary));
+                CheckActions(multi, direct);
             }
+            fixture.Grid.Selection.SelectRange(0, 2);
+            Assert.True(fixture.Grid.Selection.Count > 2);
+            Layout();
+            CheckActions(multi, 2);
+
+            fixture.Grid.Selection.Clear();
+            Layout();
+            Assert.False(row.IsEffectivelyVisible);
+            Assert.Empty(Visible());
+            Assert.Empty(page.SelectionMoreIds);
+            Assert.Equal(statusOnEntry, status.IsEffectivelyVisible);
         }
         finally { window.Close(); }
     });
@@ -122,8 +169,6 @@ public sealed class MediaPageSelectionLayoutTests
             Control statusRow = page.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "MediaStatusRow");
             Control chipRow = page.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "MediaFilterChipRow");
             ReservedTextBlock count = page.GetLogicalDescendants().OfType<ReservedTextBlock>().Single(control => control.Name == "MediaSelectionStatus");
-            Assert.Equal(new[] { "MediaSelectionGallery", "MediaSelectionTag", "MediaSelectionQueue", "MediaSelectionFindSimilar", "MediaSelectionCompare", "MediaStampApply", "MediaSelectionAddToAlbum", "MediaSelectionExport", "MediaSelectionContactSheet", "MediaSelectionCopyTable", "MediaCheckCollection", "MediaSelectionInvert", "MediaSelectionMore" },
-                actions.Children.Select(child => child.Name));
             Assert.Equal(0, Grid.GetColumn(actions));
             Assert.Equal(1, Grid.GetColumn(reason));
             Assert.Equal(2, Grid.GetColumn(end));
@@ -148,6 +193,8 @@ public sealed class MediaPageSelectionLayoutTests
             double before = fixture.Grid.TranslatePoint(default, page)!.Value.Y;
             fixture.Grid.SelectedIndex = 0;
             Layout();
+            Assert.Equal(new[] { "MediaSelectionGallery", "MediaSelectionTrash", "MediaSelectionTag", "MediaSelectionQueue", "MediaSelectionFindSimilar", "MediaSelectionCompare", "MediaStampApply", "MediaSelectionAddToAlbum", "MediaSelectionExport", "MediaSelectionContactSheet", "MediaSelectionCopyTable", "MediaCheckCollection", "MediaSelectionInvert", "MediaSelectionMore" },
+                actions.Children.Select(child => child.Name));
             Assert.Equal(32, row.Bounds.Height);
             Assert.Equal(before, fixture.Grid.TranslatePoint(default, page)!.Value.Y);
             Assert.False(chipRow.IsEffectivelyVisible);

@@ -1,9 +1,14 @@
 using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
@@ -11,6 +16,7 @@ namespace MeowChan.DesktopTests;
 // of the new chip exists in every language. What needs the Avalonia platform (the controls themselves, the reversed order on the
 // page, moving tools under More) is checked by the media-sort-toolbar smoke; the runtime sort semantics live in the core tests
 // (MediaLibrarySortDeterminismTests, MediaLibraryUserOrderTests).
+[Collection("Localization")]
 public sealed class MediaSortToolbarContractTests
 {
     [Theory]
@@ -179,11 +185,64 @@ public sealed class MediaSortToolbarContractTests
         {
             foreach (string id in new[] { "media.search", "media.filter.toggle", "media.sort", "media.toolbar.tag-list", "media.toolbar.panel" })
                 Assert.Equal(Presence.Required, WorkViewPolicy.Get(id).For(view));
-            foreach (string id in new[] { "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.managed-images", "media.toolbar.collections" })
+            foreach (string id in new[] { "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.managed-images", "media.toolbar.collections", "media.toolbar.trash" })
                 Assert.Equal(Presence.Overflow, WorkViewPolicy.Get(id).For(view));
             Assert.Equal(Presence.Direct, WorkViewPolicy.Get("media.toolbar.layout").For(view));
         }
     }
+
+    [Fact]
+    public void ThePinnedCollectionsActionAndRightAlignedSortSurviveResizingTo800() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        const string collections = "media.toolbar.collections", refresh = "media.toolbar.refresh";
+        string previousLayout = ToolbarCustomization.Current.Format();
+        string previousLanguage = Texts.Language;
+        var savedLayout = new ToolbarLayout(ToolbarLabels.Text, [collections],
+            [new(collections, ToolbarPlacement.Bar, Pinned: true), new(refresh, ToolbarPlacement.Menu, Pinned: false)]);
+        MediaPage page = new(_ => throw new InvalidOperationException("The toolbar does not read media."));
+        Window window = new() { Content = page, Width = 800, Height = 750 };
+        try
+        {
+            Texts.SetLanguage("de");
+            ToolbarCustomization.Load(ToolbarLayoutSet.Empty.With(ToolbarCustomizer.MediaBarKey, savedLayout).Format());
+            Assert.True(ToolbarCustomization.Current.ChoiceOf(collections)!.Pinned);
+            page.AttachCollections(new MediaCollectionStore(lease));
+            page.IsAvailable = true;
+            page.RestoreSort(MediaLibrarySort.ByThread, MediaLibrarySortDirection.Reversed);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            foreach (int width in new[] { 800, 1280, 1920, 800 })
+            {
+                BooruReviewTestPlatform.Resize(window, width);
+                Button pin = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaCollections");
+                Assert.True(pin.IsEffectivelyVisible);
+                Assert.DoesNotContain(collections, page.HeaderMoreIds);
+                Assert.Contains(refresh, page.HeaderMoreIds);
+
+                Grid toolbar = page.ToolbarRow;
+                var sort = Assert.Single(toolbar.GetVisualDescendants().OfType<PrefixedComboBox>(), child => child.Name == "MediaSort");
+                var direction = Assert.Single(toolbar.GetVisualDescendants().OfType<Button>(), child => child.Name == "MediaSortDirection");
+                Assert.Equal("Erfasst", Assert.IsType<MediaPage.SortChoice>(sort.SelectedItem).Label);
+                Assert.Equal(MediaLibrarySortDirection.Reversed, page.SortDirection);
+                Assert.True(direction.IsEffectivelyVisible);
+                double criterionRight = sort.TranslatePoint(new Point(sort.Bounds.Width, 0), toolbar)!.Value.X;
+                double directionLeft = direction.TranslatePoint(default, toolbar)!.Value.X;
+                double directionRight = directionLeft + direction.Bounds.Width;
+                Assert.True(criterionRight <= directionLeft + 0.5);
+                Assert.InRange(directionRight, toolbar.Bounds.Width - 1, toolbar.Bounds.Width + 1);
+            }
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+            ToolbarCustomization.Load(previousLayout);
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
 
     [Fact]
     public void BothCapturePreferencesUseOneVisibleCriterionAndKeepTheirDirection() => BooruComponentDispatcher.Run(() =>
