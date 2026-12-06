@@ -15,7 +15,7 @@ public sealed class SettingsTransferTests
         nameof(Config.WindowWidth), nameof(Config.WindowHeight), nameof(Config.WindowPositionX), nameof(Config.WindowPositionY),
         nameof(Config.WindowMaximized), nameof(Config.FirstRunSetupPending), nameof(Config.FirstRunSetupVersion),
         nameof(Config.BooruViewerPlacement),
-        nameof(Config.WorkViewNoticePending), nameof(Config.SourceMediaIntegrityPermissions), nameof(Config.DownloadsPaused),
+        nameof(Config.WorkViewNoticePending), nameof(Config.WhatsNewSeenVersion), nameof(Config.SourceMediaIntegrityPermissions), nameof(Config.DownloadsPaused),
         nameof(Config.BooruMd5BatchEnabled),
         nameof(Config.LastExportDirectory), nameof(Config.GalleryFrameDirectory), nameof(Config.GalleryContextOpen),
         nameof(Config.GalleryThreadDockExpanded),

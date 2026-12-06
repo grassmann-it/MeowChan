@@ -2338,6 +2338,7 @@ namespace MeowChan
             if (BooruSearchPostsPerPage is < BooruSearchPostsPerPageMinimum or > BooruSearchPostsPerPageMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSearchPostsPerPage));
             ValidateBooruTabTitles();
+            ValidateWhatsNew();
             if (BooruSavedTabs is < BooruSavedTabsMinimum or > BooruSavedTabsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSavedTabs));
             if (BooruSavedResultsPerTab is < BooruSavedResultsPerTabMinimum or > BooruSavedResultsPerTabMaximum)
@@ -2725,6 +2726,7 @@ namespace MeowChan
                 BooruSearchPostsPerPage = BooruSearchPostsPerPage,
                 BooruTabTitleFormat = BooruTabTitleFormat,
                 BooruTabSourcePrefixes = new(BooruTabSourcePrefixes, StringComparer.Ordinal),
+                WhatsNewSeenVersion = WhatsNewSeenVersion,
                 BooruSavedTabs = BooruSavedTabs,
                 BooruMd5BatchEnabled = BooruMd5BatchEnabled,
                 BooruSavedResultsPerTab = BooruSavedResultsPerTab,
@@ -3139,6 +3141,7 @@ namespace MeowChan
             BooruSearchPages = source.BooruSearchPages;
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage;
             CopyBooruTabTitlesFrom(source);
+            CopyWhatsNewFrom(source);
             BooruSavedTabs = source.BooruSavedTabs;
             BooruMd5BatchEnabled = source.BooruMd5BatchEnabled;
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab;
@@ -3485,6 +3488,7 @@ namespace MeowChan
             BooruSearchPages = source.BooruSearchPages;
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage;
             CopyBooruTabTitlesFrom(source);
+            CopyWhatsNewFrom(source);
             BooruSavedTabs = source.BooruSavedTabs;
             BooruMd5BatchEnabled = source.BooruMd5BatchEnabled;
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab;
@@ -3938,6 +3942,9 @@ namespace MeowChan
                     // A profile saved before the field existed predates the reduced work views: tell it once.
                     if (!document.RootElement.TryGetProperty(nameof(WorkViewNoticePending), out _))
                         config.WorkViewNoticePending = true;
+                    // A profile saved before the field existed predates the What's new upgrade notice: offer it once.
+                    if (!document.RootElement.TryGetProperty(nameof(WhatsNewSeenVersion), out _))
+                        config.WhatsNewSeenVersion = string.Empty;
                 }
                 // These three limits had no maximum before 1.1.0. A larger value an older version saved keeps the
                 // file loadable and is reduced to today's maximum, which is also what was effective for parallel downloads.

@@ -153,6 +153,7 @@ public partial class MainWindow : Window
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.workspace")) InitializeWorkspace();
             RegisterReadingResumeCommand();
             RegisterManualImportCommand();
+            RegisterWhatsNewCommand();
             InitializeProfileMenu();
             ArrangeHeaderMenu(); // every part has inserted its entry by now: group them (Reading, Collection, App)
             RegisterReaderGroupCommands();
@@ -576,6 +577,7 @@ public partial class MainWindow : Window
                     NotificationType.Warning, operation: "session.warning");
             UpdateInteractionState();
             RefreshWorkViewNotice();
+            OfferWhatsNewAfterUpgradeIfNeeded();
             NotifyFavoritesUnreadable();
             TryOfferFirstRunSetup();
         });

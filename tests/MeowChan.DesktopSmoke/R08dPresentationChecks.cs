@@ -1,8 +1,10 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
@@ -95,7 +97,12 @@ internal static class R08dPresentationChecks
             SelectableTextBlock notes = about.FindControl<SelectableTextBlock>("WhatsNewText")!;
             await Program.WaitUntilAsync(() => TopLevel.GetTopLevel(notes) == about && notes.IsEffectivelyVisible
                 && notes.Bounds.Width > 0 && notes.Bounds.Height > 0);
-            Require(notes.Text == expectedNotes, $"What's new did not display the bundled release notes for {version}.");
+            string? displayedNotes = notes.Inlines is { Count: > 0 } inlines
+                ? string.Concat(inlines.OfType<Run>().Select(run => run.Text))
+                : notes.Text;
+            Require(displayedNotes == expectedNotes, $"What's new did not display the bundled release notes for {version}.");
+            Require(notes.Inlines is { Count: > 0 } formatted && formatted.OfType<Run>().Any(run => run.FontWeight == FontWeight.SemiBold),
+                $"What's new did not render formatted Markdown spans for {version}.");
             Program.CaptureWindow(about, "smoke-r08d-about-whats-new.png");
             Console.WriteLine($"SMOKE About: four tabs and bundled release notes visible for installed version {version}.");
         }
