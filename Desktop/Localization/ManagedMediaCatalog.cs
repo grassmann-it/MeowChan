@@ -48,6 +48,7 @@ internal static class ManagedMediaCatalog
         ("media.managed.dbUnknown", "The change in database size could not be measured.", "Die Änderung der Datenbankgröße konnte nicht gemessen werden."),
         ("media.managed.failed", "The action could not finish. {0}", "Die Aktion konnte nicht abgeschlossen werden. {0}"),
         ("media.managed.stopped", "Stopped. Completed changes remain saved.", "Angehalten. Abgeschlossene Änderungen bleiben gespeichert."),
+        ("media.managed.stoppedSummary", "Stopped. {0}", "Angehalten. {0}"),
         ("media.managed.imageFiles", "Images", "Bilder"),
         ("media.managed.imageUnsupported", "This image could not be displayed safely. You can export the original.", "Dieses Bild konnte nicht sicher angezeigt werden. Das Original lässt sich exportieren.")
     ];

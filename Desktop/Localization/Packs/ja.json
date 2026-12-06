@@ -177,6 +177,7 @@
     "media.managed.dbUnknown": "データベースのサイズの変化を測定できませんでした。",
     "media.managed.failed": "操作を完了できませんでした。{0}",
     "media.managed.stopped": "操作を中止しました。完了した変更は保存されています。",
+    "media.managed.stoppedSummary": "操作を中止しました。{0}",
     "media.managed.imageFiles": "画像",
     "media.managed.imageUnsupported": "この画像を安全に表示できませんでした。元のファイルはエクスポートできます。",
     "booru.accounts.uaTitle": "User-Agent に含める Danbooru ID",

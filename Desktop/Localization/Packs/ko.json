@@ -177,6 +177,7 @@
     "media.managed.dbUnknown": "데이터베이스 크기 변화를 측정할 수 없습니다.",
     "media.managed.failed": "작업을 완료하지 못했습니다. {0}",
     "media.managed.stopped": "작업을 중지했습니다. 완료된 변경 사항은 저장되어 있습니다.",
+    "media.managed.stoppedSummary": "작업을 중지했습니다. {0}",
     "media.managed.imageFiles": "이미지",
     "media.managed.imageUnsupported": "이 이미지를 안전하게 표시할 수 없습니다. 원본은 내보낼 수 있습니다.",
     "booru.accounts.uaTitle": "User-Agent에 포함할 Danbooru ID",

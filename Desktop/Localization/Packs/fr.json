@@ -181,6 +181,7 @@
     "media.managed.dbUnknown": "Impossible de mesurer la variation de taille de la base de données.",
     "media.managed.failed": "Impossible de terminer l’action. {0}",
     "media.managed.stopped": "Opération arrêtée. Les modifications terminées restent enregistrées.",
+    "media.managed.stoppedSummary": "Opération arrêtée. {0}",
     "media.managed.imageFiles": "Fichiers image",
     "media.managed.imageUnsupported": "Impossible d’afficher cette image en toute sécurité. Vous pouvez exporter l’original.",
     "booru.accounts.uaTitle": "Identifiant Danbooru dans le User-Agent",

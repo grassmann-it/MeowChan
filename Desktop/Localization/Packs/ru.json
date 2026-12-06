@@ -185,6 +185,7 @@
     "media.managed.dbUnknown": "Не удалось измерить изменение размера базы данных.",
     "media.managed.failed": "Не удалось завершить действие. {0}",
     "media.managed.stopped": "Операция остановлена. Завершённые изменения сохранены.",
+    "media.managed.stoppedSummary": "Операция остановлена. {0}",
     "media.managed.imageFiles": "Изображения",
     "media.managed.imageUnsupported": "Не удалось безопасно показать это изображение. Оригинал можно экспортировать.",
     "booru.accounts.uaTitle": "Идентификатор Danbooru в заголовке User-Agent",

@@ -181,6 +181,7 @@
     "media.managed.dbUnknown": "No se pudo medir el cambio de tamaño de la base de datos.",
     "media.managed.failed": "No se pudo completar la acción. {0}",
     "media.managed.stopped": "Operación detenida. Los cambios completados quedan guardados.",
+    "media.managed.stoppedSummary": "Operación detenida. {0}",
     "media.managed.imageFiles": "Imágenes",
     "media.managed.imageUnsupported": "No se pudo mostrar esta imagen de forma segura. Puedes exportar el original.",
     "booru.accounts.uaTitle": "ID de Danbooru en el User-Agent",
