@@ -297,7 +297,11 @@ public sealed class PersonalAppearanceTests
         ResourceDictionary resources = new();
         try
         {
-            ReaderFonts.Apply(resources, "ja", "Fira Sans", "Noto Serif", "Cascadia Mono");
+            TypographyTokens fonts = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark).Tokens!.Typography with
+            {
+                UiFamilyHead = "Fira Sans", ReadingFamilyHead = "Noto Serif", MonoFamilyHead = "Cascadia Mono"
+            };
+            ReaderFonts.WriteThemeFamilies(resources, fonts, "ja");
             FontFamily ui = Assert.IsType<FontFamily>(resources[ReaderFonts.UiFamilyResource]);
             FontFamily reading = Assert.IsType<FontFamily>(resources[ReaderFonts.ReadingFamilyResource]);
             FontFamily mono = Assert.IsType<FontFamily>(resources[ReaderFonts.MonoFamilyResource]);
@@ -306,7 +310,7 @@ public sealed class PersonalAppearanceTests
             Assert.Equal(new[] { "Cascadia Mono", "monospace", ReaderFonts.FamilyName(CjkScript.Japanese) }, mono.FamilyNames.Take(3));
 
             // Updating only the reading font republishes Reading without disturbing unchanged UI/Mono instances.
-            ReaderFonts.Apply(resources, "ja", "Fira Sans", "Source Serif 4", "Cascadia Mono");
+            ReaderFonts.WriteThemeFamilies(resources, fonts with { ReadingFamilyHead = "Source Serif 4" }, "ja");
             Assert.Same(ui, resources[ReaderFonts.UiFamilyResource]);
             Assert.Same(mono, resources[ReaderFonts.MonoFamilyResource]);
             Assert.Equal("Source Serif 4", Assert.IsType<FontFamily>(resources[ReaderFonts.ReadingFamilyResource]).FamilyNames.PrimaryFamilyName);

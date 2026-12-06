@@ -58,6 +58,8 @@ internal sealed class NativeTransferImportSession : IAsyncDisposable
     private NativeTransferPreparedImport? _prepared;
     private string? _directory;
     private Task<NativeTransferImportSnapshot>? _active;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+        Justification = "The running operation disposes its source in RetireCancellation. DisposeAsync cancels the source and joins that operation.")]
     private CancellationTokenSource? _cancellation;
     private Task? _disposal;
     private bool _closed;

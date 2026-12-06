@@ -654,7 +654,7 @@ public sealed class MediaPageLayoutTests : IDisposable
     [Fact]
     public void TheTileGapBaselineIsDraftStateAndNeverSaved()
     {
-        Config draft = new() { MediaLayout = (MediaPageLayout.Standard with { TileGap = 12 }).Format() }.Clone();
+        Config draft = new Config { MediaLayout = (MediaPageLayout.Standard with { TileGap = 12 }).Format() }.Clone();
         Assert.Equal(12, draft.SettingsBaselineMediaTileGap);
         Assert.DoesNotContain(nameof(Config.SettingsBaselineMediaTileGap), JsonSerializer.Serialize(draft, ConfigJsonContext.Default.Config));
     }

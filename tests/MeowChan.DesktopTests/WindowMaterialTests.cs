@@ -355,11 +355,12 @@ public sealed class WindowMaterialTests
     }
 
     [Theory]
-    [InlineData(60, null, 153, WindowMaterialTintReason.None)]
-    [InlineData(60, 0.90, 230, WindowMaterialTintReason.ThemeHint)]
-    [InlineData(60, 0.80, 240, WindowMaterialTintReason.Legibility)]
-    public void TintDescriptionNamesWhyThePaintedTintIsMoreOpaqueThanTheSlider(int slider, double? hint, int alpha, WindowMaterialTintReason reason)
+    [InlineData(60, null, 153, (int)WindowMaterialTintReason.None)]
+    [InlineData(60, 0.90, 230, (int)WindowMaterialTintReason.ThemeHint)]
+    [InlineData(60, 0.80, 240, (int)WindowMaterialTintReason.Legibility)]
+    public void TintDescriptionNamesWhyThePaintedTintIsMoreOpaqueThanTheSlider(int slider, double? hint, int alpha, int reasonValue)
     {
+        WindowMaterialTintReason reason = (WindowMaterialTintReason)reasonValue;
         var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, slider, false, true);
         WindowMaterialTint tint = WindowMaterialPolicy.DescribeTint(settings, hint, (byte)alpha);
         Assert.Equal(reason, tint.Reason);

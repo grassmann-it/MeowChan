@@ -1406,7 +1406,6 @@ namespace MeowChan
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool FollowSystemAccent { get; set; }
 
         [JsonIgnore]
@@ -1444,12 +1443,6 @@ namespace MeowChan
         /// </summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool ElevationAndFocusGlow { get; set; }
-
-        /// <summary>
-        /// FX-11 / Abschnitt 5: automatically turns off decorative visual effects while running on battery power or in an RDP session.
-        /// </summary>
-        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
-        public bool DisableEffectsOnBatteryOrRdp { get; set; } = true;
 
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string Language
@@ -3918,7 +3911,6 @@ namespace MeowChan
             WindowMaterialZones = source.WindowMaterialZones;
             WindowMaterialOpacity = source.WindowMaterialOpacity;
             WindowMaterialGrain = source.WindowMaterialGrain;
-            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
             UseSystemAccent = source.UseSystemAccent;
             UseSystemFont = source.UseSystemFont;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;

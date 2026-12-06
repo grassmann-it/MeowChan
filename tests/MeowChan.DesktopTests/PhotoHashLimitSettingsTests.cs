@@ -122,24 +122,24 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
 
         int parses = 0;
         foreach (string directory in directories)
-            await views.ReadAsync(directory, root.Path, open => open(), () => parses++, CancellationToken.None);
+            await views.ReadAsync(directory, root.Path, open => open(), () => parses++, CancellationToken.None, (_, _) => Task.CompletedTask);
 
         Assert.Equal(20, views.Count);
         Assert.Equal(20, parses);
 
         // Promote directory 0 to most-recently-used so lowering to 16 evicts directories 1..4 instead.
-        await views.ReadAsync(directories[0], root.Path, open => open(), () => parses++, CancellationToken.None);
+        await views.ReadAsync(directories[0], root.Path, open => open(), () => parses++, CancellationToken.None, (_, _) => Task.CompletedTask);
         Assert.Equal(20, parses);
 
         views.Configure(maxViews: 16, maxBytes: 64L * 1048576L);
         Assert.Equal(16, views.MaxViews);
         Assert.Equal(16, views.Count);
 
-        await views.ReadAsync(directories[0], root.Path, open => open(), () => parses++, CancellationToken.None);
+        await views.ReadAsync(directories[0], root.Path, open => open(), () => parses++, CancellationToken.None, (_, _) => Task.CompletedTask);
         Assert.Equal(20, parses);
 
         // Directory 1 was evicted, so reading it reparses and evicts the next oldest view to stay at 16.
-        await views.ReadAsync(directories[1], root.Path, open => open(), () => parses++, CancellationToken.None);
+        await views.ReadAsync(directories[1], root.Path, open => open(), () => parses++, CancellationToken.None, (_, _) => Task.CompletedTask);
         Assert.Equal(21, parses);
         Assert.Equal(16, views.Count);
 

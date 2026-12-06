@@ -29,6 +29,34 @@
   "downloads.statusFilter.chip": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "downloads.watcher.state.Waiting": {"text": "Active", "reason": "“Active” is the French feminine adjective for an active surveillance."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "effects.linux.compositor.gnome": {
+    "text": "GNOME (Mutter)",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.hyprland": {
+    "text": "Hyprland",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.kwin": {
+    "text": "KDE / KWin",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.niri": {
+    "text": "niri",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.picom": {
+    "text": "picom (X11)",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.sway": {
+    "text": "Sway / SwayFX",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.wayfire": {
+    "text": "Wayfire",
+    "reason": "Name of the Linux desktop compositor."
+  },
   "export.format": {"text": "Format", "reason": "Same-spelling French term “Format” in this context."},
   "export.target": {"text": "Destination", "reason": "Same-spelling French term “Destination” in this context."},
   "feedback.settings": {"text": "Notifications", "reason": "Same-spelling French term “Notifications” in this context."},
@@ -92,6 +120,10 @@
   "sections.open": {"text": "Sections", "reason": "Same-spelling French term “Sections” in this context."},
   "settings.animations": {"text": "Animations", "reason": "Same-spelling French term “Animations” in this context."},
   "settings.interface": {"text": "Interface", "reason": "Same-spelling French term “Interface” in this context."},
+  "settings.motion.easingStandard": {
+    "text": "Standard",
+    "reason": "Standard is the native label for the default easing preset."
+  },
   "settings.reader.spoilers": {"text": "Spoilers", "reason": "Established imageboard term in this locale."},
   "settings.shortcutsEditor.action": {"text": "Action", "reason": "Same-spelling French term “Action” in this context."},
   "settings.unitBits": {"text": "Bits", "reason": "Same-spelling French unit term “Bits” in this context."},

@@ -56,9 +56,6 @@ public partial class MainWindow
         ReaderHost.PropertyChanged -= OnFooterCoverChanged;
     }
 
-    private static bool IsInside(object? source, Control surface) =>
-        source is Visual visual && visual.GetSelfAndVisualAncestors().Contains(surface);
-
     private static bool IsFooterMenuSource(object? source, Control surface)
     {
         if (source is not Visual visual) return false;
