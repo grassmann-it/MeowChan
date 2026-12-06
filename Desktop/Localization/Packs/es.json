@@ -8117,6 +8117,22 @@
     "settings.userThemes.fontMissing": "Falta el archivo de fuente de {0}. Se usarán fuentes alternativas para esta función.",
     "settings.userThemes.fontCoverage": "La fuente de {0} no incluye todos los caracteres de esta muestra de idioma ({1}). Se usarán fuentes alternativas para los caracteres que falten.",
     "interface.pageHeaderTitleMinWidth": "Cabecera de página: ancho del título",
-    "interface.pageHeaderTitleMinWidthHint": "Ancho mínimo que conserva el título de la página junto a sus acciones antes de que estas pasen debajo (Archivo, Medios, Complementos, Estado). Predeterminado: {0}. Rango: {1}–{2}."
+    "interface.pageHeaderTitleMinWidthHint": "Ancho mínimo que conserva el título de la página junto a sus acciones antes de que estas pasen debajo (Archivo, Medios, Complementos, Estado). Predeterminado: {0}. Rango: {1}–{2}.",
+    "emptyState.downloads.title": "Aún no hay descargas",
+    "emptyState.downloads.description": "Añade una URL de hilo o tablero para empezar a seguirla.",
+    "emptyState.downloads.searchTitle": "No hay descargas coincidentes",
+    "emptyState.downloads.searchDescription": "Prueba otra búsqueda o borra la consulta actual.",
+    "emptyState.archive.title": "Abrir un hilo",
+    "emptyState.archive.description": "Selecciona un hilo a la izquierda o abre una publicación archivada por enlace.",
+    "emptyState.archive.openReader": "Abrir lector",
+    "emptyState.archive.noMediaTitle": "No hay medios guardados",
+    "emptyState.archive.noMediaDescription": "Este hilo aún no tiene medios guardados.",
+    "emptyState.archive.showPosts": "Mostrar publicaciones",
+    "emptyState.media.title": "Ningún medio seleccionado",
+    "emptyState.media.description": "Elige una imagen guardada para previsualizarla aquí.",
+    "emptyState.media.selectFirst": "Seleccionar la primera imagen",
+    "emptyState.welcome.title": "Bienvenido a MeowChan",
+    "emptyState.welcome.description": "Elige una carpeta de descargas para empezar.",
+    "emptyState.welcome.action": "Introducir la ruta de la carpeta"
   }
 }

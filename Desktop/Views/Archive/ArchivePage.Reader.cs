@@ -837,6 +837,7 @@ public partial class ArchivePage
         }
         else if (!barWasVisible) ShowReaderNavigation();
         UpdateReaderNavigationLayout();
+        UpdateArchiveSelectHint();
     }
 
     // The counters ("3 / 27" threads, "12 / 405" posts) and their tooltips / accessible names; rebuilt only when a number or the language changed.

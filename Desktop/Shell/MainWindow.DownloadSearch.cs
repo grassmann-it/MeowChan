@@ -317,14 +317,22 @@ public partial class MainWindow
         // nor an absent/broken cache can establish a session count or a failed literal search.
         ThreadsTab.Header = current ? Texts.T("downloads.threadsCount", VisibleThreads.Count) : Texts.T("downloads.threads");
         BoardsTab.Header = current ? Texts.T("downloads.boardsCount", VisibleBoards.Count) : Texts.T("downloads.boards");
-        ThreadsEmptyState.Text = current ? Texts.T(active ? "downloads.searchEmpty" : "downloads.empty") : pending;
-        BoardsEmptyState.Text = current ? Texts.T(active ? "downloads.searchEmpty" : "downloads.boardsEmpty") : pending;
-        ThreadsEmptyState.IsVisible = _startupPreviewShown ? HistoricThreads.Count == 0 : VisibleThreads.Count == 0;
-        ThreadsEmptyPanel.IsVisible = ThreadsEmptyState.IsVisible;
-        ThreadsEmptyImportButton.IsVisible = ThreadsEmptyState.IsVisible && current && !active;
-        BoardsEmptyState.IsVisible = VisibleBoards.Count == 0;
-        BoardsEmptyPanel.IsVisible = BoardsEmptyState.IsVisible;
-        BoardsEmptyImportButton.IsVisible = BoardsEmptyState.IsVisible && current && !active;
+        bool threadsEmpty = _startupPreviewShown ? HistoricThreads.Count == 0 : VisibleThreads.Count == 0;
+        bool boardsEmpty = VisibleBoards.Count == 0;
+        ThreadsEmptyPanel.Title = current && threadsEmpty && !watchers && !boards
+            ? Texts.T(active ? "emptyState.downloads.searchTitle" : "emptyState.downloads.title") : null;
+        BoardsEmptyPanel.Title = current && boardsEmpty && !watchers && boards
+            ? Texts.T(active ? "emptyState.downloads.searchTitle" : "emptyState.downloads.title") : null;
+        ThreadsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "emptyState.downloads.description") : pending;
+        BoardsEmptyState.Text = current ? Texts.T(active ? "emptyState.downloads.searchDescription" : "emptyState.downloads.description") : pending;
+        ThreadsEmptyPanel.RefreshAutomation();
+        BoardsEmptyPanel.RefreshAutomation();
+        ThreadsEmptyState.IsVisible = threadsEmpty;
+        ThreadsEmptyPanel.IsVisible = threadsEmpty;
+        ThreadsEmptyImportButton.IsVisible = threadsEmpty && current && !active;
+        BoardsEmptyState.IsVisible = boardsEmpty;
+        BoardsEmptyPanel.IsVisible = boardsEmpty;
+        BoardsEmptyImportButton.IsVisible = boardsEmpty && current && !active;
         string? actionLabel = null;
         if (!watchers && current && active && VisibleResultCount == 0)
         {

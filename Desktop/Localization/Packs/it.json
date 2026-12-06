@@ -8123,6 +8123,22 @@
     "settings.userThemes.fontMissing": "Manca il file del carattere in {0}. Per questo ruolo verranno usati caratteri sostitutivi.",
     "settings.userThemes.fontCoverage": "Il carattere in {0} non copre tutti i caratteri di questo campione linguistico ({1}). Per quelli mancanti verranno usati caratteri sostitutivi.",
     "interface.pageHeaderTitleMinWidth": "Intestazione pagina: larghezza del titolo",
-    "interface.pageHeaderTitleMinWidthHint": "Larghezza minima riservata al titolo della pagina accanto alle sue azioni prima che queste passino sotto (Archivio, Media, Plugin, Stato). Predefinito: {0}. Intervallo: {1}–{2}."
+    "interface.pageHeaderTitleMinWidthHint": "Larghezza minima riservata al titolo della pagina accanto alle sue azioni prima che queste passino sotto (Archivio, Media, Plugin, Stato). Predefinito: {0}. Intervallo: {1}–{2}.",
+    "emptyState.downloads.title": "Nessun download",
+    "emptyState.downloads.description": "Aggiungi l’URL di un thread o di una bacheca per iniziare a monitorarlo.",
+    "emptyState.downloads.searchTitle": "Nessun download corrispondente",
+    "emptyState.downloads.searchDescription": "Prova un’altra ricerca o cancella la query corrente.",
+    "emptyState.archive.title": "Apri un thread",
+    "emptyState.archive.description": "Seleziona un thread a sinistra oppure apri un post archiviato tramite link.",
+    "emptyState.archive.openReader": "Apri lettore",
+    "emptyState.archive.noMediaTitle": "Nessun media salvato",
+    "emptyState.archive.noMediaDescription": "Questo thread non ha ancora media salvati.",
+    "emptyState.archive.showPosts": "Mostra post",
+    "emptyState.media.title": "Nessun media selezionato",
+    "emptyState.media.description": "Scegli un’immagine salvata per visualizzarla qui.",
+    "emptyState.media.selectFirst": "Seleziona la prima immagine",
+    "emptyState.welcome.title": "Benvenuto in MeowChan",
+    "emptyState.welcome.description": "Scegli una cartella di download per iniziare.",
+    "emptyState.welcome.action": "Inserisci il percorso della cartella"
   }
 }

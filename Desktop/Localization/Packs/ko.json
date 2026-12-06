@@ -7980,6 +7980,22 @@
     "settings.userThemes.fontMissing": "{0}에 지정된 글꼴 파일이 없습니다. 이 용도에는 대체 글꼴을 사용합니다.",
     "settings.userThemes.fontCoverage": "{0}의 글꼴은 이 언어 예시({1})의 일부 문자를 지원하지 않습니다. 해당 문자에는 대체 글꼴을 사용합니다.",
     "interface.pageHeaderTitleMinWidth": "페이지 머리글: 제목 너비",
-    "interface.pageHeaderTitleMinWidthHint": "작업이 제목 아래로 내려가기 전에 페이지 제목이 작업 옆에서 확보하는 최소 너비입니다(아카이브, 미디어, 플러그인, 상태). 기본값: {0}. 범위: {1}–{2}."
+    "interface.pageHeaderTitleMinWidthHint": "작업이 제목 아래로 내려가기 전에 페이지 제목이 작업 옆에서 확보하는 최소 너비입니다(아카이브, 미디어, 플러그인, 상태). 기본값: {0}. 범위: {1}–{2}.",
+    "emptyState.downloads.title": "아직 다운로드가 없습니다",
+    "emptyState.downloads.description": "스레드 또는 보드 URL을 추가해 감시를 시작하세요.",
+    "emptyState.downloads.searchTitle": "일치하는 다운로드가 없습니다",
+    "emptyState.downloads.searchDescription": "다른 검색을 시도하거나 현재 쿼리를 지우세요.",
+    "emptyState.archive.title": "스레드 열기",
+    "emptyState.archive.description": "왼쪽에서 스레드를 선택하거나 링크로 보관된 게시물을 여세요.",
+    "emptyState.archive.openReader": "리더 열기",
+    "emptyState.archive.noMediaTitle": "저장된 미디어가 없습니다",
+    "emptyState.archive.noMediaDescription": "이 스레드에는 아직 저장된 미디어가 없습니다.",
+    "emptyState.archive.showPosts": "게시물 표시",
+    "emptyState.media.title": "선택된 미디어가 없습니다",
+    "emptyState.media.description": "저장된 이미지를 선택하면 여기에 표시됩니다.",
+    "emptyState.media.selectFirst": "첫 번째 이미지 선택",
+    "emptyState.welcome.title": "MeowChan에 오신 것을 환영합니다",
+    "emptyState.welcome.description": "다운로드 폴더를 선택하여 시작하세요.",
+    "emptyState.welcome.action": "폴더 경로 입력"
   }
 }

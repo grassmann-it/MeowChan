@@ -8123,6 +8123,22 @@
     "settings.userThemes.fontMissing": "O arquivo da fonte em {0} está ausente. Serão usadas fontes alternativas para essa função.",
     "settings.userThemes.fontCoverage": "A fonte em {0} não cobre todos os caracteres desta amostra do idioma ({1}). Serão usadas fontes alternativas para os caracteres ausentes.",
     "interface.pageHeaderTitleMinWidth": "Cabeçalho da página: largura do título",
-    "interface.pageHeaderTitleMinWidthHint": "Largura mínima reservada ao título da página ao lado das ações antes de elas passarem para baixo (Arquivo, Mídia, Plugins, Status). Padrão: {0}. Faixa: {1}–{2}."
+    "interface.pageHeaderTitleMinWidthHint": "Largura mínima reservada ao título da página ao lado das ações antes de elas passarem para baixo (Arquivo, Mídia, Plugins, Status). Padrão: {0}. Faixa: {1}–{2}.",
+    "emptyState.downloads.title": "Nenhum download ainda",
+    "emptyState.downloads.description": "Adicione o URL de um tópico ou quadro para começar a monitorá-lo.",
+    "emptyState.downloads.searchTitle": "Nenhum download correspondente",
+    "emptyState.downloads.searchDescription": "Tente outra pesquisa ou limpe a consulta atual.",
+    "emptyState.archive.title": "Abrir um tópico",
+    "emptyState.archive.description": "Selecione um tópico à esquerda ou abra uma publicação arquivada por link.",
+    "emptyState.archive.openReader": "Abrir leitor",
+    "emptyState.archive.noMediaTitle": "Nenhuma mídia salva",
+    "emptyState.archive.noMediaDescription": "Este tópico ainda não tem mídias salvas.",
+    "emptyState.archive.showPosts": "Mostrar publicações",
+    "emptyState.media.title": "Nenhuma mídia selecionada",
+    "emptyState.media.description": "Escolha uma imagem salva para visualizá-la aqui.",
+    "emptyState.media.selectFirst": "Selecionar a primeira imagem",
+    "emptyState.welcome.title": "Bem-vindo ao MeowChan",
+    "emptyState.welcome.description": "Escolha uma pasta de downloads para começar.",
+    "emptyState.welcome.action": "Digite o caminho da pasta"
   }
 }

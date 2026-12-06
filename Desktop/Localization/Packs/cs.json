@@ -8191,6 +8191,22 @@
     "settings.userThemes.fontMissing": "Soubor písma v poli {0} chybí. Pro tuto roli se použijí náhradní písma.",
     "settings.userThemes.fontCoverage": "Písmo v poli {0} postrádá některé znaky z jazykové ukázky ({1}). Pro chybějící znaky se použijí náhradní písma.",
     "interface.pageHeaderTitleMinWidth": "Záhlaví stránky: šířka nadpisu",
-    "interface.pageHeaderTitleMinWidthHint": "Nejmenší šířka nadpisu stránky vedle jejích akcí, než se akce přesunou pod nadpis (Archiv, Média, Zásuvné moduly, Stav). Výchozí: {0}. Rozsah: {1}–{2}."
+    "interface.pageHeaderTitleMinWidthHint": "Nejmenší šířka nadpisu stránky vedle jejích akcí, než se akce přesunou pod nadpis (Archiv, Média, Zásuvné moduly, Stav). Výchozí: {0}. Rozsah: {1}–{2}.",
+    "emptyState.downloads.title": "Zatím žádná stahování",
+    "emptyState.downloads.description": "Přidejte odkaz na vlákno nebo desku a začněte ho sledovat.",
+    "emptyState.downloads.searchTitle": "Žádná odpovídající stahování",
+    "emptyState.downloads.searchDescription": "Zkuste jiné hledání nebo vymažte aktuální dotaz.",
+    "emptyState.archive.title": "Otevřít vlákno",
+    "emptyState.archive.description": "Vyberte vlákno vlevo nebo otevřete archivovaný příspěvek pomocí odkazu.",
+    "emptyState.archive.openReader": "Otevřít čtečku",
+    "emptyState.archive.noMediaTitle": "Žádná uložená média",
+    "emptyState.archive.noMediaDescription": "Toto vlákno zatím nemá uložená média.",
+    "emptyState.archive.showPosts": "Zobrazit příspěvky",
+    "emptyState.media.title": "Není vybráno médium",
+    "emptyState.media.description": "Vyberte uložený obrázek a zobrazte jej zde.",
+    "emptyState.media.selectFirst": "Vybrat první obrázek",
+    "emptyState.welcome.title": "Vítejte v MeowChan",
+    "emptyState.welcome.description": "Začněte výběrem složky pro stahování.",
+    "emptyState.welcome.action": "Zadat cestu ke složce"
   }
 }

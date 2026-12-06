@@ -8191,6 +8191,22 @@
     "settings.userThemes.fontMissing": "Brakuje pliku czcionki wskazanego w {0}. Dla tej roli zostaną użyte czcionki zastępcze.",
     "settings.userThemes.fontCoverage": "Czcionka wskazana w {0} nie obsługuje wszystkich znaków próbki językowej ({1}). Brakujące znaki użyją czcionek zastępczych.",
     "interface.pageHeaderTitleMinWidth": "Nagłówek strony: szerokość tytułu",
-    "interface.pageHeaderTitleMinWidthHint": "Najmniejsza szerokość tytułu strony obok jej działań, zanim działania przejdą pod tytuł (Archiwum, Media, Wtyczki, Stan). Domyślnie: {0}. Zakres: {1}–{2}."
+    "interface.pageHeaderTitleMinWidthHint": "Najmniejsza szerokość tytułu strony obok jej działań, zanim działania przejdą pod tytuł (Archiwum, Media, Wtyczki, Stan). Domyślnie: {0}. Zakres: {1}–{2}.",
+    "emptyState.downloads.title": "Brak pobrań",
+    "emptyState.downloads.description": "Dodaj adres URL wątku lub tablicy, aby zacząć go obserwować.",
+    "emptyState.downloads.searchTitle": "Brak pasujących pobrań",
+    "emptyState.downloads.searchDescription": "Spróbuj innego wyszukiwania lub wyczyść bieżące zapytanie.",
+    "emptyState.archive.title": "Otwórz wątek",
+    "emptyState.archive.description": "Wybierz wątek po lewej lub otwórz zarchiwizowany post za pomocą odnośnika.",
+    "emptyState.archive.openReader": "Otwórz czytnik",
+    "emptyState.archive.noMediaTitle": "Brak zapisanych mediów",
+    "emptyState.archive.noMediaDescription": "Ten wątek nie ma jeszcze zapisanych mediów.",
+    "emptyState.archive.showPosts": "Pokaż posty",
+    "emptyState.media.title": "Nie wybrano medium",
+    "emptyState.media.description": "Wybierz zapisany obraz, aby wyświetlić go tutaj.",
+    "emptyState.media.selectFirst": "Wybierz pierwszy obraz",
+    "emptyState.welcome.title": "Witamy w MeowChan",
+    "emptyState.welcome.description": "Wybierz folder pobierania, aby rozpocząć.",
+    "emptyState.welcome.action": "Wprowadź ścieżkę folderu"
   }
 }

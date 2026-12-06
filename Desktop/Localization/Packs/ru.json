@@ -8169,6 +8169,22 @@
     "settings.userThemes.fontMissing": "Файл шрифта в поле {0} отсутствует. Для этой роли будут использованы резервные шрифты.",
     "settings.userThemes.fontCoverage": "В шрифте из поля {0} есть не все символы языкового образца ({1}). Для недостающих символов будут использованы резервные шрифты.",
     "interface.pageHeaderTitleMinWidth": "Заголовок страницы: ширина названия",
-    "interface.pageHeaderTitleMinWidthHint": "Наименьшая ширина названия страницы рядом с её действиями, прежде чем действия перейдут под название (Архив, Медиа, Плагины, Статус). По умолчанию: {0}. Диапазон: {1}–{2}."
+    "interface.pageHeaderTitleMinWidthHint": "Наименьшая ширина названия страницы рядом с её действиями, прежде чем действия перейдут под название (Архив, Медиа, Плагины, Статус). По умолчанию: {0}. Диапазон: {1}–{2}.",
+    "emptyState.downloads.title": "Загрузок пока нет",
+    "emptyState.downloads.description": "Добавьте ссылку на тред или доску, чтобы начать отслеживание.",
+    "emptyState.downloads.searchTitle": "Подходящих загрузок нет",
+    "emptyState.downloads.searchDescription": "Попробуйте другой поиск или очистите текущий запрос.",
+    "emptyState.archive.title": "Открыть тред",
+    "emptyState.archive.description": "Выберите тред слева или откройте сохранённую публикацию по ссылке.",
+    "emptyState.archive.openReader": "Открыть читалку",
+    "emptyState.archive.noMediaTitle": "Нет сохранённых медиа",
+    "emptyState.archive.noMediaDescription": "У этого треда пока нет сохранённых медиа.",
+    "emptyState.archive.showPosts": "Показать публикации",
+    "emptyState.media.title": "Медиа не выбрано",
+    "emptyState.media.description": "Выберите сохранённое изображение, чтобы посмотреть его здесь.",
+    "emptyState.media.selectFirst": "Выбрать первое изображение",
+    "emptyState.welcome.title": "Добро пожаловать в MeowChan",
+    "emptyState.welcome.description": "Выберите папку для загрузок, чтобы начать.",
+    "emptyState.welcome.action": "Введите путь к папке"
   }
 }

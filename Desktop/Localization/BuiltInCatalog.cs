@@ -701,6 +701,7 @@ internal static class BuiltInCatalog
             .Concat(DesignEffectsCatalog.Entries)
             .Concat(MascotCatalog.Entries)
             .Concat(PageHeaderCatalog.Entries)
+            .Concat(EmptyStateCatalog.Entries)
             .ToDictionary(entry => entry.Key, entry => entry.English, StringComparer.Ordinal));
     public static IReadOnlyDictionary<string, string> German { get; } = new ReadOnlyDictionary<string, string>(
         .Concat(RulesCatalog.Entries)
@@ -859,5 +860,6 @@ internal static class BuiltInCatalog
             .Concat(DesignEffectsCatalog.Entries)
             .Concat(MascotCatalog.Entries)
             .Concat(PageHeaderCatalog.Entries)
+            .Concat(EmptyStateCatalog.Entries)
             .ToDictionary(entry => entry.Key, entry => entry.German, StringComparer.Ordinal));
 }

@@ -46,6 +46,7 @@ public sealed partial class MediaPage
         _booruCatalogWarm = false;
         ReleaseHandover();
         _shown = Array.Empty<MediaLibraryEntry>();
+        UpdatePanelEmptyAction();
         _tiles = Array.Empty<MediaLibraryTile>();
         PresentPositions = Array.Empty<int>();
         _passingTagOccurrences = null;

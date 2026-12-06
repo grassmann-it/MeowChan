@@ -8117,6 +8117,22 @@
     "settings.userThemes.fontMissing": "Le fichier de police indiqué dans {0} est absent. Des polices de remplacement seront utilisées pour ce rôle.",
     "settings.userThemes.fontCoverage": "La police indiquée dans {0} ne couvre pas tous les caractères de cet échantillon de langue ({1}). Les caractères manquants utilisent des polices de remplacement.",
     "interface.pageHeaderTitleMinWidth": "En-tête de page : largeur du titre",
-    "interface.pageHeaderTitleMinWidthHint": "Largeur minimale réservée au titre de la page à côté de ses actions avant que celles-ci passent dessous (Archive, Médias, Plugins, État). Défaut : {0}. Plage : {1}–{2}."
+    "interface.pageHeaderTitleMinWidthHint": "Largeur minimale réservée au titre de la page à côté de ses actions avant que celles-ci passent dessous (Archive, Médias, Plugins, État). Défaut : {0}. Plage : {1}–{2}.",
+    "emptyState.downloads.title": "Aucun téléchargement pour le moment",
+    "emptyState.downloads.description": "Ajoutez l’URL d’un fil ou d’un tableau pour commencer à le suivre.",
+    "emptyState.downloads.searchTitle": "Aucun téléchargement correspondant",
+    "emptyState.downloads.searchDescription": "Essayez une autre recherche ou effacez la requête actuelle.",
+    "emptyState.archive.title": "Ouvrir un fil",
+    "emptyState.archive.description": "Sélectionnez un fil à gauche ou ouvrez une publication archivée par lien.",
+    "emptyState.archive.openReader": "Ouvrir le lecteur",
+    "emptyState.archive.noMediaTitle": "Aucun média enregistré",
+    "emptyState.archive.noMediaDescription": "Ce fil n’a pas encore de média enregistré.",
+    "emptyState.archive.showPosts": "Afficher les publications",
+    "emptyState.media.title": "Aucun média sélectionné",
+    "emptyState.media.description": "Choisissez une image enregistrée pour l’afficher ici.",
+    "emptyState.media.selectFirst": "Sélectionner la première image",
+    "emptyState.welcome.title": "Bienvenue dans MeowChan",
+    "emptyState.welcome.description": "Choisissez un dossier de téléchargement pour commencer.",
+    "emptyState.welcome.action": "Saisir le chemin du dossier"
   }
 }
