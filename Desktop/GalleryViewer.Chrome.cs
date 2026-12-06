@@ -68,6 +68,7 @@ internal static class GalleryTransportPlacement
 // TaggingModeRequested and the window picks the flavour, so the existing ways in (the Tagging page, "Walk through tagging queue") stay.
 internal sealed partial class GalleryViewer
 {
+    private bool _chromeReady;
     private StackPanel _modeTools = null!;
     private StackPanel _navigationTools = null!, _zoomTools = null!, _mediaTools = null!, _viewTools = null!;
     private Grid _controlsGrid = null!;
@@ -388,7 +389,7 @@ internal sealed partial class GalleryViewer
     /// </summary>
     private void ApplyChrome(bool force = false)
     {
-        if (_terminalRetirement || _workViewTools == null || _modeTools == null) return; // (a viewer under construction or retired)
+        if (!_chromeReady || _terminalRetirement) return;
         GalleryChromePlan plan = BuildChromePlan();
         GalleryChromePlan? last = _chromePlan;
         _chromePlan = plan;
@@ -505,8 +506,8 @@ internal sealed partial class GalleryViewer
 
     private void ApplyToolbarLabels()
     {
-        foreach (Button button in new[] { _fit, _actual, _contextToggle, _favorite, _tagsButton, _helpButton, _readPosts, _slideshowToggle })
-            if (button.Content is GalleryToolbarActionContent content)
+        foreach (Button? button in new[] { _fit, _actual, _contextToggle, _favorite, _tagsButton, _helpButton, _readPosts, _slideshowToggle })
+            if (button?.Content is GalleryToolbarActionContent content)
                 content.AllowLabel = !_compactToolbar;
     }
 
