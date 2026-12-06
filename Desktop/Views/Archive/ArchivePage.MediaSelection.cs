@@ -46,9 +46,7 @@ public partial class ArchivePage
     private void AttachMediaSelectionTags(DesktopSessionHost host)
     {
         AddToTagQueue = entries => TagQueueActions.AddAsync(host, entries);
-        MediaTagServices = new(host.GetPublishedPrivateTagSnapshot,
-            (name, subjects, expectedRevision, token) => host.DefineAndSetMediaSubjectTagsAsync(name, subjects, expectedRevision, token),
-            (tag, subjects, assigned, expectedRevision, token) => host.SetMediaSubjectTagsAsync(tag, subjects, assigned, expectedRevision, token));
+        MediaTagServices = host.SelectionTagServices() with { Persons = null };
     }
 
     private void InitializeMediaSelection()
@@ -493,7 +491,7 @@ public partial class ArchivePage
 
     private static MediaSelectionTagSession NewMediaSelectionTagSession(ArchivedThreadView thread, ArchiveAssetRow[] rows,
         GalleryEntry[] entries, MediaSelectionTagServices services) =>
-        new(MediaLibraryTagging.Candidates(ArchiveMediaSelection.Tiles(thread.Summary, rows, entries)), services.Load, services.DefineAndSetMany, services.SetMany);
+        new(MediaLibraryTagging.Candidates(ArchiveMediaSelection.Tiles(thread.Summary, rows, entries)), services);
 
     /// <summary>Adds or removes one own tag on every occurrence of the selected files; the dialog lists them and tags all by default.</summary>
     private async Task TagMediaSelectionDialogAsync(ArchivedThreadView thread, ArchiveAssetRow[] rows, GalleryEntry[] entries, Control origin)
@@ -501,7 +499,7 @@ public partial class ArchivePage
         if (_mediaSelectionBusy || MediaTagServices is not { } services) return;
         if ((TopLevel.GetTopLevel(origin) ?? TopLevel.GetTopLevel(this)) is not Window owner) return;
         IReadOnlyList<MediaLibraryTile> tiles = ArchiveMediaSelection.Tiles(thread.Summary, rows, entries);
-        MediaSelectionTagSession session = new(MediaLibraryTagging.Candidates(tiles), services.Load, services.DefineAndSetMany, services.SetMany);
+        MediaSelectionTagSession session = new(MediaLibraryTagging.Candidates(tiles), services);
         MediaSelectionTagDialog dialog = new(session, tiles.Count, _sourceTagSuggestions.Read);
         _mediaSelectionTagDialog = dialog;
         _mediaSelectionBusy = true;

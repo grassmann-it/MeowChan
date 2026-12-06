@@ -42,6 +42,30 @@ Folge einzelner öffentlicher Schreibaufrufe. TA-06 kann mit `ResolveId`,
 `CustomKinds` und `TagsOfKind` auf einem unveränderlichen Snapshot arbeiten.
 Hierarchie, gespeicherte Art-Filter und externe Abgleiche gehören nicht zu TA-04.
 
+### Ausdrückliche Übernahme (TA-05)
+
+- Die Vorschau zeigt Quelle beziehungsweise Modell, Originalname und Kategorie
+  sowie das private Ziel. Ein bestehender Name oder Alias behält seine ID und
+  Art. Die Vorschau kann verworfen und die Auswahl geändert werden. Neue Tags
+  übernehmen nur eine belegte Art. `Unknown`, nicht eindeutig belegtes Booru-`General`,
+  widersprüchliche Arten für ein neues Ziel und Modell-`Rating` werden nicht zu
+  privaten Arten umgedeutet. `Rating` ändert keine persönlichen Sterne.
+- Quellübernahme und Mehrnameneingabe im erweiterten Medien-Auswahldialog
+  veröffentlichen jeweils eine private Revision. Quell-Undo ist an genau diese
+  Revision gebunden; beim manuellen Zuweisungs-Undo bleiben Definitionen und
+  Registrierungen stehen. Beide Undo-Pfade lassen vorherige Zuordnungen in Ruhe.
+- Das Vorschlagsjournal schreibt v3 erst für eine vorbereitete Mehrfachannahme
+  eines Vorkommens. Eine Operation umfasst mehrere Vorschlags-IDs, einen privaten
+  Delta-Beleg und je Vorschlag ein Ereignis. Der private Commit und sein Beleg
+  werden gemeinsam veröffentlicht; nach einer Unterbrechung entscheidet der Beleg
+  über alle Entscheidungen oder keine. Die Undo-Eigentümer bleiben an einzelne
+  Zuordnungen gebunden. Ältere Journalversionen bleiben lesbar.
+- Die neuen Pfade starten keinen Hintergrundlauf und kontaktieren keinen Anbieter.
+  Beim ausdrücklichen Schreiben werden die sichtbare Grenze und lokalen Vorkommen
+  geprüft. `TagPromotionTests.CompareOrdinaryAndTypedPreviewOnTheSameVocabulary`
+  protokolliert Zeit und Allokationen für die normale und typisierte Vorschau auf
+  demselben Vokabular; die Medienfilter werden durch TA-05 nicht geändert.
+
 | Grenze | Default | Min | Max |
 | --- | ---: | ---: | ---: |
 | Private Tags | 1.024 | 256 | 20.000 |

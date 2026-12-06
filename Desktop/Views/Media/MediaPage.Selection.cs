@@ -458,7 +458,7 @@ public sealed partial class MediaPage
     }
 
     private static MediaSelectionTagSession NewSelectionTagSession(IReadOnlyList<MediaLibraryTile> tiles, MediaSelectionTagServices services) =>
-        new(MediaLibraryTagging.Candidates(tiles), services.Load, services.DefineAndSetMany, services.SetMany);
+        new(MediaLibraryTagging.Candidates(tiles), services);
 
     private async Task OpenSelectionTagPopoverAsync(IReadOnlyList<MediaLibraryTile> tiles, Control? anchor,
         QuickTagInitialFocus initialFocus, MediaSelectionTagServices services, string? scopeLabel = null,
@@ -672,4 +672,5 @@ public sealed partial class MediaPage
 internal sealed record MediaSelectionTagServices(Func<PrivateTagLoadSnapshot> Load,
     Func<string, IReadOnlyList<MediaTagSubject>, long?, CancellationToken, Task<PrivateTagCommit>> DefineAndSetMany,
     Func<TagId, IReadOnlyList<MediaTagSubject>, bool, long?, CancellationToken, Task<PrivateTagCommit>> SetMany,
-    Func<IReadOnlyList<MediaTagSubject>, bool>? AllowsWrite = null, DesktopSessionHost? Persons = null);
+    Func<IReadOnlyList<MediaTagSubject>, bool>? AllowsWrite = null, DesktopSessionHost? Persons = null,
+    DesktopSessionHost? BatchWriter = null);

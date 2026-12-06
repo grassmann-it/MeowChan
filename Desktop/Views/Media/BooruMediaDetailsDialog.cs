@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -23,8 +24,7 @@ namespace MeowChan.Desktop;
 /// <summary>
 /// The details of one downloaded Danbooru medium, shared by the media page and the gallery. Everything shown comes
 /// from the local catalog and the saved file: it never contacts the provider. The provider's rating and tags are
-/// shown as provider data, clearly apart from the user's own state; source tags are read-only and are never saved as
-/// private MeowChan tags.
+/// shown as provider data; a separate explicit action can copy selected claims to private tags.
 /// </summary>
 internal sealed class BooruMediaDetailsDialog : Window
 {
@@ -39,10 +39,14 @@ internal sealed class BooruMediaDetailsDialog : Window
     private readonly Func<bool>? _isSearchAvailable;
     private readonly Func<Window, Task<bool>>? _prepareSearch;
     private readonly List<ListBox> _tagLists = new();
+    private readonly Dictionary<ListBox, BooruPostClaimTagCategory> _tagCategories = new();
     private readonly TextBlock _tagStatus = new() { Name = "BooruSourceTagStatus", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly TextBlock _tagSelection = new() { Name = "BooruSourceTagSelection", TextWrapping = TextWrapping.Wrap };
     private readonly Button _copySelectedTags = new() { Name = "BooruCopySelectedTags", IsEnabled = false };
     private readonly Button _useAsSearchButton = new() { Name = "BooruUseAsSearch", IsEnabled = false };
+    private readonly Button _promoteTags = new() { Name = "BooruPromoteTags", IsEnabled = false };
+    private readonly Button _undoPromotion = new() { Name = "BooruUndoPromotion", IsVisible = false };
+    private bool _promotionBusy;
 
     /// <param name="fileLines">File name, size and checksum of the saved original, already formatted by the caller.</param>
     /// <param name="details">The catalog's data for the post, or null when the catalog cannot be read right now.</param>
@@ -56,7 +60,8 @@ internal sealed class BooruMediaDetailsDialog : Window
     internal BooruMediaDetailsDialog(string postId, IReadOnlyList<string> fileLines, BooruMediaDetails? details,
         Func<Uri, Task> open, Func<Uri, Task> copy, Func<string, Task> copyText, Func<string, (bool Opened, int? Limit)>? useAsSearch,
         Func<bool>? isSearchAvailable = null, Func<Window, Task<bool>>? prepareSearch = null, string? providerName = null,
-        Func<bool>? allowsContent = null)
+        Func<bool>? allowsContent = null,
+        Func<Window, IReadOnlyList<BooruPostClaimTag>, CancellationToken, Task<Func<CancellationToken, Task>?>>? promote = null)
     {
         _allowsContent = allowsContent;
         _open = open ?? throw new ArgumentNullException(nameof(open));
@@ -91,10 +96,10 @@ internal sealed class BooruMediaDetailsDialog : Window
                 Texts.T("booru.media.provider.note")));
             body.Children.Add(Section("BooruFindings", Texts.T("booru.media.findings.heading"), FindingLines(details),
                 Texts.T("booru.media.findings.note")));
-            body.Children.Add(new Border { Classes = { "workspace-section" }, Child = SourceTags(details) });
+            body.Children.Add(new Border { Classes = { "workspace-section" }, Child = SourceTags(details, promote) });
             AutomationProperties.SetLiveSetting(_tagStatus, AutomationLiveSetting.Polite);
         }
-        body.Children.Add(new Border { Classes = { "workspace-section" }, Child = OwnTags() });
+        body.Children.Add(new Border { Classes = { "workspace-section" }, Child = OwnTags(details is not null && promote is not null) });
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
 
         DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer: null), modal: true);
@@ -239,7 +244,8 @@ internal sealed class BooruMediaDetailsDialog : Window
         ? new[] { Texts.T("booru.media.findings.none") }
         : details.Findings.Select(FindingText);
 
-    private Control SourceTags(BooruMediaDetails details)
+    private Control SourceTags(BooruMediaDetails details,
+        Func<Window, IReadOnlyList<BooruPostClaimTag>, CancellationToken, Task<Func<CancellationToken, Task>?>>? promote)
     {
         StackPanel panel = new() { Name = "BooruSourceTags", Classes = { "workspace-section-header" } };
         TextBlock heading = new() { Text = Texts.T("booru.tags.sourceLabel"), TextWrapping = TextWrapping.Wrap };
@@ -263,6 +269,26 @@ internal sealed class BooruMediaDetailsDialog : Window
         WrapPanel actions = new() { Name = "BooruSourceTagActions", Classes = { "workspace-toolbar" } };
         actions.Children.Add(copyAll);
         actions.Children.Add(_copySelectedTags);
+        if (promote is not null)
+        {
+            _promoteTags.Content = Texts.T("tags.promotion.preview");
+            _undoPromotion.Content = Texts.T("tags.promotion.undo");
+            Func<CancellationToken, Task>? undo = null;
+            _promoteTags.Click += async (_, _) => await RunPromotionAsync(async token =>
+            {
+                var next = await promote(this, SelectedSourceTags(), token);
+                if (next is not null) undo = next;
+                _undoPromotion.IsVisible = undo is not null;
+            });
+            _undoPromotion.Click += async (_, _) => await RunPromotionAsync(async token =>
+            {
+                if (undo is not null) await undo(token);
+                undo = null;
+                _undoPromotion.IsVisible = false;
+            });
+            actions.Children.Add(_promoteTags);
+            actions.Children.Add(_undoPromotion);
+        }
         if (IsSearchActionAvailable())
         {
             _useAsSearchButton.Content = Texts.T("booru.media.tags.useAsSearch");
@@ -310,6 +336,7 @@ internal sealed class BooruMediaDetailsDialog : Window
                 await CopyTagsAsync(SelectedTagNames());
             };
             _tagLists.Add(list);
+            _tagCategories.Add(list, group.Key);
             panel.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { header, list } });
         }
         panel.Children.Add(Note("BooruSourceTagsNote", Texts.T("booru.media.sourceTags.note")));
@@ -329,13 +356,32 @@ internal sealed class BooruMediaDetailsDialog : Window
         ?? (e.Key == Key.C && e.KeyModifiers == KeyModifiers.Control);
 
     /// <summary>The marked source tags in the order the dialog lists them.</summary>
-    internal IReadOnlyList<string> SelectedTagNames() => _tagLists
-        .SelectMany(list => list.Items.OfType<ListBoxItem>().Where(item => item.IsSelected).Select(item => (string)item.Tag!)).ToArray();
+    internal IReadOnlyList<string> SelectedTagNames() => SelectedSourceTags().Select(tag => tag.Name).ToArray();
+
+    private BooruPostClaimTag[] SelectedSourceTags() => _tagLists.SelectMany(list => list.Items.OfType<ListBoxItem>()
+        .Where(item => item.IsSelected).Select(item => new BooruPostClaimTag((string)item.Tag!, _tagCategories[list]))).ToArray();
+
+    private async Task RunPromotionAsync(Func<CancellationToken, Task> run)
+    {
+        if (_promotionBusy || !RefreshContentBoundary()) return;
+        using var lifetime = new CancellationTokenSource();
+        void Stop(object? sender, EventArgs args) => lifetime.Cancel();
+        Closed += Stop;
+        _promotionBusy = true;
+        UpdateTagSelection();
+        try { SetFeedback(_tagStatus, null); await run(lifetime.Token); }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        { if (RefreshContentBoundary()) SetFeedback(_tagStatus, Texts.T(TagPromotionDialog.Error(error)), error: true); }
+        finally { Closed -= Stop; _promotionBusy = false; UpdateTagSelection(); }
+    }
 
     private void UpdateTagSelection()
     {
         int count = SelectedTagNames().Count;
         _copySelectedTags.IsEnabled = count > 0;
+        _promoteTags.IsEnabled = count > 0 && !_promotionBusy;
+        _undoPromotion.IsEnabled = !_promotionBusy;
         string? emptyReason = count == 0 ? Texts.T("booru.media.tags.search.none") : null;
         ToolTip.SetTip(_copySelectedTags, emptyReason);
         AutomationProperties.SetHelpText(_copySelectedTags, emptyReason);
@@ -420,13 +466,13 @@ internal sealed class BooruMediaDetailsDialog : Window
         }
     }
 
-    private static Control OwnTags()
+    private static Control OwnTags(bool canPromote)
     {
         StackPanel panel = new() { Name = "BooruOwnTags", Classes = { "workspace-field" } };
         TextBlock heading = new() { Text = Texts.T("booru.media.ownTags.heading"), TextWrapping = TextWrapping.Wrap };
         heading.Classes.Add("section-title");
         panel.Children.Add(heading);
-        panel.Children.Add(Note("BooruOwnTagsNote", Texts.T("booru.media.ownTags.unavailable")));
+        panel.Children.Add(Note("BooruOwnTagsNote", Texts.T(canPromote ? "tags.promotion.sourceHint" : "booru.media.ownTags.unavailable")));
         return panel;
     }
 

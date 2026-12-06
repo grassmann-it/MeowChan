@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -42,6 +43,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     private readonly Button _close = new() { Name = "MediaSelectionTagClose" };
     private readonly Button _performers = new() { Name = "MediaSelectionTagPerformers" };
     private readonly TagToggleSurface _surface;
+    private readonly CancellationTokenSource _lifetime = new();
     private bool _closed;
     private bool _openingPerformers;
     private readonly SourceTagSuggestions _sources = new();
@@ -147,15 +149,12 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     private async System.Threading.Tasks.Task AddTypedAsync()
     {
         string name = _input.Text ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(name)) return;
+        if (_closed || string.IsNullOrWhiteSpace(name)) return;
         // Several tags in one entry ("piss pee cute anal", quotes, commas), each through the alias table.
         TagEntry entry = TagEntryParser.Parse(name, _session.Snapshot);
         if (entry.TooMany) _session.Refuse("tags.entry.tooMany");
-        else if (TagEntryParser.IsPlain(entry, name)) await _session.AddAsync(name);
-        else if (entry.Invalid.Count > 0) await _session.AddAsync(entry.Invalid[0]);
-        // One undo takes back every tag of the entry (the dialog's one-step undo).
-        else await TagEntryParser.AddEachAsync(entry, text => _session.AddAsync(text), id => _session.AddExistingAsync(id), () => _session.MessageKey != null,
-            () => _session.LastChange, _session.ReplaceLastChange);
+        else if (TagEntryParser.IsPlain(entry, name)) await _session.AddAsync(name, _lifetime.Token);
+        else await _session.AddEntryAsync(entry, _lifetime.Token);
         // Keep a rejected draft for correction; clear it once it became a tag on the chosen files.
         if (_session.MessageKey == null && !_closed) _input.Text = string.Empty;
     }
@@ -174,10 +173,10 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
 
     private async void OnUndo(object? sender, RoutedEventArgs e)
     {
-        if (_session.LastChange is not { } change) return;
+        if (_closed || _session.LastChange is not { } change) return;
         try
         {
-            await _session.UndoAsync();
+            await _session.UndoAsync(_lifetime.Token);
             if (!_closed) _surface.FocusAfterUndo(change.Tag);
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "media.selection.tags.undo")) { /* Logged and shown. */ }
@@ -288,6 +287,8 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     {
         if (_closed) return;
         _closed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         _session.Updated -= OnSessionUpdated; Texts.Changed -= OnLanguageChanged;
         _input.TextChanged -= OnInputTextChanged;
         _input.Dispose(); _sources.End(); _surface.Dispose();
