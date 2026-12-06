@@ -145,8 +145,10 @@ public partial class PerformancePage : UserControl, IDisposable
     private void ApplyLanguage()
     {
         PerformanceTitle.Text = Texts.T("nav.performance");
-        PerformanceSubtitle.Text = Texts.T("perf.subtitle");
-        RecordingTrayHintText.Text = Texts.T("perf.recording.trayNote");
+        ToolTip.SetTip(PerformanceTitle, Texts.T("perf.subtitle"));
+        AutomationProperties.SetHelpText(PerformanceTitle, Texts.T("perf.subtitle"));
+        ToolTip.SetTip(RecordingSummaryText, Texts.T("perf.recording.trayNote"));
+        AutomationProperties.SetHelpText(RecordingSummaryText, Texts.T("perf.recording.trayNote"));
         WindowMaterialLoadHint.Text = Texts.T("perf.windowMaterial.hint");
         ExportTsvButton.Content = Texts.T("perf.export");
         CommandBindings.EnsureIconBeforeText(ExportTsvButton, "save");
@@ -464,6 +466,8 @@ public partial class PerformancePage : UserControl, IDisposable
         double width = e.NewSize.Width;
         bool narrowSummary = width < 720;
         PerformanceSummaryGrid.ColumnDefinitions = ColumnDefinitions.Parse(narrowSummary ? "*" : "*,Auto");
+        if (PerformanceSummaryGrid.RowDefinitions.Count != (narrowSummary ? 2 : 1))
+            PerformanceSummaryGrid.RowDefinitions = new RowDefinitions(narrowSummary ? "Auto,Auto" : "Auto");
         Grid.SetRow(PerformanceActions, narrowSummary ? 1 : 0);
         Grid.SetColumn(PerformanceActions, narrowSummary ? 0 : 1);
         PerformanceActions.HorizontalAlignment = narrowSummary

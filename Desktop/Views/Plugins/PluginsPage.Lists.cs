@@ -113,7 +113,6 @@ public partial class PluginsPage
         bool singlePaneDetail = sourceOverview ? _sourceListHidden : _narrow && _showDetails;
         C<WrapPanel>("PluginListTools").IsVisible = !singlePaneDetail;
         C<DockPanel>("PluginBulkActions").IsVisible = !singlePaneDetail && _bulkMode && ActiveList.Matches.Any(row => row.Marked);
-        C<TextBlock>("PluginsCount").IsVisible = _catalog != null || ActiveList == _sourceList && _sourceRows.Count > 0;
     }
 
     private bool CanUseLists() => !_ended && !_busy && !_sourceOperationBusy && !IsDiscardConfirmationOpen;
@@ -240,7 +239,7 @@ public partial class PluginsPage
     {
         if (_localizingList) return;
         var list = ActiveList;
-        var search = C<TextBox>("PluginListSearch");
+        var search = C<SearchBox>("PluginListSearch");
         search.PlaceholderText = Texts.T(list == _sourceList ? "plugins.list.searchSources" : "plugins.list.search");
         AutomationProperties.SetName(search, search.PlaceholderText);
         IReadOnlyList<PluginListRow> rows = list == PluginList ? _pluginRows ?? (IReadOnlyList<PluginListRow>)Array.Empty<PluginListRow>() : _sourceRows;
@@ -250,8 +249,10 @@ public partial class PluginsPage
         var matches = rows.Where(row => row.Matches(query, filter))
             .Select(row => row with { Marked = _bulkMode && _bulkMarks.Contains(row.Id), ShowMark = _bulkMode }).ToArray();
         list.Present(matches, filtered);
-        var count = C<TextBlock>("PluginsCount");
-        count.Text = Texts.T("plugins.list.results", matches.Length, rows.Count);
+        string? count = rows.Count > 0 ? Texts.T("plugins.list.results", matches.Length, rows.Count) : null;
+        search.ResultText = filtered && matches.Length > 0 ? count : null;
+        ToolTip.SetTip(search, count);
+        AutomationProperties.SetHelpText(search, count);
         FitListTools();
         C<TextBlock>("PluginsEmpty").Text = Texts.T(filtered ? "diagnostics.noMatch" : _catalog?.Entries.Count == 0 ? "plugins.noPlugins" : Filter switch
         { SourcesPluginsFilter.Sources => "plugins.emptySources", SourcesPluginsFilter.ImageFilters => "plugins.emptyFilters", _ => "plugins.empty" });

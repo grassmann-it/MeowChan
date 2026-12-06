@@ -356,12 +356,14 @@ public sealed class BooruSearchDestinationTests
                     AssertAligned(InPage(tabs).Left, InPage(resultTools).Left);
                     AssertAligned(InPage(toolbar).Right, InPage(help).Right);
                     AssertAligned(InPage(resultTools).Left, InPage(pager).Left);
-                    AssertAligned(InPage(resultTools).Left, InPage(resultLine).Left);
-                    AssertAligned(InPage(resultTools).Right, InPage(resultLine).Right);
+                    Assert.False(resultLine.IsEffectivelyVisible);
+                    Button position = Named<Button>("BooruResultPosition");
+                    Assert.True(position.IsEffectivelyVisible);
+                    Assert.Contains(BooruText.SearchStatus(page.Model.Search.View, false),
+                        Assert.IsType<string>(ToolTip.GetTip(position)));
                     AssertAligned(InPage(toolbar).Top, InPage(search).Top);
                     AssertAligned(gap, InPage(resultTools).Top - InPage(search).Bottom);
                     AssertAligned(gap, InPage(viewport).Top - InPage(resultTools).Bottom);
-                    AssertAligned(gap, InPage(resultLine).Top - InPage(viewport).Bottom);
 
                     Control previous = search;
                     foreach (Control action in new Control[] { watchers, privacy, more, help })

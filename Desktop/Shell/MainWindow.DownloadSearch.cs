@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -287,18 +288,13 @@ public partial class MainWindow
         Grid.SetColumn(summary, _downloadSearchOpen ? 1 : 0);
         Grid.SetColumnSpan(summary, _downloadSearchOpen ? 1 : 2);
         summary.MaxWidth = _downloadSearchOpen ? 220 : double.PositiveInfinity;
-        summary.Classes.Set("workspace-meta", true);
-        summary.Classes.Set("tnum", true);
+        summary.Margin = _downloadSearchOpen ? new Thickness(WorkspaceMetrics.Space8, 0, 0, 0) : default;
         bool current = DownloadResultsCurrent;
         string pending = current ? string.Empty : DownloadResultsPendingText;
-        summary.Text = !current ? pending + (textActive && !_downloadSearchOpen ? " · " + DownloadSearchText : string.Empty)
-            : textActive && !_downloadSearchOpen ? Texts.Count("downloads.searchActive", VisibleResultCount, VisibleResultCount, DownloadSearchText)
-            : Texts.Count("downloads.searchCount", VisibleResultCount);
-        ToolTip.SetTip(summary, summary.Text);
+        string? foldedQuery = textActive && !_downloadSearchOpen ? DownloadSearchText : null;
+        summary.Text = current ? foldedQuery : foldedQuery == null ? pending : pending + " · " + foldedQuery;
+        summary.IsVisible = !string.IsNullOrEmpty(summary.Text);
         AutomationProperties.SetName(summary, summary.Text);
-        DownloadsHeaderContext.Text = watchers
-            ? current ? Texts.Count("downloads.searchCount", VisibleResultCount) : pending
-            : summary.Text;
         bool boards = DownloadsTabs.SelectedIndex == 1;
         RefreshDownloadStatusFilterBar(watchers, boards, current);
         RefreshDownloadsFilterButton();
@@ -309,6 +305,10 @@ public partial class MainWindow
         // nor an absent/broken cache can establish a session count or a failed literal search.
         ThreadsTab.Header = current ? Texts.T("downloads.threadsCount", VisibleThreads.Count) : Texts.T("downloads.threads");
         BoardsTab.Header = current ? Texts.T("downloads.boardsCount", VisibleBoards.Count) : Texts.T("downloads.boards");
+        ToolTip.SetTip(ThreadsTab, current ? null : pending);
+        ToolTip.SetTip(BoardsTab, current ? null : pending);
+        AutomationProperties.SetHelpText(ThreadsTab, pending);
+        AutomationProperties.SetHelpText(BoardsTab, pending);
         bool threadsEmpty = _startupPreviewShown ? HistoricThreads.Count == 0 : VisibleThreads.Count == 0;
         bool boardsEmpty = VisibleBoards.Count == 0;
         ThreadsEmptyPanel.Title = current && threadsEmpty && !watchers && !boards

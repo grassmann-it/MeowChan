@@ -1290,6 +1290,7 @@ public partial class ArchivePage : UserControl
         Grid.SetColumn(ArchiveListPane, beside ? 0 : 2);
         ArchiveSplitter.IsVisible = listColumn;
         ArchiveReaderPane.IsVisible = _largeReader || !narrow || _showReader;
+        NotifyReaderWindowTitleChanged();
         ArchiveListPane.IsVisible = (!narrow || !_showReader) && !listOff;
         ArchiveThreads.IsVisible = _archiveLayout == "List";
         ArchiveThreadTable.IsVisible = _archiveLayout == "Table";

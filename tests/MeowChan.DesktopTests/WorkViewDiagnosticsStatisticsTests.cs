@@ -143,12 +143,11 @@ public sealed class WorkViewDiagnosticsStatisticsTests
         Assert.Equal(used.Length, used.Distinct().Count());
     }
 
-    // The Status container (SM2) owns only the status line and the segment bar; both stay in every view, the bar is the way
-    // between the segments (safety). The segments keep their own pages' rows; the footer has one Status destination.
+    // The segment bar is required in every view; the footer has one Status destination.
     [Fact]
-    public void TheStatusContainerOwnsOnlyItsLineAndTheSegmentBar()
+    public void TheStatusContainerOwnsTheSegmentBar()
     {
-        Assert.Equal(["status.segments", "status.strip"], Rows(WorkViewPage.Status).Select(entry => entry.Id).Order().ToArray());
+        Assert.Equal(["status.segments"], Rows(WorkViewPage.Status).Select(entry => entry.Id).Order().ToArray());
         Assert.All(Rows(WorkViewPage.Status), entry => Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Required, entry.For(view))));
         Assert.True(WorkViewPolicy.Get("status.segments").Safety);
         Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], PresenceOf("shell.footer.status"));

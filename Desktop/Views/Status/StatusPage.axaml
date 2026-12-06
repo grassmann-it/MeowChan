@@ -17,8 +17,6 @@
                    AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
                    AutomationProperties.Name="{Binding #StatusPageHeader.PageName}" Text="{Binding #StatusPageHeader.PageName}" />
         <controls:PageHeader x:Name="StatusPageHeader" Classes="page-header-toolbar" MaxHeight="36" Margin="{DynamicResource Workspace.Inset.PageHeader}">
-            <controls:TrimTipTextBlock x:Name="StatusStrip" wv:WorkViewElement.Id="status.strip" controls:PageHeader.Role="Context"
-                                       Classes="workspace-meta tnum" VerticalAlignment="Center" />
             <TabControl x:Name="StatusSegments" wv:WorkViewElement.Id="status.segments" controls:PageHeader.Role="Actions"
                         Classes="workspace-tab-headers" Padding="0" VerticalAlignment="Center" SelectionChanged="OnSegmentSelectionChanged">
                 <TabItem x:Name="StatisticsSegmentTab" Header="Statistics" />

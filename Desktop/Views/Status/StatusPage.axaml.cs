@@ -16,7 +16,7 @@ namespace MeowChan;
 internal enum StatusSegment { Statistics, Diagnostics, Performance }
 
 /// <summary>
-/// The Status page: a thin container for the statistics, diagnostics and live performance monitor. It shows one shared status line, the segment bar and a page menu; the segments themselves are <see cref="StatisticsPage"/>,
+/// The Status page shows the segment bar and a page menu with the shared status summary. The segments themselves are <see cref="StatisticsPage"/>,
 /// <see cref="DiagnosticsPage"/> and <see cref="PerformancePage"/>, which the window builds, feeds and hands over
 /// (<see cref="AttachStatistics"/>, <see cref="AttachDiagnostics"/>, <see cref="AttachPerformance"/>).
 /// The page owns no timer and holds no claim: which segment shows is the window's choice (<see cref="ShowSegment"/>),
@@ -45,7 +45,6 @@ public partial class StatusPage : UserControl
     public StatusPage()
     {
         InitializeComponent();
-        StatusStrip.AlwaysTip = true;
         var menu = new MenuFlyout { Items = { _copySummary }, Placement = PlacementMode.BottomEdgeAlignedRight };
         PopupToggle.BindFlyout(StatusMoreButton, menu);
         StatusMoreButton.Focusable = true;
@@ -85,7 +84,7 @@ public partial class StatusPage : UserControl
     internal ContentControl StatisticsHost => StatisticsPageHost;
     internal ContentControl DiagnosticsHost => DiagnosticsPageHost;
     internal ContentControl PerformanceHost => PerformancePageHost;
-    internal string StripText => StatusStrip.Text ?? string.Empty;
+    internal string StripText => _strip ?? string.Empty;
 
     internal void AttachStatistics(StatisticsPage page)
     {
@@ -119,7 +118,7 @@ public partial class StatusPage : UserControl
     {
         _statisticsAvailable = available;
         if (StatisticsSegmentTab.IsEnabled != available) StatisticsSegmentTab.IsEnabled = available;
-        ApplyStatisticsUnavailableReason();
+        ApplyStatisticsHelp();
     }
 
     /// <summary>The live performance segment needs a restored session; before that only Diagnostics can be chosen.</summary>
@@ -127,7 +126,7 @@ public partial class StatusPage : UserControl
     {
         _performanceAvailable = available;
         if (PerformanceSegmentTab.IsEnabled != available) PerformanceSegmentTab.IsEnabled = available;
-        ApplyPerformanceUnavailableReason();
+        ApplyPerformanceHelp();
     }
 
     /// <summary>The counts of the session projection: active and waiting transfers, current problems (the diagnostics count).</summary>
@@ -181,25 +180,24 @@ public partial class StatusPage : UserControl
         string text = _counts is { } counts ? ComposeStrip(counts.Active, counts.Waiting, counts.Problems, _rates) : string.Empty;
         if (string.Equals(text, _strip, StringComparison.Ordinal)) return;
         _strip = text;
-        StatusStrip.Text = text;
-        StatusStrip.IsVisible = text.Length > 0;
-        AutomationProperties.SetName(StatusStrip, text);
-        ToolTip.SetTip(StatusStrip, text.Length > 0 ? text : null);
+        string name = Texts.T("workview.pageActions", StatusPageHeader.PageName);
+        ToolTip.SetTip(StatusMoreButton, text.Length > 0 ? name + Environment.NewLine + text : name);
+        AutomationProperties.SetHelpText(StatusMoreButton, text);
         _copySummary.IsEnabled = text.Length > 0;
     }
 
-    // A segment that cannot be chosen says why: tooltip (also on the disabled tab) and help text, only while it is unavailable.
-    private void ApplyStatisticsUnavailableReason()
+    // Each tab carries its segment description or the reason the segment is unavailable.
+    private void ApplyStatisticsHelp()
     {
-        string? reason = _statisticsAvailable ? null : Texts.T("status.statisticsUnavailable");
+        string reason = Texts.T(_statisticsAvailable ? "stats.subtitle" : "status.statisticsUnavailable");
         ToolTip.SetTip(StatisticsSegmentTab, reason);
         ToolTip.SetShowOnDisabled(StatisticsSegmentTab, true);
         AutomationProperties.SetHelpText(StatisticsSegmentTab, reason);
     }
 
-    private void ApplyPerformanceUnavailableReason()
+    private void ApplyPerformanceHelp()
     {
-        string? reason = _performanceAvailable ? null : Texts.T("status.performanceUnavailable");
+        string reason = Texts.T(_performanceAvailable ? "perf.subtitle" : "status.performanceUnavailable");
         ToolTip.SetTip(PerformanceSegmentTab, reason);
         ToolTip.SetShowOnDisabled(PerformanceSegmentTab, true);
         AutomationProperties.SetHelpText(PerformanceSegmentTab, reason);
@@ -229,8 +227,8 @@ public partial class StatusPage : UserControl
         _copySummary.Header = Texts.T("status.copySummary");
         AutomationProperties.SetName(StatusSegments, Texts.T("status.segments"));
         ApplySegmentHeaders();
-        ApplyStatisticsUnavailableReason();
-        ApplyPerformanceUnavailableReason();
+        ApplyStatisticsHelp();
+        ApplyPerformanceHelp();
         _strip = null;
         RenderStrip();
     }

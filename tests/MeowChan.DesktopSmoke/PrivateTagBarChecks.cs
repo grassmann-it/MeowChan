@@ -831,7 +831,7 @@ internal static partial class PrivateTagBarChecks
         // AP2 makes it the SHA-256 scope of the reader find bar (empty draft opens the dialog idle).
         Button hash = UnifiedSearchEntry.ReaderScope(page, MeowChan.Desktop.Controls.SearchScope.Sha256);
         Require(hash.IsEffectivelyEnabled && Equals(hash.Content, Texts.T("archive.search"))
-            && f.C<TextBlock>("ReaderFindStatus").Text == Texts.T("search.scope.hash.hint"), "Hash search scope is missing or disabled.");
+            && Equals(ToolTip.GetTip(f.C<TextBox>("ReaderHashQuery")), Texts.T("search.scope.hash.hint")), "Hash search scope is missing or disabled.");
         f.Click(hash);
         await UntilAsync(() => page.MediaHashSearchWindow?.IsVisible == true);
         Require(!hash.IsEffectivelyEnabled && !f.C<Button>("ReaderTagManage").IsEffectivelyEnabled, "A second dialog could be opened over the hash search.");

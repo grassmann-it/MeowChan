@@ -240,12 +240,14 @@ public partial class ArchivePage
         ArchiveHashQuery.IsVisible = archive == SearchScope.Sha256;
         ArchiveScopedBox.ScopeChip = ArchiveSearchScope; // the chip sits inside the shown field (S5)
         string archiveHint = ScopeHint(archive, _archiveHashRejected);
-        ArchiveSearchScopeHint.Text = archiveHint;
-        ArchiveSearchScopeHint.IsVisible = archiveHint.Length > 0;
-        // One line in the narrow search column (A4); a refused hash draft wraps so its reason stays readable.
+        ArchiveSearchScope.FieldHelpNote = archiveHint;
+        if (archive != SearchScope.Text) ToolTip.SetTip(ArchiveScopedBox, archiveHint);
+        bool showArchiveHint = archive == SearchScope.Sha256 && (_archiveHashRejected || !CanRunArchiveScope);
+        ArchiveSearchScopeHint.Text = showArchiveHint ? archiveHint : null;
+        ArchiveSearchScopeHint.IsVisible = showArchiveHint;
         ArchiveSearchScopeHint.TextWrapping = archive == SearchScope.Sha256 && _archiveHashRejected
             ? Avalonia.Media.TextWrapping.Wrap : Avalonia.Media.TextWrapping.NoWrap;
-        ToolTip.SetTip(ArchiveSearchScopeHint, archiveHint.Length > 0 ? archiveHint : null);
+        ToolTip.SetTip(ArchiveSearchScopeHint, ArchiveSearchScopeHint.Text);
         ArchiveSearchScopeHint.Classes.Set("workspace-error", archive == SearchScope.Sha256 && _archiveHashRejected);
         ArchiveSearchScopeHint.Classes.Set("muted", !(archive == SearchScope.Sha256 && _archiveHashRejected));
         if (archive != SearchScope.Text) SearchArchiveButton.IsEnabled = CanRunArchiveScope;
@@ -255,15 +257,19 @@ public partial class ArchivePage
         ReaderFilenameQuery.IsVisible = reader == SearchScope.FileName;
         ReaderHashQuery.IsVisible = reader == SearchScope.Sha256;
         ReaderScopedBox.ScopeChip = ReaderFindScope;
+        string readerHint = ScopeHint(reader, _readerHashRejected);
+        ReaderFindScope.FieldHelpNote = readerHint;
         ReaderFindNavigation.IsVisible = text;
         ReaderFindSearch.IsVisible = !text;
         ReaderFindSearch.IsEnabled = !text && CanRunReaderScope;
         if (!text)
         {
             ReaderFindRetry.IsVisible = false;
-            ReaderFindStatus.Text = ScopeHint(reader, _readerHashRejected);
+            ToolTip.SetTip(ReaderScopedBox, readerHint);
+            ReaderFindStatus.Text = reader == SearchScope.Sha256 && (_readerHashRejected || !CanRunReaderScope) ? readerHint : null;
             ReaderFindStatus.Classes.Set("workspace-error", reader == SearchScope.Sha256 && _readerHashRejected);
             ReaderFindExcerpt.Inlines?.Clear();
+            ReaderFindExcerpt.IsVisible = false;
         }
         else ReaderFindStatus.Classes.Set("workspace-error", false);
         ReaderFindStatus.IsVisible = !string.IsNullOrEmpty(ReaderFindStatus.Text);

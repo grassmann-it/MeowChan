@@ -143,7 +143,8 @@ internal static class UnifiedSearchChecks
         SearchBox archiveFile = C<SearchBox>(page, "ArchiveFilenameQuery");
         Require(archiveChip.Scope == SearchScope.FileName && archiveFile.IsEffectivelyVisible && !C<SearchBox>(page, "ArchiveSearchText").IsEffectivelyVisible
             && ReferenceEquals(archiveFile.ScopeChip, archiveChip) && ReferenceEquals(archiveFile.InnerLeftContent, archiveChip)
-            && C<TextBlock>(page, "ArchiveSearchScopeHint").Text == Texts.T("search.scope.filename.hint") && C<Button>(page, "SearchArchiveButton").IsEnabled,
+            && !C<TextBlock>(page, "ArchiveSearchScopeHint").IsVisible
+            && Equals(ToolTip.GetTip(archiveFile), Texts.T("search.scope.filename.hint")) && C<Button>(page, "SearchArchiveButton").IsEnabled,
             "File name scope did not swap the box, hint and Search action.");
         archiveFile.Text = "lamp_0";
         await SettleAsync(window);
@@ -178,7 +179,8 @@ internal static class UnifiedSearchChecks
         Program.CaptureWindow(window, $"smoke-unified-search-reader-hash-invalid-{theme}.png");
         hash.Text = new string('a', 64);
         await SettleAsync(window);
-        Require(C<TextBlock>(page, "ReaderFindStatus").Text == Texts.T("search.scope.hash.hint"), "Editing did not clear the refused-draft message.");
+        Require(!C<StackPanel>(page, "ReaderFindDetails").IsVisible && Equals(ToolTip.GetTip(hash), Texts.T("search.scope.hash.hint")),
+            "Editing did not clear the refused-draft message or lost the hash scope explanation.");
         Press(hash, Avalonia.Input.Key.Enter);
         await WaitAsync(() => page.MediaHashSearchWindow is { IsVisible: true });
         MediaHashSearchDialog hashDialog = page.MediaHashSearchWindow!;

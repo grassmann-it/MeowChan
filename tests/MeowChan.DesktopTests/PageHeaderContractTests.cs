@@ -267,7 +267,7 @@ public sealed class PageHeaderContractTests
         Assert.Equal("36", (string?)header.Attribute("MaxHeight"));
         Assert.Null(header.Attribute("StackBelowWidth"));
         Assert.Null(header.Attribute("ColumnDefinitions"));
-        Assert.Equal(hasActions ? new[] { "Context", "Actions", "More" } : new[] { "Context", "More" },
+        Assert.Equal(hasActions ? new[] { "Actions", "More" } : new[] { "More" },
             header.Elements().Select(child => (string?)child.Attribute(XName.Get("PageHeader.Role", ControlsNs))).ToArray());
         foreach (XElement child in header.Elements())
             Assert.DoesNotContain(child.Attributes(), a => a.Name.LocalName is "Grid.Row" or "Grid.Column" or "Grid.RowSpan" or "Grid.ColumnSpan");
@@ -275,12 +275,12 @@ public sealed class PageHeaderContractTests
     }
 
     [Fact]
-    public void TheArchiveHeaderHasContextActionsAndOneMoreSlot()
+    public void TheArchiveHeaderHasActionsAndOneMoreSlot()
     {
         XElement header = Assert.Single(XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Descendants(),
             e => (string?)e.Attribute(X + "Name") == "ArchivePageHeader");
         Assert.Equal(XName.Get("PageHeader", ControlsNs), header.Name);
-        Assert.Equal(new[] { "Context", "Actions", "More" }, header.Elements()
+        Assert.Equal(new[] { "Actions", "More" }, header.Elements()
             .Select(child => child.Attributes().Single(attribute => attribute.Name.LocalName == "PageHeader.Role").Value));
         Assert.DoesNotContain(header.Descendants(), child => (string?)child.Attribute("Tag") is "nav.archive" or "archive.description");
         XElement bar = Assert.Single(header.Elements(), e => (string?)e.Attribute(X + "Name") == "ArchiveHeaderActions");
@@ -414,7 +414,7 @@ public sealed class PageHeaderContractTests
         });
 
     [Fact]
-    public void TaggingShowsProgressForALoadedEmptyQueueButNotBeforeLoading() =>
+    public void TaggingShowsTheEmptyStateWithoutAZeroProgressLine() =>
         WithTaggingPage(640, async (_, page, window) =>
         {
             DockPanel progress = Assert.IsAssignableFrom<DockPanel>(page.ProgressText.Parent);
@@ -430,8 +430,7 @@ public sealed class PageHeaderContractTests
             Assert.False(page.ErrorPanel.IsEffectivelyVisible);
             Assert.True(page.EmptyText.IsEffectivelyVisible);
             Assert.Equal(Texts.T("tagging.page.empty.queue"), page.EmptyText.Text);
-            Assert.True(progress.IsEffectivelyVisible);
-            Assert.Equal(Texts.T("tagging.page.progress.reviewed", 0, 0), page.ProgressText.Text);
+            Assert.False(progress.IsEffectivelyVisible);
         });
 
     private static void WithTaggingPage(double width, Func<DesktopSessionHost, TaggingPage, Window, Task> exercise) => BooruComponentDispatcher.Run(async () =>
@@ -512,19 +511,14 @@ public sealed class PageHeaderContractTests
                 window.Show();
                 LayoutAtWidth(window, page, width);
                 var header = page.FindControl<PageHeader>("PluginsPageHeader")!;
-                var context = page.FindControl<TrimTipTextBlock>("PluginsCount")!;
                 var search = page.FindControl<TextBox>("PluginListSearch")!;
                 var more = page.FindControl<Button>("PluginsMoreButton")!;
-                string full = string.Join(" · ", Enumerable.Repeat("812 results", 80));
-                context.IsVisible = true;
-                context.Text = full;
-                LayoutAtWidth(window, page, width);
 
                 Assert.False(header.IsStacked);
                 Assert.InRange(header.Bounds.Height, 1, 36);
                 Assert.Equal(header.Bounds.Width, BoundsWithin(more, header).Right, precision: 0);
-                Assert.True(context.IsTrimmed);
-                Assert.Equal(full, ToolTip.GetTip(context));
+                Assert.DoesNotContain(header.Children, child => PageHeader.GetRole(child) == PageHeaderRole.Context);
+                Assert.Null(Assert.IsType<SearchBox>(search).ResultText);
                 Assert.True(BoundsWithin(search, page).Top >= BoundsWithin(header, page).Bottom + 7);
                 Assert.Contains(Texts.T("nav.sources"), AutomationProperties.GetName(more));
                 Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("nav.sources"));

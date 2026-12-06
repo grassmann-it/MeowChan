@@ -156,19 +156,19 @@ public partial class AboutWindow : Window
         ToolTip.SetShowOnDisabled(OpenLogFolderButton, true);
         if (logAvailable) OpenLogFolderButton.ClearValue(ToolTip.TipProperty);
         else ToolTip.SetTip(OpenLogFolderButton, Texts.T("diagnostics.openLogFolder.unavailable"));
-        TaglineText.Text = Texts.T("shell.subtitle");
         DescriptionText.Text = Texts.T("about.description");
-        AuthorText.Text = Texts.T("about.author");
+        ToolTip.SetTip(DescriptionText, Texts.T("shell.subtitle"));
+        AutomationProperties.SetHelpText(DescriptionText, Texts.T("shell.subtitle"));
         ProjectLink.Content = Texts.T("about.project");
         UserGuideLink.Content = Texts.T("help.userGuide");
         UserGuideLink.Tag = HelpGuide.Address;
         AutomationProperties.SetName(UserGuideLink, Texts.T("help.userGuide"));
         AuthorLink.Content = Texts.T("about.authorLink");
+        ToolTip.SetTip(AuthorLink, Texts.T("about.author"));
+        AutomationProperties.SetHelpText(AuthorLink, Texts.T("about.author"));
         SupportTitle.Text = Texts.T("about.supportTitle");
-        SupportDescription.Text = Texts.T("about.supportDescription");
         DonationLink.Content = Texts.T("about.donate");
         CommunityTitle.Text = Texts.T("about.communityTitle");
-        CommunityDescription.Text = Texts.T("about.communityDescription");
         ContributeLink.Content = Texts.T("about.contribute");
         ReportIssueLink.Content = Texts.T("about.reportIssue");
         TranslationLink.Content = Texts.T("about.translation");
@@ -352,10 +352,14 @@ public partial class AboutWindow : Window
     private void UpdateLicenseHint()
     {
         bool failed = !_loadingLegal && _legal?.Error != null;
+        string hint = Texts.T("about.licenseHint");
+        ToolTip.SetTip(LicenseList, hint);
+        AutomationProperties.SetHelpText(LicenseList, hint);
         LicenseHintText.Text = _loadingLegal ? Texts.T("about.licenseLoading")
             : _legal?.Error is { } error ? Texts.T("about.licenseReadFailed",
                 error.Key is { } key ? Texts.T(key) : error.Detail)
-            : Texts.T(_legal != null && LicenseList.ItemCount == 0 ? "about.licenseEmpty" : "about.licenseHint");
+            : _legal != null && LicenseList.ItemCount == 0 ? Texts.T("about.licenseEmpty") : null;
+        LicenseFeedback.IsVisible = !string.IsNullOrEmpty(LicenseHintText.Text);
         LicenseHintText.Classes.Set("workspace-error", failed);
         LicenseHintText.Classes.Set("workspace-help", !failed);
         LicenseRetryButton.IsVisible = failed;
@@ -532,11 +536,10 @@ public partial class AboutWindow : Window
         if (_updates == null) return;
         UpdateView view = _updates.View;
         UpdatesTitle.Text = Texts.T("updates.title");
-        Func<string, string>? describeCheck = null;
-        if (view.EnvironmentDisabled) describeCheck = _ => UpdatePresentation.Status(view);
         CommandBindings.ApplyLabeled(CheckUpdatesButton, "updates.check",
             Texts.T(view.IsChecking ? "updates.checking" : "updates.check"),
-            describe: describeCheck);
+            describe: label => (view.EnvironmentDisabled ? UpdatePresentation.Status(view) : label)
+                + Environment.NewLine + Texts.T("updates.privacy"));
         ToolTip.SetShowOnDisabled(CheckUpdatesButton, true);
         CheckUpdatesButton.IsEnabled = !view.IsChecking && !view.EnvironmentDisabled;
         UpdateStatusText.Text = UpdatePresentation.Status(view);
@@ -544,6 +547,7 @@ public partial class AboutWindow : Window
         UpdateStatusText.Classes.Set("workspace-error", view.ManualResult?.Status == UpdateCheckStatus.Failed);
         LastUpdateCheckText.Text = view.LastCheckedUtc is { } checkedAt
             ? Texts.T("updates.lastChecked", TimestampText.Detail(checkedAt)) : string.Empty;
+        LastUpdateCheckText.IsVisible = view.LastCheckedUtc != null;
         UpdateActions.IsVisible = view.Update != null && !view.EnvironmentDisabled;
         AvailableUpdateText.IsVisible = UpdateActions.IsVisible;
         AvailableUpdateText.Text = view.Update is { } available ? Texts.T("updates.available", available.Version) : string.Empty;
@@ -556,12 +560,12 @@ public partial class AboutWindow : Window
         AutomationProperties.SetHelpText(UpdateReleaseButton, releaseUri ?? string.Empty);
         UpdateDownloadButton.Content = Texts.T("updates.download");
         CommandBindings.EnsureIconBeforeText(UpdateDownloadButton, "download");
-        ToolTip.SetTip(UpdateDownloadButton, downloadUri);
-        AutomationProperties.SetHelpText(UpdateDownloadButton, downloadUri ?? string.Empty);
+        string browserHint = Texts.T("updates.browserOnly");
+        string downloadHelp = downloadUri != null ? browserHint + Environment.NewLine + downloadUri : browserHint;
+        ToolTip.SetTip(UpdateDownloadButton, downloadHelp);
+        AutomationProperties.SetHelpText(UpdateDownloadButton, downloadHelp);
         SkipUpdateButton.Content = Texts.T("updates.skip");
         CommandBindings.EnsureIconBeforeText(SkipUpdateButton, "skip-forward");
-        UpdateBrowserHint.Text = Texts.T("updates.browserOnly");
-        UpdatePrivacyText.Text = Texts.T("updates.privacy");
         UpdateActionErrorText.Text = _updateActionFailed ? Texts.T("updates.error.skip") : string.Empty;
     }
 

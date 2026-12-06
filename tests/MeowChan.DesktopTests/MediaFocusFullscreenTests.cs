@@ -171,6 +171,13 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         const string expectedCounts = "1 medium in 1 thread";
         Assert.True(status.IsEffectivelyVisible && counts.IsEffectivelyVisible && counts.Bounds.Width > 0);
         Assert.StartsWith(expectedCounts, counts.Text!);
+        Assert.False(context.IsEffectivelyVisible);
+        page.ApplyLayout(page.PageLayout with { StatusLine = false }, save: false);
+        window.UpdateLayout();
+        Assert.False(status.IsEffectivelyVisible);
+        Assert.True(context.IsEffectivelyVisible);
+        Assert.Equal(Texts.Count("media.count.media", 1), context.Text);
+        page.ApplyLayout(page.PageLayout with { StatusLine = true }, save: false);
         page.Grid.SelectedIndex = 0;
         var changes = new List<bool>();
         page.FocusModeChanged += on =>
@@ -208,7 +215,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         void AssertPage(bool focused)
         {
             Assert.Equal(!focused, titleBar.IsEffectivelyVisible);
-            Assert.Equal(!focused, context.IsEffectivelyVisible);
+            Assert.False(context.IsEffectivelyVisible);
             Assert.Equal(Texts.T("nav.media"), AutomationProperties.GetName(heading));
             Assert.Equal(1, AutomationProperties.GetHeadingLevel(heading));
             Assert.True(heading.IsEffectivelyVisible);

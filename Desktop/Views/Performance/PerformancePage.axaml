@@ -11,18 +11,14 @@
                 <StackPanel x:Name="PerformanceHeader" Classes="workspace-page-header">
                     <TextBlock x:Name="PerformanceTitle" Classes="page-title workspace-plain-page-title"
                                AutomationProperties.HeadingLevel="1" Text="Performance" />
-                    <TextBlock x:Name="PerformanceSubtitle" Classes="muted" TextWrapping="Wrap" />
                 </StackPanel>
 
                 <!-- Recording status summary + TSV Export & Clear toolbar -->
                 <Border x:Name="PerformanceSummaryBar" Classes="workspace-section">
-                    <Grid x:Name="PerformanceSummaryGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.8}">
+                    <Grid x:Name="PerformanceSummaryGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" RowSpacing="{StaticResource Workspace.Space.8}">
                         <Grid x:Name="PerformanceSummaryTextBlock" Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
                             <ContentControl x:Name="SummaryIcon" Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
-                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.2}">
-                                <TextBlock x:Name="RecordingSummaryText" TextWrapping="Wrap" FontFeatures="tnum" />
-                                <TextBlock x:Name="RecordingTrayHintText" Classes="workspace-meta" TextWrapping="Wrap" />
-                            </StackPanel>
+                            <TextBlock x:Name="RecordingSummaryText" Grid.Column="1" TextWrapping="Wrap" FontFeatures="tnum" />
                         </Grid>
                         <WrapPanel x:Name="PerformanceActions" Grid.Row="0" Grid.Column="1" Classes="workspace-toolbar" VerticalAlignment="Center" HorizontalAlignment="Right">
                             <Button x:Name="ExportTsvButton" Classes="bar-flat" Click="OnExportTsvClick" />

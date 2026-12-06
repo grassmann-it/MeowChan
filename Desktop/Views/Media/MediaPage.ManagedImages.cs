@@ -22,7 +22,7 @@ public sealed partial class MediaPage
     private readonly PageHeader _mediaTitleBar = new() { Name = "MediaTitleBar", MaxHeight = 36, Classes = { PageHeader.ToolbarHeaderClass } };
     private readonly TrimTipTextBlock _mediaHeaderContext = new()
     {
-        Name = "MediaHeaderContext", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center
+        Name = "MediaHeaderContext", Classes = { "workspace-meta", "tnum" }, VerticalAlignment = VerticalAlignment.Center, IsVisible = false
     };
     private readonly StackPanel _mediaHeaderActions = new()
     {
@@ -127,8 +127,8 @@ public sealed partial class MediaPage
     private void UpdateMediaHeaderContext()
     {
         int selected = _grid.Selection.Count;
-        _mediaHeaderContext.Text = selected > 0 ? MediaLibraryCatalog.SelectionCount(selected)
-            : _snapshot == null ? _status.Text
+        _mediaHeaderContext.IsVisible = selected == 0 && !_statusContext.IsVisible && _snapshot != null && _shown.Count > 0;
+        _mediaHeaderContext.Text = !_mediaHeaderContext.IsVisible ? null
             : _filterActive && !_filterFailed ? CountPhrases.MediaFilterSummary(_shown.Count, _unfiltered)
             : Texts.Count("media.count.media", _shown.Count);
     }

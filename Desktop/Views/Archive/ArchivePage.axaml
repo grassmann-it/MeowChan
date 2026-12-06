@@ -87,8 +87,6 @@
                    AutomationProperties.Name="{Binding #ArchivePageHeader.PageName}"
                    Text="{Binding #ArchivePageHeader.PageName}" />
         <controls:PageHeader x:Name="ArchivePageHeader" Classes="page-header-toolbar" MaxHeight="36">
-            <controls:TrimTipTextBlock x:Name="ArchiveHeaderContext" controls:PageHeader.Role="Context"
-                                       Classes="workspace-meta tnum" VerticalAlignment="Center" />
             <desktop:ActionToolBar x:Name="ArchiveHeaderActions" AutomationProperties.AutomationId="ArchiveHeaderActions"
                                    controls:PageHeader.Role="Actions" VerticalAlignment="Center">
                 <Button x:Name="ArchivePostLinkOpen" AutomationProperties.AutomationId="ArchivePostLinkOpen" wv:WorkViewElement.Id="archive.header.post-link"
@@ -338,7 +336,6 @@
                         <!-- Same pattern as the empty Downloads list: centred, one sentence, one primary next step. -->
                         <controls:WorkspaceEmptyState x:Name="ArchiveEmptyState" Grid.Row="1" IsVisible="False">
                             <TextBlock x:Name="ArchiveEmpty" Classes="workspace-empty-text" />
-                            <TextBlock x:Name="ArchiveEmptyDescription" Tag="archive.description" Classes="workspace-empty-text localized" />
                             <Button x:Name="ArchiveGoDownloads" HorizontalAlignment="Center" Click="OnGoDownloadsClick" />
                             <Button x:Name="ArchiveResetFilters" HorizontalAlignment="Center" Click="OnResetArchiveFiltersClick" />
                             <Button x:Name="ArchiveEmptySearchInMedia" HorizontalAlignment="Center" IsVisible="False" Click="OnEmptySearchInMediaClick" />
@@ -384,7 +381,7 @@
                         <!-- Narrow-window sweep: the thread title trims beside the ways back; trimmed, its full text is the tooltip (TrimTipTextBlock). -->
                         <controls:ReaderHeaderDetails ClipToBounds="True">
                             <controls:TrimTipTextBlock x:Name="ArchiveReaderTitle" Classes="section-title" VerticalAlignment="Center" />
-                            <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0">
+                            <DockPanel x:Name="ReaderHeaderMetadataLine" LastChildFill="False" VerticalAlignment="Center" ClipToBounds="True" Margin="8,0,0,0" IsVisible="False">
                                 <TextBlock x:Name="ArchiveReaderStatus" wv:WorkViewElement.Id="reader.status.capture"
                                            Classes="workspace-meta tnum" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                 <DockPanel x:Name="ReaderStatusLine" LastChildFill="False" ClipToBounds="True">
@@ -1014,14 +1011,22 @@
                                         <TextBox x:Name="ReaderFindAuthor" AutomationProperties.AutomationId="ReaderFindAuthor" MinWidth="130" MaxWidth="200" MaxLength="64" VerticalAlignment="Center" />
                                         <Button x:Name="ReaderFindFilterReset" Classes="link" AutomationProperties.AutomationId="ReaderFindFilterReset" IsVisible="False" Click="OnThreadFindResetFilters" VerticalAlignment="Center" />
                                     </WrapPanel>
-                                </StackPanel>
-                                <StackPanel x:Name="ReaderFindDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
-                                    <TextBlock x:Name="ReaderFindStatus" Classes="workspace-meta" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                    <controls:SearchCarryOffer x:Name="ReaderFindCarryOffer" />
-                                    <ListBox x:Name="ReaderFindResults" AutomationProperties.AutomationId="ReaderFindResults"
-                                             MaxHeight="180" IsVisible="False" Focusable="True" IsTabStop="False"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
-                                    <TextBlock x:Name="ReaderFindExcerpt" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="ReaderFindDetails" Spacing="{StaticResource Workspace.Space.4}">
+                                        <StackPanel.IsVisible>
+                                            <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                                                <Binding Path="IsVisible" ElementName="ReaderFindStatus" />
+                                                <Binding Path="IsVisible" ElementName="ReaderFindCarryOffer" />
+                                                <Binding Path="IsVisible" ElementName="ReaderFindResults" />
+                                                <Binding Path="IsVisible" ElementName="ReaderFindExcerpt" />
+                                            </MultiBinding>
+                                        </StackPanel.IsVisible>
+                                        <TextBlock x:Name="ReaderFindStatus" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+                                        <controls:SearchCarryOffer x:Name="ReaderFindCarryOffer" />
+                                        <ListBox x:Name="ReaderFindResults" AutomationProperties.AutomationId="ReaderFindResults"
+                                                 MaxHeight="180" IsVisible="False" Focusable="True" IsTabStop="False"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                                        <TextBlock x:Name="ReaderFindExcerpt" TextWrapping="Wrap" IsVisible="False" />
+                                    </StackPanel>
                                 </StackPanel>
                             </StackPanel>
                             <controls:PanelCloseButton x:Name="ReaderFindClose" Grid.Column="1" VerticalAlignment="Top"

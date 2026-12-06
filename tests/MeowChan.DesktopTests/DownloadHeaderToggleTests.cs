@@ -204,6 +204,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         TextBox url = fixture.Find<TextBox>("UrlInput");
         Button add = fixture.Find<Button>("AddUrlButton");
         Button menu = fixture.Find<Button>("DownloadsIntakeMenuButton");
+        Button pageMenu = fixture.Find<Button>("DownloadsPageMenuButton");
         url.Text = "not a URL";
         Click(fixture, add);
         Button status = fixture.Find<Button>("AdmissionStatusButton");
@@ -213,7 +214,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         fixture.Layout();
 
         Assert.InRange(window.Bounds.Width, width - 1, width + 1);
-        Assert.All(new Control[] { url, add, menu, status }, control =>
+        Assert.All(new Control[] { url, add, menu, pageMenu, status }, control =>
         {
             Point origin = control.TranslatePoint(default, window)!.Value;
             Assert.InRange(origin.X, 0, width - control.Bounds.Width + 1);
@@ -253,13 +254,14 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     [InlineData(800)]
     [InlineData(1280)]
     [InlineData(1920)]
-    public void DownloadsShowResultContextAndOnePageMenu(double width) => RunWithGrid(fixture =>
+    public void DownloadsKeepTheCountInTheTabAndThePageMenuInTheIntakeRow(double width) => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
         BooruReviewTestPlatform.Resize(fixture.Window, width);
         fixture.Layout();
         PageHeader header = fixture.Find<PageHeader>("DownloadsPageHeader");
-        TrimTipTextBlock context = fixture.Find<TrimTipTextBlock>("DownloadsHeaderContext");
+        Grid intake = fixture.Find<Grid>("DownloadsIntake");
+        TextBox input = fixture.Find<TextBox>("UrlInput");
         TextBlock heading = fixture.Find<TextBlock>("DownloadsAccessibleHeading");
         Button more = fixture.Find<Button>("DownloadsPageMenuButton");
         string pageName = Texts.T("nav.downloads");
@@ -268,18 +270,16 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.InRange(header.Bounds.Height, 1, 36);
         Assert.Same(more, Assert.Single(header.Children.OfType<Button>()));
         Assert.Equal(header.Bounds.Width, more.Bounds.Right, precision: 0);
-        Assert.Equal(Texts.Count("downloads.searchCount", 1), context.Text);
+        Assert.Same(intake, header.Parent);
+        Assert.InRange(Math.Abs(CenterY(more, fixture.Window) - CenterY(input, fixture.Window)), 0, 1);
+        Assert.Equal(Texts.T("downloads.threadsCount", 1), fixture.Find<TabItem>("ThreadsTab").Header);
+        Assert.DoesNotContain(header.Children, child => PageHeader.GetRole(child) == PageHeaderRole.Context);
         Assert.Contains(pageName, AutomationProperties.GetName(more));
         Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == pageName);
         Assert.Equal(pageName, ControlAutomationPeer.CreatePeerForElement(heading).GetName());
         Assert.Equal(1, AutomationProperties.GetHeadingLevel(heading));
         Assert.Equal(0, heading.Bounds.Height);
 
-        string full = string.Join(" · ", Enumerable.Repeat("812 results", 80));
-        context.Text = full;
-        fixture.Layout();
-        Assert.True(context.IsTrimmed);
-        Assert.Equal(full, ToolTip.GetTip(context));
         return Task.CompletedTask;
     });
 

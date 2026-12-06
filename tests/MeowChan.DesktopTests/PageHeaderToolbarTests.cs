@@ -119,7 +119,6 @@ public sealed class PageHeaderToolbarTests
             Button postLink = page.FindControl<Button>("ArchivePostLinkOpen")!;
             Button refresh = page.FindControl<Button>("RefreshArchiveButton")!;
             Button more = page.FindControl<Button>("ArchivePageMenu")!;
-            var context = page.FindControl<TrimTipTextBlock>("ArchiveHeaderContext")!;
             var heading = page.FindControl<TextBlock>("ArchiveAccessibleHeading")!;
             var root = page.FindControl<Grid>("ArchiveRoot")!;
             string pageName = Texts.T("nav.archive");
@@ -128,9 +127,6 @@ public sealed class PageHeaderToolbarTests
             foreach (string view in new[] { WorkViewSetting.BarebonesName, WorkViewSetting.SimpleName, WorkViewSetting.AdvancedName })
             {
                 page.ArchiveColumnModePreference = view;
-                Layout();
-                string longContext = string.Join(" · ", Enumerable.Repeat("Cosplay · 8 posts", 80));
-                context.Text = longContext;
                 Layout();
 
                 Assert.False(header.IsStacked);
@@ -143,9 +139,8 @@ public sealed class PageHeaderToolbarTests
                 Assert.IsAssignableFrom<Control>(more.Content);
                 Assert.Equal(Texts.T("archive.header.actions"), AutomationProperties.GetName(more));
                 Assert.Equal(header.Bounds.Width, more.Bounds.Right, precision: 0);
-                Assert.True(context.Bounds.Width > 0 && context.Bounds.Right <= bar.Bounds.Left);
-                Assert.True(context.IsTrimmed);
-                Assert.Equal(longContext, ToolTip.GetTip(context));
+                Assert.True(bar.Bounds.Right <= more.Bounds.Left);
+                Assert.DoesNotContain(header.Children, child => PageHeader.GetRole(child) == PageHeaderRole.Context);
                 Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text =>
                     text.IsEffectivelyVisible && (text.Text == pageName || text.Text == pageName + " …"));
 
@@ -389,7 +384,7 @@ public sealed class PageHeaderToolbarTests
     [InlineData(800)]
     [InlineData(1280)]
     [InlineData(1920)]
-    public void StatusKeepsItsSegmentsAndOneMoreBesideTheTrimmableStrip(double width) => BooruComponentDispatcher.Run(() =>
+    public void StatusKeepsItsSegmentsAndTheSummaryInThePageMenu(double width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         StatusPage page = new();
@@ -398,26 +393,27 @@ public sealed class PageHeaderToolbarTests
         {
             string? copied = null;
             page.CopySummaryRequested += text => copied = text;
-            page.ApplyCounts(12, 812, 3);
+            page.ApplyCounts(0, 0, 0);
             window.Show();
             BooruReviewTestPlatform.Resize(window, width);
 
             PageHeader header = page.FindControl<PageHeader>("StatusPageHeader")!;
-            TrimTipTextBlock strip = page.FindControl<TrimTipTextBlock>("StatusStrip")!;
             Button more = page.FindControl<Button>("StatusMoreButton")!;
-            Assert.Equal(PageHeaderRole.Context, PageHeader.GetRole(strip));
+            Assert.DoesNotContain(header.Children, child => PageHeader.GetRole(child) == PageHeaderRole.Context);
             Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(page.Segments));
             Assert.Equal(PageHeaderRole.More, PageHeader.GetRole(more));
             Assert.False(header.IsStacked);
             Assert.InRange(header.Bounds.Height, 1, 36);
             Assert.Equal(header.Bounds.Width, more.Bounds.Right, precision: 0);
-            Assert.True(strip.Bounds.Width > 0 && strip.Bounds.Right <= page.Segments.Bounds.Left);
             Assert.True(page.Segments.Bounds.Right <= more.Bounds.Left);
             Assert.Equal(0, page.Segments.SelectedIndex);
             Assert.Contains(Texts.T("nav.status"), AutomationProperties.GetName(more));
             Assert.True(more.Focusable && more.IsTabStop);
             Assert.DoesNotContain(header.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("nav.status"));
-            Assert.Equal(page.StripText, ToolTip.GetTip(strip));
+            Assert.Equal(StatusPage.ComposeStrip(0, 0, 0, null), AutomationProperties.GetHelpText(more));
+            Assert.Contains(page.StripText, Assert.IsType<string>(ToolTip.GetTip(more)));
+            page.ApplyCounts(12, 812, 3);
+            Assert.Equal(StatusPage.ComposeStrip(12, 812, 3, null), AutomationProperties.GetHelpText(more));
             MenuFlyout menu = Assert.IsType<MenuFlyout>(more.Flyout);
             MenuItem copy = Assert.Single(menu.Items.OfType<MenuItem>());
             Assert.Equal(Texts.T("status.copySummary"), copy.Header);

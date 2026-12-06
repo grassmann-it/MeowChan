@@ -50,9 +50,7 @@
             <TabItem x:Name="AboutTab">
                 <ScrollViewer x:Name="AboutScrollViewer" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="{StaticResource Workspace.Space.16}">
-                        <TextBlock x:Name="TaglineText" Classes="muted" TextWrapping="Wrap"/>
                         <TextBlock x:Name="DescriptionText" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="AuthorText"/>
                         <Border x:Name="UpdateSection" Classes="dialog-section-card">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
@@ -67,9 +65,8 @@
                                     <Button x:Name="UpdateDownloadButton" Classes="link" Click="OnUpdateDownloadClick" />
                                     <Button x:Name="SkipUpdateButton" Classes="link" Click="OnSkipUpdateClick" />
                                 </WrapPanel>
-                                <TextBlock x:Name="UpdateBrowserHint" Classes="workspace-help" />
-                                <TextBlock x:Name="UpdatePrivacyText" Classes="workspace-help" />
-                                <TextBlock x:Name="UpdateActionErrorText" Classes="workspace-error" AutomationProperties.LiveSetting="Assertive" />
+                                <TextBlock x:Name="UpdateActionErrorText" Classes="workspace-error" AutomationProperties.LiveSetting="Assertive"
+                                           IsVisible="{Binding #UpdateActionErrorText.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             </StackPanel>
                         </Border>
                         <WrapPanel ItemSpacing="{StaticResource Workspace.Space.16}" LineSpacing="{StaticResource Workspace.Space.8}">
@@ -81,7 +78,6 @@
                         <Border Classes="dialog-section-card">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <TextBlock x:Name="SupportTitle" Classes="section-title"/>
-                                <TextBlock x:Name="SupportDescription"/>
                                 <Button x:Name="DonationLink" Classes="link" HorizontalAlignment="Left"
                                         Tag="https://www.paypal.com/donate/?hosted_button_id=5BR4MK748PDSQ" Click="OnLinkClick"/>
                             </StackPanel>
@@ -89,7 +85,6 @@
                         <Border x:Name="CommunitySection" Classes="dialog-section-card">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                 <TextBlock x:Name="CommunityTitle" Classes="section-title"/>
-                                <TextBlock x:Name="CommunityDescription"/>
                                 <WrapPanel x:Name="CommunityLinks" ItemSpacing="{StaticResource Workspace.Space.16}" LineSpacing="{StaticResource Workspace.Space.8}">
                                     <Button x:Name="ContributeLink" Classes="link"
                                             Tag="https://github.com/grassmann-it/MeowChan/pulls" Click="OnLinkClick"/>
@@ -137,14 +132,14 @@
             <TabItem x:Name="LicensesTab">
                 <ScrollViewer x:Name="LicenseTabScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                               VerticalContentAlignment="Stretch">
-                    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
-                        <controls:SearchBox x:Name="LicenseSearchBox" Grid.Row="0" TextChanged="OnLicenseSearchChanged"/>
-                        <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}">
+                    <DockPanel VerticalSpacing="{StaticResource Workspace.Space.8}">
+                        <controls:SearchBox x:Name="LicenseSearchBox" DockPanel.Dock="Top" TextChanged="OnLicenseSearchChanged"/>
+                        <StackPanel x:Name="LicenseFeedback" DockPanel.Dock="Top" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
                             <TextBlock x:Name="LicenseHintText" Classes="workspace-help" AutomationProperties.LiveSetting="Polite"/>
                             <Button x:Name="LicenseRetryButton" AutomationProperties.AutomationId="about.license-retry"
                                     HorizontalAlignment="Left" IsVisible="False" Click="OnRetryLicensesClick"/>
                         </StackPanel>
-                        <Grid x:Name="LicenseLayout" Grid.Row="2" ColumnDefinitions="*,2*" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                        <Grid x:Name="LicenseLayout" ColumnDefinitions="*,2*" ColumnSpacing="{StaticResource Workspace.Space.8}"
                               RowSpacing="{StaticResource Workspace.Space.8}">
                             <ListBox x:Name="LicenseList" MinHeight="96" SelectionChanged="OnLicenseSelectionChanged"/>
                             <Grid x:Name="LicenseDetail" Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
@@ -158,7 +153,7 @@
                                          TextWrapping="Wrap" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
                             </Grid>
                         </Grid>
-                    </Grid>
+                    </DockPanel>
                 </ScrollViewer>
             </TabItem>
             <TabItem x:Name="WhatsNewTab" AutomationProperties.AutomationId="about.whats-new">

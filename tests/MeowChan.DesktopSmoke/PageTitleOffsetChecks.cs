@@ -81,12 +81,15 @@ internal static class PageTitleOffsetChecks
                         || toolbar.GetVisualDescendants().OfType<TextBlock>().Any(text =>
                             text.IsEffectivelyVisible && (text.Text == pageName || text.Text == pageName + " …")))
                         failures.Add(page + ": the page actions do not form one named toolbar row");
-                    head = toolbar;
+                    head = page == MainWindow.WorkspacePage.Downloads ? window.FindControl<Grid>("DownloadsIntake")! : toolbar;
                 }
                 else if (heading.Bounds.Height <= 0 || heading.Opacity == 0)
                 {
                     failures.Add(page + ": the plain page heading has no visible height");
                 }
+
+                if (page == MainWindow.WorkspacePage.Rules)
+                    head = visible.OfType<PageHeader>().Single(control => control.Name == "RulesHeader");
 
                 double top = head.TranslatePoint(default, window)?.Y ?? double.NaN;
                 tops.Add((page.ToString(), top));

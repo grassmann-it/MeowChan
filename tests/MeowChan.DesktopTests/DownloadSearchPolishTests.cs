@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
+using Avalonia.Automation;
+using Avalonia.Interactivity;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using Semi.Avalonia.DataGrid;
@@ -11,10 +12,10 @@ namespace MeowChan.DesktopTests;
 public sealed class DownloadSearchPolishTests
 {
     [Theory]
-    [InlineData("en", "170 results")]
-    [InlineData("de", "170 Treffer")]
-    [InlineData("ru", "Результатов: 170")]
-    public void OpenSearchSummaryUses220DipMaxWidthCalmMetaTypographyAndTabularFigures(string language, string expectedSummary)
+    [InlineData("en")]
+    [InlineData("de")]
+    [InlineData("ru")]
+    public void SearchUsesTheTabCountAndKeepsOnlyTheQueryWhenFolded(string language)
     {
         string previous = Texts.Language;
         try
@@ -23,26 +24,26 @@ public sealed class DownloadSearchPolishTests
             {
                 MainWindow window = fixture.Window;
                 fixture.ShowThreads(Enumerable.Range(1, 170).Select(id => DownloadWindowFixture.Thread(id)).ToArray());
-
+                var summary = fixture.Find<TrimTipTextBlock>("DownloadSearchSummary");
+                var threads = fixture.Find<TabItem>("ThreadsTab");
+                var input = fixture.Find<TextBox>("DownloadSearchInput");
                 window.FocusDownloadSearch();
-                TrimTipTextBlock summary = fixture.Find<TrimTipTextBlock>("DownloadSearchSummary");
-                await WaitUntilAsync(() => window.VisibleThreads.Count == 170 && summary.Text == expectedSummary);
+                await WaitUntilAsync(() => Equals(threads.Header, Texts.T("downloads.threadsCount", 170)));
                 fixture.Layout();
+                Assert.True(input.IsEffectivelyVisible);
+                Assert.False(summary.IsEffectivelyVisible);
+                Assert.True(string.IsNullOrEmpty(summary.Text));
 
-                Assert.True(summary.IsVisible);
-                Assert.Equal(220, summary.MaxWidth);
-                Assert.Contains("workspace-meta", summary.Classes);
-                Assert.Contains("tnum", summary.Classes);
-                Assert.NotNull(summary.FontFeatures);
-                Assert.NotEmpty(summary.FontFeatures);
-                Assert.True(summary.TryFindResource("Workspace.Text.Meta", summary.ActualThemeVariant, out object? meta));
-                Assert.Equal(Assert.IsType<double>(meta), summary.FontSize);
-                Assert.True(summary.TryFindResource("Workspace.Muted", summary.ActualThemeVariant, out object? muted));
-                ISolidColorBrush mutedBrush = Assert.IsAssignableFrom<ISolidColorBrush>(muted);
-                Assert.Equal(mutedBrush.Color, Assert.IsAssignableFrom<ISolidColorBrush>(summary.Foreground).Color);
-                Assert.Equal(expectedSummary, summary.Text);
-                Assert.False(summary.IsTrimmed, $"Expected '{summary.Text}' not to trim at 220 DIP (width={summary.Bounds.Width}).");
-                Assert.True(summary.Bounds.Width > 0 && summary.Bounds.Width <= 220);
+                const string query = "unmatched-thread-query";
+                input.Text = query;
+                await WaitUntilAsync(() => Equals(threads.Header, Texts.T("downloads.threadsCount", 0)));
+                fixture.Find<Button>("DownloadSearchButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                fixture.Layout();
+                Assert.False(input.IsEffectivelyVisible);
+                Assert.True(summary.IsEffectivelyVisible);
+                Assert.Equal(query, summary.Text);
+                Assert.Equal(query, AutomationProperties.GetName(summary));
+                Assert.Equal(Texts.T("downloads.threadsCount", 0), threads.Header);
             }, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), language: language);
         }
         finally

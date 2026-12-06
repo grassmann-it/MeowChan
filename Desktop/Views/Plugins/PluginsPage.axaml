@@ -15,8 +15,6 @@
                  AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
                  AutomationProperties.Name="{Binding #PluginsPageHeader.PageName}" Text="{Binding #PluginsPageHeader.PageName}" />
       <controls:PageHeader x:Name="PluginsPageHeader" Classes="page-header-toolbar" MaxHeight="36">
-        <controls:TrimTipTextBlock x:Name="PluginsCount" controls:PageHeader.Role="Context"
-                                   AutomationProperties.LiveSetting="Polite" Classes="workspace-meta tnum" VerticalAlignment="Center" />
         <StackPanel controls:PageHeader.Role="Actions" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}" VerticalAlignment="Center">
           <WrapPanel x:Name="PluginsHeaderActions">
             <Button x:Name="PluginsAdd" wv:WorkViewElement.Id="plugins.header.add" MaxHeight="36" Click="OnAddClick" />
@@ -35,7 +33,7 @@
         <Button x:Name="PluginsRefresh" wv:WorkViewElement.Id="plugins.header.refresh" Click="OnRefreshClick" />
         <Button x:Name="PluginsFolder" wv:WorkViewElement.Id="plugins.header.folder" Click="OnFolderClick" />
       </StackPanel>
-      <WrapPanel x:Name="PluginListTools" Classes="workspace-toolbar" Margin="{StaticResource Workspace.Inset.Top12}">
+      <WrapPanel x:Name="PluginListTools" Classes="workspace-toolbar" Margin="{StaticResource Workspace.Inset.Top8}">
           <StackPanel x:Name="PluginsShowGroup" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
             <TextBlock x:Name="SourcesShowLabel" Classes="workspace-field-label" VerticalAlignment="Center" />
             <ComboBox x:Name="PluginCategory" MinWidth="160" SelectionChanged="OnCategoryChanged" />

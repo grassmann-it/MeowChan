@@ -61,12 +61,14 @@ internal static class ReaderToolbarChecks
             {
                 await SizeAsync(page, window, "Advanced", width);
                 var header = ArchiveHeaderState(page);
-                var context = page.FindControl<TrimTipTextBlock>("ArchiveHeaderContext")!;
+                var title = page.FindControl<TrimTipTextBlock>("ArchiveReaderTitle")!;
+                var capture = page.FindControl<TextBlock>("ArchiveReaderStatus")!;
                 Require(header.Height is > 0 and <= 36 && header.PostLink.Width > 0 && header.Refresh.Width > 0
                     && header.More.Width > 0 && !header.SecondMore, $"Archive toolbar is incomplete at {width} DIP.");
-                Require(context.IsEffectivelyVisible && context.Bounds.Width > 0
-                    && context.Text?.StartsWith(page.CurrentThread!.DisplayTitle + " · ", StringComparison.Ordinal) == true,
-                    $"Archive toolbar has no thread context at {width} DIP.");
+                Require(title.IsEffectivelyVisible && title.Text == page.CurrentThread!.DisplayTitle
+                    && capture.IsEffectivelyVisible && ToolTip.GetTip(capture) is string { Length: > 0 }
+                    && page.FindControl<Control>("ArchiveHeaderContext") == null,
+                    $"Reader title or capture details are missing or repeated at {width} DIP.");
             }
             await SizeAsync(page, window, "Advanced", 1380);
             if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")

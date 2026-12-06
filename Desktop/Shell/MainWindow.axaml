@@ -200,25 +200,19 @@
             </Grid>
         </controls:WorkspaceBanner>
         </StackPanel>
-        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}"
+        <Grid Grid.Row="2" x:Name="WorkspaceBody" RowDefinitions="Auto,*" Margin="{DynamicResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}"
               AutomationProperties.Name="{Binding #DownloadsPageHeader.PageName}">
             <TextBlock x:Name="DownloadsAccessibleHeading" Classes="page-title" Height="0" Opacity="0" IsHitTestVisible="False"
                        AutomationProperties.AccessibilityView="Content" AutomationProperties.HeadingLevel="1"
                        AutomationProperties.Name="{Binding #DownloadsPageHeader.PageName}" Text="{Binding #DownloadsPageHeader.PageName}" />
-            <controls:PageHeader x:Name="DownloadsPageHeader" Classes="page-header-toolbar" MaxHeight="36">
-                <controls:TrimTipTextBlock x:Name="DownloadsHeaderContext" controls:PageHeader.Role="Context"
-                                           Classes="workspace-meta tnum" VerticalAlignment="Center" />
-                <Button x:Name="DownloadsPageMenuButton" AutomationProperties.AutomationId="DownloadsPageMenuButton"
-                        controls:PageHeader.Role="More" Classes="bar-flat icon-square" MaxHeight="36" VerticalAlignment="Center" />
-            </controls:PageHeader>
-            <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}">
+            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                 <Border x:Name="StartupPreviewPanel" Classes="workspace-section" Padding="12,8" IsVisible="False">
                     <StackPanel Spacing="{StaticResource Workspace.Space.2}">
                         <TextBlock x:Name="StartupPreviewTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
                         <TextBlock x:Name="StartupPreviewDetails" Classes="workspace-meta" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
-                <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                     <TextBox x:Name="UrlInput" AutomationProperties.AutomationId="UrlInput" AcceptsReturn="True" TextWrapping="NoWrap"
                              Height="{DynamicResource Workspace.Size.Input}" VerticalContentAlignment="Center">
                         <TextBox.InnerRightContent>
@@ -238,6 +232,10 @@
                             Classes="primary" Height="{DynamicResource Workspace.Size.Input}" Click="OnAddUrl" />
                     <Button x:Name="DownloadsIntakeMenuButton" AutomationProperties.AutomationId="DownloadsIntakeMenuButton"
                             Grid.Column="2" Classes="bar-flat icon-square" />
+                    <controls:PageHeader x:Name="DownloadsPageHeader" Grid.Column="3" Classes="page-header-toolbar" MaxHeight="36" VerticalAlignment="Center">
+                        <Button x:Name="DownloadsPageMenuButton" AutomationProperties.AutomationId="DownloadsPageMenuButton"
+                                controls:PageHeader.Role="More" Classes="bar-flat icon-square" MaxHeight="36" VerticalAlignment="Center" />
+                    </controls:PageHeader>
                     <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
                 </Grid>
                 <Border x:Name="DownloadsDisabledSourceBar" AutomationProperties.AutomationId="DownloadsDisabledSourceBar"
@@ -257,7 +255,7 @@
                     </Grid>
                 </Border>
             </StackPanel>
-            <Grid x:Name="WorkspaceContentGrid" Grid.Row="2" ColumnDefinitions="*,6,320" RowDefinitions="*,0">
+            <Grid x:Name="WorkspaceContentGrid" Grid.Row="1" ColumnDefinitions="*,6,320" RowDefinitions="*,0">
                 <Border x:Name="DownloadsPanel" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid RowDefinitions="Auto,*">
                         <StackPanel x:Name="DownloadsResultsHeader">
@@ -308,9 +306,10 @@
                             </Grid>
                         </Border>
                         <controls:HeaderBar x:Name="DownloadSearchBar" Margin="12,4,12,8" IsVisible="False">
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                            <Grid ColumnDefinitions="*,Auto">
                                 <controls:SearchBox x:Name="DownloadSearchInput" AutomationProperties.AutomationId="DownloadSearchInput" MinWidth="100" TextChanged="OnDownloadSearchChanged" />
-                                <controls:TrimTipTextBlock x:Name="DownloadSearchSummary" Grid.Column="1" VerticalAlignment="Center" MaxWidth="220" />
+                                <controls:TrimTipTextBlock x:Name="DownloadSearchSummary" Grid.Column="1" VerticalAlignment="Center" MaxWidth="220"
+                                                           Classes="workspace-meta" AutomationProperties.LiveSetting="Polite" />
                             </Grid>
                             <Button x:Name="DownloadSearchClear" controls:HeaderBar.IsEnd="True" Classes="localized subtle" Tag="downloads.searchClear" Click="OnDownloadSearchClear" />
                         </controls:HeaderBar>

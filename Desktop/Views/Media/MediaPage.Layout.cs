@@ -254,6 +254,7 @@ public sealed partial class MediaPage
         bool focusLost = (!chips && _chipRow!.IsVisible && FocusWithin(_chipRow)) || (!status && _statusContext.IsVisible && FocusWithin(_statusContext));
         _chipRow!.IsVisible = chips;
         _statusContext.IsVisible = status;
+        UpdateMediaHeaderContext();
         LayoutBody(plan);
         if (before == null || before.Tiles != plan.Tiles) ApplyTileAppearance(plan.Tiles);
         if (focusLost) FocusGrid();

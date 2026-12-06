@@ -214,7 +214,6 @@ internal static class BuiltInCatalog
         ("downloads.search", "Search", "Suchen"),
         ("downloads.searchPlaceholder", "Find local downloads: title, board, ID, URL or status", "Lokale Downloads suchen: Titel, Board, ID, URL oder Status"),
         ("downloads.searchCount", "{0} results", "{0} Treffer"),
-        ("downloads.searchActive", "{0} results · {1}", "{0} Treffer · {1}"),
         ("downloads.searchClear", "Clear", "Leeren"),
         ("downloads.searchEmpty", "No matches in this tab.", "Keine Treffer in diesem Tab."),
         ("downloads.searchClearQuery", "Clear search text", "Suchtext löschen"),
