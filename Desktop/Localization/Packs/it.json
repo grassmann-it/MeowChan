@@ -54,6 +54,8 @@
     "budgets.themeFontFile": "Dimensione di un file di carattere del tema (KiB)",
     "budgets.themeFontFiles": "File di caratteri per pacchetto del tema",
     "budgets.themeRange": "Valore predefinito {0}. Intervallo consentito {1}–{2}.",
+    "budgets.systemFontFamilies": "Famiglie di caratteri di sistema",
+    "budgets.systemFontConfig": "File delle impostazioni dei caratteri di Linux (KiB)",
     "settings.userThemes.invalidToken": "Il tema contiene un valore non valido in {0}.",
     "settings.userThemes.tokenRange": "In {0}, il valore {1} è fuori dall’intervallo consentito da {2} a {3}.",
     "settings.userThemes.dualVariant": "Questo tema segue la modalità chiara o scura del sistema.",

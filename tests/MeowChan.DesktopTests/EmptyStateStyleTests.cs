@@ -55,8 +55,8 @@ public sealed class EmptyStateStyleTests
     {
         Assert.Equal("{StaticResource Workspace.Size.EmptyStateMascot}", Setting("Image.workspace-empty-mascot", "Width"));
         Assert.Equal("{StaticResource Workspace.Size.EmptyStateMascot}", Setting("Image.workspace-empty-mascot", "Height"));
-        Assert.Equal("{StaticResource Workspace.Text.Display}", Setting("TextBlock.workspace-empty-title", "FontSize"));
-        Assert.Equal("{StaticResource Workspace.LineHeight.Display}", Setting("TextBlock.workspace-empty-title", "LineHeight"));
+        Assert.Equal("{DynamicResource Workspace.Text.Display}", Setting("TextBlock.workspace-empty-title", "FontSize"));
+        Assert.Equal("{DynamicResource Workspace.LineHeight.Display}", Setting("TextBlock.workspace-empty-title", "LineHeight"));
         Assert.Equal("Horizontal", Setting("controls|WorkspaceEmptyState.workspace-empty-compact", "Orientation"));
         Assert.Equal("{StaticResource Workspace.Size.EmptyStateCompactWidth}", Setting("controls|WorkspaceEmptyState.workspace-empty-compact", "MaxWidth"));
         Assert.Equal("{StaticResource Workspace.Space.4}", Setting("controls|WorkspaceEmptyState.workspace-empty-compact > StackPanel.workspace-empty-compact-content", "Spacing"));

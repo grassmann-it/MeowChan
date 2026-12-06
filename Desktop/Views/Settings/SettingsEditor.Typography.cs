@@ -71,8 +71,9 @@ public partial class SettingsEditor
     // The catalog is read here, on the first opening of any picker, never at startup or while the settings dialog loads.
     private void OnFontPickerDropDownOpened(object? sender, EventArgs e)
     {
-        if (SystemFontCatalog.IsLoaded) return;
-        _ = SystemFontCatalog.Families();
+        int limit = _config.SystemFontFamilyLimit;
+        if (SystemFontCatalog.IsLoaded(limit)) return;
+        _ = SystemFontCatalog.Families(limit);
         RebuildFontChoices(SelectedUiFont?.Value ?? _loadedUiFont, SelectedReadingFont?.Value ?? _loadedReadingFont,
             SelectedMonoFont?.Value ?? _loadedMonoFont);
     }
@@ -103,9 +104,10 @@ public partial class SettingsEditor
             new(SystemFontCatalog.SystemChoice, Texts.T("settings.font.system"))
         ];
         bool listed = false;
-        if (SystemFontCatalog.IsLoaded)
+        int limit = _config.SystemFontFamilyLimit;
+        if (SystemFontCatalog.IsLoaded(limit))
         {
-            foreach (string family in SystemFontCatalog.Families())
+            foreach (string family in SystemFontCatalog.Families(limit))
             {
                 choices.Add(new(family, family));
                 listed |= string.Equals(family, selected, StringComparison.Ordinal);

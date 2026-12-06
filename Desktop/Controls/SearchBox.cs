@@ -54,6 +54,8 @@ public class SearchBox : TextBox
     {
         _icon[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
         _cross[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
+        IconRole.SetGlyph(_icon, "search-field");
+        IconRole.SetGlyph(_cross, "search-clear");
         _count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
         _count.Classes.Add("tnum");
         _count.FontFeatures = FontFeatureCollection.Parse("tnum");
@@ -201,9 +203,6 @@ public class SearchBox : TextBox
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        // Geometry needs the render platform and belongs to the field's UI dispatcher.
-        _icon.Data ??= Geometry.Parse("M 11,6.5 A 4.5,4.5 0 1 1 2,6.5 A 4.5,4.5 0 1 1 11,6.5 Z M 10,10 L 14.5,14.5");
-        _cross.Data ??= Geometry.Parse("M 3,3 L 11,11 M 11,3 L 3,11");
         Texts.Changed += OnTextsChanged;
         ApplyTexts();
     }

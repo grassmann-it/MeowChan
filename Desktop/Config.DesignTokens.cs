@@ -70,7 +70,8 @@ public partial class Config
         MotionEasing: MotionEasing != MotionEasingTheme && MotionEasingCurve.TryParsePreset(MotionEasing, out MotionEasingPreset easing) ? easing : null,
         DensityPreset: CompactDensity ? DensityPreset.Compact : null,
         ReaderFontDip: string.Equals(ReadingFontSize, ThemeCustomization.DefaultReadingFontSize, StringComparison.Ordinal)
-            ? null : ThemeCustomization.LegacyReaderFontDip(ReadingFontSize)), PersonalAppearance);
+            ? null : ThemeCustomization.LegacyReaderFontDip(ReadingFontSize),
+        SystemFontConfigKiB: SystemFontConfigKiB), PersonalAppearance);
 
     private PersonalAppearance _personalAppearance = PersonalAppearance.Default;
 

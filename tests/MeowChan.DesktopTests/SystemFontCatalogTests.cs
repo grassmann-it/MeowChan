@@ -21,6 +21,7 @@ public sealed class SystemFontCatalogTests
         IReadOnlyList<string> names = SystemFontCatalog.Normalize(
         [
             "Zeta", "alpha", "Alpha", " Beta ", null, "", ".SF NS", "@Hidden", "Bad,Name", "Bad:Name", "Bad/Name", "Bad\u0007Name",
+            "Bad\u2028Name", "Bad\u2029Name",
             new string('x', PersonalAppearance.FontFamilyMaxLength + 1), "Gamma"
         ]);
         Assert.Equal(["alpha", "Beta", "Gamma", "Zeta"], names);
@@ -29,9 +30,13 @@ public sealed class SystemFontCatalogTests
     [Fact]
     public void TheCatalogNeverListsMoreThanItsCap()
     {
-        IReadOnlyList<string> names = SystemFontCatalog.Normalize(Enumerable.Range(0, SystemFontCatalog.MaxFamilies + 500).Select(i => "Font " + i.ToString("D5")));
-        Assert.Equal(SystemFontCatalog.MaxFamilies, names.Count);
+        string[] installed = Enumerable.Range(0, 5000).Select(i => "Font " + i.ToString("D5")).Reverse().ToArray();
+        IReadOnlyList<string> names = SystemFontCatalog.Normalize(installed);
+        Assert.Equal(2048, names.Count);
         Assert.Equal("Font 00000", names[0]);
+        Assert.Equal(512, SystemFontCatalog.Normalize(installed, 512).Count);
+        Assert.Equal(128, SystemFontCatalog.Normalize(installed, 0).Count);
+        Assert.Equal(4096, SystemFontCatalog.Normalize(installed, int.MaxValue).Count);
     }
 
     [Fact]
@@ -62,6 +67,13 @@ public sealed class SystemFontCatalogTests
         Assert.Equal(".AppleSystemUIFont", SystemFontCatalog.FirstVerified(mac, name => name == ".AppleSystemUIFont" ? "SF Pro" : "Helvetica"));
         // The system name is unknown but a named SF family exists.
         Assert.Equal("SF Pro Text", SystemFontCatalog.FirstVerified(mac, name => name == "SF Pro Text" ? "SF Pro Text" : "Helvetica"));
+        Assert.Equal("SF Pro Text", SystemFontCatalog.FirstVerified(mac, name => name switch
+        {
+            ".AppleSystemUIFont" => throw new InvalidOperationException("Font manager failed"),
+            "SF Pro Text" => "SF Pro Text",
+            _ => "Helvetica"
+        }));
+        Assert.Null(SystemFontCatalog.FirstVerified(mac, _ => "Tahoma"));
     }
 
     [Fact]
@@ -77,20 +89,10 @@ public sealed class SystemFontCatalogTests
     [InlineData("Linux")]
     [InlineData("Windows")]
     [InlineData("MacOS")]
-    public void TheMonoSystemFontIsThePlatformMonoListAndAConfiguredFontComesFirst(string platformName)
+    public void TheMonoSystemFontUsesThePlatformMonoList(string platformName)
     {
         ReaderFonts.FontPlatform platform = Enum.Parse<ReaderFonts.FontPlatform>(platformName);
         Assert.Equal(ReaderFonts.MonoFamilies(platform), SystemFontCatalog.SystemCandidates(FontSlot.Mono, platform));
-        IReadOnlyList<string> configured = SystemFontCatalog.SystemCandidates(FontSlot.Mono, platform, "Hack");
-        Assert.Equal("Hack", configured[0]);
-        Assert.Equal(ReaderFonts.MonoFamilies(platform).Count + 1, configured.Count);
-    }
-
-    [Fact]
-    public void LinuxHasNoNamedSystemFontWithoutAConfiguredOne()
-    {
-        Assert.Empty(SystemFontCatalog.SystemCandidates(FontSlot.Ui, ReaderFonts.FontPlatform.Linux));
-        Assert.Equal(["Cantarell"], SystemFontCatalog.SystemCandidates(FontSlot.Ui, ReaderFonts.FontPlatform.Linux, "Cantarell"));
     }
 
     [Theory]
@@ -121,17 +123,42 @@ public sealed class SystemFontCatalogTests
             read.Add(path);
             return path switch
             {
+                "/cfg/gtk-4.0/settings.ini" => "[Settings]\ngtk-font-name=Four 10",
                 "/cfg/gtk-3.0/settings.ini" => "[Settings]\ngtk-font-name=Three 10",
                 "/cfg/kdeglobals" => "[General]\nfont=Kde,10\nfixed=KdeMono,10",
                 _ => null
             };
         }
 
-        Assert.Equal("Three", SystemFontCatalog.LinuxConfiguredFamily(false, "/cfg", Files));
-        Assert.Equal("KdeMono", SystemFontCatalog.LinuxConfiguredFamily(true, "/cfg", Files));
+        IEnumerable<string> Ui() => SystemFontCatalog.LinuxCandidates(FontSlot.Ui, 64, () => "Default", "/cfg", Files);
+        Assert.Equal(["Four", "Three", "Kde", "Default"], Ui());
+        Assert.Equal("Kde", SystemFontCatalog.FirstVerified(Ui(), name => name == "Kde" ? name : "Substitute"));
+        Assert.Equal("Default", SystemFontCatalog.FirstVerified(Ui(), name => name == "Default" ? name : "Substitute"));
+        IEnumerable<string> mono = SystemFontCatalog.LinuxCandidates(FontSlot.Mono, 64, () => "Default", "/cfg", Files);
+        Assert.Equal(ReaderFonts.MonoFamilies(ReaderFonts.FontPlatform.Linux).Prepend("KdeMono"), mono);
         Assert.All(read, path => Assert.StartsWith("/cfg/", path));
         Assert.Contains("/cfg/gtk-4.0/settings.ini", read);
-        Assert.Null(SystemFontCatalog.LinuxConfiguredFamily(false, "/empty", _ => null));
+        Assert.Equal("Default", Assert.Single(SystemFontCatalog.LinuxCandidates(FontSlot.Reading, 64, () => "Default", "/empty", _ => null)));
+    }
+
+    [Fact]
+    public void BothCatalogLimitsArePersistedClampedAndUsedForReading()
+    {
+        using TempDirectory temp = new();
+        string file = System.IO.Path.Combine(temp.Path, "kdeglobals");
+        string contents = "[General]\nfont=System,10\n" + new string(' ', 18 * 1024);
+        File.WriteAllText(file, contents);
+        var config = new Config { SystemFontFamilyLimit = 200, SystemFontConfigKiB = 24 };
+        config.SaveConfig(temp.Path);
+        Config saved = Config.LoadConfig(temp.Path);
+        Assert.Equal(200, saved.SystemFontFamilyLimit);
+        Assert.Equal(24, saved.PersonalDesignTokens.SystemFontConfigKiB);
+        Assert.Equal(contents, SystemFontCatalog.ReadSmallFile(file, saved.SystemFontConfigKiB));
+        saved.SystemFontConfigKiB = 0;
+        saved.SystemFontFamilyLimit = int.MaxValue;
+        Assert.Equal(16, saved.SystemFontConfigKiB);
+        Assert.Equal(4096, saved.SystemFontFamilyLimit);
+        Assert.Null(SystemFontCatalog.ReadSmallFile(file, saved.SystemFontConfigKiB));
     }
 
     [Fact]
@@ -145,7 +172,7 @@ public sealed class SystemFontCatalogTests
         Assert.Contains("type.UiFamilyHead is { } ui ? new FontFamily(ui + \", \" + UiFamily(uiLanguage))", source);
         Assert.Contains("new FontFamily(reading + \", \" + ReadingFamily(uiLanguage))", source);
         Assert.Contains("new FontFamily(mono + \", \" + MonoFamily() + \", \" + UiFamily(uiLanguage))", source);
-        Assert.Contains("ResolveFamilyHead(personal.UiFontFamily, themeSection?.Ui, themeSection?.UiFontFamily, FontSlot.Ui)",
+        Assert.Contains("FontSlot.Ui, fonts?.Head(theme, FontSlot.Ui), personal.SystemFontConfigKiB)",
             File.ReadAllText(Path("Desktop/Theming/ThemeTokenResolver.cs")));
     }
 
@@ -154,8 +181,8 @@ public sealed class SystemFontCatalogTests
     {
         string typography = File.ReadAllText(Path("Desktop/Views/Settings/SettingsEditor.Typography.cs"));
         string load = Section(typography, "private void LoadFontPickerDraft", "/// <summary>Language change");
-        Assert.DoesNotContain("SystemFontCatalog.Families()", load);
-        Assert.Contains("SystemFontCatalog.Families()", Section(typography, "private void OnFontPickerDropDownOpened", "private void RebuildFontChoices"));
+        Assert.DoesNotContain("SystemFontCatalog.Families(", load);
+        Assert.Contains("SystemFontCatalog.Families(limit)", Section(typography, "private void OnFontPickerDropDownOpened", "private void RebuildFontChoices"));
         string xaml = File.ReadAllText(Path("Desktop/Views/Settings/SettingsEditor.axaml"));
         foreach (string name in new[] { "UiFontInput", "ReadingFontInput", "MonoFontInput" })
         {
@@ -166,7 +193,7 @@ public sealed class SystemFontCatalogTests
         foreach (string file in Directory.EnumerateFiles(Path("Desktop"), "*.cs", SearchOption.AllDirectories))
         {
             if (file.EndsWith("SystemFontCatalog.cs", StringComparison.Ordinal) || file.EndsWith("SettingsEditor.Typography.cs", StringComparison.Ordinal)) continue;
-            Assert.DoesNotContain("SystemFontCatalog.Families()", File.ReadAllText(file));
+            Assert.DoesNotContain("SystemFontCatalog.Families(", File.ReadAllText(file));
         }
     }
 

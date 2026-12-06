@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using MeowChan.Desktop.Distribution;
 
 namespace MeowChan.Desktop.Theming;
 
@@ -15,7 +16,12 @@ internal static class ThemeFontValidator
     private static readonly Encoding Utf16Be = new UnicodeEncoding(true, false, true);
     private static readonly string[] ProprietaryFamilies = ["Segoe", "SFPro", "SFMono", "SFCompact", "SFNS", "SanFrancisco",
         "AppleSystemUIFont", "Arial", "Calibri", "Cambria", "Consolas", "Tahoma", "Helvetica", "TimesNewRoman", "Aptos",
-        "Verdana", "CourierNew", "MSUI", "MicrosoftYaHei", "YuGothic", "Meiryo", "MalgunGothic", "PingFang"];
+        "Verdana", "CourierNew", "MSUI", "Menlo", "PingFang", "Hiragino"];
+
+    private static readonly string[] ProprietaryFallbackFamilies = new[] { ReaderFonts.FontPlatform.Windows, ReaderFonts.FontPlatform.MacOS }
+        .SelectMany(platform => Enum.GetValues<CjkScript>().SelectMany(script => ReaderFonts.FamilyNames(script, platform))
+            .Concat(ReaderFonts.EmojiFamilies(platform)))
+        .Select(FamilyIdentifier).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     internal static bool IsFontAsset([NotNullWhen(true)] string? asset) =>
         asset?.StartsWith("pack:fonts/", StringComparison.Ordinal) == true && IsRelativePath(asset[5..]) && IsFontFile(asset);
@@ -24,9 +30,7 @@ internal static class ThemeFontValidator
         || path.EndsWith(".otf", StringComparison.OrdinalIgnoreCase);
 
     internal static bool IsLicenseReference([NotNullWhen(true)] string? license) => license != null && UserThemeLibrary.IsPackLicense(license)
-        && (IsLicenseFile(license) ? IsRelativePath(license) :
-            license is not ("NONE" or "NOASSERTION") && !license.StartsWith("LicenseRef-", StringComparison.OrdinalIgnoreCase)
-            && char.IsAsciiLetterOrDigit(license[0]) && license.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '+'));
+        && (IsLicenseFile(license) ? IsRelativePath(license) : SpdxLicenseIds.Contains(license));
 
     internal static bool IsLicenseFile(string path) => path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
@@ -297,9 +301,12 @@ internal static class ThemeFontValidator
 
     internal static bool IsProprietaryFamily(string name)
     {
-        string family = string.Concat(name.Where(char.IsLetterOrDigit));
-        return ProprietaryFamilies.Any(prefix => family.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        string family = FamilyIdentifier(name);
+        return ProprietaryFamilies.Concat(ProprietaryFallbackFamilies)
+            .Any(prefix => family.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
+
+    private static string FamilyIdentifier(string name) => string.Concat(name.Where(char.IsLetterOrDigit));
 
     internal static ThemeFileException Error(string path, ThemeTokenDiagnosticCode code) =>
         new(ThemeFileError.Invalid, new(ThemeTokenDiagnosticSeverity.Error, path, code, code.ToString()));

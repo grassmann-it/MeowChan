@@ -236,6 +236,7 @@ internal sealed class ThemeFontCollection
             foreach (RoleCollection role in _slots.Values) manager.RemoveFontCollection(role.Key);
         _manager = null;
         _slots.Clear();
+        // Avalonia owns WithVariations instances through the source face and disposes them with that face.
         foreach (GlyphTypeface face in _faces.Values) face.Dispose();
         _faces.Clear();
     }

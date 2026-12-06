@@ -64,6 +64,7 @@ internal sealed partial class ReaderMediaSidebar
     private ReaderMediaPreferences _infoPreferences = ReaderMediaPreferences.Default;
     private SidebarOverlayIdle _idle;
     private long? _fadeStarted;
+    private TimeSpan _fadeDuration;
     private readonly DispatcherTimer _expansionTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly MediaFactGrid _extraGrid = new("ReaderMediaSidebarExtraFacts");
     private readonly StackPanel _extraFacts = new() { Spacing = WorkspaceMetrics.Space4 };
@@ -515,9 +516,17 @@ internal sealed partial class ReaderMediaSidebar
             if (_fadeStarted.HasValue) RevealBars();
             return;
         }
-        _headBar.Opacity = _details.Opacity = 0;
-        _fadeStarted ??= now;
-        if (!MotionPolicy.IsOff && Stopwatch.GetElapsedTime(_fadeStarted.Value, now) < TimeSpan.FromMilliseconds(120)) return;
+        TimeSpan duration = MotionRuntime.NormalDuration(_headBar, MotionCategory.Surfaces);
+        if (duration > TimeSpan.Zero)
+        {
+            if (!_fadeStarted.HasValue)
+            {
+                _fadeStarted = now;
+                _fadeDuration = duration;
+                _headBar.Opacity = _details.Opacity = 0;
+            }
+            if (Stopwatch.GetElapsedTime(_fadeStarted.Value, now) < _fadeDuration) return;
+        }
         _barsHidden = true;
         _hideOverlay.Stop();
         UpdateInfoLayout();

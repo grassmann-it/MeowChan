@@ -125,9 +125,9 @@ public sealed class GalleryDockButtonUnificationTests
         string? ValueOf(string property) => (string?)style.Elements(a + "Setter")
             .Single(setter => (string?)setter.Attribute("Property") == property).Attribute("Value");
 
-        Assert.Equal("{StaticResource Workspace.Size.Input}", ValueOf("MinWidth"));
-        Assert.Equal("{StaticResource Workspace.Size.Input}", ValueOf("Height"));
-        Assert.Equal("{StaticResource Workspace.Size.Input}", ValueOf("MinHeight"));
+        Assert.Equal("{DynamicResource Workspace.Size.Input}", ValueOf("MinWidth"));
+        Assert.Equal("{DynamicResource Workspace.Size.Input}", ValueOf("Height"));
+        Assert.Equal("{DynamicResource Workspace.Size.Input}", ValueOf("MinHeight"));
         Assert.Equal("8,0", ValueOf("Padding"));
         Assert.Equal("Center", ValueOf("VerticalAlignment"));
     }

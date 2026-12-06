@@ -74,6 +74,14 @@ public partial class SettingsEditor
             ThemePackageLimits.IconCacheDefault, ThemePackageLimits.IconCacheMinimum, ThemePackageLimits.IconCacheMaximum,
             config => config.IconCacheBudgetMiB, (config, value) => config.IconCacheBudgetMiB = value,
             "settings.unitMiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs, hintKey: "budgets.themeRange");
+        AddCatalogLimitRow(nameof(Config.SystemFontFamilyLimit), "budgets.systemFontFamilies",
+            SystemFontCatalog.FamilyLimitDefault, SystemFontCatalog.FamilyLimitMinimum, SystemFontCatalog.FamilyLimitMaximum,
+            config => config.SystemFontFamilyLimit, (config, value) => config.SystemFontFamilyLimit = value,
+            "settings.unitCount", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs, hintKey: "budgets.themeRange");
+        AddCatalogLimitRow(nameof(Config.SystemFontConfigKiB), "budgets.systemFontConfig",
+            SystemFontCatalog.ConfigKiBDefault, SystemFontCatalog.ConfigKiBMinimum, SystemFontCatalog.ConfigKiBMaximum,
+            config => config.SystemFontConfigKiB, (config, value) => config.SystemFontConfigKiB = value,
+            "settings.unitKiB", host: LimitsCatalogsDynamicRows, scope: SettingsResetScope.LimitsCatalogs, hintKey: "budgets.themeRange");
         AddCatalogLimitRow(nameof(Config.DownloadAttemptsPerFile), "settings.downloadAttemptsPerFile",
             Config.DownloadAttemptsPerFileDefault, Config.DownloadAttemptsPerFileMinimum, Config.DownloadAttemptsPerFileMaximum,
             config => config.DownloadAttemptsPerFile, (config, value) => config.DownloadAttemptsPerFile = value,

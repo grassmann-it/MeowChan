@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using MeowChan.Desktop.Controls;
 using Serilog;
 using SkiaSharp;
@@ -21,8 +22,7 @@ internal static class IconRuntime
     internal const string UseTheme = "theme";
     internal const string Feather = "builtin:feather";
     private const int NativeSize = 24;
-    private static readonly Color LightInk = Color.FromRgb(240, 240, 240);
-    private static readonly Color DarkInk = Color.FromRgb(30, 30, 30);
+    internal const string NativeInkResource = "Workspace.Icon.NativeInk";
     private static readonly object CacheLock = new();
     private static readonly Dictionary<(string Role, uint Tint, int Size), Bitmap> Bitmaps = new();
     private static readonly ConditionalWeakTable<AvaloniaObject, Action> Presentations = new();
@@ -140,7 +140,13 @@ internal static class IconRuntime
         return pack.Masks.ContainsKey(role) ? Mask(role) : null;
     }
 
-    internal static Bitmap Native(string role, bool dark) => GetBitmap(role, dark ? LightInk : DarkInk, NativeSize);
+    internal static Bitmap Native(string role, bool dark)
+    {
+        ThemeVariant variant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+        Color ink = Application.Current is { } app && app.TryGetResource(NativeInkResource, variant, out object? value)
+            && value is Color color ? color : default;
+        return GetBitmap(role, ink, NativeSize);
+    }
 
     internal static Bitmap Badge(string key, Color color)
     {

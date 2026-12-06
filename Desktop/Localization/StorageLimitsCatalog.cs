@@ -18,6 +18,8 @@ internal static class StorageLimitsCatalog
         ("budgets.themeRange", "Default {0}. Allowed range {1}–{2}.", "Standard {0}. Erlaubter Bereich {1}–{2}."),
         ("budgets.iconMask", "Maximum icon mask edge (px)", "Maximale Kantenlänge einer Symbolmaske (px)"),
         ("budgets.iconCache", "Icon cache (MiB)", "Symbolcache (MiB)"),
+        ("budgets.systemFontFamilies", "System font families", "Systemschriftfamilien"),
+        ("budgets.systemFontConfig", "Linux font settings file (KiB)", "Linux-Schrifteinstellungsdatei (KiB)"),
         ("budgets.iconPixels", "Pixels (px)", "Bildpunkte (px)"),
         ("budgets.group.lists", "Favorites, ratings, bookmarks, groups and source watches", "Favoriten, Bewertungen, Lesezeichen, Gruppen und Quellenbeobachtungen"),
         ("budgets.group.previews", "Previews and export", "Vorschauen und Export"),

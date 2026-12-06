@@ -166,13 +166,13 @@ internal static class ReaderFonts
         && name.IndexOfAny(['/', '\\', ':', '#', ',', '\u2028', '\u2029']) < 0 && !name.Any(char.IsControl);
 
     internal static string? ResolveFamilyHead(string? personal, ThemeFontReference? theme, string? legacyFamily,
-        FontSlot slot = FontSlot.Ui, string? bundledHead = null)
+        FontSlot slot = FontSlot.Ui, string? bundledHead = null, int systemConfigKiB = SystemFontCatalog.ConfigKiBDefault)
     {
         // TS-23b: "System font" is one verified platform head; when nothing verifies, the built-in head stays (not the theme's).
-        if (SystemFontCatalog.IsSystemChoice(personal)) return SystemFontCatalog.SystemHead(slot);
+        if (SystemFontCatalog.IsSystemChoice(personal)) return SystemFontCatalog.SystemHead(slot, systemConfigKiB);
         if (IsInstalledFamilyName(personal)) return personal;
         if (theme == null) return IsInstalledFamilyName(legacyFamily) ? legacyFamily : null;
-        if (theme is { Source: "system" }) return SystemFontCatalog.SystemHead(slot);
+        if (theme is { Source: "system" }) return SystemFontCatalog.SystemHead(slot, systemConfigKiB);
         if (theme is { Source: "bundled" })
         {
             IEnumerable<string> families = theme.Fallback.Where(IsInstalledFamilyName);

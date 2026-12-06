@@ -54,6 +54,8 @@
     "budgets.themeFontFile": "테마 글꼴 파일 하나의 크기 (KiB)",
     "budgets.themeFontFiles": "테마 팩당 글꼴 파일 수",
     "budgets.themeRange": "기본값은 {0}이고 허용 범위는 {1}~{2}입니다.",
+    "budgets.systemFontFamilies": "시스템 글꼴 패밀리",
+    "budgets.systemFontConfig": "Linux 글꼴 설정 파일 (KiB)",
     "settings.userThemes.invalidToken": "테마의 {0}에 잘못된 값이 있습니다.",
     "settings.userThemes.tokenRange": "{0}의 값 {1}이 허용 범위 {2}~{3}을 벗어났습니다.",
     "settings.userThemes.dualVariant": "이 테마는 시스템의 밝은 모드와 어두운 모드 설정을 따릅니다.",

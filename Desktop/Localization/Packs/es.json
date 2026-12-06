@@ -54,6 +54,8 @@
     "budgets.themeFontFile": "Tamaño de cada archivo de fuente del tema (KiB)",
     "budgets.themeFontFiles": "Archivos de fuente por paquete de tema",
     "budgets.themeRange": "Valor predeterminado {0}. Intervalo permitido {1}–{2}.",
+    "budgets.systemFontFamilies": "Familias de fuentes del sistema",
+    "budgets.systemFontConfig": "Archivo de configuración de fuentes de Linux (KiB)",
     "settings.userThemes.invalidToken": "El tema contiene un valor no válido en {0}.",
     "settings.userThemes.tokenRange": "En {0}, el valor {1} está fuera del intervalo permitido de {2} a {3}.",
     "settings.userThemes.dualVariant": "Este tema cambia entre claro y oscuro según la apariencia del sistema.",

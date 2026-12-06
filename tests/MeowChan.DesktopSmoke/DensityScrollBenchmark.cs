@@ -1,9 +1,7 @@
-using System.Diagnostics;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Styling;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopSmoke;
@@ -17,6 +15,18 @@ internal static class DensityScrollBenchmark
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Downloads);
         Config saved = window.SessionHost.Config;
         Config draft = saved.Clone();
+        using var import = new MemoryStream("""
+            {"format":"meowchan-theme","version":2,"tokens":1,
+             "meta":{"id":"fixture.scroll-reference","name":"Scroll reference","version":"1.0.0"},
+             "variants":{
+               "Light":{"shape":{"scale":1.1},"density":{"scale":1},"type":{"ui":{"scale":1.05}}},
+               "Dark":{"shape":{"scale":1.1},"density":{"scale":1},"type":{"ui":{"scale":1.05}}}
+             }}
+            """u8.ToArray());
+        ThemeFileData reference = await ThemeFile.ReadAsync(import, "scroll-reference.meowtheme.json");
+        if (saved.UserThemes.TryAdd(reference.Name, reference.BaseTheme, reference.Overrides,
+                out UserThemeLibrary library, out UserTheme? selected, reference.Document) != UserThemeError.None || selected == null)
+            throw new InvalidOperationException("The reference theme did not import into the theme library.");
         var body = window.FindControl<Grid>("WorkspaceBody")!;
         var table = window.FindControl<DataGrid>("ThreadsDataGrid")!;
         var title = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
@@ -28,27 +38,35 @@ internal static class DensityScrollBenchmark
         double widthBefore = window.Width;
         double heightBefore = window.Height;
         var app = Application.Current!;
-        Avalonia.Styling.ThemeVariant? variantBefore = app.RequestedThemeVariant;
+        ThemeVariant? variantBefore = app.RequestedThemeVariant;
         try
         {
             window.Height = 640;
             // TS-70 matrix: Light/Dark x theme profile x three widths at 150 % display. Every cell is captured, none may clip,
             // and the outer form (title bar 40, square caption, fixed footer) is identical in all of them.
-            foreach ((Avalonia.Styling.ThemeVariant variant, string variantName) in new[] { (Avalonia.Styling.ThemeVariant.Dark, "dark"), (Avalonia.Styling.ThemeVariant.Light, "light") })
-            foreach ((string profile, int shape, int density, double height) in new[] { ("standard", 100, 100, 32d), ("square-compact", 0, 80, 28d), ("round-roomy", 150, 125, 40d) })
+            foreach ((ThemeVariant variant, string variantName) in new[] { (ThemeVariant.Dark, "dark"), (ThemeVariant.Light, "light") })
+            foreach ((string profile, int? shape, int? density, double height) in new (string, int?, int?, double)[]
+                     { ("imported-reference", null, null, 32), ("square-compact", 0, 80, 28), ("round-roomy", 150, 125, 40) })
             foreach (double width in new[] { 860d, 900d, 1440d })
             {
                 app.RequestedThemeVariant = variant;
                 window.Width = width;
-                await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, width, 640));
+                await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant && PresentationChecks.MatchesRequestedSize(window, width, 640));
                 if (Math.Abs(window.RenderScaling - 1.5) > 0.025)
                     throw new InvalidOperationException($"The density layout matrix needs a 150% display. Current scale {window.RenderScaling}.");
 
-                draft.PersonalAppearance = draft.PersonalAppearance with { DensityPercent = density, ShapePercent = shape };
+                bool imported = shape == null;
+                draft.UserThemes = imported ? library : saved.UserThemes;
+                draft.Theme = imported ? selected.Preference : saved.Theme;
+                draft.PersonalAppearance = saved.PersonalAppearance with { DensityPercent = density, ShapePercent = shape };
                 if (!ThemeRuntime.TryApplyConfiguration(draft, out _))
                     throw new InvalidOperationException("Could not apply the density layout settings.");
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                LayoutTokens layout = DesignTokenRuntime.Current(window.ActualThemeVariant).Layout;
+                ResolvedDesignTokens tokens = DesignTokenRuntime.Current(window.ActualThemeVariant);
+                if (imported && (draft.ActiveUserTheme?.Document?.Meta.Id != "fixture.scroll-reference"
+                    || tokens.Shape.Scale != 1.1 || tokens.Typography.EffectiveScale != 1.05))
+                    throw new InvalidOperationException("The imported v2 theme did not publish its reference tokens.");
+                LayoutTokens layout = tokens.Layout;
                 string scene = $"{variantName}-{profile}-{width:0}";
                 if (Math.Abs(title.Bounds.Height - 40) > 1 || Math.Abs(footer.Bounds.Height - 40) > 1
                     || table.RowHeight != height || body.Margin != layout.PageInset)
@@ -81,91 +99,42 @@ internal static class DensityScrollBenchmark
             && at.Y + control.Bounds.Height <= parent.Bounds.Height + 1;
     }
 
-    private const int SampleCount = 90;
-
-    /// <summary>TS-70: one surface is scrolled under density 80/100/125 % and shape 0/100/150 %, each twice (Standard first and last, so drift shows).
-    /// Each run prints <c>DENSITY_SCROLL {json}</c>; the p95 frame time and UI allocations of a non-standard setting must stay within
-    /// <c>MEOWCHAN_PERF_MAX_RATIO</c> (default 1.5, plus a 2 ms floor) of Standard, or the run fails.</summary>
     internal static async Task RunAsync(MainWindow window, string surface, double stepDip, Action<double> scrollTo, Func<double> offset)
     {
-        if (!double.IsFinite(stepDip) || stepDip <= 0) throw new InvalidOperationException("The density fixture must scroll.");
         Config saved = window.SessionHost.Config;
         Config draft = saved.Clone();
-        var runs = new List<(string axis, int percent, double p95, long bytes)>();
+        ArchivePage? reader = surface == "reader" ? window.ArchivePage : null;
         try
         {
-            // axis, percent; Standard (100) brackets every axis so a warm-up or thermal drift cannot hide a regression.
-            foreach ((string axis, int percent) in new[]
-                     {
-                         ("density", 100), ("density", 80), ("density", 125), ("density", 125), ("density", 80), ("density", 100),
-                         ("shape", 100), ("shape", 0), ("shape", 150), ("shape", 150), ("shape", 0), ("shape", 100)
-                     })
+            await ScrollComparisonProbe.MeasureAsync(window, surface, "standard", stepDip, scrollTo, offset);
+            foreach ((string profile, int? shape, int? density) in new (string, int?, int?)[]
+                     { ("density-80", null, 80), ("density-125", null, 125), ("shape-0", 0, null), ("shape-150", 150, null) })
             {
-                draft.PersonalAppearance = axis == "density"
-                    ? saved.PersonalAppearance with { DensityPercent = percent }
-                    : saved.PersonalAppearance with { ShapePercent = percent };
-                if (!ThemeRuntime.TryApplyConfiguration(draft, out _))
-                    throw new InvalidOperationException("Could not apply the " + axis + " benchmark settings.");
-
-                // Warm the render path and recycle containers through the same range before sampling.
-                for (int step = 0; step <= SampleCount; step++)
-                {
-                    scrollTo(step * stepDip);
-                    window.UpdateLayout();
-                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
-                }
-
-                scrollTo(0);
-                window.UpdateLayout();
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
-                double startOffset = offset();
-                long uiBytes = 0;
-                var frameTimes = new double[SampleCount];
-                for (int step = 0; step < SampleCount; step++)
-                {
-                    var frame = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    long start = Stopwatch.GetTimestamp();
-                    long before = GC.GetAllocatedBytesForCurrentThread();
-                    scrollTo((step + 1) * stepDip);
-                    window.UpdateLayout();
-                    uiBytes += GC.GetAllocatedBytesForCurrentThread() - before;
-                    window.RequestAnimationFrame(_ => frame.TrySetResult(Stopwatch.GetTimestamp()));
-                    long rendered = await frame.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                    frameTimes[step] = Stopwatch.GetElapsedTime(start, rendered).TotalMilliseconds;
-                }
-                if (offset() < startOffset + 2 * stepDip)
-                    throw new InvalidOperationException($"The {axis} {surface} fixture did not scroll through its sample range.");
-
-                Array.Sort(frameTimes);
-                double p95 = frameTimes[(int)Math.Ceiling(SampleCount * 0.95) - 1];
-                runs.Add((axis, percent, p95, uiBytes));
-                // `density` carries the density percent as before; `shape` is the radius scale in percent for the shape axis.
-                Console.WriteLine("DENSITY_SCROLL " + JsonSerializer.Serialize(new
-                {
-                    surface, axis, density = axis == "density" ? percent : draft.PersonalAppearance.DensityPercent, shape = axis == "shape" ? percent : draft.PersonalAppearance.ShapePercent,
-                    scale = window.RenderScaling, widthDip = window.ClientSize.Width, stepDip,
-                    samples = SampleCount, actualDistanceDip = offset() - startOffset, p95Ms = p95, uiBytes
-                }));
+                draft.PersonalAppearance = saved.PersonalAppearance with { ShapePercent = shape, DensityPercent = density };
+                await ApplyAndMeasureAsync(profile);
+            }
+            if (reader == null) return;
+            foreach ((string profile, int ui, int font, int line) in new[]
+                     { ("typography-min", 90, 11, 115), ("typography-max", 150, 24, 185) })
+            {
+                draft.UiTextPercent = ui;
+                draft.PersonalAppearance = saved.PersonalAppearance with { ReaderFontDip = font, ReaderLineHeightPercent = line };
+                reader.ApplyReaderTypography(font, line);
+                await ApplyAndMeasureAsync(profile);
             }
         }
-        finally { ThemeRuntime.TryApplyConfiguration(saved, out _); }
-
-        double maxRatio = double.TryParse(Environment.GetEnvironmentVariable("MEOWCHAN_PERF_MAX_RATIO"),
-            System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double configured) && configured >= 1 ? configured : 1.5;
-        foreach (string axis in new[] { "density", "shape" })
+        finally
         {
-            var standard = runs.Where(r => r.axis == axis && r.percent == 100).ToArray();
-            double standardP95 = standard.Average(r => r.p95), standardBytes = standard.Average(r => (double)r.bytes);
-            foreach (int percent in runs.Where(r => r.axis == axis && r.percent != 100).Select(r => r.percent).Distinct())
-            {
-                var set = runs.Where(r => r.axis == axis && r.percent == percent).ToArray();
-                double p95 = set.Average(r => r.p95), bytes = set.Average(r => (double)r.bytes);
-                bool slower = p95 > standardP95 * maxRatio && p95 - standardP95 > 2;
-                bool heavier = bytes > standardBytes * maxRatio + 16 * 1024;
-                Console.WriteLine("PERF_RATIO " + JsonSerializer.Serialize(new { surface, axis, percent, p95Ms = p95, standardP95Ms = standardP95, bytes, standardBytes, maxRatio, slower, heavier }));
-                if (slower || heavier)
-                    throw new InvalidOperationException($"{surface} {axis} {percent} %: p95 {p95:F1} ms vs Standard {standardP95:F1} ms, UI allocations {bytes:F0} vs {standardBytes:F0} B exceed the {maxRatio:F2}x budget.");
-            }
+            ThemeRuntime.TryApplyConfiguration(saved, out _);
+            reader?.ApplyReaderTypography(saved.EffectiveReaderFontDip, saved.EffectiveReaderLineHeightPercent);
+        }
+
+        async Task ApplyAndMeasureAsync(string profile)
+        {
+            if (!ThemeRuntime.TryApplyConfiguration(draft, out _))
+                throw new InvalidOperationException("Could not apply the " + profile + " benchmark settings.");
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            await ScrollComparisonProbe.MeasureAsync(window, surface, profile, stepDip, scrollTo, offset);
         }
     }
 }

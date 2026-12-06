@@ -3206,6 +3206,8 @@ namespace MeowChan
                 ThemeFontFiles = ThemeFontFiles,
                 IconMaskMaxDimensionPx = IconMaskMaxDimensionPx,
                 IconCacheBudgetMiB = IconCacheBudgetMiB,
+                SystemFontFamilyLimit = SystemFontFamilyLimit,
+                SystemFontConfigKiB = SystemFontConfigKiB,
                 IconPreference = IconPreference,
                 SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides, FollowSystemAccent) { IconPreference = IconPreference },
                 Animations = Animations,
@@ -3671,6 +3673,8 @@ namespace MeowChan
             ThemeFontFiles = source.ThemeFontFiles;
             IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx;
             IconCacheBudgetMiB = source.IconCacheBudgetMiB;
+            SystemFontFamilyLimit = source.SystemFontFamilyLimit;
+            SystemFontConfigKiB = source.SystemFontConfigKiB;
             IconPreference = source.IconPreference;
             Animations = source.Animations;
             CopyAccentEffectsFrom(source);
@@ -4111,6 +4115,8 @@ namespace MeowChan
             ThemeFontFiles = source.ThemeFontFiles;
             IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx;
             IconCacheBudgetMiB = source.IconCacheBudgetMiB;
+            SystemFontFamilyLimit = source.SystemFontFamilyLimit;
+            SystemFontConfigKiB = source.SystemFontConfigKiB;
             IconPreference = source.IconPreference;
             Animations = source.Animations;
             CopyAccentEffectsFrom(source);

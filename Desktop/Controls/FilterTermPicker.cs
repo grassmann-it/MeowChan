@@ -13,7 +13,6 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
-using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 using MeowChan.Tags;
 
@@ -61,7 +60,7 @@ internal class FilterTermPicker : Button
     private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Path _plus = new() { Width = 16, Height = 16, Stretch = Stretch.None, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round,
         VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-    private bool _geometryApplied, _refilling;
+    private bool _refilling;
     private MediaFilterField? _onlyField;
 
     /// <summary>The full picker over every group (the media page's "+ Filter").</summary>
@@ -87,6 +86,7 @@ internal class FilterTermPicker : Button
         }
         else WorkspaceChips.MarkOffered(this); // "+ Filter" is the offered chip at the end of the chip row (chip-available)
         _plus[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Text");
+        IconRole.SetGlyph(_plus, "filter-add");
         Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = tagsOnly ? 8 : 4, Children = { _plus, _label } };
         string group = "tag-filter-mode-" + Guid.NewGuid().ToString("N");
         _asInclude.GroupName = _asExclude.GroupName = group;
@@ -359,14 +359,6 @@ internal class FilterTermPicker : Button
     }
 
     internal void Close() => _flyout.Hide();
-
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnAttachedToVisualTree(e);
-        if (_geometryApplied) return;
-        _geometryApplied = true;
-        _plus.Data = Geometry.Parse("M 8,3 L 8,13 M 3,8 L 13,8");
-    }
 
     /// <summary>
     /// What a pick does with the entry. The full picker hands the term to <see cref="PickedTerm"/>; the tags-only form overrides this

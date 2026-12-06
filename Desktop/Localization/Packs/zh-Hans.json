@@ -54,6 +54,8 @@
     "budgets.themeFontFile": "单个主题字体文件大小 (KiB)",
     "budgets.themeFontFiles": "每个主题包的字体文件数",
     "budgets.themeRange": "默认值为 {0}，允许范围为 {1}–{2}。",
+    "budgets.systemFontFamilies": "系统字体系列",
+    "budgets.systemFontConfig": "Linux 字体设置文件 (KiB)",
     "settings.userThemes.invalidToken": "主题的 {0} 字段包含无效值。",
     "settings.userThemes.tokenRange": "{0} 中的值 {1} 超出了允许范围 {2}–{3}。",
     "settings.userThemes.dualVariant": "此主题跟随系统的浅色和深色外观设置。",

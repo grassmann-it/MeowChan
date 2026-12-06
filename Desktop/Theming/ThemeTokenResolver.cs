@@ -21,7 +21,8 @@ internal sealed record PersonalDesignOverrides(
     string? ReadingFontFamily = null,
     string? MonoFontFamily = null,
     double? ReaderFontDip = null,
-    double? ReaderLineHeightScale = null)
+    double? ReaderLineHeightScale = null,
+    int SystemFontConfigKiB = SystemFontCatalog.ConfigKiBDefault)
 {
     internal static PersonalDesignOverrides Empty { get; } = new();
 }
@@ -208,9 +209,12 @@ internal static class ThemeTokenResolver
             MonoFontFamily = monoFont,
             ReaderFontDip = readerFontDip,
             ReaderLineHeightScale = readerLineHeightScale,
-            UiFamilyHead = ReaderFonts.ResolveFamilyHead(personal.UiFontFamily, themeSection?.Ui, themeSection?.UiFontFamily, FontSlot.Ui, fonts?.Head(theme, FontSlot.Ui)),
-            ReadingFamilyHead = ReaderFonts.ResolveFamilyHead(personal.ReadingFontFamily, themeSection?.Reading, themeSection?.ReadingFontFamily, FontSlot.Reading, fonts?.Head(theme, FontSlot.Reading)),
-            MonoFamilyHead = ReaderFonts.ResolveFamilyHead(personal.MonoFontFamily, themeSection?.Mono, themeSection?.MonoFontFamily, FontSlot.Mono, fonts?.Head(theme, FontSlot.Mono)),
+            UiFamilyHead = ReaderFonts.ResolveFamilyHead(personal.UiFontFamily, themeSection?.Ui, themeSection?.UiFontFamily,
+                FontSlot.Ui, fonts?.Head(theme, FontSlot.Ui), personal.SystemFontConfigKiB),
+            ReadingFamilyHead = ReaderFonts.ResolveFamilyHead(personal.ReadingFontFamily, themeSection?.Reading, themeSection?.ReadingFontFamily,
+                FontSlot.Reading, fonts?.Head(theme, FontSlot.Reading), personal.SystemFontConfigKiB),
+            MonoFamilyHead = ReaderFonts.ResolveFamilyHead(personal.MonoFontFamily, themeSection?.Mono, themeSection?.MonoFontFamily,
+                FontSlot.Mono, fonts?.Head(theme, FontSlot.Mono), personal.SystemFontConfigKiB),
         };
     }
 

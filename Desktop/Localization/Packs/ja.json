@@ -54,6 +54,8 @@
     "budgets.themeFontFile": "テーマフォントファイル 1 個のサイズ (KiB)",
     "budgets.themeFontFiles": "テーマパック内のフォントファイル数",
     "budgets.themeRange": "既定値は {0}、設定範囲は {1}～{2} です。",
+    "budgets.systemFontFamilies": "システムフォントファミリー",
+    "budgets.systemFontConfig": "Linux のフォント設定ファイル (KiB)",
     "settings.userThemes.invalidToken": "テーマの {0} に無効な値があります。",
     "settings.userThemes.tokenRange": "{0} の値 {1} は許容範囲 {2}～{3} を外れています。",
     "settings.userThemes.dualVariant": "このテーマはシステムのライト／ダーク設定に従います。",

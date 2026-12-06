@@ -7,6 +7,8 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Theming;
@@ -64,22 +66,42 @@ public sealed class IconRuntimeTests
         ShapePath close = WorkspaceIcons.Create(WorkspaceIcons.Close);
         ShapePath inline = new() { Stroke = Brushes.Black };
         IconRole.SetGlyph(inline, "history-chevron");
-        NativeMenuItem menu = CommandBindings.CreateNativeMenuItem("navigation.booru", () => { });
+        NativeMenuItem nativeMenu = CommandBindings.CreateNativeMenuItem("navigation.booru", () => { });
         NativeMenuItem tray = new();
         string trayRole = TrayMenuModel.PauseIcon(paused: false);
         IconRuntime.FollowNative(tray, trayRole, () => true);
-        Window window = new() { Content = new StackPanel { Children = { search, unchanged, close, inline } } };
+        var field = new SearchBox { Text = "cat", PlaceholderText = "Search" };
+        var filter = new FilterTermPicker();
+        var menuItem = new MenuItem { Header = "Search", Icon = search };
+        var menuRoot = new MenuItem { Header = "Tools", ItemsSource = new[] { menuItem } };
+        var menu = new Menu { ItemsSource = new[] { menuRoot } };
+        Window window = new()
+        {
+            Width = 480, Height = 240,
+            Content = new StackPanel { Children = { menu, field, filter, unchanged, close, inline } }
+        };
         window.Show();
         try
         {
+            menuRoot.IsSubMenuOpen = true;
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            Assert.True(menuRoot.IsSubMenuOpen);
+            Assert.True(search.IsAttachedToVisualTree());
+            var loupe = Assert.IsType<ShapePath>(field.InnerLeftContent);
+            var cross = Assert.IsType<ShapePath>(field.ClearButton.Content);
+            var plus = Assert.Single(filter.GetVisualDescendants().OfType<ShapePath>(),
+                path => IconRole.GetGlyph(path) == "filter-add");
+            ShapePath[] vectors = [loupe, cross, plus];
+            Geometry?[] originalVectors = vectors.Select(path => path.Data).ToArray();
+            Assert.All(originalVectors, geometry => Assert.NotNull(geometry));
             var originalSearch = Assert.IsType<ImageBrush>(search.OpacityMask).Source;
             var originalArchive = Assert.IsType<ImageBrush>(unchanged.OpacityMask).Source;
             var originalClose = Assert.IsAssignableFrom<Geometry>(close.Data);
             var originalInline = Assert.IsAssignableFrom<Geometry>(inline.Data);
-            Bitmap originalMenu = Assert.IsAssignableFrom<Bitmap>(menu.Icon);
+            Bitmap originalMenu = Assert.IsAssignableFrom<Bitmap>(nativeMenu.Icon);
             Bitmap originalTray = Assert.IsAssignableFrom<Bitmap>(tray.Icon);
             Guid id = Guid.NewGuid();
-            ThemePack pack = await Read($"\"search\":{Png},\"x\":{Vector},\"chevron-down\":{Vector},\"{trayRole}\":{Vector}", MakePng(48));
+            ThemePack pack = await Read($"\"search\":{Png},\"x\":{Vector},\"plus\":{Vector},\"chevron-down\":{Vector},\"{trayRole}\":{Vector}", MakePng(48));
             Assert.Null(IconRuntime.ActivePack);
             Assert.Equal(UserThemeError.None, config.UserThemes.TryAdd("Paper", ThemeTokenTheme.Dark, pack.Theme.Overrides,
                 out UserThemeLibrary library, out UserTheme? theme, pack.Theme.Document, id));
@@ -95,8 +117,10 @@ public sealed class IconRuntimeTests
             Assert.Same(originalArchive, Assert.IsType<ImageBrush>(unchanged.OpacityMask).Source);
             Assert.IsType<ImageBrush>(close.OpacityMask);
             Assert.IsType<ImageBrush>(inline.OpacityMask);
-            Assert.NotSame(originalMenu, menu.Icon);
+            Assert.NotSame(originalMenu, nativeMenu.Icon);
             Assert.NotSame(originalTray, tray.Icon);
+            Assert.All(vectors, path => Assert.IsType<ImageBrush>(path.OpacityMask));
+            Assert.True(menuRoot.IsSubMenuOpen);
 
             config.IconPreference = id.ToString("N");
             config.Theme = ThemePreference.Light;
@@ -109,6 +133,8 @@ public sealed class IconRuntimeTests
             Assert.Null(inline.OpacityMask);
             Assert.Same(originalClose, close.Data);
             Assert.Same(originalInline, inline.Data);
+            Assert.Equal(originalVectors, vectors.Select(path => path.Data).ToArray());
+            Assert.All(vectors, path => Assert.Null(path.OpacityMask));
             Assert.Same(originalArchive, Assert.IsType<ImageBrush>(unchanged.OpacityMask).Source);
             Assert.Same(IconRuntime.Native(trayRole, true), tray.Icon);
         }

@@ -1,3 +1,4 @@
+using System;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -18,7 +19,9 @@ internal static class ImageFade
 
     internal static void Show(Image image, IImage? source, bool arrivedAsync)
     {
-        if (!ShouldFade(arrivedAsync, source != null, image.IsEffectivelyVisible, MotionRuntime.IsOff(MotionCategory.Content)))
+        image.Classes.Remove(FadeClass);
+        if (!ShouldFade(arrivedAsync, source != null, image.IsEffectivelyVisible,
+            MotionRuntime.NormalDuration(image, MotionCategory.Content) <= TimeSpan.Zero))
         {
             image.Opacity = 1;
             image.Source = source;
@@ -26,12 +29,13 @@ internal static class ImageFade
         }
         // The start value must be set without a transition (else Opacity 1 -> 0 would animate), so the class is off while it is set
         // and goes on, one rendered frame later, together with the final value.
-        image.Classes.Remove(FadeClass);
         image.Opacity = 0;
         image.Source = source;
         Dispatcher.UIThread.Post(() =>
         {
-            image.Classes.Add(FadeClass);
+            if (!ReferenceEquals(image.Source, source) || image.Opacity != 0) return;
+            if (MotionRuntime.NormalDuration(image, MotionCategory.Content) > TimeSpan.Zero)
+                image.Classes.Add(FadeClass);
             image.Opacity = 1;
         }, DispatcherPriority.Render);
     }

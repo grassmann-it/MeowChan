@@ -54,6 +54,8 @@
     "budgets.themeFontFile": "Taille d’un fichier de police du thème (KiB)",
     "budgets.themeFontFiles": "Fichiers de police par pack de thème",
     "budgets.themeRange": "Valeur par défaut {0}. Plage autorisée {1}–{2}.",
+    "budgets.systemFontFamilies": "Familles de polices système",
+    "budgets.systemFontConfig": "Fichier de configuration des polices Linux (Kio)",
     "settings.userThemes.invalidToken": "Le thème contient une valeur non valide dans {0}.",
     "settings.userThemes.tokenRange": "Dans {0}, la valeur {1} est hors de la plage autorisée de {2} à {3}.",
     "settings.userThemes.dualVariant": "Ce thème suit le mode clair ou sombre du système.",

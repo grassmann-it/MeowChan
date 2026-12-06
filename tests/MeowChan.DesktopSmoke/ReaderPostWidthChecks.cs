@@ -62,6 +62,12 @@ internal static class ReaderPostWidthChecks
 
     internal static async Task RunAsync(MainWindow window)
     {
+        if (ScrollComparisonProbe.Enabled)
+        {
+            await ScrollComparisonProbe.RunReaderAsync(window,
+                DensityScrollBenchmark.Enabled ? DensityScrollBenchmark.RunAsync : null);
+            return;
+        }
         double width = window.Width, height = window.Height;
         PixelPoint position = window.Position;
         ThemeVariant? theme = Application.Current!.RequestedThemeVariant;
@@ -92,7 +98,11 @@ internal static class ReaderPostWidthChecks
         string savedLanguage = Texts.Language;
         Config saved = window.SessionHost.Config;
         Config draft = saved.Clone();
-        if (DensityScrollBenchmark.Enabled) await DensityScrollBenchmark.CheckWorkspaceAsync(window);
+        if (DensityScrollBenchmark.Enabled)
+        {
+            await DensityScrollBenchmark.CheckWorkspaceAsync(window);
+            return;
+        }
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Archive);
         ArchivePage page = window.ArchivePage;
         ReaderMediaPreferences mediaBefore = ReaderSmokeSetup.Choose(page, sidebar: false);
@@ -108,14 +118,6 @@ internal static class ReaderPostWidthChecks
             await Program.WaitUntilAsync(() => host.IsVisible && !page.IsBusy);
             await page.MediaLoadTask;
             var list = page.FindControl<ListBox>("ArchivePosts")!;
-            var scroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
-            if (DensityScrollBenchmark.Enabled)
-            {
-                await Flush(window);
-                await DensityScrollBenchmark.RunAsync(window, "reader", Math.Min(120, (scroll.Extent.Height - scroll.Viewport.Height) / 91),
-                    offset => scroll.Offset = new Vector(0, offset), () => scroll.Offset.Y);
-                return;
-            }
             var footer = window.FindControl<Border>("WorkspaceNavigation")!;
             var footerButtons = window.FindControl<StackPanel>("WorkspaceNavigationButtons")!;
             var mode = window.FindControl<ComboBox>("WorkspaceModeComboBox")!;
@@ -148,29 +150,6 @@ internal static class ReaderPostWidthChecks
                 }
             }
 
-            window.Width = 860;
-            Texts.SetLanguage(savedLanguage);
-            await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, 860, 640));
-            foreach (var (ui, reader, height) in new[] { (100, 15, 145), (90, 11, 115), (150, 24, 185), (100, 15, 145), (150, 24, 185), (90, 11, 115) })
-            {
-                Apply(ui, reader, height);
-                scroll.Offset = default;
-                await Flush(window);
-                long before = ReaderPostLayout.MeasurePasses;
-                double[] samples = new double[90];
-                double distance = Math.Min(180, (scroll.Extent.Height - scroll.Viewport.Height) / (samples.Length + 1));
-                Require(distance > 0, "The typography fixture must scroll at every size.");
-                for (int step = 0; step < samples.Length; step++)
-                {
-                    long start = Stopwatch.GetTimestamp();
-                    scroll.Offset = new Vector(0, scroll.Offset.Y + distance);
-                    window.UpdateLayout();
-                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
-                    samples[step] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-                }
-                Array.Sort(samples);
-                Console.WriteLine($"SMOKE typography scroll: ui={ui}% reader={reader}dip line={height}% stepDip={distance:F1} measurements={ReaderPostLayout.MeasurePasses - before} p95Ms={samples[85]:F2}");
-            }
         }
         finally
         {

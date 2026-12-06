@@ -54,6 +54,8 @@
     "budgets.themeFontFile": "Velikost jednoho souboru písma motivu (KiB)",
     "budgets.themeFontFiles": "Soubory písem na balíček motivu",
     "budgets.themeRange": "Výchozí hodnota {0}. Povolený rozsah {1}–{2}.",
+    "budgets.systemFontFamilies": "Rodiny systémových písem",
+    "budgets.systemFontConfig": "Soubor nastavení písem v Linuxu (KiB)",
     "settings.userThemes.invalidToken": "Motiv obsahuje neplatnou hodnotu v poli {0}.",
     "settings.userThemes.tokenRange": "Hodnota {1} v poli {0} je mimo povolený rozsah {2}–{3}.",
     "settings.userThemes.dualVariant": "Tento motiv přepíná světlou a tmavou variantu podle systému.",

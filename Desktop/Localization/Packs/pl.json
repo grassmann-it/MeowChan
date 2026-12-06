@@ -54,6 +54,8 @@
     "budgets.themeFontFile": "Rozmiar pojedynczego pliku czcionki motywu (KiB)",
     "budgets.themeFontFiles": "Pliki czcionek w pakiecie motywu",
     "budgets.themeRange": "Wartość domyślna {0}. Dozwolony zakres {1}–{2}.",
+    "budgets.systemFontFamilies": "Rodziny czcionek systemowych",
+    "budgets.systemFontConfig": "Plik ustawień czcionek w Linuksie (KiB)",
     "settings.userThemes.invalidToken": "Motyw zawiera nieprawidłową wartość w polu {0}.",
     "settings.userThemes.tokenRange": "W polu {0} wartość {1} wykracza poza dozwolony zakres {2}–{3}.",
     "settings.userThemes.dualVariant": "Ten motyw przełącza jasny i ciemny wygląd zgodnie z ustawieniem systemu.",

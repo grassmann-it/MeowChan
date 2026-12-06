@@ -54,6 +54,8 @@
     "budgets.themeFontFile": "Размер одного файла шрифта темы (KiB)",
     "budgets.themeFontFiles": "Файлы шрифтов в пакете темы",
     "budgets.themeRange": "По умолчанию {0}. Допустимый диапазон {1}–{2}.",
+    "budgets.systemFontFamilies": "Семейства системных шрифтов",
+    "budgets.systemFontConfig": "Файл настроек шрифтов Linux (КиБ)",
     "settings.userThemes.invalidToken": "В теме указано недопустимое значение в поле {0}.",
     "settings.userThemes.tokenRange": "В поле {0} значение {1} выходит за допустимый диапазон {2}–{3}.",
     "settings.userThemes.dualVariant": "Эта тема переключается между светлым и тёмным оформлением по настройкам системы.",

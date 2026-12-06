@@ -279,6 +279,7 @@
                     <!-- Interactive outlines use ControlBorder. Decorative lines use Border. -->
                     <SolidColorBrush x:Key="Workspace.ControlBorder">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Text">#ECECEE</SolidColorBrush>
+                    <Color x:Key="Workspace.Icon.NativeInk">#F0F0F0</Color>
                     <SolidColorBrush x:Key="Workspace.Muted">#A9A9B2</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Accent">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.AccentSurface">#2D3549</SolidColorBrush>
@@ -574,6 +575,7 @@
                          and 5.12:1 on Card; every Light key that mirrors it below carries the same value. -->
                     <SolidColorBrush x:Key="Workspace.ControlBorder">#726858</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Text">#1D1C1A</SolidColorBrush>
+                    <Color x:Key="Workspace.Icon.NativeInk">#1E1E1E</Color>
                     <SolidColorBrush x:Key="Workspace.Muted">#5C5A55</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Accent">#803B06</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.AccentSurface">#E7D4BE</SolidColorBrush>
@@ -1183,8 +1185,8 @@
     </Style>
     <Style Selector="TextBlock.workspace-empty-title">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Display}" />
-        <Setter Property="LineHeight" Value="{StaticResource Workspace.LineHeight.Display}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Display}" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Display}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="TextAlignment" Value="Center" />
         <Setter Property="TextWrapping" Value="Wrap" />
@@ -1485,18 +1487,25 @@
     <Style Selector="ListBox.media-tile-grid:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):selected">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
     </Style>
+    <!-- Reserve the selection edge in every state so the label holds its position. Special-purpose lists own their row geometry. -->
     <Style Selector="ComboBoxItem, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item)">
-        <Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="11,7" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.LeftThickness}" />
+        <Setter Property="Padding" Value="10,4,12,4" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="ComboBoxItem">
         <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.RowHeight.Active}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
-    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid):not(.inspector-recent-posts):not(.media-tile-grid) > ListBoxItem:not(.chip-item):selected">
+    <Style Selector="ComboBoxItem:pointerover, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+    </Style>
+    <Style Selector="ComboBoxItem:pressed, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):pressed">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
     <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected">
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" /><Setter Property="Padding" Value="9,8,12,8" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
 
     <!-- Tagging rows reserve room for their optional preview and grow if the text needs more space. -->
@@ -1629,7 +1638,7 @@
     <!-- UIX-11: shared single-row page-header toolbar (Archive, Media, Plugins, Status): 18/24 SemiBold title in the toolbar row,
          consistent 32-dip toolbar band height, one primary action + frameless secondary actions + overflow. -->
     <Style Selector="controls|PageHeader.page-header-toolbar, controls|HeaderBar.page-header-toolbar">
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
     </Style>
     <Style Selector="controls|PageHeader.page-header-toolbar TextBlock.page-title, controls|HeaderBar.page-header-toolbar TextBlock.page-title">
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.HeaderTitle}" />
@@ -2642,7 +2651,7 @@
     <Style Selector="Button.gallery-toolbar-action, ToggleButton.gallery-toolbar-action">
         <Setter Property="MinWidth" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="Height" Value="{DynamicResource Workspace.Size.Input}" />
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Input}" />
         <Setter Property="Padding" Value="8,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
@@ -2707,9 +2716,9 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.OnAccent}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
-        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Button}" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="MinHeight" Value="{DynamicResource Workspace.Size.Control}" />
+        <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.Button}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Control}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -3399,17 +3408,17 @@
          dialog-banner (DialogSections.WarningCard / InfoCard): the message surfaces with the dialog's inset and radius.
          workspace-scrim / workspace-modal-card (OverlayFrame.BuildModalCard): the backdrop and the E5 card with the one overlay shadow. -->
     <Style Selector="TextBlock.dialog-subtitle, SelectableTextBlock.dialog-subtitle">
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="Normal" />
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="LineHeight" Value="{StaticResource Workspace.LineHeight.Body}" />
+        <Setter Property="FontSize" Value="{DynamicResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="LineHeight" Value="{DynamicResource Workspace.LineHeight.Body}" />
         <Setter Property="TextWrapping" Value="Wrap" /><Setter Property="MaxWidth" Value="560" />
     </Style>
     <Style Selector="Border.dialog-section-card">
         <Setter Property="Background" Value="{DynamicResource Workspace.Card}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
-        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Group}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Group}" />
         <Setter Property="Padding" Value="12" />
     </Style>
     <Style Selector="Border.dialog-banner">
-        <Setter Property="Padding" Value="12" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Group}" />
+        <Setter Property="Padding" Value="12" /><Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Group}" />
     </Style>
     <Style Selector="Border.workspace-scrim"><Setter Property="Background" Value="{DynamicResource Workspace.Scrim}" /></Style>
     <Style Selector="Border.workspace-modal-card"><Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Overlay}" /><Setter Property="Padding" Value="0" /></Style>
@@ -3419,7 +3428,7 @@
     <Style Selector="FlyoutPresenter.workspace-popover, FlyoutPresenter.confirm-popover">
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Group}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.Group}" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
     </Style>
     <Style Selector="FlyoutPresenter.workspace-popover">

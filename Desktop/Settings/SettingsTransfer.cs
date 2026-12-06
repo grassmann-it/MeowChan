@@ -680,6 +680,7 @@ public static class SettingsTransfer
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop,
             UserThemes = source.UserThemes.ForPortableSettings(),
             ThemeOverrides = source.ThemeOverrides, // immutable: sharing the instance is a detached value copy
+            PersonalAppearance = source.PersonalAppearance,
             ThemeManifestKiB = source.ThemeManifestKiB,
             ThemeTokenEntries = source.ThemeTokenEntries,
             ThemePackMiB = source.ThemePackMiB,
@@ -688,6 +689,8 @@ public static class SettingsTransfer
             ThemeFontFiles = source.ThemeFontFiles,
             IconMaskMaxDimensionPx = source.IconMaskMaxDimensionPx,
             IconCacheBudgetMiB = source.IconCacheBudgetMiB,
+            SystemFontFamilyLimit = source.SystemFontFamilyLimit,
+            SystemFontConfigKiB = source.SystemFontConfigKiB,
             IconPreference = source.IconPreference == IconRuntime.Feather ? IconRuntime.Feather : IconRuntime.UseTheme,
             Animations = source.Animations,
             AccentColorMode = source.AccentColorMode,

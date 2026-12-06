@@ -26,7 +26,6 @@ internal static partial class MarketplaceIndex
 {
     private const int MaxFiles = 128;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
-    private static readonly Lazy<HashSet<string>> LicenseIds = new(ReadLicenseIds);
 
     internal static MarketplaceEntry[] Parse(ReadOnlyMemory<byte> bytes, Uri repository, MarketplaceSettings settings)
     {
@@ -152,17 +151,7 @@ internal static partial class MarketplaceIndex
         if (item.ValueKind != JsonValueKind.Object) throw Invalid("licenses");
         if (!item.TryGetProperty(name, out JsonElement value) && !required) return null;
         string id = TextValue(value, name, 100);
-        return LicenseIds.Value.Contains(id) ? id : throw Invalid("SPDX license");
-    }
-
-    private static HashSet<string> ReadLicenseIds()
-    {
-        using Stream stream = typeof(MarketplaceIndex).Assembly.GetManifestResourceStream("MeowChan.Marketplace.SpdxLicenseIds.txt")
-            ?? throw new InvalidOperationException("Missing bundled SPDX identifiers.");
-        using StreamReader reader = new(stream);
-        HashSet<string> ids = new(StringComparer.Ordinal);
-        while (reader.ReadLine() is { } id) ids.Add(id);
-        return ids;
+        return SpdxLicenseIds.Contains(id) ? id : throw Invalid("SPDX license");
     }
 
     private static SemanticVersion Version(JsonElement item, string name)

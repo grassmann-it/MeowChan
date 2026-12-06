@@ -1,19 +1,108 @@
-using MeowChan.Desktop;
+using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Views.Settings;
+using SkiaSharp;
+using Xunit.Abstractions;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Theme runtime")]
-public sealed class ThemeFontCollectionTests
+public sealed class ThemeFontCollectionTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void VariableFontPreviewsReleaseTheNativeWeightInstancesAndKeepTheActiveFont() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            const string asset = "fonts/ThemeFixtureVariable.ttf";
+            const string manifest = """
+                {"format":"meowchan-theme","version":2,"tokens":1,"base":"Dark",
+                 "meta":{"id":"fixture.variable","name":"Variable","version":"1.0.0","license":"CC0-1.0"},
+                 "type":{"ui":{"source":"bundled","family":"Theme Fixture Variable",
+                               "asset":"pack:fonts/ThemeFixtureVariable.ttf","license":"CC0-1.0"}}}
+                """;
+            ThemePack pack = await ThemeFontValidatorTests.ReadPack(ThemePackArchiveTests.Zip(manifest, zip =>
+            {
+                using Stream target = zip.CreateEntry(asset).Open();
+                target.Write(VariableFixture());
+            }));
+            var active = Open(pack, preview: false);
+            try
+            {
+                Typeface activeTypeface = Resolve(active, FontWeight.SemiBold, out GlyphTypeface activeStrong);
+                SKTypeface activeNative = NativeFace(activeStrong);
+                Assert.NotEqual(IntPtr.Zero, activeNative.Handle);
+                using Process process = Process.GetCurrentProcess();
+                using var canvas = new RenderTargetBitmap(new PixelSize(160, 40));
+                for (int cycle = 0; cycle <= 20; cycle++)
+                {
+                    var preview = Open(pack, preview: true);
+                    SKTypeface regularNative, strongNative;
+                    Typeface strong;
+                    try
+                    {
+                        _ = Resolve(preview, FontWeight.Normal, out GlyphTypeface regular);
+                        strong = Resolve(preview, FontWeight.SemiBold, out GlyphTypeface strongFace);
+                        Assert.True(regular.VariationAxes.Any(axis => axis.MinimumValue == 400 && axis.MaximumValue == 700));
+                        Assert.NotEqual(regular.VariationPosition, strongFace.VariationPosition);
+                        regularNative = NativeFace(regular);
+                        strongNative = NativeFace(strongFace);
+                        Assert.NotEqual(IntPtr.Zero, strongNative.Handle);
+                        Assert.NotEqual(regularNative.Handle, strongNative.Handle);
+                        var text = new TextLayout("Theme0123", strong, 15, Brushes.Black);
+                        Assert.Same(strongFace, Assert.Single(text.TextLines.Single().TextRuns.OfType<ShapedTextRun>()).GlyphRun.GlyphTypeface);
+                        using DrawingContext drawing = canvas.CreateDrawingContext();
+                        text.Draw(drawing, default);
+                    }
+                    finally { preview.Close(); }
+
+                    Assert.False(FontManager.Current.TryGetGlyphTypeface(strong, out _));
+                    Assert.Equal(IntPtr.Zero, regularNative.Handle);
+                    Assert.Equal(IntPtr.Zero, strongNative.Handle);
+                    Assert.True(FontManager.Current.TryGetGlyphTypeface(activeTypeface, out GlyphTypeface? stillActive));
+                    Assert.Same(activeStrong, stillActive);
+                    Assert.NotEqual(IntPtr.Zero, activeNative.Handle);
+                    if (cycle % 5 == 0)
+                    {
+                        process.Refresh();
+                        output.WriteLine($"variable-preview cycle={cycle} rssBytes={process.WorkingSet64} skiaFontCacheBytes={SKGraphics.GetFontCacheUsed()}");
+                    }
+                }
+            }
+            finally { active.Close(); }
+
+            static Typeface Resolve(ThemeFontCollection collection, FontWeight weight, out GlyphTypeface face)
+            {
+                var typeface = new Typeface(new FontFamily(collection.Head(ThemeTokenTheme.Dark, FontSlot.Ui)!), weight: weight);
+                Assert.True(FontManager.Current.TryGetGlyphTypeface(typeface, out GlyphTypeface? resolved));
+                face = Assert.IsType<GlyphTypeface>(resolved);
+                return typeface;
+            }
+
+            static SKTypeface NativeFace(GlyphTypeface face)
+            {
+                var typeface = face.PlatformTypeface;
+                PropertyInfo property = typeface.GetType().GetProperty("SKTypeface",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+                return Assert.IsType<SKTypeface>(property.GetValue(typeface));
+            }
+        });
+
+    // Synthetic font containing only a space and a rectangular glyph, with a 400–700 weight axis.
+    private static byte[] VariableFixture([CallerFilePath] string source = "") =>
+        File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(source)!, "../Fixtures/theming/ThemeFixtureVariable.ttf"));
+
     [Fact]
     public void TwentyDetachedPreviewsReleaseEveryRoleAndKeepTheActiveFaces() =>
         BooruComponentDispatcher.Run(async () =>
