@@ -9,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Boards.Base;
+using MeowChan.Http;
 using MeowChan.Interfaces;
 using MeowChan.Notifications;
 using MeowChan.Storage;
@@ -2368,8 +2369,18 @@ public partial class DownloadQueue : IAsyncDisposable
                 // prefix. Upgrade that receipt before an append can invalidate its stamp.
                 using var input = RegularProfileFile.OpenRead(legacy.Path);
                 if (RegularProfileFile.TryGetIdentity(input) != legacy.Identity) throw new StaleMediaWorkException();
-                string sha = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(input,
-                    cancellation.Token).ConfigureAwait(false));
+                long start = input.Position;
+                string sha;
+                try
+                {
+                    sha = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(input,
+                        cancellation.Token).ConfigureAwait(false));
+                }
+                finally
+                {
+                    long read = input.Position - start;
+                    if (read > 0) Interlocked.Add(ref TransferMeter.For(job.Item.ImageBoard.Name).DiskRead, read);
+                }
                 if (RegularProfileFile.TryGetIdentity(input) != legacy.Identity) throw new StaleMediaWorkException();
                 var upgraded = legacy with { PrefixSha256 = sha };
                 using var transition = await EnterDurableAsync(job.Item, producerAdmission, continuation: true, cancellationToken: cancellation.Token).ConfigureAwait(false);

@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
 
@@ -273,6 +274,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
             throw new InvalidDataException("Legacy trash requires a single-link regular original.");
         SafeFileHandle handle = file.SafeFileHandle;
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
         try
         {
@@ -282,10 +284,13 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
                 token.ThrowIfCancellationRequested();
                 int read = RandomAccess.Read(handle, buffer.AsSpan(0, (int)Math.Min(buffer.Length, before.Length - offset)), offset);
                 if (read == 0) throw new InvalidDataException("The legacy original ended during verification.");
+                Interlocked.Add(ref counters.DiskRead, read);
                 hash.AppendData(buffer, 0, read);
                 offset += read;
             }
-            if (RandomAccess.Read(handle, buffer.AsSpan(0, 1), offset) != 0 || ReadHandle(handle) != before)
+            int extra = RandomAccess.Read(handle, buffer.AsSpan(0, 1), offset);
+            if (extra > 0) Interlocked.Add(ref counters.DiskRead, extra);
+            if (extra != 0 || ReadHandle(handle) != before)
                 throw new InvalidDataException("The legacy original changed during verification.");
             return new(before.Identity, before.Length, Convert.ToHexString(hash.GetHashAndReset()), before.Links);
         }

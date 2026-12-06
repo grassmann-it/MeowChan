@@ -277,7 +277,9 @@ internal sealed partial class PostBookmarkStore
             catch (IOException)
             {
                 // An ambiguous replace outcome is resolved from disk before reporting failure.
-                if (!File.ReadAllBytes(Path).AsSpan().SequenceEqual(bytes)) throw;
+                byte[] actual = File.ReadAllBytes(Path);
+                RegularProfileFile.CountLocalDiskRead(actual.LongLength);
+                if (!actual.AsSpan().SequenceEqual(bytes)) throw;
             }
             return next; // Never report cancellation after publication.
         }
@@ -392,12 +394,16 @@ internal sealed partial class PostBookmarkStore
             if (length < 0 || length > MaximumDocumentBytes)
                 throw new InvalidDataException("Post bookmarks exceed the size limit.");
             byte[] bytes = new byte[checked((int)length)];
-            file.ReadExactly(bytes);
-            // Do not parse a length-sampled prefix if the file grew. At most one overflow
-            // byte is probed; no unbounded stream parser or CopyTo allocation is involved.
-            if (file.ReadByte() != -1 || file.Length != length)
-                throw new InvalidDataException("The post-bookmark document changed while it was being read.");
-            return bytes;
+            try
+            {
+                file.ReadExactly(bytes);
+                // Do not parse a length-sampled prefix if the file grew. At most one overflow
+                // byte is probed; no unbounded stream parser or CopyTo allocation is involved.
+                if (file.ReadByte() != -1 || file.Length != length)
+                    throw new InvalidDataException("The post-bookmark document changed while it was being read.");
+                return bytes;
+            }
+            finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
         }
         catch (FileNotFoundException)
         {

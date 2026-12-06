@@ -11,6 +11,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Transfer;
 
@@ -526,11 +527,13 @@ public sealed partial class MediaStore
         ValidateCandidateRegularFile(path);
         await using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
         if (input.Length > MaximumCandidateJournalBytes) throw new InvalidDataException("The candidate journal exceeds its limit.");
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         using MemoryStream output = new(); byte[] buffer = new byte[81920];
         while (true)
         {
             int read = await input.ReadAsync(buffer, token).ConfigureAwait(false);
             if (read == 0) return output.ToArray();
+            Interlocked.Add(ref counters.DiskRead, read);
             if (output.Length + read > MaximumCandidateJournalBytes) throw new InvalidDataException("The candidate journal exceeds its limit.");
             output.Write(buffer, 0, read);
         }

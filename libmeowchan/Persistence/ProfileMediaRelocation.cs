@@ -198,7 +198,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             {
                 using FileStream file = RegularProfileFile.OpenRead(path);
                 using StreamReader reader = new(file, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-                using JsonDocument document = JsonDocument.Parse(reader.ReadToEnd());
+                using JsonDocument document = ParseStreamJson(file, reader);
                 JsonElement settings = document.RootElement;
                 if (settings.ValueKind != JsonValueKind.Object) continue;
                 hasSettings = true;
@@ -289,8 +289,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             using var bounded = name == BooruCatalogStore.FileName ? new ProfileBooruCatalogReadStream(file) : null;
             using StreamReader? reader = detectEncoding ? new StreamReader(file, System.Text.Encoding.UTF8,
                 detectEncodingFromByteOrderMarks: true) : null;
-            using JsonDocument document = reader is null
-                ? JsonDocument.Parse(bounded ?? (Stream)file) : JsonDocument.Parse(reader.ReadToEnd());
+            using JsonDocument document = ParseDocumentRoot(file, bounded, reader);
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return;
 
@@ -377,10 +376,17 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             using var bounded = name == BooruCatalogStore.FileName ? new ProfileBooruCatalogReadStream(file) : null;
             Stream contents = bounded ?? (Stream)file;
             bool detectEncoding = name is "settings.json" or "saved_urls.json";
-            if (!detectEncoding && !(readUtf8Bom && name is ("booru-catalog.json" or "private-tags.json" or "local-imports.json")
-                && ProfileManifest.HasUtf8Bom(file))) return JsonNode.Parse(contents);
-            using StreamReader reader = new(contents, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
-            return JsonNode.Parse(reader.ReadToEnd());
+            try
+            {
+                if (!detectEncoding && !(readUtf8Bom && name is ("booru-catalog.json" or "private-tags.json" or "local-imports.json")
+                    && ProfileManifest.HasUtf8Bom(file))) return JsonNode.Parse(contents);
+                using StreamReader reader = new(contents, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
+                return JsonNode.Parse(reader.ReadToEnd());
+            }
+            finally
+            {
+                if (bounded is null) RegularProfileFile.CountLocalDiskRead(file.Position);
+            }
         }
         catch (FileNotFoundException) { return null; }
         catch (InvalidDataException) when (name == MediaPersonStore.FileName) { return null; }
@@ -470,7 +476,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         JsonNode? metadata;
         try
         {
-            string? text = RegularProfileFile.ReadBoundedText(path, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
+            string? text = RegularProfileFile.ReadBoundedText(path, ProfileSnapshot.GalleryFileMetadataMaximumBytes, countDiskRead: true);
             if (text is null) return;
             using JsonDocument parsed = JsonDocument.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false });
             metadata = JsonNode.Parse(parsed.RootElement.GetRawText());
@@ -624,5 +630,25 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             }
         }
         catch (SqliteException) { } // The catalog owner reports damage independently of profile startup.
+    }
+
+    private static JsonDocument ParseStreamJson(FileStream file, StreamReader reader)
+    {
+        try { return JsonDocument.Parse(reader.ReadToEnd()); }
+        finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
+    }
+
+    private static JsonDocument ParseDocumentRoot(FileStream file, ProfileBooruCatalogReadStream? bounded, StreamReader? reader)
+    {
+        try
+        {
+            return reader is null
+                ? JsonDocument.Parse(bounded ?? (Stream)file)
+                : JsonDocument.Parse(reader.ReadToEnd());
+        }
+        finally
+        {
+            if (bounded is null) RegularProfileFile.CountLocalDiskRead(file.Position);
+        }
     }
 }

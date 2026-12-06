@@ -15,7 +15,7 @@ internal sealed record ExportHistoryLimits(int SizeMiB, int Entries)
 
     internal string? ReadText(string path)
     {
-        try { return RegularProfileFile.ReadBoundedText(path, MaximumBytes); }
+        try { return RegularProfileFile.ReadBoundedText(path, MaximumBytes, countDiskRead: true); }
         catch (ProfileDocumentTooLargeException) { throw new InvalidDataException(LimitError); }
     }
 

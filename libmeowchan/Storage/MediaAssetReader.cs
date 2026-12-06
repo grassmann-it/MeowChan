@@ -1,9 +1,11 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using System.Security.Cryptography;
 using System.Threading;
@@ -238,9 +240,28 @@ public sealed class MediaAssetSnapshot
 
     internal static async Task<byte[]> HashAssetAsync(string path, Stream stream, CancellationToken token, Action<string>? hashed)
     {
-        byte[] digest = await SHA256.HashDataAsync(stream, token).ConfigureAwait(false);
-        hashed?.Invoke(path);
-        return digest;
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        SourceCounters? counters = stream is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
+        var readLimit = stream is FileStream ? IntegrityReadMeter.ReadLimit : null;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        try
+        {
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(0, 64 * 1024), token).ConfigureAwait(false)) != 0)
+            {
+                if (counters != null) Interlocked.Add(ref counters.DiskRead, read);
+                if (readLimit != null)
+                {
+                    IntegrityReadMeter.Add(read);
+                    await readLimit.ThrottleAsync(read, token).ConfigureAwait(false);
+                }
+                hash.AppendData(buffer, 0, read);
+            }
+            byte[] digest = hash.GetHashAndReset();
+            hashed?.Invoke(path);
+            return digest;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
     private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity)

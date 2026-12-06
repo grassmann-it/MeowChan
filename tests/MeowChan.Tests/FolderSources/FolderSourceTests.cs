@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -492,6 +493,27 @@ public sealed class FolderSourceTests
         await TestWait.UntilAsync(() => fixture.Catalog.Read().Items.All(item => item.State == FolderSourceItemState.Hashed), "Background pass did not finish.");
         await hasher.StopBackgroundAsync();
         Assert.Equal(6, hasher.Status.HashedThisSession);
+    }
+
+    [Fact]
+    public async Task HashingCountsBytesInLocalDiskReadMeter()
+    {
+        using Fixture fixture = new();
+        byte[] payload = new byte[2 * 1024 * 1024];
+        Png.CopyTo(payload, 0);
+        fixture.Write("large.png", payload);
+        fixture.Scan(fixture.AddRoot());
+        FolderSourceItem item = Assert.Single(fixture.Catalog.Read().Items);
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+
+        await using FolderSourceHasher hasher = new(fixture.Catalog);
+        FolderSourceHashResult result = await hasher.HashAsync(item.Id, FolderSourceHashPriority.Background)
+            .WaitAsync(TestWait.Timeout);
+
+        Assert.Equal(FolderSourceHashOutcome.Hashed, result.Outcome);
+        Assert.Equal(Sha(payload), result.Item!.Sha256);
+        Assert.True(Volatile.Read(ref local.DiskRead) - before >= payload.Length);
     }
 
     // ---- Virtual manifests, projection and index ----

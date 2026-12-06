@@ -1,8 +1,10 @@
 using System;
+using System.Buffers;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
 
@@ -103,13 +105,31 @@ public sealed partial class MediaStore
             {
                 EnsureCurrent();
                 input.Position = 0;
-                byte[] sha = await SHA256.HashDataAsync(input, token).ConfigureAwait(false);
+                byte[] sha = await HashLocalPublicationAsync(input, token).ConfigureAwait(false);
                 if (_identity.Size != digest.Length || !Convert.ToHexString(sha).Equals(digest.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new LocalOriginalUnavailableException(_ownsStagedPath, targetChanged: true);
                 EnsureCurrent();
             }
             catch (Exception error) when (error is not LocalOriginalUnavailableException && IsMissingLocalEvidence(error))
             { throw new LocalOriginalUnavailableException(_ownsStagedPath, targetChanged: true); }
+        }
+
+        private static async Task<byte[]> HashLocalPublicationAsync(FileStream input, CancellationToken token)
+        {
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaBufferSize);
+            try
+            {
+                int read;
+                while ((read = await input.ReadAsync(buffer.AsMemory(0, MediaBufferSize), token).ConfigureAwait(false)) != 0)
+                {
+                    Interlocked.Add(ref counters.DiskRead, read);
+                    hash.AppendData(buffer, 0, read);
+                }
+                return hash.GetHashAndReset();
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
         }
 
         private RegularProfileFileIdentity ReadCurrentIdentity()

@@ -162,7 +162,12 @@ internal sealed class ReaderGroupStore
 
     private static string HashFile(string path)
     {
-        try { using FileStream stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)); }
+        try
+        {
+            using FileStream stream = File.OpenRead(path);
+            try { return Convert.ToHexString(SHA256.HashData(stream)); }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
+        }
         catch (FileNotFoundException) { return "missing"; }
     }
 
@@ -175,7 +180,8 @@ internal sealed class ReaderGroupStore
             using FileStream stream = File.OpenRead(path);
             if (stream.Length > ReaderGroupsValidation.MaximumBytes) throw new InvalidDataException("Reader groups exceed the 16 MiB file limit.");
             bytes = new byte[checked((int)stream.Length)];
-            stream.ReadExactly(bytes);
+            try { stream.ReadExactly(bytes); }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         }
         catch (FileNotFoundException) { return null; }
         // The system messages of these failures name the full profile path; keep the type, drop the path.

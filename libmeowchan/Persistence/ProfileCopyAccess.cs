@@ -127,9 +127,14 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
             foreach (string text in new[] { "first", "second" })
             {
                 string previous = File.ReadAllText(path);
+                RegularProfileFile.CountLocalDiskRead(System.Text.Encoding.UTF8.GetByteCount(previous));
                 File.WriteAllText(stage, text);
                 File.Replace(stage, path, backup);
-                if (File.ReadAllText(path) != text || File.ReadAllText(backup) != previous)
+                string current = File.ReadAllText(path);
+                RegularProfileFile.CountLocalDiskRead(System.Text.Encoding.UTF8.GetByteCount(current));
+                string backedUp = File.ReadAllText(backup);
+                RegularProfileFile.CountLocalDiskRead(System.Text.Encoding.UTF8.GetByteCount(backedUp));
+                if (current != text || backedUp != previous)
                     throw new ProfileLegacyWriterAccessException();
             }
         }

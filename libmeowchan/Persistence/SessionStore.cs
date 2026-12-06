@@ -193,7 +193,10 @@ public sealed class SessionStore : ISessionStore, IAdmittedSessionStore
         string json;
         try
         {
-            json = File.ReadAllText(filePath);
+            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using StreamReader reader = new(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            try { json = reader.ReadToEnd(); }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {

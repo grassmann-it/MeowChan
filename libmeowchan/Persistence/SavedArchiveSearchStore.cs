@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Security.Cryptography;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Http;
 
 namespace MeowChan.Persistence;
 
@@ -216,7 +217,8 @@ internal sealed class SavedArchiveSearchStore
     private static string FileIdentity(string path)
     {
         using FileStream stream = Open(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
+        try { return Convert.ToHexString(SHA256.HashData(stream)); }
+        finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
     }
     // The system messages of open failures name the full profile path, and load errors reach the dialog's text.
     private static FileStream Open(string path)
@@ -231,10 +233,12 @@ internal sealed class SavedArchiveSearchStore
         using FileStream stream = Open(path);
         if (stream.Length > MaximumFileBytes) throw new InvalidDataException("Saved searches exceed 8 MiB.");
         using MemoryStream contents = new();
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         byte[] chunk = new byte[8192];
         int read;
         while ((read = stream.Read(chunk)) != 0)
         {
+            Interlocked.Add(ref counters.DiskRead, read);
             if (contents.Length + read > MaximumFileBytes) throw new InvalidDataException("Saved searches exceed 8 MiB.");
             contents.Write(chunk, 0, read);
         }

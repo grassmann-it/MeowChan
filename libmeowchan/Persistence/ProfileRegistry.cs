@@ -192,6 +192,7 @@ internal sealed class ProfileRegistry
             if (!info.Exists) return new(null, Missing: !Directory.Exists(path), false);
             if (info.LinkTarget != null || info.Length > MaximumBytes) return new(null, false, false);
             bytes = File.ReadAllBytes(path);
+            RegularProfileFile.CountLocalDiskRead(bytes.LongLength);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return new(null, false, false); }
         try { return Parse(bytes); }

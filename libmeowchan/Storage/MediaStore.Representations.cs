@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Http;
 using MeowChan.Transfer;
 
 namespace MeowChan.Storage;
@@ -214,11 +215,20 @@ public sealed partial class MediaStore
             using IncrementalHash sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
             NativeTransferDerivedPayloadValidator.PngStructure? png = member.Kind == MediaDerivedKind.VideoPosterPng
                 ? new(actual.Length) : null;
-            byte[] buffer = new byte[81920];
+            SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+            var readLimit = IntegrityReadMeter.ReadLimit;
+            int chunkSize = readLimit != null ? MediaBufferSize : 81920;
+            byte[] buffer = new byte[chunkSize];
             long total = 0;
             int count;
             while ((count = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) != 0)
             {
+                Interlocked.Add(ref counters.DiskRead, count);
+                if (readLimit != null)
+                {
+                    IntegrityReadMeter.Add(count);
+                    await readLimit.ThrottleAsync(count, ct).ConfigureAwait(false);
+                }
                 total = checked(total + count);
                 if (total > actual.Length) throw new InvalidDataException("The derived file changed length.");
                 sha256.AppendData(buffer, 0, count); md5.AppendData(buffer, 0, count); sha1.AppendData(buffer, 0, count);

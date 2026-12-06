@@ -33,7 +33,8 @@ internal sealed record ProfileInstanceIdentity(Guid Id, DateTimeOffset CreatedUt
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (stream.Length > MaximumBytes) throw new InvalidDataException("The profile identity is too large.");
             bytes = new byte[stream.Length];
-            stream.ReadExactly(bytes);
+            try { stream.ReadExactly(bytes); }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
