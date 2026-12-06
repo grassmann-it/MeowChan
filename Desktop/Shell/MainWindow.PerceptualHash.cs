@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Import;
@@ -49,14 +50,15 @@ public partial class MainWindow
             ReadContentGeneration: () => _session.PhotoHashContentGeneration,
             SubscribeContentChanged: SubscribePhotoHashContentChanged,
             AllowsEntry: IsSimilarEntryAllowed,
-            PreviewTreatment: SimilarPreviewTreatment,
+            PreviewTreatment: null,
             DecodeThumbnailAsync: DecodeSimilarPhotoThumbnailAsync,
             ReleaseThumbnail: MediaTileThumbnails.Release,
             OpenEntryAsync: OpenSimilarMatchInGalleryAsync,
             ShowInThreadAsync: ShowSimilarMatchInThreadAsync,
             OpenSettings: () => OpenPhotoHashSettings(sourceIsVideo && _session.Config.PhotoHashEnabled),
             SourceName: sourceName,
-            SourceIsVideo: sourceIsVideo);
+            SourceIsVideo: sourceIsVideo,
+            CreatePresentationPolicy: CreateSimilarPresentationPolicy);
 
         SimilarPhotosWindow? created = new(services);
         try
@@ -86,7 +88,7 @@ public partial class MainWindow
         _similarPhotosWindow = null;
         try
         {
-            if (existing.IsVisible) existing.Close();
+            existing.Close();
         }
         finally
         {
@@ -104,38 +106,44 @@ public partial class MainWindow
 
     private bool IsSimilarEntryAllowed(MediaLibraryEntry entry)
     {
+        if (_isClosing) return false;
         if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)) return true;
         return entry.Kind == SavedMediaKind.Video ? _session.AllowsCurrentPhotoBooruOccurrence(entry) : _session.ReadLocalMediaBoundary().Allows(entry);
     }
 
-    private BooruPreviewTreatment SimilarPreviewTreatment(MediaLibraryEntry entry)
+    private Func<MediaLibraryEntry, BooruPreviewTreatment?> CreateSimilarPresentationPolicy()
     {
-        if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread))
-            return BooruPreviewTreatment.Show;
-        BooruPostKey? identity = entry.BooruIdentity;
-        if (identity == null && BooruMediaIdentity.TryGetPostKey(entry.Thread, out BooruPostKey key))
-            identity = key;
-        if (identity == null) return BooruPreviewTreatment.Hide;
-        return _session.CreateLocalBooruPreviewPolicy().For(identity);
+        var catalog = new Lazy<BooruCatalogSnapshot?>(_session.ReadBooruCatalog);
+        var boundary = new Lazy<MediaContentBoundary>(() => new(_session.ReadLocalMediaContentProfile().Filter, () => catalog.Value));
+        var preview = new Lazy<LocalBooruPreviewPolicy>(() =>
+            new(_session.LocalMediaContent, () => catalog.Value, _session.LocalMediaCatalog));
+        return entry =>
+        {
+            if (entry.BooruPostId == null && !BooruMediaIdentity.IsBooruThread(entry.Thread)) return BooruPreviewTreatment.Show;
+            // Capture the preview revision before the lazy catalog read. A rating/profile
+            // change during the read then fails closed, including during original opens.
+            var policy = preview.Value;
+            if (!boundary.Value.Allows(entry)) return null;
+            BooruPostKey? identity = entry.BooruIdentity;
+            if (identity == null && BooruMediaIdentity.TryGetPostKey(entry.Thread, out BooruPostKey key)) identity = key;
+            return identity == null ? BooruPreviewTreatment.Hide : policy.For(identity);
+        };
     }
 
-    private bool IsSimilarPreviewPermitted(MediaLibraryEntry entry, long expectedGeneration) =>
-        !_isClosing
-        && _session.PhotoHashContentGeneration == expectedGeneration
-        && IsSimilarEntryAllowed(entry)
-        && SimilarPreviewTreatment(entry) != BooruPreviewTreatment.Hide;
-
-    private async Task<Bitmap?> DecodeSimilarPhotoThumbnailAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token)
+    private Task<Bitmap?> DecodeSimilarPhotoThumbnailAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token) => Task.Run(async () =>
     {
         token.ThrowIfCancellationRequested();
         if (_isClosing || entry.Directory == null || entry.AssetId == null) return null;
-        bool Permitted() => !token.IsCancellationRequested && IsSimilarPreviewPermitted(entry, expectedGeneration);
+        var policy = CreateSimilarPresentationPolicy();
+        bool Permitted() => !token.IsCancellationRequested && !_isClosing
+            && _session.PhotoHashContentGeneration == expectedGeneration
+            && policy(entry) is BooruPreviewTreatment.Show or BooruPreviewTreatment.Blur;
         if (!Permitted()) return null;
 
         Bitmap? bitmap = null;
         try
         {
-            bitmap = await Task.Run(() => MediaTileThumbnails.LoadAuthorizedImageAsync(
+            bitmap = await MediaTileThumbnails.LoadAuthorizedImageAsync(
                 entry,
                 async (directory, innerToken) =>
                 {
@@ -147,7 +155,7 @@ public partial class MainWindow
                     return snapshot;
                 },
                 Permitted,
-                token), token);
+                token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (bitmap == null || !Permitted()) return null;
             Bitmap leased = bitmap;
@@ -158,7 +166,7 @@ public partial class MainWindow
         {
             if (bitmap != null) MediaTileThumbnails.Release(bitmap);
         }
-    }
+    }, token);
 
     internal static async Task<IReadOnlyList<GalleryEntry>> ResolveSimilarMatchGalleryAsync(
         MediaLibraryEntry entry,
@@ -243,9 +251,9 @@ public partial class MainWindow
             && !token.IsCancellationRequested
             && _session.PhotoHashContentGeneration == expectedGeneration
             && IsSimilarEntryAllowed(entry);
-        if (!Current()) return;
         try
         {
+            if (!Current()) throw new OperationCanceledException(token);
             IReadOnlyList<GalleryEntry> entries = await ResolveSimilarMatchGalleryAsync(
                 entry,
                 Current,
@@ -254,23 +262,27 @@ public partial class MainWindow
                 _session.ReadBooruCatalog,
                 _session.ReadManualImportCatalog,
                 token);
-            if (!Current()) return;
+            if (!Current()) throw new OperationCanceledException(token);
             GalleryEntry? first = entries.FirstOrDefault(candidate => MediaMenuIdentity.Matches(entry, candidate));
             if (first == null)
             {
                 ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "phash.gallery");
                 return;
             }
-            if (await OpenMediaGalleryAsync(entries, first.EntryKey, origin: _similarPhotosWindow, stillRequested: Current) != null
-                && !_isClosing)
-                Activate();
+            var gallery = await OpenMediaGalleryAsync(entries, first.EntryKey, origin: _similarPhotosWindow, stillRequested: Current);
+            if (!Current()) throw new OperationCanceledException(token);
+            if (gallery != null) Activate();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || _isClosing)
         {
         }
+        catch (ObjectDisposedException) when (_isClosing)
+        {
+        }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (Current()) ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "phash.gallery");
+            if (!Current()) throw new OperationCanceledException(token);
+            ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "phash.gallery");
         }
     }
 

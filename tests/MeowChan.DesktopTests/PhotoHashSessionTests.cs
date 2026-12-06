@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -7,6 +10,7 @@ using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
 using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
@@ -198,6 +202,27 @@ public sealed class PhotoHashSessionTests
         return Assert.Single(entries, entry => entry.BooruPostId == id);
     }
 
+    [Fact]
+    public async Task ObservedPageRevokesContentEvenWithPhotoHashDisabled()
+    {
+        using TempDirectory profile = new();
+        new Config { DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = Open(profile.Path);
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        Assert.False(host.Config.PhotoHashEnabled);
+
+        long before = host.PhotoHashContentGeneration;
+        int notifications = 0;
+        host.PhotoHashContentChanged += () => Interlocked.Increment(ref notifications);
+        BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+        using IDisposable page = catalog.HoldObservedPage([new("danbooru", "102", BooruPostClaimPresence.Rating,
+            Rating: BooruPostClaimRating.Explicit, RawRating: "e")]);
+        Assert.True(host.PhotoHashContentGeneration > before);
+        Assert.Equal(1, Volatile.Read(ref notifications));
+        Assert.False(File.Exists(Path.Combine(profile.Path, PerceptualHashStore.FileName)));
+    }
+
     [Theory]
     [InlineData("profile")]
     [InlineData("rating")]
@@ -211,7 +236,7 @@ public sealed class PhotoHashSessionTests
             DownloadPath = downloads, SaveUrlsOnExit = false, PhotoHashEnabled = true, BackgroundProfileEnabled = true
         }.SaveConfig(profile.Path);
         await using DesktopSessionHost host = Open(profile.Path);
-        host.SetWindowHiddenInTray(true); // Only foreground search should enter the originals in this fixture.
+        // The startup grace keeps background indexing out of this foreground memo/revocation test.
         await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Equal(DesktopSessionState.Ready, host.State);
 
@@ -312,7 +337,8 @@ public sealed class PhotoHashSessionTests
         string downloads = Path.Combine(profile.Path, "downloads");
         new Config
         {
-            DownloadPath = downloads, SaveUrlsOnExit = false, PhotoHashEnabled = true, BackgroundProfileEnabled = true
+            DownloadPath = downloads, SaveUrlsOnExit = false, PhotoHashEnabled = true, BackgroundProfileEnabled = true,
+            PhotoHashStartupSeconds = 0
         }.SaveConfig(profile.Path);
         await using DesktopSessionHost host = Open(profile.Path);
         host.SetWindowHiddenInTray(true);
@@ -353,13 +379,93 @@ public sealed class PhotoHashSessionTests
     }
 
     [Fact]
+    public async Task StartupGraceDefersBothCacheAndLibraryButNotAnExplicitSearch()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        ConfigureImportProfile(profile.Path, maxResults: 100);
+        await using DesktopSessionHost host = Open(profile.Path);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        TaskCompletionSource background = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoSnapshotBuildingForTests = () => background.TrySetResult();
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 2, deadline.Token);
+        Task startupQuiet = Task.Delay(TimeSpan.FromSeconds(1), deadline.Token);
+        Assert.Same(startupQuiet, await Task.WhenAny(startupQuiet, background.Task));
+        string cache = Path.Combine(profile.Path, PerceptualHashStore.FileName);
+        Assert.False(File.Exists(cache));
+
+        PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(entries[0], deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Indexing, result.Status);
+        Assert.True(File.Exists(cache));
+        Assert.True(background.Task.IsCompletedSuccessfully);
+
+        TaskCompletionSource tray = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource disabled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoCachesDroppedForTests = dropStore => (dropStore ? disabled : tray).TrySetResult();
+        host.SetWindowHiddenInTray(true);
+        await tray.Task.WaitAsync(deadline.Token);
+        Config settings = host.Config.Clone();
+        settings.PhotoHashEnabled = false;
+        await host.ApplySettingsAsync(settings).WaitAsync(deadline.Token);
+        await disabled.Task.WaitAsync(deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Disabled, (await host.FindSimilarPhotosAsync(entries[0], deadline.Token)).Status);
+        Assert.True(File.Exists(cache)); // RAM eviction must not delete committed hashes.
+    }
+
+    [Fact]
+    public async Task ANewBackgroundPassDoesNotReopenACorruptOccurrenceUntilItsIdentityChanges()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false,
+            PhotoHashEnabled = true, BackgroundProfileEnabled = true, PhotoHashStartupSeconds = 0
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 2, deadline.Token);
+        MediaLibraryEntry corrupt = entries[0];
+        MediaAssetSnapshot manifest = await host.OpenMediaManifestAsync(corrupt.Directory!, deadline.Token);
+        MediaAssetReference asset = Assert.IsType<MediaAssetReference>(manifest.FindById(corrupt.AssetId!));
+        byte[] original = await File.ReadAllBytesAsync(asset.Path, deadline.Token);
+        await File.WriteAllBytesAsync(asset.Path, new byte[original.Length], deadline.Token);
+
+        int opens = 0;
+        TaskCompletionSource repaired = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoOriginalOpenedForTests = entry =>
+        {
+            if (entry.AssetId == corrupt.AssetId && Interlocked.Increment(ref opens) == 2) repaired.TrySetResult();
+        };
+        TaskCompletionSource pass = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoBackgroundPassFinishedForTests = () => Volatile.Read(ref pass).TrySetResult();
+        host.SetWindowHiddenInTray(false);
+        await pass.Task.WaitAsync(deadline.Token);
+        Assert.Equal(1, Volatile.Read(ref opens));
+
+        Volatile.Write(ref pass, new(TaskCreationOptions.RunContinuationsAsynchronously));
+        host.FolderHashingPaused = true;
+        host.FolderHashingPaused = false;
+        await pass.Task.WaitAsync(deadline.Token);
+        Assert.Equal(1, Volatile.Read(ref opens));
+
+        // Atomic replacement gives a different identity even on coarse-timestamp filesystems.
+        string replacement = asset.Path + ".repaired";
+        await File.WriteAllBytesAsync(replacement, original, deadline.Token);
+        File.Move(replacement, asset.Path, overwrite: true);
+        host.FolderHashingPaused = true;
+        host.FolderHashingPaused = false;
+        await repaired.Task.WaitAsync(deadline.Token);
+    }
+
+    [Fact]
     public async Task ASharedImportManifestIsParsedOnceAndAChangedIdentityCannotVerifyAnOldView()
     {
         using TempDirectory profile = new();
         using TempDirectory source = new();
         ConfigureImportProfile(profile.Path, maxResults: 100);
         await using DesktopSessionHost host = Open(profile.Path);
-        host.SetWindowHiddenInTray(true);
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
         MediaLibraryEntry[] entries = await ImportPhotosAsync(host, source.Path, count: 12, deadline.Token);
 
@@ -422,20 +528,75 @@ public sealed class PhotoHashSessionTests
         Assert.Equal(next.AssetId, Assert.Single(after.Matches).Entry.AssetId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASourceThatCannotBeIndexedDoesNotReportIndexing(bool fillDatabase)
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        const int cacheMiB = 8;
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
+            BackgroundProfileEnabled = true, PhotoHashCacheMiB = cacheMiB, PhotoHashMegapixels = 1
+        }.SaveConfig(profile.Path);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        if (fillDatabase)
+        {
+            Assert.True(new PerceptualHashStore(profile.Path, cacheMiB).Initialize(deadline.Token));
+            using SqliteConnection connection = new(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(profile.Path, PerceptualHashStore.FileName), Pooling = false
+            }.ToString());
+            connection.Open();
+            using SqliteCommand command = connection.CreateCommand();
+            // Make the first source insert require more pages than the real cache limit permits.
+            command.CommandText = $"""
+                CREATE TABLE padding (data BLOB);
+                CREATE TRIGGER fill_on_insert BEFORE INSERT ON photo_hashes BEGIN
+                    INSERT INTO padding VALUES (zeroblob({(cacheMiB + 1) * 1048576}));
+                END;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        MediaLibraryEntry origin = Assert.Single(await ImportPhotosAsync(host, source.Path, count: 1, deadline.Token,
+            side: fillDatabase ? 32 : 1024));
+        if (!fillDatabase)
+        {
+            // Fill the negative cache after its policy has been initialized, without decoding 131,072 files.
+            host.BeforePhotoOriginalForTests = (_, _) =>
+            {
+                var entries = Assert.IsType<ConcurrentDictionary<PhotoHashKey, byte>>(typeof(DesktopSessionHost)
+                    .GetField("_photoSkipped", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host));
+                for (int i = 0; i < 131_072; ++i) entries.TryAdd(new(i.ToString("x64", CultureInfo.InvariantCulture), origin.Length!.Value), 0);
+                Assert.False(entries.ContainsKey(new(origin.Sha256!, origin.Length!.Value)));
+                return Task.CompletedTask;
+            };
+        }
+
+        PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(origin, deadline.Token);
+        Assert.Equal(fillDatabase ? PhotoHashSearchStatus.IndexUnavailable : PhotoHashSearchStatus.SourceUnavailable, result.Status);
+        Assert.Empty(result.Matches);
+    }
+
     private static void ConfigureImportProfile(string profile, int maxResults) => new Config
     {
         DownloadPath = Path.Combine(profile, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
         BackgroundProfileEnabled = true, PhotoHashMaxResults = maxResults, PhotoHashDistance = 64
     }.SaveConfig(profile);
 
-    private static async Task<MediaLibraryEntry[]> ImportPhotosAsync(DesktopSessionHost host, string source, int count, CancellationToken token)
+    private static async Task<MediaLibraryEntry[]> ImportPhotosAsync(DesktopSessionHost host, string source, int count, CancellationToken token, int side = 32)
     {
         await host.StartAsync().WaitAsync(token);
         Assert.Equal(DesktopSessionState.Ready, host.State);
         host.ManualImportFreeSpaceForTests = _ => null;
         for (int i = 0; i < count; ++i)
         {
-            using SKBitmap bitmap = new(32, 32, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using SKBitmap bitmap = new(side, side, SKColorType.Bgra8888, SKAlphaType.Premul);
             bitmap.Erase(new SKColor((byte)(i * 13), 0, 0));
             using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
             await File.WriteAllBytesAsync(Path.Combine(source, $"{i:D2}.png"), encoded.ToArray(), token);

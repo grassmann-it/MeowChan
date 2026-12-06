@@ -122,6 +122,18 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.PhotoHashCacheMiB), "budgets.photoHashCacheMiB", 64, 8, 512,
             config => config.PhotoHashCacheMiB, (config, value) => config.PhotoHashCacheMiB = value,
             "settings.unitMiB", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashStartupSeconds), "budgets.photoHashStartupSeconds",
+            Config.PhotoHashStartupDefault, Config.PhotoHashStartupMin, Config.PhotoHashStartupMax,
+            config => config.PhotoHashStartupSeconds, (config, value) => config.PhotoHashStartupSeconds = value,
+            "settings.unitSeconds", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashBatchSize), "budgets.photoHashBatchSize",
+            Config.PhotoHashBatchDefault, Config.PhotoHashBatchMin, Config.PhotoHashBatchMax,
+            config => config.PhotoHashBatchSize, (config, value) => config.PhotoHashBatchSize = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
+        AddCatalogLimitRow(nameof(Config.PhotoHashFailureEntries), "budgets.photoHashFailureEntries",
+            Config.PhotoHashFailuresDefault, Config.PhotoHashFailuresMin, Config.PhotoHashFailuresMax,
+            config => config.PhotoHashFailureEntries, (config, value) => config.PhotoHashFailureEntries = value,
+            "settings.unitCount", host: LimitsArchiveIndexDynamicRows, scope: SettingsResetScope.LimitsArchiveIndex);
         AddCatalogLimitRow(nameof(Config.PluginSourcesPerWorker), "budgets.pluginSourcesPerWorker",
             Config.PluginSourcesPerWorkerDefault, Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum,
             config => config.PluginSourcesPerWorker, (config, value) => config.PluginSourcesPerWorker = value,

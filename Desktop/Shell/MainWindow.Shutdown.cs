@@ -167,6 +167,7 @@ public partial class MainWindow
         }
         _archivePage?.CancelLongOperations();
         _localFileCheckDialog?.Dispose();
+        CloseSimilarPhotosWindow();
     }
 
     private async Task CloseApplicationAsync()

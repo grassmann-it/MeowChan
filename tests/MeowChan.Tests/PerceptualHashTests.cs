@@ -73,6 +73,48 @@ public sealed class PerceptualHashTests
     }
 
     [Fact]
+    public void BatchPublishesOnlyCommittedHashesAndKeepsTheFirstValueForADuplicate()
+    {
+        using TempDirectory profile = new();
+        string path = Path.Combine(profile.Path, PerceptualHashStore.FileName);
+        PerceptualHashStore store = new(profile.Path, 8);
+        Assert.True(store.Initialize(CancellationToken.None));
+        PhotoHashKey first = new(new string('a', 64), 1), second = new(new string('b', 64), 2);
+        ExecuteSql(path, """
+            CREATE TRIGGER fail_second BEFORE INSERT ON photo_hashes WHEN NEW.length=2
+            BEGIN SELECT RAISE(ABORT, 'test write failure'); END;
+            """);
+        Assert.Throws<SqliteException>(() => store.RememberBatch([(first, 1UL), (second, 2UL)]));
+        Assert.Empty(store.Hashes);
+        Assert.Equal(0L, ExecuteSql(path, "SELECT count(*) FROM photo_hashes"));
+
+        ExecuteSql(path, "DROP TRIGGER fail_second");
+        store.RememberBatch([(first, 1UL), (first, 99UL), (second, 2UL)]);
+        PerceptualHashStore reopened = new(profile.Path, 8);
+        Assert.True(reopened.Initialize(CancellationToken.None));
+        Assert.Equal(2, reopened.Hashes.Count);
+        Assert.Equal(1UL, store.Hashes[first]);
+        Assert.Equal(1UL, reopened.Hashes[first]);
+        Assert.Equal(2UL, reopened.Hashes[second]);
+    }
+
+    [Fact]
+    public void BatchAtSqlitePageLimitDoesNotPublishRolledBackRows()
+    {
+        using TempDirectory profile = new();
+        string path = Path.Combine(profile.Path, PerceptualHashStore.FileName);
+        PerceptualHashStore store = new(profile.Path, 8);
+        Assert.True(store.Initialize(CancellationToken.None));
+        PhotoHashKey existing = new(new string('e', 64), 1);
+        store.Remember(existing, 42);
+        // One oversized row forces SQLITE_FULL after a small row has already been inserted.
+        store.RememberBatch([(new(new string('a', 64), 1), 1UL), (new(new string('b', 8 * 1024 * 1024), 1), 2UL)]);
+        Assert.True(store.Full);
+        Assert.Equal(existing, Assert.Single(store.Hashes).Key);
+        Assert.Equal(1L, ExecuteSql(path, "SELECT count(*) FROM photo_hashes"));
+    }
+
+    [Fact]
     public void CorruptCacheIsRebuiltButAnUnknownNewerCacheIsPreservedByteForByte()
     {
         using TempDirectory profile = new();
@@ -124,6 +166,41 @@ public sealed class PerceptualHashTests
         Assert.Equal(TimeSpan.FromSeconds(15), untilBlock);
         clock.Now += TimeSpan.FromSeconds(15);
         Assert.True(bucket.TryTake(LocalMediaReadBudget.BlockBytes, out _));
+        Assert.False(bucket.TryTake(1, out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SmallPhotoReadsCannotPassAFolderBlockButCancellationUnblocksThem(bool cancelFolder)
+    {
+        BudgetTime clock = new();
+        LocalMediaReadBudget bucket = new(clock) { MiBPerMinute = 1 };
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
+        using CancellationTokenSource folderCancellation = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        await bucket.ReserveAsync(LocalMediaReadBudget.BlockBytes, deadline.Token);
+        Task folder = bucket.ReserveAsync(LocalMediaReadBudget.BlockBytes, folderCancellation.Token);
+        await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(15));
+
+        clock.Advance(TimeSpan.FromSeconds(3.75));
+        Task photo = bucket.ReserveAsync(64 * 1024, deadline.Token);
+        Assert.False(photo.IsCompleted);
+        Assert.False(bucket.TryTake(8, out _));
+
+        if (cancelFolder)
+        {
+            folderCancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => folder);
+        }
+        else
+        {
+            clock.Advance(TimeSpan.FromSeconds(11.25));
+            await folder;
+            Assert.False(photo.IsCompleted);
+            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(18.75));
+            clock.Advance(TimeSpan.FromSeconds(3.75));
+        }
+        await photo;
         Assert.False(bucket.TryTake(1, out _));
     }
 

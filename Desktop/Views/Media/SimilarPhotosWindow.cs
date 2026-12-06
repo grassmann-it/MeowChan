@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -51,7 +53,8 @@ internal sealed record SimilarPhotosServices(
     Func<MediaLibraryEntry, long, CancellationToken, Task>? ShowInThreadAsync,
     Action? OpenSettings,
     string? SourceName = null,
-    bool SourceIsVideo = false);
+    bool SourceIsVideo = false,
+    Func<Func<MediaLibraryEntry, BooruPreviewTreatment?>>? CreatePresentationPolicy = null);
 
 /// <summary>Pure display helpers for perceptual-hash distance, similarity percentage, index coverage and locations.</summary>
 internal static class SimilarPhotoFormatting
@@ -137,7 +140,10 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private readonly object _sync = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _thumbnailGate = new(4, 4);
-    private readonly List<SimilarPhotoRowView> _rows = new();
+    private readonly Dictionary<ListBoxItem, SimilarPhotoRowView> _rows = new();
+    private PresentedMatch[] _items = [];
+    private PresentationRun? _presentationRun;
+    private long _previewRevision;
     private string? _sourceName;
     private CancellationTokenSource? _activeRunCts;
     private IDisposable? _contentChangedSubscription;
@@ -188,10 +194,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         IsVisible = false
     };
     private readonly StackPanel _emptyPanel;
-    private readonly StackPanel _rowsPanel = new()
+    private readonly ListBox _rowsPanel = new()
     {
         Name = "SimilarPhotosRows",
-        Spacing = WorkspaceMetrics.Space8,
+        ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+        AutoScrollToSelectedItem = false,
         Margin = new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space16, WorkspaceMetrics.Space16)
     };
     private readonly Button _refreshButton = new() { Name = "SimilarPhotosRefresh" };
@@ -207,14 +214,20 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
     internal SimilarPhotosViewState ViewState => _state;
     internal long? ActiveContentGeneration => _activeGeneration;
-    internal int DisplayedRowCount => _rows.Count;
-    internal int DecodedPreviewCount => _rows.Count(row => row.HasBitmap);
-    internal IReadOnlyList<MediaLibraryEntry> DisplayedEntries => _rows.Select(row => row.Match.Entry).ToArray();
+    internal int DisplayedRowCount => _items.Length;
+    internal int DecodedPreviewCount => _rows.Values.Count(row => row.HasBitmap);
+    internal IReadOnlyList<MediaLibraryEntry> DisplayedEntries => _items.Select(item => item.Match.Entry).ToArray();
     internal Task ActiveSearchTask => _activeSearchTask;
-    internal Task ActiveThumbnailTasks => Task.WhenAll(_rows.Select(row => row.DecodeTask).ToArray());
+    internal Task ActiveThumbnailTasks => Task.WhenAll(_rows.Values.Select(row => row.DecodeTask).ToArray());
 
     internal BooruPreviewTreatment? RowPreviewTreatmentForTests(int index) =>
-        index >= 0 && index < _rows.Count ? _rows[index].PresentedTreatment : null;
+        index >= 0 && index < _items.Length ? _items[index].Treatment : null;
+
+    private sealed record PresentationRun(long Generation, long Revision, long Revocation, CancellationToken Token);
+    private sealed record PresentedMatch(PhotoHashMatch Match, BooruPreviewTreatment InitialTreatment)
+    {
+        internal BooruPreviewTreatment Treatment { get; set; } = InitialTreatment;
+    }
 
     internal SimilarPhotosWindow(SimilarPhotosServices services)
     {
@@ -232,6 +245,20 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         AutomationProperties.SetAutomationId(_emptyMessage, _emptyMessage.Name!);
         AutomationProperties.SetAutomationId(_disabledSettingsButton, _disabledSettingsButton.Name!);
         AutomationProperties.SetAutomationId(_rowsPanel, _rowsPanel.Name!);
+        ScrollViewer.SetHorizontalScrollBarVisibility(_rowsPanel, ScrollBarVisibility.Disabled);
+        _rowsPanel.ContainerPrepared += (_, e) =>
+        {
+            if (e.Container is ListBoxItem item && item.DataContext is PresentedMatch match)
+                RealizeRow(item, match);
+        };
+        _rowsPanel.ContainerClearing += (_, e) =>
+        {
+            if (e.Container is ListBoxItem item && _rows.Remove(item, out var row))
+            {
+                row.Dispose();
+                item.Content = null;
+            }
+        };
         AutomationProperties.SetAutomationId(_refreshButton, _refreshButton.Name!);
         AutomationProperties.SetAutomationId(_settingsButton, _settingsButton.Name!);
         AutomationProperties.SetAutomationId(_closeButton, _closeButton.Name!);
@@ -265,16 +292,15 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             Spacing = WorkspaceMetrics.Space4,
             Children = { _indexStatus, _indexProgress, _summary }
         };
-        StackPanel body = new()
+        Grid body = new()
         {
-            Spacing = WorkspaceMetrics.Space8,
-            Children = { _emptyPanel, _rowsPanel }
+            Children = { _rowsPanel, _emptyPanel }
         };
         List<Control> leading = new() { _refreshButton };
         if (_services.OpenSettings != null) leading.Add(_settingsButton);
         Control footer = DialogFooter.Build(_closeButton, status: _actionStatus, leading: leading);
 
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer), modal: false);
+        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, fillBody: true), modal: false);
         DialogEscape.Attach(this);
 
         Localize();
@@ -317,33 +343,55 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             Dispatcher.UIThread.Post(RefreshPreviewPresentation, DispatcherPriority.Send);
             return;
         }
-        if (Volatile.Read(ref _disposed) != 0 || _activeGeneration is not { } generation) return;
-        if (generation != _services.ReadContentGeneration())
+        long previewRevision = ++_previewRevision;
+        if (_presentationRun is not { } run) return;
+        if (!IsRunCurrent(run.Revision, run.Revocation, run.Generation, run.Token))
         {
             WithdrawDisplayedResults();
             return;
         }
-        CancellationToken token;
-        lock (_sync)
+        var existing = _items;
+        foreach (var item in existing) item.Treatment = BooruPreviewTreatment.Hide;
+        foreach (var row in _rows.Values) row.ApplyPreviewTreatment(BooruPreviewTreatment.Hide, resetReveal: true);
+        OpenActions.Start(async () =>
         {
-            if (_activeRunCts == null || _activeRunCts.IsCancellationRequested) return;
-            token = _activeRunCts.Token;
-        }
-        long revision = _searchRevision;
-        long revocation = Volatile.Read(ref _revocationVersion);
-        foreach (SimilarPhotoRowView row in _rows.ToArray())
-        {
-            if (_services.AllowsEntry?.Invoke(row.Match.Entry) == false)
+            bool Current() => previewRevision == _previewRevision && IsRunCurrent(run.Revision, run.Revocation, run.Generation, run.Token);
+            try
             {
-                WithdrawDisplayedResults();
-                return;
+                var updated = await PresentMatchesAsync(existing.Select(item => item.Match), run.Token);
+                if (!Current()) return;
+                if (updated.Length != existing.Length)
+                {
+                    WithdrawDisplayedResults();
+                    return;
+                }
+                for (int i = 0; i < existing.Length; i++) existing[i].Treatment = updated[i].Treatment;
+                foreach (var (container, row) in _rows)
+                    if (container.DataContext is PresentedMatch match) ApplyRowPreview(row, match, run);
             }
-            BooruPreviewTreatment treatment = TreatmentFor(row.Match.Entry);
-            row.ApplyPreviewTreatment(treatment, resetReveal: true);
-            if (treatment != BooruPreviewTreatment.Hide && !row.HasBitmap && !row.IsDecoding)
-                StartRowThumbnailLoad(row, generation, revision, revocation, token);
-        }
+            catch (OperationCanceledException) when (run.Token.IsCancellationRequested) { }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+            {
+                if (Current()) WithdrawDisplayedResults();
+            }
+        }, "phash.previewRefresh");
     }
+
+    private Task<PresentedMatch[]> PresentMatchesAsync(IEnumerable<PhotoHashMatch> matches, CancellationToken token) => Task.Run(() =>
+    {
+        var policy = _services.CreatePresentationPolicy?.Invoke();
+        List<PresentedMatch> result = [];
+        foreach (var match in matches)
+        {
+            token.ThrowIfCancellationRequested();
+            if (ReadTreatment(match.Entry, policy) is { } visible) result.Add(new(match, visible));
+        }
+        return result.ToArray();
+    }, token);
+
+    private BooruPreviewTreatment? ReadTreatment(MediaLibraryEntry entry, Func<MediaLibraryEntry, BooruPreviewTreatment?>? policy) =>
+        policy != null ? policy(entry)
+            : _services.AllowsEntry?.Invoke(entry) == false ? null : _services.PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show;
 
     private void OnContentChanged()
     {
@@ -389,14 +437,29 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         try
         {
             PhotoHashSearchResult result = await _services.SearchAsync(token);
-            if (!IsRunCurrent(revision, revocation, expectedGeneration, token))
-                return;
-            if (result.ContentGeneration != expectedGeneration || result.ContentGeneration != _services.ReadContentGeneration())
+            if (!OwnsRun(revision)) return;
+            if (!IsRunCurrent(revision, revocation, expectedGeneration, token) || result.ContentGeneration != expectedGeneration)
             {
                 WithdrawDisplayedResults();
                 return;
             }
 
+            PresentedMatch[] items = [];
+            if (result.Status is PhotoHashSearchStatus.Ready or PhotoHashSearchStatus.Indexing && result.Matches.Count > 0)
+            {
+                long previewRevision;
+                do
+                {
+                    previewRevision = _previewRevision;
+                    items = await PresentMatchesAsync(result.Matches, token);
+                    if (!OwnsRun(revision)) return;
+                    if (!IsRunCurrent(revision, revocation, expectedGeneration, token))
+                    {
+                        WithdrawDisplayedResults();
+                        return;
+                    }
+                } while (previewRevision != _previewRevision);
+            }
             _lastResult = result;
             _activeGeneration = result.ContentGeneration;
             _state = result.Status switch
@@ -413,60 +476,58 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             if (result.Status == PhotoHashSearchStatus.SourceUnavailable)
                 Volatile.Write(ref _sourceName, null);
 
-            if (result.Status is PhotoHashSearchStatus.Ready or PhotoHashSearchStatus.Indexing && result.Matches.Count > 0)
-            {
-                foreach (PhotoHashMatch match in result.Matches)
-                {
-                    if (!IsRunCurrent(revision, revocation, result.ContentGeneration, token))
-                    {
-                        WithdrawDisplayedResults();
-                        return;
-                    }
-                    if (_services.AllowsEntry?.Invoke(match.Entry) == false) continue;
-
-                    BooruPreviewTreatment treatment = TreatmentFor(match.Entry);
-                    SimilarPhotoRowView? created = new(
-                        match,
-                        _services.ReleaseThumbnail,
-                        canOpen: _services.OpenEntryAsync != null,
-                        canShowInThread: !match.Entry.IsCatalogMedium && match.Entry.PostId != null && _services.ShowInThreadAsync != null,
-                        open: () => OpenMatchAsync(match.Entry, result.ContentGeneration, revision, revocation, token),
-                        showInThread: () => ShowMatchInThreadAsync(match.Entry, result.ContentGeneration, revision, revocation, token),
-                        canRevealPreview: () => IsRunCurrent(revision, revocation, result.ContentGeneration, token)
-                            && _services.AllowsEntry?.Invoke(match.Entry) != false
-                            && TreatmentFor(match.Entry) == BooruPreviewTreatment.Blur);
-                    try
-                    {
-                        created.ApplyPreviewTreatment(treatment, resetReveal: true);
-                        _rows.Add(created);
-                        SimilarPhotoRowView row = created;
-                        created = null;
-                        _rowsPanel.Children.Add(row);
-                        if (treatment != BooruPreviewTreatment.Hide && _services.DecodeThumbnailAsync != null)
-                            StartRowThumbnailLoad(row, result.ContentGeneration, revision, revocation, token);
-                    }
-                    finally
-                    {
-                        created?.Dispose();
-                    }
-                }
-            }
-
+            _presentationRun = new(result.ContentGeneration, revision, revocation, token);
+            _items = items;
+            _rowsPanel.ItemsSource = items;
             ApplyStateText();
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
+        catch (OperationCanceledException)
         {
-            if (Volatile.Read(ref _disposed) == 0 && revision == _searchRevision && _state == SimilarPhotosViewState.Searching)
+            // The session can cancel its own linked token before (or without) a window notification.
+            if (OwnsRun(revision) && _state == SimilarPhotosViewState.Searching)
                 WithdrawDisplayedResults();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         {
-            if (!IsRunCurrent(revision, revocation, expectedGeneration, token)) return;
+            if (!OwnsRun(revision)) return;
+            if (!IsRunCurrent(revision, revocation, expectedGeneration, token))
+            {
+                WithdrawDisplayedResults();
+                return;
+            }
             ClearRows();
             _lastResult = null;
             _state = SimilarPhotosViewState.Failed;
             ApplyStateText();
         }
+    }
+
+    private void RealizeRow(ListBoxItem container, PresentedMatch item)
+    {
+        if (_presentationRun is not { } run) return;
+        var match = item.Match;
+        var entry = match.Entry;
+        bool Current() => IsRunCurrent(run.Revision, run.Revocation, run.Generation, run.Token);
+        if (!Current()) return;
+        SimilarPhotoRowView row = new(match, _services.ReleaseThumbnail,
+            canOpen: _services.OpenEntryAsync != null,
+            canShowInThread: !entry.IsCatalogMedium && entry.PostId != null && _services.ShowInThreadAsync != null,
+            open: () => OpenMatchAsync(entry, run.Generation, run.Revision, run.Revocation, run.Token),
+            showInThread: () => ShowMatchInThreadAsync(entry, run.Generation, run.Revision, run.Revocation, run.Token),
+            canRevealPreview: () => Current() && item.Treatment == BooruPreviewTreatment.Blur,
+            authorizeReveal: () => Task.Run(() => !run.Token.IsCancellationRequested
+                && ReadTreatment(entry, _services.CreatePresentationPolicy?.Invoke()) == BooruPreviewTreatment.Blur));
+        container.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        _rows.Add(container, row);
+        container.Content = row;
+        ApplyRowPreview(row, item, run);
+    }
+
+    private void ApplyRowPreview(SimilarPhotoRowView row, PresentedMatch item, PresentationRun run)
+    {
+        row.ApplyPreviewTreatment(item.Treatment, resetReveal: true);
+        if (item.Treatment != BooruPreviewTreatment.Hide && !row.HasBitmap && !row.IsDecoding)
+            StartRowThumbnailLoad(row, run.Generation, run.Revision, run.Revocation, run.Token);
     }
 
     private void StartRowThumbnailLoad(SimilarPhotoRowView row, long expectedGeneration, long revision, long revocation, CancellationToken runToken)
@@ -483,7 +544,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     {
         MediaLibraryEntry entry = row.Match.Entry;
         if (_services.DecodeThumbnailAsync is not { } decode) return;
-        if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token)) return;
+        bool Current() => !row.IsDisposed && IsRunCurrent(revision, revocation, expectedGeneration, token)
+            && row.PresentedTreatment != BooruPreviewTreatment.Hide;
 
         bool acquired = false;
         Bitmap? bitmap = null;
@@ -491,27 +553,17 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         {
             await _thumbnailGate.WaitAsync(token);
             acquired = true;
-            if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token)) return;
+            if (!Current()) return;
 
             bitmap = await decode(entry, expectedGeneration, token);
             if (bitmap == null)
             {
-                if (IsRunCurrent(revision, revocation, expectedGeneration, token) && !row.IsDisposed)
-                    row.ShowPreviewUnavailable();
+                if (Current()) row.ShowPreviewUnavailable();
                 return;
             }
 
-            if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token) || row.IsDisposed)
-                return;
-
-            BooruPreviewTreatment treatment = TreatmentFor(entry);
-            if (treatment == BooruPreviewTreatment.Hide)
-            {
-                row.ApplyPreviewTreatment(treatment, resetReveal: true);
-                return;
-            }
-
-            row.SetBitmap(bitmap, treatment);
+            if (!Current()) return;
+            row.SetBitmap(bitmap, row.PresentedTreatment);
             bitmap = null;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
@@ -519,8 +571,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         {
-            if (IsRunCurrent(revision, revocation, expectedGeneration, token) && !row.IsDisposed)
-                row.ShowPreviewUnavailable();
+            if (Current()) row.ShowPreviewUnavailable();
         }
         finally
         {
@@ -538,20 +589,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         }
     }
 
-    private bool CanDecodeEntry(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
-        IsRunCurrent(revision, revocation, expectedGeneration, token)
-        && _services.AllowsEntry?.Invoke(entry) != false
-        && TreatmentFor(entry) != BooruPreviewTreatment.Hide;
+    private bool OwnsRun(long revision) => Volatile.Read(ref _disposed) == 0 && revision == _searchRevision;
 
     private bool IsRunCurrent(long revision, long revocation, long expectedGeneration, CancellationToken token) =>
-        Volatile.Read(ref _disposed) == 0
-        && !token.IsCancellationRequested
-        && revision == _searchRevision
-        && revocation == Volatile.Read(ref _revocationVersion)
+        OwnsRun(revision) && !token.IsCancellationRequested && revocation == Volatile.Read(ref _revocationVersion)
         && expectedGeneration == _services.ReadContentGeneration();
-
-    private BooruPreviewTreatment TreatmentFor(MediaLibraryEntry entry) =>
-        _services.PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show;
 
     private Task OpenMatchAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
         RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.OpenEntryAsync, "Opening a similar photo match");
@@ -562,25 +604,36 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private async Task RunRowActionAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation,
         CancellationToken token, Func<MediaLibraryEntry, long, CancellationToken, Task>? action, string logContext)
     {
-        if (action == null || Volatile.Read(ref _disposed) != 0) return;
-        if (token.IsCancellationRequested || revision != _searchRevision || revocation != Volatile.Read(ref _revocationVersion)
-            || expectedGeneration != _services.ReadContentGeneration() || _services.AllowsEntry?.Invoke(entry) == false)
+        if (action == null || !OwnsRun(revision)) return;
+        bool Current() => IsRunCurrent(revision, revocation, expectedGeneration, token);
+        async Task<bool> CheckAllowedAsync() => Current()
+            && (_services.AllowsEntry is not { } allows || await Task.Run(() => allows(entry), token)) && Current();
+        void WithdrawAction()
         {
+            if (!OwnsRun(revision)) return;
             WithdrawDisplayedResults();
             ShowActionStatus(static () => Texts.T("phash.action.entryUnavailable"));
-            return;
         }
-        ClearActionStatus();
+
         try
         {
+            if (!await CheckAllowedAsync())
+            {
+                WithdrawAction();
+                return;
+            }
+            ClearActionStatus();
             await action(entry, expectedGeneration, token);
+            if (!await CheckAllowedAsync()) WithdrawAction();
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
+        catch (OperationCanceledException)
         {
+            WithdrawAction();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            if (Volatile.Read(ref _disposed) == 0)
+            if (!Current()) WithdrawAction();
+            else
             {
                 _ = UserFacingError.Report(error, logContext);
                 ShowActionStatus(() => UserFacingError.Describe(error));
@@ -637,7 +690,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
         ApplyStateText();
         ApplyActionStatus();
-        foreach (SimilarPhotoRowView row in _rows) row.Localize();
+        foreach (SimilarPhotoRowView row in _rows.Values) row.Localize();
     }
 
     private void ApplyStateText()
@@ -656,17 +709,17 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
             case SimilarPhotosViewState.Ready when _lastResult is { } ready:
                 _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Ready, ready.IndexedCount, ready.EligibleCount);
-                _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, _rows.Count);
+                _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, _items.Length);
                 _summary.IsVisible = !string.IsNullOrEmpty(_summary.Text);
                 _indexProgress.IsVisible = false;
                 _emptyMessage.Text = Texts.T("phash.results.empty");
                 _disabledSettingsButton.IsVisible = false;
-                _emptyPanel.IsVisible = _rows.Count == 0;
+                _emptyPanel.IsVisible = _items.Length == 0;
                 break;
 
             case SimilarPhotosViewState.Indexing when _lastResult is { } indexing:
                 _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Indexing, indexing.IndexedCount, indexing.EligibleCount);
-                _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, _rows.Count);
+                _summary.Text = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, _items.Length);
                 _summary.IsVisible = !string.IsNullOrEmpty(_summary.Text);
                 int total = indexing.EligibleCount + (indexing.VideoPosters?.WithPoster ?? 0);
                 int indexed = indexing.IndexedCount + (indexing.VideoPosters?.Indexed ?? 0);
@@ -675,7 +728,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 _indexProgress.IsVisible = total > 0;
                 _emptyMessage.Text = Texts.T("phash.results.indexingEmpty");
                 _disabledSettingsButton.IsVisible = false;
-                _emptyPanel.IsVisible = _rows.Count == 0;
+                _emptyPanel.IsVisible = _items.Length == 0;
                 break;
 
             case SimilarPhotosViewState.Disabled:
@@ -745,9 +798,11 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
     private void ClearRows()
     {
-        foreach (SimilarPhotoRowView row in _rows) row.Dispose();
+        _presentationRun = null;
+        _items = [];
+        _rowsPanel.ItemsSource = null;
+        foreach (SimilarPhotoRowView row in _rows.Values) row.Dispose();
         _rows.Clear();
-        _rowsPanel.Children.Clear();
     }
 
     private void ReleaseOrDispose(Bitmap bitmap)
@@ -822,11 +877,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         catch (ObjectDisposedException) { }
         _lifetime.Dispose();
         if (Dispatcher.UIThread.CheckAccess()) ClearRows();
-        else
-        {
-            foreach (SimilarPhotoRowView row in _rows) row.Dispose();
-            _rows.Clear();
-        }
+        else Dispatcher.UIThread.Post(ClearRows, DispatcherPriority.Send);
         _thumbnailGate.Dispose();
     }
 
@@ -873,7 +924,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             bool canShowInThread,
             Func<Task> open,
             Func<Task> showInThread,
-            Func<bool> canRevealPreview)
+            Func<bool> canRevealPreview,
+            Func<Task<bool>> authorizeReveal)
         {
             Match = match;
             _releaseBitmap = releaseBitmap;
@@ -881,7 +933,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             Classes.Add("workspace-card");
             AutomationProperties.SetAutomationId(this, "SimilarPhotoRow");
 
-            _preview = new BooruPreviewPresentation(_image, canRevealPreview);
+            _preview = new BooruPreviewPresentation(_image, canRevealPreview, authorizeReveal);
             Border thumbnailBox = new()
             {
                 IsVisible = match.Entry.Kind != SavedMediaKind.Video,
