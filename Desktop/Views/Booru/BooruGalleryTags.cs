@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Localization;
+using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -18,7 +19,7 @@ internal sealed class BooruGalleryTags : ScrollViewer
 
     private const double DockWidth = 224;
     private const double StackBreakpoint = 560;
-    private readonly StackPanel _groups = new() { Spacing = WorkspaceTokens.Space(8) };
+    private readonly StackPanel _groups = new() { Spacing = WorkspaceTokens.Space(12) };
     private BooruPostView? _post;
     private string? _language;
 
@@ -28,9 +29,12 @@ internal sealed class BooruGalleryTags : ScrollViewer
         Width = DockWidth;
         Focusable = true;
         this[!FocusAdornerProperty] = new DynamicResourceExtension("Workspace.InsetViewportFocusAdorner");
-        Padding = new Thickness(WorkspaceTokens.Space(8));
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-        Content = _groups;
+        Content = new Border
+        {
+            Classes = { "dialog-section-card" },
+            Child = _groups
+        };
         IsVisible = false;
     }
 
@@ -90,7 +94,9 @@ internal sealed class BooruGalleryTags : ScrollViewer
         if (!IsVisible || post is null) return;
         string title = Texts.T("booru.ui.tags.label");
         AutomationProperties.SetName(this, title);
-        _groups.Children.Add(new TextBlock { Text = title, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap });
+        TextBlock heading = new() { Text = title, Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetHeadingLevel(heading, 2);
+        _groups.Children.Add(heading);
         foreach (var group in post.Tags.GroupBy(tag => tag.Category).OrderBy(group => group.Key))
         {
             string category = BooruText.TagCategory(group.Key);
@@ -100,10 +106,13 @@ internal sealed class BooruGalleryTags : ScrollViewer
                 TextWrapping = TextWrapping.Wrap
             };
             AutomationProperties.SetName(tags, category + ": " + tags.Text);
+            TextBlock categoryLabel = new() { Text = category, Classes = { "workspace-field-label" }, TextWrapping = TextWrapping.Wrap };
+            string color = group.Key == BooruTagCategory.Unknown ? nameof(BooruTagCategory.General) : group.Key.ToString();
+            categoryLabel[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.TagCategory." + color);
             _groups.Children.Add(new StackPanel
             {
                 Classes = { "workspace-field" },
-                Children = { new TextBlock { Text = category, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap }, tags }
+                Children = { categoryLabel, tags }
             });
         }
         if (changedPost) ScrollToHome();

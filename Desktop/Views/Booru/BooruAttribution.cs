@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MeowChan.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.PluginSdk;
@@ -13,16 +14,31 @@ using MeowChan.PluginSdk;
 namespace MeowChan.Desktop.Booru;
 
 /// <summary>Provider-specific attribution for Booru results.</summary>
-internal sealed class BooruAttribution : StackPanel
+internal sealed class BooruAttribution : WrapPanel
 {
-    private readonly TextBlock _artist = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _source = new() { Name = "BooruAttributionSource", HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock _artist = new()
+    {
+        Classes = { "workspace-meta" },
+        TextWrapping = TextWrapping.Wrap,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly Button _source = new()
+    {
+        Name = "BooruAttributionSource",
+        Classes = { "subtle" },
+        HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Center
+    };
     private string? _url;
 
     internal BooruAttribution()
     {
         Name = "BooruAttribution";
+        Orientation = Orientation.Horizontal;
+        ItemSpacing = WorkspaceMetrics.Space8;
+        LineSpacing = WorkspaceMetrics.Space4;
         IsVisible = false;
+        CommandBindings.EnsureIconBeforeText(_source, "external-link", wrapLabel: true);
         Children.Add(_artist);
         Children.Add(_source);
         _source.Click += (_, _) => { if (_url is { } url) OpenSource?.Invoke(url); };
