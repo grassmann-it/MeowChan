@@ -1158,14 +1158,16 @@ public sealed class ConfigTests
     }
 
     [Theory]
-    [InlineData(DockMode.Pinned, DockMode.Pinned)]
-    [InlineData(DockMode.Rail, DockMode.Rail)]
-    [InlineData(DockMode.Hidden, DockMode.Hidden)]
-    [InlineData(DockMode.Full, DockMode.Full)]
+    [InlineData((int)DockMode.Pinned, (int)DockMode.Pinned)]
+    [InlineData((int)DockMode.Rail, (int)DockMode.Rail)]
+    [InlineData((int)DockMode.Hidden, (int)DockMode.Hidden)]
+    [InlineData((int)DockMode.Full, (int)DockMode.Full)]
     // The overlay is transient and rests on the rail; it is never a remembered state of its own.
-    [InlineData(DockMode.AutoHide, DockMode.Rail)]
-    public void RememberedDockStatesRoundTripAndTheOverlayRestsOnTheRail(DockMode captured, DockMode remembered)
+    [InlineData((int)DockMode.AutoHide, (int)DockMode.Rail)]
+    public void RememberedDockStatesRoundTripAndTheOverlayRestsOnTheRail(int capturedValue, int rememberedValue)
     {
+        DockMode captured = (DockMode)capturedValue;
+        DockMode remembered = (DockMode)rememberedValue;
         Config config = new();
         config.SetBottomDockState(BottomDockViewKind.Gallery, new BottomDockViewState(captured, 280, "media"));
         Assert.Equal(new BottomDockViewState(remembered, 280, "media"), config.GetBottomDockState(BottomDockViewKind.Gallery));
@@ -1263,13 +1265,14 @@ public sealed class ConfigTests
     }
 
     [Theory]
-    [InlineData("{\"Mode\":\"Pinned\",\"Height\":\"tall\",\"TabId\":7}", DockMode.Pinned, 280, null)]
-    [InlineData("{\"Mode\":\"Pinned\",\"Height\":-5}", DockMode.Pinned, 280, null)]
-    [InlineData("{\"Mode\":\"Pinned\",\"Height\":1e300}", DockMode.Pinned, 4096, null)]
-    [InlineData("{\"Mode\":\"Rail\",\"TabId\":\"posts\"}", DockMode.Rail, 280, "posts")]
-    [InlineData("{\"Mode\":\"Full\",\"TabId\":\"\"}", DockMode.Full, 280, null)]
-    public void PartiallyReadableDockEntriesRememberWhatCanBeRead(string entry, DockMode mode, double height, string? tabId)
+    [InlineData("{\"Mode\":\"Pinned\",\"Height\":\"tall\",\"TabId\":7}", (int)DockMode.Pinned, 280, null)]
+    [InlineData("{\"Mode\":\"Pinned\",\"Height\":-5}", (int)DockMode.Pinned, 280, null)]
+    [InlineData("{\"Mode\":\"Pinned\",\"Height\":1e300}", (int)DockMode.Pinned, 4096, null)]
+    [InlineData("{\"Mode\":\"Rail\",\"TabId\":\"posts\"}", (int)DockMode.Rail, 280, "posts")]
+    [InlineData("{\"Mode\":\"Full\",\"TabId\":\"\"}", (int)DockMode.Full, 280, null)]
+    public void PartiallyReadableDockEntriesRememberWhatCanBeRead(string entry, int modeValue, double height, string? tabId)
     {
+        DockMode mode = (DockMode)modeValue;
         using TempDirectory directory = new();
         File.WriteAllText(SettingsPath(directory), "{\"RecheckTimer\":120,\"BottomDockViews\":{\"Media\":" + entry + "}}");
         Config loaded = Config.LoadConfig(directory.Path);

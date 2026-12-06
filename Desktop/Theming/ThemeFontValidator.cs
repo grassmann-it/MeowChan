@@ -190,7 +190,7 @@ internal static class ThemeFontValidator
                 _ => (0, 0, false)
             };
             if (minimum == 0 || subtable.Length < minimum) return false;
-            uint length = wide ? U32(subtable, lengthOffset) : U16(subtable, lengthOffset);
+            uint length = wide ? U32(subtable, lengthOffset) : (uint)U16(subtable, lengthOffset);
             if (length < minimum || length > subtable.Length) return false;
             int segmentCountTwice = format == 4 ? U16(subtable, 6) : 0;
             long recordsEnd = format switch

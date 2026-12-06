@@ -130,10 +130,11 @@ public sealed partial class MediaPage
     internal void ApplyCollection(MediaCollectionDefinition collection, IReadOnlyList<MediaAlbumMemberKey>? members = null)
     {
         if (_lifetime.IsCancellationRequested) return;
-        ApplyFilterTerms(collection.FilterTerms(), collection.TagMatch);
+        ApplyFilterTerms(collection.FilterTerms(), collection.TagMatch, members);
     }
 
-    private void ApplyFilterTerms(IReadOnlyList<MediaFilterTerm> terms, ArchiveTagMatch tagMatch)
+    private void ApplyFilterTerms(IReadOnlyList<MediaFilterTerm> terms, ArchiveTagMatch tagMatch,
+        IReadOnlyList<MediaAlbumMemberKey>? members = null)
     {
         SetAlbumScope(null);
         _collectionMembers = members?.ToHashSet();
