@@ -16,11 +16,11 @@
         <!-- UX103 P7 dialog frame: fixed header, local error strip, scrolling body, fixed footer.
              No inner Tab cycle: the window cycle keeps the caption buttons reachable. -->
         <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*,Auto">
-            <Border x:Name="DialogFrameHeader" Padding="{DynamicResource Workspace.Inset.Footer}">
+            <Border x:Name="DialogFrameHeader" Padding="{DynamicResource Workspace.Inset.DialogHeader}">
                 <!-- Modals plan MD3: the title stands in the title bar only; the header keeps the introduction. -->
                 <TextBlock x:Name="SetupIntroduction" Classes="workspace-help" />
             </Border>
-            <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="{DynamicResource Workspace.Inset.DialogBody}">
+            <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="{DynamicResource Workspace.Inset.DialogError}">
                 <Border.IsVisible>
                     <MultiBinding Converter="{x:Static BoolConverters.Or}">
                         <Binding ElementName="SetupError" Path="IsVisible" />
@@ -58,16 +58,16 @@
                         </Border>
                     </StackPanel>
                     <StackPanel Classes="workspace-field">
-                        <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.16}"
                               RowDefinitions="Auto,Auto,Auto" RowSpacing="{StaticResource Workspace.Space.4}">
                             <TextBlock x:Name="SetupBandwidthLabel" Classes="workspace-field-label" />
                             <TextBlock x:Name="SetupParallelLabel" Grid.Column="1" Classes="workspace-field-label" />
                             <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}" HorizontalAlignment="Left">
-                                <TextBox x:Name="SetupBandwidthInput" Width="{StaticResource Setup.NumberFieldWidth}" TextAlignment="Right" TextChanged="OnDraftChanged"
+                                <TextBox x:Name="SetupBandwidthInput" Width="{StaticResource Setup.NumberFieldWidth}" TextAlignment="Right" FontFeatures="tnum" TextChanged="OnDraftChanged"
                                          AutomationProperties.LabeledBy="{Binding ElementName=SetupBandwidthLabel}" />
                                 <TextBlock x:Name="SetupBandwidthUnit" Text="MiB/s" Classes="muted" VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" Width="{StaticResource Setup.NumberFieldWidth}" HorizontalAlignment="Left" TextAlignment="Right" TextChanged="OnDraftChanged"
+                            <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" Width="{StaticResource Setup.NumberFieldWidth}" HorizontalAlignment="Left" TextAlignment="Right" FontFeatures="tnum" TextChanged="OnDraftChanged"
                                      AutomationProperties.LabeledBy="{Binding ElementName=SetupParallelLabel}" />
                             <StackPanel Grid.Row="2" Spacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="SetupBandwidthUnlimited" Classes="workspace-help" TextWrapping="Wrap"
@@ -83,7 +83,7 @@
                         </Border>
                     </StackPanel>
                     <Border x:Name="SetupSourcesSection" AutomationProperties.AutomationId="SetupSourcesSection"
-                            Classes="workspace-card" IsVisible="False">
+                            Classes="workspace-section" IsVisible="False">
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                             <controls:PageHeader>
                                 <TextBlock x:Name="SetupSourcesHeading" Classes="section-title" VerticalAlignment="Center" />
@@ -96,7 +96,7 @@
                             <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                 <TextBlock x:Name="SetupSourcesContentWarning" AutomationProperties.AutomationId="SetupSourcesContentWarning" Classes="workspace-help workspace-status-warning" />
                                 <Button x:Name="SetupSourcesSettingsLink" AutomationProperties.AutomationId="SetupSourcesSettingsLink"
-                                        HorizontalAlignment="Left" Click="OnSetupSourcesSettingsClick" />
+                                        Classes="subtle" HorizontalAlignment="Left" Click="OnSetupSourcesSettingsClick" />
                             </StackPanel>
                             <UniformGrid x:Name="SetupSourcesGroups" Rows="1" Columns="1" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                 <StackPanel x:Name="SetupChanSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
@@ -128,7 +128,7 @@
                     </controls:WorkspaceEmptyState>
                 </StackPanel>
             </ScrollViewer>
-            <Border x:Name="DialogFrameFooter" Grid.Row="3" Classes="workspace-dialog-footer" BorderThickness="0,2,0,0">
+            <Border x:Name="DialogFrameFooter" Grid.Row="3" Classes="workspace-dialog-footer">
                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                     <TextBlock x:Name="SetupStatus" AutomationProperties.LiveSetting="Polite"
                                IsVisible="{Binding $self.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
