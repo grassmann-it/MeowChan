@@ -34,6 +34,10 @@ public sealed class PerformancePageTests
         Assert.Contains("180 MiB", page.FindControl<TextBlock>("MemoryHeapValue")!.Text);
         Assert.Contains("64 MiB/min", page.FindControl<TextBlock>("DiskReadValue")!.Text);
         Assert.Contains("16 MiB/min", page.FindControl<TextBlock>("DiskWriteValue")!.Text);
+        Assert.Contains("1.5 GiB/min", page.FindControl<TextBlock>("ProcessDiskReadText")!.Text);
+        Assert.Contains("1.44 GiB/min", page.FindControl<TextBlock>("UnattributedDiskReadText")!.Text);
+        Assert.True(page.FindControl<TextBlock>("ProcessDiskReadSourceText")!.IsVisible);
+        Assert.True(page.FindControl<TextBlock>("UnattributedDiskReadDiagnostic")!.IsVisible);
         Assert.Contains("32 MiB/min", page.FindControl<TextBlock>("RecheckRateValue")!.Text);
         Assert.Equal("16", page.FindControl<TextBlock>("RecheckPendingValue")!.Text);
         Assert.Contains("25 / 40", page.FindControl<TextBlock>("RecheckRoundValue")!.Text);
@@ -65,7 +69,11 @@ public sealed class PerformancePageTests
         Assert.NotNull(page.FindControl<ContentControl>("ThreadsCardIcon")!.Content);
 
         // Deferred-in-tray & paused verification badges update cleanly
-        page.Apply(BuildSnapshot(deferredInTray: true, paused: false, readBudgetMiB: 0));
+        page.Apply(BuildSnapshot(deferredInTray: true, paused: false, readBudgetMiB: 0, processDiskReadAvailable: false));
+        Assert.Contains("Not available", page.FindControl<TextBlock>("ProcessDiskReadText")!.Text);
+        Assert.Contains("Not available", page.FindControl<TextBlock>("UnattributedDiskReadText")!.Text);
+        Assert.False(page.FindControl<TextBlock>("ProcessDiskReadSourceText")!.IsVisible);
+        Assert.False(page.FindControl<TextBlock>("UnattributedDiskReadDiagnostic")!.IsVisible);
         Assert.Equal(Texts.T("perf.recheck.state.deferredTray"), page.FindControl<TextBlock>("VerificationStateText")!.Text);
         Assert.Equal(Texts.T("perf.recheck.budgetUnlimited"), page.FindControl<TextBlock>("RecheckBudgetValue")!.Text);
     });
@@ -245,7 +253,8 @@ public sealed class PerformancePageTests
         }
     }
 
-    private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB, int completedVerifications = 18)
+    private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB,
+        int completedVerifications = 18, bool processDiskReadAvailable = true)
     {
         VerificationDiagnosticsSnapshot verification = new(
             PendingScheduledVerifications: 12,
@@ -309,7 +318,11 @@ public sealed class PerformancePageTests
             WorkerRssBytes: 96L << 20,
             WorkerTempBytes: 4L << 20,
             Verification: verification,
-            Phases: phases);
+            Phases: phases)
+        {
+            ProcessDiskReadBytesPerMinute = processDiskReadAvailable ? 1536L << 20 : null,
+            RawProcessDiskRead = processDiskReadAvailable ? new ProcessDiskReadDelta(ProcessDiskReadSource.LinuxReadBytes, 50L << 20) : null
+        };
 
         PerformanceSeries series = new(
             capacity: 30,
@@ -340,7 +353,8 @@ public sealed class PerformancePageTests
             PeakCpuPct = 24.5,
             PeakRssBytes = 460L << 20,
             PeakDiskReadBytesPerMinute = 64L << 20,
-            PeakRecheckBytesPerMinute = 32L << 20
+            PeakRecheckBytesPerMinute = 32L << 20,
+            HasSustainedUnattributedDiskRead = processDiskReadAvailable
         };
     }
 

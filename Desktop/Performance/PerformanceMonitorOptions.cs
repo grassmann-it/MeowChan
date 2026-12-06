@@ -3,7 +3,7 @@ using System;
 namespace MeowChan.Desktop.Performance;
 
 /// <summary>
-/// The three Performance-tab bounds as one immutable value. Out-of-range inputs are clamped so a hand-built value
+/// Performance-tab settings as one immutable value. Out-of-range inputs are clamped so a hand-built value
 /// can never create a zero-length timer or an unbounded in-memory buffer.
 /// </summary>
 internal sealed record PerformanceMonitorOptions
@@ -13,6 +13,7 @@ internal sealed record PerformanceMonitorOptions
     internal int SampleIntervalMs { get; init; } = Config.PerfSampleIntervalMsDefault;
     internal int HistorySamples { get; init; } = Config.PerfHistorySamplesDefault;
     internal int ExportMinutes { get; init; } = Config.PerfExportMinutesDefault;
+    internal int UnattributedReadThresholdMiB { get; init; } = Config.PerfUnattributedReadThresholdMiBDefault;
 
     internal static PerformanceMonitorOptions FromConfig(Config config)
     {
@@ -21,7 +22,8 @@ internal sealed record PerformanceMonitorOptions
         {
             SampleIntervalMs = config.PerfSampleIntervalMs,
             HistorySamples = config.PerfHistorySamples,
-            ExportMinutes = config.PerfExportMinutes
+            ExportMinutes = config.PerfExportMinutes,
+            UnattributedReadThresholdMiB = config.PerfUnattributedReadThresholdMiB
         }.Normalized();
     }
 
@@ -29,6 +31,7 @@ internal sealed record PerformanceMonitorOptions
     {
         SampleIntervalMs = Math.Clamp(SampleIntervalMs, Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum),
         HistorySamples = Math.Clamp(HistorySamples, Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum),
-        ExportMinutes = Math.Clamp(ExportMinutes, Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum)
+        ExportMinutes = Math.Clamp(ExportMinutes, Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum),
+        UnattributedReadThresholdMiB = Math.Clamp(UnattributedReadThresholdMiB, Config.PerfUnattributedReadThresholdMiBMinimum, Config.PerfUnattributedReadThresholdMiBMaximum)
     };
 }

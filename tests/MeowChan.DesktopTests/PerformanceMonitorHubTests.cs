@@ -297,14 +297,14 @@ public sealed class PerformanceMonitorHubTests
     }
 
     [Fact]
-    public void BuildExportTsvMatchesUnified63ColumnSchemaUnderGermanCultureAndIsNonDestructive()
+    public void BuildExportTsvMatchesUnified66ColumnSchemaUnderGermanCultureAndIsNonDestructive()
     {
         CultureInfo previous = CultureInfo.CurrentCulture;
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
             IoManualClock clock = new(BaseUtc);
-            FakePerformanceProbe probe = new(BaseUtc);
+            FakePerformanceProbe probe = new(BaseUtc) { ProcessReadSource = ProcessDiskReadSource.LinuxReadBytes };
             using PerformanceMonitorHub hub = new(
                 probe,
                 clock,
@@ -315,9 +315,15 @@ public sealed class PerformanceMonitorHubTests
             // Advance 70 seconds => 1 completed minute row + 10-second partial final row
             for (int i = 0; i < 35; i++)
             {
-                probe.Step(TimeSpan.FromSeconds(2), cpuDeltaMs: 250, diskReadDelta: 2L << 20, diskWriteDelta: 1L << 20, recheckDelta: 1L << 20);
+                probe.Step(TimeSpan.FromSeconds(2), cpuDeltaMs: 250, diskReadDelta: 2L << 20, diskWriteDelta: 1L << 20,
+                    recheckDelta: 1L << 20, processReadDelta: 2560UL << 10);
                 clock.Advance(TimeSpan.FromSeconds(2));
             }
+
+            PerformanceLiveSample latest = hub.Snapshot().Latest;
+            Assert.Equal(60L << 20, latest.DiskReadBytesPerMinute);
+            Assert.Equal<double?>(75L << 20, latest.ProcessDiskReadBytesPerMinute);
+            Assert.Equal<double?>(15L << 20, latest.UnattributedDiskReadBytesPerMinute);
 
             (string tsv1, int rows1) = hub.BuildExportTsv();
             (string tsv2, int rows2) = hub.BuildExportTsv();
@@ -331,7 +337,7 @@ public sealed class PerformanceMonitorHubTests
             Assert.Equal(PerformanceMinuteFormatter.TsvHeader, lines[0]);
 
             int expectedCols = PerformanceMinuteFormatter.TsvHeader.Split('\t').Length;
-            Assert.Equal(63, expectedCols);
+            Assert.Equal(66, expectedCols);
             string[] minuteCols = lines[1].Split('\t');
             string[] finalCols = lines[2].Split('\t');
             Assert.Equal(expectedCols, minuteCols.Length);
@@ -342,11 +348,49 @@ public sealed class PerformanceMonitorHubTests
             Assert.Equal("10.0", finalCols[3]);
             Assert.DoesNotContain(",", minuteCols[3]);
             Assert.DoesNotContain(",", finalCols[3]);
+            Assert.Equal(new[] { "proc_disk_read_mib", "disk_read_unattributed_mib", "proc_disk_read_source" }, lines[0].Split('\t')[^3..]);
+            Assert.Equal(new[] { "75", "15", "linux_read_bytes" }, minuteCols[^3..]);
+            Assert.Equal(new[] { "12.5", "2.5", "linux_read_bytes" }, finalCols[^3..]);
         }
         finally
         {
             CultureInfo.CurrentCulture = previous;
         }
+    }
+
+    [Fact]
+    public void UnattributedDiskReadIsClampedAndOnlyDiagnosedAfterTwoHighCompleteMinutes()
+    {
+        const long MiB = 1L << 20;
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc) { ProcessReadSource = ProcessDiskReadSource.LinuxReadBytes };
+        using PerformanceMonitorHub hub = new(probe, clock, new PerformanceMonitorOptions { SampleIntervalMs = 60_000 },
+            activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+
+        void Minute(long app, ulong process)
+        {
+            probe.Step(TimeSpan.FromMinutes(1), 0, app, 0, 0, process);
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        Minute(2 * MiB, (ulong)MiB);
+        Assert.Equal<double?>(MiB, hub.Snapshot().Latest.ProcessDiskReadBytesPerMinute);
+        Assert.Equal<double?>(0, hub.Snapshot().Latest.UnattributedDiskReadBytesPerMinute);
+        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
+
+        Minute(0, 64UL << 20);
+        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
+        Minute(0, 74UL << 20);
+        Assert.True(hub.Snapshot().HasSustainedUnattributedDiskRead);
+
+        probe.ProcessReadSource = ProcessDiskReadSource.LinuxRchar;
+        Minute(0, 74UL << 20);
+        Assert.Null(hub.Snapshot().Latest.UnattributedDiskReadBytesPerMinute);
+        Assert.False(hub.Snapshot().HasSustainedUnattributedDiskRead);
+        string[] lines = hub.BuildExportTsv().Content.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("0", lines[1].Split('\t')[^2]);
+        Assert.Equal(new[] { "", "", "" }, lines[^1].Split('\t')[^3..]);
     }
 
     [Fact]
@@ -411,6 +455,7 @@ public sealed class PerformanceMonitorHubTests
         private TimeSpan _uptime = TimeSpan.FromSeconds(10);
         private long _cpuMs = 1_000;
         private long _diskRead = 10L << 20;
+        private ulong _processRead = 30UL << 20;
         private long _diskWrite = 5L << 20;
         private long _recheckBytes = 2L << 20;
         private long _recheckFiles = 2;
@@ -418,12 +463,15 @@ public sealed class PerformanceMonitorHubTests
         internal int CaptureCount { get; private set; }
         internal int ActiveDownloads { get; set; } = 3;
         internal Action? AfterCapture { get; set; }
+        internal ProcessDiskReadSource? ProcessReadSource { get; set; }
 
-        internal void Step(TimeSpan delta, long cpuDeltaMs, long diskReadDelta, long diskWriteDelta, long recheckDelta)
+        internal void Step(TimeSpan delta, long cpuDeltaMs, long diskReadDelta, long diskWriteDelta, long recheckDelta,
+            ulong processReadDelta = 0)
         {
             _uptime += delta;
             _cpuMs += cpuDeltaMs;
             _diskRead += diskReadDelta;
+            _processRead += processReadDelta;
             _diskWrite += diskWriteDelta;
             _recheckBytes += recheckDelta;
             if (recheckDelta > 0) _recheckFiles++;
@@ -442,7 +490,8 @@ public sealed class PerformanceMonitorHubTests
                 Queue: new QueueOccupancyReading(ActiveDownloads, 4, 1, 16L << 20, 8),
                 Runtime: new GcAndProcessReading(180L << 20, 240L << 20, 120L << 20, 300L << 20, 8L << 20, 16L << 20,
                     20, 5, 1, 12, 0, 0, 420L << 20, _cpuMs, 38, 12, 2),
-                Workers: new PluginWorkerResourceSample(2, 3, 96L << 20, 1_500, 4L << 20));
+                Workers: new PluginWorkerResourceSample(2, 3, 96L << 20, 1_500, 4L << 20),
+                ProcessDiskRead: ProcessReadSource is { } source ? new ProcessDiskReadCounter(source, _processRead) : null);
             VerificationDiagnosticsSnapshot verification = new(
                 PendingScheduledVerifications: 12,
                 PendingProvisionalRenewals: 3,

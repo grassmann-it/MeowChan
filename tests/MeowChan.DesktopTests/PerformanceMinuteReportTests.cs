@@ -216,6 +216,14 @@ public sealed class PerformanceMinuteReportTests
             Assert.Equal("60.0", row1Cols[3]);
             Assert.Equal("12", row1Cols[4]);
             Assert.Equal("64", row1Cols[5]); // 64.0 MiB formatted as invariant "64"
+            Assert.Equal(new[] { "", "", "" }, row1Cols[^3..]);
+
+            string legacyPath = Path.Combine(root, "legacy.tsv");
+            string legacyContent = string.Join('\t', headerColumns[..^3]) + "\n";
+            File.WriteAllText(legacyPath, legacyContent);
+            Assert.False(PerformanceMinuteFileWriter.TryAppendTsvRow(legacyPath, row1, out Exception? schemaError));
+            Assert.IsType<IOException>(schemaError);
+            Assert.Equal(legacyContent, File.ReadAllText(legacyPath));
 
             Assert.False(PerformanceMinuteFileWriter.TryAppendTsvRow("relative/minutes.tsv", row1, out Exception? relError));
             Assert.NotNull(relError);

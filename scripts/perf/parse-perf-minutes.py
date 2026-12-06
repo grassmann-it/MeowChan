@@ -84,7 +84,12 @@ TSV_COLUMNS: tuple[str, ...] = (
     "diag_hashes",
     "diag_manifests",
     "diag_top",
+    "proc_disk_read_mib",
+    "disk_read_unattributed_mib",
+    "proc_disk_read_source",
 )
+
+OPTIONAL_DISK_READ_COLUMNS = {"proc_disk_read_mib", "disk_read_unattributed_mib"}
 
 BINARY_UNITS: dict[str, int] = {
     "B": 1,
@@ -237,6 +242,9 @@ def parse_minute_log_line(line: str) -> dict[str, Any] | None:
         "diag_hashes": int(kv.get("diag_hashes", "0")),
         "diag_manifests": int(kv.get("diag_manifests", "0")),
         "diag_top": kv.get("diag_top", "none"),
+        "proc_disk_read_mib": parse_binary_size_to_mib(token) if (token := kv.get("proc_disk_read")) else "",
+        "disk_read_unattributed_mib": parse_binary_size_to_mib(token) if (token := kv.get("disk_read_unattributed")) else "",
+        "proc_disk_read_source": kv.get("proc_disk_read_source", ""),
     }
 
 
@@ -288,7 +296,7 @@ def coerce_tsv_row(raw: dict[str, str]) -> dict[str, Any]:
         "diag_hashes",
         "diag_manifests",
     }
-    str_fields = {"zeit", "kind", "diag_top"}
+    str_fields = {"zeit", "kind", "diag_top", "proc_disk_read_source"}
     row: dict[str, Any] = {}
     for col in TSV_COLUMNS:
         val = raw.get(col, "")
@@ -296,6 +304,8 @@ def coerce_tsv_row(raw: dict[str, str]) -> dict[str, Any]:
             row[col] = val
         elif col in int_fields:
             row[col] = int(val) if val != "" else 0
+        elif col in OPTIONAL_DISK_READ_COLUMNS and val == "":
+            row[col] = ""
         else:
             row[col] = float(val) if val != "" else 0.0
     return row

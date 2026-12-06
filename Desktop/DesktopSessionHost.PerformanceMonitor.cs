@@ -54,7 +54,8 @@ internal sealed partial class DesktopSessionHost
             Transfer: TransferMeterTotals.ReadShared(),
             Queue: new QueueOccupancyReading(active, pending, waiting, receivedBytes, finishedDownloads),
             Runtime: runtime,
-            Workers: workers);
+            Workers: workers,
+            ProcessDiskRead: ProcessDiskReadProbe.Capture());
         return new PerformanceProbeReading(minute, peakRss, verification);
     }
 

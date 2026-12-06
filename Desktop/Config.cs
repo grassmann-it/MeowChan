@@ -783,6 +783,9 @@ namespace MeowChan
         /// <summary>How many completed 1-minute rows the Performance tab keeps in memory for TSV export.</summary>
         public int PerfExportMinutes { get; set; } = PerfExportMinutesDefault;
         internal const int PerfExportMinutesDefault = 180, PerfExportMinutesMinimum = 10, PerfExportMinutesMaximum = 1440;
+        /// <summary>Unattributed read rate in MiB/min at which the Performance tab shows a sustained-I/O diagnostic.</summary>
+        public int PerfUnattributedReadThresholdMiB { get; set; } = PerfUnattributedReadThresholdMiBDefault;
+        internal const int PerfUnattributedReadThresholdMiBDefault = 64, PerfUnattributedReadThresholdMiBMinimum = 1, PerfUnattributedReadThresholdMiBMaximum = 16384;
         /// <summary>What the graph in the header shows: "Auto", "Network", "Disk", "NetworkAndDisk" (both stacked), "SideBySide", "Text" or "Off" (hides the display and its measuring; see IoStatsDisplay.ResolveHeaderLayout). The statistics page always shows both.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string StatsHeaderGraph
@@ -2404,6 +2407,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(PerfHistorySamples), "PerfHistorySamples is outside its supported range (" + PerfHistorySamplesMinimum + " to " + PerfHistorySamplesMaximum + ").");
             if (PerfExportMinutes is < PerfExportMinutesMinimum or > PerfExportMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(PerfExportMinutes), "PerfExportMinutes is outside its supported range (" + PerfExportMinutesMinimum + " to " + PerfExportMinutesMaximum + ").");
+            if (PerfUnattributedReadThresholdMiB is < PerfUnattributedReadThresholdMiBMinimum or > PerfUnattributedReadThresholdMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PerfUnattributedReadThresholdMiB), "PerfUnattributedReadThresholdMiB is outside its supported range (" + PerfUnattributedReadThresholdMiBMinimum + " to " + PerfUnattributedReadThresholdMiBMaximum + ").");
             if (GalleryImageCacheMiB is < GalleryImageCacheMiBMinimum or > GalleryImageCacheMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryImageCacheMiB), "GalleryImageCacheMiB is outside its supported range (" + GalleryImageCacheMiBMinimum + " to " + GalleryImageCacheMiBMaximum + ").");
             if (GalleryPreloadAhead is < GalleryPreloadAheadMinimum or > GalleryPreloadAheadMaximum)
@@ -2740,6 +2745,7 @@ namespace MeowChan
                 PerfSampleIntervalMs = PerfSampleIntervalMs,
                 PerfHistorySamples = PerfHistorySamples,
                 PerfExportMinutes = PerfExportMinutes,
+                PerfUnattributedReadThresholdMiB = PerfUnattributedReadThresholdMiB,
                 StatsHeaderGraph = StatsHeaderGraph,
                 StatsHeaderIcons = StatsHeaderIcons,
                 HeaderTagline = HeaderTagline,
@@ -3121,6 +3127,7 @@ namespace MeowChan
             PerfSampleIntervalMs = source.PerfSampleIntervalMs;
             PerfHistorySamples = source.PerfHistorySamples;
             PerfExportMinutes = source.PerfExportMinutes;
+            PerfUnattributedReadThresholdMiB = source.PerfUnattributedReadThresholdMiB;
             StatsHeaderGraph = source.StatsHeaderGraph;
             StatsHeaderIcons = source.StatsHeaderIcons;
             HeaderTagline = source.HeaderTagline;
@@ -3472,6 +3479,7 @@ namespace MeowChan
             PerfSampleIntervalMs = source.PerfSampleIntervalMs;
             PerfHistorySamples = source.PerfHistorySamples;
             PerfExportMinutes = source.PerfExportMinutes;
+            PerfUnattributedReadThresholdMiB = source.PerfUnattributedReadThresholdMiB;
             StatsHeaderGraph = source.StatsHeaderGraph;
             StatsHeaderIcons = source.StatsHeaderIcons;
             HeaderTagline = source.HeaderTagline;
