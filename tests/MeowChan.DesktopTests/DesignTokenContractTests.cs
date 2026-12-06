@@ -90,7 +90,7 @@ public sealed class DesignTokenContractTests
         ResolvedDesignTokens accessible = ThemeTokenResolver.Resolve(document, ThemeTokenTheme.Dark, personal,
             new SystemDesignSignals(ReducedMotion: true, ReducedTransparency: true, HighContrast: true)).Tokens!;
         Assert.Equal(19.5, accessible.Typography.Body.SizeDip);
-        Assert.Equal(1d, accessible.Elevation.SurfaceTintHint);
+        Assert.Equal(1d, accessible.Elevation.SurfaceTintHint!.Value);
         Assert.Equal(ElevationProfile.Flat, accessible.Elevation.Profile);
         Assert.Equal(default, accessible.Elevation.E4Shadow);
         Assert.All(Enum.GetValues<MotionRole>(), role => Assert.Equal(TimeSpan.Zero, accessible.Motion.Effective(role, motionOff: false)));

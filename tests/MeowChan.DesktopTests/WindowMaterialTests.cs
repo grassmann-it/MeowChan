@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
@@ -233,6 +234,180 @@ public sealed class WindowMaterialTests
         // Grain widens the effective backdrop range, so it may raise (never lower) the required opacity.
         byte grainy = WindowMaterialPolicy.ContrastSafeAlpha(Colors.Black, half with { Grain = true }, Colors.White);
         Assert.True(grainy >= alpha, "grain must not reduce the required opacity");
+    }
+
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData(1.00, 100)]
+    [InlineData(0.72, 72)]
+    [InlineData(0.90, 90)]
+    [InlineData(0.905, 91)]
+    [InlineData(0.10, 72)]
+    [InlineData(double.NaN, 0)]
+    public void ThemeTintHintIsAFloorInWholePercentAndOneMeansFullyOpaque(double? hint, int percent) =>
+        Assert.Equal(percent, WindowMaterialPolicy.HintPercent(hint));
+
+    [Fact]
+    public void ThemeTintHintCanOnlyMakeTheTintMoreOpaqueNeverLess()
+    {
+        var slider = new WindowMaterialPreferences(WindowMaterialMode.Mica, 60, false, true);
+        Assert.Equal(90, WindowMaterialPolicy.WithThemeHint(slider, 0.90).Opacity);
+        Assert.Equal(60, WindowMaterialPolicy.WithThemeHint(slider, 0.72).Opacity);
+        // No hint leaves the user's slider alone; an explicit maximum asks for an opaque surface.
+        Assert.Equal(60, WindowMaterialPolicy.WithThemeHint(slider, null).Opacity);
+        Assert.Equal(100, WindowMaterialPolicy.WithThemeHint(slider, 1.0).Opacity);
+        Assert.Equal(slider with { Opacity = 95 }, WindowMaterialPolicy.WithThemeHint(slider with { Opacity = 95 }, 0.80));
+    }
+
+    [Fact]
+    public void AnOpaqueThemeHintTurnsTheMaterialOffAndNamesTheReason()
+    {
+        var slider = new WindowMaterialPreferences(WindowMaterialMode.Mica, 60, false, true);
+        var opaque = WindowMaterialPolicy.WithThemeHint(slider, 1.0);
+        Assert.Equal(100, opaque.Opacity);
+        Assert.False(opaque.WantsBackdrop, "a fully opaque tint leaves no backdrop to show");
+        WindowMaterialTint tint = WindowMaterialPolicy.DescribeTint(slider, 1.0, 255);
+        Assert.Equal(WindowMaterialTintReason.ThemeHint, tint.Reason);
+        Assert.Equal(100, tint.HintPercent);
+        // Without a hint the slider value is the painted tint and nothing is named.
+        WindowMaterialTint plain = WindowMaterialPolicy.DescribeTint(slider, null, (byte)Math.Round(0.60 * 255));
+        Assert.Equal(WindowMaterialTintReason.None, plain.Reason);
+    }
+
+    [Fact]
+    public void ContrastGateRejectsHalfOpaqueDarkTintAndKeepsEightyPercent()
+    {
+        Color background = Color.Parse("#101014"), text = Color.Parse("#F2F1F6");
+        var half = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, false, true);
+        var eighty = half with { Opacity = 80 };
+        Assert.True(WindowMaterialPolicy.ContrastSafeAlpha(background, half, text) > (byte)Math.Round(0.50 * 255), "50 % is raised");
+        Assert.Equal((byte)204, WindowMaterialPolicy.ContrastSafeAlpha(background, eighty, text));
+    }
+
+    [Theory]
+    [InlineData("#101014", "#F2F1F6")]
+    [InlineData("#EFECE6", "#1A1A1A")]
+    [InlineData("#202020", "#FFFFFF")]
+    public void TheRuntimeAlphaIsNeverMoreGenerousThanTheWorstCaseGate(string background, string foreground)
+    {
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, false, true);
+        byte alpha = WindowMaterialPolicy.ContrastSafeAlpha(Color.Parse(background), settings, Color.Parse(foreground));
+        Assert.True(ContrastRules.WorstCaseComposite(foreground, background, alpha / 255d) >= ContrastRules.MaterialMinimum - 0.05);
+    }
+
+    [Theory]
+    [InlineData("#101014", "#F2F1F6", false)]
+    [InlineData("#101014", "#F2F1F6", true)]
+    [InlineData("#EFECE6", "#1A1A1A", false)]
+    [InlineData("#EFECE6", "#1A1A1A", true)]
+    public void TheRuntimeAlphaAndThePublicGateAgreeOnEveryPalette(string background, string foreground, bool grain)
+    {
+        // The paint path and the published gate read the same interval, so the alpha the runtime picks is exactly the
+        // lowest one the public gate accepts.
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, grain, true);
+        byte alpha = WindowMaterialPolicy.ContrastSafeAlpha(Color.Parse(background), settings, Color.Parse(foreground));
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Workspace.Background"] = background, ["Workspace.Text"] = foreground,
+            ["Workspace.Muted"] = foreground, ["Workspace.Accent"] = foreground,
+        };
+        Assert.Empty(ContrastRules.CheckMaterial(values, alpha / 255d, grain));
+        // The runtime never paints below the slider, so a lower alpha is only comparable when it is still above the floor.
+        int floor = (int)Math.Round(settings.Opacity * 255 / 100d);
+        if (alpha - 1 >= floor)
+            Assert.NotEmpty(ContrastRules.CheckMaterial(values, (alpha - 1) / 255d, grain));
+    }
+
+    [Fact]
+    public void AForegroundOfTheTintsOwnColourIsRefusedAtEveryOpacity()
+    {
+        // The foreground lies inside the interval the tint reaches, so a backdrop of its own colour meets it at 1:1.
+        // No opacity can rescue that palette; the runtime paints it opaque and the gate says so.
+        var values = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Workspace.Background"] = "#757575", ["Workspace.Text"] = "#757575",
+            ["Workspace.Muted"] = "#757575", ["Workspace.Accent"] = "#757575",
+        };
+        foreach (double opacity in new[] { 0.0, 0.5, 0.8, 1.0 })
+            Assert.NotEmpty(ContrastRules.CheckMaterial(values, opacity));
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, false, true);
+        Assert.Equal((byte)255, WindowMaterialPolicy.ContrastSafeAlpha(Color.Parse("#757575"), settings, Color.Parse("#757575")));
+    }
+
+    [Fact]
+    public void TheGrainDemandsMoreOpacityThanThePlainTint()
+    {
+        // The grain layer widens the interval the tint reaches, so it can only raise the required opacity.
+        Color background = Color.Parse("#101014"), text = Color.Parse("#F2F1F6");
+        var plain = new WindowMaterialPreferences(WindowMaterialMode.Mica, 50, false, true);
+        var grainy = plain with { Grain = true };
+        byte withoutGrain = WindowMaterialPolicy.ContrastSafeAlpha(background, plain, text);
+        byte withGrain = WindowMaterialPolicy.ContrastSafeAlpha(background, grainy, text);
+        Assert.True(withGrain >= withoutGrain, "grain must not reduce the required opacity");
+        Assert.True(ContrastRules.MinimumMaterialPercent(
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["Workspace.Background"] = "#101014", ["Workspace.Text"] = "#F2F1F6",
+                ["Workspace.Muted"] = "#F2F1F6", ["Workspace.Accent"] = "#F2F1F6",
+            }, grain: true) >= 62);
+    }
+
+    [Theory]
+    [InlineData(60, null, 153, WindowMaterialTintReason.None)]
+    [InlineData(60, 0.90, 230, WindowMaterialTintReason.ThemeHint)]
+    [InlineData(60, 0.80, 240, WindowMaterialTintReason.Legibility)]
+    public void TintDescriptionNamesWhyThePaintedTintIsMoreOpaqueThanTheSlider(int slider, double? hint, int alpha, WindowMaterialTintReason reason)
+    {
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, slider, false, true);
+        WindowMaterialTint tint = WindowMaterialPolicy.DescribeTint(settings, hint, (byte)alpha);
+        Assert.Equal(reason, tint.Reason);
+        Assert.Equal((int)Math.Round(alpha * 100 / 255d), tint.Percent);
+    }
+
+    [Fact]
+    public void ReducedTransparencyPausesMaterialAfterHighContrastAndBeforePowerSaving()
+    {
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 80, true, true);
+        Assert.Equal(WindowMaterialPause.ReducedTransparency, new WindowMaterialEnvironment(false, true, true, true, ReducedTransparency: true).Pause(settings, fullscreen: false));
+        Assert.Equal(WindowMaterialPause.HighContrast, new WindowMaterialEnvironment(true, false, false, false, ReducedTransparency: true).Pause(settings, fullscreen: false));
+        Assert.Equal(WindowMaterialPause.None, new WindowMaterialEnvironment(false, false, false, false).Pause(settings, fullscreen: false));
+        // Even when "disable on battery/RDP" is off the OS accessibility signal wins.
+        Assert.Equal(WindowMaterialPause.ReducedTransparency,
+            new WindowMaterialEnvironment(false, false, false, false, true).Pause(settings with { DisableOnBatteryOrRdp = false }, fullscreen: false));
+    }
+
+    [Fact]
+    public void StatusNamesReducedTransparencyAsTheReasonForTheOpaqueSubstitute()
+    {
+        Texts.SetLanguage("en");
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 80, true, true);
+        string status = WindowMaterialTexts.Status(settings, new WindowMaterialState(WindowTransparencyLevel.None, Pause: WindowMaterialPause.ReducedTransparency));
+        Assert.Equal(Texts.T("settings.windowMaterial.opaque") + " · " + Texts.T("settings.windowMaterial.pause.ReducedTransparency"), status);
+    }
+
+    [Fact]
+    public void StatusAppendsTheTintReasonOnlyWhenTheTintWasRaised()
+    {
+        Texts.SetLanguage("en");
+        var settings = new WindowMaterialPreferences(WindowMaterialMode.Mica, 60, false, true);
+        var state = new WindowMaterialState(WindowTransparencyLevel.Mica);
+        string plain = WindowMaterialTexts.Status(settings, state, new WindowMaterialTint(60, WindowMaterialTintReason.None));
+        Assert.Equal(plain, WindowMaterialTexts.Status(settings, state));
+        Assert.Equal(plain + " · " + Texts.T("settings.windowMaterial.tint.themeHint", 90),
+            WindowMaterialTexts.Status(settings, state, new WindowMaterialTint(90, WindowMaterialTintReason.ThemeHint, 90)));
+        Assert.EndsWith(Texts.T("settings.windowMaterial.tint.legibility", 75),
+            WindowMaterialTexts.Status(settings, state, new WindowMaterialTint(75, WindowMaterialTintReason.Legibility)));
+        // An unavailable backend keeps its own reason; the tint note never competes with it.
+        Assert.DoesNotContain("90", WindowMaterialTexts.Status(settings,
+            new WindowMaterialState(WindowTransparencyLevel.None, WindowMaterialUnavailable.NeedsKWin), new WindowMaterialTint(90, WindowMaterialTintReason.ThemeHint)));
+    }
+
+    [Fact]
+    public void MaterialZonesStayChromeOnlyAndNeverCoverTheViewerOrVideoSurface()
+    {
+        // The theme tint hint reaches only these chrome zones; the viewer and video surfaces are not a material zone.
+        Assert.Equal(new[] { "None", "TitleBar", "Navigation", "Docks", "Popups", "SettingsAndAbout" },
+            Enum.GetNames<WindowMaterialZones>());
     }
 
     [Theory]

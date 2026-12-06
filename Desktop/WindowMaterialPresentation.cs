@@ -57,6 +57,8 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
 
     internal WindowMaterialState State { get; private set; } = WindowMaterialState.Opaque;
     internal WindowTransparencyLevel WindowLevel { get; private set; } = None;
+    /// <summary>The painted tint and why it exceeds the slider (theme hint, legibility gate). Separate from <see cref="State"/> so level equality is unchanged.</summary>
+    internal WindowMaterialTint Tint { get; private set; }
     internal Func<bool, WindowMaterialEnvironment> ReadEnvironment { private get; init; } = WindowMaterialSystem.ReadEnvironment;
     internal Func<WindowMaterialCapabilities> ReadCapabilities { private get; init; } = WindowMaterialSystem.Capabilities;
     internal IWindowMaterialBackdrop Backdrop { private get; init; } = DwmWindowMaterialBackdrop.Instance;
@@ -238,6 +240,7 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         ClearMicaAlt();
         SetHints(WindowMaterialPolicy.Opaque);
         WindowLevel = None;
+        Tint = default;
     }
 
     private void ReleasePopups()
@@ -304,8 +307,10 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
     private void OnPaletteChanged()
     {
         bool wasOpaque = _alpha == byte.MaxValue;
+        WindowMaterialTint before = Tint;
         UpdateTint();
         if (wasOpaque != (_alpha == byte.MaxValue)) RefreshEnvironment();
+        else if (before != Tint) levelChanged(); // the status line names the tint reason
     }
 
     private void UpdateTint()
@@ -313,10 +318,15 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         bool dark = window.ActualThemeVariant == ThemeVariant.Dark;
         Color background = ResolveColor("Workspace.Background", dark ? Colors.Black : Colors.White);
         Color text = ResolveColor("Workspace.Text", dark ? Colors.White : Colors.Black);
-        _alpha = WindowMaterialPolicy.ContrastSafeAlpha(background, _settings, text,
+        // The theme's surface.tintHint is a floor above the user's slider; the worst-case gate then decides the rest.
+        double? hint = Theming.ThemeRuntime.CurrentTokens(dark ? Theming.ThemeTokenTheme.Dark : Theming.ThemeTokenTheme.Light)
+            ?.Elevation.SurfaceTintHint;
+        _alpha = WindowMaterialPolicy.ContrastSafeAlpha(background, WindowMaterialPolicy.WithThemeHint(_settings, hint), text,
             ResolveColor("Workspace.Muted", text), ResolveColor("Workspace.Accent", text));
         _tint ??= new SolidColorBrush();
         _tint.Color = Color.FromArgb(_alpha, background.R, background.G, background.B);
+        WindowMaterialTint tint = WindowMaterialPolicy.DescribeTint(_settings, hint, _alpha);
+        Tint = tint;
     }
 
     private IBrush MaterialBrush() => _settings.Grain ? _grain ??= CreateGrain(_tint!) : _tint!;

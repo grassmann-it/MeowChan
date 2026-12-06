@@ -18,6 +18,7 @@ public partial class SettingsEditor
     private bool _windowMaterialGrain = GrainDefault;
     private bool _disableEffectsOnBatteryOrRdp = DisableOnBatteryOrRdpDefault;
     private WindowMaterialState _windowMaterialState = WindowMaterialState.Opaque;
+    private WindowMaterialTint _windowMaterialTint;
     private WindowMaterialDemo? _windowMaterialDemo;
     private const string MaterialText = WindowMaterialTexts.Prefix;
 
@@ -150,7 +151,7 @@ public partial class SettingsEditor
         + " " + Texts.T(MaterialText + "contrast");
     public string WindowMaterialGrainLabel => Texts.T(MaterialText + "grain");
     public string WindowMaterialGrainHint => Texts.T(MaterialText + "grainHint");
-    public string WindowMaterialStatus => WindowMaterialTexts.Status(WindowMaterialDraft, _windowMaterialState);
+    public string WindowMaterialStatus => WindowMaterialTexts.Status(WindowMaterialDraft, _windowMaterialState, _windowMaterialTint);
     public string WindowMaterialDemoLabel => Texts.T(MaterialText + "demo");
 
     internal WindowMaterialPreferences WindowMaterialDraft =>
@@ -195,10 +196,11 @@ public partial class SettingsEditor
         _windowMaterialDemo?.RefreshLabels();
     }
 
-    internal void ShowWindowMaterialState(WindowMaterialState state)
+    internal void ShowWindowMaterialState(WindowMaterialState state, WindowMaterialTint tint = default)
     {
-        if (_windowMaterialState == state) return;
+        if (_windowMaterialState == state && _windowMaterialTint == tint) return;
         _windowMaterialState = state;
+        _windowMaterialTint = tint;
         Raise([nameof(WindowMaterialStatus)]);
     }
 

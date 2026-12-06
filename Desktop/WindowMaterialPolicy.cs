@@ -76,16 +76,24 @@ internal readonly record struct WindowMaterialPreferences(WindowMaterialMode Mod
 }
 
 internal enum WindowMaterialUnavailable { None, Windows11Build22621, Windows11, WindowsComposition, MacVibrancyOnly, NeedsKWin, NeedsCompositor, Platform }
-internal enum WindowMaterialPause { None, Fullscreen, HighContrast, PowerSaver, Battery, RemoteSession, Video }
+internal enum WindowMaterialPause { None, Fullscreen, HighContrast, ReducedTransparency, PowerSaver, Battery, RemoteSession, Video }
 
-internal readonly record struct WindowMaterialEnvironment(bool HighContrast, bool PowerSaver, bool Battery, bool RemoteSession)
+internal readonly record struct WindowMaterialEnvironment(bool HighContrast, bool PowerSaver, bool Battery, bool RemoteSession,
+    bool ReducedTransparency = false)
 {
     internal WindowMaterialPause Pause(WindowMaterialPreferences settings, bool fullscreen) => fullscreen ? WindowMaterialPause.Fullscreen
         : HighContrast ? WindowMaterialPause.HighContrast
+        : ReducedTransparency ? WindowMaterialPause.ReducedTransparency
         : PowerSaver ? WindowMaterialPause.PowerSaver
         : settings.DisableOnBatteryOrRdp && Battery ? WindowMaterialPause.Battery
         : settings.DisableOnBatteryOrRdp && RemoteSession ? WindowMaterialPause.RemoteSession : WindowMaterialPause.None;
 }
+
+/// <summary>Why the effective tint is more opaque than the slider: the theme's <c>surface.tintHint</c> floor, or the worst-case legibility gate.</summary>
+internal enum WindowMaterialTintReason { None, ThemeHint, Legibility }
+
+/// <summary>The tint actually painted (whole percent, 0 = not applicable) and why it differs from the user's slider.</summary>
+internal readonly record struct WindowMaterialTint(int Percent, WindowMaterialTintReason Reason, int HintPercent = 0);
 
 internal readonly record struct WindowMaterialCapabilities(WindowMaterialPlatform Platform, bool Windows11 = false,
     bool WindowsAcrylic = false, bool KWinBlur = false, bool X11Composited = false, bool WindowsMicaAlt = false)
@@ -156,7 +164,29 @@ internal static class WindowMaterialPolicy
         return None;
     }
 
-    internal const double GrainOpacity = 0.02;
+    // The grain layer the painted surface draws; the contrast gate reads the same value.
+    internal const double GrainOpacity = Theming.ContrastRules.MaterialGrainOpacity;
+
+    // A theme's surface.tintHint (0.72..1.00) can only make the tint MORE opaque than the user's slider, never less, so a shared theme
+    // cannot force clear glass. No hint (null) states no preference; 1.00 asks for a fully opaque surface.
+    internal static int HintPercent(double? tintHint) =>
+        tintHint is not { } hint || !double.IsFinite(hint) ? 0
+            : (int)Math.Ceiling(Math.Clamp(hint, Theming.DesignTokenBounds.SurfaceTintHintMin, Theming.DesignTokenBounds.SurfaceTintHintMax) * 100 - 1e-9);
+
+    internal static WindowMaterialPreferences WithThemeHint(WindowMaterialPreferences settings, double? tintHint) =>
+        settings with { Opacity = Math.Max(settings.Opacity, HintPercent(tintHint)) };
+
+    internal static WindowMaterialTint DescribeTint(WindowMaterialPreferences user, double? tintHint, byte alpha)
+    {
+        int percent = (int)Math.Round(alpha * 100 / 255d);
+        int hint = HintPercent(tintHint);
+        int slider = Math.Clamp(user.Opacity, WindowMaterialPreferences.OpacityMinimum, WindowMaterialPreferences.OpacityMaximum);
+        int hinted = Math.Max(slider, hint);
+        // The gate acts above the hinted floor; otherwise a floor above the slider is the reason.
+        var reason = percent > hinted ? WindowMaterialTintReason.Legibility
+            : hinted > slider ? WindowMaterialTintReason.ThemeHint : WindowMaterialTintReason.None;
+        return new(percent, reason, hint);
+    }
 
     // Monotone luminance bounds over every sRGB backdrop, including the lightest
     // and darkest grain pixels. Increase effective tint (never reduce it) when
@@ -177,25 +207,13 @@ internal static class WindowMaterialPolicy
 
     private static bool HasTextContrast(Color background, byte alpha, bool grain, ReadOnlySpan<Color> foregrounds)
     {
-        double opacity = alpha / 255d;
-        double noise = grain ? GrainOpacity : 0;
-        double Bound(byte channel, int under) => (channel * opacity + under * (1 - opacity)) * (1 - noise) + under * noise;
-        // A channel can round once during each of the two compositor blends.
-        double Dark(byte channel) => Math.Max(0, Math.Floor(Bound(channel, 0)) - 1);
-        double Light(byte channel) => Math.Min(255, Math.Ceiling(Bound(channel, 255)) + 1);
-        double min = Luminance(Dark(background.R), Dark(background.G), Dark(background.B));
-        double max = Luminance(Light(background.R), Light(background.G), Light(background.B));
+        // The gate and the painted surface read the same interval: the luminance range the tint reaches over every
+        // backdrop, grain and compositor rounding included.
+        Theming.ContrastRules.MaterialInterval interval = Theming.ContrastRules.MaterialIntervalOf(
+            background.R, background.G, background.B, alpha / 255d, grain);
         foreach (Color foreground in foregrounds)
-        {
-            double ink = Luminance(foreground.R, foreground.G, foreground.B);
-            if ((min + 0.05) / (ink + 0.05) < 4.5 && (ink + 0.05) / (max + 0.05) < 4.5) return false;
-        }
+            if (Theming.ContrastRules.WorstCaseRatio(Theming.ContrastRules.Luminance(foreground.R, foreground.G, foreground.B), interval) < 4.5)
+                return false;
         return true;
-    }
-
-    private static double Luminance(double r, double g, double b)
-    {
-        static double Linear(double value) => value <= 255 * 0.04045 ? value / (255 * 12.92) : Math.Pow((value / 255 + 0.055) / 1.055, 2.4);
-        return 0.2126 * Linear(r) + 0.7152 * Linear(g) + 0.0722 * Linear(b);
     }
 }

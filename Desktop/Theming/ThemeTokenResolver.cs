@@ -135,10 +135,12 @@ internal static class ThemeTokenResolver
             ? ElevationProfile.Flat
             : personal.ElevationProfile ?? themeSection?.Profile ?? builtIn.Profile;
 
-        double tintHint = system.ReducedTransparency || system.HighContrast
-            ? DesignTokenBounds.SurfaceTintHintDefault
-            : Math.Clamp(surfaceSection?.TintHint ?? builtIn.SurfaceTintHint,
-                DesignTokenBounds.SurfaceTintHintMin, DesignTokenBounds.SurfaceTintHintMax);
+        // A theme states no tint preference when it omits surface.tintHint; an explicit 1.0 asks for a fully opaque surface.
+        double? tintHint = system.ReducedTransparency || system.HighContrast
+            ? DesignTokenBounds.SurfaceTintHintMax
+            : surfaceSection?.TintHint;
+        if (tintHint is { } requested)
+            tintHint = Math.Clamp(requested, DesignTokenBounds.SurfaceTintHintMin, DesignTokenBounds.SurfaceTintHintMax);
 
         return new ElevationTokens(
             Theme: builtIn.Theme,
