@@ -18,7 +18,7 @@
                         <Border Name="PART_CheckBar" Width="{DynamicResource Workspace.Size.Icon}" Height="{DynamicResource Workspace.Size.Icon}"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{TemplateBinding ShowCheck}">
                             <Path Data="M 2,8 L 6,12 L 14,4" Stroke="{TemplateBinding Foreground}"
-                                  StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" />
+                                  StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" />
                         </Border>
                     </Panel>
                 </Border>
