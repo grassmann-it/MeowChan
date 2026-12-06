@@ -30,8 +30,12 @@ public partial class ExperimentalActivationDialog : Window
         _original = _next = target; _activate = activate;
         AvaloniaXamlLoader.Load(this);
         // Modals plan MD3: a modal dialog on the M step (size, centring, screen fit, no taskbar entry, no minimize).
-        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
+        // The height follows the content: a short question must not open with 350 dip of empty space.
+        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);
         MeowChan.Desktop.Controls.DialogWindow.Wrap(this, modal: true);
+        // One action row in the platform's order instead of two stacked full-width buttons; the busy status stands above it.
+        MeowChan.Desktop.Controls.DialogFooter.Fill(C<Border>("DialogFrameFooter"), C<Button>("ActivationConfirm"),
+            new Control[] { C<Button>("ActivationCancel") }, C<Grid>("ActivationBusyPanel"), statusAbove: true);
         C<Button>("ActivationCancel").Click += (_, _) => Dismiss();
         C<Button>("ActivationConfirm").Click += async (_, _) => await ActivateAsync();
         // A queued initial error reveal must not override a newer user scroll,
@@ -53,8 +57,9 @@ public partial class ExperimentalActivationDialog : Window
             if (Owner != null)
             {
                 MaxWidth = Math.Max(MinWidth, Owner.Bounds.Width);
+                Width = Math.Min(Width, MaxWidth);
+                // The height follows the content; only the ceiling is fitted to the owner.
                 MaxHeight = Math.Max(MinHeight, Owner.Bounds.Height);
-                Width = Math.Min(Width, MaxWidth); Height = Math.Min(Height, MaxHeight);
             }
             C<Button>("ActivationCancel").Focus();
         };

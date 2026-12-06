@@ -33,6 +33,8 @@ internal sealed class BoardArchiveWindow : Window
     private readonly Button _watch = new() { Name = "BoardArchiveWatch", Classes = { "primary" } };
     private readonly Button _close = new() { Name = "BoardArchiveClose", Classes = { "subtle" } };
     private readonly TextBlock _status = new() { Name = "BoardArchiveStatus", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _error = new() { Name = "BoardArchiveError", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _boardsLabel = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _title = new() { Classes = { "section-title" }, MaxLines = 2, TextWrapping = TextWrapping.Wrap,
         TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _openingPost = new() { MaxLines = 3, TextWrapping = TextWrapping.Wrap,
@@ -46,6 +48,8 @@ internal sealed class BoardArchiveWindow : Window
     private BoardArchiveThreadDetails? _details;
     private string? _statusKey;
     private object? _statusArgument;
+    private string? _errorKey;
+    private object? _errorArgument;
     private bool _retryDetails;
     private bool _retryAvailable;
     private bool _adding;
@@ -67,22 +71,27 @@ internal sealed class BoardArchiveWindow : Window
         IconButtons.WithText(_retry, "refresh-cw");
         IconButtons.WithText(_open, "external-link");
         ToolTip.SetShowOnDisabled(_watch, true);
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
-        header.Children.Add(_boards);
+        var boardRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        boardRow.Children.Add(_boards);
         Grid.SetColumn(_refresh, 1);
-        header.Children.Add(_refresh);
+        boardRow.Children.Add(_refresh);
+        _boardsLabel.Classes.Add("workspace-field-label");
+        AutomationProperties.SetLabeledBy(_boards, _boardsLabel);
+        StackPanel header = new() { Spacing = 4, Children = { _boardsLabel, boardRow } };
 
         _empty.IsVisible = false;
-        var body = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto"), RowSpacing = 8 };
+        _openingPost.Classes.Add("workspace-meta");
+        // The selected thread's title and opening post are one quiet card, not two loose lines under the list.
+        Control detail = DialogSections.Section(null, new StackPanel { Spacing = 8, Children = { _title, _openingPost } });
+        var body = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8 };
         body.Children.Add(_rows);
         body.Children.Add(_empty);
-        Grid.SetRow(_title, 1);
-        body.Children.Add(_title);
-        Grid.SetRow(_openingPost, 2);
-        body.Children.Add(_openingPost);
+        Grid.SetRow(detail, 1);
+        body.Children.Add(detail);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        _caption = DialogWindow.Frame(this, DialogFrame.Build(header, new Border { Child = body, Classes = { "workspace-dialog-body" } },
-            DialogFooter.Build(_watch, [_close], _status, statusAbove: true, leading: [_retry, _open]), fillBody: true), modal: true);
+        _caption = DialogWindow.Frame(this, DialogFrame.Build(header, DialogFrame.Body(body),
+            DialogFooter.Build(_watch, [_close], _status, statusAbove: true, leading: [_retry, _open]),
+            DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
 
         Opened += async (_, _) =>
         {
@@ -268,19 +277,27 @@ internal sealed class BoardArchiveWindow : Window
     {
         _retryAvailable = true;
         _retryDetails = details;
+        // A failure is the local error strip; the footer status stays empty for it.
+        _statusKey = null;
+        _statusArgument = null;
+        _errorArgument = null;
         if (error is SourceCheckDeferredException deferred)
-            SetStatus("boardArchive.wait", TimestampText.Detail(deferred.RetryAt), keepRetry: true);
-        else if (error is BoardArchivePausedException)
-            SetStatus("work.paused", keepRetry: true);
-        else if (error is PluginWorkerException { FailureInfo.HttpStatusCode: HttpStatusCode.TooManyRequests })
-            SetStatus("request.cooldown", keepRetry: true);
-        else SetStatus("boardArchive.failed", keepRetry: true);
+        {
+            _errorKey = "boardArchive.wait";
+            _errorArgument = TimestampText.Detail(deferred.RetryAt);
+        }
+        else if (error is BoardArchivePausedException) _errorKey = "work.paused";
+        else if (error is PluginWorkerException { FailureInfo.HttpStatusCode: HttpStatusCode.TooManyRequests }) _errorKey = "request.cooldown";
+        else _errorKey = "boardArchive.failed";
+        RefreshControls();
     }
 
     private void SetStatus(string? key, object? argument = null, bool keepRetry = false)
     {
         _statusKey = key;
         _statusArgument = argument;
+        _errorKey = null;
+        _errorArgument = null;
         if (!keepRetry) _retryAvailable = false;
         RefreshControls();
     }
@@ -289,6 +306,7 @@ internal sealed class BoardArchiveWindow : Window
     {
         _status.Text = _statusKey == null ? string.Empty : _statusArgument == null ? Texts.T(_statusKey) : Texts.T(_statusKey, _statusArgument);
         _status.IsVisible = _statusKey != null;
+        _error.Text = _errorKey == null ? string.Empty : _errorArgument == null ? Texts.T(_errorKey) : Texts.T(_errorKey, _errorArgument);
         bool showEmpty = _catalogRead == null && _statusKey is "boardArchive.empty" or "boardArchive.unavailable";
         if (showEmpty) _empty.Show(Texts.T(_statusKey!));
         _empty.IsVisible = showEmpty;
@@ -328,6 +346,7 @@ internal sealed class BoardArchiveWindow : Window
     private void ApplyTexts()
     {
         Title = Texts.T("boardArchive.title");
+        _boardsLabel.Text = Texts.T("column.board");
         AutomationProperties.SetName(_boards, Texts.T("column.board"));
         AutomationProperties.SetName(_rows, Texts.T("boardArchive.threads"));
         _refresh.Content = Texts.T("command.archive.refresh");
