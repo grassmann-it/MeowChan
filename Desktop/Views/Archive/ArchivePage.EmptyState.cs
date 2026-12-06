@@ -84,7 +84,7 @@ public partial class ArchivePage
         // R15: the overview names its command and key; both thread-info buttons say why they are off while no thread is open.
         SetReaderActionTip(ReaderThreadInfoOpen, CommandBindings.Tooltip("reader.thread-info", why, keyContext: "reader"));
         string dayLabel = Texts.T("readerThreadInfo.openDay");
-        SetReaderActionTip(ReaderThreadDayOpen, why == null ? dayLabel : dayLabel + Environment.NewLine + why);
+        SetReaderActionTip(ReaderThreadDayOpen, CommandBindings.Tooltip("reader.jump-to-day", why, keyContext: "reader"));
         Avalonia.Automation.AutomationProperties.SetName(ReaderThreadInfoOpen, CommandCatalog.Label("reader.thread-info"));
         Avalonia.Automation.AutomationProperties.SetName(ReaderThreadDayOpen, dayLabel);
         SetReaderActionTip(ReaderTagsOpen, ReaderTagsTip());

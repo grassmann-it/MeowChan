@@ -47,6 +47,19 @@ internal static class ReaderThreadInfoCatalog
         ("readerThreadInfo.allDetails", "All details…", "Alle Details…"),
         ("readerThreadInfo.filterAll", "All ({0})", "Alle ({0})"),
         ("readerThreadInfo.filterName", "Filter by file name", "Nach Dateiname filtern"),
+        ("readerThreadInfo.cal.prevMonth", "Previous month", "Voriger Monat"),
+        ("readerThreadInfo.cal.nextMonth", "Next month", "Nächster Monat"),
+        ("readerThreadInfo.cal.month", "Month", "Monat"),
+        ("readerThreadInfo.cal.first", "First day", "Erster Tag"),
+        ("readerThreadInfo.cal.current", "Current day", "Aktueller Tag"),
+        ("readerThreadInfo.cal.last", "Last day", "Letzter Tag"),
+        ("readerThreadInfo.cal.prevActive", "Previous day with posts", "Voriger Tag mit Beiträgen"),
+        ("readerThreadInfo.cal.nextActive", "Next day with posts", "Nächster Tag mit Beiträgen"),
+        ("readerThreadInfo.cal.summary", "Days: {0} · Posts: {1}", "Tage: {0} · Beiträge: {1}"),
+        ("readerThreadInfo.cal.less", "Less", "Weniger"),
+        ("readerThreadInfo.cal.more", "More", "Mehr"),
+        ("readerThreadInfo.cal.undated", "Undated posts ({0})", "Beiträge ohne Datum ({0})"),
+        ("readerThreadInfo.cal.grid", "Calendar", "Kalender"),
         ("readerThreadInfo.tabs", "Thread sections", "Thread-Bereiche")
     };
 }

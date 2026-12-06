@@ -51,8 +51,8 @@ public static partial class WorkViewPolicy
         ReaderTool("reader.toolbar.gallery", Direct, Direct, Direct, "gallery.open"),
         ReaderTool("reader.toolbar.read", Direct, Direct, Direct, "reader.expand"),
         ReaderTool("reader.toolbar.find", Direct, Direct, Direct, "reader.find"),
-        // The date jump keeps its place under More until the calendar replaces it.
-        ReaderTool("reader.toolbar.thread-day", Overflow, Overflow, Overflow, null),
+        // The date jump (the day calendar) keeps its place under More; the Thread menu and the command palette reach it too.
+        ReaderTool("reader.toolbar.thread-day", Overflow, Overflow, Overflow, "reader.jump-to-day"),
         ReaderTool("reader.toolbar.tags", Overflow, Direct, Direct, "thread.tags"),
         ReaderTool("reader.toolbar.export", Overflow, Direct, Direct, "export.open-html-dialog"),
         // R2: the thread's downloader-side actions (capture, check now, retry media, media rules, details, folder, source, link, watch);

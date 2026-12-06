@@ -23,7 +23,7 @@ public partial class ArchivePage
     internal static readonly string[] ReaderThreadMenuIds =
     {
         "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
-        "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links",
+        "reader.jump-to-day", "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links",
         "watch.remove"
     };
 
@@ -93,6 +93,10 @@ public partial class ArchivePage
         Add("rules.edit-scope", EditThreadRulesFromReader, () => CanEditThreadRules, () => Texts.T("archive.command.noWatch"),
             () => Texts.T("rules.thisThread"), showShortcut: true);
         builder.Section();
+
+        // R15: the day calendar of the thread-info popover; it opens at the toolbar's date button (or under More).
+        Add("reader.jump-to-day", () => OpenReaderThreadInfo(ReaderThreadDayOpen, ThreadInfoPage.Days), () => VisibleThreadProjection != null,
+            () => Texts.T(IsProjectionPending ? "readerThreadInfo.loading" : "readerThreadInfo.empty"), showShortcut: true);
 
         // RL1: the post bookmarks manager (the archive list's button and the app menu open the same dialog); not from the large reader,
         // where the shell does not open it.
@@ -176,6 +180,13 @@ public partial class ArchivePage
         {
             e.Handled = true;
             OpenReaderThreadInfo(ReaderThreadInfoOpen, ThreadInfoPage.Overview);
+            return true;
+        }
+        if (CommandBindings.Matches(e, "reader.jump-to-day") && ReaderThreadDayOpen.IsEffectivelyEnabled
+            && CommandRouter.IsRoutingContextActive(ArchiveReaderPane, e.Source))
+        {
+            e.Handled = true;
+            OpenReaderThreadInfo(ReaderThreadDayOpen, ThreadInfoPage.Days);
             return true;
         }
         if (CommandBindings.Matches(e, "thread.show-in-media"))

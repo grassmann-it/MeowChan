@@ -339,6 +339,8 @@ public static class CommandCatalog
         new("reader.thread-menu", "reader.thread.menu", "Thread", "Thread", "file-text", "Primary+Shift+J", CommandScope.Reader, new[] { "reader-toolbar" }),
         // R15: the thread overview popover (counts, period, media and links of the open thread). No default gesture: a user can give it one.
         new("reader.thread-info", "command.reader.thread-info", "Thread overview", "Thread-Übersicht", "info", null, CommandScope.Reader, new[] { "reader-toolbar" }),
+        // R15: the day calendar of the thread-info popover ("Jump to day"). No default gesture, so no platform conflict; a user can give it one.
+        new("reader.jump-to-day", "command.reader.jump-to-day", "Jump to day…", "Zu Tag springen…", "calendar", null, CommandScope.Reader, new[] { "reader-toolbar", "reader-thread-menu" }),
         new("reader.quick-settings", "command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…", "settings", null, CommandScope.Reader, new[] { "reader-settings" }),
         // R8: the media sidebar of the large reader (a settings-popover switch) and its steps through the focused post's media.
         new("media.sidebar.autohide", "command.media.sidebar.autohide", "Auto-hide sidebar controls", "Leisten automatisch ausblenden", "eye-off", "Shift+A", CommandScope.Reader | CommandScope.Media | CommandScope.Gallery, new[] { "reader", "media", "gallery-keyboard", "tagging" }, new[] { "reader", "media", "gallery", "tagging" }),

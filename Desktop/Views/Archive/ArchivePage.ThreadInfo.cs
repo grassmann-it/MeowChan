@@ -23,8 +23,8 @@ using MeowChan.Interfaces;
 namespace MeowChan;
 
 // R15 (thread info): "Thread overview" is a popover with real facts about the open thread (identity, state, period, counts, own tags), the
-// way to its media and external links, and the quick actions of the thread. The day list stays its own, narrower page of the same popover
-// (ReaderThreadDayOpen) until the calendar replaces it. The numbers come from ReaderThreadOverview (pure, computed off the UI thread from
+// way to its media and external links, and the quick actions of the thread. "Jump to day" is its own, narrower page of the same popover
+// (ReaderThreadDayOpen, command reader.jump-to-day): a month calendar with the days that have posts shaded by how busy they are. The numbers come from ReaderThreadOverview (pure, computed off the UI thread from
 // the thread read the reader already holds); nothing here reads a file.
 public partial class ArchivePage
 {
@@ -92,6 +92,7 @@ public partial class ArchivePage
         }
 
         bool daysOnly = page == ThreadInfoPage.Days;
+        string? shownPostId = (ArchivePosts.SelectedItem as ArchivePostRow)?.Id;
         Control anchor = ToolbarPopupAnchor(origin, ReaderToolbar, ReaderToolbar);
         if (ReferenceEquals(anchor, ReaderToolbar.More)) ReaderToolbar.More!.IsChecked = false;
 
@@ -164,7 +165,7 @@ public partial class ArchivePage
             .Select(row => new ReaderThreadStoredFile(
                 SavedMediaTypes.Classify(row.Asset.OriginalFileName ?? row.Asset.Path), row.Asset.Length)).ToArray();
         OpenActions.Start(() => LoadReaderThreadInfoAsync(flyout, surface, projection, daysOnly, hideMedia, spoilerMode,
-            revealedSpoilers, files, status, CurrentProjection), "reader.threadInfo");
+            revealedSpoilers, files, status, shownPostId, CurrentProjection), "reader.threadInfo");
     }
 
     private static string IdentityLine(ResourceId id) =>
@@ -184,7 +185,7 @@ public partial class ArchivePage
 
     private async Task LoadReaderThreadInfoAsync(Flyout flyout, ThreadInfoSurface surface, ReaderPostProjection projection,
         bool daysOnly, bool hideMedia, ReaderSpoilerMode spoilerMode, HashSet<string> revealedSpoilers,
-        ReaderThreadStoredFile[]? files, ReaderThreadStatus status, Func<bool> current)
+        ReaderThreadStoredFile[]? files, ReaderThreadStatus status, string? shownPostId, Func<bool> current)
     {
         using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         CancellationToken token = cancellation.Token;
@@ -192,15 +193,16 @@ public partial class ArchivePage
         flyout.Closed += CancelRead;
         try
         {
-            (ReaderThreadInfo info, ReaderThreadOverview? overview) = await Task.Run(() =>
+            (ReaderThreadInfo info, ReaderThreadOverview? overview, DateOnly? activeDay) = await Task.Run(() =>
             {
                 ReaderThreadInfo read = ReaderThreadInfo.Create(projection, hideMedia, spoilerMode, revealedSpoilers, token,
                     includeContent: !daysOnly);
                 ReaderThreadOverview? summary = daysOnly ? null : ReaderThreadOverview.Create(projection, read, files, status, token);
-                return (read, summary);
+                DateOnly? shownDay = daysOnly ? ReaderDayCalendarModel.DayOfPost(projection, shownPostId) : null;
+                return (read, summary, shownDay);
             }, token);
             if (!ReferenceEquals(_readerThreadInfo, flyout) || !current()) return;
-            surface.Present(info, overview);
+            surface.Present(info, overview, activeDay);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
@@ -269,14 +271,13 @@ public partial class ArchivePage
         private readonly StackPanel _loaded = new() { Spacing = WorkspaceMetrics.Space12, IsVisible = false };
         private readonly Button _close = new();
         private Control[] _views = [];
-        private ThreadInfoListPane? _dayList;
         private Button[] _actions = [];
 
         internal ThreadInfoSurface(bool daysOnly, string title, string identity, ThreadSourceState state)
         {
             _daysOnly = daysOnly;
             MinWidth = 360;
-            Width = 410;
+            Width = daysOnly ? 380 : 410;
             Spacing = 0;
             AutomationProperties.SetName(this, title);
             AutomationProperties.SetAutomationId(this, "ReaderThreadInfo");
@@ -343,19 +344,17 @@ public partial class ArchivePage
             _status.IsVisible = true;
         }
 
-        internal void Present(ReaderThreadInfo info, ReaderThreadOverview? overview)
+        internal void Present(ReaderThreadInfo info, ReaderThreadOverview? overview, DateOnly? activeDay = null)
         {
             _status.IsVisible = false;
             _loaded.Children.Clear();
             if (_daysOnly || overview == null)
             {
-                _dayList = NewList("ReaderThreadInfoResults", Texts.T("readerThreadInfo.openDay"), "ReaderThreadInfoJump");
-                _dayList.SetItems(info.Days.Select(day => new ThreadInfoItem(
-                    Texts.T(day.Count == 1 ? "readerThreadInfo.onePostDay" : "readerThreadInfo.day",
-                        day.Day?.ToString("D", Texts.Culture) ?? Texts.T("readerThreadInfo.undated"), day.Count), day.PostId)).ToArray());
-                _loaded.Children.Add(_dayList);
+                Control days = BuildDayCalendar(info, activeDay);
+                _loaded.Children.Add(days);
                 _loaded.IsVisible = true;
-                (_dayList.HasItems ? _dayList.Results : (Control)_close).Focus();
+                (days as ReaderDayCalendarView)?.FocusGrid();
+                if (days is not ReaderDayCalendarView) _close.Focus();
                 return;
             }
 
@@ -370,6 +369,19 @@ public partial class ArchivePage
             _loaded.IsVisible = true;
             ShowTab(_tabs.SelectedIndex);
             (_tabs.SelectedIndex switch { 0 => _tabs.First, 1 => _tabs.Second, _ => _tabs.Third }).Focus();
+        }
+
+        // "Jump to day": the month calendar of the thread's days (or, for a thread without any visible post, the plain empty text).
+        private Control BuildDayCalendar(ReaderThreadInfo info, DateOnly? activeDay)
+        {
+            ReaderDayCalendarModel model = new(info.Days, activeDay, Texts.Culture.DateTimeFormat.FirstDayOfWeek);
+            if (model.TotalDays == 0 && model.Undated == null)
+            {
+                return new TextBlock { Text = Texts.T("readerThreadInfo.empty"), Classes = { "workspace-meta" } };
+            }
+            ReaderDayCalendarView calendar = new(model);
+            calendar.JumpRequested += postId => JumpRequested?.Invoke(postId);
+            return calendar;
         }
 
         private void ShowTab(int index)

@@ -106,6 +106,7 @@ internal static class CommandLabelCatalog
         ("command.reader.history-back", "Back in quote history", "Im Zitatverlauf zurück"),
         ("command.reader.history-forward", "Forward in quote history", "Im Zitatverlauf vor"),
         ("command.reader.thread-info", "Thread overview", "Thread-Übersicht"),
+        ("command.reader.jump-to-day", "Jump to day…", "Zu Tag springen…"),
         ("command.reader.previous-thread", "Previous thread", "Voriger Thread"),
         ("command.reader.next-thread", "Next thread", "Nächster Thread"),
         ("command.reader.previous-post", "Previous post", "Voriger Post"),
