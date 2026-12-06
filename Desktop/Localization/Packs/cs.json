@@ -7111,6 +7111,7 @@
     "media.albums.galleryUnavailable": "V galerii nejsou dostupná žádná média z tohoto alba.",
     "media.albums.deleteConfirm": "Smazat album",
     "media.albums.deletePrompt": "Smazat album „{0}“? Soubory médií zůstanou v knihovně.",
+    "media.albums.reload": "Znovu načíst",
     "budgets.downloadWaveTrimThresholdMiB": "Vrátit paměť po vlnách stahování (MiB)",
     "budgets.downloadWaveTrimThresholdMiBHint": "Je-li okno viditelné, po dokončení stahování uvolní manifesty v mezipaměti a vrátí nevyužitou paměť systému, jakmile se zpracuje alespoň tolik MiB (nebo nastavený počet úloh). 0 vypne uvolňování po stahování při viditelném okně. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.downloadWaveTrimDelaySeconds": "Klidová prodleva před vrácením paměti po stahování (sekundy)",

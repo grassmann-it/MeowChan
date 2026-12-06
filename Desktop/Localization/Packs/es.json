@@ -7043,6 +7043,7 @@
     "media.albums.galleryUnavailable": "No hay archivos de este álbum disponibles en la galería.",
     "media.albums.deleteConfirm": "Eliminar álbum",
     "media.albums.deletePrompt": "¿Eliminar el álbum «{0}»? Los archivos multimedia se conservarán en la biblioteca.",
+    "media.albums.reload": "Volver a cargar",
     "budgets.downloadWaveTrimThresholdMiB": "Devolver memoria tras oleadas de descargas (MiB)",
     "budgets.downloadWaveTrimThresholdMiBHint": "Con la ventana visible, libera los manifiestos en caché y devuelve la memoria sin usar al sistema al terminar las descargas una vez procesados al menos estos MiB (o el número de tareas configurado). 0 desactiva esta liberación visible tras las descargas. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.downloadWaveTrimDelaySeconds": "Espera de inactividad antes de devolver memoria tras descargas (segundos)",

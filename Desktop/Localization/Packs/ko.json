@@ -6914,6 +6914,7 @@
     "media.albums.galleryUnavailable": "이 앨범에는 갤러리에서 열 수 있는 미디어가 없습니다.",
     "media.albums.deleteConfirm": "앨범 삭제",
     "media.albums.deletePrompt": "‘{0}’ 앨범을 삭제하시겠습니까? 미디어 파일은 라이브러리에 유지됩니다.",
+    "media.albums.reload": "다시 불러오기",
     "budgets.downloadWaveTrimThresholdMiB": "다운로드 일괄 처리 후 메모리 반환 (MiB)",
     "budgets.downloadWaveTrimThresholdMiBHint": "창이 보이는 상태에서 최소 이 MiB(또는 설정된 작업 수) 이상을 처리한 뒤 다운로드가 끝나면 캐시된 매니페스트를 해제하고 사용하지 않는 메모리를 시스템에 반환합니다. 0이면 창이 보일 때 다운로드 후 반환을 끕니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.downloadWaveTrimDelaySeconds": "다운로드 후 메모리 반환 전 유휴 대기 시간 (초)",

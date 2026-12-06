@@ -6914,6 +6914,7 @@
     "media.albums.galleryUnavailable": "このアルバムにはギャラリーで開けるメディアがありません。",
     "media.albums.deleteConfirm": "アルバムを削除",
     "media.albums.deletePrompt": "アルバム「{0}」を削除しますか？メディアファイルはライブラリに残ります。",
+    "media.albums.reload": "再読み込み",
     "budgets.downloadWaveTrimThresholdMiB": "ダウンロード波の終了後にメモリを返却（MiB）",
     "budgets.downloadWaveTrimThresholdMiBHint": "ウィンドウが表示されている間、少なくともこの MiB 数（または設定されたジョブ数）を処理してダウンロードが完了した後に、キャッシュ済みマニフェストを解放して未使用メモリをシステムへ返却します。0 にすると表示中のダウンロード後解放を無効にします。既定: {0} MiB。範囲: {1}–{2} MiB。",
     "budgets.downloadWaveTrimDelaySeconds": "ダウンロード後のメモリ返却までの待機時間（秒）",
