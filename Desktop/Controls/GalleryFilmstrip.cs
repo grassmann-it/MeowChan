@@ -515,6 +515,8 @@ internal sealed class GalleryFilmstrip : Border
         _strip.InvalidateArrange();
         GalleryFilmstripPlan.TileRange decode = GalleryFilmstripPlan.Decode(visible, _preload, _count);
         _thumbnails.SetWindow(decode, _current >= 0 ? _current : visible.IsEmpty ? 0 : (visible.First + visible.Last) / 2);
+        foreach ((int index, FilmstripTile tile) in _live)
+            tile.SetLoading(!tile.HasPicture && _thumbnails.IsPending(index));
         _back.IsEnabled = _offset > 0.5;
         _forward.IsEnabled = _offset < GalleryFilmstripPlan.MaximumOffset(Slots, _tile, _viewport, _gap) - 0.5;
         UpdateChevrons();
@@ -627,6 +629,7 @@ internal sealed class GalleryFilmstrip : Border
     {
         var window = new FilmstripThumbnailWindow<Bitmap>(LoadAsync, MediaTileThumbnails.Release);
         window.Loaded += OnThumbnailLoaded;
+        window.Finished += OnThumbnailFinished;
         return window;
     }
 
@@ -647,6 +650,13 @@ internal sealed class GalleryFilmstrip : Border
         tile.SetPreviewTreatment(allowed && entry is not null
             ? PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show : BooruPreviewTreatment.Hide, resetReveal: false);
         tile.SetPicture(allowed ? _thumbnails.TryGet(index) : null);
+        tile.SetLoading(false);
+    }
+
+    private void OnThumbnailFinished(int index)
+    {
+        if (_retired || !_live.TryGetValue(index, out FilmstripTile? tile)) return;
+        tile.SetLoading(false);
     }
 
     // ---- texts and visuals ----
@@ -787,6 +797,7 @@ internal sealed class GalleryFilmstrip : Border
             IsHitTestVisible = false, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
             [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Micro")
         };
+        private readonly TileLoadingSkeleton _loadingSkeleton = new();
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly BooruPreviewPresentation _booruPreview;
         private readonly TextBlock _extension = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -809,6 +820,7 @@ internal sealed class GalleryFilmstrip : Border
             _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
             _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
             Grid content = new();
+            content.Children.Add(_loadingSkeleton);
             content.Children.Add(_extension);
             _booruPreview = new(_image, () => HasPicture && CanReveal?.Invoke() == true);
             content.Children.Add(_booruPreview);
@@ -851,6 +863,7 @@ internal sealed class GalleryFilmstrip : Border
         internal void Unbind()
         {
             // Never hold a preview the window may have given back, nor a stale mark or accessible text on a recycled tile.
+            _loadingSkeleton.IsLoading = false;
             _image.Source = null;
             CanReveal = null;
             _booruPreview.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
@@ -861,8 +874,11 @@ internal sealed class GalleryFilmstrip : Border
             ApplyBorders();
         }
 
+        internal void SetLoading(bool loading) => _loadingSkeleton.IsLoading = loading && !HasPicture;
+
         internal void SetPicture(Bitmap? picture)
         {
+            if (picture != null) _loadingSkeleton.IsLoading = false;
             _image.Source = picture;
             _extension.IsVisible = picture == null;
         }

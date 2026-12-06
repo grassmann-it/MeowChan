@@ -41,15 +41,59 @@ public sealed record ShortcutGesture(string Key, IReadOnlyList<string> Modifiers
     {
         var resolved = Resolve(platform);
         if (platform == ShortcutPlatform.MacOS) return DisplayMac(resolved);
-        string key = Key.StartsWith("D", StringComparison.Ordinal) && Key.Length == 2 && char.IsDigit(Key[1]) ? Key[1..] : Key;
-        key = key switch
+        // Key names follow the interface language (German: Strg, Umschalt, Entf, Pfeil hoch, Num 0; KeyNames); the stored gesture stays unchanged.
+        return Array.AsReadOnly(Modifiers.Select(m => m is "Primary" or "Control" or "Ctrl" ? Texts.T("key.ctrl")
+            : m == "Shift" ? Texts.T("key.shift") : m).Append(Symbol ?? FormatStandardKey(Key)).ToArray());
+    }
+
+    /// <summary>
+    /// Formats an Avalonia <see cref="KeyGesture"/> into keycap parts for <paramref name="platform"/>, including
+    /// live modifier-only previews (<see cref="Avalonia.Input.Key.None"/> or a physical modifier key while held in
+    /// Ursa 2.3.1's <c>KeyGestureInput</c>). macOS uses Apple order and glyphs (<c>⌃ ⌥ ⇧ ⌘</c>); Windows and Linux
+    /// use the localized key names (<c>Ctrl</c>/<c>Strg</c>, <c>Shift</c>/<c>Umschalt</c>, etc.).
+    /// </summary>
+    internal static IReadOnlyList<string> DisplayParts(KeyGesture gesture, ShortcutPlatform platform)
+    {
+        ArgumentNullException.ThrowIfNull(gesture);
+        KeyModifiers mods = gesture.KeyModifiers;
+        KeyModifiers keyModifier = gesture.Key switch
+        {
+            Avalonia.Input.Key.LeftCtrl or Avalonia.Input.Key.RightCtrl => KeyModifiers.Control,
+            Avalonia.Input.Key.LeftAlt or Avalonia.Input.Key.RightAlt => KeyModifiers.Alt,
+            Avalonia.Input.Key.LeftShift or Avalonia.Input.Key.RightShift => KeyModifiers.Shift,
+            Avalonia.Input.Key.LWin or Avalonia.Input.Key.RWin => KeyModifiers.Meta,
+            _ => KeyModifiers.None
+        };
+        bool modifierOnly = keyModifier != KeyModifiers.None || gesture.Key == Avalonia.Input.Key.None;
+        mods |= keyModifier;
+        List<string> parts = new(5);
+        if (platform == ShortcutPlatform.MacOS)
+        {
+            if (mods.HasFlag(KeyModifiers.Control)) parts.Add("⌃");
+            if (mods.HasFlag(KeyModifiers.Alt)) parts.Add("⌥");
+            if (mods.HasFlag(KeyModifiers.Shift)) parts.Add("⇧");
+            if (mods.HasFlag(KeyModifiers.Meta)) parts.Add(MacCommand);
+            if (!modifierOnly) parts.Add(FormatMacKey(gesture.Key.ToString()));
+        }
+        else
+        {
+            if (mods.HasFlag(KeyModifiers.Control)) parts.Add(Texts.T("key.ctrl"));
+            if (mods.HasFlag(KeyModifiers.Meta)) parts.Add("Meta");
+            if (mods.HasFlag(KeyModifiers.Alt)) parts.Add("Alt");
+            if (mods.HasFlag(KeyModifiers.Shift)) parts.Add(Texts.T("key.shift"));
+            if (!modifierOnly) parts.Add(FormatStandardKey(gesture.Key.ToString()));
+        }
+        return parts.AsReadOnly();
+    }
+
+    private static string FormatStandardKey(string rawKey)
+    {
+        string key = rawKey.StartsWith("D", StringComparison.Ordinal) && rawKey.Length == 2 && char.IsDigit(rawKey[1]) ? rawKey[1..] : rawKey;
+        return key switch
         {
             "OemComma" => ",", "OemPeriod" => ".", "OemPlus" => "+", "OemMinus" => "−",
             "OemOpenBrackets" => "[", "OemCloseBrackets" => "]", _ => KeyNames.Localized(key) ?? key
         };
-        // Key names follow the interface language (German: Strg, Umschalt, Entf, Pfeil hoch, Num 0; KeyNames); the stored gesture stays unchanged.
-        return Array.AsReadOnly(Modifiers.Select(m => m is "Primary" or "Control" or "Ctrl" ? Texts.T("key.ctrl")
-            : m == "Shift" ? Texts.T("key.shift") : m).Append(Symbol ?? key).ToArray());
     }
 
     // Apple's order and glyphs: ⌃ ⌥ ⇧ ⌘ directly before the key, no "+". A typed symbol such as "?" already carries
@@ -62,19 +106,20 @@ public sealed record ShortcutGesture(string Key, IReadOnlyList<string> Modifiers
         if (mods.HasFlag(KeyModifiers.Alt)) parts.Add("⌥");
         if (mods.HasFlag(KeyModifiers.Shift) && Symbol == null) parts.Add("⇧");
         if (mods.HasFlag(KeyModifiers.Meta)) parts.Add(MacCommand);
-        string key = Symbol ?? Key switch
-        {
-            "Back" => "⌫", "Delete" => "⌦", "Enter" or "Return" => "↩", "Escape" => "⎋", "Space" => "␣", "Tab" => "⇥",
-            "Left" => "←", "Right" => "→", "Up" => "↑", "Down" => "↓", "PageUp" or "Prior" => "⇞", "PageDown" or "Next" => "⇟",
-            "Home" => "↖", "End" => "↘", "OemComma" => ",", "OemPeriod" => ".", "OemPlus" => "+", "OemMinus" => "−", "Apps" => "Menu",
-            "OemOpenBrackets" => "[", "OemCloseBrackets" => "]",
-            _ when Key.Length == 2 && Key[0] == 'D' && char.IsDigit(Key[1]) => Key[1..],
-            _ when Key.Length >= 2 && Key[0] == 'F' && int.TryParse(Key.AsSpan(1), out _) => Key + " (Fn)",
-            _ => Key.ToUpperInvariant()
-        };
-        parts.Add(key);
+        parts.Add(Symbol ?? FormatMacKey(Key));
         return parts.AsReadOnly();
     }
+
+    private static string FormatMacKey(string rawKey) => rawKey switch
+    {
+        "Back" => "⌫", "Delete" => "⌦", "Enter" or "Return" => "↩", "Escape" => "⎋", "Space" => "␣", "Tab" => "⇥",
+        "Left" => "←", "Right" => "→", "Up" => "↑", "Down" => "↓", "PageUp" or "Prior" => "⇞", "PageDown" or "Next" => "⇟",
+        "Home" => "↖", "End" => "↘", "OemComma" => ",", "OemPeriod" => ".", "OemPlus" => "+", "OemMinus" => "−", "Apps" => "Menu",
+        "OemOpenBrackets" => "[", "OemCloseBrackets" => "]",
+        _ when rawKey.Length == 2 && rawKey[0] == 'D' && char.IsDigit(rawKey[1]) => rawKey[1..],
+        _ when rawKey.Length >= 2 && rawKey[0] == 'F' && int.TryParse(rawKey.AsSpan(1), out _) => rawKey + " (Fn)",
+        _ => rawKey.ToUpperInvariant()
+    };
 }
 public sealed record ShortcutIssue(string CommandId, string Message, string? OtherCommandId = null, bool BlocksSave = true)
 {

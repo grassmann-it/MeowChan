@@ -104,7 +104,12 @@ public partial class MainWindow
         InspectorReplyRefs.Maximum = Config.InspectorReplyRefsMaximum;
         InspectorMediaSkeleton.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel());
         InspectorMediaSkeleton.ItemTemplate = new FuncDataTemplate<int>((size, _) =>
-            new Border { Classes = { "inspector-preview-tile" }, Width = size, Height = size, Margin = new Avalonia.Thickness(0, 0, 4, 4) });
+            new Border
+            {
+                Classes = { "inspector-preview-tile" }, Width = size, Height = size,
+                Margin = new Avalonia.Thickness(0, 0, 4, 4), ClipToBounds = true,
+                Child = new TileLoadingSkeleton { Delay = TimeSpan.Zero, IsLoading = true }
+            });
     }
 
     private void LocalizeInspectorMedia()
@@ -378,10 +383,7 @@ public partial class MainWindow
         _inspectorMediaOnly = InspectorMediaOnly;
         _inspectorMediaNeedsRead = false;
         if (_inspectorMediaEntries.Length == 0)
-        {
-            InspectorMediaSkeleton.ItemsSource = Enumerable.Repeat(_config.InspectorTileSize, 3).ToArray();
             SetInspectorMediaNotice("detail.previewLoading");
-        }
         _inspectorMediaRead = new CancellationTokenSource();
         CancellationToken token = _inspectorMediaRead.Token;
         long generation = InspectorReads.Select(stamp);
@@ -451,7 +453,9 @@ public partial class MainWindow
     {
         _inspectorMediaNoticeKey = key;
         InspectorMediaGrid.IsVisible = InspectorMediaShowAll.IsVisible = _inspectorMediaEntries.Length > 0;
-        InspectorMediaSkeleton.IsVisible = key == "detail.previewLoading";
+        bool loading = key == "detail.previewLoading";
+        InspectorMediaSkeleton.IsVisible = loading;
+        InspectorMediaSkeleton.ItemsSource = loading ? Enumerable.Repeat(_config.InspectorTileSize, 3).ToArray() : null;
         InspectorMediaNotice.IsVisible = key != null;
         InspectorMediaNotice.Text = key == null ? string.Empty : Texts.T(key);
     }
@@ -496,6 +500,8 @@ public partial class MainWindow
     private void PauseInspectorMedia()
     {
         InspectorMediaGrid.SetDecodePaused(true);
+        InspectorMediaSkeleton.IsVisible = false;
+        InspectorMediaSkeleton.ItemsSource = null;
         if (_inspectorMediaRead != null) _inspectorMediaNeedsRead = true;
         CancelInspectorMediaRead();
     }

@@ -20,6 +20,7 @@ internal sealed class MediaTileView : Grid
     internal const string QuietFavoriteClass = "tile-favorite-quiet";
 
     private readonly LetterboxPanel _preview = new() { MarksOnSlot = true };
+    private readonly TileLoadingSkeleton _loadingSkeleton = new();
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
     private readonly BooruPreviewPresentation? _booruPreview;
     private readonly Border _selectionCheck;
@@ -49,6 +50,7 @@ internal sealed class MediaTileView : Grid
         favorite.VerticalAlignment = favoriteAtTopLeft ? VerticalAlignment.Top : VerticalAlignment.Bottom;
         favorite.Margin = favoriteAtTopLeft ? new Thickness(CornerInset, CornerInset, 0, 0) : new Thickness(0, 0, CornerInset, CornerInset);
 
+        _preview.Children.Add(_loadingSkeleton);
         if (canRevealBooruPreview is not null)
         {
             _booruPreview = new(_image, canRevealBooruPreview);
@@ -76,6 +78,9 @@ internal sealed class MediaTileView : Grid
     internal MediaBadgeView Badges { get; }
     internal Rect PictureBounds => _preview.PictureBounds;
     internal Control PictureSlot => _preview;
+    internal TileLoadingSkeleton LoadingSkeleton => _loadingSkeleton;
+    internal bool IsLoading => _loadingSkeleton.IsLoading;
+    internal void SetLoading(bool loading) => _loadingSkeleton.IsLoading = loading;
     internal BooruPreviewTreatment PresentedThumbnailTreatment => _booruPreview?.Treatment ?? BooruPreviewTreatment.Show;
 
     internal void SetPreviewTreatment(BooruPreviewTreatment treatment, bool resetReveal)
@@ -98,6 +103,7 @@ internal sealed class MediaTileView : Grid
     {
         if (value == null)
         {
+            if (value != null) _loadingSkeleton.IsLoading = false;
             CompositionMotion.ClearThumbnailFade(_image, _hasThumbnailFade);
             _hasThumbnailFade = false;
             ResetHoverScale();

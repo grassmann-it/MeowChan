@@ -2361,6 +2361,83 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
+    <!-- Ursa 2.3.1 KeyGestureInput (shortcuts window): draw each recorded key with the workspace Border.keycap style
+         so the recorder matches the table and detail keycaps across Light, Dark and custom themes. Template part names
+         match Ursa.Themes.Semi so its hover, focus, empty-placeholder and clear-button state selectors stay active. -->
+    <Style Selector="ursa|KeyGestureInput.workspace-shortcut-input">
+        <Setter Property="Template">
+            <ControlTemplate TargetType="ursa:KeyGestureInput">
+                <Border Name="Background"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}">
+                    <Panel VerticalAlignment="Stretch" Margin="{TemplateBinding Padding}">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                            <ContentPresenter Grid.Column="0"
+                                              Content="{TemplateBinding InnerLeftContent}"
+                                              Margin="0,0,8,0"
+                                              VerticalAlignment="Stretch"
+                                              VerticalContentAlignment="Center"
+                                              Foreground="{DynamicResource TextBoxInnerForeground}"
+                                              IsVisible="{TemplateBinding InnerLeftContent, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            <TextBlock Name="PART_Placeholder"
+                                       Grid.Column="1"
+                                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                       VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                       Foreground="{TemplateBinding PlaceholderForeground}"
+                                       IsVisible="False"
+                                       Text="{TemplateBinding PlaceholderText}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Name="PART_FocusedPlaceholder"
+                                       Grid.Column="1"
+                                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                       VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                       Foreground="{TemplateBinding PlaceholderForeground}"
+                                       IsVisible="False"
+                                       Text="{TemplateBinding FocusedPlaceholderText}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <ItemsControl Name="PART_Keys"
+                                          Grid.Column="1"
+                                          IsHitTestVisible="False"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          ItemsSource="{TemplateBinding Keys}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" Spacing="4" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <Border Classes="keycap">
+                                            <TextBlock Text="{Binding}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Name="PART_ClearButton"
+                                    Grid.Column="2"
+                                    HorizontalAlignment="Right"
+                                    Content="{DynamicResource IconButtonClearData}"
+                                    Focusable="False"
+                                    IsVisible="False"
+                                    Theme="{DynamicResource InnerIconButton}" />
+                            <ContentPresenter Grid.Column="3"
+                                              Content="{TemplateBinding InnerRightContent}"
+                                              Margin="8,0,0,0"
+                                              VerticalAlignment="Stretch"
+                                              VerticalContentAlignment="Center"
+                                              Foreground="{DynamicResource TextBoxInnerForeground}"
+                                              IsVisible="{TemplateBinding InnerRightContent, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        </Grid>
+                    </Panel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
 
     <!-- A badge that marks a deviation (Sources list: "Experimental"). The tone is an addition: the word says it too. -->
     <Style Selector="Border.chip-badge.chip-warning">

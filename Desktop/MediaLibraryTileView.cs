@@ -122,6 +122,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private bool _stretchToCell;
     /// <summary>True while the tile shows a verified thumbnail or video poster.</summary>
     internal bool HasThumbnail => _bitmap != null;
+    internal TileLoadingSkeleton LoadingSkeleton => _tile.LoadingSkeleton;
     /// <summary>Where the picture is drawn, in the preview's coordinates.</summary>
     internal Rect PictureBounds => _tile.PictureBounds;
     private CancellationTokenSource? _loading;
@@ -587,6 +588,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }
         using CancellationTokenSource loading = new();
         _loading = loading;
+        _tile.SetLoading(true);
         _placeholder.Text = Texts.T("archive.loadingThumbnail");
         Interlocked.Increment(ref _pendingLoads);
         Bitmap? bitmap = null;
@@ -628,7 +630,11 @@ internal sealed partial class MediaLibraryTileView : UserControl
         {
             Discard(bitmap);
             Interlocked.Decrement(ref _pendingLoads);
-            if (ReferenceEquals(_loading, loading)) _loading = null;
+            if (ReferenceEquals(_loading, loading))
+            {
+                _loading = null;
+                _tile.SetLoading(false);
+            }
         }
 
         bool IsCurrent() => request == _request && _visible && ReferenceEquals(DataContext, row);
@@ -666,6 +672,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
         HoverPreview?.Clear(_tile.PictureSlot);
         ++_request;
         _loading?.Cancel(); _loading = null;
+        _tile.SetLoading(false);
         _tile.Thumbnail = null; Discard(_bitmap); _bitmap = null; ThumbnailWasCached = false;
         MediaLibraryTileRow? row = DataContext as MediaLibraryTileRow;
         _placeholder.Text = row?.Entry.Presence == MediaLibraryPresence.Missing ? Texts.T("media.tile.missing") : string.Empty;

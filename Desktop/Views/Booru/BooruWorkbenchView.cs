@@ -102,7 +102,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
-    private sealed record ResultPreview(Border Frame, Image Image, BooruPreviewPresentation Presentation, TextBlock Placeholder, int DecodeWidth)
+    private sealed record ResultPreview(Border Frame, Image Image, BooruPreviewPresentation Presentation, Panel PlaceholderHost, TileLoadingSkeleton Skeleton, TextBlock Placeholder, int DecodeWidth)
     {
         internal BooruResultRowView? Row { get; set; }
     }
@@ -1535,7 +1535,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         BooruPreviewPresentation presentation = new(image, () =>
             _resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current.Row is { } bound
             && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide);
-        ResultPreview preview = new(frame, image, presentation, placeholder, decodeWidth);
+        TileLoadingSkeleton skeleton = new();
+        Panel placeholderHost = new() { Children = { skeleton, placeholder } };
+        ResultPreview preview = new(frame, image, presentation, placeholderHost, skeleton, placeholder, decodeWidth);
         preview.Presentation.SetTreatment(PreviewTreatment(row.Post));
         _resultPreviews.Add(row.Post.Identity, preview);
         return frame;
@@ -1603,13 +1605,14 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             else preview.Frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         }
         preview.Image.Source = bitmap;
+        preview.Skeleton.IsLoading = bitmap is null && state == BooruPreviewState.Loading;
         preview.Placeholder.Text = bitmap is not null ? null : Texts.T(state switch
         {
             BooruPreviewState.Loading => "booru.ui.post.previewLoading",
             BooruPreviewState.None => "booru.ui.post.noPreview",
             _ => "booru.ui.post.previewUnavailable"
         });
-        preview.Frame.Child = bitmap is null ? preview.Placeholder : preview.Presentation;
+        preview.Frame.Child = bitmap is null ? preview.PlaceholderHost : preview.Presentation;
     }
 
     /// <summary>
@@ -1685,9 +1688,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _tileHoverPreview.Clear();
         foreach (ResultPreview preview in _resultPreviews.Values)
         {
+            preview.Skeleton.IsLoading = false;
             preview.Image.Source = null;
             preview.Row = null;
-            preview.Frame.Child = preview.Placeholder;
+            preview.Frame.Child = preview.PlaceholderHost;
             preview.Frame.Classes.Set("workspace-thumb-placeholder", true);
         }
         foreach (CachedBitmap cached in _bitmaps.Values) cached.Dispose();

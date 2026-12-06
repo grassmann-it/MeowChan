@@ -86,6 +86,9 @@ internal static class R08dSettingsCatalog
         ("settings.shortcutsEditor.restoreDefault", "Restore default", "Standard wiederherstellen"),
         ("settings.shortcutsEditor.record", "Record shortcut", "Tastenkürzel aufnehmen"),
         ("settings.shortcutsEditor.recordHelp", "Escape cancels. Tab moves focus. Apply adds the recorded gesture to the draft.", "Escape bricht ab. Tab wechselt den Fokus. Übernehmen ergänzt die Geste im Entwurf."),
+        ("settings.shortcutsEditor.capturePlaceholder", "No shortcut recorded yet", "Noch kein Kürzel aufgenommen"),
+        ("settings.shortcutsEditor.captureFocusedPlaceholder", "Press a key combination…", "Tastenkombination drücken…"),
+        ("settings.shortcutsEditor.clearRecording", "Clear recorded shortcut", "Aufgenommenes Kürzel leeren"),
         // Modifier names in shortcut displays; the stored gestures keep their invariant names.
         ("key.ctrl", "Ctrl", "Strg"),
         ("key.shift", "Shift", "Umschalt"),
