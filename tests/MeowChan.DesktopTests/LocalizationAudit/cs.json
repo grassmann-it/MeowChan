@@ -111,6 +111,8 @@
   "theme.color.text": {"text": "Text", "reason": "Czech noun for text."},
   "theme.colors.picker.degrees": {"text": "{0}°", "reason": "Angle with degree symbol."},
   "theme.colors.picker.percent": {"text": "{0} %", "reason": "Number formatted with a percent sign."},
+  "theme.studio.sample.dialogTitle": {"text": "Dialog", "reason": "Czech name for a dialog window."},
+  "theme.studio.tab.type": {"text": "Text", "reason": "Czech noun for text, used as the typography tab label."},
   "urltext.export.board": {"text": "Board: {0}", "reason": "Imageboard term retained alongside a board identifier."},
   "viewer.closeLayer": {"text": "{0} · Esc", "reason": "Shared status template with a keyboard key label."},
   "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
