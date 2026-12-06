@@ -147,7 +147,7 @@ internal sealed class BottomDockTabStrip : Border
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
             ColumnSpacing = WorkspaceMetrics.Space8,
-            Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space4, 0),
+            Margin = new Thickness(WorkspaceMetrics.Space4, 0, WorkspaceMetrics.Space4, 0),
             Children = { _tabsPanel, _hint, actions }
         };
         Grid.SetColumn(_hint, 1);
@@ -239,8 +239,6 @@ internal sealed class BottomDockTabStrip : Border
             slot.Indicator.IsVisible = highlighted;
             slot.Button.Classes.Set("bottom-dock-tab-active", highlighted);
             slot.Title.FontWeight = highlighted ? FontWeight.SemiBold : FontWeight.Normal;
-            slot.Title[!TextBlock.ForegroundProperty] =
-                new DynamicResourceExtension(highlighted ? "Workspace.Text" : "Workspace.Muted");
         }
     }
 
@@ -321,8 +319,11 @@ internal sealed class BottomDockTabStrip : Border
         {
             Name = name,
             Classes = { "bar-flat", "icon-square", "bottom-dock-action", "tip-above" },
-            Width = BottomDockPlan.RailHeight,
-            Height = BottomDockPlan.RailHeight,
+            Width = WorkspaceMetrics.FilterChipHeight,
+            Height = WorkspaceMetrics.FilterChipHeight,
+            MinWidth = 0,
+            MinHeight = 0,
+            VerticalAlignment = VerticalAlignment.Center,
             Content = icon
         };
         button.Click += (_, _) => onClick();
@@ -334,26 +335,24 @@ internal sealed class BottomDockTabStrip : Border
         TextBlock title = new()
         {
             Name = "BottomDockTabTitle_" + tab.Id,
-            Classes = { "workspace-meta" },
+            Classes = { "workspace-meta", "bottom-dock-tab-title" },
             MaxLines = 1,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
-        title[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
         TextBlock badge = new()
         {
             Name = "BottomDockTabBadge_" + tab.Id,
-            Classes = { "workspace-meta", "bottom-dock-tab-badge" },
+            Classes = { "workspace-meta", "bottom-dock-tab-badge", "tnum" },
             MaxLines = 1,
             VerticalAlignment = VerticalAlignment.Center,
             IsVisible = false
         };
-        badge[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
 
         StackPanel label = new()
         {
             Orientation = Orientation.Horizontal,
-            Spacing = WorkspaceMetrics.Space8,
+            Spacing = WorkspaceMetrics.Space4,
             VerticalAlignment = VerticalAlignment.Center,
             Children = { title, badge }
         };
