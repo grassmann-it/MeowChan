@@ -7682,6 +7682,12 @@
     "budgets.photoHashPreviewParallelism": "Podobieństwo zdjęć: równoległe dekodowanie podglądów",
     "budgets.photoHashPreviewParallelismHint": "Maksymalna liczba miniatur wyników dekodowanych jednocześnie w oknie „Podobne zdjęcia”. Domyślnie: {0}. Zakres: {1}–{2}.",
     "budgets.photoHashCandidateBatchSize": "Podobieństwo zdjęć: rozmiar partii kandydatów indeksowania",
-    "budgets.photoHashCandidateBatchSizeHint": "Liczba wpisów biblioteki multimediów grupowanych w jedną stronę kandydatów podczas przebiegu indeksowania podobieństwa zdjęć w tle. Domyślnie: {0}. Zakres: {1}–{2}."
+    "budgets.photoHashCandidateBatchSizeHint": "Liczba wpisów biblioteki multimediów grupowanych w jedną stronę kandydatów podczas przebiegu indeksowania podobieństwa zdjęć w tle. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.clipboardPollIntervalSeconds": "Odstęp sprawdzania schowka (sekundy)",
+    "budgets.clipboardPollIntervalSecondsHint": "Jak często MeowChan sprawdza schowek pod kątem linków do wątków, gdy monitorowanie schowka jest włączone. Niższe wartości reagują szybciej; wyższe oszczędzają nieco procesora w tle. Obowiązuje od razu po zapisaniu ustawień. Domyślnie: {0} s. Zakres: {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Maksymalna liczba linków „Pokaż na liście” dla duplikatów",
+    "budgets.admissionDuplicateLinkLimitHint": "Ile linków „Pokaż na liście” jest oferowanych po dodaniu, gdy część linków była już obserwowana. Pozostałe duplikaty nadal są wymieniane w wyniku, tylko bez linku. Domyślnie: {0}. Zakres: {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Czas wyróżnienia nowo dodanej obserwacji (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Jak długo MeowChan czeka, by zaznaczyć wiersz świeżo dodanej obserwacji i przewinąć do niego, gdy lista jest jeszcze budowana. Po tym czasie lista pozostaje bez zmian. Domyślnie: {0} ms. Zakres: {1}–{2} ms."
   }
 }

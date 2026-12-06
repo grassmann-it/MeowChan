@@ -794,8 +794,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private const int MaxDuplicateLinks = 5;
-
     private Button CreateShowInListLink(AdmissionFeedback duplicate)
     {
         string label = Texts.T("admission.showInList");

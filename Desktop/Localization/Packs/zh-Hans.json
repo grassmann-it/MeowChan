@@ -7471,6 +7471,12 @@
     "budgets.photoHashPreviewParallelism": "照片相似度：并行预览解码数",
     "budgets.photoHashPreviewParallelismHint": "在“相似照片”窗口中同时解码的结果缩略图最大数量。默认：{0}。范围：{1}–{2}。",
     "budgets.photoHashCandidateBatchSize": "照片相似度：索引候选批大小",
-    "budgets.photoHashCandidateBatchSizeHint": "后台照片相似度索引轮次中每个候选页汇总的媒体库条目数量。默认：{0}。范围：{1}–{2}。"
+    "budgets.photoHashCandidateBatchSizeHint": "后台照片相似度索引轮次中每个候选页汇总的媒体库条目数量。默认：{0}。范围：{1}–{2}。",
+    "budgets.clipboardPollIntervalSeconds": "剪贴板检查间隔（秒）",
+    "budgets.clipboardPollIntervalSecondsHint": "开启剪贴板监视时，MeowChan 检查剪贴板中是否有帖子链接的频率。数值越小反应越快，数值越大越能节省一点后台 CPU。保存设置后立即生效。默认值：{0} 秒。范围：{1}–{2} 秒。",
+    "budgets.admissionDuplicateLinkLimit": "重复链接的“在列表中显示”链接数量上限",
+    "budgets.admissionDuplicateLinkLimitHint": "当部分链接已在监视中时，添加后提供的“在列表中显示”链接数量。其余重复项仍会在结果中列出，只是没有链接。默认值：{0}。范围：{1}–{2}。",
+    "budgets.admissionRevealMilliseconds": "新添加监视的高亮时长（毫秒）",
+    "budgets.admissionRevealMillisecondsHint": "列表仍在构建时，MeowChan 等待选中并滚动到新添加监视所在行的时间。超过该时间后不再改动列表。默认值：{0} 毫秒。范围：{1}–{2} 毫秒。"
   }
 }

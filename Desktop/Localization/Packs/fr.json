@@ -7608,6 +7608,12 @@
     "budgets.photoHashPreviewParallelism": "Similarité photo : décodages simultanés d’aperçus",
     "budgets.photoHashPreviewParallelismHint": "Nombre maximal de vignettes de résultats décodées en même temps dans la fenêtre « Photos similaires ». Défaut : {0}. Plage : {1}–{2}.",
     "budgets.photoHashCandidateBatchSize": "Similarité photo : taille des lots de candidats à l’indexation",
-    "budgets.photoHashCandidateBatchSizeHint": "Nombre d’entrées de la médiathèque regroupées dans chaque page de candidats lors d’une passe d’indexation de similarité photo en arrière-plan. Défaut : {0}. Plage : {1}–{2}."
+    "budgets.photoHashCandidateBatchSizeHint": "Nombre d’entrées de la médiathèque regroupées dans chaque page de candidats lors d’une passe d’indexation de similarité photo en arrière-plan. Défaut : {0}. Plage : {1}–{2}.",
+    "budgets.clipboardPollIntervalSeconds": "Intervalle de vérification du presse-papiers (secondes)",
+    "budgets.clipboardPollIntervalSecondsHint": "Fréquence à laquelle MeowChan consulte le presse-papiers pour y chercher des liens de fils tant que la surveillance du presse-papiers est activée. Des valeurs basses réagissent plus vite ; des valeurs élevées économisent un peu de processeur en arrière-plan. S'applique dès l'enregistrement des réglages. Par défaut : {0} s. Plage : {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Nombre maximal de liens « Afficher dans la liste » pour les doublons",
+    "budgets.admissionDuplicateLinkLimitHint": "Nombre de liens « Afficher dans la liste » proposés après un ajout lorsque certains liens étaient déjà suivis. Les autres doublons restent signalés dans le résultat, simplement sans lien. Par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Durée de mise en évidence d'un suivi ajouté (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Durée pendant laquelle MeowChan attend pour sélectionner la ligne d'un suivi qui vient d'être ajouté et y faire défiler la liste, tant que celle-ci est encore en cours de construction. Passé ce délai, la liste n'est plus modifiée. Par défaut : {0} ms. Plage : {1}–{2} ms."
   }
 }

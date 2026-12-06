@@ -7471,6 +7471,12 @@
     "budgets.photoHashPreviewParallelism": "사진 유사도: 동시 미리보기 디코딩 수",
     "budgets.photoHashPreviewParallelismHint": "‘비슷한 사진’ 창에서 동시에 디코딩하는 결과 썸네일의 최대 개수입니다. 기본값: {0}. 범위: {1}–{2}.",
     "budgets.photoHashCandidateBatchSize": "사진 유사도: 색인 후보 배치 크기",
-    "budgets.photoHashCandidateBatchSizeHint": "백그라운드 사진 유사도 패스 중 하나의 후보 페이지로 묶이는 미디어 라이브러리 항목 수입니다. 기본값: {0}. 범위: {1}–{2}."
+    "budgets.photoHashCandidateBatchSizeHint": "백그라운드 사진 유사도 패스 중 하나의 후보 페이지로 묶이는 미디어 라이브러리 항목 수입니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.clipboardPollIntervalSeconds": "클립보드 확인 간격(초)",
+    "budgets.clipboardPollIntervalSecondsHint": "클립보드 감시가 켜져 있는 동안 MeowChan이 스레드 링크를 찾기 위해 클립보드를 확인하는 빈도입니다. 값이 작을수록 반응이 빠르고, 클수록 백그라운드 CPU를 조금 절약합니다. 설정을 저장하면 바로 적용됩니다. 기본값: {0}초. 범위: {1}–{2}초.",
+    "budgets.admissionDuplicateLinkLimit": "중복 링크의 ‘목록에서 보기’ 링크 최대 개수",
+    "budgets.admissionDuplicateLinkLimitHint": "일부 링크가 이미 감시 중이었을 때 추가 후 제공되는 ‘목록에서 보기’ 링크의 수입니다. 그 밖의 중복 항목은 링크 없이 결과에 계속 표시됩니다. 기본값: {0}. 범위: {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "새로 추가한 감시의 강조 표시 시간(ms)",
+    "budgets.admissionRevealMillisecondsHint": "목록이 아직 구성되는 동안 MeowChan이 새로 추가한 감시의 행을 선택하고 스크롤하기 위해 기다리는 시간입니다. 이 시간이 지나면 목록은 그대로 둡니다. 기본값: {0} ms. 범위: {1}–{2} ms."
   }
 }

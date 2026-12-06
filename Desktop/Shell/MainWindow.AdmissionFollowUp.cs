@@ -11,8 +11,6 @@ public partial class MainWindow
 {
     private StackPanel? _admissionLinkStrip;
     private readonly AdmissionReveal _admissionReveal = new();
-    // How long a just added watch may take to appear in the rows (the projection is applied in slices); after that nothing is moved.
-    private const int RevealWindowMilliseconds = 8000;
 
     internal StackPanel? AdmissionLinkStripForTests => _admissionLinkStrip;
 
@@ -21,7 +19,7 @@ public partial class MainWindow
         if (_admissionLinkStrip == null) return;
         _admissionLinkStrip.Children.Clear();
         foreach (AdmissionFeedback known in _admissionResults
-                     .Where(item => !problemsOnly && item.Status == AdmissionStatus.AlreadyPresent && item.WatchId != null).Take(MaxDuplicateLinks))
+                     .Where(item => !problemsOnly && item.Status == AdmissionStatus.AlreadyPresent && item.WatchId != null).Take(_config.GetIntakeLimitOptions().Clamped().AdmissionDuplicateLinkLimit))
             _admissionLinkStrip.Children.Add(CreateShowInListLink(known));
         _admissionLinkStrip.IsVisible = _admissionLinkStrip.Children.Count > 0;
     }
@@ -32,7 +30,7 @@ public partial class MainWindow
     private void RequestAdmissionReveal()
     {
         long? first = _admissionResults.FirstOrDefault(item => item.Status == AdmissionStatus.Added && item.WatchId != null)?.WatchId;
-        _admissionReveal.Request(first, Environment.TickCount64, RevealWindowMilliseconds);
+        _admissionReveal.Request(first, Environment.TickCount64, _config.GetIntakeLimitOptions().Clamped().AdmissionRevealMilliseconds);
         TryRevealAdmittedWatch();
     }
 

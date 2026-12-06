@@ -7471,6 +7471,12 @@
     "budgets.photoHashPreviewParallelism": "写真の類似度: プレビュー同時デコード数",
     "budgets.photoHashPreviewParallelismHint": "「類似写真」ウィンドウで同時にデコードする結果サムネイルの最大数です。既定: {0}。範囲: {1}〜{2}。",
     "budgets.photoHashCandidateBatchSize": "写真の類似度: インデックス候補のバッチサイズ",
-    "budgets.photoHashCandidateBatchSizeHint": "バックグラウンドでの写真類似度パス中に1つの候補ページへまとめるメディアライブラリ項目数です。既定: {0}。範囲: {1}〜{2}。"
+    "budgets.photoHashCandidateBatchSizeHint": "バックグラウンドでの写真類似度パス中に1つの候補ページへまとめるメディアライブラリ項目数です。既定: {0}。範囲: {1}〜{2}。",
+    "budgets.clipboardPollIntervalSeconds": "クリップボード確認の間隔（秒）",
+    "budgets.clipboardPollIntervalSecondsHint": "クリップボード監視が有効な間、MeowChan がスレッドのリンクを探してクリップボードを確認する頻度です。小さい値ほど素早く反応し、大きい値ほどバックグラウンドの CPU 使用量を少し抑えられます。設定を保存するとすぐに反映されます。既定値：{0} 秒。範囲：{1}～{2} 秒。",
+    "budgets.admissionDuplicateLinkLimit": "重複リンクの「一覧で表示」リンクの最大数",
+    "budgets.admissionDuplicateLinkLimitHint": "一部のリンクがすでに監視中だった場合に、追加後に表示される「一覧で表示」リンクの数です。それ以上の重複は、リンクなしで結果に引き続き表示されます。既定値：{0}。範囲：{1}～{2}。",
+    "budgets.admissionRevealMilliseconds": "新しく追加した監視の強調表示時間（ms）",
+    "budgets.admissionRevealMillisecondsHint": "一覧がまだ構築されている間、MeowChan が新しく追加した監視の行を選択してスクロールするまで待つ時間です。この時間を過ぎると一覧には手を加えません。既定値：{0} ms。範囲：{1}～{2} ms。"
   }
 }

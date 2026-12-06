@@ -7614,6 +7614,12 @@
     "budgets.photoHashPreviewParallelism": "Semelhança de fotos: decodificações simultâneas de miniaturas",
     "budgets.photoHashPreviewParallelismHint": "Número máximo de miniaturas de resultados decodificadas ao mesmo tempo na janela “Fotos semelhantes”. Padrão: {0}. Faixa: {1}–{2}.",
     "budgets.photoHashCandidateBatchSize": "Semelhança de fotos: tamanho do lote de candidatos na indexação",
-    "budgets.photoHashCandidateBatchSizeHint": "Número de entradas da biblioteca de mídia agrupadas em cada página de candidatos durante uma passagem em segundo plano de indexação de semelhança de fotos. Padrão: {0}. Faixa: {1}–{2}."
+    "budgets.photoHashCandidateBatchSizeHint": "Número de entradas da biblioteca de mídia agrupadas em cada página de candidatos durante uma passagem em segundo plano de indexação de semelhança de fotos. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.clipboardPollIntervalSeconds": "Intervalo de verificação da área de transferência (segundos)",
+    "budgets.clipboardPollIntervalSecondsHint": "Com que frequência o MeowChan verifica a área de transferência em busca de links de threads enquanto o monitoramento da área de transferência está ativo. Valores menores reagem mais rápido; valores maiores economizam um pouco de CPU em segundo plano. Vale assim que as configurações são salvas. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Máximo de links “Mostrar na lista” para duplicatas",
+    "budgets.admissionDuplicateLinkLimitHint": "Quantos links “Mostrar na lista” são oferecidos após uma adição quando alguns links já estavam sendo acompanhados. As demais duplicatas continuam sendo informadas no resultado, só que sem link. Padrão: {0}. Faixa: {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Duração do destaque de um acompanhamento recém-adicionado (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Por quanto tempo o MeowChan espera para selecionar e rolar até a linha de um acompanhamento recém-adicionado enquanto a lista ainda está sendo montada. Depois disso, a lista não é alterada. Padrão: {0} ms. Faixa: {1}–{2} ms."
   }
 }

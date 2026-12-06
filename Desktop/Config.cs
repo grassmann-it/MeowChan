@@ -1498,6 +1498,7 @@ namespace MeowChan
             SetBooruSearchMemoryLimits(ClampBooruSearchMemoryLimits(GetBooruSearchMemoryLimits()));
             NormalizeMediaContactSheetLimits();
             SetArchiveLimitsOptions(GetArchiveLimitsOptions().Clamped());
+            SetIntakeLimitOptions(GetIntakeLimitOptions().Clamped());
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
             ProfileActivationTimeoutMilliseconds = ClampProfileActivationTimeout(ProfileActivationTimeoutMilliseconds);
             CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
@@ -2596,6 +2597,9 @@ namespace MeowChan
             ArchiveLimitsOptions archiveLimits = GetArchiveLimitsOptions();
             if (archiveLimits != archiveLimits.Clamped())
                 throw new ArgumentOutOfRangeException(nameof(archiveLimits));
+            IntakeLimitOptions intake = GetIntakeLimitOptions();
+            if (intake != intake.Clamped())
+                throw new ArgumentOutOfRangeException(nameof(intake));
             if (FolderSourceHashMaxFileGiB is < FolderSourceHashMaxFileGiBMinimum or > FolderSourceHashMaxFileGiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(FolderSourceHashMaxFileGiB), "FolderSourceHashMaxFileGiB is outside its supported range (" + FolderSourceHashMaxFileGiBMinimum + " to " + FolderSourceHashMaxFileGiBMaximum + ").");
             if (FolderSourceRescanMinutes is < FolderSourceRescanMinutesMinimum or > FolderSourceRescanMinutesMaximum)
@@ -2920,6 +2924,9 @@ namespace MeowChan
                 ReaderFindMaxPosts = ReaderFindMaxPosts,
                 ReaderFindMaxHits = ReaderFindMaxHits,
                 ReaderFindMaxTextMiB = ReaderFindMaxTextMiB,
+                ClipboardPollIntervalSeconds = ClipboardPollIntervalSeconds,
+                AdmissionDuplicateLinkLimit = AdmissionDuplicateLinkLimit,
+                AdmissionRevealMilliseconds = AdmissionRevealMilliseconds,
                 FolderSourceHashMaxFileGiB = FolderSourceHashMaxFileGiB,
                 FolderSourceRescanMinutes = FolderSourceRescanMinutes,
                 FolderSourceCatalogLimitMiB = FolderSourceCatalogLimitMiB,
@@ -3341,6 +3348,7 @@ namespace MeowChan
             DroppedLinkFileMaxKiB = source.DroppedLinkFileMaxKiB;
             ContactSheetMaxTiles = source.ContactSheetMaxTiles;
             SetArchiveLimitsOptions(source.GetArchiveLimitsOptions());
+            SetIntakeLimitOptions(source.GetIntakeLimitOptions());
             FolderSourceHashMaxFileGiB = source.FolderSourceHashMaxFileGiB;
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes;
             FolderSourceCatalogLimitMiB = source.FolderSourceCatalogLimitMiB;
@@ -3730,6 +3738,7 @@ namespace MeowChan
             DroppedLinkFileMaxKiB = source.DroppedLinkFileMaxKiB;
             ContactSheetMaxTiles = source.ContactSheetMaxTiles;
             SetArchiveLimitsOptions(source.GetArchiveLimitsOptions());
+            SetIntakeLimitOptions(source.GetIntakeLimitOptions());
             FolderSourceHashMaxFileGiB = source.FolderSourceHashMaxFileGiB;
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes;
             FolderSourceCatalogLimitMiB = source.FolderSourceCatalogLimitMiB;

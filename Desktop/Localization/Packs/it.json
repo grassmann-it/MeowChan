@@ -7614,6 +7614,12 @@
     "budgets.photoHashPreviewParallelism": "Somiglianza foto: decodifiche simultanee delle anteprime",
     "budgets.photoHashPreviewParallelismHint": "Numero massimo di miniature dei risultati decodificate contemporaneamente nella finestra «Foto simili». Predefinito: {0}. Intervallo: {1}–{2}.",
     "budgets.photoHashCandidateBatchSize": "Somiglianza foto: dimensione lotto candidati in indicizzazione",
-    "budgets.photoHashCandidateBatchSizeHint": "Numero di voci della libreria multimediale raggruppate in ogni pagina di candidati durante un passaggio in background di indicizzazione della somiglianza foto. Predefinito: {0}. Intervallo: {1}–{2}."
+    "budgets.photoHashCandidateBatchSizeHint": "Numero di voci della libreria multimediale raggruppate in ogni pagina di candidati durante un passaggio in background di indicizzazione della somiglianza foto. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.clipboardPollIntervalSeconds": "Intervallo di controllo degli appunti (secondi)",
+    "budgets.clipboardPollIntervalSecondsHint": "Con quale frequenza MeowChan controlla gli appunti alla ricerca di link a thread finché il monitoraggio degli appunti è attivo. Valori bassi reagiscono più in fretta; valori alti risparmiano un po' di CPU in background. Si applica non appena le impostazioni vengono salvate. Predefinito: {0} s. Intervallo: {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Numero massimo di link «Mostra nell'elenco» per i duplicati",
+    "budgets.admissionDuplicateLinkLimitHint": "Quanti link «Mostra nell'elenco» vengono offerti dopo un'aggiunta quando alcuni link erano già monitorati. Gli altri duplicati vengono comunque indicati nel risultato, solo senza link. Predefinito: {0}. Intervallo: {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Durata dell'evidenziazione di un monitoraggio nuovo (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Per quanto tempo MeowChan attende di selezionare e scorrere fino alla riga di un monitoraggio appena aggiunto mentre l'elenco è ancora in costruzione. Trascorso questo tempo, l'elenco non viene più toccato. Predefinito: {0} ms. Intervallo: {1}–{2} ms."
   }
 }

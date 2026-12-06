@@ -7682,6 +7682,12 @@
     "budgets.photoHashPreviewParallelism": "Podobnost fotografií: souběžné dekódování náhledů",
     "budgets.photoHashPreviewParallelismHint": "Maximální počet náhledů výsledků dekódovaných současně v okně „Podobné fotografie“. Výchozí: {0}. Rozsah: {1}–{2}.",
     "budgets.photoHashCandidateBatchSize": "Podobnost fotografií: velikost dávky kandidátů při indexaci",
-    "budgets.photoHashCandidateBatchSizeHint": "Počet položek knihovny médií seskupených do jedné stránky kandidátů během průchodu indexace podobnosti fotografií na pozadí. Výchozí: {0}. Rozsah: {1}–{2}."
+    "budgets.photoHashCandidateBatchSizeHint": "Počet položek knihovny médií seskupených do jedné stránky kandidátů během průchodu indexace podobnosti fotografií na pozadí. Výchozí: {0}. Rozsah: {1}–{2}.",
+    "budgets.clipboardPollIntervalSeconds": "Interval kontroly schránky (sekundy)",
+    "budgets.clipboardPollIntervalSecondsHint": "Jak často MeowChan kontroluje schránku kvůli odkazům na vlákna, dokud je sledování schránky zapnuté. Nižší hodnoty reagují rychleji; vyšší šetří trochu procesoru na pozadí. Platí ihned po uložení nastavení. Výchozí hodnota: {0} s. Rozsah: {1}–{2} s.",
+    "budgets.admissionDuplicateLinkLimit": "Nejvyšší počet odkazů „Zobrazit v seznamu“ u duplicit",
+    "budgets.admissionDuplicateLinkLimitHint": "Kolik odkazů „Zobrazit v seznamu“ se nabídne po přidání, když některé odkazy už byly sledovány. Další duplicity se dál hlásí ve výsledku, jen bez odkazu. Výchozí hodnota: {0}. Rozsah: {1}–{2}.",
+    "budgets.admissionRevealMilliseconds": "Doba zvýraznění nově přidaného sledování (ms)",
+    "budgets.admissionRevealMillisecondsHint": "Jak dlouho MeowChan čeká, aby vybral řádek nově přidaného sledování a posunul k němu seznam, dokud se seznam ještě sestavuje. Poté se seznam nemění. Výchozí hodnota: {0} ms. Rozsah: {1}–{2} ms."
   }
 }
