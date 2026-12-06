@@ -96,6 +96,23 @@ public sealed class FailureDiagnosticsTests
     }
 
     [Fact]
+    public void ProxyTunnelFailurePreservesHttpStatusAndDoesNotInventATransportStage()
+    {
+        const HttpStatusCode proxyAuthentication = HttpStatusCode.ProxyAuthenticationRequired;
+        FailureInfo request = FailureInfo.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
+            "opaque detail", statusCode: proxyAuthentication), media: false);
+        Assert.Equal(FailureKind.Http, request.Kind);
+        Assert.Equal(proxyAuthentication, request.HttpStatusCode);
+        Assert.Equal("http-proxy-tunnel", request.DiagnosticCode);
+        Assert.Null(request.NetworkStage);
+
+        FailureInfo io = FailureInfo.FromException(new HttpIOException(HttpRequestError.ProxyTunnelError, "opaque detail"), media: true);
+        Assert.Equal(FailureKind.Unknown, io.Kind);
+        Assert.Equal("http-proxy-tunnel", io.DiagnosticCode);
+        Assert.Null(io.NetworkStage);
+    }
+
+    [Fact]
     public void ExplicitSecureConnectionErrorIsNotOverriddenByAnInnerDnsError()
     {
         HttpRequestException exception = new HttpRequestException(

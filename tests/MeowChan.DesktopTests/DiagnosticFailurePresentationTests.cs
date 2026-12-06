@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -145,6 +146,18 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.DoesNotContain(Texts.T("diagnostics.observed.http429"), details);
         Assert.DoesNotContain(Texts.T("diagnostics.observed.timeout"), details);
         Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), details);
+    }
+
+    [Fact]
+    public void ProxyTunnelCauseIsShownSeparatelyFromTheHttpStatus()
+    {
+        FailureInfo failure = FailureInfo.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
+            "opaque detail", statusCode: HttpStatusCode.ProxyAuthenticationRequired), media: false);
+        string details = DiagnosticFailurePresentation.Format(failure, DiagnosticOperation.Thread);
+        Assert.Contains(Texts.T("diagnostics.observed.proxyTunnel"), details);
+        Assert.Contains("HTTP 407", details);
+        Assert.DoesNotContain(Texts.T("diagnostics.observed.unknown"), details);
+        AssertNoTransportStage(details);
     }
 
     [Fact]

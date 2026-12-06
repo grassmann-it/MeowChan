@@ -221,6 +221,13 @@ internal static class DiagnosticFailurePresentation
     {
         if (failure.DiagnosticCode == BrowserChallengeException.Code)
             return [Of("work.browserChallenge", "work.browserChallenge")];
+        if (failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode)
+        {
+            Fact proxy = Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel");
+            if (failure.HttpStatusCode is System.Net.HttpStatusCode status)
+                proxy = proxy with { Long = proxy.Long + " · HTTP " + ((int)status).ToString(CultureInfo.InvariantCulture) };
+            return [proxy];
+        }
         List<Fact> facts = new();
         if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
             facts.Add(Of("work.responseEnded", "work.responseEnded"));
