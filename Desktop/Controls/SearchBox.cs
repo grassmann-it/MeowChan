@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -37,14 +38,14 @@ public class SearchBox : TextBox
     public static readonly StyledProperty<string?> ResultTextProperty = AvaloniaProperty.Register<SearchBox, string?>(nameof(ResultText));
 
     private readonly Path _icon = new() { Width = 16, Height = 16, Stretch = Stretch.None, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
-        IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
+        IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0) };
     private readonly Path _cross = new() { Width = 14, Height = 14, Stretch = Stretch.None, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round, IsHitTestVisible = false };
     private readonly Button _clear = new() { Name = "SearchBoxClear", Width = 22, Height = 22, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
         Background = Brushes.Transparent, BorderThickness = new Thickness(0), Focusable = true, IsTabStop = false, VerticalAlignment = VerticalAlignment.Center,
         HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, IsVisible = false };
-    private readonly TextBlock _count = new TextBlock { Name = "SearchBoxCount", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0),
+    private readonly TextBlock _count = new TextBlock { Name = "SearchBoxCount", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0),
         TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false }.MetaText();
-    private readonly StackPanel _tail = new() { Orientation = Orientation.Horizontal, Spacing = 2 };
+    private readonly StackPanel _tail = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space2 };
     private QueryDebounce? _debounce;
     private bool _silent;
     private string? _automatedName;
@@ -54,7 +55,15 @@ public class SearchBox : TextBox
         _icon[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
         _cross[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
         _count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
+        _count.Classes.Add("tnum");
+        _count.FontFeatures = FontFeatureCollection.Parse("tnum");
+        _clear[!TemplatedControl.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
         _clear.Content = _cross;
+        _clear.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsPointerOverProperty || change.Property == Button.IsPressedProperty)
+                _cross[!Shape.StrokeProperty] = new DynamicResourceExtension(_clear.IsPointerOver || _clear.IsPressed ? "Workspace.Text" : "Workspace.Muted");
+        };
         _clear.Click += (_, _) => ClearAndFocus();
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
         _tail.Children.Add(_count);
@@ -185,6 +194,8 @@ public class SearchBox : TextBox
         }
         else if (change.Property == ResultTextProperty || change.Property == IsReadOnlyProperty || change.Property == IsEnabledProperty) UpdateTail();
         else if (change.Property == PlaceholderTextProperty) NameFromPlaceholder(change.GetOldValue<string?>(), change.GetNewValue<string?>());
+        else if (change.Property == IsKeyboardFocusWithinProperty || change.Property == IsEffectivelyEnabledProperty)
+            _icon[!Shape.StrokeProperty] = new DynamicResourceExtension(IsKeyboardFocusWithin && IsEffectivelyEnabled ? "Workspace.Text" : "Workspace.Muted");
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

@@ -48,29 +48,39 @@ public sealed class SearchScopeChip : Button
     private static readonly SearchScope[] AllScopes = { SearchScope.Text, SearchScope.FileName, SearchScope.Sha256 };
     private SearchScope[] _scopes = AllScopes;
 
-    private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
     private readonly Path _chevron = new() { Width = 10, Height = 6, Stretch = Stretch.None, StrokeThickness = 1.5,
-        StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center,
+        IsHitTestVisible = false, RenderTransformOrigin = RelativePoint.Center };
     private SearchScope _scope = SearchScope.Text;
     private bool _geometryApplied;
 
     public SearchScopeChip()
     {
         Classes.Add("search-scope");
-        _chevron[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
-        _label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _label, _chevron } };
+        Border divider = new()
+        {
+            Width = 1,
+            Height = WorkspaceMetrics.Space16,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(WorkspaceMetrics.Space4, 0, 0, 0),
+            IsHitTestVisible = false,
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong")
+        };
+        AutomationProperties.SetAccessibilityView(divider, AccessibilityView.Raw);
+        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4, Children = { _label, _chevron, divider } };
         HorizontalContentAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
         // Inside the SearchBox (InnerLeftContent): no own frame or Tab stop; the field opens the menu with Alt+Down / F4.
         Background = Brushes.Transparent;
         BorderThickness = new Thickness(0);
-        Padding = new Thickness(2, 0, 4, 0);
-        Margin = new Thickness(0, 0, 4, 0);
+        Padding = new Thickness(WorkspaceMetrics.Space4 + WorkspaceMetrics.Space2, WorkspaceMetrics.Space2);
+        Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0);
         MinHeight = 0; MinWidth = 0;
         PopupToggle.Prepare(this);
         IsTabStop = false;
         Refresh();
+        UpdateVisualState();
     }
 
     /// <summary>The current scope. Setting it updates the label and raises <see cref="ScopeChanged"/> when it differs.</summary>
@@ -142,6 +152,24 @@ public sealed class SearchScopeChip : Button
         ShowMenu();
     }
 
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsPointerOverProperty || change.Property == IsPressedProperty || change.Property == IsEffectivelyEnabledProperty)
+            UpdateVisualState();
+    }
+
+    private void UpdateVisualState()
+    {
+        bool enabled = IsEffectivelyEnabled;
+        bool open = enabled && OpenMenu?.IsOpen == true;
+        string brush = open ? "Workspace.Accent" : enabled && (IsPointerOver || IsPressed) ? "Workspace.Text" : "Workspace.Muted";
+        _label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(brush);
+        _chevron[!Shape.StrokeProperty] = new DynamicResourceExtension(brush);
+        _chevron.RenderTransform = open ? new ScaleTransform(1, -1) : null;
+        Opacity = enabled ? 1 : 0.75;
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (!e.Handled && IsMenuShortcut(e))
@@ -203,11 +231,13 @@ public sealed class SearchScopeChip : Button
             if (ReferenceEquals(OpenMenu, menu)) OpenMenu = null;
             // The checked scope and the carry entries are values of this open: not kept for a later right-click, every open composes anew (ShowMenu).
             if (ReferenceEquals(ContextMenu, menu)) ContextMenu = null;
+            UpdateVisualState();
         };
         ContextMenu = menu;
         OpenMenu = menu;
         // A work view may have taken the chip off the field (it is hidden while the scope is Text): the menu then opens at the field.
         menu.Open(IsEffectivelyVisible || Owner == null ? this : Owner);
+        UpdateVisualState();
         if (current != null) Dispatcher.UIThread.Post(() => { if (menu.IsOpen) current.Focus(NavigationMethod.Tab); });
     }
 
