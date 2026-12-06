@@ -324,8 +324,6 @@ public sealed class BooruCrossLinkExactFilterTests
             Set(Page, "_queryHint", new StackPanel { IsVisible = false });
             Set(Page, "_queryPersonPicker", new Grid { IsVisible = false });
             Set(Page, "_queryPersonChoice", new ComboBox());
-            Set(Page, "_rejectsOnlyCheck", new CheckBox());
-            Set(Page, "_rejectsFilterToggle", new ToggleButton());
             Set(Page, "_albumScope", new Button { IsVisible = false });
             Set(Page, "_sort", new PrefixedComboBox());
             Set(Page, "_sortDirection", new Button());

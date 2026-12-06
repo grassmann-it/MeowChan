@@ -54,7 +54,7 @@ public sealed partial class MediaPage
 
     private bool TryTrashSelectionKey(KeyEventArgs e)
     {
-        if (_moveTrash == null || _grid.Selection.Count == 0 || !MediaTrashKeys.Matches(e, OperatingSystem.IsMacOS()))
+        if (_moveTrash == null || _grid.Selection.Count == 0 || !CommandBindings.Matches(e, CommandCatalog.MoveMediaToTrash))
             return false;
         e.Handled = true;
         StartTrashSelection();
@@ -78,7 +78,7 @@ public sealed partial class MediaPage
         if (_moveTrash is not { } move) return;
         MediaLibraryEntry[] entries = selection?.Select(tile => tile.Entry).ToArray() ?? [entry];
         if (!entries.All(LegacyTrashSelection.CanOffer)) return;
-        items.Add(MediaMenuBuilder.ContextItem(session, "media.trash.move", Texts.T("existingMediaTrash.action"),
+        items.Add(MediaMenuBuilder.ContextItem(session, CommandCatalog.MoveMediaToTrash, Texts.T("existingMediaTrash.action"),
             () => RunOwnedMediaMenuActionAsync(session, token => move(entries, () => session.IsCurrent, token)),
             () => _available && _building == null && !_selectionBusy, run, MediaMenuReasons.Unavailable, "trash-2"));
     }

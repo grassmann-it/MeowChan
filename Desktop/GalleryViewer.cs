@@ -64,7 +64,7 @@ internal sealed record GalleryDiagnosticNotice(string Operation, GalleryEntry? E
 
 internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 {
-    private static readonly IBrush LetterboxBrush = Brushes.Black;
+    internal static readonly IBrush LetterboxBrush = Brushes.Black;
     private readonly TranslateTransform _imageTranslation = new();
     private readonly RotateTransform _imageRotation = new();
     private readonly ScaleTransform _imageFlip = new();
@@ -474,9 +474,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _actual = Command(zoom, "GalleryActual", "1:1", ActualPixels);
         _contextToggle = (ToggleButton)Command(media, "GalleryToggleContext", Texts.T("gallery.context"), ToggleContext);
         _favorite = (ToggleButton)Command(media, "GalleryFavorite", Texts.T("viewer.favorite.add"), ToggleFavorite);
-        _trashCurrent = Command(media, "GalleryTrashCurrent", Texts.T("existingMediaTrash.action"), StartTrashCurrent);
-        IconButtons.Apply(_trashCurrent, "trash-2", Texts.T("existingMediaTrash.action"));
-        RefreshTrashAction();
         _readPosts = Command(view, "GalleryReadPosts", Texts.T("gallery.read"), () => { PauseSlideshow(); ReadPostsRequested?.Invoke(); });
         _readPosts.IsVisible = false;
         view.Children.Add(_overflowButton);
@@ -721,7 +718,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         RefreshAppearanceMenuText();
         RefreshSpreadMenu();
         RefreshTaggingTexts();
-        RefreshTrashAction();
+        ApplyChrome();
         UpdateGalleryStampBar();
         PresentModeSwitch();
         LocalizeBottomDock();
@@ -1497,7 +1494,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         TrackFocusTagTransfer(entry, _entry);
         _bottomDockSelectedPost = null;
         _entry = entry; _manualZoom = _actualZoom = false; _panX = _panY = 0;
-        RefreshTrashAction();
+        ApplyChrome();
         UpdateAlbumDragControls();
         RefreshSpread();
         RefreshFitModeRows();
@@ -1847,7 +1844,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             {
                 if (generation != _contextGeneration || !_contextOpen || selector.SelectedIndex < 0 || selector.SelectedIndex >= associations.Count) return;
                 InvalidateMediaMenu(); _entry = associations[selector.SelectedIndex];
-                RefreshTrashAction();
+                ApplyChrome();
                 UpdateAlbumDragControls(); UpdateContext(); AssociationRequested?.Invoke(_entry);
             };
             info.Children.Add(selector);
@@ -2063,7 +2060,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (_contextOpen && _sidePanel.RouteSegmentKey(e)) return;
         if (_tagging != null && RouteTaggingKey(e)) return; // the tagging mode's keys come first (PT3)
         if (_tagPanelOpen && RouteTagPanelKey(e)) return;
-        if (TryTrashCurrentKey(e)) return;
+        if (TryMoveToTrashKey(e)) return;
         // This is part of the existing gallery handler, not a second router. Only
         // actual owned transport sliders may opt into these four effective commands.
         if (_entry?.Kind == SavedMediaKind.Video && _video?.IsTransportInput(e.Source) == true)

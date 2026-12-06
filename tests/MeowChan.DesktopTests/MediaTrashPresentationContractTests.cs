@@ -56,21 +56,28 @@ public sealed class MediaTrashPresentationContractTests
     [InlineData(ShortcutPlatform.Linux)]
     public void TrashKeysAreScopedAndExistingTaggingGesturesRemainAvailable(ShortcutPlatform platform)
     {
-        bool mac = platform == ShortcutPlatform.MacOS;
-        Assert.True(MediaTrashKeys.Matches(new KeyEventArgs { Key = Key.Delete }, mac));
-        Assert.False(MediaTrashKeys.Matches(new KeyEventArgs { Key = Key.Back }, mac));
-        Assert.Equal(mac, MediaTrashKeys.Matches(new KeyEventArgs { Key = Key.Back, KeyModifiers = KeyModifiers.Meta }, mac));
-        Assert.False(MediaTrashKeys.Matches(new KeyEventArgs { Key = Key.Delete, KeyModifiers = KeyModifiers.Shift }, mac));
+        KeyGesture gesture = ShortcutGesture.Parse(platform == ShortcutPlatform.MacOS ? "Primary+Back" : "Delete").Resolve(platform);
+        KeyEventArgs key = new() { Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(platform: platform);
-        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Delete }, "tagging.remove"));
+        Assert.True(bindings.Matches(key, CommandCatalog.MoveMediaToTrash, "media"));
+        Assert.True(bindings.Matches(key, CommandCatalog.MoveMediaToTrash, "gallery"));
+        Assert.False(bindings.Matches(key, CommandCatalog.MoveMediaToTrash, "archive"));
+        Assert.True(bindings.Matches(key, "tagging.remove", "tagging"));
+        Assert.False(bindings.Matches(key, "tagging.remove", "media"));
         Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.X }, "video.speed-down"));
-        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Back }, "tags.queue.back"));
-        if (platform == ShortcutPlatform.MacOS)
-        {
-            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Back, KeyModifiers = KeyModifiers.Meta }, "tagging.remove"));
-            Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Back, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift },
-                "archive.delete-permanently"));
-            Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.Back }, "tagging.remove"));
-        }
+        KeyEventArgs plainBack = new() { Key = Key.Back };
+        Assert.True(bindings.Matches(plainBack, "tags.queue.back", "gallery-tagging"));
+        Assert.False(bindings.Matches(plainBack, CommandCatalog.MoveMediaToTrash, "gallery-tagging"));
+        Assert.False(bindings.Matches(plainBack, "tagging.remove", "tagging"));
+        KeyEventArgs shifted = new() { Key = key.Key, KeyModifiers = key.KeyModifiers | KeyModifiers.Shift };
+        Assert.False(bindings.Matches(shifted, CommandCatalog.MoveMediaToTrash, "gallery"));
+        Assert.False(bindings.Matches(shifted, CommandCatalog.RetiredArchiveDelete, "archive"));
+
+        ShortcutBindingsSection profile = new ShortcutBindingsSection()
+            .Set("tagging.remove", [ShortcutGesture.Parse(platform == ShortcutPlatform.MacOS ? "Primary+Back" : "Delete")]);
+        EffectiveShortcutBindings customized = EffectiveShortcutBindings.Build(profile, platform);
+        Assert.True(customized.Matches(key, "tagging.remove", "media"));
+        Assert.False(customized.Matches(key, CommandCatalog.MoveMediaToTrash, "media"));
+        Assert.True(customized.Matches(key, CommandCatalog.MoveMediaToTrash, "gallery"));
     }
 }

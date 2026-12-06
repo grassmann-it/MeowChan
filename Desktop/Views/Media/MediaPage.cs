@@ -1454,12 +1454,13 @@ public sealed partial class MediaPage : UserControl
             || CommandBindings.Matches(e, "gallery.show-in-thread")
             || CommandBindings.Matches(e, "rules.edit-scope")
             || CommandBindings.Matches(e, "media.queue.add")
-            || CommandBindings.Matches(e, "tagging.remove"));
+            || CommandBindings.Matches(e, "tagging.remove")
+            || CommandBindings.Matches(e, CommandCatalog.MoveMediaToTrash));
 
     private void OnGridPageShortcut(object? sender, KeyEventArgs e)
     {
         if (e.Handled || DismissStampOnEscape(e) || RouteMediaStampKey(e)) return;
-        if (MediaTrashKeys.Matches(e, OperatingSystem.IsMacOS()) || IsPageMediaShortcut(e)) OnGridKeyDown(sender, e);
+        if (IsPageMediaShortcut(e)) OnGridKeyDown(sender, e);
     }
 
     // Toolbar/sidebar focus uses the selection, not the panel's displayed medium.

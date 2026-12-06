@@ -118,17 +118,8 @@ internal sealed partial class GalleryViewer
     /// </summary>
     internal void ConfigureFilmstripFlags(FilmstripFlagSettings settings) => _filmstrip.ConfigureFlags(settings);
 
-    /// <summary>Gives the strip the owner's view of favourites, ratings and tags (data that is already loaded; asked only for the flags that are shown).</summary>
-    internal void SetFilmstripFlagSource(Func<GalleryEntry, FilmstripFlagKinds, FilmstripFlagFacts>? source) => _filmstrip.FlagSource = source;
-
-    /// <summary>Gives the strip the owner's in-memory deletion-mark lookup (no disk read per tile; honors the content boundary).</summary>
-    internal void SetFilmstripRejectSource(Func<GalleryEntry, bool>? source) => _filmstrip.RejectSource = source;
-
     /// <summary>A favourite, rating or tag changed: the tiles in view read their flags again.</summary>
     internal void RefreshFilmstripFlags() => _filmstrip.RefreshFlags();
-
-    /// <summary>A persisted deletion mark or the content boundary changed: the realized tiles in view read their badges again.</summary>
-    internal void RefreshFilmstripRejects() => _filmstrip.RefreshRejects();
 
     internal ThreadGalleryPositions? ThreadPositions { get; set; }
 
