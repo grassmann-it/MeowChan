@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
@@ -166,9 +167,15 @@ public sealed class TagManagerDialogSearchAndActionsTests : IDisposable
             Assert.False(dialog.RenameButton.IsEnabled);
             Assert.Equal(Texts.T("tags.manage.name"), ToolTip.GetTip(dialog.RenameButton));
 
+            // Draft edits update Rename and AliasAdd synchronously via TextProperty (before any deferred TextChanged runs).
             dialog.NameInput.Text = "feline";
             Assert.True(dialog.RenameButton.IsEnabled);
+            Assert.True(dialog.RenameButton.IsEffectivelyEnabled);
             Assert.Null(ToolTip.GetTip(dialog.RenameButton));
+
+            dialog.NameInput.Text = "cat";
+            Assert.False(dialog.RenameButton.IsEnabled);
+            Assert.Equal(Texts.T("tags.manage.name"), ToolTip.GetTip(dialog.RenameButton));
 
             dialog.AliasName.Text = "   ";
             Assert.False(dialog.AliasAddButton.IsEnabled);
@@ -176,12 +183,32 @@ public sealed class TagManagerDialogSearchAndActionsTests : IDisposable
 
             dialog.AliasName.Text = "kitty";
             Assert.True(dialog.AliasAddButton.IsEnabled);
+            Assert.True(dialog.AliasAddButton.IsEffectivelyEnabled);
             Assert.Null(ToolTip.GetTip(dialog.AliasAddButton));
+
+            dialog.AliasName.Text = string.Empty;
+            Assert.False(dialog.AliasAddButton.IsEnabled);
+            Assert.Equal(Texts.T("tags.alias.name"), ToolTip.GetTip(dialog.AliasAddButton));
 
             dialog.AliasList.SelectedIndex = 0;
             Dispatcher.UIThread.RunJobs();
             Assert.True(dialog.AliasRemoveButton.IsEnabled);
             Assert.Null(ToolTip.GetTip(dialog.AliasRemoveButton));
+
+            // Pressing Enter immediately after editing the name works without waiting for a deferred TextChanged event.
+            dialog.NameInput.Text = "feline";
+            KeyEventArgs renameEnter = new()
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Enter,
+                KeyModifiers = KeyModifiers.None,
+                Source = dialog.NameInput
+            };
+            dialog.NameInput.RaiseEvent(renameEnter);
+            Assert.True(renameEnter.Handled);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("feline", store.ReadSnapshot().Find(cat)!.Name.Display);
+            Assert.False(dialog.RenameButton.IsEnabled);
         }
         finally { dialog.Close(); }
     });
@@ -230,6 +257,104 @@ public sealed class TagManagerDialogSearchAndActionsTests : IDisposable
             Assert.True(dialog.MergePanel.IsVisible);
             Assert.True(dialog.MergeCancelButton.IsFocused);
             Assert.Equal(2, dialog.MergeTarget.ItemCount);
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Fact]
+    public void DuplicateGroupsAreReusedAcrossSearchesAndRefreshedOnDataChanges() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        TagId abdl = store.Define("abdl").Tag;
+        store.Define("/abdl/");
+        store.Define("other");
+
+        TagManagerDialog dialog = new(Manager(store));
+        try
+        {
+            dialog.Show();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            dialog.UpdateLayout();
+
+            IReadOnlyList<TagDuplicateGroup> initial = dialog.Session.Duplicates();
+            Assert.Single(initial);
+            Assert.Same(initial, dialog.DuplicateList.ItemsSource);
+
+            // Search queries and sort changes on an unchanged catalog reuse the cached duplicate groups without recomputing them.
+            dialog.SearchInput.Text = "other";
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            Assert.Same(initial, dialog.Session.Duplicates());
+            Assert.Same(initial, dialog.DuplicateList.ItemsSource);
+
+            dialog.SearchInput.Text = "zzz";
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            Assert.Same(initial, dialog.Session.Duplicates());
+            Assert.Same(initial, dialog.DuplicateList.ItemsSource);
+
+            dialog.SortChoice.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(initial, dialog.Session.Duplicates());
+            Assert.Same(initial, dialog.DuplicateList.ItemsSource);
+
+            dialog.SearchInput.Text = string.Empty;
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            Assert.Same(initial, dialog.Session.Duplicates());
+            Assert.Same(initial, dialog.DuplicateList.ItemsSource);
+
+            // Language switches still reuse the cached duplicate groups while re-localizing the displayed rows and keeping selection.
+            dialog.DuplicateList.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(dialog.DuplicateMergeButton.IsEnabled);
+
+            Texts.SetLanguage("de");
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            Assert.Same(initial, dialog.Session.Duplicates());
+            Assert.Same(initial, dialog.DuplicateList.ItemsSource);
+            Assert.Same(initial[0], dialog.DuplicateList.SelectedItem);
+            Assert.True(dialog.DuplicateMergeButton.IsEnabled);
+            dialog.DuplicateList.ScrollIntoView(0);
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            Control container = Assert.IsAssignableFrom<Control>(dialog.DuplicateList.ContainerFromIndex(0));
+            string expectedNames = string.Join(", ", initial[0].Tags.Select(tag => tag.Name.Display));
+            string expectedGerman = Texts.T("tags.duplicates.spelling", expectedNames);
+            Assert.Contains("gleicher Name", expectedGerman);
+            TextBlock rowText = Assert.Single(container.GetVisualDescendants().OfType<TextBlock>());
+            Assert.Equal(expectedGerman, rowText.Text);
+
+            // Data changes invalidate the cache so resolved or newly introduced duplicates show up.
+            BooruComponentDispatcher.Wait(dialog.Session.RenameAsync(abdl, "unique"));
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            IReadOnlyList<TagDuplicateGroup> afterRename = dialog.Session.Duplicates();
+            Assert.NotSame(initial, afterRename);
+            Assert.Empty(afterRename);
+            Assert.Same(afterRename, dialog.DuplicateList.ItemsSource);
+            Assert.False(dialog.DuplicatePanel.IsVisible);
+
+            // Searching an unchanged catalog with zero duplicates also reuses the cached empty result.
+            dialog.SearchInput.Text = "other";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(afterRename, dialog.Session.Duplicates());
+            Assert.Same(afterRename, dialog.DuplicateList.ItemsSource);
+
+            store.Define("/other/");
+            dialog.Session.Reload();
+            dialog.SearchInput.Text = string.Empty;
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+            IReadOnlyList<TagDuplicateGroup> afterReload = dialog.Session.Duplicates();
+            Assert.NotSame(afterRename, afterReload);
+            Assert.Single(afterReload);
+            Assert.Same(afterReload, dialog.DuplicateList.ItemsSource);
+            Assert.True(dialog.DuplicatePanel.IsVisible);
         }
         finally { dialog.Close(); }
     });

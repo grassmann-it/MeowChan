@@ -49,6 +49,8 @@ internal sealed class TagManagerSession
     private readonly Func<TagId, long, CancellationToken, Task<PrivateTagCommit>> _delete;
     private readonly Func<CancellationToken, Task<LocalMediaTagInspection?>>? _inspectOrphans;
     private readonly Func<IReadOnlyCollection<PrivateLocalMediaTagAssignment>, long, CancellationToken, Task<PrivateTagCommit>>? _removeOrphans;
+    private PrivateTagStoreSnapshot? _duplicatesSnapshot;
+    private IReadOnlyList<TagDuplicateGroup>? _duplicates;
 
     internal TagManagerSession(Func<PrivateTagLoadSnapshot> load,
         Func<TagId, string, long, CancellationToken, Task<PrivateTagCommit>> rename,
@@ -78,8 +80,15 @@ internal sealed class TagManagerSession
     internal string? LastMergeTarget { get; private set; }
 
     /// <summary>Probable duplicates among the tags, most used first. Suggestions only: nothing is merged by itself.</summary>
-    internal IReadOnlyList<TagDuplicateGroup> Duplicates() => Snapshot is { } snapshot
-        ? TagNameFold.Duplicates(snapshot.Tags, Rows.ToDictionary(row => row.Id, row => row.Uses)) : Array.Empty<TagDuplicateGroup>();
+    internal IReadOnlyList<TagDuplicateGroup> Duplicates()
+    {
+        if (Snapshot is not { } snapshot) return Array.Empty<TagDuplicateGroup>();
+        if (ReferenceEquals(_duplicatesSnapshot, snapshot) && _duplicates is { } cached) return cached;
+        IReadOnlyList<TagDuplicateGroup> groups = TagNameFold.Duplicates(snapshot.Tags, Rows.ToDictionary(row => row.Id, row => row.Uses));
+        _duplicates = groups;
+        _duplicatesSnapshot = snapshot;
+        return groups;
+    }
 
     /// <summary>The other names of a tag, in the order they were added.</summary>
     internal IReadOnlyList<PrivateTagAlias> AliasesOf(TagId tag) => Snapshot?.AliasesOf(tag) ?? Array.Empty<PrivateTagAlias>();
@@ -180,8 +189,14 @@ internal sealed class TagManagerSession
 
     private void Adopt(PrivateTagStoreSnapshot? snapshot)
     {
+        bool unchanged = ReferenceEquals(Snapshot, snapshot);
         Snapshot = snapshot;
-        Rows = BuildRows(snapshot);
+        if (!unchanged)
+        {
+            Rows = BuildRows(snapshot);
+            _duplicates = null;
+            _duplicatesSnapshot = null;
+        }
         // An inspection describes one revision; after any change it would name the wrong assignments.
         if (Inspection != null && Inspection.Revision != snapshot?.Revision) Inspection = null;
     }
