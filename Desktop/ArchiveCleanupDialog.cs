@@ -13,6 +13,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -48,7 +49,8 @@ internal sealed class ArchiveCleanupDialog : Window
     private readonly ScrollViewer _statusHost;
     private readonly Button _refresh = new(), _selectShown = new(), _clear = new();
     private readonly Button _inspectSelection = new();
-    private readonly Button _back = new(), _cancel = new(), _close = new(), _folder = new();
+    private readonly Button _back = new(), _cancel = new(), _close = new();
+    private readonly Button _folder = new() { MaxWidth = 300 };
     private CancellationTokenSource? _operation;
     private bool _busy, _closed, _closeWhenIdle, _localizing;
     private bool _inspectingSelection;
@@ -107,7 +109,7 @@ internal sealed class ArchiveCleanupDialog : Window
         _selectionTotals.Classes.Add("section-title");
         MeowChan.Desktop.Controls.IconButtons.WithText(_refresh, "refresh-cw"); MeowChan.Desktop.Controls.IconButtons.WithText(_selectShown, "check-square"); MeowChan.Desktop.Controls.IconButtons.WithText(_clear, "x");
         IconButtons.WithText(_inspectSelection, "eye");
-        IconButtons.WithText(_folder, "folder");
+        CommandBindings.EnsureIconBeforeText(_folder, "folder", wrapLabel: true);
         IconButtons.WithText(_resetFilters, "rotate-ccw");
         _back.Classes.Add("subtle"); _close.Classes.Add("subtle");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
@@ -231,7 +233,6 @@ internal sealed class ArchiveCleanupDialog : Window
         _inspectSelection.Content = Texts.T("archive.cleanup.selection.inspect");
         _back.Content = Texts.T("archive.cleanup.back");
         _cancel.Content = Texts.T("archive.cleanup.cancelOperation"); _close.Content = Texts.T("action.close");
-        _folder.Content = Texts.T("archive.cleanup.openFolder");
         _resetFilters.Content = Texts.T("archive.resetFilters");
         AutomationProperties.SetName(_resetFilters, (string)_resetFilters.Content);
         RenderRows();
@@ -300,10 +301,9 @@ internal sealed class ArchiveCleanupDialog : Window
             + (row.Media.Error == null ? "" : "\n" + row.Media.Error);
         _detailsSection.IsVisible = row != null;
         _details.IsVisible = row != null;
-        _folder.MaxWidth = 300;
-        _folder.Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = row?.Media.SavedAssetCount == null
-            ? Texts.T("archive.cleanup.openParentFolder")
-            : Texts.T("archive.cleanup.openFolder") };
+        _folder.Content = Texts.T(row?.Media.SavedAssetCount == null
+            ? "archive.cleanup.openParentFolder"
+            : "archive.cleanup.openFolder");
         _folder.IsVisible = row != null && _openFolder != null; UpdateActions();
     }
     private void UpdateSummary()
