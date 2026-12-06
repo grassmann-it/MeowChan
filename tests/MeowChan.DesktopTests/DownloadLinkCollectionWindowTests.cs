@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -99,6 +100,82 @@ public sealed class DownloadLinkCollectionWindowTests
             {
                 if (dialog.IsVisible) dialog.Close();
                 late.TrySetResult([]);
+                owner.Close();
+            }
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StoppingClipboardReadAllowsRetryBeforeTheOldReadReturns(bool useEscape)
+        => BooruComponentDispatcher.Run(async () =>
+        {
+            const string first = "https://boards.4chan.org/g/thread/123";
+            const string stale = "https://boards.4chan.org/g/thread/124";
+            const string retry = "https://boards.4chan.org/g/thread/125";
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            // Only completed by this test, regardless of what the dialog does.
+            var oldRead = new TaskCompletionSource<string?>();
+            int reads = 0;
+            var classified = new List<string>();
+            using var dialog = new DownloadLinkCollectionWindow(first, (entries, _) =>
+            {
+                classified.AddRange(entries);
+                return Task.FromResult(entries.Select(entry => (DownloadLinkResolution?)new DownloadLinkResolution(
+                    DownloadLinkState.Ready, new(entry, "4chan", "g"))).ToArray());
+            }, () => ++reads == 1 ? oldRead.Task : Task.FromResult<string?>(retry));
+            Window owner = new() { Width = 900, Height = 650 };
+            try
+            {
+                owner.Show();
+                Task<string[]?> result = dialog.ShowDialog<string[]?>(owner);
+                var editor = Find<TextBox>("DownloadsLinkCollectionDraft");
+                var rows = Find<ListBox>("DownloadsLinkCollectionRows");
+                var paste = Find<Button>("DownloadsLinkCollectionClipboard");
+                var stop = Find<Button>("DownloadsLinkCollectionCancel");
+                var submit = Find<Button>("DownloadsLinkCollectionSubmit");
+                await BooruTestSupport.WaitAsync(() => submit.IsEnabled && rows.Items.Count == 1, "initial link reviewed");
+                var earlierRow = Assert.Single(rows.Items.Cast<DownloadLinkReviewRow>());
+
+                Click(paste);
+                Assert.Equal(1, reads);
+                Assert.False(paste.IsEnabled);
+                Assert.Equal(Texts.T("downloads.collectLinks.stop"), stop.Content);
+
+                if (useEscape) Escape();
+                else Click(stop);
+                await BooruTestSupport.WaitAsync(() => paste.IsEnabled, "clipboard action re-enabled while the old read is pending");
+                Assert.False(oldRead.Task.IsCompleted);
+                Assert.True(dialog.IsVisible);
+                Assert.True(stop.IsEnabled);
+                Assert.Equal(Texts.T("action.cancel"), stop.Content);
+                Assert.False(editor.IsReadOnly);
+                Assert.True(submit.IsEnabled);
+                Assert.Same(earlierRow, Assert.Single(rows.Items.Cast<DownloadLinkReviewRow>()));
+
+                Click(paste);
+                await BooruTestSupport.WaitAsync(() => submit.IsEnabled && rows.Items.Count == 2, "fresh clipboard link reviewed");
+                Assert.False(oldRead.Task.IsCompleted);
+                Assert.Equal(2, reads);
+                oldRead.SetResult(stale);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.Equal(new[] { first, retry }, classified);
+                Assert.Equal(new[] { first, retry }, rows.Items.Cast<DownloadLinkReviewRow>().Select(row => row.Entry));
+                Assert.True(paste.IsEnabled);
+                Assert.True(submit.IsEnabled);
+                Assert.False(result.IsCompleted);
+
+                Escape();
+                Assert.Null(await result);
+
+                T Find<T>(string id) where T : Control => dialog.GetVisualDescendants().OfType<T>()
+                    .Single(control => AutomationProperties.GetAutomationId(control) == id);
+                void Escape() => editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            }
+            finally
+            {
+                if (dialog.IsVisible) dialog.Close();
+                oldRead.TrySetResult(null);
                 owner.Close();
             }
         });

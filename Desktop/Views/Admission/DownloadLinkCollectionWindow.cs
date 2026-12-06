@@ -120,7 +120,7 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         bool readingClipboard = origin == DownloadLinkOrigin.Clipboard;
         try
         {
-            string? text = await read();
+            string? text = await WaitForReadAsync(read(), token);
             token.ThrowIfCancellationRequested();
             readingClipboard = false;
             if (string.IsNullOrWhiteSpace(text))
@@ -145,6 +145,18 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         {
             _reviewRun = null;
             if (!_closed) RefreshActions();
+        }
+    }
+
+    private static async Task<string?> WaitForReadAsync(Task<string?> read, CancellationToken token)
+    {
+        try { return await read.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The native clipboard read cannot be canceled; observe any late fault without holding the dialog open.
+            _ = read.ContinueWith(static task => _ = task.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
         }
     }
 
