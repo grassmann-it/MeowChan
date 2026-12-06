@@ -90,8 +90,8 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
 
-        _intro.Classes.Add("workspace-help");
-        _scopeLabel.Classes.Add("section-title"); _mediaLabel.Classes.Add("section-title"); _destinationLabel.Classes.Add("section-title");
+        DialogSections.Subtitle(_intro);
+        _scopeLabel.Classes.Add("workspace-field-label"); _mediaLabel.Classes.Add("workspace-field-label"); _destinationLabel.Classes.Add("workspace-field-label");
         _mediaHelp.Classes.Add("workspace-help"); _limits.Classes.Add("workspace-help"); _fullHelp.Classes.Add("workspace-help");
         _summary.Classes.Add("workspace-meta"); _destination.Classes.Add("workspace-meta"); _state.Classes.Add("workspace-meta");
         _overLimit.Classes.Add("workspace-warning");
@@ -110,18 +110,29 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
         _folder.Click += (_, _) => OpenFolder();
         _close.Click += (_, _) => Close();
 
-        StackPanel header = new() { Spacing = WorkspaceMetrics.Space8, Children = { _intro } };
-        StackPanel body = new() { Spacing = WorkspaceMetrics.Space8, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
         AutomationProperties.SetLabeledBy(_scope, _scopeLabel);
         AutomationProperties.SetLabeledBy(_media, _mediaLabel);
-        body.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _scopeLabel, _scope } });
-        body.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _mediaLabel, _media, _mediaHelp } });
-        body.Children.Add(_summary); body.Children.Add(_overLimit); body.Children.Add(_limits);
-        body.Children.Add(_full); body.Children.Add(_fullHelp);
-        body.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _destinationLabel, _destination } });
-        body.Children.Add(_result);
-        Border footer = DialogFooter.Build(_start, [_cancel, _close], _state, statusAbove: true, leading: [_choose, _folder]);
-        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12 };
+        // Three quiet cards: what is exported, what it comes to (counts, limits, splitting), where it goes (path and the file choice beside it).
+        StackPanel choices = new() { Spacing = WorkspaceMetrics.Space12 };
+        choices.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _scopeLabel, _scope } });
+        choices.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _mediaLabel, _media, _mediaHelp } });
+        body.Children.Add(DialogSections.Section(null, choices));
+        StackPanel counts = new() { Spacing = WorkspaceMetrics.Space8 };
+        counts.Children.Add(_summary); counts.Children.Add(_overLimit); counts.Children.Add(_limits);
+        counts.Children.Add(_full); counts.Children.Add(_fullHelp);
+        body.Children.Add(DialogSections.Section(null, counts));
+        Grid destinationRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        _destination.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_choose, 1);
+        destinationRow.Children.Add(_destination); destinationRow.Children.Add(_choose);
+        body.Children.Add(DialogSections.Section(null, new StackPanel
+        {
+            Classes = { "workspace-field" }, Children = { _destinationLabel, destinationRow, _result }
+        }));
+        // Open folder is a managing action of the result (leading); Start is the primary action, Close stays beside it.
+        Border footer = DialogFooter.Build(_start, [_cancel, _close], _state, statusAbove: true, leading: [_folder]);
+        DialogWindow.Frame(this, DialogFrame.Build(_intro, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
         // Escape first cancels a running count or export, then closes.
         DialogEscape.Attach(this, () =>
