@@ -191,7 +191,6 @@ internal sealed partial class GalleryViewer
         }
         InitializeSlideshowMenu(); // G2: the menu button and the flyout of the split control (GalleryViewer.SlideshowMenu.cs)
         _interactionTimer.Tick += (_, _) => OnViewerInteractionTick();
-        RefreshPlaybackControls();
     }
 
     private Grid AddPlaybackSetting(Control input, TextBlock label, string? icon = null)

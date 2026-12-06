@@ -538,7 +538,6 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         InitializeOverflowMenu();
         InitializeOverflowHeadings();
         InitializeLayoutMenu();
-        PlaceSlideshowToggle();
         UpdateMediaFocusPresentation();
         // Reserve navigation below the picture; secondary tools collapse only on request.
         // The media viewport keeps its black matte; the footer follows the host theme.
@@ -699,6 +698,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         SetImageCommands(false);
         UpdatePictureBackground();
         ApplyCloseLabel();
+        _chromeReady = true;
+        RefreshPlaybackControls();
     }
 
 

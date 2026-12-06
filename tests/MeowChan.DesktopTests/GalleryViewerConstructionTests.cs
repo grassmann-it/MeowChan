@@ -1,6 +1,9 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.LogicalTree;
 using Avalonia.Platform;
 using MeowChan.Desktop;
@@ -44,6 +47,24 @@ public sealed class GalleryViewerConstructionTests
         }
         viewer.SetSlideshowMenuOpen(false); // closing a menu that never opened gives nothing back twice
         AssertSettingsOnceInMenu(viewer);
+    });
+
+    [Fact]
+    public void TheMediaLibraryOpensItsSelectedTileInTheGallery() => RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
+    {
+        var selected = Assert.Single(page.Tiles).Entry;
+        Control tile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
+        Assert.True(tile.Focus());
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+
+        ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+        await BooruTestSupport.WaitAsync(() => host.IsEffectivelyVisible && host.Content is GalleryViewer viewer
+            && viewer.CurrentEntry is { } entry && entry.Key.Thread == selected.Thread && entry.Asset.AssetId == selected.AssetId,
+            "the media library tile in the gallery");
+        RateAndTagWindowFixture.Escape(window);
+        await BooruTestSupport.WaitAsync(() => !host.IsEffectivelyVisible && page.Grid.IsKeyboardFocusWithin,
+            "focus back in the media library");
     });
 
     private static T Inert<T>() where T : class => DispatchProxy.Create<T, InertProxy>();
