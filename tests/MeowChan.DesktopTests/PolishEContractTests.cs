@@ -56,7 +56,7 @@ public sealed class PolishEContractTests : IDisposable
                 HelpButton footerHelp = editor.FindControl<HelpButton>("FooterLayoutHelpButton")!;
                 HelpContent content = Assert.IsType<HelpContent>(footerHelp.Resolve());
                 Assert.Equal(Texts.T("settings.footer.title"), content.Title);
-                Assert.Contains(Texts.T("settings.footer.shortcutsHelp"), content.Paragraphs);
+                Assert.Contains(PlatformKeyNames.FooterShortcutsHelp(), content.Paragraphs);
                 Assert.Contains(Texts.T("settings.footer.booruHint"), content.Paragraphs);
 
                 // E4: Pinned footer switch explains why it is locked even when disabled.

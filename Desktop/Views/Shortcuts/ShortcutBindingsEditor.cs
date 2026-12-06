@@ -260,7 +260,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _search.PlaceholderText = Texts.T("settings.shortcutsEditor.search");
         AutomationProperties.SetName(_search, _search.PlaceholderText?.ToString());
         AutomationProperties.SetName(_actions, Texts.T("settings.shortcutsEditor.actions"));
-        AutomationProperties.SetHelpText(_actions, Texts.T("shortcuts.window.keysHelp"));
+        RefreshKeysHelp();
         AutomationProperties.SetName(_area, Texts.T("shortcuts.window.area"));
         foreach (var refresh in _frameTexts) refresh();
         foreach (var refresh in _rowTexts) refresh();
@@ -526,6 +526,9 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         return item;
     }
 
+    private void RefreshKeysHelp() => AutomationProperties.SetHelpText(_actions,
+        PlatformKeyNames.ShortcutsWindowKeysHelp(EffectiveShortcutBindings.CurrentPlatform, _session.Snapshot()));
+
     private void RefreshConflictChip()
     {
         int count = _model.BlockingCount;
@@ -593,6 +596,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _selected = selectedItem?.Tag as string;
         _actions.SelectedItem = selectedItem;
         _empty.IsVisible = groups.Count == 0;
+        RefreshKeysHelp();
         RefreshConflictChip();
         RefreshNotes();
         ShowIssues(_session.Issues);
@@ -793,7 +797,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private void OnListKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing || e.KeyModifiers != KeyModifiers.None) return;
-        if (e.Key is not (Key.Enter or Key.Return or Key.Space or Key.Delete)) return;
+        if (e.Key is not (Key.Enter or Key.Return or Key.Space or Key.Delete or Key.Back)) return;
         // The row that has the focus (a focus-only move with Ctrl+arrow leaves another row selected); the list itself focused: the selected row.
         ListBoxItem? row = MeowChan.Desktop.Controls.ItemActivation.ContainerAt(e.Source, _actions) as ListBoxItem
             ?? (ReferenceEquals(e.Source, _actions) ? _actions.SelectedItem as ListBoxItem : null);
@@ -806,7 +810,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         if (_selected == null || !_detail.IsEnabled) return;
         if (e.Key is Key.Enter or Key.Return) { e.Handled = true; StartRecording(replace: true); }
-        else if (e.Key == Key.Delete) { e.Handled = true; _session.Clear(_selected); }
+        else if (e.Key is Key.Delete or Key.Back) { e.Handled = true; _session.Clear(_selected); }
     }
 
     private void OnEditorKeyDown(object? sender, KeyEventArgs e) => TryHandleKey(e);

@@ -265,7 +265,7 @@ namespace MeowChan
             WorkspaceModeHelpButton.Source = HelpSources.WorkViews;
             FooterLayoutHelpButton.Source = () => new HelpContent(
                 Texts.T("settings.footer.title"),
-                [Texts.T("settings.footer.shortcutsHelp"), Texts.T("settings.footer.booruHint")],
+                [PlatformKeyNames.FooterShortcutsHelp(), Texts.T("settings.footer.booruHint")],
                 []);
             _config = config;
             ShortcutsEditor.Load(config.ShortcutBindings);

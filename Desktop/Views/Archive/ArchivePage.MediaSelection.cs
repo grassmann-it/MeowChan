@@ -71,6 +71,7 @@ public partial class ArchivePage
             if (ReferenceEquals(e.Source, ArchiveContentTabs)) UpdateMediaSelectionBar();
         };
         CommandBindings.ObservePresentation(ArchiveMediaSelectionStamp, UpdateMediaSelectionBar);
+        CommandBindings.ObservePresentation(ArchiveMediaTiles, () => { if (!_ended) RefreshMediaSelectionHelp(); });
         AutomationProperties.SetLiveSetting(ArchiveMediaSelectionStatus, AutomationLiveSetting.Polite);
     }
 
@@ -231,10 +232,15 @@ public partial class ArchivePage
         ArchiveMediaSelectionGallery.Content = Texts.T("media.selection.gallery");
         ArchiveMediaSelectionExport.Content = Texts.T("media.selection.export");
         ArchiveMediaSelectionClear.Content = Texts.T("media.selection.clear");
-        string help = Texts.T("archive.media.selection.help");
-        foreach (Control list in new Control[] { ArchiveMediaTiles, ArchiveMediaGrid }) AutomationProperties.SetHelpText(list, help);
+        RefreshMediaSelectionHelp();
         AutomationProperties.SetName(ArchiveMediaSelectionBar, Texts.T("archive.media.selection.name"));
         UpdateMediaSelectionBar();
+    }
+
+    private void RefreshMediaSelectionHelp()
+    {
+        string help = PlatformKeyNames.ArchiveMediaSelectionHelp();
+        foreach (Control list in new Control[] { ArchiveMediaTiles, ArchiveMediaGrid }) AutomationProperties.SetHelpText(list, help);
     }
 
     private void UpdateMediaSelectionBar()

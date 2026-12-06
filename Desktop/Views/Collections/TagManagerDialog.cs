@@ -484,7 +484,7 @@ internal sealed class TagManagerDialog : Window
         Label(_merge, "tags.merge.open"); Label(_mergeConfirm, "tags.merge.confirm"); Label(_mergeCancel, "action.cancel");
         Label(_undoMerge, "tags.merge.undo"); Label(_aliasAdd, "tags.alias.add"); Label(_aliasRemove, "tags.alias.remove");
         Label(_duplicateMerge, "tags.duplicates.merge");
-        _selectHint.Text = Texts.T("tags.merge.selectHint");
+        _selectHint.Text = Texts.T("tags.merge.selectHint", PlatformKeyNames.Primary());
         _mergeTargetLabel.Text = Texts.T("tags.merge.target");
         string targetName = (_mergeTarget.SelectedItem as TagManagerRow)?.Name ?? string.Empty;
         _mergeTargetName.Text = targetName;

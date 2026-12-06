@@ -165,7 +165,7 @@ public partial class MainWindow
             ? CountPhrases.AdmissionSummary(_admissionAdded, _admissionDuplicate, _admissionRejected)
             : Texts.T("admission.status.failed");
         if (failed && details) full = Texts.T("admission.status.failed") + " · " + full;
-        string accessible = details ? Texts.T("admission.details.open", full) : full;
+        string accessible = details ? PlatformKeyNames.AdmissionDetailsOpen(full) : full;
         string display = details && _intakeCompact && !failed ? count.ToString(CultureInfo.CurrentCulture) : full;
         if (oneDuplicate && !_intakeCompact) display += " · " + Texts.T("admission.showInList");
         string icon = _admissionPending ? WorkspaceIcons.SeverityInfo : warning ? WorkspaceIcons.SeverityWarning

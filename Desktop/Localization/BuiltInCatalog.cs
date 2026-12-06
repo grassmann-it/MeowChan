@@ -228,7 +228,7 @@ internal static class BuiltInCatalog
         ("admission.status.rejected", "{0} rejected", "{0} abgelehnt"),
         ("admission.status.busy", "Adding…", "Wird hinzugefügt…"),
         ("admission.status.failed", "Could not add", "Nicht hinzugefügt"),
-        ("admission.details.open", "{0}. Open details with F6.", "{0}. Details mit F6 öffnen."),
+        ("admission.details.open", "{0}. Open details with {1}.", "{0}. Details mit {1} öffnen."),
         ("admission.details.last", "Show last results", "Letzte Ergebnisse anzeigen"),
         ("admission.details.copy", "Copy report", "Bericht kopieren"),
         ("downloads.inputHint", "Paste thread or board URLs. Empty Add imports from the clipboard.", "Thread- oder Board-URLs einfügen. Hinzufügen ohne Eingabe liest die Zwischenablage."),
