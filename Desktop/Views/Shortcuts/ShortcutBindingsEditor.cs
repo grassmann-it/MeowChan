@@ -10,12 +10,14 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using Ursa.Controls;
 
 namespace MeowChan.Desktop.Views.Shortcuts;
@@ -46,8 +48,6 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     internal const string HeaderName = "ShortcutsTableHeader";
     /// <summary>The columns of the header, the rows and the section rows: Action, Shortcut, Status.</summary>
     private const string TableColumns = "2*,1.4*,*";
-    /// <summary>Every table row (action or section) is at least this high, so single-line rows all look alike.</summary>
-    private const double TableRowHeight = 32;
 
     private readonly ShortcutDraftSession _session;
     private ShortcutHelpContext _context = ShortcutHelpContext.Settings;
@@ -624,7 +624,11 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         // The group title ends in an ellipsis (full text as tooltip) instead of running past the list edge in a narrow window.
         var title = new TrimTipTextBlock { VerticalAlignment = VerticalAlignment.Center };
         title.Classes.Add("section-title");
-        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8, MinHeight = TableRowHeight };
+        var content = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8,
+            [!MinHeightProperty] = new DynamicResourceExtension(DesignTokenKeys.LayoutRowHeightActive)
+        };
         content.Children.Add(chevron);
         Grid.SetColumn(title, 1);
         content.Children.Add(title);
@@ -662,7 +666,11 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private ListBoxItem Row(ShortcutTableRow row)
     {
         ShortcutPlatform platform = _model.Platform;
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(TableColumns), ColumnSpacing = 12, MinHeight = TableRowHeight };
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions(TableColumns), ColumnSpacing = 12,
+            [!MinHeightProperty] = new DynamicResourceExtension(DesignTokenKeys.LayoutRowHeightActive)
+        };
         var labelColumn = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         var label = new TextBlock { Text = row.Label, TextWrapping = TextWrapping.Wrap };
         labelColumn.Children.Add(label);

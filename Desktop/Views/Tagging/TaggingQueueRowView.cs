@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -20,6 +21,8 @@ internal sealed class TaggingQueueRowView : Grid
 {
     internal static readonly AttachedProperty<bool> CompactColumnsProperty =
         AvaloniaProperty.RegisterAttached<TaggingQueueRowView, Control, bool>("CompactColumns", inherits: true);
+    private static readonly StyledProperty<bool> CompactDensityProperty =
+        AvaloniaProperty.Register<TaggingQueueRowView, bool>("CompactDensity");
 
     /// <summary>The gap between two columns, in the header and in every row, with or without the preview column.</summary>
     internal const double ColumnGap = WorkspaceMetrics.Space12;
@@ -109,7 +112,7 @@ internal sealed class TaggingQueueRowView : Grid
     private readonly TextBlock _state = Cell(TextAlignment.Left);
     private string? _shownIcon;
 
-    internal TaggingQueueRowView(TaggingThumbnails? thumbnails = null, Func<TagQueueItem, int?>? tagCount = null, bool compact = false,
+    internal TaggingQueueRowView(TaggingThumbnails? thumbnails = null, Func<TagQueueItem, int?>? tagCount = null,
         bool showPreview = true, bool compactTable = false, bool showKind = true, bool showGroup = true,
         Func<TagQueueItem, (bool Favorite, int? Rating, string? Description)>? decisionOf = null)
     {
@@ -122,14 +125,10 @@ internal sealed class TaggingQueueRowView : Grid
         _decisionOf = decisionOf;
         ColumnDefinitions = BuildColumns(showPreview, compactTable, showKind, showGroup);
         ColumnSpacing = ColumnGap;
-        if (showPreview && !compact)
-        {
-            _name.TextWrapping = TextWrapping.Wrap;
-            _name.MaxLines = 2;
-        }
-        double size = compact ? CompactPreviewSize : PreviewSize;
-        _preview = new TaggingThumbnail(showText: false) { Source = thumbnails, Width = size, Height = size, IsVisible = showPreview, HorizontalAlignment = HorizontalAlignment.Left,
+        _preview = new TaggingThumbnail(showText: false) { Source = thumbnails, IsVisible = showPreview, HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center };
+        ApplyDensity(compact: false);
+        this[!CompactDensityProperty] = new DynamicResourceExtension("Workspace.Layout.IsCompact");
         AutomationProperties.SetAccessibilityView(_preview, AccessibilityView.Raw);
         StackPanel number = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { _next, _number } };
         AutomationProperties.SetAccessibilityView(_stateIcon, AccessibilityView.Raw);
@@ -151,6 +150,14 @@ internal sealed class TaggingQueueRowView : Grid
         _number.Classes.Add("tnum");
         _tags.Classes.Add("tnum");
         _ratingValue.Classes.Add("tnum");
+    }
+
+    private void ApplyDensity(bool compact)
+    {
+        _preview.Width = _preview.Height = compact ? CompactPreviewSize : PreviewSize;
+        bool wrap = _preview.IsVisible && !compact;
+        _name.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        _name.MaxLines = wrap ? 2 : 1;
     }
 
     internal TaggingQueueRow? Row { get; private set; }
@@ -182,6 +189,8 @@ internal sealed class TaggingQueueRowView : Grid
         base.OnPropertyChanged(change);
         if (change.Property == CompactColumnsProperty)
             ColumnDefinitions = BuildColumns(_preview.IsVisible, change.GetNewValue<bool>(), _kind.IsVisible, _group.IsVisible);
+        else if (change.Property == CompactDensityProperty)
+            ApplyDensity(change.GetNewValue<bool>());
     }
 
     internal void Show(TaggingQueueRow? row)

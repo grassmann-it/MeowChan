@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Theming;
+using Semi.Avalonia.DataGrid;
 
 namespace MeowChan.DesktopTests;
 
@@ -17,17 +19,21 @@ namespace MeowChan.DesktopTests;
 public sealed class DensityRuntimeTests
 {
     [Theory]
-    [InlineData("compact", 0.85, 28)]
-    [InlineData("normal", 1.00, 32)]
-    [InlineData("comfortable", 1.15, 40)]
-    public void PresetScalesSpacingAndSelectsItsNominalTableHeight(string preset, double factor, double height)
+    [InlineData("compact", 0.85, 28, 32)]
+    [InlineData("normal", 1.00, 32, 44)]
+    [InlineData("comfortable", 1.15, 40, 52)]
+    public void PresetScalesSpacingAndSelectsItsNominalTableHeight(string preset, double factor, double height, double downloadsHeight)
     {
         ThemeTokenDocument theme = ParseDensity($$"""{"preset":"{{preset}}"}""");
-        LayoutTokens layout = ThemeTokenResolver.Resolve(theme, ThemeTokenTheme.Dark).Tokens!.Layout;
+        ResolvedDesignTokens tokens = ThemeTokenResolver.Resolve(theme, ThemeTokenTheme.Dark).Tokens!;
+        LayoutTokens layout = tokens.Layout;
         Assert.Equal(factor, layout.DensityScale);
         Assert.Equal(Math.Round(12 * factor, 1), layout.PageInset.Top);
         Assert.Equal(height, layout.ActiveRowHeight);
         Assert.Equal((40d, 40d, 24d), (layout.BandTitleBar, layout.BandFooter, layout.BandStatusBar));
+        var resources = new ResourceDictionary();
+        DesignTokenRuntime.WriteResources(resources, tokens);
+        Assert.Equal(downloadsHeight, Assert.IsType<double>(resources["Workspace.Size.DownloadsTableRow"]));
     }
 
     [Fact]
@@ -64,6 +70,102 @@ public sealed class DensityRuntimeTests
     }
 
     [Theory]
+    [InlineData("Advanced", false)]
+    [InlineData("Barebones", true)]
+    public void DownloadsUseSavedDensityAtStartupAndUpdateTheirRealRowsOnSettingsSave(string mode, bool compactAtStartup)
+    {
+        const BindingFlags privateStatic = BindingFlags.Static | BindingFlags.NonPublic;
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo runtimeHost = typeof(ThemeRuntime).GetField("s_host", privateStatic)!;
+        object? previousHost = null;
+        bool installedTestHost = false;
+        try
+        {
+            DownloadWindowFixture.Run(async fixture =>
+            {
+                var window = fixture.Window;
+                var board = new DesktopBoardEntry(22, new BoardSnapshot(new ResourceId("fixture", "a"),
+                    "https://fixture.invalid/a/", "Board", "", null, null), "Fixture", "/a/");
+                fixture.ShowRows([DownloadWindowFixture.Thread(21)], [board]);
+                TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
+                DataGrid threads = fixture.Threads;
+                DataGrid boards = fixture.Find<DataGrid>("BoardsDataGrid");
+                Assert.Equal(compactAtStartup, window.SessionHost.Config.CompactDensity);
+                double initialSize = compactAtStartup ? 32 : 44;
+                double switchedSize = compactAtStartup ? 44 : 32;
+                double initialThreadHeight = RowHeight(threads, initialSize);
+                await SaveDensity(!compactAtStartup);
+                RowHeight(threads, switchedSize);
+
+                tabs.SelectedItem = fixture.Find<TabItem>("BoardsTab");
+                RowHeight(boards, switchedSize);
+                await SaveDensity(compactAtStartup);
+                RowHeight(boards, initialSize);
+                tabs.SelectedItem = fixture.Find<TabItem>("ThreadsTab");
+                Assert.Equal(initialThreadHeight, RowHeight(threads, initialSize));
+
+                BooruUiHarness booru = new();
+                booru.Watchers.Seed(BooruUiFixtures.Watcher("w-density", "cat", clock: booru.Clock));
+                window.SessionHost.BooruServices = booru.Services;
+                fixture.CallWindow("RefreshWorkspace");
+                tabs.SelectedItem = fixture.Find<TabItem>("BooruWatchersTab");
+                ListBox watchers = fixture.Find<ListBox>("DownloadsWatcherList");
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    fixture.Layout();
+                    return watchers.ContainerFromIndex(0) is ListBoxItem { Bounds.Height: > 0 };
+                }, "watcher row");
+                if (compactAtStartup) await SaveDensity(compact: false);
+                double normalWatcherHeight = WatcherHeight();
+                await SaveDensity(compact: true);
+                Assert.True(WatcherHeight() < normalWatcherHeight);
+                await SaveDensity(compact: false);
+                Assert.Equal(normalWatcherHeight, WatcherHeight());
+
+                double RowHeight(DataGrid grid, double expected)
+                {
+                    fixture.Layout();
+                    Assert.True(grid.IsEffectivelyVisible);
+                    Assert.Equal(expected, grid.RowHeight);
+                    object item = grid.ItemsSource.Cast<object>().Single();
+                    DataGridRow row = Assert.Single(grid.GetVisualDescendants().OfType<DataGridRow>(),
+                        row => ReferenceEquals(row.DataContext, item));
+                    Assert.InRange(row.Bounds.Height, expected, expected + 1);
+                    return row.Bounds.Height;
+                }
+
+                double WatcherHeight()
+                {
+                    fixture.Layout();
+                    return Assert.IsType<ListBoxItem>(watchers.ContainerFromIndex(0)).Bounds.Height;
+                }
+
+                async Task SaveDensity(bool compact)
+                {
+                    Config candidate = window.SessionHost.Config.Clone();
+                    candidate.ChooseCompactDensity(compact);
+                    await ((Task)typeof(MainWindow).GetMethod("ApplySettingsAsync", privateInstance)!
+                        .Invoke(window, [candidate])!).WaitAsync(TimeSpan.FromSeconds(10));
+                    Assert.Equal(compact, window.SessionHost.Config.CompactDensity);
+                }
+            }, () =>
+            {
+                Application app = Application.Current!;
+                app.Styles.Insert(1, new DataGridSemiTheme());
+                previousHost = runtimeHost.GetValue(null);
+                runtimeHost.SetValue(null, null);
+                installedTestHost = true;
+                ThemeRuntime.Install(app);
+                Assert.True(ThemeRuntime.IsInstalled);
+            }, workspaceMode: mode, compactDensity: compactAtStartup);
+        }
+        finally
+        {
+            if (installedTestHost) runtimeHost.SetValue(null, previousHost);
+        }
+    }
+
+    [Theory]
     [InlineData(860, "ru")]
     [InlineData(900, "de")]
     [InlineData(1440, "en")]
@@ -71,6 +173,7 @@ public sealed class DensityRuntimeTests
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
             string label = language switch
             {
                 "de" => "Ordner und Speicherort auswählen",

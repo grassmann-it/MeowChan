@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
@@ -31,7 +32,11 @@ internal static class DownloadCompactStatusChecks
         entry = entry with { Snapshot = entry.Snapshot with { Work = work } };
         await using SyntheticShellRows rows = await SyntheticShellRows.CreateAsync(window, new[] { entry });
         DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
-        void Apply() => typeof(MainWindow).GetMethod("ApplyWorkspacePreferences", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+        void Apply()
+        {
+            Require(ThemeRuntime.TryApplyConfiguration(config, out _), "Could not apply the download table density.");
+            typeof(MainWindow).GetMethod("ApplyWorkspacePreferences", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+        }
         try
         {
             window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

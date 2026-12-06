@@ -13,6 +13,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 using MeowChan.Tags;
@@ -170,8 +171,12 @@ public sealed class TaggingRowStructureTests
         app.Styles.Insert(1, new UrsaSemiTheme());
         page.RestorePreviewColumn(showPreview);
         page.List.ItemsSource = null;
-        page.List.Classes.Set("compact", compact);
-        TaggingQueueRowView row = new(compact: compact, showPreview: showPreview);
+        var config = new Config { CompactDensity = compact };
+        var resources = new ResourceDictionary();
+        DesignTokenRuntime.WriteResources(resources,
+            ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!);
+        page.Resources.MergedDictionaries.Add(resources);
+        TaggingQueueRowView row = new(showPreview: showPreview);
         // Real row and thumbnail geometry; isolate from native text shaping, which this non-window fixture does not initialize.
         foreach (TextBlock text in ((ILogical)row).GetLogicalDescendants().OfType<TextBlock>()) text.IsVisible = false;
         ListBoxItem item = new() { Content = row, IsSelected = selected };

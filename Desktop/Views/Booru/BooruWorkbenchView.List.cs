@@ -244,6 +244,10 @@ internal sealed class BooruListCardLayout : Panel
 {
     private const double Gap = WorkspaceMetrics.Space12;
     private const double StackedTextWidth = 224;
+    private static readonly StyledProperty<double> RowHeightAdjustmentProperty =
+        AvaloniaProperty.Register<BooruListCardLayout, double>("RowHeightAdjustment");
+
+    static BooruListCardLayout() => AffectsMeasure<BooruListCardLayout>(RowHeightAdjustmentProperty);
 
     private readonly Border _card;
     private readonly BooruListLayoutSettings _settings;
@@ -272,6 +276,7 @@ internal sealed class BooruListCardLayout : Panel
         _tags = tags;
         _notices = notices;
         _selectionBar = selectionBar;
+        this[!RowHeightAdjustmentProperty] = new DynamicResourceExtension("Workspace.Layout.ListRowHeightAdjustment");
         Children.AddRange([picture, facts, actions, tags, notices, selectionBar]);
     }
 
@@ -288,7 +293,7 @@ internal sealed class BooruListCardLayout : Panel
         double pictureWidth = stacked ? width : band.Width;
         double textX = stacked ? 0 : pictureWidth + Gap;
         double textWidth = stacked ? width : remaining;
-        double rowHeight = band.RowHeight - verticalEdges;
+        double rowHeight = band.RowHeight + GetValue(RowHeightAdjustmentProperty) - verticalEdges;
         double factsY = stacked ? band.Height + textInset : textInset;
         _facts.Measure(new Size(textWidth, double.PositiveInfinity));
         _factsSlot = new Rect(textX, factsY, textWidth, _facts.DesiredSize.Height);

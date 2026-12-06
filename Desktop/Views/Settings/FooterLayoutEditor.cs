@@ -6,12 +6,14 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop;
 
@@ -153,7 +155,11 @@ internal sealed class FooterLayoutEditor : UserControl
             string id = order[index];
             string label = CommandCatalog.Label(id);
             bool pinned = !MainPageOrder.CanHideFromFooter(id);
-            var row = new Grid { Tag = id, ColumnDefinitions = new ColumnDefinitions("*,*,Auto,Auto,Auto"), ColumnSpacing = Space(8), MinHeight = WorkspaceMetrics.CompactRowHeight };
+            var row = new Grid
+            {
+                Tag = id, ColumnDefinitions = new ColumnDefinitions("*,*,Auto,Auto,Auto"), ColumnSpacing = Space(8),
+                [!MinHeightProperty] = new DynamicResourceExtension(DesignTokenKeys.LayoutRowHeightActive)
+            };
             row.ColumnDefinitions[1].MaxWidth = 220;
             row.Classes.Add("footer-layout-row");
             var title = new TextBlock { Name = "FooterPageLabel" + MainPageOrder.ControlStem(id), Text = label, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
