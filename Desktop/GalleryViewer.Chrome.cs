@@ -331,6 +331,7 @@ internal sealed partial class GalleryViewer
         // The video bar is a plan block (Transport); its docked host is visible only while the dock hosts it and the video is shown (the
         // transport left the player, so the player's own visibility no longer hides it).
         _dockTransportHost.IsVisible = GalleryTransportPlacement.DockRowVisible(plan.Transport, TransportHostKind, _video?.IsVisible == true);
+        if (_ratingBadgeSuppressed != RatingBadgeSuppressedByPanel) UpdateRatingIndicators(); // the panel's own rating row came or went
         RefreshLayoutMenu(); // GL3: an open layout menu shows what the plan now says (a width, mode or state change under it)
         if (focusLost) RescueChromeFocus();
     }

@@ -463,6 +463,7 @@ internal sealed partial class GalleryViewer
         bool overlay = ContextOverPicture;
         bool overlayOption = PostOverlayEffective;
         if (overlay != _contextOverPicture) { _contextOverPicture = overlay; ApplyOverlayBackgrounds(); }
+        else if (_footerSurfaceOpaque != FooterSurfaceOpaque) ApplyOverlayBackgrounds(); // the docked panel came or went under the footer
         MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body);
         _contextPanel.IsVisible = _contextOpen && !IsPictureOnlySlideshow;
         if (overlay)
@@ -504,7 +505,8 @@ internal sealed partial class GalleryViewer
         // the former literals; the literal Light value was a cool white that did not match the warm palette.
         Color tone = this.TryFindResource("Workspace.Overlay", ActualThemeVariant, out object? resource) && resource is ISolidColorBrush brush
             ? brush.Color : light ? Color.FromRgb(239, 236, 230) : Color.FromRgb(27, 30, 34);
-        var background = new SolidColorBrush(Color.FromArgb(light ? (byte)238 : (byte)232, tone.R, tone.G, tone.B));
+        _footerSurfaceOpaque = FooterSurfaceOpaque;
+        var background = new SolidColorBrush(Color.FromArgb(OverlaySurfaceAlpha(light, _footerSurfaceOpaque), tone.R, tone.G, tone.B));
         SetOverlayBackground(_chrome, OverlayControlsEffective, background);
         // V2: docked, the info line stands on the dock without a plate of its own; over the picture it keeps the translucent plate.
         _infoOverlay.Background = InfoLineBackground(OverlayControlsEffective, background);
@@ -518,6 +520,20 @@ internal sealed partial class GalleryViewer
         }
         // Deliberately never set parent Opacity: text and controls remain fully opaque.
     }
+
+    /// <summary>
+    /// Alpha of the overlay footer's surface (toolbar and info line). Translucent over the picture; opaque while the side panel stands docked
+    /// beside the picture, because the picture ends at the panel's edge and a translucent footer would show two different grounds
+    /// (the picture left of the edge, the window right of it: a seam under the panel, Tom's review 06.12.2026).
+    /// </summary>
+    internal static byte OverlaySurfaceAlpha(bool light, bool panelDocked) => panelDocked ? (byte)255 : light ? (byte)238 : (byte)232;
+
+    private bool _footerSurfaceOpaque;
+
+    /// <summary>The footer is an overlay and the side panel is docked beside the picture (open, not laid over it).</summary>
+    private bool FooterSurfaceOpaque => OverlayControlsEffective && _contextOpen && !_contextOverPicture && !IsPictureOnlySlideshow;
+
+    internal bool IsFooterSurfaceOpaque => _footerSurfaceOpaque;
 
     internal static IBrush InfoLineBackground(bool overlay, IBrush overlayBackground) => overlay ? overlayBackground : Brushes.Transparent;
 

@@ -424,10 +424,8 @@ internal sealed partial class GalleryViewer
         icon.Bind(Border.BackgroundProperty, icon.GetObservable(Avalonia.Controls.Documents.TextElement.ForegroundProperty));
         _slideshowToggle.Classes.Set("command-icon", true);
         if (_compactToolbar) { icon.Tag = signature; _slideshowToggle.Content = icon; return; }
-        StackPanel content = new() { Orientation = Orientation.Horizontal, Spacing = 4, Tag = signature };
-        content.Children.Add(icon);
-        content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-        _slideshowToggle.Content = content;
+        // A fitted label like the toolbar actions': the panel drops the words before the pager leaves the toolbar's centre.
+        _slideshowToggle.Content = new GalleryToolbarActionContent(icon, label) { Tag = signature };
     }
 
     private static void SetToggleLabel(ToggleButton button, string label)

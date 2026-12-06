@@ -23,9 +23,10 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
         if (Children.Count < 3) return size;
 
         Control right = Children[2];
-        var labels = right.GetLogicalDescendants().OfType<Button>()
-            .Where(button => button.IsEffectivelyVisible).Select(button => button.Content)
-            .OfType<GalleryToolbarActionContent>().ToArray();
+        // Every fitted label of the right region: the action buttons' contents and the labelled Layout and slideshow buttons (Tom, 06.12.2026:
+        // the pager stays on the toolbar's centre in every mode, so whatever carries a label gives it up before the pager moves).
+        var labels = right.GetLogicalDescendants().OfType<GalleryToolbarActionContent>()
+            .Where(label => label.IsEffectivelyVisible).ToArray();
         // Recover the icon-only width from either presentation. Keep pagination centred with an 8 DIP gap on each
         // side, then use the same budget on every measure so the result is independent of previous window sizes.
         double sideRoom = (availableSize.Width - Children[1].DesiredSize.Width) / 2 - RegionGap;
@@ -35,7 +36,7 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
         bool changed = false;
         foreach (var label in labels)
         {
-            bool show = labelRoom >= label.LabelWidth;
+            bool show = label.AllowLabel && labelRoom >= label.LabelWidth;
             if (show) labelRoom -= label.LabelWidth;
             if (label.ShowLabel == show) continue;
             label.ShowLabel = show;
@@ -75,7 +76,6 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
 /// </summary>
 internal sealed class GalleryToolbarActionContent : Panel
 {
-    private const double LabelGap = WorkspaceMetrics.Space4;
     private readonly TextBlock _label = new() { Classes = { "panel-action-label" }, IsHitTestVisible = false, Opacity = 0 };
 
     internal GalleryToolbarActionContent(Control icon, string text)
@@ -86,6 +86,16 @@ internal sealed class GalleryToolbarActionContent : Panel
         Children.Add(icon);
         Children.Add(_label);
     }
+
+    /// <summary>Gap between icon and label in dip (a multiple of 4).</summary>
+    internal double LabelGap { get; init; } = WorkspaceMetrics.Space4;
+    /// <summary>False while the owner wants the icon alone whatever the room (the compact toolbar); the panel never shows the label then.</summary>
+    internal bool AllowLabel
+    {
+        get => _allowLabel;
+        set { if (_allowLabel == value) return; _allowLabel = value; if (!value) ShowLabel = false; InvalidateMeasure(); }
+    }
+    private bool _allowLabel = true;
 
     internal string Text { get => _label.Text ?? string.Empty; set => _label.Text = value; }
     internal double LabelWidth { get; private set; }
