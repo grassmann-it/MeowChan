@@ -37,9 +37,25 @@ internal sealed partial class GalleryViewer
     // The media marked in the gallery (Shift+Page Down, E4): gallery state, kept while the panel closes and opens again.
     private GalleryMarks? _marks;
     private bool _tagPanelOpen;
+    private int _threadDockHeight = Config.GalleryThreadDockHeightDefault;
     internal event Action<TagId>? MediaTagFilterRequested;
     internal event Action<bool>? ThreadDockExpandedChanged;
     internal bool ThreadDockExpanded { get; set; }
+    internal int ThreadDockHeight
+    {
+        get => _threadDockHeight;
+        set
+        {
+            int height = Math.Clamp(value, Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum);
+            if (height == _threadDockHeight) return;
+            _threadDockHeight = height;
+            if (_threadDock != null)
+            {
+                _threadDock.MaximumHeight = height;
+                _tagSurface?.InvalidateMeasure();
+            }
+        }
+    }
 
     /// <summary>True while the tag panel (not the post panel) holds the slot.</summary>
     internal bool IsTagPanelOpen => _tagPanelOpen;
@@ -73,6 +89,9 @@ internal sealed partial class GalleryViewer
             if (focusField) _tagSurface?.FocusField();
             return;
         }
+        bool expandThreadSection = _focusThreadSectionOnTagPanelOpen;
+        bool focusThreadSection = focusField && expandThreadSection;
+        _focusThreadSectionOnTagPanelOpen = false;
         _marks ??= new GalleryMarks(owner.Options.MarkedMediaLimit);
         TrackThreadDockEntry(entry);
         GalleryTagPanelController controller;
@@ -88,7 +107,7 @@ internal sealed partial class GalleryViewer
             FillSuggestions = true,
             ReadSourceTags = owner.ReadSourceTags,
             WriteToken = controller.WriteToken,
-            FocusOnAttach = focusField
+            FocusOnAttach = focusField && !focusThreadSection
         };
         surface.FilterMediaByTag = MediaTagFilterRequested;
         surface.Suggestions = controller.Suggestions;
@@ -101,7 +120,7 @@ internal sealed partial class GalleryViewer
         _threadSection = new GalleryThreadTagSection(TagPanelName + "Thread");
         _threadSection.Refreshed += RefreshThreadDockSummary;
         extra.Children.Add(_threadSection);
-        _threadDock = new GalleryThreadDock();
+        _threadDock = new GalleryThreadDock { MaximumHeight = _threadDockHeight };
         _threadDock.Restored += RefreshThreadDock;
         _threadDock.Header.Click += (_, _) => ToggleThreadDock(returnToMediaField: false);
         surface.SetSidebarDock(_threadDock);
@@ -111,6 +130,7 @@ internal sealed partial class GalleryViewer
         surface.NavigationRequested += OnTagNavigationRequested;
         surface.MarksClearRequested += OnTagMarksClearRequested;
         surface.ThreadSectionRequested += OnTagThreadSectionRequested;
+        surface.CopyPreviousRequested += OnTagCopyPreviousRequested;
         controller.Suggestions.Ready += OnTagSuggestionsReady;
         if (controller.Decisions is { } decisions)
         {
@@ -131,7 +151,8 @@ internal sealed partial class GalleryViewer
         surface.LoadSourceTags();
         _tagPanelOpen = true;
         InstallGalleryStampBar(extra);
-        _threadDock.RestoreExpanded(ThreadDockExpanded);
+        if (expandThreadSection) _threadDock.SetExpanded(true);
+        else _threadDock.RestoreExpanded(ThreadDockExpanded);
         RefreshThreadDock();
         RefreshTagPanelInfo(entry);
         _filmstrip.SetTaggingViewOpen(true); // the filmstrip's "no tags yet" mark follows the tagging view
@@ -147,6 +168,7 @@ internal sealed partial class GalleryViewer
             RefreshPlaybackControls();
         }
         else SetContextOpen(true, notify: false);
+        if (focusThreadSection) FocusThreadDockTarget();
     }
 
     /// <summary>Collapses the tag panel and gives the focus back to the picture. A Tag mode stays (Q1-L); <see cref="EndFreeTagMode"/> leaves it.</summary>
@@ -179,6 +201,7 @@ internal sealed partial class GalleryViewer
             surface.NavigationRequested -= OnTagNavigationRequested;
             surface.MarksClearRequested -= OnTagMarksClearRequested;
             surface.ThreadSectionRequested -= OnTagThreadSectionRequested;
+            surface.CopyPreviousRequested -= OnTagCopyPreviousRequested;
         }
         if (controller != null)
         {
@@ -332,7 +355,7 @@ internal sealed partial class GalleryViewer
         if (_tagController is not { } controller || _tagSurface is not { } surface) return;
         if (controller.ClearMarks() == 0) return;
         RetargetForMarks(controller, surface);
-        surface.Announce(GalleryTagPanelCommands.ClearedAnnouncement());
+        surface.Announce(GalleryTagPanelCommands.ClearedAnnouncement);
         surface.FocusField();
     }
 
@@ -341,7 +364,7 @@ internal sealed partial class GalleryViewer
     {
         if (_tagController is not { } controller || _tagSurface is not { } surface) return;
         if (result.Changed) RetargetForMarks(controller, surface);
-        surface.Announce(GalleryTagPanelCommands.MarkAnnouncement(result));
+        surface.Announce(() => GalleryTagPanelCommands.MarkAnnouncement(result));
     }
 
     private void RetargetForMarks(GalleryTagPanelController controller, QuickTagSurface surface)
@@ -434,6 +457,8 @@ internal sealed partial class GalleryViewer
     // The button and the effective shortcut toggle the section independently of which field has focus.
     private void OnTagThreadSectionRequested() => ToggleThreadDock(returnToMediaField: true);
 
+    private void OnTagCopyPreviousRequested() => RequestCopyPreviousFocusTags();
+
     private void ToggleThreadDock(bool returnToMediaField)
     {
         if (_threadDock is not { } dock || _threadSection is not { } section || _tagSurface is not { } surface) return;
@@ -447,13 +472,28 @@ internal sealed partial class GalleryViewer
             if (returnToMediaField) surface.FocusFieldWithoutScrolling();
             else dock.Header.Focus();
         }
-        else if (section.Input.IsEnabled)
+        else FocusThreadDockTarget();
+    }
+
+    private void FocusThreadDockTarget()
+    {
+        if (_threadDock is not { } dock || _threadSection is not { } section) return;
+        if (!section.Input.IsEnabled) { dock.Header.Focus(); return; }
+        // The scroll content is realized on the first visible layout.
+        if (!section.Input.IsAttachedToVisualTree() || !section.Input.IsEffectivelyVisible) dock.UpdateLayout();
+        section.FocusInput();
+        var focus = TopLevel.GetTopLevel(this)?.FocusManager;
+        var previousFocus = focus?.GetFocusedElement();
+        Dispatcher.UIThread.Post(() =>
         {
-            // The scroll content is realized on the first visible layout.
-            if (!section.Input.IsAttachedToVisualTree() || !section.Input.IsEffectivelyVisible) dock.UpdateLayout();
-            section.FocusInput();
-        }
-        else dock.Header.Focus();
+            if (_tagPanelOpen && ReferenceEquals(_threadSection, section) && ReferenceEquals(_threadDock, dock)
+                && dock.IsExpanded && section.Input.IsEnabled && !section.Input.IsKeyboardFocusWithin
+                && (focus?.GetFocusedElement() is not { } current || ReferenceEquals(current, previousFocus)))
+            {
+                if (!section.Input.IsAttachedToVisualTree() || !section.Input.IsEffectivelyVisible) dock.UpdateLayout();
+                section.FocusInput();
+            }
+        }, DispatcherPriority.Input);
     }
 
     private void RefreshThreadDock()

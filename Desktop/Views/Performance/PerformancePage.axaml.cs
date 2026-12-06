@@ -44,7 +44,8 @@ public partial class PerformancePage : UserControl, IDisposable
         _pageKeyContext = KeyContextHost.Install(this, _ => "performance");
         InitializeComponent();
         _pageMargin = PerformanceContent.Margin;
-        PerformanceHelpButton.Source = () => new HelpContent(Texts.T("nav.performance"), [Texts.T("perf.footnote")], []);
+        PerformanceHelpButton.Source = () => new HelpContent(Texts.T("nav.performance"),
+            [Texts.T("perf.footnote"), Texts.T("perf.windowMaterial.help")], []);
         ToolTip.SetShowOnDisabled(ExportTsvButton, true);
         ToolTip.SetShowOnDisabled(ClearHistoryButton, true);
         ApplyIcons();
@@ -139,6 +140,7 @@ public partial class PerformancePage : UserControl, IDisposable
         PerformanceTitle.Text = Texts.T("nav.performance");
         PerformanceSubtitle.Text = Texts.T("perf.subtitle");
         RecordingTrayHintText.Text = Texts.T("perf.recording.trayNote");
+        WindowMaterialLoadHint.Text = Texts.T("perf.windowMaterial.hint");
         ExportTsvButton.Content = Texts.T("perf.export");
         CommandBindings.EnsureIconBeforeText(ExportTsvButton, "save");
         ClearHistoryButton.Content = Texts.T("perf.clear");
@@ -191,9 +193,10 @@ public partial class PerformancePage : UserControl, IDisposable
     private void ApplyEmptyValues()
     {
         RecordingSummaryText.Text = Texts.T("perf.recording.waiting");
+        WindowMaterialLoadHint.IsVisible = false;
         CpuValue.Text = MemoryRssValue.Text = MemoryHeapValue.Text = Dash;
         DiskReadValue.Text = DiskWriteValue.Text = Dash;
-        ApplyProcessDiskRead(default, false);
+        ApplyProcessDiskRead(default, false, false);
         RecheckRateValue.Text = RecheckPendingValue.Text = RecheckRoundValue.Text = RecheckBudgetValue.Text = Dash;
         WorkersCountValue.Text = WorkersRamValue.Text = DownloadsActiveValue.Text = ThreadsProcessValue.Text = Dash;
         CpuPeakDetail.Text = MemoryPeakRssDetail.Text = MemoryGcDetail.Text = DiskPeakDetail.Text = string.Empty;
@@ -238,6 +241,7 @@ public partial class PerformancePage : UserControl, IDisposable
         if (!snapshot.HasBaseline)
         {
             ApplyEmptyValues();
+            ApplyActionStates(snapshot.CanExport, snapshot.SampleCount > 0 || snapshot.CompletedMinutesCount > 0);
             ApplyAxisSpan(span);
             return;
         }
@@ -254,6 +258,7 @@ public partial class PerformancePage : UserControl, IDisposable
             PerformanceUnits.Duration(latest.UptimeSeconds));
 
         // 1. CPU
+        WindowMaterialLoadHint.IsVisible = snapshot.HasSustainedWindowMaterialLoad;
         SetText(CpuValue, snapshot.HasRates ? PerformanceUnits.Percent(latest.CpuPct) : Dash);
         SetText(CpuPeakDetail, snapshot.HasRates ? Texts.T("perf.cpu.peak", PerformanceUnits.Percent(snapshot.PeakCpuPct)) : string.Empty);
         ApplySparkline(CpuGraph, CpuScaleText, CpuAxisTop, CpuAxisHalf, "perf.cpu.title",
@@ -279,7 +284,7 @@ public partial class PerformancePage : UserControl, IDisposable
         // 3. Disk I/O per minute (Read solid + Write dashed)
         SetText(DiskReadValue, snapshot.HasRates ? PerformanceUnits.RatePerMinute(latest.DiskReadBytesPerMinute) : Dash);
         SetText(DiskWriteValue, snapshot.HasRates ? PerformanceUnits.RatePerMinute(latest.DiskWriteBytesPerMinute) : Dash);
-        ApplyProcessDiskRead(latest, snapshot.HasSustainedUnattributedDiskRead);
+        ApplyProcessDiskRead(latest, snapshot.HasRates, snapshot.HasSustainedUnattributedDiskRead);
         SetText(DiskPeakDetail, snapshot.HasRates ? Texts.T("perf.disk.peak", PerformanceUnits.RatePerMinute(snapshot.PeakDiskReadBytesPerMinute)) : string.Empty);
         ApplySparkline(DiskGraph, DiskScaleText, DiskAxisTop, DiskAxisHalf, "perf.disk.title",
             snapshot.Series.DiskReadMiBPerMin, snapshot.Series.DiskWriteMiBPerMin, snapshot.Series.Capacity,
@@ -323,23 +328,23 @@ public partial class PerformancePage : UserControl, IDisposable
         SetText(PhasesSummaryText, phasesText);
     }
 
-    private void ApplyProcessDiskRead(PerformanceLiveSample sample, bool sustained)
+    private void ApplyProcessDiskRead(PerformanceLiveSample sample, bool hasRates, bool sustained)
     {
-        string unavailable = Texts.T("perf.disk.unavailable");
+        string unavailable = hasRates ? Texts.T("perf.disk.unavailable") : Dash;
         SetText(ProcessDiskReadText, Texts.T("perf.disk.process",
-            sample.ProcessDiskReadBytesPerMinute is double read ? PerformanceUnits.RatePerMinute(read) : unavailable));
+            hasRates && sample.ProcessDiskReadBytesPerMinute is double read ? PerformanceUnits.RatePerMinute(read) : unavailable));
         SetText(UnattributedDiskReadText, Texts.T("perf.disk.unattributed",
-            sample.UnattributedDiskReadBytesPerMinute is double remainder ? PerformanceUnits.RatePerMinute(remainder) : unavailable));
+            hasRates && sample.UnattributedDiskReadBytesPerMinute is double remainder ? PerformanceUnits.RatePerMinute(remainder) : unavailable));
 
-        ProcessDiskReadSourceText.IsVisible = sample.ProcessDiskReadBytesPerMinute.HasValue;
+        ProcessDiskReadSourceText.IsVisible = hasRates && sample.ProcessDiskReadBytesPerMinute.HasValue;
         if (ProcessDiskReadSourceText.IsVisible)
         {
             bool usesTransferCounter = sample.RawProcessDiskRead?.Source is ProcessDiskReadSource.LinuxRchar or ProcessDiskReadSource.WindowsReadTransferCount;
             SetText(ProcessDiskReadSourceText, Texts.T(usesTransferCounter ? "perf.disk.source.transfer" : "perf.disk.source.storage"));
         }
 
-        UnattributedDiskReadDiagnostic.IsVisible = sustained;
-        if (sustained) SetText(UnattributedDiskReadDiagnostic, Texts.T("perf.disk.diagnostic"));
+        UnattributedDiskReadDiagnostic.IsVisible = hasRates && sustained;
+        if (UnattributedDiskReadDiagnostic.IsVisible) SetText(UnattributedDiskReadDiagnostic, Texts.T("perf.disk.diagnostic"));
     }
 
     private void ApplyVerification(PerformanceMonitorSnapshot snapshot, PerformanceLiveSample latest)
@@ -454,9 +459,9 @@ public partial class PerformancePage : UserControl, IDisposable
         string top = format(graph.Peak);
         string half = format(graph.Peak / 2.0);
         SetText(scaleText, Texts.T("perf.scale", top));
-        bool active = graph.HasActivity;
-        axisTop.IsVisible = active;
-        axisHalf.IsVisible = active;
+        // Y-axis labels stay visible when idle so every chart keeps the same left gutter.
+        axisTop.IsVisible = true;
+        axisHalf.IsVisible = true;
         SetText(axisTop, top);
         SetText(axisHalf, half);
         string graphName = Texts.T("perf.graph.name", Texts.T(metricKey), top);

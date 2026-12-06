@@ -33,11 +33,15 @@ internal sealed class VerifiedFileMemo
     internal int Count { get { lock (_gate) return _files.Count; } }
 
     internal bool IsVerified(string path, RegularProfileFileIdentity? identity, string sha256, long? changeSequence = null)
+        => FindSha256(path, identity, changeSequence) is { } verified
+            && string.Equals(verified, sha256, StringComparison.OrdinalIgnoreCase);
+
+    internal string? FindSha256(string path, RegularProfileFileIdentity? identity, long? changeSequence = null)
     {
-        if (identity is not { } current) return false;
+        if (identity is not { } current) return null;
         lock (_gate)
             return _files.TryGetValue(path, out Stamp stamp) && stamp.Identity == current && stamp.ChangeSequence == changeSequence
-                && string.Equals(stamp.Sha256, sha256, StringComparison.OrdinalIgnoreCase);
+                ? stamp.Sha256 : null;
     }
 
     internal void Remember(string path, RegularProfileFileIdentity? identity, string sha256, long? changeSequence = null)
@@ -45,6 +49,11 @@ internal sealed class VerifiedFileMemo
         if (identity is not { } current) return;
         lock (_gate)
         {
+            // A Windows handle proof includes the filesystem change sequence. A later path-only observation of the
+            // same occurrence must not downgrade it and force the next preload to hash the original again.
+            if (changeSequence is null && _files.TryGetValue(path, out Stamp existing)
+                && existing.ChangeSequence is not null && existing.Identity == current
+                && string.Equals(existing.Sha256, sha256, StringComparison.OrdinalIgnoreCase)) return;
             if (!_files.ContainsKey(path)) _order.Enqueue(path);
             _files[path] = new Stamp(current, sha256, changeSequence);
             Trim();

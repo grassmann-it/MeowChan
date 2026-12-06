@@ -30,13 +30,13 @@ internal static class AtomicJsonFile
     /// written as they are. The array is not modified.
     /// </summary>
     internal static void WriteAllUtf8(string filePath, byte[] utf8, bool backupCurrentFile, CancellationToken cancellationToken = default,
-        bool allowEquivalentWindowsAcl = false)
+        bool allowEquivalentWindowsAcl = false, Action? checkAuthority = null)
     {
         ArgumentNullException.ThrowIfNull(utf8);
         cancellationToken.ThrowIfCancellationRequested();
         PreviousFile previousFile = !backupCurrentFile ? PreviousFile.PreserveForRecovery
             : allowEquivalentWindowsAcl ? PreviousFile.RotateWithEquivalentAcl : PreviousFile.RotateToBackup;
-        Write(filePath, NormalizeLineEndings(utf8), previousFile, useFixedStage: false, checkAuthority: null, cancellationToken);
+        Write(filePath, NormalizeLineEndings(utf8), previousFile, useFixedStage: false, checkAuthority, cancellationToken);
     }
 
     internal static byte[] NormalizeLineEndings(byte[] utf8)
@@ -112,6 +112,11 @@ internal static class AtomicJsonFile
             // through to a platform-specific create/move error (and never exposes
             // that error's private path).
             bool destinationExists = File.Exists(filePath) || IsReparsePoint(filePath);
+            if (!useFixedStage && checkAuthority != null)
+            {
+                checkAuthority();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             if (useFixedStage)
             {
                 if (IsReparsePoint(filePath)) throw new IOException("The profile store needs a regular destination.");
@@ -201,7 +206,10 @@ internal static class AtomicJsonFile
         if (IsDanglingSymbolicLink(filePath))
             return PreserveDanglingLink(filePath);
         string preservedPath = $"{filePath}.corrupt-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}";
+        // Keep native copy semantics for recovery evidence (metadata, permissions and links).
         File.Copy(filePath, preservedPath, overwrite: false);
+        if (RegularProfileFile.TryGetIdentity(preservedPath) is { } copied)
+            RegularProfileFile.CountLocalDiskRead(copied.Size);
         return preservedPath;
     }
 

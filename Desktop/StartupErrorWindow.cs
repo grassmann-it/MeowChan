@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using System;
+using System.Threading.Tasks;
 
 namespace MeowChan.Desktop;
 
@@ -21,6 +22,12 @@ public sealed class StartupErrorWindow : Window
     private readonly SelectableTextBlock _detail;
     private readonly Button _copyButton;
     private readonly Button _exitButton;
+    private readonly Button _openProfileButton;
+    private readonly Button _openLogButton;
+    private readonly Func<string, Task> _openFolder;
+    private readonly string? _profileDirectory;
+    private readonly string? _logDirectory;
+    private bool _folderActionInProgress;
     private readonly TextBlock _copyStatus;
     private readonly Func<IClipboard?> _getClipboard;
     private string? _copyStatusKey;
@@ -29,8 +36,14 @@ public sealed class StartupErrorWindow : Window
 
     public StartupErrorWindow(string message) : this(message, null) { }
 
-    internal StartupErrorWindow(string message, Func<IClipboard?>? getClipboard)
+    internal StartupErrorWindow(string message, Func<IClipboard?>? getClipboard) : this(message, getClipboard, null, null) { }
+
+    internal StartupErrorWindow(string message, Func<IClipboard?>? getClipboard, string? profileDirectory, string? logDirectory,
+        Func<string, Task>? openFolder = null)
     {
+        _profileDirectory = profileDirectory;
+        _logDirectory = logDirectory;
+        _openFolder = openFolder ?? ExternalLauncher.OpenAsync;
         _getClipboard = getClipboard ?? (() => Clipboard);
         // Can open before MainWindow applies the saved theme; the variant in effect now decides.
         ThemeLogo.Follow(this);
@@ -48,22 +61,28 @@ public sealed class StartupErrorWindow : Window
         };
         _detail.Classes.Add("workspace-error");
         // The failure is the window's whole subject, so it is the scrolling body rather than
-        // a capped local strip; heading and exit stay fixed around it.
+        // a capped local strip; heading and exit stay fixed around it. It is an error surface, not a plain section.
         _errorPanel = new Border
         {
             Margin = new Thickness(16, 0, 16, 16),
             Child = _detail
         };
-        _errorPanel.Classes.Add("workspace-section");
+        _errorPanel.Classes.Add("workspace-error");
         _copyButton = new Button { Name = "StartupErrorCopy" };
+        IconButtons.WithText(_copyButton, "copy");
         _copyButton.Click += CopyMessage;
+        _openProfileButton = new Button { Name = "StartupErrorOpenProfile", IsVisible = !string.IsNullOrWhiteSpace(profileDirectory) };
+        _openProfileButton.Click += (_, _) => OpenFolder(_profileDirectory);
+        _openLogButton = new Button { Name = "StartupErrorOpenLogs", IsVisible = !string.IsNullOrWhiteSpace(logDirectory) };
+        _openLogButton.Click += (_, _) => OpenFolder(_logDirectory);
         _exitButton = new Button { Name = "StartupErrorExit" };
+        _exitButton.Classes.Add("primary");
         _exitButton.Click += (_, _) => Close();
         _copyStatus = new TextBlock { Name = "StartupErrorCopyStatus", TextWrapping = TextWrapping.Wrap, IsVisible = false };
         AutomationProperties.SetLiveSetting(_copyStatus, AutomationLiveSetting.Polite);
         // No owner: keeps minimize so the error stays reachable from the taskbar. The title stands in the title bar only.
         _caption = DialogWindow.Frame(this, DialogFrame.Build(header: null, _errorPanel,
-            DialogFooter.Build(_exitButton, [_copyButton], _copyStatus)), modal: false);
+            DialogFooter.Build(_exitButton, [_copyButton, _openProfileButton, _openLogButton], _copyStatus)), modal: false);
         DialogEscape.Attach(this);
 
         // Texts has built-in English before Initialize, including for profile startup failures.
@@ -109,7 +128,36 @@ public sealed class StartupErrorWindow : Window
         AutomationProperties.SetName(_errorPanel, Title);
         AutomationProperties.SetName(_copyButton, Texts.T("command.feedback.copy-text"));
         AutomationProperties.SetName(_exitButton, Texts.T("action.exit"));
+        _openProfileButton.Content = Texts.T("startup.openProfileFolder");
+        AutomationProperties.SetName(_openProfileButton, Texts.T("startup.openProfileFolder"));
+        _openLogButton.Content = Texts.T("diagnostics.openLogFolder");
+        AutomationProperties.SetName(_openLogButton, Texts.T("diagnostics.openLogFolder"));
         ApplyCopyStatus();
+    }
+
+    private async void OpenFolder(string? path)
+    {
+        if (_folderActionInProgress || _closed || string.IsNullOrWhiteSpace(path)) return;
+        _folderActionInProgress = true;
+        string? result = null;
+        try
+        {
+            await _openFolder(path);
+        }
+        catch (Exception)
+        {
+            // The launcher can fail (no handler, missing folder). Keep the dialog usable.
+            result = "startup.openFolderFailed";
+        }
+        finally
+        {
+            _folderActionInProgress = false;
+            if (!_closed)
+            {
+                _copyStatusKey = result;
+                ApplyCopyStatus();
+            }
+        }
     }
 
     private async void CopyMessage(object? sender, RoutedEventArgs e)
@@ -145,7 +193,7 @@ public sealed class StartupErrorWindow : Window
 
     private void ApplyCopyStatus()
     {
-        _copyStatus.Classes.Set("workspace-error", _copyStatusKey == "ctxmenu.copyFailed");
+        _copyStatus.Classes.Set("workspace-error", _copyStatusKey is "ctxmenu.copyFailed" or "startup.openFolderFailed");
         _copyStatus.IsVisible = _copyStatusKey != null;
         _copyStatus.Text = _copyStatusKey is { } key ? Texts.T(key) : null;
     }

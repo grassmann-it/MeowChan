@@ -6,6 +6,7 @@
 
   <Application.Styles>
     <semi:SemiTheme Locale="en-US" />
+    <semi:ColorPickerSemiTheme />
     <semi:DataGridSemiTheme />
     <semi:UrsaSemiTheme Locale="en-US" />
     <StyleInclude Source="avares://MeowChan/Desktop/WorkspaceStyles.axaml" />

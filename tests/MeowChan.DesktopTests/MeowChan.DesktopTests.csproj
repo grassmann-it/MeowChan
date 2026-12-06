@@ -9,7 +9,8 @@
     <AvaloniaAccessUnstablePrivateApis>true</AvaloniaAccessUnstablePrivateApis>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Avalonia.Headless" Version="12.1.4" />
+    <PackageReference Include="Avalonia.Headless" Version="$(MeowChanAvaloniaVersion)" />
+    <PackageReference Include="JsonSchema.Net" Version="8.0.4" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.0.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.2" />
@@ -43,6 +44,9 @@
     <EmbeddedResource Include="LocalizationAudit/*.json"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.LocalizationAudit.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Fixtures/ReferenceThemes/*.json"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.ReferenceThemes.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Fixtures/ru-v113.json.gz" WithCulture="false" LogicalName="ru-v113.json.gz" />
     <EmbeddedResource Include="Fixtures/Booru112/*.json"
                       WithCulture="false"
@@ -65,6 +69,18 @@
     <EmbeddedResource Include="Fixtures/YtDlp/*"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.YtDlp.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Fixtures/Themes/manifest.json"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.Themes.manifest.json" />
+    <EmbeddedResource Include="Fixtures/Themes/LICENSE.tinted-theming.txt"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.Themes.LICENSE.tinted-theming.txt" />
+    <EmbeddedResource Include="Fixtures/Themes/base16/*.yaml"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.Themes.base16.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Fixtures/Themes/base24/*.yaml"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.Themes.base24.%(Filename)%(Extension)" />
     <None Include="../MeowChan.ExamplePlugins.Tests/Fixtures/dobrochan-thread.json"
           Link="Fixtures/dobrochan-thread.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />

@@ -6,9 +6,11 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -18,6 +20,9 @@ internal sealed class MediaStampBar : StackPanel
 {
     internal const string TagAll = "thread.tag-media";
     internal const string StampAll = "thread.stamp-media";
+    // One raster for the list layout: rows are InputHeight high, 4 apart, and icon, label and preview start on the column edge (the field's edge).
+    internal const double RowGap = WorkspaceMetrics.Space4;
+    internal const double RowHeight = WorkspaceMetrics.InputHeight;
 
     private readonly Button _tagAll = new();
     private readonly Button _stampAll = new();
@@ -35,7 +40,7 @@ internal sealed class MediaStampBar : StackPanel
         _keyContext = keyContext;
         _layout = layout;
         _actions = layout == MediaStampBarLayout.List
-            ? new StackPanel { Spacing = 4 }
+            ? new StackPanel { Spacing = RowGap }
             : new WrapPanel { ItemSpacing = 8, LineSpacing = 4 };
         Spacing = 4;
         AddAction(_tagAll, "TagAll", TagAll);
@@ -52,7 +57,7 @@ internal sealed class MediaStampBar : StackPanel
             _stampPreview = new TrimTipTextBlock
             {
                 Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1,
-                Margin = new Thickness(8, 0)
+                Margin = new Thickness(0)
             };
             Identify(_stampPreview, "Preview");
             Children.Add(_stampPreview);
@@ -81,7 +86,6 @@ internal sealed class MediaStampBar : StackPanel
         if (_layout == MediaStampBarLayout.List)
         {
             Present(button, CommandCatalog.IconForState(command, null));
-            button.Margin = new Thickness(0, 4, 0, 0);
         }
         _actions.Children.Insert(_actions.Children.IndexOf(_stampSelection), button);
     }
@@ -99,13 +103,16 @@ internal sealed class MediaStampBar : StackPanel
         if (_layout != MediaStampBarLayout.List) return;
         button.Classes.Add("bar-flat");
         button.Classes.Add("panel-row");
+        button.Padding = new Thickness(0, 4);
+        button.MinHeight = RowHeight;
         button.ContentTemplate = new FuncDataTemplate<object>((content, _) =>
         {
             TextBlock label = new()
             {
                 Text = content?.ToString(), Classes = { "panel-action-label", "compact-action-label" },
                 TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2,
-                LineHeight = 15, VerticalAlignment = VerticalAlignment.Center
+                VerticalAlignment = VerticalAlignment.Center,
+                [!TextBlock.LineHeightProperty] = new DynamicResourceExtension(DesignTokenKeys.TypeSmallLineHeight)
             };
             Control mark = CommandBindings.ButtonIcon(icon, 16, label, byKey: true);
             mark.VerticalAlignment = VerticalAlignment.Center;

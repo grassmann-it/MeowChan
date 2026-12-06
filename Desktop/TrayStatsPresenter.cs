@@ -15,7 +15,8 @@ internal sealed record TrayStatsHost(
     Func<(bool Paused, int Active)> Downloads,
     Action<string> SetTooltip,
     Action OpenStatistics,
-    Action<Action> Post);
+    Action<Action> Post,
+    Func<string?>? ExtraStatus = null);
 
 /// <summary>
 /// Network and disk statistics in the tray tooltip and a menu shortcut or three statistics lines. The presenter owns no
@@ -36,7 +37,7 @@ internal sealed class TrayStatsPresenter : IDisposable
     private readonly bool _useStatisticsShortcut;
     private readonly NativeMenuItem[] _items;
     private bool _menuOpen;
-    private (bool Paused, int Active, bool Shown, bool ClaimHeld, string Language, bool Menu, bool Tooltip)? _state;
+    private (bool Paused, int Active, bool Shown, bool ClaimHeld, string Language, bool Menu, bool Tooltip, string? Extra)? _state;
     private long _stamp;
     private bool _disposed;
 
@@ -110,7 +111,8 @@ internal sealed class TrayStatsPresenter : IDisposable
         bool menuOn = _host.MenuEnabled();
         _claim.Update(TrayStatsClaim.Wanted(_host.Closing(), shown, tooltipOn));
         (bool paused, int active) = _host.Downloads();
-        var key = (paused, active, shown, _claim.Held, Texts.Language, menuOn, tooltipOn);
+        string? extra = _host.ExtraStatus?.Invoke();
+        var key = (paused, active, shown, _claim.Held, Texts.Language, menuOn, tooltipOn, extra);
         long now = _time.GetTimestamp();
         if (!force && key == _state && _time.GetElapsedTime(_stamp, now) < MinimumInterval) return;
         _state = key;
@@ -118,7 +120,8 @@ internal sealed class TrayStatsPresenter : IDisposable
         bool showMenuValues = !_menuOpen && menuOn && !_useStatisticsShortcut;
         TrayStatsInput state = tooltipOn || showMenuValues ? StateOf(paused, active) : default;
         if (!_menuOpen) UpdateMenu(menuOn, state);
-        _host.SetTooltip(tooltipOn ? TrayStatsModel.Tooltip(state) : TrayMenuModel.Tooltip(paused, active));
+        string baseTooltip = tooltipOn ? TrayStatsModel.Tooltip(state) : TrayMenuModel.Tooltip(paused, active);
+        _host.SetTooltip(TrayMenuModel.AppendStatus(baseTooltip, extra));
     }
 
     private void UpdateMenu(bool visible, in TrayStatsInput state)

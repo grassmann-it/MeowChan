@@ -67,6 +67,29 @@ internal static class BundledPluginCommandLine
     }
 }
 
+internal static class MinimizedStartupCommandLine
+{
+    internal const string Switch = "--minimized";
+
+    internal static string[] Extract(IReadOnlyList<string> args, out bool startMinimized)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        startMinimized = false;
+        List<string> rest = new(args.Count);
+        foreach (string arg in args)
+        {
+            if (arg != Switch)
+            {
+                rest.Add(arg);
+                continue;
+            }
+            if (startMinimized) throw new ArgumentException(Switch + " may be given only once.");
+            startMinimized = true;
+        }
+        return rest.ToArray();
+    }
+}
+
 /// <summary>Why the <c>--media-folder</c> start argument cannot be used as given.</summary>
 internal enum StartupMediaFolderProblem
 {
@@ -130,6 +153,9 @@ internal static class ProfileStartup
 {
     internal static StartupFolderSession? FolderSession { get; set; }
     internal static bool AcceptBundledPlugins { get; set; }
+    // A real lease conflict can still arise between the entry-point probe and opening the profile.
+    internal static bool TryActivationOnLockConflict { get; set; }
+    internal static bool StartMinimized { get; set; }
 
     /// <summary>Set by the app's entry point for an ordinary start; false everywhere else (tests, smokes, tools).</summary>
     internal static bool RecordsInProfileList { get; set; }

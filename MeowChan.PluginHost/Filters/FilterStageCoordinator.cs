@@ -6,6 +6,7 @@ using MeowChan.Archive;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
 using MeowChan.Http;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Runtime;
@@ -309,7 +310,11 @@ public sealed class FilterStageCoordinator : IAsyncDisposable, IOriginalMediaFil
                 await SaveJournalAsync(digest, _size, _lifetime.Token).ConfigureAwait(false);
                 Image = new FileStream(ImagePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.RandomAccess);
                 (int width, int height) dimensions;
-                try { dimensions = await ImageHeader.ReadAsync(Image, _lifetime.Token).ConfigureAwait(false); }
+                try
+                {
+                    using GalleryDiskReadStream metered = new(Image, leaveOpen: true);
+                    dimensions = await ImageHeader.ReadAsync(metered, _lifetime.Token).ConfigureAwait(false);
+                }
                 catch (Exception exception) when (exception is InvalidDataException or EndOfStreamException)
                 { throw new MediaFilterOmissionException(false, "filter_image_header", exception.Message); }
                 if ((long)dimensions.width * dimensions.height > _owner._options.MaximumDecodedPixels)

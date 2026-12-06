@@ -52,6 +52,7 @@ internal sealed class LocalTaggerModelStore
     }
 
     internal LocalTaggerModelSettings Settings { get; }
+    internal Func<IntegrityReadMeter.Scope>? MeasureVerificationReads { get; init; }
 
     internal async Task<LocalTaggerModelPreview> PreviewAsync(string manifestPath, CancellationToken token)
     {
@@ -146,7 +147,11 @@ internal sealed class LocalTaggerModelStore
         finally { _gate.Release(); }
     }
 
-    private Task<LocalTaggerModelPackage?> VerifyActiveAsync(CancellationToken token) => ReadActiveAsync(verifyWeights: true, token);
+    private async Task<LocalTaggerModelPackage?> VerifyActiveAsync(CancellationToken token)
+    {
+        using var reads = MeasureVerificationReads?.Invoke();
+        return await ReadActiveAsync(verifyWeights: true, token).ConfigureAwait(false);
+    }
 
     private async Task<LocalTaggerModelPackage?> ReadActiveAsync(bool verifyWeights, CancellationToken token)
     {
@@ -210,9 +215,13 @@ internal sealed class LocalTaggerModelStore
         long length = input.Length;
         if (length > maximum) throw new LocalTaggerModelException(issue);
         byte[] bytes = new byte[checked((int)length)];
-        await input.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
-        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
-        if (input.ReadByte() != -1) throw new LocalTaggerModelException(issue);
+        long start = input.Position;
+        try
+        {
+            await input.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+            if (input.ReadByte() != -1) throw new LocalTaggerModelException(issue);
+        }
+        finally { RegularProfileFile.CountLocalDiskRead(input.Position - start); }
         return bytes;
     }
 
@@ -231,10 +240,10 @@ internal sealed class LocalTaggerModelStore
             {
                 length += read;
                 Interlocked.Add(ref counters.DiskRead, read);
+                if (limiter != null) await limiter.ThrottleAsync(read, token).ConfigureAwait(false);
                 if (length > manifest.SizeBytes) throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
                 hash.AppendData(buffer, 0, read);
                 if (output is not null) await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-                if (limiter != null) await limiter.ThrottleAsync(read, token).ConfigureAwait(false);
             }
             if (length != manifest.SizeBytes || Convert.ToHexStringLower(hash.GetHashAndReset()) != manifest.Sha256)
                 throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);

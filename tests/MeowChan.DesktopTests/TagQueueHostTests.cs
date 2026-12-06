@@ -85,8 +85,10 @@ public sealed class TagQueueHostTests
         using var client = new HttpClient(transport, disposeHandler: false);
         await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile.Path, [new FourChanImageBoard(client)], mediaStore: store));
         await host.StartAsync().WaitAsync(deadline);
-        Assert.Equal(0L, Interlocked.Read(ref local.DiskRead) - before);
+        // Startup may read bounded profile/settings documents, but no original may start hashing.
+        Assert.InRange(Interlocked.Read(ref local.DiskRead) - before, 1L, fileBytes - 1);
         Assert.Equal(0, Volatile.Read(ref hashes));
+        Assert.False(hashing.Task.IsCompleted);
         Assert.Equal((0, count), host.AutomaticStorageProgress!.Value);
 
         using CancellationTokenSource cancel = new();

@@ -38,6 +38,10 @@ public partial class MainWindow
 
         try
         {
+            if ((indexed.BooruPostId != null || BooruMediaIdentity.IsProviderNamespace(indexed.Thread))
+                && (indexed.BooruIdentity is not { } booruIdentity
+                    || !await Task.Run(() => session.ReadLocalMediaBoundary().ReasonFor(booruIdentity) == BooruContentReason.Allowed, token))) return;
+            if (!Current()) return;
             MediaOriginalDragFile? verified = null;
             bool WorkerCurrent() => !token.IsCancellationRequested && contentGeneration == GalleryContentGeneration();
             GalleryEntry? resolvedOriginal = await Task.Run(() => MediaMenuIdentity.ResolveAsync(indexed,
@@ -55,11 +59,11 @@ public partial class MainWindow
                 return;
             }
 
-            IStorageProvider provider = StorageProvider;
+            IStorageProvider storageProvider = StorageProvider;
             // The Linux window's Avalonia fallback lazily chooses its provider on the UI context.
             using IStorageFile? file = OperatingSystem.IsLinux()
-                ? await provider.TryGetFileFromPathAsync(offer.Path)
-                : await Task.Run(() => provider.TryGetFileFromPathAsync(offer.Path), token);
+                ? await storageProvider.TryGetFileFromPathAsync(offer.Path)
+                : await Task.Run(() => storageProvider.TryGetFileFromPathAsync(offer.Path), token);
             if (!Current()) return;
             Task<bool> RegistrationCurrent(CancellationToken cancellation) =>
                 MediaOriginalDragFile.IsRegistrationCurrentAsync(session, indexed, original.Asset, cancellation);
@@ -108,7 +112,7 @@ internal readonly record struct MediaOriginalDragFile(string Path, RegularProfil
         CancellationToken token)
     {
         string path = asset.Path;
-        if (asset.Variant != "original" || !System.IO.Path.IsPathFullyQualified(path)
+        if (asset.PreviewOnly || asset.Variant != "original" || !System.IO.Path.IsPathFullyQualified(path)
             || manifest.FindById(asset.AssetId) != asset
             || RegularProfileFile.TryGetIdentity(path) is not { } before)
             return null;
@@ -134,13 +138,7 @@ internal readonly record struct MediaOriginalDragFile(string Path, RegularProfil
     internal static async Task<bool> IsRegistrationCurrentAsync(DesktopSessionHost session, MediaLibraryEntry indexed,
         MediaAssetReference asset, CancellationToken token)
     {
-        if (indexed.FolderItemId != null)
-            return (await FolderSourceMediaGallery.ResolveAsync(indexed, MediaAssetReader.OpenForPreviewAsync, token)
-                .ConfigureAwait(false))?.Asset == asset;
-        if (indexed.ImportItemId != null)
-            return (await ManualImportMediaGallery.ResolveAsync(indexed, session.ReadManualImportCatalog(),
-                MediaAssetReader.OpenForPreviewAsync, token).ConfigureAwait(false))?.Asset == asset;
-        if (indexed.BooruPostId != null)
+        if (indexed.BooruPostId != null || BooruMediaIdentity.IsProviderNamespace(indexed.Thread))
         {
             BooruCatalogSnapshot? catalog = session.ReadBooruCatalog();
             return indexed.BooruIdentity is { } identity
@@ -148,6 +146,12 @@ internal readonly record struct MediaOriginalDragFile(string Path, RegularProfil
                 && (await BooruMediaGallery.ResolveAsync(indexed, catalog, MediaAssetReader.OpenForPreviewAsync, token)
                     .ConfigureAwait(false))?.Asset == asset;
         }
+        if (indexed.FolderItemId != null)
+            return (await FolderSourceMediaGallery.ResolveAsync(indexed, MediaAssetReader.OpenForPreviewAsync, token)
+                .ConfigureAwait(false))?.Asset == asset;
+        if (indexed.ImportItemId != null)
+            return (await ManualImportMediaGallery.ResolveAsync(indexed, session.ReadManualImportCatalog(),
+                MediaAssetReader.OpenForPreviewAsync, token).ConfigureAwait(false))?.Asset == asset;
 
         string? directory = indexed.Directory;
         if (directory == null) return false;

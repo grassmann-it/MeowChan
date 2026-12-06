@@ -18,34 +18,74 @@ internal sealed record TagReviewPrivateChange(long Revision, string Fingerprint,
 }
 
 internal sealed record TagReviewOperation(Guid OperationId, long SuggestionId, TagReviewKind Kind, TagReviewStatus Status,
-    long ReviewRevision, DateTimeOffset At, Guid? Undoes = null, TagReviewPrivateChange? PrivateChange = null);
+    long ReviewRevision, DateTimeOffset At, Guid? Undoes = null, TagReviewPrivateChange? PrivateChange = null,
+    long[]? AdditionalSuggestionIds = null)
+{
+    internal IEnumerable<long> SuggestionIds()
+    {
+        yield return SuggestionId;
+        if (AdditionalSuggestionIds is not null)
+            foreach (long id in AdditionalSuggestionIds) yield return id;
+    }
+}
 
 internal sealed record TagReviewResult(TagReviewOperation Operation, TagSuggestionSnapshot Snapshot);
 
 internal sealed partial class TagSuggestionStore
 {
-    /// <summary>Accepts one visible proposal using the exact AP06 preview confirmed by the caller.</summary>
+    /// <summary>Accepts a selection for one occurrence using the exact preview confirmed by the caller.</summary>
     internal TagReviewResult AcceptReview(Guid operationId, TagRulePreview preview, CancellationToken token = default)
     {
+        using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(token);
+        return AcceptReviewAdmitted(operationId, preview, admission, token);
+    }
+
+    internal TagReviewResult AcceptReviewAdmitted(Guid operationId, TagRulePreview preview, ProfileAdmissionToken admission,
+        CancellationToken token)
+    {
         ArgumentNullException.ThrowIfNull(preview);
-        if (preview.Projections.Count != 1 || preview.Projections[0] is not { Canonical: not null,
+        if (preview.Projections.Count == 0 || preview.Projections[0] is not { Canonical: not null,
                 Input.Origin: TagRuleOrigin.Model origin } projection)
             throw new TagSuggestionStoreException(TagSuggestionStoreError.InvalidInput);
 
+        var ids = new List<long> { origin.Suggestion.Id };
+        var keys = new[] { origin.Suggestion.TagKey }.ToHashSet();
+        foreach (TagRuleProjection row in preview.Projections.Skip(1))
+        {
+            token.ThrowIfCancellationRequested();
+            if (row is not { Canonical: not null, Input.Origin: TagRuleOrigin.Model other }
+                || other.Revision != origin.Revision || row.Input.Subject != projection.Input.Subject
+                || other.Suggestion.MediaLength != origin.Suggestion.MediaLength
+                || !keys.Add(other.Suggestion.TagKey))
+                throw new TagSuggestionStoreException(TagSuggestionStoreError.InvalidInput);
+            ids.Add(other.Suggestion.Id);
+        }
         var added = preview.Changes.Select(change => change.Name).ToHashSet();
         var before = new TagReviewPrivateChange(preview.Revision, preview.Fingerprint, TagReviewTarget.From(projection.Input.Subject),
-            projection.MappedNames().Select(name => new TagReviewTag(name.Display, !added.Contains(name))).ToArray());
-        return Review(new(operationId, origin.Suggestion.Id, TagReviewKind.Accept, TagReviewStatus.Prepared,
-            origin.Revision, _clock(), PrivateChange: before), preview, token);
+            preview.Projections.SelectMany(row => row.MappedNames()).Distinct()
+                .Select(name => new TagReviewTag(name.Display, !added.Contains(name))).ToArray());
+        return ReviewAdmitted(new(operationId, origin.Suggestion.Id, TagReviewKind.Accept, TagReviewStatus.Prepared,
+            origin.Revision, _clock(), PrivateChange: before, AdditionalSuggestionIds: ids.Count == 1 ? null : ids.Skip(1).ToArray()),
+            preview, admission, token);
     }
 
     internal TagReviewResult RejectReview(Guid operationId, long suggestionId, long expectedRevision, CancellationToken token = default)
         => Review(new(operationId, suggestionId, TagReviewKind.Reject, TagReviewStatus.Prepared,
             expectedRevision, _clock()), preview: null, token);
 
+    internal TagReviewResult RejectReviewAdmitted(Guid operationId, long suggestionId, long expectedRevision,
+        ProfileAdmissionToken admission, CancellationToken token)
+        => ReviewAdmitted(new(operationId, suggestionId, TagReviewKind.Reject, TagReviewStatus.Prepared,
+            expectedRevision, _clock()), preview: null, admission, token);
+
     internal TagReviewResult UndoReview(Guid operationId, Guid decisionId, long expectedRevision, CancellationToken token = default)
         => Review(new(operationId, 0, TagReviewKind.Undo, TagReviewStatus.Prepared,
             expectedRevision, _clock(), Undoes: decisionId), preview: null, token);
+
+    internal TagReviewResult UndoReviewAdmitted(Guid operationId, Guid decisionId, long expectedRevision,
+        ProfileAdmissionToken admission, CancellationToken token)
+        => ReviewAdmitted(new(operationId, 0, TagReviewKind.Undo, TagReviewStatus.Prepared,
+            expectedRevision, _clock(), Undoes: decisionId), preview: null, admission, token);
 
     /// <summary>Reconciles a prepared operation against the private document's atomic receipt.</summary>
     internal TagSuggestionSnapshot RecoverReview(CancellationToken token = default)
@@ -78,10 +118,16 @@ internal sealed partial class TagSuggestionStore
 
     private TagReviewResult Review(TagReviewOperation request, TagRulePreview? preview, CancellationToken token)
     {
+        using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(token);
+        return ReviewAdmitted(request, preview, admission, token);
+    }
+
+    private TagReviewResult ReviewAdmitted(TagReviewOperation request, TagRulePreview? preview,
+        ProfileAdmissionToken admission, CancellationToken token)
+    {
         if (request.OperationId == Guid.Empty || request.Undoes == Guid.Empty)
             throw new TagSuggestionStoreException(TagSuggestionStoreError.InvalidInput);
 
-        using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(token);
         return _lease.RunStoreWrite(admission, () =>
         {
             TagSuggestionSnapshot disk = RecoverReviewCore(token);
@@ -120,7 +166,7 @@ internal sealed partial class TagSuggestionStore
         {
             TagReviewOperation? original = disk.Reviews.FirstOrDefault(review => review.OperationId == undo
                 && review.Status == TagReviewStatus.Completed && review.Kind is TagReviewKind.Accept or TagReviewKind.Reject);
-            if (original is null || disk.Events.LastOrDefault(review => review.SuggestionId == original.SuggestionId)?.OperationId != undo)
+            if (original is null || original.SuggestionIds().Any(id => disk.Events.LastOrDefault(review => review.SuggestionId == id)?.OperationId != undo))
                 throw new TagSuggestionStoreException(TagSuggestionStoreError.InvalidTransition);
 
             TagReviewPrivateChange? change = null;
@@ -131,14 +177,26 @@ internal sealed partial class TagSuggestionStore
                 if (!ValidPrivateChange(TagReviewKind.Undo, change, originalSuggestion, before))
                     throw new InvalidDataException("The private tag assignments are inconsistent with the journal.");
             }
-            return request with { SuggestionId = original.SuggestionId, PrivateChange = change };
+            return request with { SuggestionId = original.SuggestionId, PrivateChange = change,
+                AdditionalSuggestionIds = original.AdditionalSuggestionIds };
         }
 
-        StoredTagSuggestion? suggestion = disk.Suggestions.FirstOrDefault(value => value.Id == request.SuggestionId);
-        if (suggestion is null) throw new TagSuggestionStoreException(TagSuggestionStoreError.UnknownSuggestion);
-        if (suggestion.State != TagSuggestionState.Pending
-            || disk.Suggestions.Any(value => value.IsDecided && value.TagKey == suggestion.TagKey))
-            throw new TagSuggestionStoreException(TagSuggestionStoreError.InvalidTransition);
+        if (request.AdditionalSuggestionIds is null)
+        {
+            var single = disk.Suggestions.FirstOrDefault(value => value.Id == request.SuggestionId)
+                ?? throw new TagSuggestionStoreException(TagSuggestionStoreError.UnknownSuggestion);
+            if (single.State != TagSuggestionState.Pending || disk.Suggestions.Any(value => value.IsDecided && value.TagKey == single.TagKey))
+                throw new TagSuggestionStoreException(TagSuggestionStoreError.InvalidTransition);
+            return request;
+        }
+        var byId = disk.Suggestions.ToDictionary(value => value.Id);
+        var decided = disk.Suggestions.Where(value => value.IsDecided).Select(value => value.TagKey).ToHashSet();
+        foreach (long id in request.SuggestionIds())
+        {
+            if (!byId.TryGetValue(id, out var suggestion)) throw new TagSuggestionStoreException(TagSuggestionStoreError.UnknownSuggestion);
+            if (suggestion.State != TagSuggestionState.Pending || !decided.Add(suggestion.TagKey))
+                throw new TagSuggestionStoreException(TagSuggestionStoreError.InvalidTransition);
+        }
         return request;
     }
 
@@ -147,7 +205,7 @@ internal sealed partial class TagSuggestionStore
         if (existing.Kind != request.Kind || existing.ReviewRevision != request.ReviewRevision)
             return false;
         if (request.Undoes is { } undo) return existing.Undoes == undo;
-        if (existing.SuggestionId != request.SuggestionId) return false;
+        if (!existing.SuggestionIds().SequenceEqual(request.SuggestionIds())) return false;
         if (request.PrivateChange is not { } before) return existing.PrivateChange is null;
         return existing.PrivateChange is { } saved && saved.Revision == before.Revision && saved.Fingerprint == before.Fingerprint
             && saved.Target == before.Target && saved.Tags.SequenceEqual(before.Tags);
@@ -164,7 +222,7 @@ internal sealed partial class TagSuggestionStore
     private static Document WithReview(TagSuggestionSnapshot disk, TagReviewOperation review, TagReviewStatus status)
     {
         Document document = Document.From(disk);
-        document.Version = JournalVersion;
+        document.Version = review.AdditionalSuggestionIds is not null ? BatchJournalVersion : Math.Max(document.Version ?? FormatVersion, JournalVersion);
         document.Reviews ??= [];
         if (disk.PendingReview is not null) document.Reviews.RemoveAt(document.Reviews.Count - 1);
         document.Reviews.Add(review with { Status = status });
@@ -173,11 +231,16 @@ internal sealed partial class TagSuggestionStore
         document.Revision = checked(disk.Revision + 1);
         if (status == TagReviewStatus.Completed)
         {
-            int index = document.Suggestions.FindIndex(value => value.Id == review.SuggestionId);
-            StoredTagSuggestion suggestion = document.Suggestions[index];
+            var indices = review.AdditionalSuggestionIds is null ? null
+                : document.Suggestions.Select((value, index) => (Id: value.Id, Index: index)).ToDictionary(pair => pair.Id, pair => pair.Index);
             TagSuggestionState target = ReviewTargetState(review.Kind);
-            document.Suggestions[index] = suggestion with { State = target, DecidedAt = target == TagSuggestionState.Pending ? null : review.At };
-            document.AddEvent(suggestion.Id, suggestion.State, target, review.At, review.OperationId);
+            foreach (long id in review.SuggestionIds())
+            {
+                int index = indices is null ? document.Suggestions.FindIndex(value => value.Id == id) : indices[id];
+                StoredTagSuggestion suggestion = document.Suggestions[index];
+                document.Suggestions[index] = suggestion with { State = target, DecidedAt = target == TagSuggestionState.Pending ? null : review.At };
+                document.AddEvent(id, suggestion.State, target, review.At, review.OperationId);
+            }
         }
         return document;
     }
@@ -199,6 +262,8 @@ internal sealed partial class TagSuggestionStore
             return;
         }
         if (document.Reviews is not { Count: > 0 } reviews) throw new InvalidDataException(invalid);
+        if (document.Version == BatchJournalVersion && !reviews.Any(review => review?.AdditionalSuggestionIds is not null))
+            throw new InvalidDataException(invalid);
 
         var suggestions = document.Suggestions.ToDictionary(value => value.Id);
         Dictionary<Guid, TagReviewOperation> operations = new();
@@ -219,7 +284,7 @@ internal sealed partial class TagSuggestionStore
             {
                 if (review.Undoes is not { } undo || !operations.TryGetValue(undo, out original)
                     || original.Kind == TagReviewKind.Undo || original.Status != TagReviewStatus.Completed
-                    || original.SuggestionId != review.SuggestionId)
+                    || !original.SuggestionIds().SequenceEqual(review.SuggestionIds()))
                     throw new InvalidDataException(invalid);
             }
             else if (review.Undoes is not null) throw new InvalidDataException(invalid);
@@ -229,34 +294,44 @@ internal sealed partial class TagSuggestionStore
                 || (!needsPrivate && review.Status != TagReviewStatus.Completed)
                 || (review.PrivateChange is { } before && !ValidPrivateChange(review.Kind, before, suggestion, original?.PrivateChange)))
                 throw new InvalidDataException(invalid);
+            if (review.AdditionalSuggestionIds is { } additional)
+            {
+                if (document.Version != BatchJournalVersion || additional.Length == 0 || !needsPrivate)
+                    throw new InvalidDataException(invalid);
+                var keys = new[] { suggestion.TagKey }.ToHashSet();
+                foreach (long id in additional)
+                    if (!suggestions.TryGetValue(id, out var other) || !keys.Add(other.TagKey)
+                        || other.MediaLength != suggestion.MediaLength || !review.PrivateChange!.Target.Matches(other))
+                        throw new InvalidDataException(invalid);
+            }
             if (!operations.TryAdd(review.OperationId, review)) throw new InvalidDataException(invalid);
             previousRevision = review.ReviewRevision;
         }
 
-        HashSet<Guid> events = new();
+        var completed = reviews.Where(review => review.Status == TagReviewStatus.Completed)
+            .SelectMany(review => review.SuggestionIds().Select(id => (review.OperationId, id))).ToHashSet();
         Dictionary<long, TagSuggestionReviewEvent> latest = new();
         foreach (TagSuggestionReviewEvent item in document.Events)
         {
             latest.TryGetValue(item.SuggestionId, out TagSuggestionReviewEvent? prior);
             if (item.OperationId is { } id)
             {
-                if (!events.Add(id) || !operations.TryGetValue(id, out TagReviewOperation? review)
-                    || review.Status != TagReviewStatus.Completed || item.SuggestionId != review.SuggestionId
+                if (!completed.Remove((id, item.SuggestionId)) || !operations.TryGetValue(id, out TagReviewOperation? review)
                     || item.At != review.At || item.To != ReviewTargetState(review.Kind)
                     || !MatchesPriorDecision(review, item.From, prior, operations))
                     throw new InvalidDataException(invalid);
             }
             latest[item.SuggestionId] = item;
         }
-        if (events.Count != reviews.Count(review => review.Status == TagReviewStatus.Completed))
+        if (completed.Count != 0)
             throw new InvalidDataException(invalid);
 
-        foreach (long id in reviews.Select(review => review.SuggestionId).Distinct())
+        foreach (long id in reviews.SelectMany(review => review.SuggestionIds()).Distinct())
             if (latest.TryGetValue(id, out TagSuggestionReviewEvent? last) && last.To != suggestions[id].State)
                 throw new InvalidDataException(invalid);
         TagReviewOperation tail = reviews[^1];
         if (tail.Status == TagReviewStatus.Prepared
-            && !MatchesPriorDecision(tail, suggestions[tail.SuggestionId].State, latest.GetValueOrDefault(tail.SuggestionId), operations))
+            && tail.SuggestionIds().Any(id => !MatchesPriorDecision(tail, suggestions[id].State, latest.GetValueOrDefault(id), operations)))
             throw new InvalidDataException(invalid);
     }
 

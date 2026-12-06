@@ -24,7 +24,7 @@ namespace MeowChan.Desktop;
     Justification = "Closed cancels and disposes the token source owned by the window.")]
 internal sealed class MediaConflictsDialog : Window
 {
-    private const int PageSize = 100;
+    private const int DefaultPageSize = 100;
     private readonly Func<int, int, CancellationToken, Task<MediaConflictPage>> _list;
     private readonly Func<string, MediaConflictUserAction, CancellationToken, Task<MediaConflictActionOutcome>> _decide;
     private readonly TextBlock _status = new() { Name = "MediaConflictsStatus", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
@@ -44,6 +44,7 @@ internal sealed class MediaConflictsDialog : Window
     private readonly MediaConflictStatusBoard _statusBoard = new();
     private string? _confirming;
     private string? _confirmingPromote;
+    private readonly int _pageSize;
     private int _total;
     private bool _busy;
     private bool _hasLoaded;
@@ -53,11 +54,13 @@ internal sealed class MediaConflictsDialog : Window
     internal MediaConflictsDialog(Func<int, int, CancellationToken, Task<MediaConflictPage>> list,
         Func<string, MediaConflictUserAction, CancellationToken, Task<MediaConflictActionOutcome>> decide,
         Func<CancellationToken, Task<MeowChan.Archive.MediaReclaimSummary>>? previewReclaim = null,
-        Func<CancellationToken, Task<MeowChan.Archive.MediaReclaimSummary>>? reclaim = null)
+        Func<CancellationToken, Task<MeowChan.Archive.MediaReclaimSummary>>? reclaim = null,
+        int pageSize = DefaultPageSize)
     {
         _previewReclaim = previewReclaim; _doReclaim = reclaim;
         _list = list ?? throw new ArgumentNullException(nameof(list));
         _decide = decide ?? throw new ArgumentNullException(nameof(decide));
+        _pageSize = Math.Clamp(pageSize, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum);
         Name = "MediaConflictsDialog";
         // Modals plan MD2: a modal list dialog on the list step; the title stands in the title bar only, so there is no header.
         DialogWindow.Configure(this, DialogSize.L, modal: true);
@@ -68,21 +71,26 @@ internal sealed class MediaConflictsDialog : Window
         AutomationProperties.SetLiveSetting(_empty.Sentence!, AutomationLiveSetting.Polite);
         _more.Click += async (_, _) => await LoadAsync(append: true);
         MeowChan.Desktop.Controls.IconButtons.WithText(_more, "list");
-        _close.Click += (_, _) => Close();
+        _close.Click += (_, _) => RequestClose();
         _reclaim.Click += async (_, _) => await ReclaimAsync();
         MeowChan.Desktop.Controls.IconButtons.WithText(_reclaim, "hard-drive");
         // Body: the alternatives with their per-row Keep/Promote/Discard and More (or centered empty/loading state);
         // error strip: failure outcomes; footer: polite info status above Reclaim (leading) and Close (right-most).
         StackPanel content = new() { Spacing = WorkspaceMetrics.Space12 };
         content.Children.Add(_rows); content.Children.Add(_more);
-        Grid body = new() { Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
+        // "More" is a compact pager line under the rows, centred, not a full-width button.
+        _more.HorizontalAlignment = HorizontalAlignment.Center;
+        Grid body = new();
         body.Children.Add(content); body.Children.Add(_empty);
         bool canReclaim = _previewReclaim != null && _doReclaim != null;
         Border footer = DialogFooter.Build(_close, status: _status, statusAbove: true,
             leading: canReclaim ? new Control[] { _reclaim } : null);
-        DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
+        DialogWindow.Frame(this, DialogFrame.Build(header: null, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: true);
         Title = Texts.T("transfer.conflicts.title");
         Opened += async (_, _) => await LoadAsync(append: false);
+        // The title bar and programmatic Close() must observe the same busy guard as Escape.
+        // Cancelling Closing keeps the dialog (and its operation's token source) alive.
+        Closing += (_, e) => { if (_busy) e.Cancel = true; };
         Closed += (_, _) => { _closed = true; Texts.Changed -= OnLanguageChanged; _lifetime.Cancel(); _lifetime.Dispose(); };
         // Escape first withdraws a pending confirmation (discard, promote or reclaim), stays open while busy, then closes.
         DialogEscape.Attach(this, () =>
@@ -103,9 +111,15 @@ internal sealed class MediaConflictsDialog : Window
         if (!_closed) Render();
     });
 
+    private void RequestClose()
+    {
+        if (!_busy) Close();
+    }
+
     private void SetBusy(bool busy)
     {
         _busy = busy;
+        _close.IsEnabled = !busy;
         if (!busy) return;
         _reclaim.IsEnabled = false;
         _more.IsEnabled = false;
@@ -130,7 +144,7 @@ internal sealed class MediaConflictsDialog : Window
         try
         {
             int offset = append ? _loaded.Count : 0;
-            MediaConflictPage page = await _list(offset, PageSize, _lifetime.Token);
+            MediaConflictPage page = await _list(offset, _pageSize, _lifetime.Token);
             if (_closed) return;
             if (!append) _loaded.Clear();
             _loaded.AddRange(page.Rows);
@@ -139,7 +153,7 @@ internal sealed class MediaConflictsDialog : Window
             _readFailed = false;
             _statusBoard.ListRead(_loaded.Count);
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { return; }
         catch (Exception) { _hasLoaded = true; _readFailed = _loaded.Count == 0; _statusBoard.ListReadFailed(); }
         finally { _busy = false; }
         if (!_closed) Render();
@@ -157,7 +171,7 @@ internal sealed class MediaConflictsDialog : Window
                 _statusBoard.DecisionFailed(MediaConflictStatus.Failure(outcome == MediaConflictActionOutcome.Unavailable
                     ? "transfer.conflicts.error.promoteUnavailable" : "transfer.conflicts.error.action"));
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { return; }
         catch (Exception) { _statusBoard.DecisionFailed(MediaConflictStatus.Failure("transfer.conflicts.error.action")); }
         finally { _busy = false; _confirming = null; _confirmingPromote = null; }
         if (!_closed) await LoadAsync(append: false);
@@ -183,7 +197,7 @@ internal sealed class MediaConflictsDialog : Window
                 _statusBoard.Reclaim(MediaConflictStatus.Reclaimed(done.Bytes));
             }
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) when (_closed || _lifetime.IsCancellationRequested) { return; }
         catch (Exception) { _reclaimQuote = null; _statusBoard.Reclaim(MediaConflictStatus.Failure("transfer.conflicts.reclaim.error")); }
         finally { _busy = false; }
         if (!_closed) Render();
@@ -265,8 +279,8 @@ internal sealed class MediaConflictsDialog : Window
         actions.Children.Add(keep); actions.Children.Add(promote); actions.Children.Add(discard);
         StackPanel panel = new() { Spacing = WorkspaceMetrics.Space4 };
         panel.Children.Add(text); panel.Children.Add(actions);
-        Border border = new() { Child = panel, Padding = new Thickness(WorkspaceMetrics.Space8), Name = "MediaConflictRow" };
-        border.Classes.Add("workspace-card");
+        Border border = new() { Child = panel, Name = "MediaConflictRow" };
+        border.Classes.Add("dialog-section-card");
         return border;
     }
 

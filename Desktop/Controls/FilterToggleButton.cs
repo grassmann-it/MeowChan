@@ -78,7 +78,7 @@ public sealed class FilterToggleButton : ToggleButton
     {
         base.OnAttachedToVisualTree(e);
         if (_icon != null) return;
-        _icon = CommandBindings.NamedIcon("sliders");
+        _icon = CommandBindings.NamedIcon("filter");
         _icon.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAccessibilityView(_icon, AccessibilityView.Raw);
         _content.Children.Insert(0, _icon);

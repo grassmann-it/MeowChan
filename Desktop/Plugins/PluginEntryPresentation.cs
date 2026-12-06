@@ -17,6 +17,7 @@ internal enum PluginPendingKind { None, Build, Configuration }
 internal sealed record PluginProductionWorkerSnapshot(string PluginId, PluginWorkerSnapshot Worker)
 {
     internal string? Name { get; init; }
+    internal long RegistrationId { get; init; }
 }
 
 /// <summary>

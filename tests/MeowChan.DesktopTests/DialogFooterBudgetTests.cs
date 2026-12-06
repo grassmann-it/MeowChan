@@ -105,11 +105,7 @@ public sealed class DialogFooterBudgetTests : IDisposable
 
     private static (string Label, bool Primary)[] SavedSearchFooter() => new[]
     {
-        (CommandCatalog.Label("archive.saved-searches.save-current"), false),
         (CommandCatalog.Label("archive.saved-searches.apply"), true),
-        (CommandCatalog.Label("archive.saved-searches.rename"), false),
-        (CommandCatalog.Label("archive.saved-searches.replace"), false),
-        (CommandCatalog.Label("archive.saved-searches.delete"), false),
         (Texts.T("savedSearch.reload"), false),
         (Texts.T("savedSearch.recover"), false), // Only offered for a recoverable store, but sized for it.
         (Texts.T("savedSearch.close"), false)
@@ -124,12 +120,12 @@ public sealed class DialogFooterBudgetTests : IDisposable
             CultureInfo.InvariantCulture);
         XElement Named(string name) => markup.Descendants().Single(element => (string?)element.Attribute(x + "Name") == name);
         XElement strip = Named("DialogFrameErrorStrip").Descendants().First(element => element.Name.LocalName == "ScrollViewer");
-        // Modals plan MD3: the minimum width is the L step's, the minimum height the dialog's own (the step's is lower).
+        // R15 modal pass: list management moved out of the footer, so the dialog fits the L step's own minimum.
         Avalonia.Size step = WorkspaceMetrics.DialogMinimumSize(DialogSize.L);
         Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: true);", File.ReadAllText(Source("Desktop/Views/Collections/SavedArchiveSearchesDialog.axaml.cs")));
         Assert.Null(root.Attribute("MinWidth"));
         Assert.Null(root.Attribute("MinHeight"));
-        return (step.Width, Math.Max(step.Height, SavedArchiveSearchesDialog.MinimumHeight), Attribute(strip, "MaxHeight"), Attribute(Named("SavedSearchStatusHost"), "MaxHeight"));
+        return (step.Width, step.Height, Attribute(strip, "MaxHeight"), Attribute(Named("SavedSearchStatusHost"), "MaxHeight"));
     }
 
     [Fact]

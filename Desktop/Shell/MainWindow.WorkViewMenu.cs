@@ -185,7 +185,6 @@ public partial class MainWindow
         WorkspaceHeader.ColumnSpacing = compact ? 4 : 12;
         WorkspaceHeaderTools.Spacing = compact ? 4 : 8;
         WorkspaceWordmark.IsVisible = !compact;
-        WorkspaceVersion.IsVisible = !compact;
 
         // Theme and fullscreen already have entries in the app menu. Keep the saved-reading pair,
         // Pause and the drag area in the title bar even at the 340 DIP window minimum.

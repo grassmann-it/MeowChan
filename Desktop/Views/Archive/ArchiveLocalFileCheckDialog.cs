@@ -18,9 +18,10 @@ namespace MeowChan;
 
 internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
 {
-    private const int IssuesPerPage = 50;
+    private const int DefaultIssuesPerPage = 50;
     private readonly ResourceId _scope;
     private readonly Func<IProgress<int>, CancellationToken, Task<ArchiveLocalFileCheckResult>> _check;
+    private readonly int _issuesPerPage;
     private readonly CancellationTokenSource _cancellation = new();
     private readonly TextBlock _scopeLabel = Label("ArchiveLocalFilesScope");
     private readonly TextBlock _status = Label("ArchiveLocalFilesStatus");
@@ -43,10 +44,12 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
     internal Task Drain { get; private set; } = Task.CompletedTask;
 
     internal ArchiveLocalFileCheckDialog(ResourceId scope,
-        Func<IProgress<int>, CancellationToken, Task<ArchiveLocalFileCheckResult>> check)
+        Func<IProgress<int>, CancellationToken, Task<ArchiveLocalFileCheckResult>> check,
+        int issuesPerPage = DefaultIssuesPerPage)
     {
         _scope = scope;
         _check = check;
+        _issuesPerPage = Math.Clamp(issuesPerPage, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum);
         Name = "ArchiveLocalFileCheckDialog";
         DialogWindow.Configure(this, DialogSize.M, modal: true);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
@@ -56,11 +59,13 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         AutomationProperties.SetLiveSetting(_empty.Sentence!, AutomationLiveSetting.Polite);
         IconButtons.WithText(_previous, "chevron-left");
         IconButtons.WithText(_next, "chevron-right");
-        StackPanel header = new() { Spacing = WorkspaceMetrics.Space8, Children = { _scopeLabel, _progress, _status, _range } };
+        // The scope and the page range are quiet meta lines; the check's status stands at the left of the footer (rule 2.1).
+        foreach (TextBlock meta in new[] { _scopeLabel, _range }) { meta.Classes.Add("workspace-meta"); meta.Classes.Add("tnum"); }
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space8, Children = { _scopeLabel, _progress, _range } };
         _issueScroll.Content = _issues;
         _empty.IsVisible = false;
         Grid body = new() { Children = { _issueScroll, _empty } };
-        Border footer = DialogFooter.Build(_finish, leading: new Control[] { _previous, _next });
+        Border footer = DialogFooter.Build(_finish, status: _status, leading: new Control[] { _previous, _next });
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, fillBody: true), modal: true);
         DialogEscape.Attach(this);
         _previous.Click += (_, _) => MovePage(forward: false);
@@ -140,6 +145,9 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         bool done = _result != null || _terminalStatus != null;
         _progress.IsVisible = !done;
         _finish.Content = Texts.T(done ? "action.close" : "action.cancel");
+        // Close is the way out of a finished check (primary); while it runs, Cancel is a plain action.
+        if (done) { if (!_finish.Classes.Contains("primary")) _finish.Classes.Add("primary"); }
+        else _finish.Classes.Remove("primary");
         AutomationProperties.SetName(_finish, (string)_finish.Content);
         _finish.IsEnabled = done || !_cancellation.IsCancellationRequested;
         if (_result is not { } result)
@@ -176,13 +184,13 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         if (_closed || _result is not { } result) return;
         if (forward)
         {
-            if (_issueOffset >= result.Issues.Count - IssuesPerPage) return;
-            _issueOffset += IssuesPerPage;
+            if (_issueOffset >= result.Issues.Count - _issuesPerPage) return;
+            _issueOffset += _issuesPerPage;
         }
         else
         {
             if (_issueOffset == 0) return;
-            _issueOffset -= IssuesPerPage;
+            _issueOffset -= _issuesPerPage;
         }
 
         ShowIssuePage(result);
@@ -194,8 +202,8 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
     private void ShowIssuePage(ArchiveLocalFileCheckResult result)
     {
         int count = result.Issues.Count;
-        int end = _issueOffset + Math.Min(IssuesPerPage, count - _issueOffset);
-        _range.IsVisible = count > IssuesPerPage;
+        int end = _issueOffset + Math.Min(_issuesPerPage, count - _issueOffset);
+        _range.IsVisible = count > _issuesPerPage;
         _range.Text = _range.IsVisible ? Texts.T("archive.localCheck.page", _issueOffset + 1, end, count) : null;
         _previous.IsVisible = _next.IsVisible = _range.IsVisible;
         _previous.IsEnabled = _issueOffset > 0;

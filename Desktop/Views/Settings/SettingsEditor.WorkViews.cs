@@ -53,8 +53,13 @@ public partial class SettingsEditor
     internal bool HasUnsavedChanges => !_isClosed && (
         _downloadRootReselected || !string.Equals(DownloadPath, _config.DownloadPath, StringComparison.Ordinal)
         || (SelectedTheme is { } theme && theme.Value != _config.Theme)
+        || (SelectedWindowBorderColor is { } border && border.Value != _config.WindowBorderColor)
+        || DisableEffectsOnBatteryOrRemoteDesktop != _config.DisableEffectsOnBatteryOrRemoteDesktop
+        || WindowMaterialDraft != Desktop.WindowMaterialPreferences.FromConfig(_config)
+        || UseSystemAccent != _config.UseSystemAccent || UseSystemFont != _config.UseSystemFont
         || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))
         || NumberDraftChanged(ParallelDownloadsInput, MaxParallelDownloads, _config.MaxParallelDownloads)
+        || !PersonalAppearanceDraft.Equals(_config.PersonalAppearance)
         || _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true);
 
     private static bool NumberDraftChanged(NumericUpDown input, decimal? value, decimal confirmed) =>
@@ -126,6 +131,7 @@ public partial class SettingsEditor
         // The search reads the page as it is laid out: a group that moved in or out of its expander changes what a hit opens.
         if (structure) InvalidateSearchIndex();
         RefreshGroupHeaders();
+        RefreshModifiedFilter();
     }
 
     // Direct groups put their content straight into the page; collapsed ones wrap it in the expander again.

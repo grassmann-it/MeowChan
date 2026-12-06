@@ -6,7 +6,7 @@ using MeowChan.Tags;
 
 namespace MeowChan.PluginRuntime.Tests;
 
-public sealed class TaggerContractRunnerTests : IDisposable
+public sealed partial class TaggerContractRunnerTests : IDisposable
 {
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("meowchan-tagger-runner-");
     private readonly ProfileLease _lease;

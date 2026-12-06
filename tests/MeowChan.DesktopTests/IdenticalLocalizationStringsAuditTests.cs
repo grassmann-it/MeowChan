@@ -11,19 +11,22 @@ public sealed class IdenticalLocalizationStringsAuditTests
     private const string AllowlistResourcePrefix = "MeowChan.DesktopTests.LocalizationAudit.";
     private static readonly JsonDocumentOptions StrictJson = new() { AllowDuplicateProperties = false };
 
+    // The exact inventory of every bundled pack: entry count, texts that are exactly the English one, and the SHA-256 of those
+    // texts. Recount after every catalog change. The English catalog has its own count (see BuiltInCatalogsHaveTheAuditedInventory
+    // below); it is never a pack's count.
     private static readonly IReadOnlyDictionary<string, (int Entries, int ExactEnglish, string Digest)> Expected =
         new Dictionary<string, (int, int, string)>(StringComparer.Ordinal)
         {
-            ["cs"] = (7201, 114, "18e262bbf9995c842c4d3863fd3ab83734d86585636960d0f77cfa0205d6be2f"),
-            ["es"] = (7133, 108, "48044ec30b4dc00e143405a749f7879a41982524947d4cbe987c148f03eea8fa"),
-            ["fr"] = (7133, 146, "d2e2d8a414d2893557b928adec130ba7ccd0a911f2fd722adfa9a8a1a4bed614"),
-            ["it"] = (7139, 155, "f536e9809de1195083582747046769808effba08156bc18b5fd15f4415fe04c5"),
-            ["ja"] = (7004, 80, "60ec499c31cbca0c92b8ffeeaa7d796d0d0a8a5046924862b97d2c21f3f8a3b1"),
-            ["ko"] = (7004, 78, "5eee10c795f1e9e85b0456a9d4fbe6b6b387985e4dca551ff904af87a641ee6a"),
-            ["pl"] = (7201, 119, "92448cc9c858c0fd2da42ee900ff9d9a8dc0c2878804e2908f16ee6385c01a65"),
-            ["pt-BR"] = (7139, 165, "4b012bb7ef756bdc69417c6df8c7768e71d3ec52419425a8e0c2ca03d3e7ead4"),
-            ["ru"] = (7179, 82, "1ef682fedece7690679ffc968d21ed8fd86d770be6bee0a54202705e25a6c114"),
-            ["zh-Hans"] = (7004, 71, "458e78814b0da28bc6b0ecd932a766abb06ac9178274ed284bb6275f3321e92d"),
+            ["cs"] = (8221, 135, "e95a87b7a06a62fe352a4d86084b1f513e91f771daf51b98b15ac81ef67c201e"),
+            ["es"] = (8147, 131, "e9bf8f67a32359ba544ddd152f296cfc26b1133d63bfe5f2069cecbf66642514"),
+            ["fr"] = (8147, 171, "e18fc300753d99f39671abab8bcf92822bbd873756897b1ed78d171643a7e171"),
+            ["it"] = (8153, 177, "4cd755a566158c9787eb1717e02e95f5642818eceba54b554e6f2c267fbaa24f"),
+            ["ja"] = (8010, 92, "0c91e61806a10ee3992a3ad48f93081e9c0ddda0af727ea0954d9ec93cadc8e0"),
+            ["ko"] = (8010, 91, "af6ae66e5894e3f1fdf1522cf2dfbec783bc4448d587ab9e783699f7502726ae"),
+            ["pl"] = (8221, 139, "4935b3ec15772da6b3d754a254b69a62615700278a70dcdc08b8b5cf0ed1c683"),
+            ["pt-BR"] = (8153, 189, "ff29b270f0ec78da33d9c528648a2d0ec3b608fbfa724871d233a30325cb0936"),
+            ["ru"] = (8199, 94, "a69dd220ec77ee8fce449a1432fadadd1135adec845571596f11081511dd5184"),
+            ["zh-Hans"] = (8010, 83, "504bd9edf46dc04a622e690f62e62d8a2e2d0eb0cd00878c7d70d467a814c33c"),
         };
 
     // The provider number, unit and precision retain the same punctuation in these packs.
@@ -42,7 +45,7 @@ public sealed class IdenticalLocalizationStringsAuditTests
     [Fact]
     public void BuiltInCatalogsHaveTheAuditedInventoryAndTheSameKeys()
     {
-        Assert.Equal(7134, BuiltInCatalog.English.Count);
+        Assert.Equal(8148, BuiltInCatalog.English.Count);
         Assert.Equal(BuiltInCatalog.English.Keys.Order(StringComparer.Ordinal), BuiltInCatalog.German.Keys.Order(StringComparer.Ordinal));
     }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Gallery;
@@ -54,7 +55,8 @@ internal sealed class GalleryPreloadWindow
 /// </summary>
 internal sealed class GalleryPreloader<T> where T : class, IDisposable
 {
-    internal delegate Task<(T Bitmap, GalleryImageInfo Info)> Decoder(GalleryEntry entry, GalleryDecodeRequest request, CancellationToken token);
+    internal delegate Task<(T Bitmap, GalleryImageInfo Info)> Decoder(GalleryEntry entry, Stream verifiedSource,
+        GalleryDecodeRequest request, CancellationToken token);
 
     private readonly GalleryImageCache<T> _cache;
     private readonly Decoder _decode;
@@ -143,19 +145,48 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
                 token.ThrowIfCancellationRequested();
                 GalleryEntry entry = preloadWindow.Entries[position];
                 if (!GalleryPreload.Eligible(entry) || GalleryImageCache.KeyOf(entry) is not { } key) continue;
-                long kept = await TouchVerifiedAsync(entry, fit, token).ConfigureAwait(false);
-                if (kept >= 0) { window += kept; continue; }
-                // Farther images would not fit either: stop instead of pushing out the nearer ones.
-                if (window + viewportBytes > budget) break;
+                if (allowsMedia?.Invoke(entry) == false) continue;
+                if (window + viewportBytes > budget)
+                {
+                    // A kept bitmap can be smaller than the viewport estimate. If it cannot be
+                    // reused, stop instead of pushing out the nearer ones. No new decode here.
+                    long kept = await TouchVerifiedAsync(entry, fit, token).ConfigureAwait(false);
+                    if (kept < 0) break;
+                    window += kept;
+                    continue;
+                }
+                bool hasCandidate = _cache.HasCandidate(key, fit);
                 GalleryImageCache.FileValidity? validity = GalleryImageCache.Capture(entry, _cache.IdentityOf); // before the decode reads the file
-                if (validity == null || allowsMedia?.Invoke(entry) == false) continue;
+                if (validity == null) { _cache.InvalidateSource(key, entry.Asset.Path); continue; }
                 (T bitmap, GalleryImageInfo info) decoded;
                 try
                 {
-                    if (await GifFrameDecoder.IsAnimatedWebpAsync(entry, token).ConfigureAwait(false)) continue;
-                    decoded = await _decode(entry, fit, token).ConfigureAwait(false);
+                    // A kept bitmap needs only the stable handle proof. A cold decode still receives one buffered,
+                    // verified snapshot; a remembered handle is loaded without a second hash in that case.
+                    MediaAssetSnapshot.PreloadVerifiedRead read = await entry.Manifest.OpenPreloadVerifiedReadAsync(
+                        entry.Asset.AssetId, Config.MediaDecoderOptions.Current.ImageBytes, _cache.VerifiedFiles, requireBuffered: !hasCandidate,
+                        token).ConfigureAwait(false);
+                    using Stream verified = read.Source;
+                    // The candidate can become invalid or be evicted while verifying. A fallback decode
+                    // uses the same verified bytes, not a second pass over the original.
+                    if (!validity.IsCurrent()) continue;
+                    if (hasCandidate)
+                    {
+                        long kept = _cache.Touch(key, fit, validity);
+                        if (kept >= 0) { window += kept; continue; }
+                    }
+                    // A remembered handle carried no bytes. If its candidate disappeared meanwhile, leave the
+                    // decode to the next preload instead of reading the original a second time.
+                    if (!read.IsBuffered) continue;
+                    // No I/O or budget waits on the codec gate. The RIFF probe and Skia only seek in memory.
+                    if (GifFrameDecoder.IsAnimatedWebp(verified, token)) continue;
+                    decoded = await _decode(entry, verified, fit, token).ConfigureAwait(false);
                 }
-                catch (Exception exception) when (exception is not OperationCanceledException) { continue; }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    if (hasCandidate) _cache.InvalidateSource(key, entry.Asset.Path);
+                    continue;
+                }
                 try { token.ThrowIfCancellationRequested(); }
                 catch
                 {
@@ -163,8 +194,9 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
                     throw;
                 }
                 // A replacement during decode is not a cacheable proof. The decoder's result is not shown by the preloader.
-                if (decoded.info.Format == "APNG" || !validity.IsCurrent()) { decoded.bitmap.Dispose(); continue; }
-                GalleryImageCache.RememberVerified(_cache, validity);
+                if (decoded.info.StillFrame || !validity.IsCurrent()) { decoded.bitmap.Dispose(); continue; }
+                // The manifest reader already remembered the exact verified handle. Do not replace that stable
+                // proof with the weaker path identity captured before the open.
                 // Keep it (the lease of Add is not needed: nobody shows it yet) and let go of it.
                 T stored = _cache.Add(key, decoded.bitmap, decoded.info, validity);
                 window += _cache.BytesOf(stored);
@@ -191,7 +223,7 @@ internal static class GalleryPreload
     internal static bool Eligible(GalleryEntry entry) =>
         entry.Kind is SavedMediaKind.Image or SavedMediaKind.Unknown
         && GifFrameDecoder.AnimationFormat(entry) != SKEncodedImageFormat.Gif
-        && entry.Asset.Length <= GalleryImageDecoder.MaximumBytes;
+        && entry.Asset.Length <= Config.MediaDecoderOptions.Current.ImageBytes;
 
     /// <summary>
     /// Positions to preload, nearest first, alternating the directions while both have images left: index+1, index-1, index+2, ...

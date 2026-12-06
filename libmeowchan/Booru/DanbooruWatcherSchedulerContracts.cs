@@ -141,7 +141,8 @@ internal sealed record DanbooruWatcherSchedulerOptions
     /// provider's 1 s start spacing: one check is at most five page requests, so the default keeps a
     /// watcher at no more than five metadata requests per hour.
     /// </summary>
-    internal static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(1);
+    internal const int DefaultIntervalMinutes = 60;
+    internal static readonly TimeSpan DefaultInterval = TimeSpan.FromMinutes(DefaultIntervalMinutes);
 
     /// <summary>Minimum gap between two automatic check starts (any watchers), e.g. after app start.</summary>
     internal static readonly TimeSpan DefaultCheckStartSpacing = TimeSpan.FromSeconds(5);

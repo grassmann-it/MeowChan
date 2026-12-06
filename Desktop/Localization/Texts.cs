@@ -33,7 +33,10 @@ public static class Texts
 
     // Bound the uncompressed input before parsing, and bound the number of entries even for small files.
     internal const int MaximumPackBytes = 2 * 1024 * 1024;
-    internal const int MaximumPackKeys = 10000;
+    // Raised from 10000: cs and pl already exceeded the 75 % headroom guard (7500) at the base commit
+    // and this branch adds v2 theme/design-token texts across every pack. 12000 leaves headroom while
+    // keeping the byte ceiling unchanged as the tighter bound.
+    internal const int MaximumPackKeys = 12000;
     internal const string BundledPackResourcePrefix = "MeowChan.Desktop.Localization.Packs.";
     private static readonly CultureInfo EnglishCulture = CultureInfo.GetCultureInfo("en");
     private static readonly object Gate = new object();
@@ -377,7 +380,8 @@ public static class Texts
     private static Catalog ReadPack(string path, IReadOnlyDictionary<string, string> english)
     {
         using FileStream stream = File.OpenRead(path);
-        return ReadPack(stream, english, allowHistoricalFormats: true);
+        try { return ReadPack(stream, english, allowHistoricalFormats: true); }
+        finally { MeowChan.Persistence.RegularProfileFile.CountLocalDiskRead(stream.Position); }
     }
 
     private static Catalog ReadPack(Stream stream, IReadOnlyDictionary<string, string> english, bool allowHistoricalFormats = false)
@@ -508,7 +512,11 @@ public static class Texts
             or "booru.ui.load.NoOriginal" or "booru.ui.load.Restricted" or "booru.ui.watchers.intro"
             or "booru.ui.watchers.resetCooldown" or "booru.ui.watchers.resetCooldownHint"
             or "viewer.playback.numberHelp" or "gallery.wheelBrowse.help" or "import.done.cancelled"
-            or "settings.galleryWheel.hint" or "settings.galleryWheel.browse" or "settings.galleryWheel.zoom" => placeholders.Count == 0,
+            or "settings.galleryWheel.hint" or "settings.galleryWheel.browse" or "settings.galleryWheel.zoom"
+            or "archive.media.selection.help" or "media.selection.howTo" or "shortcuts.card.hint"
+            or "shortcuts.issue.booruTextInput" or "shortcuts.window.keysHelp" or "tags.merge.selectHint" => placeholders.Count == 0,
+        "booru.media.provider.created" => placeholders.SetEquals(["{0:g}"]),
+        "booru.media.provider.seen" => placeholders.SetEquals(["{0:g}", "{1:g}"]),
         "work.retryFailed" or "booru.ui.status.rateLimited" or "booru.ui.status.cooldown" or "booru.ui.status.pluginMismatch"
             or "booru.ui.repair.blocked" or "booru.ui.post.score" or "booru.ui.post.favorites" or "booru.ui.post.favorites.one"
             or "booru.ui.post.openTip" or "booru.media.detail.title" or "plugins.filesHint" => placeholders.SetEquals(["{0}"]),

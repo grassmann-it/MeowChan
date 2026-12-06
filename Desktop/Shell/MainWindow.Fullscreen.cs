@@ -105,6 +105,7 @@ public partial class MainWindow
         InitializeShortcutRouting();
         AddHandler(KeyDownEvent, OnShellKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnShellKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, OnShellPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         Deactivated += OnShellDeactivated;
         PositionChanged += OnShellPositionChanged;
         Resized += OnFullscreenRestoreResized;
@@ -125,6 +126,7 @@ public partial class MainWindow
         DisposeShortcutRouting();
         RemoveHandler(KeyDownEvent, OnShellKeyDown);
         RemoveHandler(KeyUpEvent, OnShellKeyUp);
+        RemoveHandler(PointerPressedEvent, OnShellPointerPressed);
         Deactivated -= OnShellDeactivated;
         PositionChanged -= OnShellPositionChanged;
         Resized -= OnFullscreenRestoreResized;
@@ -825,6 +827,9 @@ public partial class MainWindow
             e.Handled = ToggleTitleBarFocus();
     }
 
+    internal static bool EscapeBelongsToTextComposition(object? source) =>
+        MeowChan.Desktop.Controls.TextComposition.IsComposing(source);
+
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
         // A bare Alt release transfers focus. Alt-based commands keep their current focus and routing.
@@ -833,6 +838,9 @@ public partial class MainWindow
         if (ShortcutService.IsCapturing) return;
         if (e.Handled || _isClosing || !IsEnabled || HasVisibleShellDialog()) return;
         bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
+        // Every text filter, including the work-view filter, keeps Escape while its IME
+        // composition is active. Let the editor finish the composition before shell routing.
+        if (escape && EscapeBelongsToTextComposition(e.Source)) return;
         bool inDownloadSearch = IsDownloadSearchSource(e.Source);
         if (inDownloadSearch && (escape || DownloadsMatches(e, "input.focus-download-search"))
             && DownloadSearchIsComposing()) return;
@@ -875,9 +883,9 @@ public partial class MainWindow
             { _pluginsPage.CancelDiscardConfirmation(); e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Sources && _gallery == null && !_largeReaderOpen && _sourcesPage?.TryDismissMergedLayer() == true)
             { e.Handled = true; return; }
-            if (CanFocusDownloadSearch && WorkspaceInspector.IsVisible
-                && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorOpeningMedia.TryDismissKeyboardPreview(e.Source)))
-            { e.Handled = true; return; }
+            // MR-04 / BD-04: the picture preview and the opened reply belong to the dock, which takes Esc itself while the focus is
+            // inside it (preview, open post, full -> half, focus back; Esc never closes the dock). This window route closes the details panel.
+            if (_selectedPage == WorkspacePage.Downloads && DownloadsDock?.IsFocusWithinDock == true) return;
             if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible)
             {
                 // An open removal question owns the first Escape; only a plain inspector closes here.
@@ -935,6 +943,7 @@ public partial class MainWindow
         if (CanExecuteShellPowerCommand(e))
         {
             if (TryOpenCommandPaletteByKey(e)) return;
+            if (TryToggleDownloadsDockFromOutside(e)) return;
             if (ShellPageCommand(e, CanOpenBooru) is { } pageCommand)
             {
                 bool enteringMedia = pageCommand == "navigation.media" && _selectedPage != WorkspacePage.Media;

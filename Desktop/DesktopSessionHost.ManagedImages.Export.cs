@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
-using MeowChan.Gallery;
 using MeowChan.Lifecycle;
 using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
@@ -39,8 +38,7 @@ internal sealed partial class DesktopSessionHost
             await using FileStream output = new(stage, options);
             try
             {
-                using (GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(original))
-                    await (metered ?? original).CopyToAsync(output, token).ConfigureAwait(false);
+                await original.CopyToAsync(output, token).ConfigureAwait(false);
                 await output.FlushAsync(token).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
                 directory.EnsureMatches(parent);

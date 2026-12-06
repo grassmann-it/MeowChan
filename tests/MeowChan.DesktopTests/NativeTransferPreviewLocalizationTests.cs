@@ -183,6 +183,10 @@ public sealed class NativeTransferPreviewLocalizationTests : IDisposable
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["transfer.preview.source"] = ["{0}"],
+            ["transfer.preview.lastSuccessful"] = ["{0}"],
+            ["transfer.preview.readingFile"] = ["{0}"],
+            ["transfer.preview.rejectedFile"] = ["{0}"],
+            ["transfer.preview.errorFile"] = ["{0}", "{1}"],
             ["transfer.preview.summaryWithSize"] = ["{0}", "{1}", "{2}", "{3}"],
             ["transfer.preview.thread"] = ["{0}", "{1}", "{2}", "{3}", "{4}", "{5}", "{6}"],
             ["transfer.preview.originals"] = ["{0}", "{1}", "{2}", "{3}", "{4}", "{5}"],

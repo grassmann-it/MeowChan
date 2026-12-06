@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -39,6 +40,7 @@ internal sealed partial class GalleryViewer
     };
     private PanelLoan _slideshowLoan = null!;
     private bool _slideshowMenuHadFocus;
+    private long _slideshowMenuOpenRevision;
 
     /// <summary>The split control as the bar holds it: the toggle and the menu button (tests and smokes).</summary>
     internal Panel SlideshowSplit => _slideshowSplit;
@@ -47,6 +49,7 @@ internal sealed partial class GalleryViewer
     internal bool IsSlideshowMenuOpen => _slideshowFlyout.IsOpen;
     /// <summary>The control the flyout holds while it is open (the panel that sits under "⋯" otherwise).</summary>
     internal Panel SlideshowSettingsPanel => _slideshowHome;
+    internal bool IsSlideshowSettingsLent => _slideshowLoan?.IsLent == true;
 
     /// <summary>Opens or closes the slideshow settings flyout without a pointer or key (smokes and tests); false when the menu button is not on the bar.</summary>
     internal bool SetSlideshowMenuOpen(bool open)
@@ -77,9 +80,11 @@ internal sealed partial class GalleryViewer
         };
         _slideshowFlyout.Opening += (_, _) =>
         {
+            ++_slideshowMenuOpenRevision;
             _slideshowMenuHadFocus = false;
             HoldSlideshowAdvance();
             _slideshowLoan.Lend(); // the settings panel comes from "⋯" and goes back when the flyout closes
+            SetSlideshowHomeLent(true); // titled "Slideshow"; the video repeat row is no slideshow setting
             _slideshowFlyoutHost.MaxHeight = Math.Max(160, Bounds.Height - 72);
             RefreshOverflowItems(); // the captions and the rows follow the language and the state at this moment
         };
@@ -89,14 +94,13 @@ internal sealed partial class GalleryViewer
             RefreshPlaybackControls();
             _slideshowMenuButton.RaiseExpandedChanged(true);
             // The focus moves into the flyout so the keyboard continues there: the seconds when they apply, else the first usable row.
-            Dispatcher.UIThread.Post(() =>
-            {
-                Control[] rows = MenuFocusables(_slideshowHome).ToArray();
-                (rows.FirstOrDefault(row => ReferenceEquals(row, _slideshowSeconds)) ?? rows.FirstOrDefault())?.Focus(NavigationMethod.Tab);
-            }, DispatcherPriority.Loaded);
+            long openRevision = _slideshowMenuOpenRevision;
+            IInputElement? focusAtOpen = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            Dispatcher.UIThread.Post(() => FocusSlideshowMenuOnLoad(openRevision, focusAtOpen), DispatcherPriority.Loaded);
         };
         _slideshowFlyout.Closed += (_, _) =>
         {
+            ++_slideshowMenuOpenRevision;
             ReturnSlideshowHome();
             _slideshowMenuButton.RaiseExpandedChanged(false);
             RefreshPlaybackControls();
@@ -111,13 +115,47 @@ internal sealed partial class GalleryViewer
         PresentSlideshowMenu();
     }
 
+    private void FocusSlideshowMenuOnLoad(long openRevision, IInputElement? focusAtOpen)
+    {
+        if (openRevision != _slideshowMenuOpenRevision
+            || !_slideshowFlyout.IsOpen
+            || _terminalRetirement
+            || _viewerInteractionStopped
+            || !_slideshowLoan.IsLent)
+            return;
+        IInputElement? currentFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        if (!ShouldFocusSlideshowMenu(focusAtOpen, currentFocus)) return;
+        Control[] rows = MenuFocusables(_slideshowHome).ToArray();
+        (rows.FirstOrDefault(row => ReferenceEquals(row, _slideshowSeconds)) ?? rows.FirstOrDefault())?.Focus(NavigationMethod.Tab);
+    }
+
+    internal bool ShouldFocusSlideshowMenu(IInputElement? focusAtOpen, IInputElement? currentFocus)
+    {
+        if (currentFocus == null
+            || ReferenceEquals(currentFocus, focusAtOpen)
+            || ReferenceEquals(currentFocus, _slideshowMenuButton)
+            || ReferenceEquals(currentFocus, _slideshowToggle)
+            || ReferenceEquals(currentFocus, _slideshowFlyoutHost)
+            || ReferenceEquals(currentFocus, this))
+            return true;
+        if (currentFocus is Visual v
+            && (_slideshowFlyoutHost.IsVisualAncestorOf(v) || v.IsVisualAncestorOf(_slideshowFlyoutHost)))
+            return true;
+        return false;
+    }
+
     private static Control ChevronDown() => MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron();
 
-    private void ReturnSlideshowHome() => _slideshowLoan?.Return();
+    private void ReturnSlideshowHome()
+    {
+        _slideshowLoan?.Return();
+        SetSlideshowHomeLent(false);
+    }
 
     /// <summary>Closes the flyout and gives the panel back at once (the bar changed under it, or the viewer ends).</summary>
     private void CloseSlideshowMenu()
     {
+        ++_slideshowMenuOpenRevision;
         if (_slideshowFlyout == null) return;
         if (_slideshowFlyout.IsOpen) _slideshowFlyout.Hide();
         ReturnSlideshowHome();

@@ -50,12 +50,13 @@ internal sealed partial class ReaderMediaSidebar
 
     private readonly ArchiveFavoriteButton _headerFavorite = new() { Name = "ReaderMediaSidebarFavorite" };
     internal ToggleButton InfoToggle { get; } = new() { Name = "ReaderMediaSidebarInfoToggle" };
-    private readonly Border _headBar = OverlayBar("ReaderMediaSidebarHeadOverlay", VerticalAlignment.Top, new CornerRadius(4, 4, 0, 0));
-    private readonly Border _details = OverlayBar("ReaderMediaSidebarOverlay", VerticalAlignment.Bottom, new CornerRadius(0, 0, 4, 4));
+    private readonly Border _headBar = OverlayBar("ReaderMediaSidebarHeadOverlay", VerticalAlignment.Top, "Workspace.Radius.TabTop");
+    private readonly Border _details = OverlayBar("ReaderMediaSidebarOverlay", VerticalAlignment.Bottom, "Workspace.Radius.ControlBottom");
     private readonly Border _closeFace = new()
     {
         HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-        Classes = { "media-sidebar-close" }, CornerRadius = new CornerRadius(4)
+        Classes = { "media-sidebar-close" },
+        [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
     };
     internal Control Details => _details;
     private readonly DispatcherTimer _hideOverlay = new() { Interval = TimeSpan.FromMilliseconds(50) };
@@ -103,10 +104,11 @@ internal sealed partial class ReaderMediaSidebar
         RevealBars();
     }
 
-    private static Border OverlayBar(string name, VerticalAlignment alignment, CornerRadius corners) => new()
+    private static Border OverlayBar(string name, VerticalAlignment alignment, string cornersKey) => new()
     {
-        Name = name, VerticalAlignment = alignment, CornerRadius = corners, Classes = { "media-sidebar-overlay" },
-        [!BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaBarScrim")
+        Name = name, VerticalAlignment = alignment, Classes = { "media-sidebar-overlay" },
+        [!BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaBarScrim"),
+        [!CornerRadiusProperty] = new DynamicResourceExtension(cornersKey)
     };
 
     internal void ConfigureInfo(ReaderMediaPreferences preferences)

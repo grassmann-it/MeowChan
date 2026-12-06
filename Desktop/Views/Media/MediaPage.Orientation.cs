@@ -108,6 +108,7 @@ internal sealed class MediaOrientationFilter
         if (!_orientations.TryGetValue(key, out string? orientation))
         {
             // Not prefetched (a caller that matches directly): settle this one alone.
+            using var readBudget = _measureBackgroundReads?.Invoke();
             orientation = ProbeAsync(entry, key.Directory, token).GetAwaiter().GetResult();
             orientation = _orientations.GetOrAdd(key, orientation);
         }

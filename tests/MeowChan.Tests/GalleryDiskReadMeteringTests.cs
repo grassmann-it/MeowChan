@@ -185,6 +185,41 @@ public sealed class GalleryDiskReadMeteringTests
         Assert.True(Volatile.Read(ref local.DiskRead) - beforeScan >= 2L * probedBytes);
     }
 
+    [Fact]
+    public async Task FailedAudioProbeStillPaysForSuccessfulPartialReads()
+    {
+        DateTimeOffset day = new(2026, 12, 6, 0, 0, 0, TimeSpan.Zero);
+        MediaLibraryEntry entry = new(new ResourceId("s", "b", "1"), "T1", 1, day, day, "1", 1,
+            null, 0, "att-v1:" + new string('a', 64), "/media", "asset", new string('a', 64), 16, "m1",
+            "original", "1.mp4", SavedMediaKind.Video, MediaLibraryPresence.Present, false, false);
+        MediaLibrarySnapshot snapshot = new([entry], [], [], complete: true);
+        BudgetTime clock = new();
+        using var timeout = new CancellationTokenSource(TestWait.Timeout);
+        using var reads = IntegrityReadMeter.Measure(new BandwidthLimiter(1, clock));
+        var scan = MediaLibraryAudioScanner.ScanAsync(snapshot, MediaAudioMap.Empty,
+            (_, _) => Task.FromResult<Stream?>(new FailingAudioStream()), cancellationToken: timeout.Token);
+        try
+        {
+            await TestWait.UntilAsync(() => clock.TimerCount > 0 || scan.IsCompleted);
+            Assert.False(scan.IsCompleted);
+            Assert.Equal(4, reads.Bytes);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            Assert.Empty((await scan.WaitAsync(timeout.Token)).Entries);
+        }
+        finally
+        {
+            timeout.Cancel();
+            try { await scan.WaitAsync(TestWait.Timeout); }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+        }
+    }
+
+    private sealed class FailingAudioStream() : MemoryStream(new byte[16])
+    {
+        public override int Read(Span<byte> buffer) => Position == 0
+            ? base.Read(buffer[..4]) : throw new IOException("Incomplete video header.");
+    }
+
     private static string Fixture(params string[] parts)
     {
         DirectoryInfo? root = new(AppContext.BaseDirectory);

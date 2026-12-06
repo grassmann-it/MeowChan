@@ -34,6 +34,7 @@ public sealed class ShortcutEditor : UserControl
     /// <summary>Whether the card currently shows shortcut issues (conflicts, advisory warnings); they always open the group.</summary>
     internal bool HasIssues => !string.IsNullOrEmpty(_errors.Text);
     private readonly Button _open = new() { Name = "SettingsShortcutsOpen", HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _count = new() { Name = "SettingsShortcutsCount", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _changes = new() { Name = "SettingsShortcutsChanges", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errors = new() { Name = "SettingsShortcutsErrors", TextWrapping = TextWrapping.Wrap };
@@ -99,6 +100,13 @@ public sealed class ShortcutEditor : UserControl
         Session.Load(section);
     }
 
+    /// <summary>Replaces the shortcut draft with an imported section while keeping the saved baseline intact.</summary>
+    public void ImportDraft(ShortcutBindingsSection section)
+    {
+        _validationFocusRequest++;
+        Session.ImportDraft(section);
+    }
+
     /// <summary>A save of <paramref name="saved"/> finished: edits made to the draft meanwhile (here or in the window) stay pending.</summary>
     public void CommitSaved(ShortcutBindingsSection saved)
     {
@@ -153,8 +161,8 @@ public sealed class ShortcutEditor : UserControl
         AutomationProperties.SetHelpText(_singleKeys, Texts.T("settings.shortcutsEditor.singleKeys.help"));
         _open.Content = Texts.T("shortcuts.card.open");
         AutomationProperties.SetName(_open, Texts.T("shortcuts.card.open"));
-        AutomationProperties.SetHelpText(_open, Texts.T("shortcuts.card.hint"));
         foreach (var refresh in _frameTexts) refresh();
+        RefreshCardHint();
         RefreshCounts();
         ShowIssues(Session.Issues);
     }
@@ -170,11 +178,10 @@ public sealed class ShortcutEditor : UserControl
         headingRow.Children.Add(new MeowChan.Desktop.Controls.LabelHelpPanel { Spacing = 8, Children = { _heading, conflictHelp } });
         _root.Children.Add(headingRow);
         // The window button is an action row: its description at the start, the button in the control column.
-        var hint = LocalizedText(() => Texts.T("shortcuts.card.hint"));
-        hint.Classes.Add("workspace-help");
+        _hint.Classes.Add("workspace-help");
         _open.HorizontalAlignment = HorizontalAlignment.Stretch;
         _open.VerticalAlignment = VerticalAlignment.Center;
-        _root.Children.Add(SettingsRowFactory.Create(new Control[] { hint }, _open));
+        _root.Children.Add(SettingsRowFactory.Create(new Control[] { _hint }, _open));
         // The single-key switch is a yes/no row like every other one: label and description at the start, the switch at the end.
         _singleKeysLabel.Classes.Add("workspace-field-label");
         AutomationProperties.SetLabeledBy(_singleKeys, _singleKeysLabel);
@@ -197,8 +204,16 @@ public sealed class ShortcutEditor : UserControl
         _syncingSingleKeys = true;
         try { _singleKeys.IsChecked = Session.Draft.SingleKeyShortcuts; _singleKeys.IsEnabled = Session.IsEditable; }
         finally { _syncingSingleKeys = false; }
+        RefreshCardHint();
         RefreshCounts();
         ShowIssues(Session.Issues);
+    }
+
+    private void RefreshCardHint()
+    {
+        string hint = PlatformKeyNames.ShortcutsCardHint(bindings: Session.Snapshot());
+        _hint.Text = hint;
+        AutomationProperties.SetHelpText(_open, hint);
     }
 
     private void RefreshCounts()

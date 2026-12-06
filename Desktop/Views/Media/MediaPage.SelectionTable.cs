@@ -35,22 +35,21 @@ public sealed partial class MediaPage
         Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
         Button cancel = new() { Content = Texts.T("action.cancel") };
         Button copy = new() { Content = Texts.T("media.selection.copyTable.confirm"), Classes = { "primary" } };
-        TextBlock failure = new() { IsVisible = false, Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap };
+        TextBlock failure = new() { Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap };
         Window dialog = DialogWindow.Create(Texts.T("media.selection.copyTable"), DialogSize.S, modal: true, heightToContent: true);
         AutomationProperties.SetAutomationId(dialog, "MediaSelectionTablePreview");
         AutomationProperties.SetAutomationId(copy, "MediaSelectionTableCopy");
         AutomationProperties.SetLiveSetting(failure, AutomationLiveSetting.Polite);
         StackPanel preview = new()
         {
-            Margin = new Thickness(16, 0, 16, 16), Spacing = 8,
+            Spacing = WorkspaceMetrics.Space8,
             Children =
             {
-                new TextBlock { Text = string.Format(CultureInfo.CurrentCulture, Texts.T("media.selection.copyTable.preview"), rows.Length) },
-                new TextBlock { Text = string.Join(" · ", headings), TextWrapping = TextWrapping.Wrap },
-                failure
+                new TextBlock { Text = string.Format(CultureInfo.CurrentCulture, Texts.T("media.selection.copyTable.preview"), rows.Length), TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = string.Join(" · ", headings), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } }
             }
         };
-        DialogWindow.Frame(dialog, DialogFrame.Build(header: null, preview, DialogFooter.Build(copy, [cancel])), modal: true);
+        DialogWindow.Frame(dialog, DialogFrame.Build(header: null, DialogFrame.Body(preview), DialogFooter.Build(copy, [cancel]), failure), modal: true);
         dialog.Opened += (_, _) => cancel.Focus();
         DialogEscape.Attach(dialog);
         cancel.Click += (_, _) => dialog.Close();
@@ -66,7 +65,7 @@ public sealed partial class MediaPage
             }
             copy.IsEnabled = false;
             if (await MenuClipboard.CopyAsync(dialog, text, message =>
-                { failure.Text = message; failure.IsVisible = true; }))
+                { failure.Text = message; }))
             {
                 if (dialog.IsVisible) dialog.Close();
             }

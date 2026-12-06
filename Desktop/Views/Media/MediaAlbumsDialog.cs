@@ -13,6 +13,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -32,6 +33,7 @@ internal sealed class MediaAlbumsDialog : Window
     private readonly IReadOnlyList<MediaAlbumMemberKey> _selection;
     private readonly Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> _resolve;
     private readonly CancellationToken _lifetime;
+    private readonly bool _membershipOnly;
     private readonly ListBox _albums = new()
     {
         ItemTemplate = new FuncDataTemplate<SavedMediaAlbum>((item, _) => Label(item?.Name))
@@ -47,7 +49,12 @@ internal sealed class MediaAlbumsDialog : Window
     private readonly TextBlock _prompt = Label(null);
     private readonly TextBlock _memberStatus = Label(null);
     private readonly TextBox _name = new() { MaxLength = 240 };
-    private readonly StackPanel _editor = new() { Spacing = 8, IsVisible = false };
+    private readonly StackPanel _editor = new() { Spacing = 8 };
+    private readonly Border _editorCard = new() { IsVisible = false, Classes = { "dialog-section-card" } };
+    private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap, Name = "MediaAlbumsError" };
+    private readonly TextBlock _albumsHeading = new() { Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _membersHeading = new() { Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };
+    private bool _languageSubscribed;
     private readonly Button _create = IconButtons.WithText(Action("Create", "media.albums.create"), "plus");
     private readonly Button _add = IconButtons.WithText(Action("Add", "media.albums.addSelection"), "plus-circle");
     private readonly Button _albumMore = new() { Name = "MediaAlbumsMore" };
@@ -57,8 +64,9 @@ internal sealed class MediaAlbumsDialog : Window
     private readonly Button _remove = IconButtons.WithText(Action("Remove", "media.albums.remove"), "minus");
     private readonly Button _open = IconButtons.WithText(Action("Open", "media.albums.open"), "image");
     private readonly Button _filterInMedia = IconButtons.WithText(Action("FilterInMedia", "media.albums.filterInMedia"), "filter");
+    private readonly Button _reload = IconButtons.WithText(Action("Reload", "media.albums.reload"), "refresh-cw");
     private readonly Button _close = Action("Close", "action.close");
-    private readonly Button _cancel = Action("Cancel", "savedSearch.cancel");
+    private readonly Button _cancel = Action("Cancel", "action.cancel");
     private readonly Button _confirm = Action("Confirm", "settings.save");
     private MediaAlbumSnapshot? _snapshot;
     private SavedMediaAlbum? _editAlbum;
@@ -68,17 +76,20 @@ internal sealed class MediaAlbumsDialog : Window
     private IReadOnlyList<MediaAlbumMemberKey> _appendMembers = [];
     private Edit _edit;
     private bool _busy;
+    private bool _readFailed;
     private bool _updatingAlbums;
     private bool _closed;
 
     internal IReadOnlyList<SavedMediaAlbum>? LoadedAlbums => _snapshot?.Albums;
     internal bool HasOnlyLocalDraft { get; private set; }
+    internal Func<CancellationToken, Task<MediaAlbumSnapshot>>? ReadAlbumsOverride { get; set; }
 
     internal MediaAlbumsDialog(MediaAlbumStore store, IReadOnlyList<MediaAlbumMemberKey> selection,
         Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> resolve,
-        CancellationToken lifetime)
+        CancellationToken lifetime, bool membershipOnly = false)
     {
         (_store, _selection, _resolve, _lifetime) = (store, selection.ToArray(), resolve, lifetime);
+        _membershipOnly = membershipOnly;
         Title = Texts.T("media.albums.title");
         Identify(this, "Dialog", Title);
         DialogWindow.Configure(this, DialogSize.L, modal: true);
@@ -97,8 +108,10 @@ internal sealed class MediaAlbumsDialog : Window
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_memberStatus, AutomationLiveSetting.Polite);
 
-        DialogWindow.Frame(this, DialogFrame.Build(null, BuildBody(),
-            DialogFooter.Build(_confirm, [_close, _cancel, _open], status: _status, leading: [_filterInMedia]), fillBody: true), modal: true);
+        AutomationProperties.SetAutomationId(_error, _error.Name!);
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(BuildBody()),
+            DialogFooter.Build(_confirm, [_close, _cancel, _reload, _open], status: _status, leading: [_filterInMedia]),
+            errorStrip: DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
             if (_edit == Edit.None || _busy) return false;
@@ -110,6 +123,7 @@ internal sealed class MediaAlbumsDialog : Window
         _albumRowMenu = ListRowActions.AttachMenu(_albums, ComposeAlbumMenu);
         _cancel.Click += (_, _) => EndEdit();
         _close.Click += (_, _) => Close();
+        _reload.Click += async (_, _) => await ReadAsync();
         _open.Click += (_, _) => OpenGallery();
         _filterInMedia.Click += (_, _) =>
         {
@@ -126,17 +140,58 @@ internal sealed class MediaAlbumsDialog : Window
             if (!_updatingAlbums) await ResolveMembersAsync();
         };
         _members.SelectionChanged += (_, _) => RefreshActions();
+        InitializeMemberDrag();
         _members.AddHandler(InputElement.KeyDownEvent, OnOpenMemberKeyDown, RoutingStrategies.Tunnel);
         _name.TextChanged += (_, _) => RefreshActions();
         Opened += async (_, _) => await ReadAsync();
+        Texts.Changed += OnLanguageChanged;
+        _languageSubscribed = true;
         Closed += (_, _) =>
         {
+            if (_languageSubscribed) { Texts.Changed -= OnLanguageChanged; _languageSubscribed = false; }
             _closed = true;
             _resolution?.Cancel();
             _albumRowMenu.Dispose();
         };
         SetStatus(Texts.T("savedSearch.working"));
         RefreshActions();
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        if (!_closed) Localize();
+    });
+
+    private void Localize()
+    {
+        Title = Texts.T("media.albums.title");
+        AutomationProperties.SetName(this, Title);
+        _albumsHeading.Text = Texts.T("media.albums.list");
+        _membersHeading.Text = Texts.T("media.albums.members");
+        AutomationProperties.SetName(_albums, _albumsHeading.Text);
+        AutomationProperties.SetName(_members, _membersHeading.Text);
+        _name.Watermark = Texts.T("media.albums.name");
+        AutomationProperties.SetName(_name, _name.Watermark);
+        _albumsEmpty.Show(Texts.T("media.albums.empty"));
+        Relabel(_create, "media.albums.create");
+        Relabel(_add, "media.albums.addSelection");
+        Relabel(_up, "command.tagging.move-up");
+        Relabel(_down, "command.tagging.move-down");
+        Relabel(_remove, "media.albums.remove");
+        Relabel(_open, "media.albums.open");
+        Relabel(_filterInMedia, "media.albums.filterInMedia");
+        Relabel(_close, "action.close");
+        Relabel(_cancel, "action.cancel");
+        WorkspaceIcons.MakeSquare(_albumMore, WorkspaceIcons.More, Texts.T("workview.more"), Texts.T("workview.more"));
+        if (_edit == Edit.None) Relabel(_confirm, "settings.save");
+        RefreshActions();
+    }
+
+    private static void Relabel(Button button, string key)
+    {
+        string label = Texts.T(key);
+        button.Content = label;
+        AutomationProperties.SetName(button, label);
     }
 
     private void OnOpenMemberKeyDown(object? sender, KeyEventArgs e)
@@ -151,23 +206,34 @@ internal sealed class MediaAlbumsDialog : Window
     {
         _editor.Children.Add(_prompt);
         _editor.Children.Add(_name);
+        _editorCard.Child = _editor;
+        _albumsHeading.Text = Texts.T("media.albums.list");
+        _membersHeading.Text = Texts.T("media.albums.members");
         Grid lists = new() { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
-        Grid albumPane = Pane("media.albums.list", _albums, Actions(_create, _add, _albumMore), empty: _albumsEmpty);
-        Grid memberPane = Pane("media.albums.members", _members, Actions(_up, _down, _remove), _memberStatus);
+        Border albumPane = Card(Pane(_albumsHeading, _albums, Actions(_create, _add, _albumMore), empty: _albumsEmpty));
+        Border memberPane = Card(Pane(_membersHeading, _members, Actions(_up, _down, _remove), _memberStatus));
         lists.Children.Add(albumPane);
         Grid.SetColumn(memberPane, 1);
         lists.Children.Add(memberPane);
-        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8 };
         body.Children.Add(lists);
-        Grid.SetRow(_editor, 1);
-        body.Children.Add(_editor);
+        Grid.SetRow(_editorCard, 1);
+        body.Children.Add(_editorCard);
         return body;
     }
 
-    private static Grid Pane(string key, ListBox list, Control actions, TextBlock? status = null, Control? empty = null)
+    private static Border Card(Control content)
+    {
+        Border card = new() { Child = content };
+        card.Classes.Add("dialog-section-card");
+        return card;
+    }
+
+    private static Grid Pane(TextBlock heading, ListBox list, Control actions, TextBlock? status = null, Control? empty = null)
     {
         Grid pane = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 8 };
-        pane.Children.Add(Label(Texts.T(key)));
+        AutomationProperties.SetHeadingLevel(heading, 2);
+        pane.Children.Add(heading);
         Grid.SetRow(list, 1);
         pane.Children.Add(list);
         if (empty is not null)
@@ -239,18 +305,22 @@ internal sealed class MediaAlbumsDialog : Window
 
     private async Task ReadAsync()
     {
+        if (_busy || _closed || _lifetime.IsCancellationRequested || _snapshot is not null) return;
         _busy = true;
+        SetStatus(Texts.T("savedSearch.working"));
         RefreshActions();
         try
         {
-            MediaAlbumSnapshot snapshot = await _store.ReadAsync(_lifetime);
+            MediaAlbumSnapshot snapshot = await (ReadAlbumsOverride is { } read ? read(_lifetime) : _store.ReadAsync(_lifetime));
             if (_closed) return;
+            _readFailed = false;
             SetStatus(null);
             await ShowSnapshotAsync(snapshot, null);
         }
         catch (Exception error) when (IsAlbumError(error))
         {
-            if (!_closed) SetStatus(Texts.T("media.albums.failed"));
+            if (!_lifetime.IsCancellationRequested) _readFailed = true;
+            if (!_closed) SetError(Texts.T("media.albums.failed"));
         }
         finally
         {
@@ -432,6 +502,33 @@ internal sealed class MediaAlbumsDialog : Window
             album.Id, member.Key, _members.SelectedIndex + direction, focusMembers: true);
     }
 
+    private sealed record MemberDrag(MediaAlbumSnapshot Snapshot, SavedMediaAlbum Album, MediaAlbumMemberKey Key);
+
+    private bool CanDragMember => !_closed && !_busy && !_lifetime.IsCancellationRequested && _resolution is null && _edit == Edit.None;
+
+    private void InitializeMemberDrag()
+    {
+        WorkspaceDrag.Source(_members, (e, hit) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || !CanDragMember || _snapshot is not { } snapshot
+                || SelectedAlbum is not { } album || MemberAt(hit) is not { DataContext: MediaAlbumResolvedMember { Tile: { } tile } row }
+                || !MediaPage.LocalDragTile(tile)) return null;
+            return new(new MemberDrag(snapshot, album, row.Key), () => CanDragMember
+                && ReferenceEquals(_snapshot, snapshot) && ReferenceEquals(SelectedAlbum, album));
+        });
+        WorkspaceDrag.Target(_members, (value, hit) =>
+        {
+            if (!CanDragMember || value is not MemberDrag source || !ReferenceEquals(source.Snapshot, _snapshot)
+                || !ReferenceEquals(source.Album, SelectedAlbum)
+                || MemberAt(hit) is not { DataContext: MediaAlbumResolvedMember { Tile: { } tile } target } item
+                || source.Key == target.Key || !MediaPage.LocalDragTile(tile)) return null;
+            return new(item, () => OpenActions.Start(() => ChangeAsync((expected, token) =>
+                _store.MovePastAsync(expected, source.Album.Id, source.Key, target.Key, token),
+                source.Album.Id, source.Key, focusMembers: true), "media.albums.reorder"));
+        });
+        ListBoxItem? MemberAt(Visual hit) => WorkspaceDrag.Part<ListBoxItem>(hit, _members);
+    }
+
     private async Task ChangeAsync(Func<MediaAlbumSnapshot, CancellationToken, Task<MediaAlbumSnapshot>> change,
         Guid? album, MediaAlbumMemberKey? member, int fallback = 0, bool selectCreated = false, bool focusMembers = false)
     {
@@ -453,11 +550,11 @@ internal sealed class MediaAlbumsDialog : Window
         {
             if (_closed) return;
             await ShowSnapshotAsync(conflict.Snapshot, album, member, fallback);
-            if (!_closed) SetStatus(Texts.T("media.albums.conflict"));
+            if (!_closed) SetError(Texts.T("media.albums.conflict"));
         }
         catch (Exception error) when (IsAlbumError(error))
         {
-            if (!_closed) SetStatus(Texts.T("media.albums.failed"));
+            if (!_closed) SetError(Texts.T("media.albums.failed"));
         }
         finally
         {
@@ -490,11 +587,12 @@ internal sealed class MediaAlbumsDialog : Window
         bool album = ready && browsing && SelectedAlbum is not null;
         bool member = album && _resolution is null && SelectedMember is not null;
         bool empty = _snapshot is not null && _snapshot.Albums.Count == 0;
+        bool showReload = browsing && _readFailed && _snapshot is null && !_lifetime.IsCancellationRequested;
         _albumsEmpty.IsVisible = empty;
         _albums.IsVisible = !empty;
         _albums.IsEnabled = ready && browsing;
         _members.IsEnabled = album && _resolution is null;
-        _editor.IsVisible = !browsing;
+        _editorCard.IsVisible = !browsing;
         _name.IsVisible = _edit is Edit.Create or Edit.Rename;
         _name.IsEnabled = ready;
         _create.IsEnabled = ready && browsing;
@@ -515,9 +613,12 @@ internal sealed class MediaAlbumsDialog : Window
         _up.IsEnabled = member && _members.SelectedIndex > 0;
         _down.IsEnabled = member && _members.SelectedIndex < _shown.Count - 1;
         _remove.IsEnabled = member;
-        _open.IsVisible = _filterInMedia.IsVisible = _close.IsVisible = browsing;
-        _filterInMedia.IsEnabled = album;
-        _open.IsEnabled = album && _resolution is null && _canOpen;
+        _close.IsVisible = browsing;
+        _open.IsVisible = _filterInMedia.IsVisible = browsing && !_membershipOnly;
+        _filterInMedia.IsEnabled = album && !_membershipOnly;
+        _open.IsEnabled = album && _resolution is null && _canOpen && !_membershipOnly;
+        _reload.IsVisible = showReload;
+        _reload.IsEnabled = showReload && !_busy && !_closed;
         _close.IsEnabled = !_busy;
         _cancel.IsVisible = _confirm.IsVisible = !browsing;
         _cancel.IsEnabled = !_busy;
@@ -535,12 +636,21 @@ internal sealed class MediaAlbumsDialog : Window
     private void FocusAlbums()
     {
         if (_albums.IsEnabled && _albums.ItemCount > 0) _albums.Focus();
+        else if (_reload.IsVisible && _reload.IsEnabled) _reload.Focus();
         else if (_create.IsEnabled) _create.Focus();
         else if (_close.IsEnabled) _close.Focus();
     }
 
+    private void SetError(string text)
+    {
+        _status.Text = null;
+        _status.IsVisible = false;
+        _error.Text = text;
+    }
+
     private void SetStatus(string? text)
     {
+        _error.Text = null;
         _status.Text = text;
         AutomationProperties.SetName(_status, text);
         _status.IsVisible = !string.IsNullOrEmpty(text);

@@ -14,5 +14,9 @@ internal static class SettingsResetCatalog
         ("settings.reset.confirm", "Reset draft", "Entwurf zurücksetzen"),
         ("settings.reset.cancel", "Cancel", "Abbrechen"),
         ("settings.reset.done", "Defaults loaded into the draft. Save to apply them.", "Standards in den Entwurf geladen. Zum Übernehmen speichern."),
+        ("settings.modified.badge", "Modified from default", "Vom Standard abweichend"),
+        ("settings.modified.reset", "Reset", "Zurücksetzen"),
+        ("settings.modified.only", "Modified only", "Nur geänderte"),
+        ("settings.modified.empty", "All settings in this view match their defaults.", "Alle Einstellungen in dieser Ansicht entsprechen dem Standard."),
     ];
 }

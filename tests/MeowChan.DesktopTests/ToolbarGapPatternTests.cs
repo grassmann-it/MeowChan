@@ -199,7 +199,17 @@ public sealed class ToolbarGapPatternTests
     [Fact]
     public void TheGalleryModeSwitchUsesTheBarGap()
     {
-        Assert.Contains("_modeTools.Spacing = 8;", File.ReadAllText(Root("Desktop/GalleryViewer.Chrome.cs")));
+        string viewer = File.ReadAllText(Root("Desktop/GalleryViewer.cs"));
+        Assert.Contains("InitializeModeSwitch(ToolGroup(\"GalleryModeTools\", leftSide));", viewer);
+        Assert.Contains("Name = name, Classes = { \"workspace-tool-group\" }", viewer);
+        XElement styles = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
+        XElement style = Assert.Single(styles.Descendants(), element => element.Name.LocalName == "Style"
+            && ((string?)element.Attribute("Selector"))?.Contains("StackPanel.workspace-tool-group", StringComparison.Ordinal) == true
+            && element.Elements().Any(setter => (string?)setter.Attribute("Property") == "Spacing"));
+        Assert.Contains(style.Elements(), setter => (string?)setter.Attribute("Property") == "Spacing"
+            && (string?)setter.Attribute("Value") == "{StaticResource Workspace.Space.8}");
+        XElement token = Assert.Single(styles.Descendants(), element => (string?)element.Attribute(X + "Key") == "Workspace.Space.8");
+        Assert.Equal(ActionToolBarPanel.ItemGap.ToString(System.Globalization.CultureInfo.InvariantCulture), token.Value);
     }
 
     [Fact]

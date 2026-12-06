@@ -43,6 +43,8 @@ public partial class SettingsEditor
     public int MediaTagListWidthMaximum => Config.MediaTagListWidthMaximum;
     public int MediaPanelWidthMinimum => Config.MediaPanelWidthMinimum;
     public int MediaPanelWidthMaximum => Config.MediaPanelWidthMaximum;
+    public int MediaTileGapMinimum => Config.MediaTileGapMinimum;
+    public int MediaTileGapMaximum => Config.MediaTileGapMaximum;
     public int MediaPanelMinimumPageWidthMinimum => Config.MediaPanelMinimumPageWidthMinimum;
     public int MediaPanelMinimumPageWidthMaximum => Config.MediaPanelMinimumPageWidthMaximum;
 
@@ -154,6 +156,14 @@ public partial class SettingsEditor
     public string MediaPanelWidthHint => Texts.T("settings.limits.mediaPanelWidth.hint") + " " + Texts.T("settings.reader.range", Config.MediaPanelWidthMinimum, Config.MediaPanelWidthMaximum);
     public string MediaPanelWidthHelp => FieldHelp(nameof(MediaPanelWidthInput), MediaPanelWidthHint);
 
+    // UIX-13: the gap between media tiles lives in the saved media layout like the two sidebar widths.
+    private decimal? _mediaTileGap;
+    private int _initialMediaTileGap = Config.MediaTileGapDefault;
+    public decimal? MediaTileGap { get => _mediaTileGap; set => SetField(ref _mediaTileGap, value, nameof(MediaTileGap)); }
+    public string MediaTileGapLabel => Texts.T("settings.limits.mediaTileGap");
+    public string MediaTileGapHint => Texts.T("settings.limits.mediaTileGap.hint") + " " + Texts.T("settings.reader.range", Config.MediaTileGapMinimum, Config.MediaTileGapMaximum);
+    public string MediaTileGapHelp => FieldHelp(nameof(MediaTileGapInput), Texts.T("settings.unitDip") + ". " + MediaTileGapHint);
+
     private decimal? _mediaPanelMinimumPageWidth;
     public decimal? MediaPanelMinimumPageWidth { get => _mediaPanelMinimumPageWidth; set => SetField(ref _mediaPanelMinimumPageWidth, value, nameof(MediaPanelMinimumPageWidth)); }
     public string MediaPanelMinimumPageWidthLabel => Texts.T("settings.limits.mediaPanelMinimumPageWidth");
@@ -202,10 +212,13 @@ public partial class SettingsEditor
         ResetNumber(MediaTagListWidthInput, MediaTagListWidth.Value);
         MediaPanelWidth = layout.PanelWidth;
         ResetNumber(MediaPanelWidthInput, MediaPanelWidth.Value);
+        MediaTileGap = layout.TileGap;
+        ResetNumber(MediaTileGapInput, MediaTileGap.Value);
         if (captureBaseline)
         {
             _initialMediaTagListWidth = layout.TagListWidth;
             _initialMediaPanelWidth = layout.PanelWidth;
+            _initialMediaTileGap = layout.TileGap;
         }
         MediaPanelMinimumPageWidth = config.MediaPanelMinimumPageWidth;
         ResetNumber(MediaPanelMinimumPageWidthInput, MediaPanelMinimumPageWidth.Value);
@@ -229,10 +242,15 @@ public partial class SettingsEditor
         candidate.BooruPreviewCacheMiB = GetInteger(BooruPreviewCacheMiB, BooruPreviewCacheMiBLabel, Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum);
         int tagListWidth = GetInteger(MediaTagListWidth, MediaTagListWidthLabel, Config.MediaTagListWidthMinimum, Config.MediaTagListWidthMaximum);
         int panelWidth = GetInteger(MediaPanelWidth, MediaPanelWidthLabel, Config.MediaPanelWidthMinimum, Config.MediaPanelWidthMaximum);
+        int tileGap = GetInteger(MediaTileGap, MediaTileGapLabel, Config.MediaTileGapMinimum, Config.MediaTileGapMaximum);
         candidate.MediaPanelMinimumPageWidth = GetInteger(MediaPanelMinimumPageWidth, MediaPanelMinimumPageWidthLabel, Config.MediaPanelMinimumPageWidthMinimum, Config.MediaPanelMinimumPageWidthMaximum);
-        candidate.MediaLayout = (MediaPageLayout.Parse(candidate.MediaLayout, candidate.MediaBooruMode) with { TagListWidth = tagListWidth, PanelWidth = panelWidth }).Format();
+        candidate.MediaLayout = (MediaPageLayout.Parse(candidate.MediaLayout, candidate.MediaBooruMode) with
+        {
+            TagListWidth = tagListWidth, PanelWidth = panelWidth, TileGap = tileGap
+        }).Format();
         candidate.SettingsBaselineMediaTagListWidth = _initialMediaTagListWidth;
         candidate.SettingsBaselineMediaPanelWidth = _initialMediaPanelWidth;
+        candidate.SettingsBaselineMediaTileGap = _initialMediaTileGap;
         ApplyTaggingDraft(candidate);
     }
 
@@ -254,6 +272,7 @@ public partial class SettingsEditor
         yield return (BooruPreviewCacheMiBInput, BooruPreviewCacheMiB, BooruPreviewCacheMiBLabel, string.Empty, Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum, true);
         yield return (MediaTagListWidthInput, MediaTagListWidth, MediaTagListWidthLabel, string.Empty, Config.MediaTagListWidthMinimum, Config.MediaTagListWidthMaximum, true);
         yield return (MediaPanelWidthInput, MediaPanelWidth, MediaPanelWidthLabel, string.Empty, Config.MediaPanelWidthMinimum, Config.MediaPanelWidthMaximum, true);
+        yield return (MediaTileGapInput, MediaTileGap, MediaTileGapLabel, string.Empty, Config.MediaTileGapMinimum, Config.MediaTileGapMaximum, true);
         yield return (MediaPanelMinimumPageWidthInput, MediaPanelMinimumPageWidth, MediaPanelMinimumPageWidthLabel, string.Empty, Config.MediaPanelMinimumPageWidthMinimum, Config.MediaPanelMinimumPageWidthMaximum, true);
         foreach (var field in TaggingNumericFields()) yield return field;
     }
@@ -279,6 +298,7 @@ public partial class SettingsEditor
         nameof(BooruPreviewCacheMiBLabel), nameof(BooruPreviewCacheMiBHint), nameof(BooruPreviewCacheMiBHelp),
         nameof(MediaTagListWidthLabel), nameof(MediaTagListWidthHint), nameof(MediaTagListWidthHelp),
         nameof(MediaPanelWidthLabel), nameof(MediaPanelWidthHint), nameof(MediaPanelWidthHelp),
+        nameof(MediaTileGapLabel), nameof(MediaTileGapHint), nameof(MediaTileGapHelp),
         nameof(MediaPanelMinimumPageWidthLabel), nameof(MediaPanelMinimumPageWidthHint), nameof(MediaPanelMinimumPageWidthHelp),
     };
     private static readonly string[] TagQueueHelpProperties =
@@ -286,6 +306,6 @@ public partial class SettingsEditor
         nameof(TagQueueLimitHelp), nameof(TagQueueFileLimitMiBHelp), nameof(TagQueueHistoryHelp),
         nameof(TagQueueGroupLimitHelp), nameof(TagQueueGroupNameLimitHelp), nameof(TagQueueConfirmAboveHelp),
         nameof(MediaTagListTopHelp), nameof(BooruResultTagsShownHelp), nameof(BooruSearchTabsHelp), nameof(BooruSavedTabsHelp), nameof(BooruSavedResultsPerTabHelp),
-        nameof(BooruGallerySampleMiBHelp), nameof(BooruGalleryCacheMiBHelp), nameof(BooruPreviewCacheMiBHelp), nameof(MediaTagListWidthHelp), nameof(MediaPanelWidthHelp), nameof(MediaPanelMinimumPageWidthHelp),
+        nameof(BooruGallerySampleMiBHelp), nameof(BooruGalleryCacheMiBHelp), nameof(BooruPreviewCacheMiBHelp), nameof(MediaTagListWidthHelp), nameof(MediaPanelWidthHelp), nameof(MediaTileGapHelp), nameof(MediaPanelMinimumPageWidthHelp),
     };
 }

@@ -8,6 +8,7 @@ using Avalonia.Platform.Storage;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -44,7 +45,7 @@ public partial class ArchivePage
     private void InitializeTransferPreview()
     {
         _transferPreviewRouter = new(this);
-        _transferPreviewRouter.Register(new("archive.transfer-preview", this,
+        _transferPreviewRouter.RegisterOwned(new("archive.transfer-preview", this,
             () => !_ended && IsEffectivelyVisible, () => CanOpenTransferPreview,
             () => OpenActions.Start(OpenTransferPreviewAsync, "archive.transferPreview.open"), Priority: 100));
         AddHandler(KeyDownEvent, RouteTransferPreviewCommand, RoutingStrategies.Bubble);
@@ -83,6 +84,15 @@ public partial class ArchivePage
         NativeTransferImportSession? session = null;
         NativeTransferImportDialog? dialog = null;
         string? workDirectory = null;
+        void OnTransferImportCompleted(NativeTransferImportResult applied)
+        {
+            int threads = applied.ThreadsApplied > 0 ? applied.ThreadsApplied : Math.Max(1, applied.NewThreads);
+            BackgroundNotification?.Invoke(new SystemNotificationRequest(
+                SystemNotificationKind.Import,
+                Texts.T("systemNotify.import.title"),
+                Texts.T("systemNotify.import.transferBody", threads),
+                Tag: "import:transfer"));
+        }
         _transferPreviewOpening = true;
         UpdateTransferPreviewAction();
         try
@@ -103,6 +113,7 @@ public partial class ArchivePage
             });
             dialog = TransferImportDialogFactoryForTests?.Invoke(session, chooseFile)
                 ?? new NativeTransferImportDialog(session, chooseFile);
+            dialog.ImportCompleted += OnTransferImportCompleted;
             _transferImportDialog = dialog;
             _transferPreviewOpening = false;
             UpdateTransferPreviewAction();
@@ -118,6 +129,7 @@ public partial class ArchivePage
             bool retained = false;
             if (dialog != null)
             {
+                dialog.ImportCompleted -= OnTransferImportCompleted;
                 try
                 {
                     Task cleanup = dialog.TerminateAsync();
@@ -145,10 +157,13 @@ public partial class ArchivePage
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "The dialog disposes its session through TerminateAsync. The finally block disposes any session that was not transferred.")]
     private async Task OpenPreviewOnlyAsync(Window owner)
     {
         Control origin = ArchiveTransferPreview;
         NativeTransferPreviewSession? session = null;
+        NativeTransferPreviewSession? unownedSession = null;
         NativeTransferPreviewDialog? dialog = null;
         string? workDirectory = null;
         _transferPreviewOpening = true;
@@ -158,7 +173,8 @@ public partial class ArchivePage
             // A fresh operation-owned temporary root, never a package/UI path or media/profile root.
             workDirectory = CreateTransferPreviewWorkDirectory();
             TransferPreviewWorkDirectoryCreatedForTests?.Invoke(workDirectory);
-            session = new NativeTransferPreviewSession(workDirectory);
+            unownedSession = new NativeTransferPreviewSession(workDirectory);
+            session = unownedSession;
             Func<Task<string?>> chooseFile = TransferPreviewChooseFileForTests ?? (async () =>
             {
                 if (_ended || _transferPreviewDialog == null || !_transferPreviewDialog.StorageProvider.CanOpen) return null;
@@ -172,6 +188,7 @@ public partial class ArchivePage
             });
             dialog = TransferPreviewDialogFactoryForTests?.Invoke(session, chooseFile)
                 ?? new NativeTransferPreviewDialog(session, chooseFile);
+            unownedSession = null; // The dialog owns the session after construction.
             _transferPreviewDialog = dialog;
             _transferPreviewOpening = false;
             UpdateTransferPreviewAction();
@@ -196,9 +213,9 @@ public partial class ArchivePage
                 }
                 catch { retained = true; }
             }
-            else if (session != null)
+            if (unownedSession != null)
             {
-                try { await session.DisposeAsync(); }
+                try { await unownedSession.DisposeAsync(); }
                 catch { retained = true; }
             }
             if (session != null) retained |= session.Current.CleanupRetained;

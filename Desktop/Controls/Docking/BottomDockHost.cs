@@ -1,4 +1,5 @@
 using System;
+using Avalonia.Data;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -29,6 +30,9 @@ namespace MeowChan.Desktop.Controls.Docking;
 [SuppressMessage("Design", "CA1001", Justification = "CancelActiveTabLoad cancels, disposes and clears _activeTabLoad on tab switch, collapse, close and visual-tree detach.")]
 internal sealed class BottomDockHost : Decorator
 {
+    internal const string ToggleCommandId = "dock.bottom.toggle";
+    internal const string ToggleFullCommandId = "dock.bottom.toggle-full";
+
     private const int MainRow = 0, DockRow = 1;
     private readonly Grid _grid = new() { RowDefinitions = new RowDefinitions("*,0") };
     private readonly Border _mainSlot;
@@ -50,9 +54,16 @@ internal sealed class BottomDockHost : Decorator
     private Size? _viewport;
     private bool _overlayOpen;
     private bool _forceOverlay;
+    private bool _suppressed;
+    private double _minPinWidth = BottomDockPlan.MinPinWidth;
     private bool _wasOverlay;
     private Control? _lastMainFocus;
     private Control? _focusBeforeDock;
+    private IDisposable? _toggleRegistration;
+    private IDisposable? _toggleFullRegistration;
+    private readonly List<Visual> _visibilityPath = new();
+    private bool _hostVisible;
+    private DockMode? _frameMode;
 
     internal BottomDockHost()
     {
@@ -151,6 +162,8 @@ internal sealed class BottomDockHost : Decorator
 
     internal DockWish Wish => _wish;
     internal BottomDockPlan Plan { get; private set; }
+    /// <summary>Whether the host has been laid out once, so <see cref="Plan"/> describes a real viewport.</summary>
+    internal bool HasPlan => _viewport.HasValue;
     internal string? ActiveTabId => _activeTabId;
     internal IReadOnlyList<BottomDockTab> Tabs => _tabs;
     internal BottomDockTabStrip TabStrip => _tabStrip;
@@ -166,6 +179,40 @@ internal sealed class BottomDockHost : Decorator
         get => _tabStrip.HintText;
         set => _tabStrip.HintText = value;
     }
+
+    /// <summary>
+    /// The least width of this host at which the half-size dock may stay pinned. A view whose host is only a column of the
+    /// content (Downloads keeps its details panel beside it) lowers it by the width the neighbour takes (BD-04).
+    /// </summary>
+    internal double MinPinWidth
+    {
+        get => _minPinWidth;
+        set
+        {
+            double next = double.IsFinite(value) ? Math.Max(0, value) : BottomDockPlan.MinPinWidth;
+            if (_minPinWidth == next) return;
+            _minPinWidth = next;
+            ReapplyIfLaidOut();
+        }
+    }
+
+    /// <summary>
+    /// Takes the dock away without touching the remembered wish: a view that has nothing to show in it for now (Downloads on its
+    /// watcher list) lays out the main area over the full height and gets its dock back unchanged (BD-04).
+    /// </summary>
+    internal bool Suppressed
+    {
+        get => _suppressed;
+        set
+        {
+            if (_suppressed == value) return;
+            _suppressed = value;
+            _overlayOpen = false;
+            ReapplyIfLaidOut();
+        }
+    }
+
+    private DockWish EffectiveWish => _suppressed ? _wish with { Mode = DockMode.Hidden } : _wish;
 
     internal bool ForceOverlay
     {
@@ -202,7 +249,9 @@ internal sealed class BottomDockHost : Decorator
         tab.IsVisible = visible;
         string? previous = _activeTabId;
         _activeTabId = ResolveActiveTabId(_activeTabId);
-        _tabStrip.UpdateState(Plan.Placement.Mode, _activeTabId);
+        if (string.Equals(previous, _activeTabId, StringComparison.Ordinal)) _tabStrip.UpdateTabs();
+        else _tabStrip.UpdateState(Plan.Placement.Mode, _activeTabId);
+        _tabStrip.UpdateTabs();
         SyncActiveTab();
         if (!string.Equals(previous, _activeTabId, StringComparison.Ordinal) && _activeTabId != null)
             ActiveTabChanged?.Invoke(_activeTabId);
@@ -322,6 +371,7 @@ internal sealed class BottomDockHost : Decorator
         }
 
         RequestFull();
+        if (Plan.IsFull && !IsFocusWithinDock) FocusDock();
     }
 
     /// <summary>Closes a transient bottom overlay back to the rail when another overlay opens (never two overlays at once).</summary>
@@ -336,7 +386,7 @@ internal sealed class BottomDockHost : Decorator
 
     internal void RefreshActiveTab()
     {
-        if (!this.IsAttachedToVisualTree() || !_viewport.HasValue || !Plan.IsBodyOpen) return;
+        if (!_hostVisible || !_viewport.HasValue || !Plan.IsBodyOpen) return;
         BottomDockTab? active = FindVisibleTab(_activeTabId);
         if (active == null) return;
         CancelActiveTabLoad(deactivatePrevious: false);
@@ -387,21 +437,62 @@ internal sealed class BottomDockHost : Decorator
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _visibilityPath.AddRange(this.GetSelfAndVisualAncestors());
+        foreach (Visual visual in _visibilityPath) visual.PropertyChanged += OnVisibilityPathChanged;
+        _hostVisible = _visibilityPath.All(visual => visual.IsVisible);
+        if (TopLevel.GetTopLevel(this) is MainWindow shell)
+            shell.RegisterBottomDockCommands(this);
         Texts.Changed += OnLanguageChanged;
+        ShortcutService.Changed += OnShortcutBindingsChanged;
         RefreshText();
         if (_viewport is { } size) Apply(size);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        foreach (Visual visual in _visibilityPath) visual.PropertyChanged -= OnVisibilityPathChanged;
+        _visibilityPath.Clear();
+        _hostVisible = false;
+        _toggleRegistration?.Dispose();
+        _toggleRegistration = null;
+        _toggleFullRegistration?.Dispose();
+        _toggleFullRegistration = null;
+        ShortcutService.Changed -= OnShortcutBindingsChanged;
         Texts.Changed -= OnLanguageChanged;
         _grip.StopDrag();
         _overlayOpen = false;
         _focusBeforeDock = null;
         _lastMainFocus = null;
-        CancelActiveTabLoad(deactivatePrevious: true);
+        SyncActiveTab();
         SyncOverlayReveal(isOverlay: false);
         base.OnDetachedFromVisualTree(e);
+    }
+
+    internal void RegisterCommands(CommandRouter router, Func<bool> workspaceActive, string? keyContext)
+    {
+        _tabStrip.ShortcutContext = keyContext;
+        bool IsActive() => CanUseDockCommands && workspaceActive();
+        _toggleRegistration = router.Register(new CommandRegistration(ToggleCommandId, this,
+            IsActive, () => true, ToggleFocusOrCollapse));
+        _toggleFullRegistration = router.Register(new CommandRegistration(ToggleFullCommandId, this,
+            IsActive, () => true, ToggleFull));
+    }
+
+    private bool CanUseDockCommands => !Suppressed && IsEffectivelyEnabled && IsEffectivelyVisible && _activeTabId != null;
+
+    private void OnVisibilityPathChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsVisibleProperty) return;
+        bool visible = _visibilityPath.All(visual => visual.IsVisible);
+        if (_hostVisible == visible) return;
+        _hostVisible = visible;
+        SyncActiveTab();
+    }
+
+    private void OnShortcutBindingsChanged()
+    {
+        if (Dispatcher.CheckAccess()) _tabStrip.RefreshShortcuts();
+        else Dispatcher.Post(() => { if (this.IsAttachedToVisualTree()) _tabStrip.RefreshShortcuts(); });
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -496,7 +587,7 @@ internal sealed class BottomDockHost : Decorator
     private bool CanPinHalfNow()
     {
         if (_viewport is not { } viewport) return !_forceOverlay;
-        return BottomDockPlan.Fit(viewport, _wish with { Mode = DockMode.Pinned }, _limits, overlayOpen: false, forceOverlay: _forceOverlay).CanPinHalf;
+        return BottomDockPlan.Fit(viewport, _wish with { Mode = DockMode.Pinned }, _limits, overlayOpen: false, forceOverlay: _forceOverlay, minPinWidth: _minPinWidth).CanPinHalf;
     }
 
     private void SetWishInternal(DockWish wish, bool notify)
@@ -521,11 +612,11 @@ internal sealed class BottomDockHost : Decorator
         _viewport = viewport;
 
         // If the viewport grew enough to dock half cleanly, promote a Pinned wish out of transient overlay.
-        BottomDockPlan probe = BottomDockPlan.Fit(viewport, _wish, _limits, _overlayOpen, _forceOverlay);
+        BottomDockPlan probe = BottomDockPlan.Fit(viewport, EffectiveWish, _limits, _overlayOpen, _forceOverlay, _minPinWidth);
         if (_overlayOpen && probe.CanPinHalf && _wish.Mode == DockMode.Pinned)
         {
             _overlayOpen = false;
-            probe = BottomDockPlan.Fit(viewport, _wish, _limits, overlayOpen: false, _forceOverlay);
+            probe = BottomDockPlan.Fit(viewport, EffectiveWish, _limits, overlayOpen: false, _forceOverlay, _minPinWidth);
         }
 
         Plan = probe;
@@ -561,40 +652,39 @@ internal sealed class BottomDockHost : Decorator
         }
     }
 
+    private bool _overlayFrameStyle;
+
     private void PositionDockFrame(BottomDockPlan plan)
     {
+        if (plan.IsOverlay) _dockFrame.Height = plan.Placement.Extent;
+        if (_frameMode == plan.Placement.Mode)
+        {
+            SyncOverlayReveal(plan.IsOverlay);
+            return;
+        }
+
+        _frameMode = plan.Placement.Mode;
         _dockFrame.IsVisible = plan.IsVisible;
-        _dockFrame.Classes.Set("bottom-dock-overlay", plan.IsOverlay);
         _dockFrame.Classes.Set("bottom-dock-rail", plan.IsRail);
         _dockFrame.Classes.Set("bottom-dock-full", plan.IsFull);
-
-        if (plan.IsOverlay)
+        if (_overlayFrameStyle != plan.IsOverlay)
         {
-            Grid.SetRow(_dockFrame, MainRow);
-            Grid.SetRowSpan(_dockFrame, 2);
-            _dockFrame.VerticalAlignment = VerticalAlignment.Bottom;
-            _dockFrame.Height = plan.Placement.Extent;
-            _dockFrame.ZIndex = 3;
-            _dockFrame.CornerRadius = new CornerRadius(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, 0, 0);
-            _dockFrame.BorderThickness = new Thickness(1, 1, 1, 0);
-            _dockFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Overlay");
-            _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
-            _dockFrame[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay");
+            _overlayFrameStyle = plan.IsOverlay;
+            _dockFrame.Classes.Set("bottom-dock-overlay", plan.IsOverlay);
+            Grid.SetRow(_dockFrame, plan.IsOverlay ? MainRow : DockRow);
+            Grid.SetRowSpan(_dockFrame, plan.IsOverlay ? 2 : 1);
+            _dockFrame.VerticalAlignment = plan.IsOverlay ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
+            _dockFrame.ZIndex = plan.IsOverlay ? 3 : 0;
+            _dockFrame.CornerRadius = plan.IsOverlay
+                ? new CornerRadius(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, 0, 0) : default;
+            _dockFrame[!Border.BackgroundProperty] = new DynamicResourceExtension(plan.IsOverlay ? "Workspace.Overlay" : "Workspace.Panel");
+            _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension(plan.IsOverlay ? "Workspace.CardEdge" : "Workspace.Border");
+            if (plan.IsOverlay) _dockFrame[!Border.BoxShadowProperty] = new DynamicResourceExtension("Workspace.Shadow.Overlay");
+            else _dockFrame.ClearValue(Border.BoxShadowProperty);
         }
-        else
-        {
-            Grid.SetRow(_dockFrame, DockRow);
-            Grid.SetRowSpan(_dockFrame, 1);
-            _dockFrame.VerticalAlignment = VerticalAlignment.Stretch;
-            _dockFrame.Height = double.NaN;
-            _dockFrame.ZIndex = 0;
-            _dockFrame.CornerRadius = default;
-            _dockFrame.BorderThickness = plan.IsFull || plan.ShowsGrip ? default : new Thickness(0, 1, 0, 0);
-            _dockFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel");
-            _dockFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Border");
-            _dockFrame.ClearValue(Border.BoxShadowProperty);
-        }
-
+        _dockFrame.Height = plan.IsOverlay ? plan.Placement.Extent : double.NaN;
+        _dockFrame.BorderThickness = plan.IsOverlay ? new Thickness(1, 1, 1, 0)
+            : plan.IsFull || plan.ShowsGrip ? default : new Thickness(0, 1, 0, 0);
         SyncOverlayReveal(plan.IsOverlay);
     }
 
@@ -634,12 +724,16 @@ internal sealed class BottomDockHost : Decorator
     private void SyncActiveTab()
     {
         BottomDockTab? active = FindVisibleTab(_activeTabId);
-        if (!this.IsAttachedToVisualTree() || !_viewport.HasValue || !Plan.IsBodyOpen || active == null)
+        if (!_hostVisible || !_viewport.HasValue || !Plan.IsBodyOpen || active == null)
         {
             CancelActiveTabLoad(deactivatePrevious: true);
             _bodyHost.IsVisible = false;
+            _bodyHost.Child = null;
             return;
         }
+
+        bool activating = !string.Equals(_loadedTabId, active.Id, StringComparison.Ordinal);
+        if (activating) CancelActiveTabLoad(deactivatePrevious: true);
 
         if (!_realizedContent.TryGetValue(active.Id, out Control? content))
         {
@@ -654,9 +748,8 @@ internal sealed class BottomDockHost : Decorator
         }
         _bodyHost.IsVisible = true;
 
-        if (!string.Equals(_loadedTabId, active.Id, StringComparison.Ordinal))
+        if (activating)
         {
-            CancelActiveTabLoad(deactivatePrevious: true);
             _loadedTabId = active.Id;
             StartActiveTabLoad(active);
         }
@@ -762,9 +855,18 @@ internal sealed class BottomDockHost : Decorator
             return;
         }
 
-        if (HandleToggleShortcut && !ShortcutService.IsCapturing && BottomDockPlatform.IsToggleShortcut(e))
+        if (!HandleToggleShortcut || _toggleRegistration != null || !CanUseDockCommands || ShortcutService.IsCapturing
+            || CommandRouter.IsNativeInput(e.Source, e.Key) || !CommandRouter.IsRoutingContextActive(this, e.Source))
+            return;
+
+        if (BottomDockPlatform.Matches(e, ToggleCommandId))
         {
             ToggleFocusOrCollapse();
+            e.Handled = true;
+        }
+        else if (BottomDockPlatform.Matches(e, ToggleFullCommandId))
+        {
+            ToggleFull();
             e.Handled = true;
         }
     }
@@ -887,7 +989,10 @@ internal sealed class BottomDockHost : Decorator
             Height = BottomDockPlan.GripHeight;
             VerticalAlignment = VerticalAlignment.Top;
             HorizontalAlignment = HorizontalAlignment.Stretch;
-            Template = new FuncControlTemplate<GridSplitter>((_, _) => new Border { Background = Brushes.Transparent });
+            Template = new FuncControlTemplate<GridSplitter>((_, _) => new Border
+            {
+                [!Border.BackgroundProperty] = new TemplateBinding(BackgroundProperty)
+            });
             AttachedToVisualTree += (_, _) =>
             {
                 if (Cursor != null) return;

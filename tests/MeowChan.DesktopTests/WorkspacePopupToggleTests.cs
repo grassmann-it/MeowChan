@@ -429,17 +429,17 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Button opener = Find<Button>(window, "GalleryThreadTagsToggle");
             Assert.True(opener.Focusable && opener.IsTabStop);
             Click(window, opener);
-            Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            Assert.StartsWith(Texts.T("tags.quick.dock.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Click(window, opener);
-            Assert.StartsWith(Texts.T("shortcuts.group.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            Assert.StartsWith(Texts.T("tags.quick.dock.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             PressCommand(window, "tags.quick.thread-section");
-            Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            Assert.StartsWith(Texts.T("tags.quick.dock.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             viewer.TagSurface!.FocusField();
             PressCommand(window, "tags.quick.thread-section");
-            Assert.StartsWith(Texts.T("shortcuts.group.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            Assert.StartsWith(Texts.T("tags.quick.dock.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Click(window, opener);
             Press(window, Key.Escape);
-            Assert.StartsWith(Texts.T("shortcuts.group.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            Assert.StartsWith(Texts.T("tags.quick.dock.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Assert.True(viewer.IsTagPanelOpen);
         }
         finally { window.Close(); }
@@ -586,7 +586,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.Equal(ExpandCollapseState.Collapsed, disclosure.ExpandCollapseState);
             Click(window, opener);
             Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
-            Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            Assert.StartsWith(Texts.T("tags.quick.dock.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             IdentitySuggestionBox field = Assert.Single(viewer.GetVisualDescendants().OfType<IdentitySuggestionBox>(),
                 box => box.Name == "GalleryTagPanelThreadInput");
             Assert.True(field.IsEffectivelyVisible && field.IsEffectivelyEnabled && field.IsKeyboardFocusWithin,
@@ -603,7 +603,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(field.IsKeyboardFocusWithin && field.IsDropDownOpen);
             Assert.Equal("draft", field.Text);
             PressCommand(window, "tags.quick.thread-section");
-            Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            Assert.StartsWith(Texts.T("tags.quick.dock.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Assert.True(viewer.IsTagPanelOpen && field.IsKeyboardFocusWithin);
 
             bool? escapeHandledAtEditor = null;
@@ -639,9 +639,59 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Layout(window);
             for (int press = 0; press < 3 && disclosure.ExpandCollapseState == ExpandCollapseState.Expanded; press++)
                 PressAtFocus(window, Key.Escape); // a suggestion list, if one opened, closes first
-            Assert.StartsWith(Texts.T("shortcuts.group.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
+            Assert.StartsWith(Texts.T("tags.quick.dock.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Assert.Equal(ExpandCollapseState.Collapsed, disclosure.ExpandCollapseState);
             Assert.True(viewer.IsTagPanelOpen, "Without a composition Escape folds only the thread section.");
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void ThreadSectionShortcutOpensThePanelAndExpandsTheDockWithTheTitleAsName() => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        PrivateTagStore store = new(profile.Path, lease);
+        GalleryEntry entry = ImageEntry(temp.Path);
+        await using GalleryViewer viewer = new();
+        Window window = Show(viewer, 1280);
+        try
+        {
+            await viewer.ShowAsync(entry, [entry], 1, CancellationToken.None);
+            viewer.SetInteractionAvailable(true);
+            viewer.SetMediaTags([]);
+            StoreGalleryTags owner = new(entry, store);
+            viewer.TagsRequested += _ => viewer.ShowTagPanel(owner);
+            Layout(window);
+            Assert.False(viewer.IsTagPanelOpen);
+            Assert.False(viewer.ThreadDockExpanded);
+            PressCommand(window, "tags.quick.thread-section");
+            Layout(window);
+            Assert.True(viewer.IsTagPanelOpen);
+            Assert.True(viewer.ThreadDockExpanded);
+            GalleryThreadDock dock = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadDock>());
+            Assert.True(dock.IsExpanded);
+            Assert.Equal(Texts.T("gallery.thread"), AutomationProperties.GetName(dock.Header));
+            GalleryThreadTagSection section = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadTagSection>());
+            Assert.Equal(entry.Key.Thread, section.Model?.Thread);
+            Assert.True(section.Input.IsKeyboardFocusWithin);
+            Assert.False(viewer.TagSurface!.Input.IsKeyboardFocusWithin);
+
+            Click(window, dock.Header);
+            viewer.CloseTagPanel();
+            Layout(window);
+            Assert.False(viewer.IsTagPanelOpen);
+            Assert.False(viewer.ThreadDockExpanded);
+            viewer.Focus();
+            PressCommand(window, "media.tags.edit");
+            Layout(window);
+            Assert.True(viewer.IsTagPanelOpen);
+            GalleryThreadDock mediaDock = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadDock>());
+            Assert.False(mediaDock.IsExpanded);
+            Assert.Equal(entry.EntryKey, viewer.TagPanelController?.Entry.EntryKey);
+            Assert.True(viewer.TagSurface!.Input.IsKeyboardFocusWithin);
+            Assert.False(viewer.GetVisualDescendants().OfType<GalleryThreadTagSection>().Any(s => s.Input.IsKeyboardFocusWithin));
         }
         finally { window.Close(); }
     });

@@ -277,7 +277,7 @@ public sealed class HelpDocumentationTests
         string panel = Plain(Section(Read(Help), "Gallery tag panel"));
 
         // Command/data contracts only; real host routing is pinned below without creating a gallery or tag store.
-        string[] wired = [QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext,
+        string[] wired = [QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
             QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection,
             QuickTagCommands.Undo, QuickTagCommands.StampApply];
         Assert.Equal(wired.Concat(Enumerable.Range(1, QuickTagCommands.SuggestionCount).Select(QuickTagCommands.Suggestion)).Order(StringComparer.Ordinal),
@@ -287,6 +287,7 @@ public sealed class HelpDocumentationTests
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.MarkNext), GalleryTagPanelCommands.RouteOf(QuickTagCommands.MarkNext));
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.UnmarkPrevious), GalleryTagPanelCommands.RouteOf(QuickTagCommands.MarkPrevious));
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.ApplyStamp), GalleryTagPanelCommands.RouteOf(QuickTagCommands.StampApply));
+        Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.CopyPrevious), GalleryTagPanelCommands.RouteOf(QuickTagCommands.CopyPrevious));
         Assert.Contains("Shift+Page Down marks the shown medium and advances", panel, StringComparison.Ordinal);
         Assert.Contains("Shift+Page Up goes back and removes the mark from the medium it reaches", panel, StringComparison.Ordinal);
         Assert.Equal("Shift+PageDown", CommandCatalog.Get(QuickTagCommands.MarkNext).Shortcut);
@@ -301,6 +302,7 @@ public sealed class HelpDocumentationTests
         Assert.Equal("PageDown", CommandCatalog.Get(QuickTagCommands.Next).Shortcut);
         Assert.Equal("PageUp", CommandCatalog.Get(QuickTagCommands.Previous).Shortcut);
         Assert.Equal("Primary+Enter", CommandCatalog.Get(QuickTagCommands.CommitNext).Shortcut);
+        Assert.Equal("Primary+Shift+V", CommandCatalog.Get(QuickTagCommands.CopyPrevious).Shortcut);
         Assert.Equal("Primary+T", CommandCatalog.Get(QuickTagCommands.ThreadSection).Shortcut);
         Assert.Equal("Primary+Z", CommandCatalog.Get(QuickTagCommands.Undo).Shortcut);
         Assert.Equal("Primary+Shift+T", CommandCatalog.Get("media.tags.edit").Shortcut);
@@ -308,7 +310,7 @@ public sealed class HelpDocumentationTests
             Assert.Equal("Alt+" + number, CommandCatalog.Get(QuickTagCommands.Suggestion(number)).Shortcut);
         foreach (string phrase in new[]
         {
-            "Ctrl+Shift+T (Command+Shift+T on macOS)", "Alt+1 through Alt+9 (Option+1 through Option+9 on macOS)", "Page Down and Page Up",
+            "Ctrl+Shift+T (Command+Shift+T on macOS)", "Alt+1 through Alt+9 (Control+1 through Control+9 on macOS)", "Page Down and Page Up",
             "On macOS, Option+number in the tag field goes to text input", "digits and Shift+digits go to text input from the first character",
             "Ctrl+Enter (Command+Enter)", "Ctrl+Z (Command+Z)", "Ctrl+T (Command+T)", "Shift+P switches to the post panel"
         })
@@ -398,6 +400,7 @@ public sealed class HelpDocumentationTests
         var pendingTags = Assert.Single(applyStamp.DescendantNodes().OfType<ForEachStatementSyntax>());
         Assert.Single(Assert.Single(pendingTags.Calls("RunAsync")).Calls("AddExistingAsync"));
         Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.ApplyStamp), GalleryTagPanelCommands.RouteOf(QuickTagCommands.StampApply));
+        Assert.Equal(new QuickTagKeyRoute(QuickTagKeyAction.CopyPrevious), GalleryTagPanelCommands.RouteOf(QuickTagCommands.CopyPrevious));
         var execute = Source("Desktop/Controls/QuickTagSurface.cs").Method("Execute");
         var stampCase = Assert.Single(execute.DescendantNodes().OfType<SwitchSectionSyntax>(), section =>
             section.Labels.OfType<CaseSwitchLabelSyntax>().Any(label =>
@@ -1537,8 +1540,13 @@ public sealed class HelpDocumentationTests
             Assert.Contains(BuiltInCatalog.German[key], german, StringComparison.Ordinal);
         }
 
-        Assert.Contains("Dark starts with the OLED-black palette", english, StringComparison.Ordinal);
-        Assert.Contains("Dunkel verwendet standardmäßig die OLED-schwarze Palette", german, StringComparison.Ordinal);
+        Assert.Contains("Dark starts with the soft surface-step palette", english, StringComparison.Ordinal);
+        Assert.Contains("Dunkel verwendet standardmäßig die weiche Flächenleiter-Palette", german, StringComparison.Ordinal);
+        foreach (string key in new[] { "theme.classicDark", "theme.classicLight" })
+        {
+            Assert.Contains(BuiltInCatalog.English[key], english, StringComparison.Ordinal);
+            Assert.Contains(BuiltInCatalog.German[key], german, StringComparison.Ordinal);
+        }
         Assert.Contains(".theme.json", english, StringComparison.Ordinal);
         Assert.Contains(".theme.json", german, StringComparison.Ordinal);
     }
@@ -1553,7 +1561,7 @@ public sealed class HelpDocumentationTests
             Assert.Contains(entry.English, text, StringComparison.Ordinal);
             Assert.Contains(entry.German, text, StringComparison.Ordinal);
         }
-        foreach (string key in new[] { "settings.transfer.more", "settings.transfer.export" })
+        foreach (string key in new[] { "settings.transfer.more", "settings.transfer.export", "settings.transfer.import" })
         {
             var entry = Assert.Single(SettingsTransferUiCatalog.Entries, candidate => candidate.Key == key);
             Assert.Contains(entry.English, text, StringComparison.Ordinal);
@@ -1563,11 +1571,14 @@ public sealed class HelpDocumentationTests
         {
             "Reset changes only the unsaved draft", "You still need Save", "Shortcut bindings have their own reset",
             "export uses the saved settings", "invalid or unsaved draft", "does not save, discard or change that draft",
-            "Download paths and shortcut bindings are included", "no settings-import UI yet",
+            "Download paths and shortcut bindings are included",
+            "Import validates the schema (schema version 1) and value ranges", "into the unsaved draft only",
+            "Discard draft returns to your saved settings",
             "Zurücksetzen ändert nur den ungespeicherten Entwurf", "Erst Speichern",
             "Tastenkürzel setzt du separat", "Exportiert werden die gespeicherten Einstellungen",
             "Entwurf wird weder gespeichert noch verworfen oder verändert", "Downloadpfade und Tastenkürzel sind enthalten",
-            "Eine Oberfläche zum Importieren von Einstellungen gibt es noch nicht"
+            "Der Import prüft Schema (Schemaversion 1) und Wertebereiche", "ausschließlich in den ungespeicherten Entwurf",
+            "Entwurf verwerfen stellt wieder deine gespeicherten Einstellungen her"
         }) Assert.Contains(phrase, text, StringComparison.Ordinal);
 
         foreach (string key in new[] { "settings.interface", "r08d.settings.readingMedia", "settings.downloads", "settings.storageLimits",
@@ -2035,6 +2046,19 @@ public sealed class HelpDocumentationTests
         Assert.Contains(fileName, codeSpans);
     }
 
+    [Fact]
+    public void SystemProxyHelpMatchesDisabledMarketplaceIn120()
+    {
+        Assert.False(DesktopFeatureFlags.MarketplaceEnabled);
+        string proxy = Plain(Section(Read(Help), "System proxy / Systemproxy"));
+        Assert.DoesNotContain("marketplace", proxy, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("marktplatz", proxy, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Booru requests that carry account credentials", proxy, StringComparison.Ordinal);
+        Assert.Contains("Booru-Anfragen mit Kontozugangsdaten", proxy, StringComparison.Ordinal);
+        Assert.Contains("Proxy tunnel failed", proxy, StringComparison.Ordinal);
+        Assert.Contains("Proxy-Tunnel fehlgeschlagen", proxy, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(Help)]
     [InlineData(DanbooruGuide)]
@@ -2100,6 +2124,62 @@ public sealed class HelpDocumentationTests
         Match[] matches = Regex.Matches(text, pattern, RegexOptions.CultureInvariant).Cast<Match>().ToArray();
         Assert.True(matches.Length == 1, $"Expected one documentation field matching /{pattern}/, found {matches.Length}.");
         return matches[0];
+    }
+
+    // MR-04: the keys of the mini-reader (Space ladder, arrows, Esc one step back, Tab toward the tabs) in English and German. The keys
+    // themselves run in InspectorMiniReaderKeysTests.
+    [Fact]
+    public void RepliesInTheDetailsPanelHelpNamesTheKeysAndTheLadderInBothLanguages()
+    {
+        string text = Plain(Section(Read(Help), "Replies in the details panel"));
+        foreach (string phrase in new[]
+        {
+            "Opened by keyboard, the focus moves into Recent posts as soon as the replies are loaded",
+            "Space never closes the panel", "Space again shows the current image in the gallery, limited to this thread",
+            "While a reply is open, the opening moves with the selection", "One step back: the gallery, then the opened reply, then the details panel",
+            "Never to Stop watching", "Rows carry no tooltip; screen readers read the keys and the full date of a reply as its help text",
+            "Die Leertaste schließt die Leiste nie", "Esc geht eine Stufe zurück: Galerie, offener Post, Details-Leiste", "nie zu Beobachtung beenden"
+        })
+            Assert.Contains(phrase, text, StringComparison.Ordinal);
+        foreach (string key in new[] { "detail.recentPosts", "detail.openRecentPost", "command.thread.details", "command.watch.remove", "detail.post", "detail.media" })
+        {
+            Assert.Contains(BuiltInCatalog.English[key], text);
+            Assert.Contains(BuiltInCatalog.German[key], text);
+        }
+        Assert.Contains("press Space on a reply to open it in place with its images",
+            Plain(Section(Read(Help), "From a package to an offline picture")), StringComparison.Ordinal);
+        Assert.Contains("In the Downloads details panel, Esc closes the gallery, then folds the opened reply, and closes the panel only when no reply is open",
+            Plain(Section(Read(Help), "Back and Close")), StringComparison.Ordinal);
+    }
+
+    // MR-05: quotes inside an opened reply, the Replies line and their two settings, in English and German.
+    [Fact]
+    public void RepliesInTheDetailsPanelHelpNamesQuotesRepliesAndTheirLimitsInBothLanguages()
+    {
+        string text = Plain(Section(Read(Help), "Replies in the details panel"));
+        foreach (string phrase in new[]
+        {
+            "opens the quoted post of the same thread compactly inside that reply", "the same quote again closes it",
+            "a quote into another thread, a post a filter hides and a quote inside the compact post itself open the reader instead",
+            "lists the posts that answer the opened reply", "Esc folds the quoted post first, then the reply",
+            "Lines of a quoted post 2–20, default 6", "Replies listed per post 4–48, default 12",
+            "klappt den zitierten Post desselben Threads kompakt darin auf", "dasselbe Zitat noch einmal schließt ihn",
+            "öffnen den Reader", "Esc klappt zuerst den zitierten Post zu, dann den Post",
+            "Zeilen eines zitierten Posts 2–20, Standard 6", "Antworten pro Post in der Liste 4–48, Standard 12"
+        })
+            Assert.Contains(phrase, text, StringComparison.Ordinal);
+        Assert.Contains(BuiltInCatalog.English["detail.quoteLines"], text);
+        Assert.Contains(BuiltInCatalog.English["detail.replyRefs"], text);
+        Assert.Contains(BuiltInCatalog.German["detail.quoteLines"], text);
+        Assert.Contains(BuiltInCatalog.German["detail.replyRefs"], text);
+        Assert.Contains(BuiltInCatalog.English["detail.repliesLabel"], text);
+        Assert.Contains(BuiltInCatalog.German["detail.repliesLabel"], text);
+        Assert.Equal(2, Config.InspectorQuoteLinesMinimum);
+        Assert.Equal(20, Config.InspectorQuoteLinesMaximum);
+        Assert.Equal(6, Config.InspectorQuoteLinesDefault);
+        Assert.Equal(4, Config.InspectorReplyRefsMinimum);
+        Assert.Equal(48, Config.InspectorReplyRefsMaximum);
+        Assert.Equal(12, Config.InspectorReplyRefsDefault);
     }
 
     private static string Plain(string text) => Regex.Replace(text.Replace("**", "").Replace("`", ""), @"\s+", " ").Trim();

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
+using MeowChan.Downloader;
 using MeowChan.Http;
 using MeowChan.Persistence;
 
@@ -16,7 +17,7 @@ internal static class FavoriteExportPendingJournal
     private static readonly object Sync = new();
     // Use the GUID-bearing leaf so spelling aliases of the profile cannot bypass this check.
     private static readonly HashSet<string> Active = new(StringComparer.OrdinalIgnoreCase);
-    private sealed record Marker(string Path, string DirectoryIdentity);
+    private sealed record Marker(string Path, string DirectoryIdentity, string? VolumeIdentity = null);
 
     internal static bool IsLocalResidue(string name)
     {
@@ -88,7 +89,8 @@ internal static class FavoriteExportPendingJournal
                     if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
                 }
             }
-            if (recorded?.Path is not { } target || !Path.IsPathFullyQualified(target)
+            if (recorded is not { Path: { } target, DirectoryIdentity: { } directoryIdentity }
+                || !Path.IsPathFullyQualified(target)
                 || Path.GetFullPath(target) != target
                 || Path.GetFileName(target) != Path.GetFileName(marker)[Prefix.Length..]
                 || Path.GetDirectoryName(target) is not { } directory)
@@ -97,7 +99,11 @@ internal static class FavoriteExportPendingJournal
             // Never follow a redirected ancestor. If the drive is absent, keep the marker
             // so that a later start/export can retry at the recorded mount path.
             ProfileSnapshot.CheckProfileEntry(target);
-            if (!ProfileDirectoryIdentity.Capture(directory).MatchesRelocationToken(recorded.DirectoryIdentity, confirmedVolume: false))
+            string? currentVolume = DownloadVolumeIdentity.Read(directory, requireExistingDirectory: true);
+            if (currentVolume != null && recorded.VolumeIdentity != null && currentVolume != recorded.VolumeIdentity)
+                return;
+            if (!ProfileDirectoryIdentity.Capture(directory).MatchesRelocationToken(directoryIdentity,
+                confirmedVolume: currentVolume != null && currentVolume == recorded.VolumeIdentity))
                 return;
             if (deleteTarget && RegularProfileFile.TryGetEntryAttributes(target, out FileAttributes attributes))
             {
@@ -122,7 +128,8 @@ internal static class FavoriteExportPendingJournal
             _marker = Path.Combine(profile, Prefix + Path.GetFileName(_target));
             string directory = Path.GetDirectoryName(_target)!;
             var identity = ProfileDirectoryIdentity.Capture(directory);
-            byte[] data = JsonSerializer.SerializeToUtf8Bytes(new Marker(_target, identity.RelocationToken));
+            string? volume = DownloadVolumeIdentity.Read(directory, requireExistingDirectory: true);
+            byte[] data = JsonSerializer.SerializeToUtf8Bytes(new Marker(_target, identity.RelocationToken, volume));
             if (data.Length > MaximumMarkerBytes) throw new IOException();
             lock (Sync)
             {

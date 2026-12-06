@@ -92,6 +92,16 @@ internal static partial class MediaPageChecks
         MediaLibraryTileView[] Realized() => page.Grid.GetVisualDescendants().OfType<MediaLibraryTileView>().ToArray();
         Require(Realized().Length > 0 && Realized().All(tile => tile.Appearance == MediaTileMetrics.Standard && tile.Height == MediaLibraryTileView.TileHeight), state + ": the tiles start standard.");
 
+        // UIX-13: gap and extra rows are appearance-only. They keep the rows, selection and loaded thumbnails; no second presentation.
+        Dictionary<MediaLibraryTileView, int> rebinds = Realized().ToDictionary(tile => tile, tile => tile.RebindCount);
+        page.ApplyLayout(page.PageLayout with { TileGap = 16, Caption = MediaTileCaption.All & ~MediaTileCaption.Details });
+        await UntilAsync(() => page.TileAppearance.Gap == 16 && Realized().All(tile => tile.Appearance.Gap == 16
+            && !tile.GetVisualDescendants().OfType<Control>().Any(control => control.Name == "MediaTileDetails" && control.IsVisible)));
+        Require(page.PresentCount == presents && Realized().All(tile => !rebinds.TryGetValue(tile, out int count) || tile.RebindCount == count),
+            state + ": gap and extra rows must not re-present or rebind kept tiles.");
+        page.ApplyLayout(MediaPageLayout.Standard);
+        await UntilAsync(() => page.TileAppearance == MediaTileMetrics.Standard);
+
         // The menu opens from the button (C15: GL3's LayoutMenuPanel): the rows as the model says, the matching preset checked, no tag list.
         page.LayoutButton.Flyout!.ShowAt(page.LayoutButton);
         await UntilAsync(() => page.LayoutFlyout.IsOpen && page.LayoutMenuRows.Buttons.Count == MediaLayoutMenu.Rows(page.PageLayout).Interactive.Count());

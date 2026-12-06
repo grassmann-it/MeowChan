@@ -452,7 +452,7 @@ class RepositoryContractTests(unittest.TestCase):
         logo = next(element for element in main.iter()
                     if element.get("{http://schemas.microsoft.com/winfx/2006/xaml}Name") == "WorkspaceLogo")
         self.assertNotIn("Source", logo.attrib)
-        self.assertIn("ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant));", main_code)
+        self.assertIn("ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant), owner: this);", main_code)
         self.assertNotIn("ThemeLogo.ShowPair(WorkspaceLogo", main_code)
 
         about_name = "Desktop/Views/About/AboutWindow.axaml"

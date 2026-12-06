@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -21,16 +22,16 @@ namespace MeowChan.Desktop;
 /// Adds or removes own tags on the occurrences of the media page selection. Search first, like the single-file dialog: the
 /// tag field filters one virtualized list of tri-state rows (on all, some or none of the ticked occurrences); a toggle
 /// gives the tag to every ticked occurrence or takes it from all of them, in one write. Every occurrence of a tile is
-/// listed below the tags (collapsed) and ticked by default; an unticked one is left alone. Tags stay with each
-/// occurrence, threads are not tagged. The last change can be undone once.
+/// listed on demand below the tags; taggable occurrences are chosen by default and unticked ones are left alone.
+/// Tags stay with each occurrence, threads are not tagged. The last change can be undone once.
 /// </summary>
 internal sealed class MediaSelectionTagDialog : Window, IDisposable
 {
     private readonly MediaSelectionTagSession _session;
     private readonly int _tiles;
     // The selection this dialog tags ("Tags for {0} selected files"): the subtitle under the title bar, not a repeat of the title.
-    private readonly TextBlock _subject = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _scope = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _subject = new() { TextWrapping = TextWrapping.Wrap, Classes = { "section-title" } };
+    private readonly TextBlock _scope = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
     private readonly Expander _occurrenceFrame = new() { Name = "MediaSelectionOccurrencesExpander", IsExpanded = false, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _all = new() { Name = "MediaSelectionTagAll" };
     private readonly Button _none = new() { Name = "MediaSelectionTagNone" };
@@ -42,6 +43,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     private readonly Button _close = new() { Name = "MediaSelectionTagClose" };
     private readonly Button _performers = new() { Name = "MediaSelectionTagPerformers" };
     private readonly TagToggleSurface _surface;
+    private readonly CancellationTokenSource _lifetime = new();
     private bool _closed;
     private bool _openingPerformers;
     private readonly SourceTagSuggestions _sources = new();
@@ -71,32 +73,24 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         _surface = new TagToggleSurface(true, "MediaSelectionTag", _input, () => _session.Snapshot, _session.Coverage,
             () => _session.LastChange, () => _session.Undone);
 
-        for (int index = 0; index < session.Candidates.Count; index++)
-        {
-            int at = index;
-            TextBlock text = new() { TextWrapping = TextWrapping.Wrap };
-            CheckBox box = new() { Name = "MediaSelectionOccurrence:" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), Content = text };
-            box.IsCheckedChanged += (_, _) => { if (!_syncing) _session.Choose(at, box.IsChecked == true); };
-            _rows.Add((box, text));
-            _occurrences.Children.Add(box);
-        }
-        ScrollViewer list = new() { Content = _occurrences, MaxHeight = 160, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        WrapPanel choose = new() { ItemSpacing = 8, LineSpacing = 8, Children = { _all, _none } };
-        _occurrenceFrame.Content = new StackPanel { Spacing = 8, Children = { choose, list } };
-        Grid input = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        Grid input = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         input.Children.Add(_input); input.Children.Add(_add); Grid.SetColumn(_add, 1);
         // UX103 P7 frame as in the single-file dialog: the tags first, the occurrences as one collapsed line below them.
-        StackPanel header = new() { Spacing = 8 };
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space4 };
         header.Children.Add(_subject); header.Children.Add(_scope);
-        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 8) };
+        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         body.Children.Add(input);
         body.Children.Add(_surface.SummaryRow); Grid.SetRow(_surface.SummaryRow, 1);
         body.Children.Add(_surface.ListArea); Grid.SetRow(_surface.ListArea, 2);
         body.Children.Add(_occurrenceFrame); Grid.SetRow(_occurrenceFrame, 3);
         // The last change's notice on the left, then Undo, and Close right-most.
         Border footer = DialogFooter.Build(_close, status: _surface.Notice, leading: [_performers, _surface.Undo]);
-        Grid frame = DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_status), fillBody: true);
+        Grid frame = DialogFrame.Build(header, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_status), fillBody: true);
         DialogWindow.Frame(this, frame, modal: true, captionName: "MediaSelectionTagChrome");
+
+        _occurrenceFrame.PropertyChanged += OnOccurrenceFrameChanged;
+        IconButtons.WithText(_add, "plus");
+        IconButtons.WithText(_performers, "edit-2");
 
         _all.Click += (_, _) => _session.ChooseAll(true);
         _none.Click += (_, _) => _session.ChooseAll(false);
@@ -147,15 +141,12 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     private async System.Threading.Tasks.Task AddTypedAsync()
     {
         string name = _input.Text ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(name)) return;
+        if (_closed || string.IsNullOrWhiteSpace(name)) return;
         // Several tags in one entry ("piss pee cute anal", quotes, commas), each through the alias table.
         TagEntry entry = TagEntryParser.Parse(name, _session.Snapshot);
         if (entry.TooMany) _session.Refuse("tags.entry.tooMany");
-        else if (TagEntryParser.IsPlain(entry, name)) await _session.AddAsync(name);
-        else if (entry.Invalid.Count > 0) await _session.AddAsync(entry.Invalid[0]);
-        // One undo takes back every tag of the entry (the dialog's one-step undo).
-        else await TagEntryParser.AddEachAsync(entry, text => _session.AddAsync(text), id => _session.AddExistingAsync(id), () => _session.MessageKey != null,
-            () => _session.LastChange, _session.ReplaceLastChange);
+        else if (TagEntryParser.IsPlain(entry, name)) await _session.AddAsync(name, _lifetime.Token);
+        else await _session.AddEntryAsync(entry, _lifetime.Token);
         // Keep a rejected draft for correction; clear it once it became a tag on the chosen files.
         if (_session.MessageKey == null && !_closed) _input.Text = string.Empty;
     }
@@ -174,10 +165,10 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
 
     private async void OnUndo(object? sender, RoutedEventArgs e)
     {
-        if (_session.LastChange is not { } change) return;
+        if (_closed || _session.LastChange is not { } change) return;
         try
         {
-            await _session.UndoAsync();
+            await _session.UndoAsync(_lifetime.Token);
             if (!_closed) _surface.FocusAfterUndo(change.Tag);
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "media.selection.tags.undo")) { /* Logged and shown. */ }
@@ -231,6 +222,31 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         };
     }
 
+    private void OnOccurrenceFrameChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (_closed || e.Property != Expander.IsExpandedProperty || !_occurrenceFrame.IsExpanded) return;
+        if (_occurrenceFrame.Content == null) BuildOccurrenceRows();
+        // Session and language may both have changed while the panel was closed.
+        LocalizeOccurrenceRows();
+        SyncOccurrenceRows();
+    }
+
+    private void BuildOccurrenceRows()
+    {
+        for (int index = 0; index < _session.Candidates.Count; index++)
+        {
+            int at = index;
+            TextBlock text = new() { TextWrapping = TextWrapping.Wrap };
+            CheckBox box = new() { Name = "MediaSelectionOccurrence:" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), Content = text };
+            box.IsCheckedChanged += (_, _) => { if (!_syncing) _session.Choose(at, box.IsChecked == true); };
+            _rows.Add((box, text));
+            _occurrences.Children.Add(box);
+        }
+        ScrollViewer list = new() { Content = _occurrences, MaxHeight = 160, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        WrapPanel choose = new() { ItemSpacing = 8, LineSpacing = 8, Children = { _all, _none } };
+        _occurrenceFrame.Content = new StackPanel { Spacing = 8, Children = { choose, list } };
+    }
+
     private void Localize()
     {
         Title = Texts.T("media.selection.tag.title");
@@ -241,26 +257,22 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         _all.Content = Texts.T("media.selection.tag.all"); _none.Content = Texts.T("media.selection.tag.none");
         _performers.Content = Texts.T("media.persons.edit");
         _close.Content = Texts.T("action.close"); AutomationProperties.SetName(_close, Texts.T("action.close"));
+        if (_occurrenceFrame.IsExpanded) LocalizeOccurrenceRows();
+        _surface.Localize();
+    }
+
+    private void LocalizeOccurrenceRows()
+    {
         for (int index = 0; index < _rows.Count; index++)
         {
             (CheckBox box, TextBlock text) = _rows[index];
             text.Text = Describe(_session.Candidates[index]);
             AutomationProperties.SetName(box, text.Text);
         }
-        _surface.Localize();
     }
 
-    // Only states change here: rows that differ repaint, and the list is laid out again only for a new vocabulary.
-    private void Refresh()
+    private void SyncOccurrenceRows()
     {
-        if (_closed) return;
-        string occurrences = Texts.T("media.selection.tag.occurrences", _session.Chosen.Count, _session.Candidates.Count);
-        _occurrenceFrame.Header = occurrences;
-        AutomationProperties.SetName(_occurrenceFrame, occurrences);
-        AutomationProperties.SetName(_occurrences, occurrences);
-
-        bool ready = _session.Snapshot != null && !_session.Busy;
-        bool chosen = _session.Chosen.Count > 0;
         _syncing = true;
         try
         {
@@ -273,6 +285,20 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         }
         finally { _syncing = false; }
         _all.IsEnabled = _none.IsEnabled = !_session.Busy;
+    }
+
+    // Only states change here: rows that differ repaint, and the list is laid out again only for a new vocabulary.
+    private void Refresh()
+    {
+        if (_closed) return;
+        string occurrences = Texts.T("media.selection.tag.occurrences", _session.Chosen.Count, _session.Candidates.Count);
+        _occurrenceFrame.Header = occurrences;
+        AutomationProperties.SetName(_occurrenceFrame, occurrences);
+        AutomationProperties.SetName(_occurrences, occurrences);
+        if (_occurrenceFrame.IsExpanded) SyncOccurrenceRows();
+
+        bool ready = _session.Snapshot != null && !_session.Busy;
+        bool chosen = _session.Chosen.Count > 0;
         _surface.Sync(ready);
         _performers.IsEnabled = !_session.Busy;
 
@@ -288,7 +314,10 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     {
         if (_closed) return;
         _closed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         _session.Updated -= OnSessionUpdated; Texts.Changed -= OnLanguageChanged;
+        _occurrenceFrame.PropertyChanged -= OnOccurrenceFrameChanged;
         _input.TextChanged -= OnInputTextChanged;
         _input.Dispose(); _sources.End(); _surface.Dispose();
         _add.Click -= OnAdd; _close.Click -= OnClose; _surface.Undo.Click -= OnUndo;

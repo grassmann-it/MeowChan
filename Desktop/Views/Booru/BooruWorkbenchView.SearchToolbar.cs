@@ -113,7 +113,7 @@ internal sealed partial class BooruWorkbenchView
     private const string DownloadAllCommand = "booru.search.download-all";
     private readonly Button _searchOverflow = new()
     {
-        Name = SearchOverflowName, Classes = { "icon-square" }
+        Name = SearchOverflowName, Classes = { "bar-flat", "icon-square" } // the sliders of the search, not a "⋯": that stays the page's More (BooruMore)
     };
     private readonly Button _openSearch = new() { Name = OpenSearchName, Classes = { "icon-square" } };
     private readonly MenuItem _openSearchItem = new();
@@ -133,13 +133,13 @@ internal sealed partial class BooruWorkbenchView
         _alternateSubmit.Click += async (_, _) => await SubmitSearchAsync(alternate: true);
         _downloadAll.Click += async (_, _) =>
         {
-            if (_model.Search.Bulk.IsRunning) _model.Search.CancelBulk();
+            if (_model.Search.Bulk.IsRunning && !_model.Search.Bulk.PageOnly) _model.Search.CancelBulk();
             else await _model.Search.DownloadAllAsync();
         };
         _bulkHost.Child = _bulkText;
         AutomationProperties.SetLiveSetting(_bulkText, AutomationLiveSetting.Polite);
 
-        _searchOverflow.Content = CommandBindings.ButtonIcon("more-horizontal", 16, byKey: true);
+        _searchOverflow.Content = CommandBindings.ButtonIcon("sliders", 16, byKey: true);
         MenuFlyout menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, OverlayInputPassThroughElement = _searchOverflow };
         PopupToggle.BindFlyout(_searchOverflow, menu);
         _searchOverflow.Focusable = true;
@@ -205,7 +205,7 @@ internal sealed partial class BooruWorkbenchView
     private void RenderSearchToolbar(BooruSearchView view)
     {
         RenderSearchMemoryActions(view);
-        string label = Texts.T("workview.more");
+        string label = Texts.T("booru.search.options");
         ToolTip.SetTip(_searchOverflow, label);
         AutomationProperties.SetName(_searchOverflow, label);
 

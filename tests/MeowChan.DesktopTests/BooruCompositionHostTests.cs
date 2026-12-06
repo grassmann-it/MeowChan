@@ -1023,6 +1023,36 @@ public sealed class BooruCompositionHostTests
     }
 
     [Fact]
+    public async Task SavingSixHourWatcherIntervalUpdatesNextCheckWithoutRestart()
+    {
+        using TempDirectory profile = new();
+        using DanbooruStub stub = new();
+        stub.Add(new(5001));
+        stub.Publish("cat_ears", 5001);
+        using DanbooruTestBinding binding = new(stub);
+        await using DesktopSessionHost host = await StartAsync(profile.Path, stub, () => binding.Binding, useProfileInterval: true);
+        IBooruWatcherPort watchers = host.BooruServices!.Watchers;
+        Assert.Equal(BooruWatcherCommandStatus.Done, (await watchers.CreateAsync("cat_ears", CancellationToken.None)).Status);
+        await WaitAsync(async () => (await watchers.ListAsync(CancellationToken.None)).Single() is
+            { BaselineEstablished: true, Status: BooruWatcherStatus.Active }, "the automatic baseline check");
+        BooruWatcherView before = Assert.Single(await watchers.ListAsync(CancellationToken.None));
+        DateTimeOffset lastCheck = Assert.IsType<DateTimeOffset>(before.LastCheckedAt);
+        Assert.Equal(lastCheck.AddHours(1), before.NextCheckAt);
+
+        Config draft = host.Config.Clone();
+        draft.BooruWatcherIntervalMinutes = 360;
+        await host.ApplySettingsAsync(draft).WaitAsync(Deadline);
+
+        BooruWatcherView after = Assert.Single(await watchers.ListAsync(CancellationToken.None));
+        Assert.Equal(lastCheck.AddHours(6), after.NextCheckAt);
+        string sixHours = Texts.T("booru.watcher.time.future", Texts.T("reader.date.unit.h", 6));
+        Assert.Contains(Texts.T("booru.ui.watcher.nextCheck", sixHours),
+            BooruWorkbenchView.FormatWatcherSchedule(after, showNext: true, now: lastCheck.AddMinutes(1)));
+        Assert.Equal(1, stub.MetadataRequests);
+        Assert.Equal(360, Config.LoadConfig(profile.Path).BooruWatcherIntervalMinutes);
+    }
+
+    [Fact]
     public async Task WatcherCommandsRoundTripThroughTheScheduler()
     {
         using TempDirectory profile = new();
@@ -1249,7 +1279,7 @@ public sealed class BooruCompositionHostTests
 
     internal static async Task<DesktopSessionHost> StartAsync(string profile, DanbooruStub stub, Func<BooruProviderBinding?> binding,
         bool paused = false, bool writeConfig = true, DanbooruWatcherSchedulerOptions? options = null,
-        BooruProviderBinding[]? bindings = null)
+        BooruProviderBinding[]? bindings = null, bool useProfileInterval = false)
     {
         if (writeConfig) SaveTestConfig(profile, paused);
         Directory.CreateDirectory(Path.Combine(profile, "media"));
@@ -1258,7 +1288,8 @@ public sealed class BooruCompositionHostTests
         {
             BooruBindingForTests = bindings is null ? binding : null,
             BooruBindingsForTests = bindings,
-            BooruSchedulerOptionsForTests = options ?? new DanbooruWatcherSchedulerOptions { Interval = TimeSpan.FromMinutes(30), CheckStartSpacing = TimeSpan.Zero }
+            BooruSchedulerOptionsForTests = useProfileInterval ? null
+                : options ?? new DanbooruWatcherSchedulerOptions { Interval = TimeSpan.FromMinutes(30), CheckStartSpacing = TimeSpan.Zero }
         });
         try
         {

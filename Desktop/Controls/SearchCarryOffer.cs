@@ -18,6 +18,7 @@ public sealed class SearchCarryOffer : Border
     private readonly Button _use = new() { Name = "SearchCarryUse" };
     private readonly Button _keep = new() { Name = "SearchCarryKeep" };
     private Action? _apply;
+    private Action? _keepCurrent;
     private string _source = string.Empty, _query = string.Empty, _current = string.Empty;
 
     public SearchCarryOffer()
@@ -25,7 +26,7 @@ public sealed class SearchCarryOffer : Border
         IsVisible = false;
         Classes.Add("search-carry-offer");
         Padding = new Thickness(8, 4);
-        CornerRadius = new CornerRadius(4);
+        this[!CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control");
         BorderThickness = new Thickness(1);
         this[!BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Border");
         AutomationProperties.SetLiveSetting(_text, AutomationLiveSetting.Polite);
@@ -33,17 +34,17 @@ public sealed class SearchCarryOffer : Border
         actions.Children.Add(_use); actions.Children.Add(_keep);
         Child = new StackPanel { Spacing = 8, Children = { _text, actions } };
         _use.Click += (_, _) => { Action? apply = _apply; Hide(); apply?.Invoke(); };
-        _keep.Click += (_, _) => Hide();
+        _keep.Click += (_, _) => { Action? keep = _keepCurrent; Hide(); keep?.Invoke(); };
         Localize();
     }
 
     /// <summary>The query waiting for a decision, or null.</summary>
     public string? PendingQuery => IsVisible ? _query : null;
 
-    /// <summary>Shows the offer; <paramref name="apply"/> runs only when the user chooses Use it.</summary>
-    public void Offer(string source, string query, string current, Action apply)
+    /// <summary>Shows the offer; <paramref name="apply"/> runs only when the user chooses Use it, and <paramref name="keepCurrent"/> runs only when the user chooses Keep current.</summary>
+    public void Offer(string source, string query, string current, Action apply, Action? keepCurrent = null)
     {
-        _source = source; _query = query; _current = current; _apply = apply;
+        _source = source; _query = query; _current = current; _apply = apply; _keepCurrent = keepCurrent;
         Localize();
         IsVisible = true;
     }
@@ -51,6 +52,7 @@ public sealed class SearchCarryOffer : Border
     public void Hide()
     {
         _apply = null;
+        _keepCurrent = null;
         IsVisible = false;
     }
 
@@ -68,7 +70,7 @@ public sealed class SearchCarryOffer : Border
     /// The one carry-over rule for every field: an empty target or the same text takes the query at once;
     /// a different query already in the target is offered instead. Returns true when applied at once.
     /// </summary>
-    public bool Carry(string source, string query, string current, Action apply)
+    public bool Carry(string source, string query, string current, Action apply, Action? keepCurrent = null)
     {
         if (current.Length == 0 || string.Equals(current, query, StringComparison.Ordinal))
         {
@@ -76,7 +78,7 @@ public sealed class SearchCarryOffer : Border
             apply();
             return true;
         }
-        Offer(source, query, current, apply);
+        Offer(source, query, current, apply, keepCurrent);
         return false;
     }
 }

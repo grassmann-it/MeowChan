@@ -1,6 +1,9 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia.Controls;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Theming;
 using MeowChan.DesktopTests.DesignLint;
 
 namespace MeowChan.DesktopTests;
@@ -55,8 +58,8 @@ public sealed class HeaderIoAlignmentTests
             XElement word = Named(name);
             Assert.Equal("TextBlock", word.Name.LocalName);
             Assert.Equal("muted", (string?)word.Attribute("Classes"));
-            Assert.Equal("{StaticResource Workspace.Text.Caption}", (string?)word.Attribute("FontSize"));
-            Assert.Equal("15", (string?)word.Attribute("LineHeight"));
+            Assert.Equal("{DynamicResource Workspace.Text.Caption}", (string?)word.Attribute("FontSize"));
+            Assert.Null(word.Attribute("LineHeight"));
             Assert.Equal("Normal", (string?)word.Attribute("FontWeight"));
             Assert.Equal("Raw", (string?)word.Attribute("AutomationProperties.AccessibilityView"));
         }
@@ -67,9 +70,9 @@ public sealed class HeaderIoAlignmentTests
             Assert.Equal("tnum", (string?)value.Attribute("FontFeatures"));
             Assert.Equal("0 B/s", (string?)value.Attribute("Text"));
             Assert.Equal("Normal", (string?)value.Attribute("FontWeight"));
-            Assert.Equal("{StaticResource Workspace.Text.Meta}", (string?)value.Attribute("FontSize"));
+            Assert.Equal("{DynamicResource Workspace.Text.Meta}", (string?)value.Attribute("FontSize"));
             Assert.Equal("{DynamicResource Workspace.Text}", (string?)value.Attribute("Foreground"));
-            Assert.Equal("15", (string?)value.Attribute("LineHeight"));
+            Assert.Null(value.Attribute("LineHeight"));
             Assert.Equal("Raw", (string?)value.Attribute("AutomationProperties.AccessibilityView"));
         }
         foreach (string name in new[] { "TransferNetworkTitle", "TransferDiskTitle" })
@@ -79,9 +82,9 @@ public sealed class HeaderIoAlignmentTests
             Assert.Equal("muted", (string?)title.Attribute("Classes"));
             Assert.Equal("Center", (string?)title.Attribute("HorizontalAlignment"));
             Assert.Equal("Center", (string?)title.Attribute("TextAlignment"));
-            Assert.Equal("{StaticResource Workspace.Text.HeaderMetricTitle}", (string?)title.Attribute("FontSize"));
+            Assert.Equal("{DynamicResource Workspace.Text.HeaderMetricTitle}", (string?)title.Attribute("FontSize"));
             Assert.Equal("SemiBold", (string?)title.Attribute("FontWeight"));
-            Assert.Equal("12", (string?)title.Attribute("LineHeight"));
+            Assert.Null(title.Attribute("LineHeight"));
             Assert.Equal("Raw", (string?)title.Attribute("AutomationProperties.AccessibilityView"));
         }
         foreach (string name in new[] { "TransferSpeedText", "TransferDiskText" })
@@ -107,7 +110,7 @@ public sealed class HeaderIoAlignmentTests
         TextBlock title = new(), firstValue = new(), secondValue = new();
         Control firstWord = new(), secondWord = new();
 
-        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true);
+        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true, HeaderType(100, 1440));
 
         Assert.Equal(3, grid.RowDefinitions.Count);
         Assert.Equal(0, Grid.GetRow(title));
@@ -122,7 +125,7 @@ public sealed class HeaderIoAlignmentTests
     }
 
     // Screenshot 18.11.2026: the stacked Network/Disk titles were clipped at the top of the title bar. Title, gaps and two rate lines
-    // must leave room inside the 48 dip title bar; returning to one line restores the regular rate line height.
+    // must leave room inside the 40 dip title bar; returning to one line restores the regular rate line height.
     [Fact]
     public void StackedMetricBlocksSetTheirRateLinesTightSoTheTitleFitsTheTitleBar()
     {
@@ -131,18 +134,39 @@ public sealed class HeaderIoAlignmentTests
         TextBlock firstText = new() { LineHeight = 14 }, secondText = new() { LineHeight = 14 };
         Grid firstWord = new() { Children = { firstText } }, secondWord = new() { Children = { secondText } };
 
-        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true);
+        var stacked = HeaderType(100, 1440);
+        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: true, stacked);
 
         foreach (TextBlock line in new[] { firstValue, secondValue, firstText, secondText })
-            Assert.Equal(MainWindow.StackedRateLineHeight, line.LineHeight);
+            Assert.Equal(12, line.LineHeight);
         Assert.True(title.LineHeight >= title.FontSize, "The title line box must not clip its own glyphs.");
-        double block = title.LineHeight + 2 * grid.RowSpacing + 2 * MainWindow.StackedRateLineHeight;
+        double block = title.LineHeight + 2 * grid.RowSpacing + 2 * stacked.RateLineHeight;
         Assert.True(block + 2 * 2 <= MeowChan.Desktop.WorkspaceMetrics.TitleBarHeight,
             $"A {block} dip block with button padding must fit the title bar.");
 
-        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: false);
+        MainWindow.ArrangeHeaderRates(grid, title, firstWord, firstValue, secondWord, secondValue, stacked: false, HeaderType(100, 860));
         foreach (TextBlock line in new[] { firstValue, secondValue, firstText, secondText })
-            Assert.Equal(MainWindow.RateLineHeight, line.LineHeight);
+            Assert.Equal(14, line.LineHeight);
+    }
+
+    [Theory]
+    [InlineData(90, 860, 12.6, false)]
+    [InlineData(90, 1440, 10.8, true)]
+    [InlineData(150, 860, 18, false)]
+    [InlineData(150, 1440, 18, false)]
+    public void ScaledLinesFitTheFixedTitleBand(int percent, double width, double expectedHeight, bool showTitle)
+    {
+        var type = HeaderType(percent, width);
+        Assert.Equal(expectedHeight, type.RateLineHeight);
+        Assert.Equal(showTitle, type.ShowTitle);
+        Assert.True(2 * type.RateLineHeight + (showTitle ? type.TitleLineHeight : type.RowSpacing) + 4 <= WorkspaceMetrics.TitleBarHeight);
+    }
+
+    private static MainWindow.HeaderRateTypography HeaderType(int percent, double width)
+    {
+        var config = new Config { UiTextPercent = percent };
+        var type = ThemeTokenResolver.Resolve(null, ThemeTokenTheme.Dark, config.PersonalDesignTokens).Tokens!.Typography;
+        return MainWindow.HeaderRateTypography.Resolve(type, IoStatsDisplay.ResolveHeaderLayout(null, width));
     }
 
     [Fact]

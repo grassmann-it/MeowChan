@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -19,6 +20,12 @@ public partial class MainWindow
     private Button? _updateNotice;
     private MenuItem? _checkUpdatesMenu;
     private readonly UpdateNotifier _updateNotifier = new();
+    private bool _whatsNewUpgradeHandled;
+
+    private void RegisterWhatsNewCommand() => _shortcutRouter?.RegisterOwned(
+        new MeowChan.Desktop.Commands.CommandRegistration("about.whats-new", this, () => true,
+            () => !_isClosing && IsVisible && !HasVisibleShellDialog(),
+            () => MeowChan.Desktop.OpenActions.Start(ShowWhatsNewAsync, "about.whats-new")));
 
     private void InitializeUpdates()
     {
@@ -108,10 +115,41 @@ public partial class MainWindow
     private async void OnUpdateNoticeClick(object? sender, RoutedEventArgs e) => await ShowUpdatesAsync(false);
     private async void OnCheckUpdatesMenuClick(object? sender, RoutedEventArgs e) => await ShowUpdatesAsync(true);
 
+    internal static bool ShouldOfferWhatsNewAfterUpgrade(string? seenVersion, string currentVersion, bool hasBundledNotes) =>
+        hasBundledNotes && !string.IsNullOrWhiteSpace(currentVersion)
+        && !string.Equals(seenVersion, currentVersion, StringComparison.Ordinal);
+
+    internal void OfferWhatsNewAfterUpgradeIfNeeded()
+    {
+        if (_whatsNewUpgradeHandled || _isClosing || !_restoreCompleted || !_config.AllowsOrdinaryWrites) return;
+        string currentVersion = Config.CurrentInstalledVersion();
+        bool hasBundledNotes = false;
+        try { hasBundledNotes = AboutReleaseNotes.ReadBundled(currentVersion) != null; }
+        catch (IOException error) { Log.Warning(error, "Could not read the bundled changelog."); }
+        if (!ShouldOfferWhatsNewAfterUpgrade(_config.WhatsNewSeenVersion, currentVersion, hasBundledNotes)) return;
+        _whatsNewUpgradeHandled = true;
+        OpenActions.Start(() => _session.SaveViewPreferencesAsync(c => c.WhatsNewSeenVersion = currentVersion), "whatsNew.seen");
+        if (SessionFeedbackStore.AllowsPopup(_config, FeedbackCategory.Information))
+            ShowActionNotification(Texts.T("about.whatsNew.toastTitle", currentVersion), Texts.T("about.whatsNew.toastMessage"),
+                NotificationType.Information, [new FeedbackToastAction(Texts.T("about.whatsNew.open"), ShowWhatsNewAsync)],
+                operation: "about.whatsNew");
+    }
+
+    internal async Task ShowWhatsNewAsync()
+    {
+        if (_isClosing || !IsVisible || HasVisibleShellDialog()) return;
+        AboutWindow about = new(_session.Updates);
+        about.SelectWhatsNewTab();
+        await about.ShowDialog(this);
+    }
+
     private async Task ShowUpdatesAsync(bool check)
     {
         if (_isClosing || !IsVisible || HasVisibleShellDialog()) return;
         AboutWindow about = new(_session.Updates);
+        WindowsShellBorderColor.Apply(about, _config);
+        about.ApplyWindowMaterial(SettingsPageHost.IsVisible && _settingsEditor != null
+            ? _settingsEditor.WindowMaterialDraft : WindowMaterialPreferences.FromConfig(_config));
         Task dialog = about.ShowDialog(this);
         if (check) await about.CheckUpdatesAsync();
         await dialog;

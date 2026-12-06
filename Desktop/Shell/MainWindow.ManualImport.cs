@@ -20,7 +20,7 @@ public partial class MainWindow
     private ManualImportDialog? _manualImportDialog;
     internal ManualImportDialog? ManualImportWindow => _manualImportDialog;
 
-    // The catalog is checked off the UI thread (a large catalog takes time to read once); drops that arrive meanwhile join the same dialog.
+    // The catalog is checked off the UI thread (a large catalog takes time to read once).
     private bool _manualImportOpening;
     private readonly List<string> _manualImportPending = new();
 
@@ -37,7 +37,7 @@ public partial class MainWindow
     private void OnManualImportMenuClick(object? sender, RoutedEventArgs e) => OpenManualImportDialog(Array.Empty<string>());
 
     /// <summary>Opens the import dialog (or brings the open one forward) and adds <paramref name="roots"/> to its selection.</summary>
-    internal void OpenManualImportDialog(IReadOnlyList<string> roots)
+    internal void OpenManualImportDialog(IReadOnlyList<string> roots, bool fromDrop = false)
     {
         if (_isClosing || _session.State != DesktopSessionState.Ready) return;
         if (_manualImportDialog is { } open)
@@ -53,10 +53,10 @@ public partial class MainWindow
         }
         _manualImportOpening = true;
         _manualImportPending.AddRange(roots);
-        OpenActions.Start(OpenManualImportDialogCheckedAsync, "import.manual.open");
+        OpenActions.Start(() => OpenManualImportDialogCheckedAsync(fromDrop), "import.manual.open");
     }
 
-    private async Task OpenManualImportDialogCheckedAsync()
+    private async Task OpenManualImportDialogCheckedAsync(bool fromDrop)
     {
         ManualImportError? blocked = null;
         Exception? failure = null;
@@ -69,6 +69,7 @@ public partial class MainWindow
         string[] roots = _manualImportPending.ToArray();
         _manualImportPending.Clear();
         if (_isClosing || !ReferenceEquals(session, _session) || _session.State != DesktopSessionState.Ready) return;
+        if (fromDrop && (_selectedPage == WorkspacePage.Booru || !CanOpenManualImport || _gallery != null || _largeReaderOpen)) return;
         if (failure != null)
         {
             // The exception text is English and may hold a profile path: it goes to the log, the user gets a sentence.
@@ -107,13 +108,23 @@ public partial class MainWindow
         using ManualImportDialog dialog = new(session, _session.ManualImportFolder, () => _session.GetPublishedPrivateTagSnapshot().Snapshot,
             _session.ReadBooruCatalog)
         {
-            ShowBatch = ShowManualImportBatch
+            ShowBatch = ShowManualImportBatch,
+            MaximumDropRoots = _session.Config.ImportMaxFilesPerBatch
         };
         _manualImportDialog = dialog;
+        bool notifiedCompletion = false;
         void RefreshAfterImport()
         {
             // A finished import changes the library: the Media page reads it again (imports are always derived fresh).
-            if (session.Stage == ManualImportStage.Done && session.Outcome != null) _ = _mediaPage?.RebuildAsync();
+            if (session.Stage == ManualImportStage.Done && session.Outcome is { } outcome)
+            {
+                _ = _mediaPage?.RebuildAsync();
+                if (!notifiedCompletion)
+                {
+                    notifiedCompletion = true;
+                    NotifyBackgroundManualImportCompleted(outcome);
+                }
+            }
         }
         session.Updated += RefreshAfterImport;
         dialog.Closed += OnClosed;

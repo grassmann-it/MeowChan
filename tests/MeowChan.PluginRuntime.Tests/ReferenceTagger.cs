@@ -32,7 +32,7 @@ internal sealed class ReferenceTagger : ITaggerPlugin
     internal static TaggerModelRequirement Model => new(ModelId, ModelRevision, "Apache-2.0", 1024);
 
     internal TaggerDescription Tagger => new(TaggerKey, "Reference tagger", "Deterministic tags derived from bytes; no model.",
-        TaggerContract.Version, TaggerMediaKind.Image | TaggerMediaKind.Animation, ["image/png", "image/gif"], [Model],
+        "1.0.0", TaggerMediaKind.Image | TaggerMediaKind.Animation, ["image/png", "image/gif"], [Model],
         new SettingsSchema("1", Array.Empty<SettingDefinition>())) { NetworkHosts = NetworkHosts };
 
     public PluginDescription Describe() => new(PluginId, "Reference tagger", PluginVersion, SdkContract.Version,

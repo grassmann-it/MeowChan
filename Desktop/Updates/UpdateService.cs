@@ -23,7 +23,6 @@ public sealed class UpdateService : IDisposable
     /// Unset, empty or not a valid semantic version: the switch is off and a real check runs.
     /// </summary>
     public const string SimulateVariable = "MEOWCHAN_UPDATE_SIMULATE";
-    private static readonly TimeSpan AutomaticInterval = TimeSpan.FromHours(24);
     private readonly HttpClient _client;
     private readonly UpdateStateStore _store;
     private UpdateServiceOptions _options;
@@ -53,7 +52,7 @@ public sealed class UpdateService : IDisposable
             throw new ArgumentOutOfRangeException(nameof(options), "Response limit must be between 1 byte and 4 MiB.");
         _client = client;
         _store = store;
-        _options = options;
+        _options = options with { Schedule = options.Schedule.Clamped() };
         _time = timeProvider ?? TimeProvider.System;
         _disableEnvironment = disableEnvironment ?? (() => Environment.GetEnvironmentVariable("MEOWCHAN_DISABLE_UPDATE_CHECK"));
         _simulateEnvironment = simulateEnvironment ?? (() => Environment.GetEnvironmentVariable(SimulateVariable));
@@ -87,13 +86,13 @@ public sealed class UpdateService : IDisposable
         return await CheckAsync(UpdateCheckKind.Automatic, cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task ConfigureAsync(bool automaticChecks, bool includePrereleases, CancellationToken cancellationToken)
+    internal async Task ConfigureAsync(bool automaticChecks, bool includePrereleases, Config.UpdateSchedule schedule, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            _options = _options with { AutomaticChecksEnabled = automaticChecks, IncludePrereleases = includePrereleases };
+            _options = _options with { AutomaticChecksEnabled = automaticChecks, IncludePrereleases = includePrereleases, Schedule = schedule.Clamped() };
             _lastResult = null;
         }
         finally { _gate.Release(); }
@@ -177,17 +176,18 @@ public sealed class UpdateService : IDisposable
                 bool skipped = kind == UpdateCheckKind.Automatic && _lastResult.Update!.Version.Equals(_store.Load().SkippedVersion);
                 return _lastResult with { Status = skipped ? UpdateCheckStatus.Skipped : UpdateCheckStatus.Available };
             }
-            UpdateState state = _store.Load();
+            UpdateState state = _store.LoadForCheck();
             DateTimeOffset now = _time.GetUtcNow();
-            if (kind == UpdateCheckKind.Automatic && state.LastCheckedUtc is { } last
-                && now >= last && now - last < AutomaticInterval)
+            if (kind == UpdateCheckKind.Automatic && RemainingDelay(state, now) > TimeSpan.Zero)
                 return new UpdateCheckResult(UpdateCheckStatus.Throttled, EligibleUpdate(state));
-            // Persist the attempt before HTTP, so failed/cancelled attempts also respect the daily limit after restart.
-            state = state with { LastCheckedUtc = now };
+            // Keep the normal interval after interrupted attempts. Only a completed transport failure shortens it.
+            state = state with { LastCheckedUtc = now, LastAttemptHadTransportFailure = false };
             _store.Save(state, cancellationToken);
             UpdateCheckResult result = await FetchAsync(state, kind, cancellationToken).ConfigureAwait(false);
             if (result.Status is UpdateCheckStatus.UpToDate or UpdateCheckStatus.Available or UpdateCheckStatus.Skipped)
                 _store.Save(state with { FoundUpdate = result.Update }, cancellationToken);
+            else if (result.Error is UpdateCheckError.Network or UpdateCheckError.Timeout)
+                _store.Save(state with { LastAttemptHadTransportFailure = true }, cancellationToken);
             _lastResult = result;
             Interlocked.Increment(ref _checkGeneration);
             return result;
@@ -201,6 +201,32 @@ public sealed class UpdateService : IDisposable
             return failed;
         }
         finally { _gate.Release(); }
+    }
+
+    internal async Task<TimeSpan> GetAutomaticDelayAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Disabled(UpdateCheckKind.Automatic) != null || Simulated() != null) return AutomaticInterval;
+            return RemainingDelay(_store.Load(), _time.GetUtcNow());
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return AutomaticInterval;
+        }
+        finally { _gate.Release(); }
+    }
+
+    internal TimeSpan AutomaticInterval => TimeSpan.FromHours(_options.Schedule.IntervalHours);
+
+    private TimeSpan RemainingDelay(UpdateState state, DateTimeOffset now)
+    {
+        if (state.LastCheckedUtc is not { } last || now < last) return TimeSpan.Zero;
+        TimeSpan interval = state.LastAttemptHadTransportFailure
+            ? TimeSpan.FromMinutes(_options.Schedule.RetryMinutes) : AutomaticInterval;
+        TimeSpan elapsed = now - last;
+        return elapsed < interval ? interval - elapsed : TimeSpan.Zero;
     }
 
     private async Task<UpdateCheckResult> FetchAsync(UpdateState state, UpdateCheckKind kind, CancellationToken callerToken)
@@ -231,6 +257,9 @@ public sealed class UpdateService : IDisposable
             return new UpdateCheckResult(skipped ? UpdateCheckStatus.Skipped : UpdateCheckStatus.Available, update);
         }
         catch (OperationCanceledException) when (!callerToken.IsCancellationRequested) { return Failure(UpdateCheckError.Timeout); }
+        catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+        { return Failure(UpdateCheckError.RateLimited, error); }
+        catch (HttpRequestException error) when (error.StatusCode.HasValue) { return Failure(UpdateCheckError.Http, error); }
         catch (HttpRequestException error) { return Failure(UpdateCheckError.Network, error); }
         catch (JsonException error) { return Failure(UpdateCheckError.InvalidResponse, error); }
         catch (InvalidDataException error) { return Failure(UpdateCheckError.InvalidResponse, error); }

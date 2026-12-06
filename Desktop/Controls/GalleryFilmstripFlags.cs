@@ -61,9 +61,10 @@ internal readonly record struct FilmstripFlagSettings(bool Favorite = true, bool
 /// <summary>
 /// What is known of one medium. <paramref name="Rating"/>: the own rating (1 to 5), null when not rated or unknown. <paramref name="Untagged"/>: true when
 /// the medium could carry own tags and has none (the media page's rule, thread tags do not count), false when it has some, null when that is not known
-/// (tags still loading or unreadable, or the medium cannot carry tags): never a mark then.
+/// (tags still loading or unreadable, or the medium cannot carry tags): never a mark then. <paramref name="Rejected"/>: true when the saved original
+/// is persistently marked for deletion for later review (Q3).
 /// </summary>
-internal readonly record struct FilmstripFlagFacts(bool Favorite = false, int? Rating = null, bool? Untagged = null);
+internal readonly record struct FilmstripFlagFacts(bool Favorite = false, int? Rating = null, bool? Untagged = null, bool Rejected = false);
 
 /// <summary>
 /// The flags of a filmstrip: the settings, whether the tagging view is open, and where the facts come from. <see cref="StateFor"/> adds the flags that
@@ -74,8 +75,11 @@ internal sealed class FilmstripFlagModel
     private FilmstripFlagSettings _settings = FilmstripFlagSettings.Default;
     private bool _taggingViewOpen;
 
-    /// <summary>Reads what is known of an entry for the flags asked for, from data that is already loaded (no file, no wait). Null: no flag at all.</summary>
+    /// <summary>Reads what is known of an entry for the flags asked for, from data that is already loaded (no disk read, no wait). Null: no flag at all.</summary>
     internal Func<GalleryEntry, FilmstripFlagKinds, FilmstripFlagFacts>? Source { get; set; }
+
+    /// <summary>Reads whether an entry is persistently marked for deletion from the published in-memory index (no disk read, honors content boundary). Null: never marked.</summary>
+    internal Func<GalleryEntry, bool>? RejectSource { get; set; }
 
     internal FilmstripFlagSettings Settings => _settings;
     internal bool TaggingViewOpen => _taggingViewOpen;
@@ -102,31 +106,38 @@ internal sealed class FilmstripFlagModel
     /// <summary>What the tiles draw: the options of the badge view (the untagged mark only while it is shown).</summary>
     internal MediaBadgeOptions Options => MediaBadgeOptions.FilmstripWith(Shown.HasFlag(FilmstripFlagKinds.Untagged));
 
-    /// <summary>The badge state of a tile: <paramref name="kind"/> (the badges of the file's kind) with the flags that are shown.</summary>
+    /// <summary>The badge state of a tile: <paramref name="kind"/> (the badges of the file's kind) with the flags that are shown and any persistent deletion mark.</summary>
     internal MediaBadgeState StateFor(GalleryEntry entry, in MediaBadgeState kind)
     {
         FilmstripFlagKinds shown = Shown;
-        if (shown == FilmstripFlagKinds.None || Source == null) return kind;
-        return Compose(kind, Source(entry, shown), shown);
+        MediaBadgeState state = shown != FilmstripFlagKinds.None && Source != null
+            ? Compose(kind, Source(entry, shown), shown)
+            : kind;
+        return RejectSource?.Invoke(entry) == true ? state with { Rejected = true } : state;
     }
 
-    /// <summary>The pure rule: the flags of <paramref name="shown"/> taken from <paramref name="facts"/> over <paramref name="kind"/>; a flag that is not shown never appears.</summary>
+    /// <summary>The pure rule: the flags of <paramref name="shown"/> taken from <paramref name="facts"/> over <paramref name="kind"/>; a flag that is not shown never appears, while a persistent deletion mark stays visible.</summary>
     internal static MediaBadgeState Compose(in MediaBadgeState kind, in FilmstripFlagFacts facts, FilmstripFlagKinds shown) => kind with
     {
         Favorite = shown.HasFlag(FilmstripFlagKinds.Favorite) && facts.Favorite,
         Rating = shown.HasFlag(FilmstripFlagKinds.Rating) && facts.Rating is >= 1 ? facts.Rating : null,
         // The untagged mark is the badge model's "TagCount 0"; the count itself is not a flag of the strip, so a tagged medium shows nothing.
-        TagCount = shown.HasFlag(FilmstripFlagKinds.Untagged) && facts.Untagged == true ? 0 : null
+        TagCount = shown.HasFlag(FilmstripFlagKinds.Untagged) && facts.Untagged == true ? 0 : null,
+        Rejected = kind.Rejected || facts.Rejected
     };
 }
 
 /// <summary>
-/// What the filmstrip's facts were read from (the published tag snapshot, the favourite list, the rating list), compared by reference like the media
+/// What the filmstrip's facts were read from (the published tag snapshot, the favourite list, the rating list, the deletion-mark revision), compared by reference like the media
 /// page's <c>MediaLibraryUserData.SameSourcesAs</c>: a notification of the session that changed none of them redraws nothing.
 /// </summary>
-internal readonly record struct FilmstripFlagSources(object? Tags, object? Favorites, object? Ratings)
+internal readonly record struct FilmstripFlagSources(object? Tags, object? Favorites, object? Ratings, long? RejectRevision = null)
 {
-    /// <summary>True when both were read from the very same stores.</summary>
+    /// <summary>True when both were read from the very same stores and deletion-mark revision.</summary>
     internal bool Same(FilmstripFlagSources other) =>
+        SameFlags(other) && RejectRevision == other.RejectRevision;
+
+    /// <summary>True when tags, favourites and ratings match, independent of the deletion-mark revision.</summary>
+    internal bool SameFlags(FilmstripFlagSources other) =>
         ReferenceEquals(Tags, other.Tags) && ReferenceEquals(Favorites, other.Favorites) && ReferenceEquals(Ratings, other.Ratings);
 }

@@ -474,9 +474,11 @@ public sealed class ProfileDialogResponsivenessTests : IDisposable
     public void TheDialogsTakeTheirSizeStepFromTheFactory()
     {
         string profile = File.ReadAllText(Source("Desktop/Views/Settings/ProfileDialogs.cs"));
-        Assert.Equal(2, Count(profile, "DialogWindow.Configure(this, DialogSize.L, modal: true);"));
+        // New profile is a three-field form: the M step, and no maximize for a form whose height follows its content.
+        Assert.Equal(1, Count(profile, "DialogWindow.Configure(this, DialogSize.L, modal: true);"));
+        Assert.Equal(1, Count(profile, "DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);"));
         string folder = File.ReadAllText(Source("Desktop/Views/Sources/FolderSourceDialog.cs"));
-        Assert.Contains("DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: renaming != null);", folder);
+        Assert.Contains("DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);", folder);
         // The factory keeps a modal out of the taskbar.
         Assert.Contains("if (modal) window.ShowInTaskbar = false;", File.ReadAllText(Source("Desktop/Controls/DialogWindow.cs")));
     }

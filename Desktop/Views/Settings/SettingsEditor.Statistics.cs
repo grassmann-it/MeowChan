@@ -19,6 +19,7 @@ public partial class SettingsEditor
 {
     private decimal? _statsSampleIntervalMs, _statsHistorySamples, _statsBackgroundIntervalMs, _statsRetentionDays, _statsPersistIntervalMinutes, _statsMaxSources;
     private decimal? _perfSampleIntervalMs, _perfHistorySamples, _perfExportMinutes, _perfUnattributedReadThresholdMiB;
+    private decimal? _perfUnattributedReadMinutes = Config.PerfUnattributedReadMinutesDefault;
     private bool _statsTrayTooltip = true, _statsTrayMenu = true, _statsPersist = true;
 
     public string StatisticsTitle => Texts.T("stats.settings.title");
@@ -34,6 +35,7 @@ public partial class SettingsEditor
     public decimal? PerfHistorySamples { get => _perfHistorySamples; set => SetField(ref _perfHistorySamples, value, nameof(PerfHistorySamples)); }
     public decimal? PerfExportMinutes { get => _perfExportMinutes; set => SetField(ref _perfExportMinutes, value, nameof(PerfExportMinutes)); }
     public decimal? PerfUnattributedReadThresholdMiB { get => _perfUnattributedReadThresholdMiB; set => SetField(ref _perfUnattributedReadThresholdMiB, value, nameof(PerfUnattributedReadThresholdMiB)); }
+    public decimal? PerfUnattributedReadMinutes { get => _perfUnattributedReadMinutes; set => SetField(ref _perfUnattributedReadMinutes, value, nameof(PerfUnattributedReadMinutes)); }
 
     public bool StatsTrayTooltip
     {
@@ -74,6 +76,7 @@ public partial class SettingsEditor
     public string PerfHistorySamplesLabel => Texts.T("perf.settings.historySamples");
     public string PerfExportMinutesLabel => Texts.T("perf.settings.exportMinutes");
     public string PerfUnattributedReadThresholdMiBLabel => Texts.T("perf.settings.unattributedRead");
+    public string PerfUnattributedReadMinutesLabel => Texts.T("perf.settings.unattributedReadMinutes");
 
     public string StatsSampleIntervalMsHint => Texts.T("stats.settings.sampleIntervalHint", Config.StatsSampleIntervalMsMinimum, Config.StatsSampleIntervalMsMaximum);
     public string StatsHistorySamplesHint => Texts.T("stats.settings.historySamplesHint", Config.StatsHistorySamplesMinimum, Config.StatsHistorySamplesMaximum);
@@ -88,6 +91,8 @@ public partial class SettingsEditor
     public string PerfHistorySamplesHint => Texts.T("perf.settings.historySamples.hint");
     public string PerfExportMinutesHint => Texts.T("perf.settings.exportMinutes.hint");
     public string PerfUnattributedReadThresholdMiBHint => Texts.T("perf.settings.unattributedRead.hint");
+    public string PerfUnattributedReadMinutesHint => Texts.T("perf.settings.unattributedReadMinutes.hint",
+        Config.PerfUnattributedReadMinutesDefault, Config.PerfUnattributedReadMinutesMinimum, Config.PerfUnattributedReadMinutesMaximum);
 
     // Assistive-technology help: the unit, the hint with its range and, while the row is unavailable, the reason.
     private string StatisticsHelp(string field, string unitKey, string hint, string? reason)
@@ -101,13 +106,14 @@ public partial class SettingsEditor
     public string PerfSampleIntervalMsHelp => StatisticsHelp(nameof(PerfSampleIntervalMsInput), "stats.settings.unitMs", PerfSampleIntervalMsHint + " " + Texts.T("perf.settings.sampleInterval.help"), null);
     public string PerfHistorySamplesHelp => StatisticsHelp(nameof(PerfHistorySamplesInput), "stats.settings.unitReadings", PerfHistorySamplesHint + " " + Texts.T("perf.settings.historySamples.help"), null);
     public string PerfExportMinutesHelp => StatisticsHelp(nameof(PerfExportMinutesInput), "settings.unitMinutes", PerfExportMinutesHint + " " + Texts.T("perf.settings.exportMinutes.help"), null);
-    public string PerfUnattributedReadThresholdMiBHelp => FieldHelp(nameof(PerfUnattributedReadThresholdMiBInput), PerfUnattributedReadThresholdMiBHint);
+    public string PerfUnattributedReadThresholdMiBHelp => StatisticsHelp(nameof(PerfUnattributedReadThresholdMiBInput), "settings.unitMiBPerMinute", PerfUnattributedReadThresholdMiBHint, null);
+    public string PerfUnattributedReadMinutesHelp => StatisticsHelp(nameof(PerfUnattributedReadMinutesInput), "settings.unitMinutes", PerfUnattributedReadMinutesHint, null);
 
     private static readonly string[] StatisticsHelpProperties =
     {
         nameof(StatsSampleIntervalMsHelp), nameof(StatsHistorySamplesHelp), nameof(StatsBackgroundIntervalMsHelp),
         nameof(StatsRetentionDaysHelp), nameof(StatsPersistIntervalMinutesHelp), nameof(StatsMaxSourcesHelp),
-        nameof(PerfSampleIntervalMsHelp), nameof(PerfHistorySamplesHelp), nameof(PerfExportMinutesHelp), nameof(PerfUnattributedReadThresholdMiBHelp)
+        nameof(PerfSampleIntervalMsHelp), nameof(PerfHistorySamplesHelp), nameof(PerfExportMinutesHelp), nameof(PerfUnattributedReadThresholdMiBHelp), nameof(PerfUnattributedReadMinutesHelp)
     };
 
     private static readonly string[] StatisticsTextProperties =
@@ -115,10 +121,10 @@ public partial class SettingsEditor
         nameof(StatisticsTitle), nameof(StatisticsIntro),
         nameof(StatsSampleIntervalMsLabel), nameof(StatsHistorySamplesLabel), nameof(StatsBackgroundIntervalMsLabel), nameof(StatsTrayTooltipLabel),
         nameof(StatsTrayMenuLabel), nameof(StatsPersistLabel), nameof(StatsRetentionDaysLabel), nameof(StatsPersistIntervalMinutesLabel), nameof(StatsMaxSourcesLabel),
-        nameof(PerfSampleIntervalMsLabel), nameof(PerfHistorySamplesLabel), nameof(PerfExportMinutesLabel), nameof(PerfUnattributedReadThresholdMiBLabel),
+        nameof(PerfSampleIntervalMsLabel), nameof(PerfHistorySamplesLabel), nameof(PerfExportMinutesLabel), nameof(PerfUnattributedReadThresholdMiBLabel), nameof(PerfUnattributedReadMinutesLabel),
         nameof(StatsSampleIntervalMsHint), nameof(StatsHistorySamplesHint), nameof(StatsBackgroundIntervalMsHint), nameof(StatsTrayTooltipHint),
         nameof(StatsTrayMenuHint), nameof(StatsPersistHint), nameof(StatsRetentionDaysHint), nameof(StatsPersistIntervalMinutesHint), nameof(StatsMaxSourcesHint),
-        nameof(PerfSampleIntervalMsHint), nameof(PerfHistorySamplesHint), nameof(PerfExportMinutesHint), nameof(PerfUnattributedReadThresholdMiBHint),
+        nameof(PerfSampleIntervalMsHint), nameof(PerfHistorySamplesHint), nameof(PerfExportMinutesHint), nameof(PerfUnattributedReadThresholdMiBHint), nameof(PerfUnattributedReadMinutesHint),
         nameof(StatsRetentionDaysReason), nameof(StatsPersistIntervalMinutesReason), nameof(StatsBackgroundIntervalMsReason)
     };
 
@@ -157,6 +163,7 @@ public partial class SettingsEditor
         PerfHistorySamples = config.PerfHistorySamples;
         PerfExportMinutes = config.PerfExportMinutes;
         PerfUnattributedReadThresholdMiB = config.PerfUnattributedReadThresholdMiB;
+        PerfUnattributedReadMinutes = config.PerfUnattributedReadMinutes;
         ResetNumber(StatsSampleIntervalMsInput, StatsSampleIntervalMs.Value);
         ResetNumber(StatsHistorySamplesInput, StatsHistorySamples.Value);
         ResetNumber(StatsBackgroundIntervalMsInput, StatsBackgroundIntervalMs.Value);
@@ -167,6 +174,7 @@ public partial class SettingsEditor
         ResetNumber(PerfHistorySamplesInput, PerfHistorySamples.Value);
         ResetNumber(PerfExportMinutesInput, PerfExportMinutes.Value);
         ResetNumber(PerfUnattributedReadThresholdMiBInput, PerfUnattributedReadThresholdMiB.Value);
+        ResetNumber(PerfUnattributedReadMinutesInput, PerfUnattributedReadMinutes.Value);
     }
 
     /// <summary>Copies the draft into the candidate. A row that is unavailable keeps its draft when that is valid and the saved value otherwise.</summary>
@@ -187,6 +195,8 @@ public partial class SettingsEditor
         candidate.PerfExportMinutes = GetInteger(PerfExportMinutes, PerfExportMinutesLabel, Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum);
         candidate.PerfUnattributedReadThresholdMiB = GetInteger(PerfUnattributedReadThresholdMiB, PerfUnattributedReadThresholdMiBLabel,
             Config.PerfUnattributedReadThresholdMiBMinimum, Config.PerfUnattributedReadThresholdMiBMaximum);
+        candidate.PerfUnattributedReadMinutes = GetInteger(PerfUnattributedReadMinutes, PerfUnattributedReadMinutesLabel,
+            Config.PerfUnattributedReadMinutesMinimum, Config.PerfUnattributedReadMinutesMaximum);
     }
 
     private static int StatisticsNumber(decimal? draft, string label, int minimum, int maximum, bool enabled, int saved)
@@ -199,7 +209,7 @@ public partial class SettingsEditor
     /// <summary>False for a numeric row that is unavailable: its text is not validated, because the user cannot correct it there.</summary>
     private bool IsStatisticsFieldActive(Control input) => input.IsEnabled;
 
-    private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> StatisticsNumericFields()
+    internal IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> StatisticsNumericFields()
     {
         yield return (StatsSampleIntervalMsInput, StatsSampleIntervalMs, StatsSampleIntervalMsLabel, Texts.T("stats.settings.unitMs"),
             Config.StatsSampleIntervalMsMinimum, Config.StatsSampleIntervalMsMaximum, true);
@@ -219,7 +229,9 @@ public partial class SettingsEditor
             Config.PerfHistorySamplesMinimum, Config.PerfHistorySamplesMaximum, true);
         yield return (PerfExportMinutesInput, PerfExportMinutes, PerfExportMinutesLabel, Texts.T("settings.unitMinutes"),
             Config.PerfExportMinutesMinimum, Config.PerfExportMinutesMaximum, true);
-        yield return (PerfUnattributedReadThresholdMiBInput, PerfUnattributedReadThresholdMiB, PerfUnattributedReadThresholdMiBLabel, "MiB/min",
+        yield return (PerfUnattributedReadThresholdMiBInput, PerfUnattributedReadThresholdMiB, PerfUnattributedReadThresholdMiBLabel, Texts.T("settings.unitMiBPerMinute"),
             Config.PerfUnattributedReadThresholdMiBMinimum, Config.PerfUnattributedReadThresholdMiBMaximum, true);
+        yield return (PerfUnattributedReadMinutesInput, PerfUnattributedReadMinutes, PerfUnattributedReadMinutesLabel, Texts.T("settings.unitMinutes"),
+            Config.PerfUnattributedReadMinutesMinimum, Config.PerfUnattributedReadMinutesMaximum, true);
     }
 }

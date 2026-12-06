@@ -64,14 +64,28 @@ public sealed class DialogAutomationNameTests : IDisposable
         {
             "AutomationProperties.SetName(_discard, (string)_discard.Content);",
             "AutomationProperties.SetName(_keep, (string)_keep.Content);",
+            "AutomationProperties.SetName(_cancelConfirm, (string)_cancelConfirm.Content);",
+            "AutomationProperties.SetName(_confirmDiscard, (string)_confirmDiscard.Content);",
             "AutomationProperties.SetName(_rows, Texts.T(\"transfer.interrupted.list\"));",
             "AutomationProperties.SetName(row, row.Text);",
-            "AutomationProperties.SetLiveSetting(_discard, AutomationLiveSetting.Polite);",
+            "AutomationProperties.SetLiveSetting(_confirmText, AutomationLiveSetting.Polite);",
         })
             Assert.Contains(wiring, source);
-        // Names are set where the words are rendered, so the confirmation and a language change rename both buttons.
+        // The polite confirmation text keeps the name of its own text.
+        Assert.DoesNotContain("SetName(_confirmText", source);
+        // Names are set where the words are rendered, so a language change renames every action and confirmation control.
         int render = source.IndexOf("private void Render()", StringComparison.Ordinal);
-        Assert.True(source.IndexOf("SetName(_discard", StringComparison.Ordinal) > render);
+        Assert.True(render > 0);
+        foreach (string target in new[]
+        {
+            "SetName(_discard",
+            "SetName(_keep",
+            "SetName(_cancelConfirm",
+            "SetName(_confirmDiscard",
+            "SetName(_rows",
+            "SetName(row"
+        })
+            Assert.True(source.IndexOf(target, StringComparison.Ordinal) > render, target);
         Assert.Equal("Interrupted operations", Texts.T("transfer.interrupted.list"));
         Texts.SetLanguage("de");
         Assert.Equal("Unterbrochene Operationen", Texts.T("transfer.interrupted.list"));

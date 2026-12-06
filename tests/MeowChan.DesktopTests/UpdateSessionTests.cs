@@ -20,6 +20,8 @@ public sealed class UpdateSessionTests
         await UntilAsync(() => fixture.Session.View.Update != null);
         Assert.Equal(1, fixture.Handler.Requests);
         Assert.Null(fixture.Session.View.ManualResult);
+        DateTimeOffset due = fixture.Time.GetUtcNow().AddHours(24);
+        await UntilAsync(() => fixture.Time.TimerWasScheduledFor(due));
         fixture.Time.Advance(TimeSpan.FromHours(23));
         Assert.Equal(1, fixture.Handler.Requests);
         fixture.Time.Advance(TimeSpan.FromHours(1));
@@ -28,6 +30,42 @@ public sealed class UpdateSessionTests
         fixture.Time.Advance(TimeSpan.FromDays(10));
         Assert.Equal(2, fixture.Handler.Requests);
         Assert.True(fixture.Handler.Disposed);
+    }
+
+    [Theory]
+    [InlineData(null, 60)]
+    [InlineData(HttpStatusCode.Forbidden, 24 * 60)]
+    [InlineData(HttpStatusCode.TooManyRequests, 24 * 60)]
+    public async Task BackgroundScheduleRetriesOnlyTransportFailuresEarly(HttpStatusCode? status, int waitMinutes)
+    {
+        await using Fixture fixture = new();
+        fixture.Handler.Offline = status is null;
+        fixture.Handler.Status = status ?? HttpStatusCode.OK;
+        fixture.Session.Start();
+        fixture.Time.Advance(TimeSpan.FromSeconds(30));
+        DateTimeOffset due = fixture.Time.GetUtcNow().AddMinutes(waitMinutes);
+        await UntilAsync(() => fixture.Time.TimerWasScheduledFor(due));
+        fixture.Handler.Offline = false;
+        fixture.Handler.Status = HttpStatusCode.OK;
+        fixture.Time.Advance(TimeSpan.FromMinutes(waitMinutes) - TimeSpan.FromTicks(1));
+        Assert.Equal(1, fixture.Handler.Requests);
+        fixture.Time.Advance(TimeSpan.FromTicks(1));
+        await UntilAsync(() => fixture.Session.View.Update != null);
+        Assert.Equal(2, fixture.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task ChangingIntervalReschedulesTheRunningAutomaticCheck()
+    {
+        await using Fixture fixture = new();
+        fixture.Session.Start();
+        fixture.Time.Advance(TimeSpan.FromSeconds(30));
+        DateTimeOffset first = fixture.Time.GetUtcNow();
+        await UntilAsync(() => fixture.Time.TimerWasScheduledFor(first.AddHours(24)));
+        await fixture.Session.ConfigureAsync(new Config { UpdateIntervalHours = 6 });
+        await UntilAsync(() => fixture.Time.TimerWasScheduledFor(first.AddHours(6)));
+        fixture.Time.Advance(TimeSpan.FromHours(6));
+        await UntilAsync(() => fixture.Handler.Requests == 2);
     }
 
     [Fact]
@@ -158,10 +196,14 @@ public sealed class UpdateSessionTests
             Config live = Config.LoadConfig(path);
             Assert.True(live.AutomaticUpdateChecks);
             Assert.False(live.IncludePrereleaseUpdates);
+            Assert.Equal(24, live.UpdateIntervalHours);
+            Assert.Equal(60, live.UpdateRetryMinutes);
             Assert.Equal(1, live.MinimumFreeSpaceGiB);
             Config draft = live.Clone();
             draft.AutomaticUpdateChecks = false;
             draft.IncludePrereleaseUpdates = true;
+            draft.UpdateIntervalHours = 6;
+            draft.UpdateRetryMinutes = 15;
             draft.MinimumFreeSpaceGiB = 3;
             draft.PluginMaximumProductionWorkers = 2;
             live.PluginEditorExecutable = "/fixture/editor";
@@ -171,6 +213,8 @@ public sealed class UpdateSessionTests
             Config loaded = Config.LoadConfig(path);
             Assert.False(loaded.AutomaticUpdateChecks);
             Assert.True(loaded.IncludePrereleaseUpdates);
+            Assert.Equal(6, loaded.UpdateIntervalHours);
+            Assert.Equal(15, loaded.UpdateRetryMinutes);
             Assert.Equal(3, loaded.MinimumFreeSpaceGiB);
             Assert.Equal(2, loaded.PluginMaximumProductionWorkers);
             Assert.Equal(live.PluginEditorArguments, loaded.PluginEditorArguments);
@@ -193,6 +237,17 @@ public sealed class UpdateSessionTests
         Config config = new() { MinimumFreeSpaceGiB = reserve, PluginMaximumProductionWorkers = workers,
             PluginWorkerIdleMinutes = idle, PluginSourceHeapMiB = source, PluginFilterHeapMiB = filter };
         Assert.Throws<ArgumentOutOfRangeException>(config.Validate);
+    }
+
+    [Theory]
+    [InlineData(0, 60, nameof(Config.UpdateIntervalHours))]
+    [InlineData(169, 60, nameof(Config.UpdateIntervalHours))]
+    [InlineData(24, 0, nameof(Config.UpdateRetryMinutes))]
+    [InlineData(24, 61, nameof(Config.UpdateRetryMinutes))]
+    public void InvalidUpdateScheduleCannotBePersisted(int hours, int minutes, string property)
+    {
+        Config config = new() { UpdateIntervalHours = hours, UpdateRetryMinutes = minutes };
+        Assert.Equal(property, Assert.Throws<ArgumentOutOfRangeException>(config.Validate).ParamName);
     }
 
     private static string NewProfile() => Path.Combine(Path.GetTempPath(), "meowchan-update-session-" + Guid.NewGuid().ToString("N"));
@@ -247,6 +302,7 @@ public sealed class UpdateSessionTests
         internal HttpStatusCode Status = HttpStatusCode.OK;
         internal string? Url;
         internal bool Block;
+        internal bool Offline;
         internal bool Cancelled;
         internal bool Disposed;
         internal TaskCompletionSource? ResponseGate;
@@ -260,6 +316,7 @@ public sealed class UpdateSessionTests
             if (Block)
                 try { await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); }
                 catch (OperationCanceledException) { Cancelled = true; throw; }
+            if (Offline) throw new HttpRequestException("Offline fixture");
             return new(Status) { Content = new StringContent(Body, Encoding.UTF8, "application/json") };
         }
         protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }

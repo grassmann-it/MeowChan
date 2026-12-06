@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -67,6 +68,8 @@ public sealed class FooterDisplayInteractionTests
         TextBlock counts = Find<TextBlock>(window, "WorkspaceCounts");
         TextBlock warning = Find<TextBlock>(window, "WorkspaceStoreWarning");
         ShrinkRowPanel row = Assert.IsType<ShrinkRowPanel>(strip.Child);
+        Assert.True(navigation.Focusable); // the band is the keyboard anchor of the footer displays menu (UIX-01..05 review)
+        Assert.Same(navigation, strip.GetVisualAncestors().OfType<Border>().First(border => border.Name == "WorkspaceNavigation"));
         Assert.Collection(row.Children,
             item => Assert.Same(status, item),
             item => Assert.Equal("UpdateNoticeButton", Assert.IsType<Button>(item).Name),
@@ -185,7 +188,9 @@ public sealed class FooterDisplayInteractionTests
         Choose(navigation, "footer.status");
         await BooruTestSupport.WaitAsync(() => !strip.IsVisible, "empty strip collapsed");
         Layout(window);
-        Assert.Equal(0, root.RowDefinitions[2].ActualHeight);
+        // UIX-12: one band row; the collapsed status strip leaves no row behind.
+        Assert.Equal(3, root.RowDefinitions.Count);
+        Assert.Equal(WorkspaceMetrics.FooterBandHeight, root.RowDefinitions[2].ActualHeight);
         Assert.True(navigation.Bounds.Height > 0);
         Assert.Equal(new FooterDisplayPreferences(false, false, false), FooterDisplayPreferences.FromConfig(Config.LoadConfig(session.ProfileDirectory)));
 
@@ -197,7 +202,7 @@ public sealed class FooterDisplayInteractionTests
             OpenWithKey(window, navigation, Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
             AssertChecks(navigation, false, false, false);
             Assert.Equal(Texts.T("settings.footer.displays"), AutomationProperties.GetName(navigation.ContextMenu!));
-            Assert.Equal(new[] { IoStatsDisplay.NetworkTitle(), IoStatsDisplay.DiskTitle(), Texts.T("settings.footer.statusLines") },
+            Assert.Equal(new[] { IoStatsDisplay.NetworkTitle(), IoStatsDisplay.DiskTitle(), Texts.T("settings.footer.statusLines"), Texts.T("settings.footer.iconsOnly") },
                 navigation.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header?.ToString()));
             navigation.ContextMenu!.Close();
             Layout(window);
@@ -230,6 +235,32 @@ public sealed class FooterDisplayInteractionTests
         Find<Button>(editor, "SaveSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await BooruTestSupport.WaitAsync(() => session.Config.ShowFooterStatus && strip.IsVisible && !editor.IsBusy, "reset footer displays saved");
         Assert.Equal(new FooterDisplayPreferences(false, false, true), FooterDisplayPreferences.FromConfig(Config.LoadConfig(session.ProfileDirectory)));
+    });
+
+    [Fact]
+    public void AChangedFooterDisplayPlansTheNavigationOnce() => WithWindow((window, session, _, _) =>
+    {
+        Border strip = Find<Border>(window, "WorkspaceStatusBar");
+        Assert.True(strip.IsVisible); // the status lines are on and nothing else fills the strip
+        // Review of 6.12.2026 (UIX-12): a change of the status strip's visibility planned the footer twice, each time
+        // measuring the localized buttons. ApplyFooterDisplayPreferences plans once for the whole change; the strip only
+        // updates its visibility for this caller (UpdateFooterStatusStrip replans by itself for every other caller).
+        foreach (bool status in new[] { false, true })
+        {
+            int plans = window.PageNavigationPlans;
+            session.Config.ShowFooterStatus = status;
+            window.ApplyFooterDisplayPreferences();
+            Assert.Equal(plans + 1, window.PageNavigationPlans);
+            Layout(window);
+            Assert.Equal(status, strip.IsVisible);
+        }
+        // A change that keeps the strip visible (a rate display beside the status lines) is planned once as well.
+        int before = window.PageNavigationPlans;
+        session.Config.ShowFooterNetwork = true;
+        window.ApplyFooterDisplayPreferences();
+        Assert.Equal(before + 1, window.PageNavigationPlans);
+        Assert.True(Find<TextBlock>(window, "FooterNetworkRate").IsVisible);
+        return Task.CompletedTask;
     });
 
     private static void WithWindow(Func<MainWindow, DesktopSessionHost, IoFakeSource, IoManualClock, Task> test, bool seedMedia = false) =>
@@ -285,8 +316,10 @@ public sealed class FooterDisplayInteractionTests
         Assert.True(anchor.ContextMenu?.IsOpen);
         MenuItem[] items = anchor.ContextMenu!.Items.OfType<MenuItem>().ToArray();
         Assert.All(items, item => Assert.Equal(MenuItemToggleType.CheckBox, item.ToggleType));
-        Assert.Equal(new[] { "footer.network", "footer.disk", "footer.status" }, items.Select(item => item.Tag as string));
-        Assert.Equal(states, items.Select(item => item.IsChecked));
+        Assert.Equal(new[] { "footer.network", "footer.disk", "footer.status", "footer.iconsOnly" }, items.Select(item => item.Tag as string));
+        // The fourth entry is the UIX-12 icons-only choice; these tests keep it off unless they pass it explicitly.
+        bool[] expected = states.Length == 4 ? states : states.Append(false).ToArray();
+        Assert.Equal(expected, items.Select(item => item.IsChecked));
         MenuIconAudit.Verify("footer-displays", items);
     }
 
@@ -297,8 +330,9 @@ public sealed class FooterDisplayInteractionTests
         Click(top, BoundsIn(item, top).Center, MouseButton.Left);
     }
 
+    // The status strip owns the left end of the band, so the navigation's free spot is the padding at its right end.
     private static Point FreeSpace(Control control, Window window) =>
-        control.TranslatePoint(new Point(6, control.Bounds.Height / 2), window)!.Value;
+        control.TranslatePoint(new Point(control.Name == "WorkspaceNavigation" ? control.Bounds.Width - 6 : 6, control.Bounds.Height / 2), window)!.Value;
 
     private static Rect BoundsIn(Control control, Visual root) =>
         new(control.TranslatePoint(default, root)!.Value, control.Bounds.Size);

@@ -43,9 +43,9 @@ public sealed class DefaultShortcutInvariantTests
         "gallery.tools-toggle", "gallery.overlay-toggle",
         // Revision 13 with GL3's layout rows registered: Shift+Z (originally Shift+I) shows or hides the info line, Shift+N the hint row.
         "gallery.layout.info", "gallery.layout.hints",
-        // Revision 19 (decision #125): D and S mark the selected tagging entries done or skipped (the tagging page's queue list only), H hides the
+        // Revision 19 (decision #125) / revision 38 (K1): D, O and S mark the selected tagging entries done, open or skipped (the tagging page's queue list only), H hides the
         // selected post in the reader (its post list; a text field keeps the letter, CommandBindings.Matches).
-        "tagging.mark-done", "tagging.mark-skipped", "tags.queue.skip", "post.hide"
+        "tagging.mark-done", "tagging.mark-open", "tagging.mark-skipped", "tags.queue.skip", "post.hide"
     };
 
     [Theory, MemberData(nameof(Platforms))]
@@ -116,7 +116,9 @@ public sealed class DefaultShortcutInvariantTests
             "video.ab-loop", "video.frame-step", "gallery.rotate", "gallery.mode-toggle",
             // Revisions 12, 17 and 18: the video keys that the reader (17) and the Media page's panel (18) share with the gallery.
             "video.play-pause", "video.loop", "video.step-back", "video.step-forward",
-            "gallery.context-toggle", "gallery.tools-toggle", "gallery.overlay-toggle", "gallery.layout.info", "gallery.layout.hints" })
+            "gallery.context-toggle", "gallery.tools-toggle", "gallery.overlay-toggle", "gallery.layout.info", "gallery.layout.hints",
+            // Revision 38 (K1): macOS Ctrl+1..9 suggestions, four newly bound tagging commands, and copy-previous.
+            "tagging.start", "tagging.mark-open", "tagging.tag-together", "media.next-untagged", "tags.quick.copy-previous", "tags.quick.suggestion-1" })
             Assert.Contains(id, EffectiveShortcutBindings.YieldingDefaultCommandIds);
     }
 

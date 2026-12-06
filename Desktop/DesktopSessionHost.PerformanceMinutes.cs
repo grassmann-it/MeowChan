@@ -34,8 +34,7 @@ internal sealed partial class DesktopSessionHost
         using PeriodicTimer timer = new(options.Interval);
 
         CancellationToken token = _startupCancellation.Token;
-        DateTimeOffset processStartUtc = ReadProcessStartUtc();
-        PerformanceMinuteReading initial = CapturePerformanceMinuteReading(processStartUtc);
+        PerformanceMinuteReading initial = CapturePerformanceMinuteReading();
         PerformanceMinuteReading previous = initial;
         bool tsvEnabled = options.TsvPath != null;
 
@@ -57,7 +56,7 @@ internal sealed partial class DesktopSessionHost
         {
             while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
             {
-                PerformanceMinuteReading current = CapturePerformanceMinuteReading(processStartUtc);
+                PerformanceMinuteReading current = CapturePerformanceMinuteReading();
                 EmitMinute(current, isFinal: false);
                 previous = current;
             }
@@ -66,7 +65,7 @@ internal sealed partial class DesktopSessionHost
         {
             try
             {
-                PerformanceMinuteReading finalReading = CapturePerformanceMinuteReading(processStartUtc);
+                PerformanceMinuteReading finalReading = CapturePerformanceMinuteReading();
                 if ((finalReading.Uptime - previous.Uptime).TotalSeconds >= 1.0)
                     EmitMinute(finalReading, isFinal: true);
                 PerformancePhaseSnapshot phaseTotals = phaseObserver?.SnapshotTotals()
@@ -84,10 +83,9 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
-    private PerformanceMinuteReading CapturePerformanceMinuteReading(DateTimeOffset processStartUtc)
+    private PerformanceMinuteReading CapturePerformanceMinuteReading()
     {
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        TimeSpan uptime = now >= processStartUtc ? now - processStartUtc : TimeSpan.Zero;
+        (DateTimeOffset now, TimeSpan uptime) = Program.PerformanceClock.Read();
         (int active, int pending, int waiting) = _downloadQueue.GetCapacitySnapshot();
         (_, long finishedDownloads) = _downloadQueue.GetMemoryTrimProgress();
         long receivedBytes = _downloadQueue.ReceivedMediaBytes;
@@ -101,18 +99,5 @@ internal sealed partial class DesktopSessionHost
             Runtime: GcAndProcessReading.SampleCurrent(),
             Workers: workers,
             ProcessDiskRead: ProcessDiskReadProbe.Capture());
-    }
-
-    private static DateTimeOffset ReadProcessStartUtc()
-    {
-        try
-        {
-            using Process self = Process.GetCurrentProcess();
-            return new DateTimeOffset(self.StartTime.ToUniversalTime(), TimeSpan.Zero);
-        }
-        catch (Exception)
-        {
-            return DateTimeOffset.UtcNow;
-        }
     }
 }

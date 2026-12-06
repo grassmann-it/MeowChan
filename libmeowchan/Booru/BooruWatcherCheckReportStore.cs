@@ -9,7 +9,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
-using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Booru;
@@ -337,8 +336,6 @@ internal static class BooruWatcherCheckReportStore
     private static byte[]? ReadMeteredBytes(string path)
     {
         byte[]? data = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
-        if (data is { Length: > 0 })
-            Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, data.Length);
         return data;
     }
 }

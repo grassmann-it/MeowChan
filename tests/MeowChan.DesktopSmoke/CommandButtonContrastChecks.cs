@@ -171,6 +171,15 @@ internal static class CommandButtonContrastChecks
 
     private static void InspectPixels(Window window, Button button, ThemeVariant theme, string state, string context, List<string> failures)
     {
+        string image = $"smoke-command-{theme.ToString().ToLowerInvariant()}-{button.Name}-{context}-{state}.png";
+        Color? expectedForeground = state == "disabled" && button is not ArchiveFavoriteButton
+            ? SmokeThemeResources.Color(window, "Workspace.Muted") : null;
+        VerifyRenderedContrast(window, button, theme, state, context, image, failures, expectedForeground: expectedForeground);
+    }
+
+    internal static void VerifyRenderedContrast(Window window, Button button, ThemeVariant theme, string state, string context,
+        string image, List<string> failures, string? outputDirectory = null, Color? expectedForeground = null)
+    {
         TextBlock? label = button.GetVisualDescendants().OfType<TextBlock>().SingleOrDefault();
         // CommandContent uses a mask, but ArchiveFavoriteButton now renders the
         // production vector heart (the favourite mark since 25.11.2026). Sample that real shape instead of assuming a mask.
@@ -192,9 +201,8 @@ internal static class CommandButtonContrastChecks
         Color textColor = Solid(label?.Foreground ?? icon.GetValue(TextElement.ForegroundProperty));
         Color expectedIcon = button is ArchiveFavoriteButton { IsChecked: true }
             ? SmokeThemeResources.Color(window, "Workspace.Favorite") : textColor;
-        string image = $"smoke-command-{theme.ToString().ToLowerInvariant()}-{button.Name}-{context}-{state}.png";
-        Program.CaptureWindow(window, image);
-        using SKBitmap bitmap = SKBitmap.Decode(Path.Combine(AppContext.BaseDirectory, image));
+        Program.CaptureWindow(window, image, outputDirectory);
+        using SKBitmap bitmap = SKBitmap.Decode(Path.Combine(outputDirectory ?? AppContext.BaseDirectory, image));
         Point position = button.TranslatePoint(new Point(4, button.Bounds.Height / 2), window)!.Value;
         Color background = Pixel(bitmap, position, window.RenderScaling);
         Color iconPixel = StrongestPixel(bitmap, icon, window, background);
@@ -208,9 +216,11 @@ internal static class CommandButtonContrastChecks
             iconPixel = iconPixel.ToString(), textPixel = textPixel.ToString(), iconRatio, textRatio,
             window.RenderScaling, image
         }));
-        bool enabledContrast = state == "disabled" || iconRatio >= 3 && (label is null || textRatio >= 4.5);
+        bool stateContrast = state == "disabled"
+            ? button is ArchiveFavoriteButton || iconRatio >= 3 && (label is null || textRatio >= 3)
+            : iconRatio >= 3 && (label is null || textRatio >= 4.5);
         if (window.ActualThemeVariant != theme || !icon.IsEffectivelyVisible || label?.IsEffectivelyVisible == false
-            || iconColor != expectedIcon || !enabledContrast)
+            || iconColor != expectedIcon || (expectedForeground is { } expected && textColor != expected) || !stateContrast)
             failures.Add($"{theme}/{button.Name}/{context}/{state}: icon={iconColor}, label={textColor}, rendered={iconRatio:0.###}/{textRatio:0.###}");
     }
 

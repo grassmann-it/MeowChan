@@ -11,13 +11,49 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Booru;
 
+internal enum BooruTagBlacklistOutcome
+{
+    Cancelled,
+    Added,
+    AlreadyBlacklisted,
+    Changed,
+    Failed
+}
+
 internal sealed partial class BooruWorkbenchView
 {
+    internal const string MenuTagBlacklist = "booru.menu.tag-blacklist";
+
     private readonly ComboBox _contentProfiles = new() { MinWidth = 100, MaxWidth = 180, IsVisible = false };
     private BooruNamedContentProfileDialog.Choice[] _contentProfileChoices = [];
     private bool _switchingContentProfile;
 
     internal Func<Guid, long, Task>? SwitchContentProfile { get; set; }
+    internal Func<string, Task<BooruTagBlacklistOutcome>>? AddTagToBlacklist { get; set; }
+
+    private bool CanAddTagToBlacklist(string tag) =>
+        !_closed && AddTagToBlacklist is not null
+            && _model.Services.Content?.Snapshot is { State: BooruContentProfileState.Ready }
+            && BooruContentBlacklist.IsStandaloneTag(tag);
+
+    private async Task AddTagToBlacklistFromMenuAsync(string tag, object? tab)
+    {
+        if (AddTagToBlacklist is not { } add || !TryBeginLinkAction(out long revision))
+            return;
+        BooruTagBlacklistOutcome outcome = await add(tag);
+        if (_closed || !ReferenceEquals(tab, _tabs.SelectedItem))
+            return;
+        (string Key, string Argument, bool Problem)? note = outcome switch
+        {
+            BooruTagBlacklistOutcome.Added => ("booru.content.blacklistTag.added", tag, false),
+            BooruTagBlacklistOutcome.AlreadyBlacklisted => ("booru.content.blacklistTag.already", tag, false),
+            BooruTagBlacklistOutcome.Changed => ("booru.content.blacklistTag.changed", string.Empty, true),
+            BooruTagBlacklistOutcome.Failed => ("booru.content.saveError", string.Empty, true),
+            _ => null
+        };
+        if (note is not null)
+            SetLinkNote(note, revision);
+    }
 
     private void InitializeContentProfiles()
     {

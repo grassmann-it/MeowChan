@@ -33,13 +33,17 @@ public partial class ArchivePage
         int contentRequest = _contentRequest;
         using CancellationTokenSource operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         CancellationToken token = operation.Token;
-        Window dialog = DialogWindow.Create(Texts.T("archive.postLink.open"), DialogSize.M, modal: true);
+        Window dialog = DialogWindow.Create(Texts.T("archive.postLink.open"), DialogSize.S, modal: true, heightToContent: true);
         TextBox input = new() { Name = "ArchivePostLinkInput", MaxLength = 4096 };
         TextBlock hint = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
         TextBlock error = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
         Button open = new() { Name = "ArchivePostLinkConfirm", Classes = { "primary" } };
         Button cancel = new() { Classes = { "subtle" } };
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
+        // A visible label above the one field (the placeholder alone vanishes while typing); the hint stands below the input.
+        StackPanel field = DialogSections.Field(Texts.T("archive.postLink.field"), input);
+        TextBlock fieldLabel = (TextBlock)field.Children[0];
+        field.Children.Add(hint);
         string? errorKey = null;
         bool reading = false;
 
@@ -48,6 +52,7 @@ public partial class ArchivePage
             dialog.Title = Texts.T("archive.postLink.open");
             input.PlaceholderText = Texts.T("archive.postLink.field");
             AutomationProperties.SetName(input, input.PlaceholderText);
+            fieldLabel.Text = input.PlaceholderText;
             hint.Text = Texts.T("archive.postLink.hint");
             open.Content = Texts.T("archive.postLink.confirm");
             cancel.Content = Texts.T("action.cancel");
@@ -111,10 +116,9 @@ public partial class ArchivePage
             OpenActions.Start(SubmitAsync, "archive.post-link.lookup");
         };
         dialog.Opened += (_, _) => input.Focus();
-        DialogEscape.Attach(dialog);
-        Border body = new() { Child = new StackPanel { Spacing = 8, Children = { hint, input } } };
-        body.Classes.Add("workspace-dialog-body");
-        DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(open, new[] { cancel }),
+        // A running lookup keeps the dialog open; the title bar and Cancel still end it (the lookup is cancelled with the dialog).
+        DialogEscape.Attach(dialog, isBusy: () => reading);
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(field), DialogFooter.Build(open, new[] { cancel }),
             DialogFrame.ErrorStrip(error)), modal: true);
         Localize();
         void OnLanguageChanged(object? sender, EventArgs e) => Localize();

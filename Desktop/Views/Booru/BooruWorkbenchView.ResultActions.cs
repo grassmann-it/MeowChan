@@ -9,12 +9,13 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Booru;
 
 internal sealed partial class BooruWorkbenchView
 {
-    private enum ResultAction { Load, Cancel, Retry, ShowInMedia, Open, Copy }
+    private enum ResultAction { Load, Cancel, Retry, ShowInMedia, FindSimilar, Open, Copy }
 
     private sealed record ResultCommand(
         ResultAction Action, string Prefix, string Label, string Name, string Icon, string Tip,
@@ -49,6 +50,12 @@ internal sealed partial class BooruWorkbenchView
         return ShowInMediaAsync(target.Post.Identity, () => IsCurrentResultLink(scope), scope);
     }
 
+    private Task FindResultSimilarAsync(BooruResultTarget target)
+    {
+        ResultLinkScope scope = new(target, _tabs.SelectedItem);
+        return FindSimilarAsync(target.Post.Identity, () => IsCurrentResultLink(scope), scope);
+    }
+
     /// <summary>One binding shared by the tile or list row and every surface that acts on it.</summary>
     private sealed class ResultActions(BooruWorkbenchView owner, BooruResultTarget target)
     {
@@ -76,6 +83,22 @@ internal sealed partial class BooruWorkbenchView
 
         internal Task OpenImageSearchAsync(string address) => owner._model.Services.Links.Open(address);
 
+        internal bool HasFindSimilarHost => owner._findSimilar != null;
+
+        internal (bool Available, string? Reason) EvaluateFindSimilar(BooruResultRowView row)
+        {
+            if (owner._findSimilar == null) return (false, MediaMenuReasons.Unavailable);
+            if (!owner._model.Search.IsMediaAllowed(row.Post)) return (false, MediaMenuReasons.Unavailable);
+            if (row.Load != BooruRowLoad.AlreadyLoaded) return (false, MediaMenuReasons.NotSaved);
+            if (owner._canFindSimilar is { } probe) return probe(target.Post.Identity);
+            if (owner._isPostSavedInMedia != null && !owner._isPostSavedInMedia(target.Post.Identity))
+                return (false, MediaMenuReasons.NotSaved);
+            string? ext = row.Post.Original?.Extension;
+            SavedMediaKind kind = SavedMediaTypes.Classify(string.IsNullOrWhiteSpace(ext) ? string.Empty : "original." + ext.TrimStart('.'));
+            return PhotoSimilarityMenu.IsSupportedKind(kind)
+                ? (true, null) : (false, Texts.T("phash.menu.reason.notPhoto"));
+        }
+
         internal bool CanRun(ResultAction action) => CurrentRow() is { } row && IsAvailable(action, row);
 
         internal bool IsAvailable(ResultAction action, BooruResultRowView row) => action switch
@@ -85,6 +108,7 @@ internal sealed partial class BooruWorkbenchView
             ResultAction.Retry => row.CanRetry,
             ResultAction.ShowInMedia => row.Load == BooruRowLoad.AlreadyLoaded && owner._showInMedia != null
                 && (owner._isPostSavedInMedia == null || owner._isPostSavedInMedia(target.Post.Identity)),
+            ResultAction.FindSimilar => EvaluateFindSimilar(row).Available,
             ResultAction.Open or ResultAction.Copy => _url != null,
             _ => false
         };
@@ -102,6 +126,7 @@ internal sealed partial class BooruWorkbenchView
             ResultAction.Cancel => owner._model.Search.CancelOriginalAsync(PostId, target),
             ResultAction.Retry => owner._model.Search.RetryOriginalAsync(PostId, target),
             ResultAction.ShowInMedia => owner.ShowResultInMediaAsync(target),
+            ResultAction.FindSimilar => owner.FindResultSimilarAsync(target),
             ResultAction.Open => owner.OpenLinkAsync(_url!, target),
             ResultAction.Copy => owner.CopyLinkAsync(_url!, target),
             _ => Task.CompletedTask
@@ -134,6 +159,14 @@ internal sealed partial class BooruWorkbenchView
                 string name = Texts.T("booru.ui.result.showInMediaFor", PostId);
                 yield return new(ResultAction.ShowInMedia, ShowInMediaPrefix, Texts.T("booru.ui.result.showInMedia"), name,
                     CommandCatalog.Get("thread.show-in-media").Icon, name);
+            }
+            if (IsAvailable(ResultAction.FindSimilar, row))
+            {
+                string label = CommandCatalog.Label(PhotoSimilarityMenu.CommandId);
+                string name = $"{label}: {postTitle}";
+                string tip = CommandBindings.Tooltip(PhotoSimilarityMenu.CommandId, visibleLabel: name, keyContext: "booru");
+                yield return new(ResultAction.FindSimilar, FindSimilarPrefix, label, name,
+                    CommandCatalog.Get(PhotoSimilarityMenu.CommandId).Icon, tip);
             }
         }
 
@@ -173,7 +206,7 @@ internal sealed partial class BooruWorkbenchView
             else
             {
                 if (primary) button.Classes.Add("primary");
-                if (command.Action == ResultAction.ShowInMedia) button.Classes.Add("ghost");
+                if (command.Action is ResultAction.ShowInMedia or ResultAction.FindSimilar) button.Classes.Add("ghost");
                 CompactAction(button, command.Icon);
             }
             primary = false;

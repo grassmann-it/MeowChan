@@ -227,6 +227,8 @@ internal sealed class BooruGalleryToolbar : Border
         }
         else if (bindings.Matches(e, "gallery.previous")) Browse(-1);
         else if (bindings.Matches(e, "gallery.next")) Browse(1);
+        else if (bindings.Matches(e, "gallery.first")) { MoveToBoundary?.Invoke(false); stage.Focus(NavigationMethod.Directional); }
+        else if (bindings.Matches(e, "gallery.last")) { MoveToBoundary?.Invoke(true); stage.Focus(NavigationMethod.Directional); }
         else if (CommandBindings.Matches(e, "media.export-original")) DownloadOriginal();
         else if (plain && e.Key is Key.Up or Key.Down) Browse(e.Key == Key.Up ? -1 : 1);
         else if (plain && e.Key is Key.Home or Key.End)

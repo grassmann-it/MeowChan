@@ -24,7 +24,7 @@ public sealed class TaggingPageMenuTests : IDisposable
 
     private static TagQueueSnapshot Queue(params TagQueueItem[] items) => new(1, 0, Array.Empty<string>(), items, TagQueueLoadState.Ready);
 
-    private static readonly TaggingCapabilities All = new(true, true, true, true, true, true, true, true, true);
+    private static readonly TaggingCapabilities All = new(true, true, true, true, true, true, true, true, true, true);
 
     private static TaggingCommandContext Context(TagQueueSnapshot queue, int[] selected, TaggingCapabilities? can = null, TaggingQueueFilter filter = TaggingQueueFilter.All)
     {
@@ -59,7 +59,7 @@ public sealed class TaggingPageMenuTests : IDisposable
         TagQueueSnapshot queue = Queue(Item(1), Item(2), Item(3));
         ContextMenuModel model = TaggingQueueMenu.Compose(Context(queue, [1]), id => () => { }).ToModel();
         Assert.Equal(["tagging.continue-here", "media.tags.edit", "tagging.tag-together", "tags.quick.stamp-apply", "tagging.mark-done", "tagging.mark-open",
-            "tagging.mark-skipped", "tagging.group.menu", "gallery.open", "gallery.show-in-thread", "tagging.show-in-media", "media.show-in-folder", "media.copy-path", "media.copy-file-name",
+            "tagging.mark-skipped", "tagging.group.menu", "gallery.open", "media.similar.find", "gallery.show-in-thread", "tagging.show-in-media", "media.show-in-folder", "media.copy-path", "media.copy-file-name",
             "tagging.move-up", "tagging.move-down", "tagging.move-first", "tagging.move-last", "tagging.remove"], model.Entries.Select(entry => entry.Id));
         Assert.Equal(7, model.Sections.Count);
         Assert.Empty(model.OversizedSections);

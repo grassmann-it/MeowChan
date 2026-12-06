@@ -112,6 +112,42 @@ internal sealed partial class BooruWorkbenchView
         finally { _searchMemoryDialog = null; }
     }
 
+    private bool CanPinSearchMemoryTag(string tag, BooruSearchMemoryScope scope)
+    {
+        if (_searchMemory is null || SearchMemoryIsPrivate || string.IsNullOrWhiteSpace(tag)) return false;
+        if (_model.Sources.FirstOrDefault(source =>
+            source.Search.ProviderId == scope.Source && source.Search.InstanceId == scope.Instance) is not { } source)
+            return false;
+        string trimmed = tag.Trim();
+        return trimmed.Length > 0 && trimmed[0] != '-' && !trimmed.Contains(':') && !trimmed.Contains(' ')
+            && BooruSearchMemoryStore.IsHistoryQuery(scope.Source, trimmed)
+            && BooruSourceTagSearch.Plan([trimmed], scope.Source, source.Source?.BooruProfile).IsValid;
+    }
+
+    private async Task PinTagFromMenuAsync(string tag, BooruSearchMemoryScope scope, ResultLinkScope? linkScope)
+    {
+        if (_closed || SearchMemoryIsPrivate || _searchMemory is not { } store || string.IsNullOrWhiteSpace(tag)) return;
+        string trimmed = tag.Trim();
+        if (!CanPinSearchMemoryTag(trimmed, scope) || !TryBeginLinkAction(out long revision)) return;
+        try
+        {
+            await store.PinAsync(scope, trimmed);
+            if (_closed || SearchMemoryIsPrivate) return;
+            SetLinkNote(("booru.searchMemory.pinned", trimmed, false), revision, linkScope);
+        }
+        catch (BooruPinnedTagLimitException limit)
+        {
+            if (_closed || SearchMemoryIsPrivate) return;
+            SetLinkNote((limit.Scopes ? "booru.searchMemory.pinScopeLimit" : "booru.searchMemory.pinLimit",
+                limit.Limit.ToString(Texts.Culture), true), revision, linkScope);
+        }
+        catch (Exception error) when (BooruSearchMemoryStore.IsStoreError(error) || error is ArgumentException)
+        {
+            if (_closed || SearchMemoryIsPrivate) return;
+            SetLinkNote(("booru.searchMemory.failed", string.Empty, true), revision, linkScope);
+        }
+    }
+
     private void CloseSearchMemory()
     {
         _model.Search.RememberSearch = null;

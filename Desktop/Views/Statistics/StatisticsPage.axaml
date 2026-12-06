@@ -11,7 +11,7 @@
     </UserControl.Styles>
     <Grid>
     <ScrollViewer x:Name="StatisticsScroll" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="StatisticsContent" Margin="{StaticResource Workspace.Inset.Page}" Spacing="{StaticResource Workspace.Space.8}">
+        <StackPanel x:Name="StatisticsContent" Margin="{DynamicResource Workspace.Inset.Page}" Spacing="{StaticResource Workspace.Space.8}">
             <StackPanel x:Name="StatisticsHeader" Classes="workspace-page-header">
                 <TextBlock x:Name="StatisticsTitle" Classes="page-title" Text="Statistics" />
                 <TextBlock x:Name="StatisticsSubtitle" Classes="muted" TextWrapping="Wrap" />
@@ -63,8 +63,8 @@
                         <desktop:ActionToolBar x:Name="StatisticsActions" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
                         <Button x:Name="ResetStatisticsButton" wv:WorkViewElement.Id="statistics.reset" ursa:ToolBar.OverflowMode="AsNeeded" Click="OnResetClick">
                             <FlyoutBase.AttachedFlyout>
-                                <Flyout Placement="BottomEdgeAlignedRight" Opened="OnResetConfirmationOpened" Closed="OnResetConfirmationClosed">
-                                    <Border x:Name="ResetConfirmPanel" wv:WorkViewElement.Id="statistics.reset-confirm" MaxWidth="320" KeyDown="OnResetConfirmKeyDown">
+                                <Flyout Placement="BottomEdgeAlignedRight" FlyoutPresenterClasses="confirm-popover" Opened="OnResetConfirmationOpened" Closed="OnResetConfirmationClosed">
+                                    <Border x:Name="ResetConfirmPanel" wv:WorkViewElement.Id="statistics.reset-confirm" KeyDown="OnResetConfirmKeyDown">
                                         <StackPanel Spacing="{StaticResource Workspace.Space.12}">
                                             <!-- MD4 overlay header: a short title, then the cross (cancel) at the right edge like a dialog (HeaderBar end slot);
                                                  the footer keeps the safe answer first and the destructive one right-most (OverlayFrame). -->
@@ -72,9 +72,9 @@
                                                 <TextBlock x:Name="ResetConfirmTitle" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
                                                 <Button x:Name="ResetConfirmClose" controls:HeaderBar.IsEnd="True" Click="OnCancelResetClick" />
                                             </controls:HeaderBar>
-                                            <TextBlock x:Name="ResetQuestion" TextWrapping="Wrap" />
-                                            <WrapPanel Classes="workspace-toolbar" HorizontalAlignment="Right">
-                                                <Button x:Name="CancelResetButton" Click="OnCancelResetClick" />
+                                            <TextBlock x:Name="ResetQuestion" Classes="workspace-help" TextWrapping="Wrap" />
+                                            <WrapPanel x:Name="ResetConfirmActions" Classes="workspace-toolbar" HorizontalAlignment="Right">
+                                                <Button x:Name="CancelResetButton" Classes="subtle" Click="OnCancelResetClick" />
                                                 <Button x:Name="ConfirmResetButton" Classes="danger" Click="OnConfirmResetClick" />
                                             </WrapPanel>
                                         </StackPanel>
@@ -175,7 +175,7 @@
                     <TextBlock x:Name="SourcesEmpty" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
                     <controls:RowFocusDataGrid x:Name="StatisticsGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
                               CanUserSortColumns="False" CanUserReorderColumns="False" CanUserResizeColumns="False"
-                              GridLinesVisibility="Horizontal" HeadersVisibility="Column" RowHeight="34" ColumnHeaderHeight="72"
+                              GridLinesVisibility="Horizontal" HeadersVisibility="Column" ColumnHeaderHeight="72"
                               HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Width="*" MinWidth="140">
@@ -282,7 +282,7 @@
         </StackPanel>
     </ScrollViewer>
     <!-- Transient result overlays the page; neither asking nor completing a reset moves the content. -->
-    <Border x:Name="ResetStatusPanel" Classes="workspace-section" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" MaxWidth="360">
+    <Border x:Name="ResetStatusPanel" Classes="workspace-overlay" Padding="12" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" MaxWidth="360">
         <TextBlock x:Name="StatisticsStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
     </Border>
     </Grid>

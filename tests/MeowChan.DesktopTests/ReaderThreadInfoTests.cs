@@ -72,6 +72,69 @@ public sealed class ReaderThreadInfoTests
         Assert.Equal(2, Create(projection, ReaderSpoilerMode.Hover).Links.Count);
     }
 
+    [Fact]
+    public void OverviewCountsIdentityPeriodAuthorsAndStoredMedia()
+    {
+        DateTimeOffset later = Day.AddDays(2);
+        ReaderPostProjection projection = ReaderPostProjection.Identity(View(
+            new("100", 100, PostFieldPresence.All, Day, Author: "Anonymous", Html: "https://a.example/x https://b.example/y"),
+            new("101", 101, PostFieldPresence.All, later, Author: "Anonymous", Html: "https://a.example/z"),
+            new("102", 102, PostFieldPresence.All, later, Author: "Someone")));
+        ReaderThreadInfo info = Create(projection);
+        ReaderThreadStoredFile[] files = [new(SavedMediaKind.Image, 100), new(SavedMediaKind.Image, 50), new(SavedMediaKind.Video, 1000)];
+        ReaderThreadStatus status = new(Watched: true, Favorite: false, OwnTags: ["tag"]);
+
+        ReaderThreadOverview overview = ReaderThreadOverview.Create(projection, info, files, status, CancellationToken.None);
+
+        Assert.Equal(Thread, overview.Id);
+        Assert.Equal(ThreadSourceState.Archived, overview.SourceState);
+        Assert.True(overview.CaptureEnabled);
+        Assert.Equal((true, false), (overview.Watched, overview.Favorite));
+        Assert.Equal((Day, later), (overview.FirstPostAt, overview.LastPostAt));
+        Assert.Equal(2, overview.ActiveDays);
+        Assert.Equal((3, 3, 0, 0), (overview.TotalPosts, overview.ShownPosts, overview.HiddenPosts, overview.StubPosts));
+        Assert.Equal((3, 2, 1, 1150L), (overview.MediaCount, overview.ImageCount, overview.VideoCount, overview.MediaBytes));
+        Assert.Equal((3, 2), (overview.LinkCount, overview.DomainCount));
+        Assert.Equal(2, overview.AuthorCount);
+        Assert.Equal(new[] { "tag" }, overview.OwnTags);
+        Assert.Equal(7, overview.Revision);
+    }
+
+    [Fact]
+    public void OverviewFallsBackToCapturedAttachmentsWithoutAnInventoryAndKnowsNoAuthorsWithoutTheField()
+    {
+        ReaderPostProjection projection = ReaderPostProjection.Identity(View(
+            new CapturedPost("100", 100, PostFieldPresence.PostedAt | PostFieldPresence.Attachments, Day, Attachments: [new(0, "a.png"), new(1, "b.mp4")])));
+
+        ReaderThreadOverview overview = ReaderThreadOverview.Create(projection, Create(projection), null, ReaderThreadStatus.Unknown,
+            CancellationToken.None);
+
+        Assert.Equal((2, 1, 1), (overview.MediaCount, overview.ImageCount, overview.VideoCount));
+        Assert.Null(overview.MediaBytes);
+        Assert.Null(overview.AuthorCount);
+        Assert.Null(overview.Watched);
+    }
+
+    [Fact]
+    public void OverviewCountsOnlyTheShownPostsAndNamesTheHiddenOnes()
+    {
+        ArchivedThreadView view = View(
+            new("100", 100, PostFieldPresence.All, Day),
+            new("101", 101, PostFieldPresence.All, Day),
+            new("102", 102, PostFieldPresence.All, Day));
+        ReaderQuoteGraph graph = ReaderQuoteGraph.Build(view, CancellationToken.None);
+        ReaderPostProjection projection = ReaderPostProjection.Build(view, graph,
+            [new ConcealedFirstTwo()], null, new HashSet<string>(), CancellationToken.None);
+
+        ReaderThreadOverview overview = ReaderThreadOverview.Create(projection, Create(projection), null, ReaderThreadStatus.Unknown,
+            CancellationToken.None);
+
+        Assert.Equal(3, overview.TotalPosts);
+        Assert.Equal(1, overview.HiddenPosts);
+        Assert.Equal(1, overview.StubPosts);
+        Assert.Equal(projection.Count, overview.ShownPosts);
+    }
+
     private static ReaderThreadInfo Create(ReaderPostProjection projection, ReaderSpoilerMode spoilers = ReaderSpoilerMode.Hide,
         bool hideMedia = false, string[]? revealed = null) =>
         ReaderThreadInfo.Create(projection, hideMedia, spoilers, new HashSet<string>(revealed ?? [], StringComparer.Ordinal),

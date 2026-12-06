@@ -10,12 +10,14 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -48,7 +50,7 @@ public sealed partial class MediaPage
     private readonly StackPanel _pageHeader = new()
     {
         Name = "MediaPageHeader",
-        Margin = new Thickness(MediaToolbarLayout.HorizontalMargin, PageHeader.PageTopOffset, MediaToolbarLayout.HorizontalMargin, 8),
+        [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading),
         Classes = { "workspace-page-header" }
     };
     private Grid? _bodyRow, _contentGrid;
@@ -78,16 +80,11 @@ public sealed partial class MediaPage
     // Called once by the constructor, before the toolbar is built.
     private void InitializeLayoutButton()
     {
-        Avalonia.Controls.Shapes.Path chevron = new() { Width = 10, Height = 6, Stretch = Stretch.None, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round,
-            StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-        chevron.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty, chevron.GetObservable(TextElement.ForegroundProperty));
-        // The geometry needs the render platform: it is made once the button is shown.
-        chevron.AttachedToVisualTree += (_, _) => chevron.Data ??= Geometry.Parse("M 1,1 L 5,5 L 9,1");
-        AutomationProperties.SetAccessibilityView(chevron, AccessibilityView.Raw);
+        // The shared disclosure chevron (the same drawn icon as every other "▾"): no hand-drawn path of its own.
         _layoutButton.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8,
-            Children = { CommandBindings.ButtonIcon(GalleryLayoutMenu.OpenCommandId, 16, _layoutLabel), _layoutLabel, chevron }
+            Children = { CommandBindings.ButtonIcon(GalleryLayoutMenu.OpenCommandId, 16, _layoutLabel), _layoutLabel, WorkspaceIcons.CreateChevron() }
         };
         _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow);
         _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
@@ -96,7 +93,8 @@ public sealed partial class MediaPage
         {
             Content = _layoutPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
-        _layoutButton.Flyout = _layoutFlyout;
+        PopupToggle.BindFlyout(_layoutButton, _layoutFlyout);
+        _layoutButton.Focusable = true; // the toolbar stays on the keyboard path (Tab, and the focus returns here when the menu closes)
         _layoutPanel.AddHandler(KeyDownEvent, (_, e) =>
         {
             _layoutMenuKeyboard = true;
@@ -230,6 +228,9 @@ public sealed partial class MediaPage
         else ApplyLayoutPlan();
     }
 
+    /// <summary>The media tile gap that Settings saved (UIX-13): shown now, nothing saved again.</summary>
+    internal void ApplySavedTileGap(int gap) => ApplyLayout(_layout with { TileGap = gap }, save: false);
+
     private void SaveLayout()
     {
         if (SaveLayoutAsync is not { } saveLayout || _lifetime.IsCancellationRequested) return;
@@ -275,6 +276,7 @@ public sealed partial class MediaPage
     private void LayoutBody(MediaPageLayoutPlan plan)
     {
         if (_bodyRow is not { } row || _bodySurface is not { } surface || _contentGrid is not { } content) return;
+        LayoutTokens density = DesignTokenRuntime.Current(ActualThemeVariant).Layout;
         double bodyWidth = row.Bounds.Width;
         MediaPanelColumns panelColumns = MediaPanelColumns.Of(_layout, bodyWidth, PanelMinimumPageWidth, plan.Toolbar);
 
@@ -296,7 +298,8 @@ public sealed partial class MediaPage
         columns[contentColumn].Width = new GridLength(1, GridUnitType.Star);
         _tagHandle.IsVisible = shown;
         _tagSidebar.IsVisible = shown;
-        _tagSidebar.Margin = right ? new Thickness(0, 0, SidebarMargin, 8) : new Thickness(SidebarMargin, 0, 0, 8);
+        _tagSidebar.Margin = right ? new Thickness(0, 0, SidebarMargin, density.MediaGridGap)
+            : new Thickness(SidebarMargin, 0, 0, density.MediaGridGap);
 
         // The content column: the panel on its side, then its handle, then the grid.
         _panelHasItems = _tiles.Count > 0;
@@ -324,7 +327,8 @@ public sealed partial class MediaPage
         if (_panel != null) KeyboardNavigation.SetTabIndex(_panel, panelRight ? 2 : 0);
         // The surface keeps the page margin on a side where nothing is shown, the smaller gap beside a handle.
         bool leftBlock = shown && !right || panelShown && !panelRight, rightBlock = shown && right || panelShown && panelRight;
-        surface.Margin = new Thickness(leftBlock ? 8 : 12, 0, rightBlock ? 8 : 12, 8);
+        surface.Margin = new Thickness(leftBlock ? density.SpaceControlGap : density.SpacePageInset, 0,
+            rightBlock ? density.SpaceControlGap : density.SpacePageInset, density.MediaGridGap);
         _panelCollapsed = panelColumns.CollapsedByWidth;
         // The page title is now a sibling row above the body; the body keeps only the grid/sidebar columns.
         _gridRightReserve = MediaToolbarLayout.GridRightReserve(0, SidebarMargin, SidebarMargin);
@@ -332,10 +336,15 @@ public sealed partial class MediaPage
         if (panelShown) { ReaderMediaSidebar created = EnsurePanel(); if (!content.Children.Contains(created)) content.Children.Add(created); }
         if (_panel is { } panel)
         {
+            bool wasVisible = panel.IsVisible;
             Avalonia.Controls.Grid.SetColumn(panel, panelColumn);
             Avalonia.Controls.Grid.SetRowSpan(panel, 2);
             panel.BorderThickness = new Thickness(panelRight ? 1 : 0, 0, panelRight ? 0 : 1, 0);
             panel.IsVisible = panelShown;
+            if (panelShown && !wasVisible)
+                MeowChan.Desktop.Motion.CompositionMotion.RevealDock(panel, panelRight ? MeowChan.Desktop.Motion.DockEdge.Right : MeowChan.Desktop.Motion.DockEdge.Left);
+            else if (!panelShown && wasVisible)
+                MeowChan.Desktop.Motion.CompositionMotion.ResetDock(panel);
         }
         if (panelShown != _panelShown)
         {
@@ -346,6 +355,12 @@ public sealed partial class MediaPage
         ApplyToolbarAlignment();
         ReapplyToolbarLabels(force: false);
         if (focusLost || tagFocusLost) FocusGrid();
+        SyncMediaDock(); // BD-06: the tiles decide whether the dock exists
+    }
+
+    private void ApplyBodyDensity()
+    {
+        if (_plan is { } plan) LayoutBody(plan);
     }
 
     // The drag (or the arrow keys) on the tag list's handle ended: the width of the list as it is now becomes the saved width (one save).

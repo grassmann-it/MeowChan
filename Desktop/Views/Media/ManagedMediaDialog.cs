@@ -16,7 +16,6 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
-using MeowChan.Gallery;
 using MeowChan.Lifecycle;
 using Microsoft.Data.Sqlite;
 using SkiaSharp;
@@ -32,12 +31,17 @@ internal sealed class ManagedMediaDialog : Window
     private readonly TabItem _trashTab;
     private readonly ListBox _images = MediaList("ManagedMediaImages", "media.managed.list");
     private readonly ListBox _trash = MediaList("ManagedMediaTrash", "media.managed.trashList");
-    private readonly TextBlock _emptyImages = Message("media.managed.empty");
-    private readonly TextBlock _emptyTrash = Message("media.managed.emptyTrash");
+    private readonly WorkspaceEmptyState _emptyImages = Empty("ManagedMediaImagesEmpty", "media.managed.empty");
+    private readonly WorkspaceEmptyState _emptyTrash = Empty("ManagedMediaTrashEmpty", "media.managed.emptyTrash");
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly TextBlock _error = new() { Name = "ManagedMediaError", TextWrapping = TextWrapping.Wrap };
+    private readonly WrapPanel _imageActions = new() { Name = "ManagedMediaImageActions", Classes = { "workspace-tool-group" } };
+    private readonly WrapPanel _trashActions = new() { Name = "ManagedMediaTrashActions", Classes = { "workspace-tool-group" } };
+    private readonly WrapPanel _retryBar = new() { Name = "ManagedMediaRetryBar", Classes = { "workspace-tool-group" }, IsVisible = false };
+    private bool _languageSubscribed;
     private readonly Button _import = IconButtons.WithText(ActionButton("ManagedMediaImport", "media.managed.import"), "download-cloud");
     private readonly Button _open = IconButtons.WithText(ActionButton("ManagedMediaOpen", "media.managed.view"), "image");
-    private readonly Button _export = IconButtons.WithText(ActionButton("ManagedMediaExport", "media.managed.export"), "download");
+    private readonly Button _export = IconButtons.WithText(ActionButton("ManagedMediaExport", "media.managed.export"), "upload");
     private readonly Button _park = IconButtons.WithText(ActionButton("ManagedMediaPark", "media.managed.park"), "archive");
     private readonly Button _restore = IconButtons.WithText(ActionButton("ManagedMediaRestore", "media.managed.restore"), "rotate-ccw");
     private readonly Button _purge = IconButtons.WithText(ActionButton("ManagedMediaPurge", "media.managed.purge"), "x-circle");
@@ -75,8 +79,13 @@ internal sealed class ManagedMediaDialog : Window
         AutomationProperties.SetName(_tabs, Title);
         AutomationProperties.SetAutomationId(_status, "ManagedMediaStatus");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        _imagesTab = Tab("ManagedMediaImagesTab", "media.managed.open", _images, _emptyImages);
-        _trashTab = Tab("ManagedMediaTrashTab", "media.managed.trash", _trash, _emptyTrash);
+        foreach (Button action in new[] { _import, _open, _export, _compress, _park }) _imageActions.Children.Add(action);
+        foreach (Button action in new[] { _restore, _purge, _purgeAll }) _trashActions.Children.Add(action);
+        _retryBar.Children.Add(_retry);
+        AutomationProperties.SetAutomationId(_error, _error.Name!);
+        // The list actions sit directly above the list they act on; the footer keeps only the trash entry, the status and Stop/Close.
+        _imagesTab = Tab("ManagedMediaImagesTab", "media.managed.open", _imageActions, _images, _emptyImages);
+        _trashTab = Tab("ManagedMediaTrashTab", "media.managed.trash", _trashActions, _trash, _emptyTrash);
         _tabs.Items.Add(_imagesTab);
         _tabs.Items.Add(_trashTab);
         _tabs.SelectedIndex = 0;
@@ -84,9 +93,12 @@ internal sealed class ManagedMediaDialog : Window
         _purgeAll.Classes.Add("danger");
         ToolTip.SetTip(_compress, Texts.T("media.managed.compressHint"));
         ToolTip.SetTip(_export, Texts.T("media.managed.exportHint"));
-        Border footer = DialogFooter.Build(_close, [_stop], _status, statusAbove: true,
-            leading: [_legacyTrash, _import, _open, _export, _compress, _park, _restore, _purge, _purgeAll, _retry]);
-        DialogWindow.Frame(this, DialogFrame.Build(null, _tabs, footer, fillBody: true), modal: true);
+        Border footer = DialogFooter.Build(_close, [_stop], _status, statusAbove: true, leading: [_legacyTrash]);
+        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = WorkspaceMetrics.Space8 };
+        body.Children.Add(_retryBar);
+        Grid.SetRow(_tabs, 1);
+        body.Children.Add(_tabs);
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
 
         _tabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.Source, _tabs)) UpdateActions(); };
         _images.SelectionChanged += (_, _) => UpdateActions();
@@ -111,11 +123,44 @@ internal sealed class ManagedMediaDialog : Window
         _close.Click += (_, _) => Close();
         _stop.Click += (_, _) => CancelOperation();
         Closing += (_, e) => { if (CancelOperation() && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true; };
-        Closed += (_, _) => _closed = true;
+        Texts.Changed += OnLanguageChanged;
+        _languageSubscribed = true;
+        Closed += (_, _) =>
+        {
+            if (_languageSubscribed) { Texts.Changed -= OnLanguageChanged; _languageSubscribed = false; }
+            _closed = true;
+        };
         DialogEscape.Attach(this, tryCancelLocal: CancelOperation);
         Opened += (_, _) => Start(token => ReloadAsync(token, _initialSelection), Texts.T("media.managed.loading"));
         UpdateActions();
     }
+
+    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        if (_closed) return;
+        Title = Texts.T("media.managed.open");
+        AutomationProperties.SetName(this, Title);
+        AutomationProperties.SetName(_tabs, Title);
+        AutomationProperties.SetName(_images, Texts.T("media.managed.list"));
+        AutomationProperties.SetName(_trash, Texts.T("media.managed.trashList"));
+        _emptyImages.Show(Texts.T("media.managed.empty"));
+        _emptyTrash.Show(Texts.T("media.managed.emptyTrash"));
+        ToolTip.SetTip(_compress, Texts.T("media.managed.compressHint"));
+        ToolTip.SetTip(_export, Texts.T("media.managed.exportHint"));
+        foreach ((Button button, string key) in new[]
+        {
+            (_import, "media.managed.import"), (_open, "media.managed.view"), (_export, "media.managed.export"),
+            (_park, "media.managed.park"), (_restore, "media.managed.restore"), (_purge, "media.managed.purge"),
+            (_purgeAll, "media.managed.purgeAll"), (_compress, "media.managed.compress"), (_close, "action.close"),
+            (_stop, "action.cancel"), (_retry, "action.retry"), (_legacyTrash, "legacyTrash.title")
+        })
+        {
+            string label = Texts.T(key);
+            button.Content = label;
+            AutomationProperties.SetName(button, label);
+        }
+        UpdateTabHeaders();
+    });
 
     private static Button ActionButton(string id, string key)
     {
@@ -126,16 +171,24 @@ internal sealed class ManagedMediaDialog : Window
         return button;
     }
 
-    private static TextBlock Message(string key) => new()
+    private static WorkspaceEmptyState Empty(string id, string key)
     {
-        Text = Texts.T(key), TextWrapping = TextWrapping.Wrap, IsVisible = false,
-        Margin = new Thickness(WorkspaceMetrics.Space16)
-    };
+        WorkspaceEmptyState state = WorkspaceEmptyState.Create(id, Texts.T(key), sentenceName: id + "Text");
+        state.IsVisible = false;
+        return state;
+    }
 
-    private static TabItem Tab(string id, string key, ListBox list, TextBlock empty)
+    private static TabItem Tab(string id, string key, Control actions, ListBox list, Control empty)
     {
         string name = Texts.T(key);
-        TabItem tab = new() { Name = id, Header = name, Content = new Panel { Children = { list, empty } } };
+        Grid.SetRow(list, 1);
+        Grid.SetRow(empty, 1);
+        Grid content = new()
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = WorkspaceMetrics.Space8,
+            Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, 0), Children = { actions, list, empty }
+        };
+        TabItem tab = new() { Name = id, Header = name, Content = content };
         AutomationProperties.SetAutomationId(tab, id);
         AutomationProperties.SetName(tab, name);
         return tab;
@@ -181,6 +234,8 @@ internal sealed class ManagedMediaDialog : Window
         bool trash = InTrash;
         ManagedMediaEntry? entry = Selected;
         _tabs.IsEnabled = !_busy;
+        _imageActions.IsVisible = !trash;
+        _trashActions.IsVisible = trash;
         _import.IsVisible = _open.IsVisible = _export.IsVisible = _park.IsVisible = _compress.IsVisible = !trash;
         _restore.IsVisible = _purge.IsVisible = _purgeAll.IsVisible = trash;
         _import.IsEnabled = ready && !trash && Files.CanOpen;
@@ -193,13 +248,23 @@ internal sealed class ManagedMediaDialog : Window
         _legacyTrash.IsVisible = trash;
         _legacyTrash.IsEnabled = !_busy;
         _retry.IsVisible = _retry.IsEnabled = !_busy && !_loaded;
+        _retryBar.IsVisible = _retry.IsVisible;
         _stop.IsVisible = _busy;
         _stop.IsEnabled = _busy;
+    }
+
+    private void ReportError(string message)
+    {
+        if (_closed) return;
+        _status.Text = null;
+        _status.IsVisible = false;
+        _error.Text = message;
     }
 
     private void Report(string? message)
     {
         if (_closed) return;
+        _error.Text = null;
         _status.Text = message;
         _status.IsVisible = !string.IsNullOrEmpty(message);
     }
@@ -265,7 +330,7 @@ internal sealed class ManagedMediaDialog : Window
         catch (Exception error) when (IsOperationFailure(error))
         {
             if (!_closed && _loaded) await ReloadAfterFailureAsync();
-            Report(Texts.T("media.managed.failed", error.Message));
+            ReportError(Texts.T("media.managed.failed", error.Message));
         }
         finally
         {
@@ -351,7 +416,7 @@ internal sealed class ManagedMediaDialog : Window
         _loaded = true;
         UpdateTabHeaders();
 
-        static void Replace(ListBox list, TextBlock empty, IReadOnlyList<ManagedMediaEntry> entries, Guid? desired)
+        static void Replace(ListBox list, Control empty, IReadOnlyList<ManagedMediaEntry> entries, Guid? desired)
         {
             Guid? key = desired ?? (list.SelectedItem as ManagedMediaEntry)?.Id;
             int previousIndex = Math.Max(0, list.SelectedIndex);
@@ -425,8 +490,7 @@ internal sealed class ManagedMediaDialog : Window
 
     private static Bitmap DecodePreview(Stream original, CancellationToken token)
     {
-        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(original);
-        using SKManagedStream input = new(metered ?? original, disposeManagedStream: false);
+        using SKManagedStream input = new(original, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(input);
         if (codec is null) throw new InvalidDataException(Texts.T("media.managed.imageUnsupported"));
         PixelSize source = ImageOrientation.DisplaySize(codec);

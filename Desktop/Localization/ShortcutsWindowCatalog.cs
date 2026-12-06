@@ -42,11 +42,11 @@ internal static class ShortcutsWindowCatalog
         ("shortcuts.window.savedPending", "Shortcuts saved. Changes made while saving are still unsaved.", "Tastenkürzel gespeichert. Änderungen, die während des Speicherns erfolgten, sind noch nicht gespeichert."),
         ("shortcuts.window.saveFailed", "The shortcuts could not be saved: {0}", "Die Tastenkürzel konnten nicht gespeichert werden: {0}"),
         ("shortcuts.window.recording", "Recording: press the new shortcut. Esc cancels.", "Aufnahme läuft: Drücke das neue Kürzel. Esc bricht ab."),
-        ("shortcuts.window.keysHelp", "Enter records a shortcut, Delete clears it, F1 closes the window.", "Enter nimmt ein Kürzel auf, Entf entfernt es, F1 schließt das Fenster."),
+        ("shortcuts.window.keysHelp", "{0} records a shortcut, {1} clears it, {2} closes the window.", "{0} nimmt ein Kürzel auf, {1} entfernt es, {2} schließt das Fenster."),
         ("shortcuts.window.closePrompt.title", "Unsaved shortcuts", "Ungespeicherte Tastenkürzel"),
         ("shortcuts.window.closePrompt.text", "Save the changed shortcuts before closing the window?", "Geänderte Tastenkürzel vor dem Schließen des Fensters speichern?"),
         ("shortcuts.window.keepEditing", "Keep editing", "Weiter bearbeiten"),
-        ("shortcuts.card.hint", "View, search and change every shortcut in one window. F1 opens it from anywhere, on the current area.", "Alle Kürzel in einem Fenster ansehen, suchen und ändern. F1 öffnet es überall, beim aktuellen Bereich."),
+        ("shortcuts.card.hint", "View, search and change every shortcut in one window. {0} opens it from anywhere, on the current area.", "Alle Kürzel in einem Fenster ansehen, suchen und ändern. {0} öffnet es überall, beim aktuellen Bereich."),
         ("shortcuts.card.custom", "Custom bindings: {0}", "Eigene Belegungen: {0}"),
         ("shortcuts.card.open", "Open keyboard shortcuts…", "Tastenkürzel öffnen…"),
     };

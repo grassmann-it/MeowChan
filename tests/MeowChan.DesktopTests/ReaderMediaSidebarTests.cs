@@ -17,16 +17,17 @@ public sealed class ReaderMediaSidebarTests : IDisposable
         ReaderMediaPreferences.Default with { Sidebar = true, SidebarMinimumReaderWidth = minimum, SidebarWidth = width, SidebarRight = right };
 
     [Fact]
-    public void TheSidebarIsOnByDefaultOnTheLeftWithItsDefaultWidths()
+    public void TheSidebarIsOnByDefaultOnTheRightWithItsDefaultWidths()
     {
+        // BD-05: a new profile has the media sidebar on the right (an inspector beside the posts); a saved "Left" stays (see the stored-value test).
         Config config = new();
         Assert.True(config.ReaderMediaSidebar);
-        Assert.Equal("Left", config.ReaderMediaSidebarSide);
+        Assert.Equal("Right", config.ReaderMediaSidebarSide);
         Assert.Equal(480, config.ReaderMediaSidebarWidth);
         Assert.Equal(1280, config.ReaderMediaSidebarMinimumWidth);
         ReaderMediaPreferences media = ReaderMediaPreferences.From(config);
         Assert.True(media.Sidebar);
-        Assert.False(media.SidebarRight);
+        Assert.True(media.SidebarRight);
         Assert.Equal(ReaderMediaPreferences.Default.Video, media.Video);
         Assert.Equal(ReaderMediaPreferences.Default, media);
         Assert.True(ReaderMediaSidebarRules.IsShown(media, largeReader: true, 1920));

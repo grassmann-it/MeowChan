@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Avalonia.Controls;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -29,8 +31,29 @@ public partial class SettingsEditor
     public string FooterNetworkHint => Texts.T("settings.footer.network.hint");
     public string FooterDiskHint => Texts.T("settings.footer.disk.hint");
     public string FooterStatusHint => Texts.T("settings.footer.statusLines.hint");
+    public string FooterIconsOnlyLabel => Texts.T("settings.footer.iconsOnly");
+    public string FooterIconsOnlyHint => Texts.T("settings.footer.iconsOnly.hint");
+    public string FooterStatusMinWidthLabel => Texts.T("settings.footer.statusMinWidth");
+    public string FooterStatusMinWidthHint => Texts.T("settings.footer.statusMinWidth.hint");
+    public string FooterStatusMinWidthHelp => FieldHelp(nameof(FooterStatusMinWidthInput), FooterStatusMinWidthHint);
+    public decimal FooterStatusMinWidthMinimum => Config.FooterStatusMinWidthMinimum;
+    public decimal FooterStatusMinWidthMaximum => Config.FooterStatusMinWidthMaximum;
 
-    private bool _showFooterNetwork, _showFooterDisk, _showFooterStatus;
+    private bool _showFooterNetwork, _showFooterDisk, _showFooterStatus, _footerIconsOnly;
+    private decimal? _footerStatusMinWidth = Config.FooterStatusMinWidthDefault;
+    public bool FooterIconsOnly
+    {
+        get => _footerIconsOnly;
+        set => SetField(ref _footerIconsOnly, value, nameof(FooterIconsOnly));
+    }
+
+    /// <summary>UIX-12: width in DIP kept free for the status strip inside the single bottom band (default 144, 80 to 480).</summary>
+    public decimal? FooterStatusMinWidth
+    {
+        get => _footerStatusMinWidth;
+        set => SetField(ref _footerStatusMinWidth, value, nameof(FooterStatusMinWidth));
+    }
+
     public bool ShowFooterNetwork
     {
         get => _showFooterNetwork;
@@ -84,6 +107,8 @@ public partial class SettingsEditor
         _footerDisplaysBaseline = FooterDisplayPreferences.FromConfig(config);
         _resetFooterDisplaysRequested = false;
         LoadFooterDisplayDraft(_footerDisplaysBaseline);
+        FooterStatusMinWidth = config.FooterStatusMinWidth;
+        ResetNumber(FooterStatusMinWidthInput, config.FooterStatusMinWidth);
         _showBooruActionsBaseline = config.ShowBooruTools;
         ShowBooruActions = config.ShowBooruTools;
         FooterEditor.SetNumberingContext(WorkViewSetting.Parse(SelectedWorkspaceMode?.Value ?? config.WorkspaceMode), config.ShowBooruTools);
@@ -95,6 +120,7 @@ public partial class SettingsEditor
         ShowFooterNetwork = displays.Network;
         ShowFooterDisk = displays.Disk;
         ShowFooterStatus = displays.Status;
+        FooterIconsOnly = displays.IconsOnly;
     }
 
     /// <summary>Refresh the footer layout after a hint change, keeping any edits in the draft.</summary>
@@ -117,20 +143,25 @@ public partial class SettingsEditor
             if (ShowFooterNetwork == _footerDisplaysBaseline.Network) ShowFooterNetwork = displays.Network;
             if (ShowFooterDisk == _footerDisplaysBaseline.Disk) ShowFooterDisk = displays.Disk;
             if (ShowFooterStatus == _footerDisplaysBaseline.Status) ShowFooterStatus = displays.Status;
+            if (FooterIconsOnly == _footerDisplaysBaseline.IconsOnly) FooterIconsOnly = displays.IconsOnly;
         }
         _footerDisplaysBaseline = displays;
         RefreshToggleGroupBaseline(ShowFooterNetworkInput, displays.Network);
         RefreshToggleGroupBaseline(ShowFooterDiskInput, displays.Disk);
         RefreshToggleGroupBaseline(ShowFooterStatusInput, displays.Status);
+        RefreshToggleGroupBaseline(FooterIconsOnlyInput, displays.IconsOnly);
         QueueGroupSweep();
     }
 
-    private void ResetFooterDraft()
+    private void ResetFooterDraft(Config? source = null)
     {
-        FooterEditor.Load(FooterLayout.Default);
-        Config defaults = new();
-        ShowBooruActions = defaults.ShowBooruTools;
-        LoadFooterDisplayDraft(FooterDisplayPreferences.FromConfig(defaults));
+        Config values = source ?? new Config();
+        FooterEditor.SetNumberingContext(WorkViewSetting.Parse(SelectedWorkspaceMode?.Value ?? values.WorkspaceMode), values.ShowBooruTools);
+        FooterEditor.Load(values.FooterLayout);
+        ShowBooruActions = values.ShowBooruTools;
+        LoadFooterDisplayDraft(FooterDisplayPreferences.FromConfig(values));
+        FooterStatusMinWidth = values.FooterStatusMinWidth;
+        ResetNumber(FooterStatusMinWidthInput, values.FooterStatusMinWidth);
         _resetFooterDisplaysRequested = true;
     }
 
@@ -141,7 +172,16 @@ public partial class SettingsEditor
         candidate.ShowFooterNetwork = ShowFooterNetwork;
         candidate.ShowFooterDisk = ShowFooterDisk;
         candidate.ShowFooterStatus = ShowFooterStatus;
+        candidate.FooterIconsOnly = FooterIconsOnly;
+        candidate.FooterStatusMinWidth = GetInteger(FooterStatusMinWidth, FooterStatusMinWidthLabel,
+            Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum);
         candidate.SettingsBaselineFooterDisplays = _resetFooterDisplaysRequested ? null : _footerDisplaysBaseline;
+    }
+
+    private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> FooterNumericFields()
+    {
+        yield return (FooterStatusMinWidthInput, FooterStatusMinWidth, FooterStatusMinWidthLabel, Texts.T("settings.unitDip"),
+            Config.FooterStatusMinWidthMinimum, Config.FooterStatusMinWidthMaximum, true);
     }
 
     private void RaiseFooterTextsChanged()
@@ -149,7 +189,8 @@ public partial class SettingsEditor
         if (_isClosed) return;
         foreach (string property in new[] { nameof(FooterLayoutLabel), nameof(FooterLayoutHelp),
             nameof(ShowBooruActionsLabel), nameof(ShowBooruActionsHint), nameof(FooterDisplaysLabel), nameof(FooterNetworkLabel), nameof(FooterDiskLabel), nameof(FooterStatusLabel),
-            nameof(FooterNetworkHint), nameof(FooterDiskHint), nameof(FooterStatusHint) })
+            nameof(FooterNetworkHint), nameof(FooterDiskHint), nameof(FooterStatusHint), nameof(FooterIconsOnlyLabel), nameof(FooterIconsOnlyHint),
+            nameof(FooterStatusMinWidthLabel), nameof(FooterStatusMinWidthHint), nameof(FooterStatusMinWidthHelp) })
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
     }
 }

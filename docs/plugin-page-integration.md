@@ -43,14 +43,14 @@ Im privaten, stummen Xvfb den obigen Registry-Runner seriell mit `--only source-
 - `source-family-confirmation` nutzt eine aktive Familie mit X und Y sowie einem vorgemerkten Build mit X. Unter „Alle Plugins“ nur die Familie markieren und „Deaktivieren“ klicken. Der Dialog nennt ein Plugin sowie X und Y jeweils einmal mit Name und ID. Abbrechen und Escape lassen Markierung, Aktivierung und gespeicherte Profildatei unverändert. Bestätigen schreibt genau einmal über den Plugin-Schalter mit der beim Öffnen erfassten Profilrevision.
 - `plugin-catalog-watch` öffnet „Alle Plugins“ vor Anlage des Pluginverzeichnisses. Die erste Anlage mit vier Dateien verursacht einen Inventarlesevorgang. Eine weitere Datei, das Wegverschieben und die Neuanlage aktualisieren die offene Seite. Nach dem Profilwechsel werden Ereignisse im aktuellen Verzeichnis verarbeitet. Änderungen im alten Profil und nach Dispose lassen den Inventarzähler unverändert.
 
-`startup-plugin-repair` viermal mit `--only startup-plugin-repair`, je einem frischen Ausgabeordner und diesen Prozessvariablen ausführen. In jeder Zelle prüft der Smoke beide Plugin-Schaltflächen, die aktiven Settings-Kontrollen unter Speicherlimits und die beiden lokalisierten Suchtreffer.
+`startup-plugin-repair` zweimal mit `--only startup-plugin-repair`, je einem frischen Ausgabeordner und diesen Prozessvariablen ausführen. In jeder Zelle prüft der Smoke beide Plugin-Schaltflächen, die aktiven Settings-Kontrollen unter Speicherlimits und die beiden lokalisierten Suchtreffer.
 
-| Marketplace | Local Tagger | `MEOWCHAN_ENABLE_MARKETPLACE` und `MEOWCHAN_REPAIR_UX_EXPECT_MARKETPLACE` | `MEOWCHAN_ENABLE_LOCAL_TAGGER` und `MEOWCHAN_REPAIR_UX_EXPECT_LOCAL_TAGGER` |
-|---|---|---|---|
-| aus | aus | 0 | 0 |
-| an | aus | 1 | 0 |
-| aus | an | 0 | 1 |
-| an | an | 1 | 1 |
+Der Marktplatz ist in 1.2.0 ausgeblendet (kommt mit 1.4.0) und nicht per Umgebungsvariable aktivierbar; der Smoke erwartet dort immer „aus“.
+
+| Local Tagger | `MEOWCHAN_ENABLE_LOCAL_TAGGER` und `MEOWCHAN_REPAIR_UX_EXPECT_LOCAL_TAGGER` |
+|---|---|
+| aus | 0 |
+| an | 1 |
 
 ## Messung und Vergleich
 

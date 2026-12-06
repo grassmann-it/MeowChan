@@ -58,7 +58,8 @@ internal static class ReviewFixtureScenes
 
     private static async Task RunAsync()
     {
-        var desktop = (IClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+        var desktop = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime
+            ?? throw new InvalidOperationException("Desktop smoke requires a classic desktop lifetime.");
         try
         {
             MainWindow w = (MainWindow)desktop.MainWindow!;

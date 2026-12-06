@@ -9,6 +9,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.Localization;
+using MeowChan.PluginHost.Runtime;
 
 namespace MeowChan;
 
@@ -99,33 +100,57 @@ public partial class MainWindow
         };
     }
 
-    private DispatcherTimer? _pluginRecoveryNotices;
-    private Dictionary<string, (long Restarts, bool Blocked)> _seenPluginRecovery = new(StringComparer.Ordinal);
+    private readonly object _pluginRecoveryGate = new();
+    private PluginSession? _pluginRecoverySource;
+    private bool _pluginRecoveryPosted;
+    private Dictionary<string, PluginWorkerRecoveryOutcome> _seenPluginRecovery = new(StringComparer.Ordinal);
 
     private void StartPluginRecoveryNotices()
     {
-        if (_session.Plugins is not { } plugins || _pluginRecoveryNotices != null) return;
-        // One notification per sample, even if a shared process affected many plugins.
-        _pluginRecoveryNotices = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background,
-            (_, _) => ShowPluginRecoveryNotices(plugins));
-        _pluginRecoveryNotices.Start();
+        if (_session.Plugins is not { } plugins) return;
+        lock (_pluginRecoveryGate)
+        {
+            if (_pluginRecoverySource != null) return;
+            _pluginRecoverySource = plugins;
+            plugins.ProductionRecoveryChanged += QueuePluginRecoveryNotices;
+        }
+        QueuePluginRecoveryNotices(plugins); // Include outcomes that preceded session restore.
+    }
+
+    private void StopPluginRecoveryNotices()
+    {
+        lock (_pluginRecoveryGate)
+        {
+            if (_pluginRecoverySource is { } plugins) plugins.ProductionRecoveryChanged -= QueuePluginRecoveryNotices;
+            _pluginRecoverySource = null;
+            _pluginRecoveryPosted = false;
+        }
+        _seenPluginRecovery.Clear();
+    }
+
+    private void QueuePluginRecoveryNotices(PluginSession plugins)
+    {
+        lock (_pluginRecoveryGate)
+        {
+            if (_pluginRecoverySource != plugins || _pluginRecoveryPosted) return;
+            _pluginRecoveryPosted = true;
+        }
+        // Coalesce outcomes already waiting on the dispatcher, including those from a shared process.
+        Dispatcher.UIThread.Post(() =>
+        {
+            lock (_pluginRecoveryGate)
+            {
+                if (_pluginRecoverySource != plugins) return;
+                _pluginRecoveryPosted = false;
+            }
+            ShowPluginRecoveryNotices(plugins);
+        }, DispatcherPriority.Background);
     }
 
     private void ShowPluginRecoveryNotices(PluginSession plugins)
     {
         if (_isClosing) return;
-        Dictionary<string, (long Restarts, bool Blocked)> current = new(StringComparer.Ordinal);
-        List<string> restarted = [], blocked = [];
-        foreach (var item in plugins.GetProductionWorkerSnapshots())
-        {
-            var before = _seenPluginRecovery.GetValueOrDefault(item.PluginId);
-            bool needsIntervention = item.Worker.State == "intervention-required";
-            current[item.PluginId] = (item.Worker.RecoveryCount, needsIntervention);
-            string name = item.Name ?? item.PluginId;
-            if (needsIntervention && !before.Blocked) blocked.Add(name);
-            else if (!needsIntervention && item.Worker.ProcessId != null && item.Worker.State != "unavailable"
-                && item.Worker.RecoveryCount > before.Restarts) restarted.Add(name);
-        }
+        var (current, restarted, blocked) = SamplePluginRecovery(plugins.GetProductionRecoveryOutcomes(), _seenPluginRecovery);
         _seenPluginRecovery = current;
         List<string> lines = [];
         if (blocked.Count > 0) lines.Add(Texts.T("plugins.worker.pausedNotice", string.Join(", ", blocked.Distinct())));
@@ -133,5 +158,26 @@ public partial class MainWindow
         if (lines.Count > 0)
             ShowNotification(Texts.T("notification.session"), string.Join("\n", lines),
                 blocked.Count > 0 ? NotificationType.Warning : NotificationType.Information, operation: "plugins.worker.recovery");
+    }
+
+    internal static (Dictionary<string, PluginWorkerRecoveryOutcome> Seen, List<string> Restarted, List<string> Blocked)
+        SamplePluginRecovery(IEnumerable<(string PluginId, string Name, PluginWorkerRecoveryOutcome Outcome)> outcomes,
+            IReadOnlyDictionary<string, PluginWorkerRecoveryOutcome> seen)
+    {
+        Dictionary<string, PluginWorkerRecoveryOutcome> current = new(StringComparer.Ordinal);
+        List<string> restarted = [], blocked = [];
+        // The outcome was captured on the worker transition. Live process state can already have changed.
+        foreach (var (pluginId, name, outcome) in outcomes)
+        {
+            var before = seen.GetValueOrDefault(pluginId);
+            if (before?.RegistrationId != outcome.RegistrationId) before = null;
+            current[pluginId] = outcome;
+            if (outcome.RequiresIntervention)
+            {
+                if (before?.RequiresIntervention != true) blocked.Add(name);
+            }
+            else if (outcome.RecoveryCount > (before?.RecoveryCount ?? 0)) restarted.Add(name);
+        }
+        return (current, restarted, blocked);
     }
 }

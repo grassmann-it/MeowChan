@@ -451,7 +451,7 @@ internal sealed partial class DesktopSessionHost
         set
         {
             FolderSourceHasher.Paused = value;
-            if (value) DeferPhotoBackground();
+            DeferPhotoBackground(wake: true);
             QueueFolderSourcesChanged(immediately: true);
         }
     }

@@ -123,7 +123,7 @@ public sealed class MediaRuleStore
     private static ReadResult TryRead(string path)
     {
         string json;
-        try { json = File.ReadAllText(path); }
+        try { json = MeowChan.Gallery.GalleryDiskReadStream.ReadAllText(path); }
         catch (FileNotFoundException) { return new ReadResult(ReadStatus.Missing); }
         catch (DirectoryNotFoundException) { return new ReadResult(ReadStatus.Missing); }
         try

@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -179,6 +180,55 @@ public sealed class DownloadLinkCollectionWindowTests
                 owner.Close();
             }
         });
+
+    [Fact]
+    public void ReviewShortcutRefreshesStaleButtonStateAndRespectsComposition() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        const string link = "https://boards.4chan.org/g/thread/123";
+        int checks = 0;
+        using var dialog = new DownloadLinkCollectionWindow(null, (entries, _) =>
+        {
+            checks++;
+            return Task.FromResult(entries.Select(entry => (DownloadLinkResolution?)new DownloadLinkResolution(
+                DownloadLinkState.Ready, new(entry, "4chan", "g"))).ToArray());
+        }, () => Task.FromResult<string?>(null));
+        Window owner = new();
+        try
+        {
+            owner.Show();
+            _ = dialog.ShowDialog<string[]?>(owner);
+            TextBox editor = dialog.GetVisualDescendants().OfType<TextBox>()
+                .Single(control => AutomationProperties.GetAutomationId(control) == "DownloadsLinkCollectionDraft");
+            Button review = dialog.GetVisualDescendants().OfType<Button>()
+                .Single(control => AutomationProperties.GetAutomationId(control) == "DownloadsLinkCollectionReview");
+            editor.Text = link;
+            review.IsEnabled = false; // The stale state left by a queued post-paste refresh.
+            KeyEventArgs shortcut = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Return, KeyModifiers = KeyModifiers.Control };
+            editor.RaiseEvent(shortcut);
+            await BooruTestSupport.WaitAsync(() => checks == 1 && string.IsNullOrEmpty(editor.Text), "shortcut reviewed the current draft");
+            Assert.True(shortcut.Handled);
+            Assert.True(review.IsEnabled == false); // No draft remains.
+
+            editor.Text = link;
+            review.IsEnabled = false;
+            editor.UpdateLayout();
+            TextPresenter presenter = Assert.Single(editor.GetVisualDescendants().OfType<TextPresenter>());
+            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "candidate");
+            KeyEventArgs composing = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Return, KeyModifiers = KeyModifiers.Control };
+            editor.RaiseEvent(composing);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(composing.Handled);
+            Assert.Equal(1, checks);
+            Assert.Equal(link, editor.Text);
+            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, null);
+        }
+        finally
+        {
+            if (dialog.IsVisible) dialog.Close();
+            owner.Close();
+        }
+    });
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 }

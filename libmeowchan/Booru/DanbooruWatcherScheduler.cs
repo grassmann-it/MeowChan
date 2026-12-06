@@ -57,6 +57,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
     private readonly IDanbooruWatcherAdmissionPort _admission;
     private readonly TimeProvider _time;
     private readonly DanbooruWatcherSchedulerOptions _options;
+    private TimeSpan _interval;
     private readonly BooruProducerLifecycle? _lifecycle;
     private readonly Dictionary<string, DanbooruWatcher> _watchers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _removed = new(StringComparer.Ordinal);
@@ -97,7 +98,8 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
         _admission = admission ?? throw new ArgumentNullException(nameof(admission));
         _time = timeProvider ?? TimeProvider.System;
         _options = options ?? new DanbooruWatcherSchedulerOptions();
-        if (_options.Interval < DanbooruWatcherSchedule.MinimumInterval)
+        _interval = _options.Interval;
+        if (_interval < DanbooruWatcherSchedule.MinimumInterval)
             throw new ArgumentOutOfRangeException(nameof(options), "The watcher interval is below the provider start spacing.");
         if (_options.CheckStartSpacing < TimeSpan.Zero || _options.MinimumDeferral < TimeSpan.Zero
             || _options.UnavailableRetry <= TimeSpan.Zero)
@@ -112,9 +114,22 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
     /// <summary>Raised outside locks after any visible change; read <see cref="GetSnapshot"/> afterwards.</summary>
     internal event Action? Changed;
 
-    internal TimeSpan Interval => _options.Interval;
+    internal TimeSpan Interval { get { lock (_sync) return _interval; } }
     internal bool IsLoaded { get { lock (_sync) return _loaded; } }
     internal bool IsStopping { get { lock (_sync) return _stopping; } }
+
+    internal void SetInterval(TimeSpan interval)
+    {
+        if (interval < DanbooruWatcherSchedule.MinimumInterval)
+            throw new ArgumentOutOfRangeException(nameof(interval));
+        lock (_sync)
+        {
+            if (_stopping || _interval == interval) return;
+            _interval = interval;
+            _wake.TrySetResult();
+        }
+        RaiseChanged();
+    }
 
     /// <summary>
     /// Loads every stored watcher, recovers checks interrupted by a crash, restores the provider cooldown
@@ -422,7 +437,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             DateTimeOffset? cooldown = ProviderCooldownLocked(now);
             return new DanbooruWatcherSchedulerSnapshot(
                 _lifetime != null && !_stopping,
-                _options.Interval,
+                _interval,
                 cooldown,
                 _running?.WatcherId,
                 _fault,
@@ -699,13 +714,13 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             return null;
         }
 
-        DanbooruWatcher? next = DanbooruWatcherSchedule.SelectNext(_watchers.Values, now, _options.Interval,
+        DanbooruWatcher? next = DanbooruWatcherSchedule.SelectNext(_watchers.Values, now, _interval,
             cooldown, null);
         if (next != null) return (next.WatcherId, false, null);
 
         foreach (DanbooruWatcher watcher in _watchers.Values)
         {
-            DateTimeOffset? due = DanbooruWatcherSchedule.NextCheckAtUtc(watcher, _options.Interval, now);
+            DateTimeOffset? due = DanbooruWatcherSchedule.NextCheckAtUtc(watcher, _interval, now);
             if (due is { } at) wakeAt = EarlierWake(wakeAt, at);
         }
         return null;
@@ -1493,7 +1508,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
 
     private DanbooruWatcherStatus StatusLocked(DanbooruWatcher watcher, DateTimeOffset now, DateTimeOffset? providerCooldown)
     {
-        DateTimeOffset? next = DanbooruWatcherSchedule.NextCheckAtUtc(watcher, _options.Interval, now);
+        DateTimeOffset? next = DanbooruWatcherSchedule.NextCheckAtUtc(watcher, _interval, now);
         if (next is { } due && providerCooldown is { } cooling && cooling > due) next = cooling;
         // A local write backoff only moves the next automatic check; it is not shown as a provider cooldown.
         if (next is { } planned && _persistBackoffUntil is { } quiet && quiet > now && quiet > planned) next = quiet;

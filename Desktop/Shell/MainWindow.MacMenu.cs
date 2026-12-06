@@ -167,6 +167,7 @@ public partial class MainWindow
                 else ActiveMacWindow.WindowState = WindowState.Minimized;
                 return;
             case "help.user-guide": OpenTarget(HelpGuide.Address); return;
+            case "about.whats-new": MeowChan.Desktop.OpenActions.Start(ShowWhatsNewAsync, "about.whats-new"); return;
             case "navigation.about": WorkspaceControl<MenuItem>("AboutMenuItem").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); return;
             case "updates.check": MeowChan.Desktop.OpenActions.Start(() => ShowUpdatesAsync(check: true), "updates.check"); return;
             case "profile.new": MeowChan.Desktop.OpenActions.Start(OpenNewProfileDialogAsync, "profile.new"); return;

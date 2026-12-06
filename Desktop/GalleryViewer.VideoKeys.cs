@@ -10,6 +10,9 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryViewer
 {
     private int _videoSeekStepSeconds = Config.GalleryVideoSeekStepSecondsDefault;
+    private int _videoSeekShortSeconds = Config.GalleryVideoSeekShortSecondsDefault;
+    private int _videoSeekFarSeconds = Config.GalleryVideoSeekFarSecondsDefault;
+    private int _videoVolumeWheelStep = Config.GalleryVideoVolumeWheelStepDefault;
 
     /// <summary>Raised after the repeat key: the window says "Repeat on / off" (or why the key changed nothing).</summary>
     internal event Action<VideoLoopKeyResult, string?>? VideoLoopKeyed;
@@ -22,6 +25,31 @@ internal sealed partial class GalleryViewer
         {
             _videoSeekStepSeconds = VideoKeyboardSteps.ClampSeconds(value);
             _video?.ConfigureSeekStep(_videoSeekStepSeconds);
+        }
+    }
+
+    /// <summary>Seconds of the short jump commands (setting <see cref="Config.GalleryVideoSeekShortSeconds"/>, clamped to its range).</summary>
+    internal int VideoSeekShortSeconds
+    {
+        get => _videoSeekShortSeconds;
+        set => _videoSeekShortSeconds = Math.Clamp(value, Config.GalleryVideoSeekShortSecondsMinimum, Config.GalleryVideoSeekShortSecondsMaximum);
+    }
+
+    /// <summary>Seconds of the long jump commands (setting <see cref="Config.GalleryVideoSeekFarSeconds"/>, clamped to its range).</summary>
+    internal int VideoSeekFarSeconds
+    {
+        get => _videoSeekFarSeconds;
+        set => _videoSeekFarSeconds = Math.Clamp(value, Config.GalleryVideoSeekFarSecondsMinimum, Config.GalleryVideoSeekFarSecondsMaximum);
+    }
+
+    /// <summary>Percent of one volume wheel notch (setting <see cref="Config.GalleryVideoVolumeWheelStep"/>, clamped to its range).</summary>
+    internal int VideoVolumeWheelStep
+    {
+        get => _videoVolumeWheelStep;
+        set
+        {
+            _videoVolumeWheelStep = Math.Clamp(value, Config.GalleryVideoVolumeWheelStepMinimum, Config.GalleryVideoVolumeWheelStepMaximum);
+            _video?.ConfigureVolumeWheelStep(_videoVolumeWheelStep);
         }
     }
 

@@ -4,8 +4,10 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 
@@ -188,6 +190,61 @@ public sealed class BottomDockTests
     }
 
     [Fact]
+    public void HidingAnAncestorCancelsTheTabAndRemovesItsContentUntilTheDockIsVisibleAgain()
+    {
+        TabTracker tracker = new();
+        Show((window, host) =>
+        {
+            host.Open();
+            Settle(window);
+            var ancestor = Assert.IsType<Border>(window.Content);
+            var body = Find<Border>(host, "BottomDockBody");
+            var oldContent = Assert.IsType<Border>(body.Child);
+            CancellationToken oldLoad = tracker.LastPostsToken;
+
+            ancestor.IsVisible = false;
+            Assert.True(host.IsVisible);
+            Assert.True(oldLoad.IsCancellationRequested);
+            Assert.Null(body.Child);
+            Assert.False(oldContent.IsAttachedToVisualTree());
+            host.SelectTab("media");
+            host.RefreshActiveTab();
+            Assert.Equal(new[] { "posts" }, tracker.Activated);
+            Assert.False(host.IsTabRealized("media"));
+
+            ancestor.IsVisible = true;
+            Settle(window);
+            Assert.Equal(new[] { "posts", "media" }, tracker.Activated);
+            Assert.Equal(new[] { "posts" }, tracker.Deactivated);
+            Assert.Equal("MediaBody", body.Child?.Name);
+            Assert.False(tracker.LastMediaToken.IsCancellationRequested);
+        }, tracker: tracker);
+    }
+
+    [Fact]
+    public void ResizingAnOpenDockLeavesItsChromeAndTabPresentationAlone()
+    {
+        Show((window, host) =>
+        {
+            host.Open();
+            Settle(window);
+            Border frame = Find<Border>(host, "BottomDockFrame");
+            TextBlock title = Find<TextBlock>(host, "BottomDockTabTitle_posts");
+            frame.Background = Brushes.Magenta;
+            host.Tabs.Single(tab => tab.Id == "posts").Title = "Updated title";
+
+            host.SetWish(new(DockMode.Pinned, 320));
+            Settle(window);
+            Assert.Equal(320, host.Plan.Placement.Extent);
+            Assert.Same(Brushes.Magenta, frame.Background);
+            Assert.Equal("Posts", title.Text);
+
+            host.TabStrip.RefreshText();
+            Assert.Equal("Updated title", title.Text);
+        });
+    }
+
+    [Fact]
     public void ToggleShortcutOpensAndFocusesThenCollapsesAndRestoresFocus()
     {
         Show((window, host) =>
@@ -218,8 +275,79 @@ public sealed class BottomDockTests
             Press(window, Key.B, PhysicalKey.B, RawInputModifiers.Meta | RawInputModifiers.Shift);
             Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
             Assert.True(host.IsFocusWithinDock);
-            Assert.Equal("⇧⌘B", BottomDockPlatform.ToggleShortcutDisplay());
+            Assert.EndsWith("⇧⌘B", AutomationProperties.GetHelpText(Find<Button>(host, "BottomDockRail")));
         }, macOS: true);
+    }
+
+    [Fact]
+    public void RebindingUpdatesTheDockHintsAndRoutesOnlyTheEffectiveKeys()
+    {
+        Show((window, host) =>
+        {
+            var original = ShortcutService.CurrentSection;
+            try
+            {
+                var expand = Find<Button>(host, "BottomDockExpand");
+                var full = Find<Button>(host, "BottomDockFull");
+                Assert.Empty(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(BottomDockHost.ToggleFullCommandId)));
+                ShortcutService.Publish(new ShortcutBindingsSection()
+                    .Set(BottomDockHost.ToggleCommandId, [ShortcutGesture.Parse("Primary+Shift+F8")])
+                    .Set(BottomDockHost.ToggleFullCommandId, [ShortcutGesture.Parse("Primary+Shift+F9")]));
+                Assert.Equal(Texts.T("bottomDock.expand") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleCommandId, false),
+                    ToolTip.GetTip(expand));
+                Assert.Equal(Texts.T("bottomDock.full") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleFullCommandId, false),
+                    AutomationProperties.GetHelpText(full));
+
+                const RawInputModifiers modifiers = RawInputModifiers.Control | RawInputModifiers.Shift;
+                Press(window, Key.B, PhysicalKey.B, modifiers);
+                Assert.Equal(DockMode.Rail, host.Plan.Placement.Mode);
+                Press(window, Key.F8, PhysicalKey.F8, modifiers);
+                Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+                Press(window, Key.F9, PhysicalKey.F9, modifiers);
+                Assert.True(host.Plan.IsFull);
+                Assert.Equal(Texts.T("bottomDock.full"), ToolTip.GetTip(full));
+                Assert.Equal(Texts.T("bottomDock.half") + " · " + CommandCatalog.ShortcutDisplay(BottomDockHost.ToggleFullCommandId, false),
+                    ToolTip.GetTip(Find<Button>(host, "BottomDockHalf")));
+                Press(window, Key.F9, PhysicalKey.F9, modifiers);
+                Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+
+                host.CollapseToRail();
+                ShortcutService.Publish(new ShortcutBindingsSection().Set(BottomDockHost.ToggleCommandId, []));
+                Assert.Equal(Texts.T("bottomDock.expand"), ToolTip.GetTip(expand));
+                Press(window, Key.B, PhysicalKey.B, modifiers);
+                Press(window, Key.F8, PhysicalKey.F8, modifiers);
+                Assert.True(host.Plan.IsRail);
+            }
+            finally { ShortcutService.Publish(original); }
+        });
+    }
+
+    [Fact]
+    public void PaletteExecutesBothDockActionsOnlyWhileTheOwnerIsActive()
+    {
+        Show((window, host) =>
+        {
+            using CommandRouter router = new(window);
+            bool workspaceActive = true;
+            host.RegisterCommands(router, () => workspaceActive, "downloads");
+            var actions = router.AvailableActions().ToDictionary(action => action.CommandId);
+            Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleCommandId]));
+            Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+            Assert.True(Find<Button>(host, "MainButton").Focus());
+            Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
+            Assert.True(host.Plan.IsFull);
+            Assert.True(host.IsFocusWithinDock);
+            Assert.True(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
+            Assert.Equal(DockMode.Pinned, host.Plan.Placement.Mode);
+
+            workspaceActive = false;
+            Assert.Empty(router.AvailableActions());
+            Assert.False(router.TryExecuteAvailable(actions[BottomDockHost.ToggleCommandId]));
+            workspaceActive = true;
+            host.Suppressed = true;
+            Assert.Empty(router.AvailableActions());
+            Assert.False(router.TryExecuteAvailable(actions[BottomDockHost.ToggleFullCommandId]));
+        });
     }
 
     [Fact]
@@ -455,7 +583,8 @@ public sealed class BottomDockTests
             string[] keys =
             [
                 "bottomDock.name", "bottomDock.tabs", "bottomDock.expand", "bottomDock.rail",
-                "bottomDock.half", "bottomDock.full", "bottomDock.close", "bottomDock.resize", "bottomDock.resizeHint"
+                "bottomDock.half", "bottomDock.full", "bottomDock.close", "bottomDock.resize", "bottomDock.resizeHint",
+                "command.dock.bottom.toggle-full"
             ];
             foreach (string code in codes)
             {
@@ -531,7 +660,7 @@ public sealed class BottomDockTests
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: macOS);
             BottomDockHost host = BuildHost(tracker ?? new TabTracker());
-            Window window = new() { Content = host, Width = 1440, Height = 720 };
+            Window window = new() { Content = new Border { Child = host }, Width = 1440, Height = 720 };
             try
             {
                 window.Show();

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -13,6 +14,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Tags;
+using MeowChan.Gallery;
 
 namespace MeowChan;
 
@@ -58,20 +60,46 @@ public sealed partial class TaggingPage
 
     private async Task ShowTagSuggestionsAsync(TagQueueItem item)
     {
-        if (!IsSuggestionTargetCurrent(item) || !HasSuggestions(item) || TopLevel.GetTopLevel(this) is not Window owner) return;
-        (long Revision, int ThresholdPercent, IReadOnlyList<StoredTagSuggestion> Rows) review;
-        try { review = await _host.LoadTagSuggestionsAsync(item.Sha256, item.Length, _lifetime.Token); }
-        catch (OperationCanceledException) when (_queueWork.Ended) { return; }
+        if (_suggestionsDialog is not null || !IsSuggestionTargetCurrent(item) || !HasSuggestions(item)
+            || TopLevel.GetTopLevel(this) is not Window owner) return;
+        MediaLibraryEntry entry = EntryOf(item);
+        MediaTagSubject? subject = MediaTagSubjects.Of(entry);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(BoundaryToken());
+        CancellationToken token = lifetime.Token;
+        (long Revision, int ThresholdPercent, IReadOnlyList<StoredTagSuggestion> Rows, Guid? Undo) review;
+        try { review = await _host.LoadTagSuggestionsAsync(item.Sha256, item.Length, token, subject); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
             or InvalidOperationException or TagSuggestionStoreException)
         {
             if (IsSuggestionTargetCurrent(item)) ShowStatus(Texts.T("tagging.page.suggestions.unavailable"));
             return;
         }
-        if (!IsSuggestionTargetCurrent(item) || _suggestionAvailability?.Revision != review.Revision
+        if (_suggestionsDialog is not null || token.IsCancellationRequested || !IsSuggestionTargetCurrent(item) || _suggestionAvailability?.Revision != review.Revision
             || _host.Config.TagSuggestionConfidencePercent != review.ThresholdPercent
-            || !SuggestionRowAllowed(item)
-            || CreateSuggestionsDialog(item.Name, review.Rows) is not { } dialog) return;
+            || !SuggestionRowAllowed(item)) return;
+
+        bool CurrentForWrite() => !token.IsCancellationRequested && _host.ReadLocalMediaBoundary().Allows(entry);
+        async Task<TagReviewResult?> Accept(Window dialog, StoredTagSuggestion[] rows, long revision)
+        {
+            if (subject is null || !IsSuggestionTargetCurrent(item) || !CurrentForWrite()) return null;
+            var snapshot = _host.GetPublishedPrivateTagSnapshot().Snapshot
+                ?? throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+            var inputs = rows.Select(row => new TagRuleInput(row.Name, subject, new TagRuleOrigin.Model(row, revision))).ToArray();
+            var preview = await _host.PreviewTagPromotionAsync(inputs, snapshot.Revision, CurrentForWrite, token);
+            if (!dialog.IsVisible || !IsSuggestionTargetCurrent(item) || !CurrentForWrite()
+                || !await TagPromotionDialog.ConfirmAsync(dialog, preview, snapshot, mapped =>
+                {
+                    var presentation = PresentSuggestion(((TagRuleOrigin.Model)mapped.Input.Origin).Suggestion);
+                    return (presentation.Origin, presentation.Name + " · " + presentation.Details);
+                }, token) || !IsSuggestionTargetCurrent(item)) return null;
+            return await _host.AcceptTagPromotionAsync(preview, entry, CurrentForWrite, token);
+        }
+        var actions = subject is null ? null : new ReviewActions(review.Revision, review.ThresholdPercent, review.Undo,
+            Accept, (row, revision) => _host.RejectTagReviewAsync(row, revision, CurrentForWrite, token),
+            (undo, revision) => _host.UndoTagReviewAsync(undo, revision, CurrentForWrite, token), token);
+        if (CreateSuggestionsDialog(item.Name, review.Rows, actions) is not { } dialog) return;
+        dialog.Closed += (_, _) => lifetime.Cancel();
         Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
         _suggestionsDialog = dialog;
         try { await dialog.ShowDialog(owner); }
@@ -84,31 +112,100 @@ public sealed partial class TaggingPage
         && Lead?.Item is { } current && current.Key == item.Key && current.Sha256 == item.Sha256 && current.Length == item.Length;
 
     internal static Window? CreateSuggestionsDialog(string mediaName, IReadOnlyList<StoredTagSuggestion> suggestions)
+        => CreateSuggestionsDialog(mediaName, suggestions, null);
+
+    private sealed record ReviewActions(long Revision, int Threshold, Guid? Undo,
+        Func<Window, StoredTagSuggestion[], long, Task<TagReviewResult?>> Accept,
+        Func<StoredTagSuggestion, long, Task<TagReviewResult>> Reject, Func<Guid, long, Task<TagReviewResult>> Revert,
+        CancellationToken Token);
+
+    private static Window? CreateSuggestionsDialog(string mediaName, IReadOnlyList<StoredTagSuggestion> suggestions, ReviewActions? actions)
     {
         if (suggestions.Count == 0) return null;
         string title = Texts.T("tagging.page.suggestions.title");
         Window dialog = DialogWindow.Create(title, DialogSize.M, modal: true);
-        TextBlock medium = new() { Text = mediaName, TextWrapping = TextWrapping.Wrap };
+        TextBlock medium = DialogSections.Subtitle(mediaName);
         SuggestionPresentation[] rows = suggestions.Select(PresentSuggestion).ToArray();
         ListBox body = new()
         {
             Name = "TaggingModelSuggestions",
+            SelectionMode = actions is null ? SelectionMode.Single : SelectionMode.Multiple | SelectionMode.Toggle,
             ItemsSource = rows,
             ItemTemplate = new FuncDataTemplate<SuggestionPresentation>((row, _) => row is null ? null : SuggestionRow(row))
         };
         body.ContainerPrepared += (_, e) => AutomationProperties.SetName(e.Container, rows[e.Index].AccessibleName);
         ScrollViewer.SetHorizontalScrollBarVisibility(body, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(body, title);
-        body.Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset);
         Button close = new() { Content = Texts.T("action.close") };
         close.Click += (_, _) => dialog.Close();
-        DialogWindow.Frame(dialog, DialogFrame.Build(medium, body, DialogFooter.Build(close), fillBody: true), modal: true);
+        Control footer = DialogFooter.Build(close);
+        if (actions is not null)
+        {
+            long revision = actions.Revision;
+            Guid? undoId = actions.Undo;
+            bool busy = false;
+            TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
+            AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+            Button preview = new() { Name = "PreviewModelTagPromotion", Content = Texts.T("tags.promotion.preview") };
+            Button reject = new() { Name = "RejectModelTagSuggestion", Content = Texts.T("tags.promotion.reject") };
+            Button undo = new() { Name = "UndoModelTagReview", Content = Texts.T("tags.promotion.undo") };
+            StoredTagSuggestion[] Selected() => body.SelectedItems?.OfType<SuggestionPresentation>()
+                .Select(row => row.Source).ToArray() ?? [];
+            void Update()
+            {
+                var selected = Selected();
+                bool pending = selected.Length > 0 && selected.All(row => row.State == TagSuggestionState.Pending);
+                preview.IsEnabled = !busy && pending;
+                reject.IsEnabled = !busy && pending && selected.Length == 1;
+                undo.IsEnabled = !busy && undoId is not null;
+            }
+            async Task Run(Func<Task<TagReviewResult?>> command)
+            {
+                if (busy || actions.Token.IsCancellationRequested) return;
+                busy = true;
+                status.Text = null;
+                Update();
+                try
+                {
+                    if (await command() is not { } result || actions.Token.IsCancellationRequested || !dialog.IsVisible) return;
+                    var first = suggestions[0];
+                    revision = result.Snapshot.Revision;
+                    undoId = result.Operation.Kind == TagReviewKind.Undo ? null : result.Operation.OperationId;
+                    rows = result.Snapshot.ReviewFor(first.MediaSha256, first.MediaLength, actions.Threshold / 100.0)
+                        .Select(PresentSuggestion).ToArray();
+                    body.ItemsSource = rows;
+                }
+                catch (OperationCanceledException) when (actions.Token.IsCancellationRequested) { }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                { if (!actions.Token.IsCancellationRequested) status.Text = Texts.T(TagPromotionDialog.Error(error)); }
+                finally { busy = false; Update(); }
+            }
+            preview.Click += async (_, _) =>
+            {
+                var selected = Selected();
+                if (selected.DistinctBy(row => row.TagKey).Count() != selected.Length)
+                { status.Text = Texts.T("tags.promotion.alternatives"); return; }
+                await Run(() => actions.Accept(dialog, selected, revision));
+            };
+            reject.Click += async (_, _) =>
+            {
+                if (Selected() is [var row]) await Run(async () => await actions.Reject(row, revision));
+            };
+            undo.Click += async (_, _) =>
+            {
+                if (undoId is { } id) await Run(async () => await actions.Revert(id, revision));
+            };
+            body.SelectionChanged += (_, _) => Update();
+            Update();
+            footer = DialogFooter.Build(preview, [close, undo, reject], status, statusAbove: true);
+        }
+        DialogWindow.Frame(dialog, DialogFrame.Build(medium, DialogFrame.Body(body), footer, fillBody: true), modal: true);
         DialogEscape.Attach(dialog, close: () => dialog.Close());
         dialog.Opened += (_, _) => body.Focus();
         return dialog;
     }
 
-    private sealed record SuggestionPresentation(string Name, string Details, string Origin)
+    private sealed record SuggestionPresentation(string Name, string Details, string Origin, StoredTagSuggestion Source)
     {
         internal string AccessibleName => string.Join(Environment.NewLine, Name, Details, Origin);
     }
@@ -123,11 +220,13 @@ public sealed partial class TaggingPage
             Texts.T("tagging.page.suggestions.state." + row.State));
         string origin = Texts.T("tagging.page.suggestions.origin", source.ModelId, source.ModelRevision,
             source.PluginId, source.PluginVersion, source.TaggerKey);
-        return new(row.Name, details, origin);
+        return new(row.Name, details, origin, row);
     }
 
     private static StackPanel SuggestionRow(SuggestionPresentation row) => new()
         {
+            Spacing = WorkspaceMetrics.Space4,
+            Margin = new Thickness(WorkspaceMetrics.Space4),
             Children =
             {
                 new TextBlock { Text = row.Name, TextWrapping = TextWrapping.Wrap },

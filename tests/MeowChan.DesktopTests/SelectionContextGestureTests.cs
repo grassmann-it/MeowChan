@@ -189,8 +189,9 @@ public sealed class SelectionContextGestureTests
                 await page.ActivateAsync();
                 await page.OpenThreadTagsAsync(thread.Summary.Id);
                 WrapPanel chips = Assert.IsType<WrapPanel>(page.FindControl<WrapPanel>("ReaderTagChips"));
-                Button chip = Assert.Single(chips.Children.OfType<Button>(),
-                    button => Equals(ToolTip.GetTip(button), MeowChan.Desktop.Localization.Texts.T("tags.remove", "remove")));
+                // The joined pill: the text half filters (its menu is the chip's), the cross half removes.
+                Button chip = Assert.Single(chips.Children.OfType<StackPanel>().SelectMany(host => host.Children.OfType<Button>()),
+                    button => Equals(ToolTip.GetTip(button), MeowChan.Desktop.Localization.Texts.T("tags.chipFilterHint", "remove")));
                 ContextGestures.RightClick(chip);
                 ContextMenu menu = Assert.IsType<ContextMenu>(chip.ContextMenu);
                 Assert.True(menu.IsOpen);

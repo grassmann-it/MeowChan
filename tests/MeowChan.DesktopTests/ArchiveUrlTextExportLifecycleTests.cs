@@ -112,6 +112,39 @@ public sealed class ArchiveUrlTextExportLifecycleTests
         Assert.True(run.IsCompletedSuccessfully);
     }
 
+    [Theory]
+    [InlineData(true, "partialRetained")]
+    [InlineData(false, "canceled")]
+    public async Task IoFailureAfterCancellationPublishesAnOutcomeForTheActualPhase(bool writeStarted, string outcome)
+    {
+        var picker = Gate<string?>();
+        var writer = Gate<UrlTextExportFileWriteResult>();
+        int writes = 0;
+        using var operation = new UrlTextExportOperation(Plan(),
+            () => writeStarted ? Task.FromResult<string?>("target") : picker.Task,
+            (p, path, token) => { writes++; return writer.Task; }, default);
+        string? notifiedStatus = null;
+        operation.Changed += () => notifiedStatus = operation.StatusKey;
+
+        Task run = operation.ConfirmAsync();
+        Task cancel = operation.CancelAsync();
+        Assert.True(operation.IsCanceling);
+        Assert.False(run.IsCompleted);
+        var failure = new IOException("Synthetic export fault");
+        if (writeStarted) writer.SetException(failure);
+        else picker.SetException(failure);
+        await cancel;
+
+        Assert.Equal("urltext.export." + outcome, notifiedStatus);
+        Assert.False(operation.IsCanceling);
+        Assert.Equal(writeStarted ? 1 : 0, writes);
+        if (writeStarted)
+            Assert.Equal(new UrlTextExportFileWriteResult(UrlTextExportFileWriteStatus.PartialRetained,
+                UrlTextExportFileWriteError.IoFailure), operation.Result);
+        else
+            Assert.Null(operation.Result);
+    }
+
     [Fact]
     public async Task StartedWriteIsDrainedAndItsPartialResultRetainedWithoutStaleNotification()
     {

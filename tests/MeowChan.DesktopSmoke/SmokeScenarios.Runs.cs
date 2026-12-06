@@ -420,6 +420,23 @@ internal static partial class SmokeScenarios
             App = AppBuilder.Configure<ShowcaseSmokeApp>,
             Seed = ShowcaseData.SeedDownloadsInspectorAsync
         },
+        ["downloads-bottom-dock-scale"] = new(SmokeStage.Ready, DownloadsBottomDockScaleChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<ShowcaseSmokeApp>,
+            Seed = DownloadsBottomDockScaleChecks.SeedAsync,
+            Configure = config =>
+            {
+                config.SetBottomDockState(MeowChan.Desktop.Controls.Docking.BottomDockViewKind.Downloads,
+                    new(MeowChan.Desktop.Controls.Docking.DockMode.Rail, 280, "media"));
+                config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
+                config.InspectorTileCount = Config.InspectorTileCountMaximum;
+            }
+        },
+        ["downloads-dock-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsDockScaleChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<ShowcaseSmokeApp>,
+            Seed = DownloadsDockScaleChecks.SeedAsync
+        },
         ["details-action-row"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DetailsActionRowChecks.RunAsync(mainWindow)),
         ["storage-confirmation-surfaces"] = new(SmokeStage.AfterCommandRefresh, mainWindow => StorageConfirmationSurfaceChecks.RunAsync(mainWindow)),
         ["settings-groups-reset"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsGroupsResetChecks.RunAsync(mainWindow)),

@@ -40,7 +40,8 @@ internal static class LocalMediaTagRevalidation
     internal static async Task<IReadOnlyList<LocalMediaCheck>> CheckAsync(IReadOnlyList<LocalMediaObservation> observations,
         Func<CancellationToken, Task<ArchiveReader>> openReader, Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest,
         bool verifyBytes, CancellationToken token, Func<ManualImportCatalogSnapshot?>? readImports = null,
-        Func<BooruCatalogSnapshot?>? readBooru = null)
+        Func<BooruCatalogSnapshot?>? readBooru = null,
+        Func<LocalMediaObservation, Func<FileStream>, FileStream>? guardBooruOpen = null)
     {
         ArgumentNullException.ThrowIfNull(observations);
         ArgumentNullException.ThrowIfNull(openReader);
@@ -65,7 +66,8 @@ internal static class LocalMediaTagRevalidation
         int[] booru = Enumerable.Range(0, observations.Count)
             .Where(index => BooruMediaIdentity.IsBooruThread(observations[index].Locator.Thread)).ToArray();
         if (booru.Length > 0 && readBooru != null)
-            await CheckBooruAsync(observations, booru, readBooru, openManifest, verifyBytes, results, token).ConfigureAwait(false);
+            await CheckBooruAsync(observations, booru, readBooru, openManifest, verifyBytes, results, token, guardBooruOpen)
+                .ConfigureAwait(false);
         if (imported.Length + folders.Length + booru.Length == observations.Count) return results;
         HashSet<int> handled = imported.Concat(folders).Concat(booru).ToHashSet();
         try
@@ -126,7 +128,8 @@ internal static class LocalMediaTagRevalidation
 
     private static async Task CheckBooruAsync(IReadOnlyList<LocalMediaObservation> observations, IReadOnlyList<int> indexes,
         Func<BooruCatalogSnapshot?> readBooru, Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest,
-        bool verifyBytes, LocalMediaCheck[] results, CancellationToken token)
+        bool verifyBytes, LocalMediaCheck[] results, CancellationToken token,
+        Func<LocalMediaObservation, Func<FileStream>, FileStream>? guardBooruOpen)
     {
         BooruCatalogSnapshot? catalog;
         try { catalog = readBooru(); }
@@ -151,7 +154,8 @@ internal static class LocalMediaTagRevalidation
             { results[index] = LocalMediaCheck.NotLoose; continue; }
             if (asset.Length != observation.Length || !string.Equals(asset.Sha256, observation.Sha256, StringComparison.OrdinalIgnoreCase))
             { results[index] = LocalMediaCheck.Changed; continue; }
-            results[index] = await VerifyFileAsync(manifest, asset, verifyBytes, token).ConfigureAwait(false);
+            results[index] = await VerifyFileAsync(manifest, asset, verifyBytes, token,
+                guardBooruOpen == null ? null : open => guardBooruOpen(observation, open)).ConfigureAwait(false);
         }
     }
 
@@ -176,7 +180,7 @@ internal static class LocalMediaTagRevalidation
     }
 
     private static async Task<LocalMediaCheck> VerifyFileAsync(MediaAssetSnapshot manifest, MediaAssetReference asset, bool verifyBytes,
-        CancellationToken token)
+        CancellationToken token, Func<Func<FileStream>, FileStream>? guardedOpen = null)
     {
         if (!verifyBytes)
         {
@@ -190,7 +194,8 @@ internal static class LocalMediaTagRevalidation
         }
         try
         {
-            await using Stream verified = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false);
+            await using Stream verified = await manifest.OpenVerifiedReadGuardedAsync(asset.AssetId, guardedOpen, token)
+                .ConfigureAwait(false);
             return LocalMediaCheck.Verified;
         }
         catch (OperationCanceledException) { throw; }

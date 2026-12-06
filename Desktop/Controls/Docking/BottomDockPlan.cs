@@ -119,7 +119,8 @@ internal readonly record struct BottomDockPlan(
         DockWish wish,
         BottomDockLimits limits,
         bool overlayOpen = false,
-        bool forceOverlay = false)
+        bool forceOverlay = false,
+        double minPinWidth = MinPinWidth)
     {
         BottomDockLimits normalized = limits.Normalize();
         double width = Dimension(viewport.Width);
@@ -130,7 +131,7 @@ internal readonly record struct BottomDockPlan(
         double mainBudget = Math.Max(0, height - MinMainHeight);
         double percentCap = normalized.MaxHeightFor(height);
         double maxDocked = Math.Min(mainBudget, percentCap);
-        bool canPinHalf = !forceOverlay && width >= MinPinWidth && maxDocked >= normalized.MinHeight;
+        bool canPinHalf = !forceOverlay && width >= minPinWidth && maxDocked >= normalized.MinHeight;
 
         double overlayCap = height < RailHeight ? 0 : Math.Min(height, Math.Max(normalized.MinHeight, percentCap));
         double overlayExtent = height < RailHeight
@@ -206,10 +207,13 @@ internal static class BottomDockPlatform
         : OperatingSystem.IsWindows() ? ShortcutPlatform.Windows
         : ShortcutPlatform.Linux;
 
-    internal static KeyModifiers PrimaryModifier => IsMacOS ? KeyModifiers.Meta : KeyModifiers.Control;
-
-    internal static bool IsToggleShortcut(KeyEventArgs e) =>
-        e.Key == Key.B && e.KeyModifiers == (PrimaryModifier | KeyModifiers.Shift);
+    internal static bool Matches(KeyEventArgs e, string commandId)
+    {
+        EffectiveShortcutBindings bindings = ShortcutService.Current;
+        if (bindings.Platform != CurrentShortcutPlatform)
+            bindings = EffectiveShortcutBindings.Build(ShortcutService.CurrentSection, CurrentShortcutPlatform);
+        return bindings.Matches(e, commandId);
+    }
 
     internal static bool IsTabCycleShortcut(KeyEventArgs e, out bool backward)
     {
@@ -218,7 +222,4 @@ internal static class BottomDockPlatform
             && (e.KeyModifiers & KeyModifiers.Control) != 0
             && (e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Meta)) == 0;
     }
-
-    internal static string ToggleShortcutDisplay() =>
-        ShortcutGesture.Parse("Primary+Shift+B").Display(CurrentShortcutPlatform);
 }

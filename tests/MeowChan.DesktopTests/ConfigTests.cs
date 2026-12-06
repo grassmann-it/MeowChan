@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MeowChan.Desktop;
 using System.Text.Json.Nodes;
 using MeowChan.Desktop.Controls.Docking;
 
@@ -6,6 +7,27 @@ namespace MeowChan.DesktopTests;
 
 public sealed class ConfigTests
 {
+    [Fact]
+    public void BooruSearchMemoryLimitsSurviveSettingsSaveReloadAndPortableExport()
+    {
+        using TempDirectory directory = new();
+        Config live = Config.LoadConfig(directory.Path);
+        Assert.Equal((20, 12, 32), (live.BooruSearchHistoryLimit, live.BooruPinnedTagLimit, live.BooruSearchMemoryScopeLimit));
+        Config draft = live.Clone();
+        draft.BooruSearchHistoryLimit = 50;
+        draft.BooruPinnedTagLimit = 41;
+        draft.BooruSearchMemoryScopeLimit = 42;
+        live.CopySettingsFieldsFrom(draft);
+        live.SaveConfig(directory.Path);
+
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal((50, 41, 42), (loaded.BooruSearchHistoryLimit, loaded.BooruPinnedTagLimit, loaded.BooruSearchMemoryScopeLimit));
+        var portable = SettingsTransfer.Export(loaded, "1.2.0");
+        Assert.Equal(50, portable[nameof(Config.BooruSearchHistoryLimit)]!.GetValue<int>());
+        Assert.Equal(41, portable[nameof(Config.BooruPinnedTagLimit)]!.GetValue<int>());
+        Assert.Equal(42, portable[nameof(Config.BooruSearchMemoryScopeLimit)]!.GetValue<int>());
+    }
+
     [Fact]
     public void UnchangedVideoVolumeDraftPreservesDirectPreferenceButExplicitEditWins()
     {
@@ -289,7 +311,7 @@ public sealed class ConfigTests
     [InlineData("{\"RecheckTimer\":0}")]
     [InlineData("{\"RecheckTimer\":9}")]
     [InlineData("{\"RecheckTimer\":4294968}")]
-    [InlineData("{\"BandwidthLimiter\":0}")]
+    [InlineData("{\"BandwidthLimiter\":-1}")]
     [InlineData("{\"MaxParallelDownloads\":0}")]
     [InlineData("{\"DownloadPath\":null}")]
     [InlineData("{\"DownloadPath\":\" \"}")]
@@ -1024,11 +1046,12 @@ public sealed class ConfigTests
     {
         // Tom 05.12.2026 (ux-fable-details-actions): 600 instead of 520, so the German details row fits every label;
         // the splitter's column bounds (MainWindow.Presentation) and the saved width clamp to the same three numbers.
-        Assert.Equal((288.0, 320.0, 600.0), (Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthDefault,
-            Config.DownloadsInspectorDockWidthMaximum));
+        // MR-06 (Tom 06.12.2026): the maximum grows to 720 for the mini-reader; 560 is the wide double-click step.
+        Assert.Equal((288.0, 320.0, 720.0, 560.0), (Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthDefault,
+            Config.DownloadsInspectorDockWidthMaximum, Config.DownloadsInspectorDockWidthWide));
         Config config = new();
         config.DownloadsInspectorDockWidth = 9_999;
-        Assert.Equal(600, config.DownloadsInspectorDockWidth);
+        Assert.Equal(720, config.DownloadsInspectorDockWidth);
         config.DownloadsInspectorDockWidth = 0;
         Assert.Equal(288, config.DownloadsInspectorDockWidth);
         Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.NaN }.DownloadsInspectorDockWidth);
@@ -1135,14 +1158,16 @@ public sealed class ConfigTests
     }
 
     [Theory]
-    [InlineData(DockMode.Pinned, DockMode.Pinned)]
-    [InlineData(DockMode.Rail, DockMode.Rail)]
-    [InlineData(DockMode.Hidden, DockMode.Hidden)]
-    [InlineData(DockMode.Full, DockMode.Full)]
+    [InlineData((int)DockMode.Pinned, (int)DockMode.Pinned)]
+    [InlineData((int)DockMode.Rail, (int)DockMode.Rail)]
+    [InlineData((int)DockMode.Hidden, (int)DockMode.Hidden)]
+    [InlineData((int)DockMode.Full, (int)DockMode.Full)]
     // The overlay is transient and rests on the rail; it is never a remembered state of its own.
-    [InlineData(DockMode.AutoHide, DockMode.Rail)]
-    public void RememberedDockStatesRoundTripAndTheOverlayRestsOnTheRail(DockMode captured, DockMode remembered)
+    [InlineData((int)DockMode.AutoHide, (int)DockMode.Rail)]
+    public void RememberedDockStatesRoundTripAndTheOverlayRestsOnTheRail(int capturedValue, int rememberedValue)
     {
+        DockMode captured = (DockMode)capturedValue;
+        DockMode remembered = (DockMode)rememberedValue;
         Config config = new();
         config.SetBottomDockState(BottomDockViewKind.Gallery, new BottomDockViewState(captured, 280, "media"));
         Assert.Equal(new BottomDockViewState(remembered, 280, "media"), config.GetBottomDockState(BottomDockViewKind.Gallery));
@@ -1240,13 +1265,14 @@ public sealed class ConfigTests
     }
 
     [Theory]
-    [InlineData("{\"Mode\":\"Pinned\",\"Height\":\"tall\",\"TabId\":7}", DockMode.Pinned, 280, null)]
-    [InlineData("{\"Mode\":\"Pinned\",\"Height\":-5}", DockMode.Pinned, 280, null)]
-    [InlineData("{\"Mode\":\"Pinned\",\"Height\":1e300}", DockMode.Pinned, 4096, null)]
-    [InlineData("{\"Mode\":\"Rail\",\"TabId\":\"posts\"}", DockMode.Rail, 280, "posts")]
-    [InlineData("{\"Mode\":\"Full\",\"TabId\":\"\"}", DockMode.Full, 280, null)]
-    public void PartiallyReadableDockEntriesRememberWhatCanBeRead(string entry, DockMode mode, double height, string? tabId)
+    [InlineData("{\"Mode\":\"Pinned\",\"Height\":\"tall\",\"TabId\":7}", (int)DockMode.Pinned, 280, null)]
+    [InlineData("{\"Mode\":\"Pinned\",\"Height\":-5}", (int)DockMode.Pinned, 280, null)]
+    [InlineData("{\"Mode\":\"Pinned\",\"Height\":1e300}", (int)DockMode.Pinned, 4096, null)]
+    [InlineData("{\"Mode\":\"Rail\",\"TabId\":\"posts\"}", (int)DockMode.Rail, 280, "posts")]
+    [InlineData("{\"Mode\":\"Full\",\"TabId\":\"\"}", (int)DockMode.Full, 280, null)]
+    public void PartiallyReadableDockEntriesRememberWhatCanBeRead(string entry, int modeValue, double height, string? tabId)
     {
+        DockMode mode = (DockMode)modeValue;
         using TempDirectory directory = new();
         File.WriteAllText(SettingsPath(directory), "{\"RecheckTimer\":120,\"BottomDockViews\":{\"Media\":" + entry + "}}");
         Config loaded = Config.LoadConfig(directory.Path);
@@ -1255,6 +1281,30 @@ public sealed class ConfigTests
         Assert.Equal(new BottomDockViewState(mode, height, tabId), loaded.GetBottomDockState(BottomDockViewKind.Media));
         Assert.Equal(DockMode.Pinned, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
         loaded.Validate();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"Height\":null")]
+    [InlineData(",\"Height\":\"tall\"")]
+    [InlineData(",\"Height\":0")]
+    [InlineData(",\"Height\":-1")]
+    [InlineData(",\"Height\":1e999")]
+    public void DamagedHeightKeepsDownloadsHiddenAndRetainsTheSelectedTabAcrossSaves(string height)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory),
+            "{\"RecheckTimer\":120,\"BottomDockViews\":{\"Downloads\":{\"Mode\":\"Hidden\",\"TabId\":\"media\""
+            + height + "}},\"BottomDockDefaultHeight\":410}");
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal(new BottomDockViewState(DockMode.Hidden, 410, "media"), loaded.GetBottomDockState(BottomDockViewKind.Downloads));
+        loaded.Validate();
+
+        loaded.BottomDockDefaultHeight = 450;
+        loaded.SaveConfig(directory.Path);
+        Config reopened = Config.LoadConfig(directory.Path);
+        Assert.Equal(new BottomDockViewState(DockMode.Hidden, 450, "media"), reopened.GetBottomDockState(BottomDockViewKind.Downloads));
     }
 
     [Fact]
@@ -1294,5 +1344,31 @@ public sealed class ConfigTests
         invalid.Validate();
         invalid.BottomDockViews = null!;
         Assert.Empty(invalid.BottomDockViews);
+    }
+
+    [Fact]
+    public void TheInspectorDockWidthSurvivesSaveReloadAndPortableExportAtTheNewMaximum()
+    {
+        using TempDirectory directory = new();
+        Config live = Config.LoadConfig(directory.Path);
+        live.DownloadsInspectorDockWidth = 720;
+        live.SaveConfig(directory.Path);
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal(720, loaded.DownloadsInspectorDockWidth);
+        var portable = SettingsTransfer.Export(loaded, "1.2.0");
+        Assert.Equal(720, portable[nameof(Config.DownloadsInspectorDockWidth)]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void TheSplitterDoubleClickAlternatesTheDefaultAndWideDockWidths()
+    {
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(320));
+        Assert.Equal(320, MainWindow.NextInspectorDockWidth(560));
+        // A dragged width that is neither step widens to the reading step first, then alternates.
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(400));
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(720));
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(288));
+        // A width within half a pixel of Wide counts as Wide, so a dragged 559.8 still toggles back.
+        Assert.Equal(320, MainWindow.NextInspectorDockWidth(559.8));
     }
 }

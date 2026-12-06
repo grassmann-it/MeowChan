@@ -5,7 +5,9 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
@@ -23,6 +25,35 @@ internal sealed class BooruNamedContentProfileDialog : Window
     internal static string DisplayName(BooruNamedContentProfile profile) =>
         profile.Name ?? Texts.T("booru.content.profiles.default");
 
+    internal static bool IsGlobalRule(BooruContentRuleLocation rule) =>
+        rule.SourceId is null && rule.InstanceId is null;
+
+    internal static (int Start, int Length)? LineSpan(string? text, int lineNumber)
+    {
+        if (string.IsNullOrEmpty(text) || lineNumber < 1)
+            return null;
+
+        int currentLine = 1;
+        int index = 0;
+        while (index < text.Length)
+        {
+            int start = index;
+            while (index < text.Length && text[index] is not '\r' and not '\n')
+                index++;
+            if (currentLine == lineNumber)
+                return (start, index - start);
+            if (index < text.Length)
+            {
+                if (text[index] == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
+                    index += 2;
+                else
+                    index++;
+            }
+            currentLine++;
+        }
+        return null;
+    }
+
     internal BooruNamedContentProfileDialog(BooruContentProfileSnapshot snapshot, Func<BooruContentProfilesEdit, Task> save)
     {
         Title = Texts.T("booru.content.profiles.title");
@@ -34,11 +65,12 @@ internal sealed class BooruNamedContentProfileDialog : Window
             [BooruPostClaimRating.General, BooruPostClaimRating.Sensitive, BooruPostClaimRating.Questionable, BooruPostClaimRating.Explicit];
         string[] ratingLabels =
             [Texts.T("booru.content.general"), Texts.T("booru.content.sensitive"), Texts.T("booru.content.questionable"), Texts.T("booru.content.explicit")];
-        ComboBox picker = new();
-        ComboBox maximum = new() { ItemsSource = ratingLabels };
+        ComboBox picker = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+        ComboBox maximum = new() { ItemsSource = ratingLabels, HorizontalAlignment = HorizontalAlignment.Stretch };
         ComboBox preview = new()
         {
-            ItemsSource = new[] { Texts.T("booru.content.profiles.show"), Texts.T("booru.content.profiles.blur"), Texts.T("booru.content.profiles.hide") }
+            ItemsSource = new[] { Texts.T("booru.content.profiles.show"), Texts.T("booru.content.profiles.blur"), Texts.T("booru.content.profiles.hide") },
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
         TextBox name = new() { MaxLength = BooruContentProfileStore.MaximumProfileNameLength };
         TextBox blacklist = new() { AcceptsReturn = true, MinHeight = 80, TextWrapping = TextWrapping.Wrap };
@@ -47,22 +79,28 @@ internal sealed class BooruNamedContentProfileDialog : Window
         SetIdentity(maximum, "BooruContentProfilesMaximum", "booru.content.prompt");
         SetIdentity(blacklist, "BooruContentProfilesBlacklist", "booru.content.blacklist");
         SetIdentity(preview, "BooruContentProfilesPreview", "booru.content.profiles.preview");
+        TextBlock nameLabel = Label("booru.content.profiles.name", name);
+        TextBlock maximumLabel = Label("booru.content.prompt", maximum);
+        TextBlock blacklistLabel = Label("booru.content.blacklist", blacklist);
+        TextBlock previewLabel = Label("booru.content.profiles.preview", preview);
         Button clone = new() { Content = Texts.T("booru.content.profiles.copy") };
         Button remove = new() { Content = Texts.T("action.remove") };
         Button yes = new() { Content = Texts.T("action.remove") };
+        yes.Classes.Add("danger");
         Button keep = new() { Content = Texts.T("booru.ui.cancel") };
-        Button cancel = new() { Content = Texts.T("booru.ui.cancel"), IsCancel = true };
+        // Escape is the dialog policy; IsCancel would close the window behind its back.
+        Button cancel = new() { Content = Texts.T("booru.ui.cancel") };
         Button confirm = new() { Content = Texts.T("booru.content.profiles.save"), Classes = { "primary" } };
         AutomationProperties.SetAutomationId(clone, "BooruContentProfilesDuplicate");
         AutomationProperties.SetAutomationId(remove, "BooruContentProfilesRemove");
         AutomationProperties.SetAutomationId(yes, "BooruContentProfilesConfirmRemove");
         AutomationProperties.SetAutomationId(confirm, "BooruContentProfilesSave");
         TextBlock removeQuestion = new() { TextWrapping = TextWrapping.Wrap };
-        StackPanel removePrompt = new()
-        {
-            Spacing = 4, IsVisible = false,
-            Children = { removeQuestion, new WrapPanel { ItemSpacing = 8, Children = { yes, keep } } }
-        };
+        // The inline question is a warning surface, and its actions follow the platform's order with the destructive one first.
+        WrapPanel removeActions = new() { ItemSpacing = 8, LineSpacing = 8 };
+        foreach (Control control in DialogFooter.Order(yes, [keep])) removeActions.Children.Add(control);
+        Border removePrompt = DialogSections.WarningCard(new StackPanel { Spacing = 8, Children = { removeQuestion, removeActions } });
+        removePrompt.IsVisible = false;
         TextBlock status = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "workspace-error" } };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Assertive);
 
@@ -145,11 +183,11 @@ internal sealed class BooruNamedContentProfileDialog : Window
         };
         StackPanel body = new()
         {
-            Margin = new Thickness(16, 0, 16, 16), Spacing = 8,
+            Spacing = 8,
             Children =
             {
-                picker, Label("booru.content.profiles.name"), name, Label("booru.content.prompt"), maximum,
-                Label("booru.content.blacklist"), blacklist, Label("booru.content.profiles.preview"), preview,
+                picker, nameLabel, name, maximumLabel, maximum,
+                blacklistLabel, blacklist, previewLabel, preview,
                 new WrapPanel { ItemSpacing = 8, Children = { clone, remove } }, removePrompt
             }
         };
@@ -171,14 +209,17 @@ internal sealed class BooruNamedContentProfileDialog : Window
             busy = true;
             body.IsEnabled = confirm.IsEnabled = cancel.IsEnabled = false;
             bool saved = false;
+            int? invalidGlobalLine = null;
             try { await save(new(snapshot, editing, profiles.ToArray())); saved = true; }
             catch (BooruContentRuleException error)
             {
-                if (error.ProfileId is { } id && editing != id)
+                if (error.ProfileId is { } id && editing != id && profiles.Any(profile => profile.Id == id))
                 {
                     editing = id;
                     ShowDraft();
                 }
+                if (IsGlobalRule(error.Rule) && (error.ProfileId is null || error.ProfileId == editing))
+                    invalidGlobalLine = error.Rule.Line;
                 SetStatus(Texts.T("booru.content.invalidRule", error.Rule.Line));
             }
             catch (BooruContentRevisionException) { SetStatus(Texts.T("booru.content.profiles.changed")); }
@@ -189,17 +230,82 @@ internal sealed class BooruNamedContentProfileDialog : Window
             }
             finally { busy = false; body.IsEnabled = confirm.IsEnabled = cancel.IsEnabled = true; }
             if (saved) Close(true);
+            else if (invalidGlobalLine is { } line)
+            {
+                blacklist.Focus();
+                if (LineSpan(blacklist.Text, line) is { } span)
+                {
+                    blacklist.CaretIndex = span.Start + span.Length;
+                    blacklist.SelectionStart = span.Start;
+                    blacklist.SelectionEnd = span.Start + span.Length;
+                }
+            }
         };
         cancel.Click += (_, _) => Close(false);
         Closing += (_, args) => args.Cancel = busy;
         DialogEscape.Attach(this, isBusy: () => busy, close: () => Close(false));
         Opened += (_, _) => picker.Focus();
         ShowDraft();
-        DialogWindow.Frame(this, DialogFrame.Build(Label("booru.content.profiles.title"), body,
+        List<Action> textUpdates = new()
+        {
+            () =>
+            {
+                Title = Texts.T("booru.content.profiles.title");
+                nameLabel.Text = Texts.T("booru.content.profiles.name");
+                maximumLabel.Text = Texts.T("booru.content.prompt");
+                blacklistLabel.Text = Texts.T("booru.content.blacklist");
+                previewLabel.Text = Texts.T("booru.content.profiles.preview");
+                clone.Content = Texts.T("booru.content.profiles.copy");
+                remove.Content = Texts.T("action.remove");
+                yes.Content = Texts.T("action.remove");
+                keep.Content = Texts.T("booru.ui.cancel");
+                cancel.Content = Texts.T("booru.ui.cancel");
+                confirm.Content = Texts.T("booru.content.profiles.save");
+                int maximumIndex = maximum.SelectedIndex, previewIndex = preview.SelectedIndex;
+                ratingLabels = [Texts.T("booru.content.general"), Texts.T("booru.content.sensitive"),
+                    Texts.T("booru.content.questionable"), Texts.T("booru.content.explicit")];
+                maximum.ItemsSource = ratingLabels;
+                maximum.SelectedIndex = maximumIndex;
+                preview.ItemsSource = new[] { Texts.T("booru.content.profiles.show"), Texts.T("booru.content.profiles.blur"), Texts.T("booru.content.profiles.hide") };
+                preview.SelectedIndex = previewIndex;
+                if (removePrompt.IsVisible) removeQuestion.Text = Texts.T("booru.content.profiles.removeAsk", picker.SelectedItem?.ToString() ?? "");
+                RefreshPickerChoices();
+            }
+        };
+        _textUpdates.AddRange(textUpdates);
+        // E1: the window title stands in the title bar only, so the frame gets no header of its own.
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body),
             DialogFooter.Build(confirm, [cancel]), DialogFrame.ErrorStrip(status)), modal: true);
+        Texts.Changed += OnLanguageChanged;
+        Closed += (_, _) => Texts.Changed -= OnLanguageChanged;
+
+        void RefreshPickerChoices()
+        {
+            BooruNamedContentProfile current = profiles.Single(profile => profile.Id == editing);
+            Choice[] choices = profiles.Select(profile => new Choice(profile.Id,
+                string.IsNullOrEmpty(profile.Name) && profile.Id != BooruContentProfileStore.DefaultProfileId
+                    ? Texts.T("booru.content.profiles.name") : DisplayName(profile))).ToArray();
+            picker.ItemsSource = choices;
+            picker.SelectedItem = choices.Single(choice => choice.Id == editing);
+            name.Watermark = editing == BooruContentProfileStore.DefaultProfileId ? DisplayName(current with { Name = null }) : null;
+        }
     }
 
-    private static TextBlock Label(string key) => new() { Text = Texts.T(key), TextWrapping = TextWrapping.Wrap };
+    private readonly List<Action> _textUpdates = new();
+
+    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        if (!IsVisible) return;
+        foreach (Action update in _textUpdates) update();
+    });
+
+    private static TextBlock Label(string key, Control input)
+    {
+        TextBlock label = new() { Text = Texts.T(key), TextWrapping = TextWrapping.Wrap };
+        label.Classes.Add("workspace-field-label");
+        AutomationProperties.SetLabeledBy(input, label);
+        return label;
+    }
 
     private static void SetIdentity(Control control, string id, string label)
     {

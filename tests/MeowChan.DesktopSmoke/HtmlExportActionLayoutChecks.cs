@@ -114,7 +114,6 @@ internal static class HtmlExportActionLayoutChecks
                 string priorDestination = collection ? collectionDestination : singleDestination;
                 // The update options live in the dialog's folded extras section (work views, §1.14); measure them open.
                 Need<Expander>(page, "ArchiveExportMoreOptions").IsExpanded = true;
-                if (!collection) Need<Expander>(page, "ArchiveExportLegacySection").IsExpanded = true;
                 await SettleAsync(host);
                 CheckVisibleHeader(page, collection, "de");
                 CheckScene(page, collection, priorDestination);
@@ -310,7 +309,7 @@ internal static class HtmlExportActionLayoutChecks
             "Verified history must expose an enabled Previous action.");
         Require(Need<Button>(page, "ArchiveExportAssociate").IsEffectivelyVisible,
             "History association action unexpectedly hidden.");
-        Expander legacy = Need<Expander>(page, "ArchiveExportLegacySection");
+        StackPanel legacy = Need<StackPanel>(page, "ArchiveExportLegacySection");
         Require(legacy.IsVisible == !collection, "Legacy section visibility differs from production scene policy.");
         foreach (string name in new[] { "ArchiveExportLegacyFind", "ArchiveExportLegacyAssociate" })
             Require(Need<Button>(page, name).IsEffectivelyVisible == !collection,

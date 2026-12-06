@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using MeowChan.Desktop.Localization;
+using MeowChan.Http;
 using MeowChan.Interfaces;
 
 namespace MeowChan.Desktop;
@@ -37,6 +38,8 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         row.WorkSeverity = WorkStatusSeverity.Normal;
         row.NeedsLocationConfirmation = false;
         row.HasBlockingError = false;
+        row.HasProblem = false;
+        row.IsWaitingStatus = false;
         return row;
     }
     public ThreadSnapshot Snapshot { get; private set; }
@@ -91,6 +94,10 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public bool HasBlockingError { get; private set; }
     /// <summary>True while the thread only waits for scheduled automatic retries without errors or required user action.</summary>
     public bool IsWaitingOnly => WorkSeverity == WorkStatusSeverity.Waiting && !HasBlockingError && !NeedsIntervention;
+    /// <summary>Precomputed problem flag for status filtering without inspecting work media.</summary>
+    public bool HasProblem { get; private set; }
+    /// <summary>Precomputed waiting flag for status filtering without inspecting work media.</summary>
+    public bool IsWaitingStatus { get; private set; }
     public bool IsHighPriority { get; private set; }
     public string PriorityDescription => IsHighPriority
         ? Texts.T("priority.rowDescription") : string.Empty;
@@ -249,6 +256,16 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
             Completion = presentation.Completion;
             ErrorDetails = string.Join(Environment.NewLine, new[] { presentation.Details, ErrorDetails }.Where(value => !string.IsNullOrEmpty(value)));
         }
+        HasProblem = HasBlockingError || NeedsIntervention
+            || WorkSeverity is WorkStatusSeverity.Error or WorkStatusSeverity.Attention
+            || snapshot.Activity == ThreadActivity.SourceUnavailable;
+        bool activelyWorking = Active > 0
+            || snapshot.Activity is ThreadActivity.Downloading or ThreadActivity.Checking
+            || snapshot.RequestProgress?.Phase == RequestPolicyPhase.Sending;
+        IsWaitingStatus = !HasProblem && !activelyWorking && (IsWaitingOnly
+            || Queued > 0
+            || snapshot.RequestProgress?.Phase is RequestPolicyPhase.WaitingForAdmission or RequestPolicyPhase.Cooldown
+            || snapshot.Activity == ThreadActivity.Pending);
         // Only the generic intervention label is redundant with a quantified hint.
         // Other lifecycle states (and pause) must survive even alongside exceptions.
         bool genericIntervention = Snapshot.Work is { Intent: MeowChan.Persistence.WorkIntent.Watching } currentWork

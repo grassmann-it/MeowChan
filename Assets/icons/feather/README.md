@@ -48,3 +48,10 @@ around a vertical mirror axis. The 48 × 48 mask uses the same renderer.
 `folder-check` (Downloads: confirm the storage location and adopt existing files) is MeowChan's own drawing, not a Feather original:
 the unchanged outline of `folder.svg` with a check mark inside, in the same stroke style. Rendered like the others
 (`rsvg-convert -w 48 -h 48`, rsvg-convert 2.62.4 / Cairo 1.18.6; the same call reproduces `folder.png` byte for byte).
+
+`calendar` (the reader's "Jump to day" calendar) is the Feather calendar in its own stroke style: the 18 × 18 rounded frame (`x="3" y="4"`, `rx="2"`),
+the two binder pins at `x = 8` and `x = 16` and the header rule at `y = 10`. Rendered like the others (`rsvg-convert -w 48 -h 48`).
+
+`droplet`, `shield`, `upload`, `package` and `trash-2` are unchanged originals from the same
+pinned release. They mark color customization, rules, export, archive import and archive cleanup,
+respectively. Their masks use `rsvg-convert -w 48 -h 48` (rsvg-convert 2.62.4 / Cairo 1.18.6).

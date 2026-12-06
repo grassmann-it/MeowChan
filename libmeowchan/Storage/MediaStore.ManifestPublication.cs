@@ -12,6 +12,7 @@ namespace MeowChan.Storage;
 
 public sealed partial class MediaStore
 {
+    internal event Action? ManifestPublished;
     // While the writer claims the current generation, passive readers can still open it
     // under this name. A crash before publishing the replacement has the same read path.
     private const string ClaimedManifest = ".meowchan-manifest-publishing.json";
@@ -72,6 +73,7 @@ public sealed partial class MediaStore
 
             try { _moveFile(temporary, primary, false); }
             catch (IOException) when (File.Exists(primary)) { throw new ManifestChangedException(); }
+            ManifestPublished?.Invoke();
             if (hasClaim)
             {
                 if (expected.Corrupt) MoveManifestWithoutReplacement(claimed, primary + ".corrupt-" + Guid.NewGuid().ToString("N"));

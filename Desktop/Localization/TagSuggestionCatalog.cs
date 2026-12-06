@@ -6,6 +6,19 @@ internal static class TagSuggestionCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("tags.promotion.preview", "Preview tag adoption…", "Tag-Übernahme prüfen…"),
+        ("tags.promotion.origin", "Source / model", "Quelle / Modell"),
+        ("tags.promotion.proposal", "Original proposal", "Ursprünglicher Vorschlag"),
+        ("tags.promotion.target", "Private target", "Privates Ziel"),
+        ("tags.promotion.noTarget", "No valid private target. Unmark this proposal to continue.", "Kein gültiges privates Ziel. Hebe die Markierung dieses Vorschlags auf."),
+        ("tags.promotion.keep", "Uses the existing tag and keeps its kind.", "Verwendet den vorhandenen Tag und behält seine Art bei."),
+        ("tags.promotion.add", "Add as private tags", "Als private Tags hinzufügen"),
+        ("tags.promotion.reject", "Reject proposal", "Vorschlag ablehnen"),
+        ("tags.promotion.undo", "Undo review", "Prüfung rückgängig machen"),
+        ("tags.promotion.unavailable", "This review could not continue. Close it and try again.", "Die Prüfung konnte nicht fortgesetzt werden. Schließe sie und versuche es erneut."),
+        ("tags.promotion.reviewLimit", "The model suggestion file has reached its size limit. Nothing was changed.", "Die Datei für Modellvorschläge hat ihre Größengrenze erreicht. Es wurde nichts geändert."),
+        ("tags.promotion.alternatives", "Choose only one model proposal for each set of matching alternatives.", "Wähle je Gruppe übereinstimmender Alternativen nur einen Modellvorschlag."),
+        ("tags.promotion.sourceHint", "Mark source tags and preview their private targets before adding them.", "Markiere Quelltags und prüfe vor der Übernahme ihre privaten Ziele."),
         ("tags.suggest.label", "{0} ({1})", "{0} ({1})"),
         ("tags.suggest.used", "{0}, number of uses: {1}", "{0}, Anzahl Verwendungen: {1}"),
         ("tags.suggest.unused", "{0}, not used yet", "{0}, noch nicht verwendet"),

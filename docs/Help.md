@@ -42,6 +42,18 @@ supplied examples and how to add a trusted source file.
 [shortcut customization](#customizing-shortcuts) and
 [archive cleanup](#clean-up-small-archive-threads).
 
+## Downloads
+
+| Platform · Plattform | Download 1.2.0 |
+| --- | --- |
+| Windows x64 | [MeowChan-1.2.0-win-x64.zip](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip) |
+| macOS — Apple Silicon | [MeowChan-1.2.0-osx-arm64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg) |
+| macOS — Intel | [MeowChan-1.2.0-osx-x64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg) |
+| Linux x64 | [MeowChan-1.2.0-linux-x64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage) |
+| Linux ARM64 | [MeowChan-1.2.0-linux-arm64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage) |
+
+[All 1.2.0 packages & Linux tarballs](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [SHA256SUMS](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/SHA256SUMS) · [1.2.0 release notes (EN/DE)](releases/v1.2.0.md)
+
 ## Repository location and update checks
 
 MeowChan is now hosted at [grassmann-it/MeowChan](https://github.com/grassmann-it/MeowChan).
@@ -434,11 +446,10 @@ echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferen
    to open the Reader, or right-click for **Read posts**, **Open in gallery** and
    **Export as HTML**. Downloads thread rows also open the reader on double-click;
    use Shift+Enter or the context menu for the gallery. Board rows open their
-   details instead. Under **Recent posts** in the Downloads thread details, click a
-   reply or press Space on its row to expand it in place. For a long reply, Tab
-   moves into the text. Use the arrow keys, Page Up, Page Down, Home or End to
-   scroll, then Tab to **Open in reader**. Double-click the row or press Enter
-   to jump straight to that reply. Opening local
+   details instead. Under **Recent posts** in the Downloads thread details, press
+   Space on a reply to open it in place with its images, and Space again to show
+   an image in the gallery (see [Replies in the details panel](#replies-in-the-details-panel)).
+   Double-click the row or press Enter to jump straight to that reply. Opening local
    content never initiates a download. Saved media remain usable offline. Reading
    requires captured posts.
 
@@ -656,7 +667,9 @@ and the screen-reader name. When space runs out, optional actions such as
 **Export** and **Retry missing media** (German: **Exportieren** and
 **Fehlende Medien laden**) move into **More** first; after that the labels give
 way from right to left. The action icons themselves always stay on the row, and
-the details column can be widened up to 600 pixels.
+the details column can be widened up to 720 pixels. Drag the edge to resize it;
+double-click the edge to switch between 320 and 560 pixels. The width is kept
+for the next start.
 
 Die Detailleiste der ausgewählten Beobachtung zeigt neben jedem Aktionssymbol
 eine Beschriftung, solange die Zeile Platz hat. **Prüfen** startet die nächste
@@ -665,7 +678,9 @@ Bezeichnung bleibt im Tooltip und im Screenreader-Namen. Wird der Platz knapp,
 wandern optionale Aktionen wie **Exportieren** und **Fehlende Medien laden**
 zuerst in **Mehr**; danach weichen die Beschriftungen von rechts nach links.
 Die Symbole selbst bleiben immer in der Zeile, und die Detailspalte lässt sich
-bis 600 Pixel breit ziehen.
+bis 720 Pixel breit ziehen. Ziehe am Rand, um die Breite zu ändern; ein
+Doppelklick auf den Rand wechselt zwischen 320 und 560 Pixeln. Die Breite
+bleibt für den nächsten Start erhalten.
 
 To save a single thread as it stands, enter its address in **Downloads**, open
 **⋯** beside the URL field and choose **Archive thread once**. If the field is
@@ -787,7 +802,10 @@ no downloads. Click **Add URLs (Enter)**, or focus that button and press
 Enter/Space, to submit the offer through the normal Add flow. Enter in the
 preview or another field does not accept the suggestion. **Dismiss**, or Escape
 inside the suggestion panel, rejects it. The confirmed list is the displayed
-frozen batch, without a second clipboard read.
+frozen batch, without a second clipboard read. Saving new clipboard text or URL
+limits withdraws any stale offer and re-evaluates the current clipboard under
+the new limits while respecting deliberate dismissals for unchanged text and
+active hosts.
 
 The monitor does not keep a persistent clipboard history. This is not a blanket
 claim that no URL can occur in diagnostics: if optional performance diagnostics
@@ -1042,20 +1060,30 @@ Use the arrows or enter a page number below the results. A plus means the total 
 pager's tooltip and accessible status name the query for the current results.
 The search field's tooltip explains the query syntax and how originals are queued.
 
-In the Booru search toolbar, open **Search history** to reuse one of the last
-20 completed tag searches, or **Pinned tags** to keep up to 12 individual
-provider tags. At narrow widths, both actions are in the toolbar’s **More**
+In the Booru search toolbar, open **Search history** to reuse a recent
+completed tag search, or **Pinned tags** to keep individual provider tags.
+At narrow widths, both actions are in the toolbar’s **More**
 menu. These lists belong to the current profile, source and instance. Choosing
 a search or tag fills the search field. Press **Search** when ready. You can
 remove individual entries or clear the history for this source instance.
+In **Settings → Storage and limits → Archive, media index & export history**,
+the three Booru limits default to 20 searches, 12 pins per source instance and
+32 source instances per list. Each limit accepts 1–64. Lowering a limit shows
+only the newest entries or most recently changed source lists. The next change
+to that list saves the shortened version.
 
-Öffne in der Booru-Suchleiste **Suchverlauf**, um eine der letzten 20
-abgeschlossenen Tag-Suchen zu übernehmen. Unter **Angeheftete Tags** kannst du
-bis zu zwölf einzelne Quellen-Tags bereithalten. Bei wenig Platz findest du
+Öffne in der Booru-Suchleiste **Suchverlauf**, um eine kürzlich abgeschlossene
+Tag-Suche zu übernehmen. Unter **Angeheftete Tags** kannst du einzelne
+Quellen-Tags bereithalten. Bei wenig Platz findest du
 beides unter **Mehr**. Die Listen gehören zum aktuellen Profil, zur Quelle und
 zur Instanz. Deine Auswahl füllt das Suchfeld. Mit **Suchen** schickst du die
 Anfrage ab. Du kannst einzelne Einträge entfernen oder den Verlauf dieser
 Quelleninstanz löschen.
+Unter **Einstellungen → Speicher und Grenzen → Archiv, Medienindex & Exporthistorie**
+gelten standardmäßig 20 Suchen und 12 Pins je Quelleninstanz sowie 32 Quelleninstanzen
+je Liste. Für jede Grenze sind 1–64 zulässig. Beim Senken bleiben die neuesten
+Einträge oder die zuletzt geänderten Quellenlisten sichtbar. Die nächste
+Änderung an der jeweiligen Liste speichert die gekürzte Fassung.
 
 On the **Booru** page, choose **Post link or ID** and **Look up post**.
 Looking up a single post shows provider metadata and available previews. It
@@ -1177,6 +1205,12 @@ a **⋯** (**More actions**) menu. Right-click a row, or focus it and press
 **Open in Booru** use the watcher's source and instance; **Open in Booru** takes
 you to its card. If available, **Account…** opens the account for that source.
 
+Under **Settings → Storage and limits → Advanced: background, tray & pacing**,
+set **Booru watcher interval** to change the time between regular automatic
+checks (default: 60 minutes; range: 60–10,080 minutes). Saving updates **Next
+check** immediately. For example, 360 minutes means about six hours after the
+last check. Manual checks, pauses and provider cooldowns still apply as before.
+
 MeowChan 1.2.0 does not run or create Gelbooru.com watchers. Existing watchers
 remain listed, but **Check now** is disabled and **Account…** is not offered
 for them. The API key and numeric user ID are still required for search and
@@ -1235,12 +1269,12 @@ report placeholder until a new check has been recorded.
 **Deutsch:** Öffne auf der Seite **Booru** die **Suchbeobachtungen**. **Suche in
 MeowChan öffnen** öffnet oder verwendet einen Suchtab mit der Abfrage, Quelle
 und Instanz dieser Suchbeobachtung. **Funde in Downloads ansehen** öffnet
-dieselbe Suchbeobachtung unter **Downloads → Booru-Watcher**. Auf der Karte öffnet
+dieselbe Suchbeobachtung unter **Downloads → Booru-Suchbeobachtungen**. Auf der Karte öffnet
 **Post im Browser öffnen** die Anbieterseite zum neuesten verfügbaren Fund.
 **Link kopieren** kopiert dessen Adresse.
 
-**Downloads → Booru-Watcher (n)** zeigt die Suchbeobachtungen dieses Profils über
-aktive Quellen hinweg; die Zahl im Reitertitel ist die Anzahl der Watcher.
+**Downloads → Booru-Suchbeobachtungen (n)** zeigt die Suchbeobachtungen dieses Profils über
+aktive Quellen hinweg; die Zahl im Reitertitel ist die Anzahl der Suchbeobachtungen.
 **Anzeigen:** filtert nach Status (**Alle**, **Aktiv**, **Wird geprüft**,
 **Pausiert** und **Blockiert**, jeweils mit Anzahl). Bei höchstens einem Watcher
 und gewähltem **Alle** bleibt der Filter ausgeblendet. **+ Neuer Watcher…** öffnet
@@ -1255,6 +1289,13 @@ Per Rechtsklick oder mit **Shift+F10** bzw. der **Menütaste** auf der fokussier
 Zeile öffnest du das Kontextmenü dieser Zeile. **Jetzt prüfen** und **In Booru
 öffnen** verwenden Quelle und Instanz der Suchbeobachtung; **In Booru öffnen**
 führt zu ihrer Karte. Falls vorhanden, öffnet **Konto…** das Konto dieser Quelle.
+
+Unter **Einstellungen → Speicher und Grenzen → Erweitert: Hintergrund, Tray &
+Taktung** stellst du das **Intervall der Booru-Suchbeobachtungen** für reguläre
+automatische Prüfungen ein (Standard: 60 Minuten; Bereich: 60–10.080 Minuten).
+Speichern aktualisiert **Nächste Prüfung** sofort. Bei 360 Minuten liegt sie
+etwa sechs Stunden nach der letzten Prüfung. Manuelle Prüfungen, Pausen und
+Anbieter-Wartezeiten gelten unverändert.
 
 MeowChan 1.2.0 legt keine Watcher für Gelbooru.com an und führt keine aus.
 Gespeicherte Watcher bleiben sichtbar, aber **Jetzt prüfen** ist deaktiviert und
@@ -1472,7 +1513,8 @@ adding a file is not permission to activate it or bypass a required review or
 restart. Image-filter access is still granted per rule scope, not by opening
 this page.
 
-The **Marketplace** button appears on this page with `MEOWCHAN_ENABLE_MARKETPLACE=1`.
+The plugin marketplace is not part of 1.2.0 and arrives with 1.4.0. Installing a
+local `.cs` plugin and your existing plugins work as before.
 
 Bundled source plugins can share one worker process: up to the configured
 number of delivered source plugins run as separate slots in the same host and
@@ -1480,9 +1522,24 @@ reuse its runtime and protocol memory, while every plugin keeps its own context
 and permissions. Own builds, marketplace packages, filters and taggers always
 run in a process of their own. The limit **Bundled source plugins per worker**
 (German: **Mitgelieferte Quell-Plugins je Worker-Prozess**) under
-**Settings → Storage and limits** sets how many may share one worker (default
+**Settings → Storage and limits → Advanced: plugin processes** sets how many may share one worker (default
 **8**, range **1–32**; **1** gives every source plugin its own process). The
 change applies after the next start of MeowChan.
+
+If a plugin worker exits unexpectedly or loses its channel, the host restarts it
+automatically in the background with shared backoff (**1 / 5 / 30 s**) and
+restart limits instead of leaving an active source stalled until the next call.
+Regular disable/unload and app shutdown never trigger restarts. When consecutive
+failures exhaust the restart budget, the Plugins page offers an explicit
+**Retry** action. When repeated crashes in a shared worker can be attributed
+unambiguously to a single active plugin slot, that plugin build runs in its own
+process for the rest of the session so sibling plugins in the shared worker stay
+undisturbed (idle slots, overlapping calls and load/unload failures are not
+blamed). **Shared worker crashes before isolation** under **Settings → Storage
+and limits → Advanced: plugin processes** sets the threshold (default **2**,
+range **2–10**; applies after restart). The Plugins page distinguishes live
+isolation (**Runs in its own process after repeated crashes**) from pending
+isolation (**Scheduled to use its own process at the next start**).
 
 **Deutsch:** Öffne **Plugins** über die Fußleiste oder **Mehr**. Wähle unter
 **Anzeigen** zwischen **Quellen**, **Bildfilter** und **Alle Plugins**. Unter **Quellen**
@@ -1531,18 +1588,37 @@ eine vertrauenswürdige `.cs`-Quelldatei aus. Das Hinzufügen aktiviert nichts u
 ersetzt weder Prüfung noch nötigen Neustart. Bildfilterzugriff erteilst du nach
 wie vor je Regelbereich, nicht durch Öffnen der Seite.
 
-Mit `MEOWCHAN_ENABLE_MARKETPLACE=1` erscheint auf der Seite **Marktplatz**.
+Der Plugin-Marktplatz ist nicht Teil von 1.2.0 und kommt mit 1.4.0. Das
+Installieren lokaler `.cs`-Plugins und deine vorhandenen Plugins funktionieren
+wie bisher.
 
 Mitgelieferte Quell-Plugins können sich einen Worker-Prozess teilen: Bis zur
 eingestellten Zahl laufen mitgelieferte Quell-Plugins als getrennte Slots im
 selben Host und nutzen dessen Laufzeit- und Protokollspeicher gemeinsam, während
 jedes Plugin seinen eigenen Kontext und seine Berechtigungen behält. Eigene
-Builds, Marketplace-Pakete, Filter und Tagger laufen immer im eigenen Prozess.
+Builds, Marktplatz-Pakete, Filter und Tagger laufen immer im eigenen Prozess.
 Die Grenze **Mitgelieferte Quell-Plugins je Worker-Prozess** unter
-**Einstellungen → Speicher und Grenzen** legt fest, wie viele sich einen Worker
+**Einstellungen → Speicher und Grenzen → Erweitert: Pluginprozesse** legt fest, wie viele sich einen Worker
 teilen dürfen (Standard **8**, Bereich **1–32**; **1** gibt jedem Quell-Plugin
 einen eigenen Prozess). Die Änderung wirkt nach dem nächsten Start von
 MeowChan.
+
+Beendet sich ein Plugin-Worker unerwartet oder verliert seine Verbindung,
+startet ihn der Host im Hintergrund mit gestaffelter Wartezeit (**1 / 5 / 30 s**)
+und Neustartbudget selbstständig neu, statt eine aktive Quelle bis zum nächsten
+Aufruf stillstehen zu lassen. Reguläres Deaktivieren, Entladen und das Beenden
+der App lösen keinen Neustart aus. Ist das Neustartbudget nach wiederholten
+Fehlstarts erschöpft, bietet die Pluginseite ausdrücklich **Wiederholen** an.
+Lässt sich ein wiederholter Absturz im gemeinsamen Worker eindeutig einem
+einzelnen aktiven Plugin-Slot zuordnen, startet dieses Plugin für den Rest der
+Sitzung im eigenen Prozess, sodass die übrigen Plugins im gemeinsamen Worker
+ungestört bleiben (Leerlauf, gleichzeitige Aufrufe und Lade-/Entladefehler
+werden nicht angelastet). **Abstürze im gemeinsamen Worker bis zur Isolation**
+unter **Einstellungen → Speicher und Grenzen → Erweitert: Pluginprozesse** legt
+die Schwelle fest (Standard **2**, Bereich **2–10**; wirkt nach Neustart). Die
+Pluginseite unterscheidet laufende Isolation (**Läuft nach wiederholten
+Abstürzen im eigenen Prozess**) von vorgemerkter Isolation (**Eigener Prozess
+für den nächsten Start vorgesehen**).
 
 <!-- RELEASE-GALLERY-1.2.0:START:help-plugins -->
 <!--
@@ -1797,6 +1873,71 @@ If letter keys trigger actions by mistake, for example with speech input, turn o
 shortcuts** in Settings. Shortcuts with Ctrl or ⌘, the F-keys, Enter, Space and the
 arrow keys stay, and so do your own bindings.
 
+#### Replies in the details panel
+
+**Show details** opens the panel of the selected Downloads thread. Opened by
+keyboard, the focus moves into **Recent posts** as soon as the replies are loaded,
+so the next key works on the replies. Space never closes the panel. The keys are the
+same on every platform; macOS shows its glyphs for them (␣ ⎋ ↩ ← →).
+
+| Key | Action |
+| --- | --- |
+| Space | A closed reply opens in place with every image. Space again shows the current image in the gallery, limited to this thread. |
+| Left / Right | Switch between the images of an opened reply. With three or more, the current image is the large one. |
+| Up / Down | Select the previous or next reply. While a reply is open, the opening moves with the selection. |
+| Enter / double-click | Open the reply in the reader. |
+| Esc | One step back: the gallery, then the opened reply, then the details panel. |
+| Tab | From a closed reply to the **Post** and **Media** tabs; from an opened reply through its own buttons (quoted post, **Replies**) first to **Open in reader**, then to the tabs. Never to **Stop watching**. |
+
+A click on the head of a reply opens or folds it. A click on one of its images
+opens the gallery at that image. Rows carry no tooltip; screen readers read the
+keys and the full date of a reply as its help text.
+
+**Quotes inside an opened reply.** A click on a `>>N` in an opened reply opens the
+quoted post of the same thread compactly inside that reply, below its text, with
+its own header and the first lines of its text; the same quote again closes it.
+Resting the pointer on a `>>N` shows a small preview of the quoted post (the delay
+and size are the reader's own quote-preview settings). A quote that has no captured
+post stays inactive; a quote into another thread, a post a filter hides and a quote
+inside the compact post itself open the reader instead. Below the text, **Replies**
+lists the posts that answer the opened reply as `>>N` buttons (oldest first, then
+"+n more"); each opens that answer inside the reply the same way. Esc folds the
+quoted post first, then the reply. The number of lines of a quoted post and of
+listed answers are settings of the details panel (**Lines of a quoted post** 2–20,
+default 6; **Replies listed per post** 4–48, default 12). The answers need the
+complete thread, which is read once and shared with the Media tab.
+
+**Deutsch:** **Details anzeigen** öffnet die Leiste des in Downloads ausgewählten
+Threads. Wird sie per Tastatur geöffnet, springt der Fokus in **Letzte Posts**,
+sobald die Posts geladen sind. Die Leertaste schließt die Leiste nie. **Leertaste**
+klappt einen Post mit allen Bildern auf; ein zweites Mal zeigt sie das aktuelle
+Bild in der Galerie, beschränkt auf diesen Thread. **Links** und **Rechts** wechseln
+zwischen den Bildern eines offenen Posts (ab drei Bildern ist das aktuelle das
+große). **Hoch** und **Runter** wählen den vorigen oder nächsten Post; ist einer
+offen, wandert das Offene mit. **Eingabetaste** oder Doppelklick öffnet den Post im
+Reader. **Esc** geht eine Stufe zurück: Galerie, offener Post, Details-Leiste.
+**Tab** führt von einem geschlossenen Post zu den Tabs **Post** und **Medien**, von
+einem offenen Post zuerst zu **Im Reader öffnen** und dann zu den Tabs, nie zu
+**Beobachtung beenden**. Ein Klick auf den Kopf eines Posts klappt ihn auf oder zu,
+ein Klick auf ein Bild öffnet die Galerie bei diesem Bild. Zeilen zeigen keinen
+Tooltip; Screenreader lesen die Tasten und das volle Datum als Hilfetext.
+
+**Zitate im offenen Post.** Ein Klick auf ein `>>N` in einem offenen Post klappt den
+zitierten Post desselben Threads kompakt darin auf, unter dem Text, mit eigener
+Kopfzeile und den ersten Zeilen seines Textes; dasselbe Zitat noch einmal schließt
+ihn. Ruht der Zeiger auf einem `>>N`, erscheint eine kleine Vorschau des zitierten
+Posts (Verzögerung und Größe sind die Zitat-Vorschau-Einstellungen des Readers).
+Ein Zitat ohne erfassten Post bleibt ohne Wirkung; ein Zitat in einen anderen
+Thread, ein per Filter verborgener Post und ein Zitat im kompakten Post selbst
+öffnen den Reader. Unter dem Text listet **Antworten** die Posts, die den offenen
+Post zitieren, als `>>N`-Schaltflächen (älteste zuerst, danach „+n weitere“); jede
+öffnet diese Antwort auf dieselbe Weise im Post. **Esc** klappt zuerst den
+zitierten Post zu, dann den Post. Die Zeilenzahl eines zitierten Posts und die
+Zahl der aufgelisteten Antworten sind Einstellungen der Details-Leiste (**Zeilen
+eines zitierten Posts** 2–20, Standard 6; **Antworten pro Post in der Liste**
+4–48, Standard 12). Die Antworten brauchen den vollständigen Thread, der einmal
+gelesen und mit dem Medien-Tab geteilt wird.
+
 ### Header tagline and help notes
 
 In Settings → **Interface → Header tagline**, choose a fixed line, one per day,
@@ -1874,7 +2015,9 @@ are marked and prevent saving until resolved.
 Review any conflict before saving. **Take over conflicting gesture** deliberately
 removes that gesture from conflicting actions in the draft. **Reset all known
 actions** restores defaults for the known actions in the draft. Escape cancels
-recording and Tab leaves the capture field. Text editing, Tab and Escape retain
+recording and Tab leaves the capture field. Outside recording, Ctrl+F (Command+F
+on macOS) focuses the search field and Ctrl+S (Command+S) saves the draft;
+recording buttons stay disabled until a valid gesture is captured. Text editing, Tab and Escape retain
 their normal roles; the operating system may intercept a combination. A custom
 binding still needs the action's normal context and selection. Menus, tooltips
 and F1 help show the active bindings; the table above lists defaults.
@@ -1936,13 +2079,26 @@ zum selben Beitrag in der Archivvorschau zurück.
 
 ### Bottom dock / Unteres Dock
 
-Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move focus into it. When focus is already inside an open dock, the same key collapses it back to its rail and returns focus to the previous element. The dock never closes fully with this key; use its close action or the rail to collapse it. The half/full toggle is a separate command without a default key. **Ctrl+Tab** switches tabs only while focus is inside the dock. **Esc** steps back from full height to half height, dismisses a transient overlay back to the rail, or returns focus to the main area without closing the gallery or hiding the dock.
+Press **Ctrl+Shift+B** (**⌘⇧B** on macOS) to open the bottom dock and move focus into it. When focus is already inside an open dock, the same key collapses it back to its rail and returns focus to the previous element. Use the close button to hide the dock. **Toggle bottom dock** and **Switch bottom dock between half and full height** are available in the Command Palette for the active view. You can change both bindings in Settings. The height command starts without a shortcut.
 
-In the gallery, a new profile starts on the 32 px rail with **Media** and **Posts** tabs. At a gallery width of **1000 px** or more, opening the dock pins it at half height inside the left gallery column whenever enough picture height remains above **Minimum picture height in the gallery (px)** (Settings → Interface; default 240 px, range 160–480 px); otherwise the dock opens as an overlay without altering your saved height. Between 900 and 999 px the right inspector stays docked while the bottom dock opens as an overlay in the left column; below 900 px only one overlay stays open at a time, and collapsing the right tag panel keeps Tag mode active so **Ctrl+Shift+T** (**⌘⇧T** on macOS) reopens tag input on the current medium. The filmstrip keeps its own band on the rail (or at the top if configured) and moves into the open **Media** tab; **Shift+L** still toggles filmstrip visibility independently. **Posts** loads the current archived thread only when opened and shows compact rows while keeping full post text in the right inspector (**Show in thread** jumps to the Reader). During native video playback on Windows, an open bottom dock reserves its own row under the scaled video so playback continues in the same player without overlap; **Full height** hides the video surface and its overlay together and restores both when leaving full height.
+**Deutsch.** Drücke **Strg+Umschalt+B** (**⌘⇧B** auf macOS), um das untere Dock zu öffnen und den Fokus hineinzubewegen. Befindet sich der Fokus bereits im geöffneten Dock, klappt dieselbe Tastenkombination das Dock auf die Schiene zurück und setzt den Fokus auf das vorherige Element. Mit der Schließen-Schaltfläche blendest du das Dock aus. **Unteres Dock umschalten** und **Unteres Dock zwischen halber und voller Höhe umschalten** sind in der Befehlspalette für die aktive Ansicht verfügbar. Beide Kürzel lassen sich in den Einstellungen ändern. Der Befehl für die Dockhöhe hat standardmäßig kein Kürzel.
 
-**Deutsch:** Drücke **Strg+Umschalt+B** (**⌘⇧B** auf macOS), um das untere Dock zu öffnen und den Fokus hineinzubewegen. Befindet sich der Fokus bereits in einem geöffneten Dock, klappt dieselbe Tastenkombination es zurück auf die Schiene und gibt den Fokus an das vorherige Element zurück. Das Dock schließt sich mit dieser Taste nie vollständig; nutze seine Schließen-Aktion oder die Schiene, um es einzuklappen. Der Halb-/Voll-Umschalt ist ein separater Befehl ohne Standardtaste. **Strg+Tab** wechselt Tabs nur bei Fokus im Dock. **Esc** geht von voller auf halbe Höhe zurück, schließt ein temporäres Overlay zurück auf die Schiene oder gibt den Fokus an die Hauptfläche zurück, ohne die Galerie zu schließen oder das Dock auszublenden.
+In the gallery, **Ctrl+Tab** switches tabs while focus is inside the dock. **Esc** steps back from full to half height, collapses a temporary overlay to the rail, or returns focus to the main area. A new profile starts on the 32 px rail with **Media** and **Posts** tabs. At a gallery width of **1000 px** or more, opening the dock pins it at half height inside the left gallery column whenever enough picture height remains above **Minimum picture height in the gallery (px)** (Settings → Interface; default 240 px, range 160–480 px); otherwise the dock opens as an overlay without altering your saved height. Between 900 and 999 px the right inspector stays docked while the bottom dock opens as an overlay in the left column; below 900 px only one overlay stays open at a time, and collapsing the right tag panel keeps Tag mode active so **Ctrl+Shift+T** (**⌘⇧T** on macOS) reopens tag input on the current medium. The filmstrip keeps its own band on the rail (or at the top if configured) and moves into the open **Media** tab; **Shift+L** still toggles filmstrip visibility independently. **Posts** loads the current archived thread only when opened and shows compact rows while keeping full post text in the right inspector (**Show in thread** jumps to the Reader). During native video playback on Windows, an open bottom dock reserves its own row under the scaled video so playback continues in the same player without overlap. When the row cannot fit, the dock stays on its rail. **Full height** hides the video surface and its overlay together and restores both when leaving full height.
 
-In der Galerie startet ein neues Profil auf der 32-px-Schiene mit den Tabs **Medien** und **Posts**. Ab **1000 px** Galeriebreite heftet das Dock beim Öffnen halb in der linken Galeriespalte an, solange oberhalb der Einstellung **Mindestbildhöhe in der Galerie (px)** (Einstellungen → Oberfläche; Standard 240 px, Bereich 160–480 px) genug Bildhöhe bleibt; andernfalls öffnet es als Overlay, ohne die gespeicherte Wunschhöhe zu verändern. Zwischen 900 und 999 px bleibt der rechte Inspector angeheftet, während das untere Dock als Overlay in der linken Spalte öffnet; unter 900 px bleibt jeweils höchstens ein temporäres Overlay offen, und beim Einklappen des rechten Tag-Panels bleibt der Tag-Modus aktiv, sodass **Strg+Umschalt+T** (**⌘⇧T** auf macOS) die Tag-Eingabe am aktuell gezeigten Medium wieder öffnet. Der Filmstreifen behält im Ruhezustand sein eigenes Band (oder seine obere Position) und wandert in den geöffneten Tab **Medien**; **Umschalt+L** schaltet den Filmstreifen weiterhin unabhängig um. **Posts** lädt den aktuellen archivierten Thread erst beim Öffnen und zeigt kompakte Zeilen, während der Volltext rechts im Post-Inspector bleibt (**Im Thread anzeigen** wechselt zum Reader). Bei nativer Videowiedergabe unter Windows reserviert ein geöffnetes unteres Dock eine eigene Zeile unter dem verkleinerten Videofenster, sodass die Wiedergabe überschneidungsfrei in derselben Instanz weiterläuft; **Volle Höhe** blendet Videooberfläche und Begleitfenster gemeinsam aus und stellt sie beim Zurückwechseln wieder her.
+**Deutsch – Galerie.** **Strg+Tab** wechselt Tabs bei Fokus im Dock. **Esc** wechselt von voller auf halbe Höhe, klappt ein temporäres Overlay auf die Schiene oder gibt den Fokus an die Hauptfläche zurück. Ein neues Profil startet auf der 32-px-Schiene mit den Tabs **Medien** und **Posts**. Ab **1000 px** Galeriebreite heftet das Dock beim Öffnen halb in der linken Galeriespalte an, solange oberhalb der Einstellung **Mindestbildhöhe in der Galerie (px)** (Einstellungen → Oberfläche; Standard 240 px, Bereich 160–480 px) genug Bildhöhe bleibt; andernfalls öffnet es als Overlay, ohne die gespeicherte Wunschhöhe zu verändern. Zwischen 900 und 999 px bleibt der rechte Inspector angeheftet, während das untere Dock als Overlay in der linken Spalte öffnet; unter 900 px bleibt jeweils höchstens ein temporäres Overlay offen, und beim Einklappen des rechten Tag-Panels bleibt der Tag-Modus aktiv, sodass **Strg+Umschalt+T** (**⌘⇧T** auf macOS) die Tag-Eingabe am aktuell gezeigten Medium wieder öffnet. Der Filmstreifen behält im Ruhezustand sein eigenes Band (oder seine obere Position) und wandert in den geöffneten Tab **Medien**; **Umschalt+L** schaltet den Filmstreifen weiterhin unabhängig um. **Posts** lädt den aktuellen archivierten Thread erst beim Öffnen und zeigt kompakte Zeilen, während der Volltext rechts im Post-Inspector bleibt (**Im Thread anzeigen** wechselt zum Reader). Bei nativer Videowiedergabe unter Windows reserviert ein geöffnetes unteres Dock eine eigene Zeile unter dem verkleinerten Videofenster, sodass die Wiedergabe überschneidungsfrei in derselben Instanz weiterläuft. Fehlt der Platz für die Zeile, bleibt das Dock auf der Schiene. **Volle Höhe** blendet Videooberfläche und Begleitfenster gemeinsam aus und stellt sie beim Zurückwechseln wieder her.
+
+**Downloads:** Posts and Media of the selected thread are the tabs of the bottom dock under the thread table (half open by default); the details panel keeps the facts, the actions and the opening post's short form, with a link to the dock. The dock remembers its state, height and tab for this view. A closed dock (rail or closed) reads nothing; in a narrow window it opens as an overlay, and the details panel and the dock overlay never open together. **Esc** inside the dock first closes the picture preview, then the open post, then returns from full to half, then moves the focus back to the table; it never closes the dock. The default, minimum and maximum height are settings (Interface).
+
+**Deutsch – Downloads:** Posts und Medien des ausgewählten Threads sind die Tabs des unteren Docks unter der Thread-Tabelle (standardmäßig halb geöffnet); das Detailpanel behält die Fakten, die Aktionen und die Kurzfassung des Eröffnungsposts samt Link zum Dock. Das Dock merkt sich Zustand, Höhe und Tab je Ansicht. Ein geschlossenes Dock (Schiene oder zu) liest nichts; in einem schmalen Fenster öffnet es als Overlay, Detailpanel und Dock-Overlay öffnen nie zugleich. **Esc** im Dock schließt zuerst die Bildvorschau, dann den offenen Post, dann geht es von voll zurück auf halb, dann wandert der Fokus zurück zur Tabelle; das Dock schließt Esc nie. Standard-, Mindest- und Maximalhöhe sind Einstellungen (Oberfläche).
+
+**Archive:** the reader has a bottom dock under its posts area. It shows the counterpart of what the reader shows: with the **Posts** tab in front the dock lists the thread's **Media** as a strip of small pictures; with **Saved media** in front it lists the thread's **Posts**, one line each. **Enter** or a double-click opens the medium in the gallery, or the post in the reader. The dock starts on its rail, remembers its state, height and tab for this view, and reads nothing while it is closed; in a narrow reader it opens as an overlay. The shortcut (⌘⇧B / Ctrl+Shift+B), Esc and the three heights work as in Downloads. A new profile shows the media sidebar on the right, beside the posts; a saved choice stays.
+
+**Deutsch – Archiv:** Der Reader hat unter dem Posts-Bereich ein unteres Dock. Es zeigt das Gegenstück zu dem, was der Reader zeigt: Steht der Tab **Posts** vorn, listet das Dock die **Medien** des Threads als Streifen kleiner Bilder; steht **Gespeicherte Medien** vorn, listet es die **Posts** des Threads, eine Zeile je Post. **Eingabetaste** oder Doppelklick öffnet das Medium in der Galerie oder den Post im Reader. Das Dock startet auf der Schiene, merkt sich Zustand, Höhe und Tab je Ansicht und liest nichts, solange es geschlossen ist; in einem schmalen Reader öffnet es als Overlay. Kürzel (⌘⇧B / Strg+Umschalt+B), Esc und die drei Höhen gelten wie bei Downloads. Ein neues Profil zeigt die Medienleiste rechts neben den Posts; eine gespeicherte Wahl bleibt.
+
+**Media library:** the page has a bottom dock under the tag list, the grid and the side panel. The grid is the main area, so the dock shows what lies around the selected medium: the **Post** tab the post it came from (a small picture and the text), the **From this thread** tab the thread's other media as a strip of small pictures, the selected one marked. **Enter** or a double-click on a picture selects that medium in the grid, or narrows the page to the thread when the grid does not show it. A downloaded provider medium or an imported file has no post and no thread; the tabs say so. The dock starts on its rail, remembers its state, height and tab for this view, and reads nothing while it is closed (no post is read, no picture decoded); in a narrow window it opens as an overlay. It is off in the focus mode and in an empty library. The shortcut (⌘⇧B / Ctrl+Shift+B), Esc and the three heights work as in Downloads.
+
+**Deutsch – Medienbibliothek:** Die Seite hat unter Tag-Liste, Raster und Seitenpanel ein unteres Dock. Das Raster ist die Hauptfläche, deshalb zeigt das Dock, was um das gewählte Medium liegt: der Tab **Post** den Post, aus dem es stammt (kleines Bild und Text), der Tab **Aus diesem Thread** die übrigen Medien des Threads als Streifen kleiner Bilder, das gewählte markiert. **Eingabetaste** oder Doppelklick auf ein Bild wählt dieses Medium im Raster aus oder schränkt die Seite auf den Thread ein, wenn das Raster es nicht zeigt. Ein geladenes Provider-Medium oder eine importierte Datei hat keinen Post und keinen Thread; die Tabs sagen das. Das Dock startet auf der Schiene, merkt sich Zustand, Höhe und Tab je Ansicht und liest nichts, solange es geschlossen ist (kein Post gelesen, kein Bild dekodiert); in einem schmalen Fenster öffnet es als Overlay. Im Fokusmodus und bei leerer Bibliothek ist es aus. Kürzel (⌘⇧B / Strg+Umschalt+B), Esc und die drei Höhen gelten wie bei Downloads.
+
 
 Back and **Back to …** for pages and overlays stand at the far left of their
 header row, before the title, separated by a gap and thin divider, and come first
@@ -1963,7 +2119,9 @@ The gallery keeps **Back to {target}** at the far left, followed by the favorite
 heart and, when there is room, the rating stars. Tooltips and screen-reader names
 keep the full action and target, including in narrow rows. **Esc** first dismisses
 open controls such as a menu or help, then leaves fullscreen, and only then
-closes the gallery or the large Reader.
+closes the gallery or the large Reader. In the Downloads details panel, **Esc**
+closes the gallery, then folds the opened reply, and closes the panel only when no
+reply is open (see [Replies in the details panel](#replies-in-the-details-panel)).
 
 Dialogs keep their title-bar × at the right; information windows such as media
 details and About have no extra Close button. Esc first ends a local edit, recording
@@ -2049,10 +2207,11 @@ Bereich **0–900**; **0** startet alle ersten Prüfungen sofort). Neue Threads
 und **Jetzt prüfen** starten immer sofort; das Fenster gilt ab dem nächsten
 Start von MeowChan.
 
-The default remains **1 MiB/s** and **5 parallel downloads**. The bandwidth setting
-is in bytes per second after the displayed MiB/s conversion; it is not a promise
-that a remote source can supply that speed. More concurrent requests do not bypass
-source admission, server cooldowns, disk work or media verification.
+The default remains **1 MiB/s** and **5 parallel downloads**. In Settings or the
+first-run setup, enter **0** for **Unlimited**. The bandwidth setting is in bytes
+per second after the displayed MiB/s conversion; it is not a promise that a
+remote source can supply that speed. Neither unlimited bandwidth nor more
+concurrent requests bypass source admission, server cooldowns, disk work or media verification.
 
 **Parallel downloads per source.** Within the total limit, each source can use
 at most this many transfer slots at once, so a single busy source cannot fill
@@ -2071,6 +2230,19 @@ Grenze fest (Standard **256**, Bereich **1–256**; der Standard begrenzt keine 
 füllt). Gesamtgrenze und
 Ressourcenobergrenze für Mediendownloads gelten weiterhin; beobachtete Threads
 und wartende Dateien begrenzt sie nicht.
+
+**Automatic media retries.** Under **Settings → Downloads**, set **Attempts per file**
+(default **3**, range **1–10**, including the initial attempt) and the waits before
+the first and later retries (defaults **1** and **5** minutes, each **1–1440**).
+Changes apply from the next failure and do not move an already scheduled retry.
+The special rules for HTTP 404 and 429 still apply.
+
+**Automatische Wiederholung von Mediendownloads.** Unter **Einstellungen → Downloads**
+lassen sich **Versuche pro Datei** (Standard **3**, Bereich **1–10**, einschließlich
+des ersten Versuchs) und die Wartezeiten für die erste und weitere Wiederholungen
+(Standard **1** und **5** Minuten, jeweils **1–1440**) einstellen. Änderungen gelten
+ab dem nächsten Fehler; bereits geplante Wiederholungen behalten ihren Termin.
+Die Sonderregeln für HTTP 404 und 429 gelten weiterhin.
 
 **Recheck of saved files.** The download queue keeps a verification receipt
 for a verified original in the work journal, so it can be reused after a restart.
@@ -2213,6 +2385,41 @@ preempted, paused work stays paused, and source limits still apply. **Normal
 priority** removes the boost. Priority is session-local and belongs to the exact
 watch, not to any later watch with the same URL.
 
+**HTTP 429 backoff, browser challenges and watch-removal undo.** When a server
+returns repeated HTTP `429` responses without a `Retry-After` header, MeowChan
+escalates the host pause between **Initial download pause after HTTP 429**
+(default **15 s**, range **1–60 s**) and **Maximum download pause after repeated
+HTTP 429** (default **300 s**, range **60–3600 s**). The per-host error counter
+is kept after a pause ends until the host stays quiet for **Quiet period for
+resetting the HTTP 429 counter** (default **10 min**, range **1–60 min**); all
+three limits sit under **Settings → Storage and limits → Advanced: background,
+tray & pacing**. Marked Cloudflare and browser-challenge pages (including
+CAPTCHA responses) are reported as browser checks, honor `Retry-After` and host
+cooldowns, and avoid blind immediate retries. Moving a download folder on the
+same volume also unbinds legacy journal entries whose stored SHA-256 cannot be
+verified against a matching copy so they properly offer **Confirm storage
+location**. Removing a watch shows a 10-second **Undo** card in its own stack
+so regular info notifications cannot displace it early, even when info popups
+are off.
+
+**HTTP-429-Backoff, Browser-Prüfungen und Rückgängig.** Antwortet ein Server
+wiederholt mit HTTP `429` ohne `Retry-After`, steigert MeowChan die Host-Pause
+zwischen **Erste Downloadpause nach HTTP 429** (Standard **15 s**, Bereich
+**1–60 s**) und **Maximale Downloadpause nach wiederholtem HTTP 429** (Standard
+**300 s**, Bereich **60–3600 s**). Der Fehlerzähler je Host bleibt nach Ablauf
+einer Pause erhalten, bis der Host über die **Ruhezeit zum Zurücksetzen des
+HTTP-429-Zählers** (Standard **10 Min.**, Bereich **1–60 Min.**) ruhig bleibt;
+alle drei Werte stehen unter **Einstellungen → Speicher und Grenzen →
+Erweitert: Hintergrund, Tray & Taktung**. Markierte Cloudflare- und
+Browser-Prüfungen (einschließlich CAPTCHA-Seiten) werden ausdrücklich als
+Browser-Prüfung gemeldet, beachten `Retry-After` sowie Host-Sperren und vermeiden
+blinde Sofort-Wiederholungen. Beim Umzug eines Downloadordners innerhalb
+desselben Laufwerks werden nicht eindeutig bestätigte Altbestandszeilen sauber
+entbunden, sodass sie **Speicherort bestätigen** anbieten. Nach dem Entfernen
+einer Beobachtung erscheint **Rückgängig** für 10 Sekunden in einem eigenen
+Stapel und wird nicht durch normale Info-Meldungen verdrängt – auch bei
+ausgeschalteten Info-Popups.
+
 ### Storage and limits
 
 Settings → **Storage and limits** contains configurable catalog, collection,
@@ -2235,8 +2442,6 @@ minimum confidence and the suggestion store limit.
 | Free-space reserve (GiB) | 1 | 0 to 65536 |
 | Shutdown time limit (seconds) | 30 | 5 to 600 |
 | Known profiles | 32 | 1 to 256 |
-| Bundled source plugins per worker | 8 | 1 to 32 |
-| Start window for restored threads (seconds) | 120 | 0 to 900 |
 | Folder sources: files | 200000 | 1000 to 2000000 |
 | Folder sources: roots | 8 | 1 to 64 |
 | Folder sources: parallel hashing | 2 | 1 to 8 |
@@ -2244,8 +2449,6 @@ minimum confidence and the suggestion store limit.
 | Folder sources: rescan interval (minutes) | 0 | 0 to 1440 |
 | Folder sources: catalog size (MiB) | 256 | 16 to 4096 |
 | Folder sources: gallery hash window | 16 | 0 to 200 |
-| Folder sources: background read budget (MiB per minute) | 64 | 1 to 4096 |
-| Background recheck read budget (MiB per minute) | 64 | 1 to 256 |
 | Local image tagger: manifest size (KiB) | 1024 | 64 to 8192 |
 | Local image tagger: model weights (MiB) | 1024 | 64 to 2048 |
 | Local image tagger: input tensor (MiB) | 64 | 1 to 256 |
@@ -2324,6 +2527,9 @@ once, while new watches and **Check now** always start immediately. The two
 read budgets cap how many MiB per minute the background recheck of saved files
 and background folder hashing may read; gallery and manual folder requests read
 at full speed, and downloads, repairs and retries are not limited by them.
+**Contact sheet: maximum tiles** caps how many selected tiles a single PNG contact
+sheet export accepts (default 100, range 1 to 500); higher values increase memory
+use while rendering the sheet.
 The table gives their defaults and minimum/maximum values from Config.
 
 **Deutsch (zusätzliche Grenzen):** **Archiv-Tagfilter: Tags je Liste** begrenzt jede
@@ -2349,11 +2555,19 @@ wiederhergestellte Threads (Sekunden)** verteilt die erste automatische Prüfung
 jedes wiederhergestellten Threads nach einem Start (Standard 120, 0 bis 900;
 **0** startet alle ersten Prüfungen sofort, neue Threads und **Jetzt prüfen**
 starten immer sofort). Die beiden Lesebudgets begrenzen, wie viele MiB pro
-Minute die Nachprüfung gespeicherter Dateien und das Hashen im Hintergrund von
-Ordnerquellen lesen dürfen (jeweils Standard 64 MiB, 1 bis 4096 MiB); die
-Galerie und manuelle Ordneranfragen lesen mit voller Geschwindigkeit, und
+Minute die Nachprüfung gespeicherter Dateien (Standard 64 MiB/min, 1 bis
+256 MiB/min) sowie das Hashen im Hintergrund von Medienordnern und die lokale
+Foto-Ähnlichkeitsindizierung (Standard 64 MiB/min, 1 bis 4096 MiB/min) lesen
+dürfen; die Galerie und manuelle Ordneranfragen lesen mit voller Geschwindigkeit, und
 Downloads, Reparaturen und Wiederholungen begrenzen sie nicht.
+**Kontaktbogen: maximale Kachelzahl** begrenzt, wie viele ausgewählte Kacheln ein
+einzelner Kontaktbogen-PNG-Export aufnehmen darf (Standard 100, 1 bis 500); höhere
+Werte erhöhen den Speicherbedarf beim Erzeugen.
 Alle Größen sind binär: 1 KiB = 1024 Byte, 1 MiB = 1024 KiB.
+
+**English (archive list and reader find limits):** Under **Settings → Storage and limits**, **Archive list: threads per page** sets how many threads the archive results list loads per page (default 50, range 25 to 200; backlink lists keep their fixed 50-entry page size). Changing it aligns the current page and keeps the shown or selected thread reachable across paging, reveal and resume. Three settings bound **Find in thread** in the Reader: **Reader find: maximum posts scanned** (default 10000, range 1 to 100000), **Reader find: maximum hits** (default 10000, range 1 to 100000) and **Reader find: maximum text scanned (MiB)** (default 16 MiB, range 1 to 64 MiB). When a thread exceeds one of these limits, Reader find warns that results are incomplete and points to these settings.
+
+**Deutsch (Archivliste und Reader-Suchgrenzen):** Unter **Einstellungen → Speicher und Grenzen** legt **Archivliste: Threads pro Seite** fest, wie viele Threads die Archiv-Ergebnisliste pro Seite lädt (Standard 50, Bereich 25 bis 200; Backlink-Listen behalten ihre feste Seitengröße von 50). Beim Ändern bleibt die aktuelle Seite sauber ausgerichtet und der gewählte Thread über Pager, Thread-Reveal und Wiederaufnahme erreichbar. Drei Einstellungen begrenzen **Im Thread suchen** im Reader: **Reader-Suche: maximale geprüfte Posts** (Standard 10000, Bereich 1 bis 100000), **Reader-Suche: maximale Treffer** (Standard 10000, Bereich 1 bis 100000) und **Reader-Suche: maximale Textmenge (MiB)** (Standard 16 MiB, Bereich 1 bis 64 MiB). Greift eine Grenze, weist die Reader-Suche auf unvollständige Ergebnisse und diese Einstellungen hin.
 
 The last seven rows form the **Quick tagging** group (German: **Schnell-Taggen**).
 They size the [gallery tag panel](#gallery-tag-panel): chips, remembered recent
@@ -2399,9 +2613,49 @@ reader-group files are bounded at 32, 8 and 16 MiB respectively. The post-filter
 file has a fixed 32 MiB ceiling. Favorites, thread favorites and ratings are read up to 500000 entries and 128 MiB. The
 Danbooru, own-tag and import catalogs are read up to 128 MiB even when the
 configured write limit is lower; the saved media index is read up to 1 GiB.
-A video poster is at most 4 MiB and is generated for videos up to 512 MiB.
+A generated video poster is at most 4 MiB. The source-file limit for posters and
+timeline hover previews is configurable (default: 512 MiB); it does not limit video playback.
 A selected original export (favorites or selection) is bounded at 50000 entries.
 The gallery's image/GIF decoder limits remain separate, as described below.
+
+### Performance, photo similarity and plugin worker limits
+
+MeowChan 1.2.0 adds background pacing, photo similarity and plugin worker limits
+under **Settings → Storage and limits** (grouped under **Archive, media index &
+export history**, **Advanced: background, tray & pacing** and **Advanced: plugin
+processes**, each with **Reset group…**):
+
+| Setting | Default | Allowed |
+| --- | --- | --- |
+| Bundled source plugins per worker process | 8 | 1 to 32 |
+| Shared worker crashes before isolation | 2 | 2 to 10 |
+| Start window for restored threads (seconds) | 120 | 0 to 900 |
+| Background recheck read budget (MiB/min) | 64 | 1 to 256 |
+| Folder sources: background read budget (MiB/min) | 64 | 1 to 4096 |
+| Initial download pause after HTTP 429 (seconds) | 15 | 1 to 60 |
+| Maximum download pause after repeated HTTP 429 (seconds) | 300 | 60 to 3600 |
+| Quiet period for resetting the HTTP 429 counter (minutes) | 10 | 1 to 60 |
+| Local photo similarity index | off | on / off |
+| Photo similarity: maximum bit distance (bits) | 8 | 0 to 64 |
+| Photo similarity: maximum results | 100 | 1 to 500 |
+| Photo similarity: background CPU target (%) | 50 | 5 to 100 |
+| Photo similarity: concurrent indexing jobs | 1 | 1 to 2 |
+| Photo similarity: maximum file size (MiB) | 32 | 1 to 64 |
+| Photo similarity: maximum source resolution (MP) | 24 | 1 to 40 |
+| Photo similarity: decoder buffer budget (MiB) | 32 | 8 to 128 |
+| Photo similarity: index cache limit (MiB) | 64 | 8 to 512 |
+
+**Deutsch:** Diese 1.2.0-Grenzen stehen unter **Einstellungen → Speicher und
+Grenzen** in den Gruppen **Archiv, Medienindex & Exporthistorie**, **Erweitert:
+Hintergrund, Tray & Taktung** und **Erweitert: Pluginprozesse** (jeweils mit
+**Gruppe zurücksetzen…**). **Mitgelieferte Quell-Plugins je Worker-Prozess**
+(Standard 8, Bereich 1–32) und **Abstürze im gemeinsamen Worker bis zur
+Isolation** (Standard 2, Bereich 2–10) gelten nach einem Neustart. Das
+Lesebudget für Medienordner (Standard 64 MiB/min, Bereich 1–4096 MiB/min) gilt
+gemeinsam für das Hintergrund-Hashing von Medienordnern und die optionale lokale
+Foto-Ähnlichkeitsindizierung; das Lesebudget der Nachprüfung im Hintergrund
+(Standard 64 MiB/min, Bereich 1–256 MiB/min) gilt gemeinsam für
+Prüfquittungen, Speicherort-Bestätigung und lokale Archiv-Dateiprüfungen.
 
 ### Settings and session messages
 
@@ -2451,10 +2705,13 @@ exact diagnostic text; changed error details can represent a separate occurrence
 ### App themes and colors
 
 Open **Settings → Interface**. Under **Theme**, choose **Light**, **Dark**,
-**System** or **Sepia**, then select **Save**. **Dark** starts with the OLED-black
-palette. **System** uses your Light or Dark colors according to the system
-setting. Profiles that previously used **OLED Black** now use **Dark**.
-**Sepia** uses fixed colors.
+**System**, **Sepia**, **Classic (dark)** or **Classic (light)**, then select
+**Save**. **Dark** starts with the soft surface-step palette (no pure black): page,
+panels, fields and popups are told apart by lightness instead of outlines, and
+fields are lighter than the page in **Light**. **System** uses your Light or Dark
+colors according to the system setting. Profiles that previously used **OLED
+Black** now use **Dark**. **Sepia** and the two **Classic** themes use fixed
+colors; **Classic** keeps the earlier look (pure black page in the dark variant).
 
 To edit the built-in palettes, select **Customize colors…**. Choose **Light** or
 **Dark** in the editor and change the accent or individual colors. **Apply**
@@ -2479,14 +2736,42 @@ In the **Theme library** you can keep several named themes in the same profile.
    the name and colors in the editor. If the name is already in use, enter a
    different one. Choose **Apply** to save and activate the imported theme or
    **Cancel** to leave the profile as it was.
-5. The same picker opens KDE Plasma `.colors` and Base16 `.yaml` or `.yml`.
-   MeowChan imports five roles (background, panel, text, muted text and
-   accent) and builds the remaining colors from its Light or Dark base.
-   For Tinted Base16, MeowChan uses the `variant` field when present.
-   For KDE and Base16 files without a variant, it infers the base from
+5. The same picker opens KDE Plasma `.colors` and Base16 or Base24 `.yaml` or
+   `.yml`. MeowChan imports colors only, never window frames or effects. Base16
+   maps all 16 palette slots to background, panel, raised, hover, border, text,
+   muted text, hover text, accent, status, tag and statistics colors; Base24
+   maps all 24 slots and also fills cards, popups, selected chip outlines and
+   hover accents. KDE fills the same core roles plus about nine more
+   semantic roles when the scheme defines them. MeowChan builds every remaining
+   color from its Light or Dark base. An import report in the preview lists, per
+   role, what was taken directly, derived, adjusted for contrast or not used.
+   The Reader keeps its own color scheme unless it is set to **App theme**.
+   For Tinted Base16 and Base24, MeowChan uses the `variant` field when present.
+   For KDE and files without a variant, it infers the base from
    the background and text. MeowChan can adapt link and muted text colors and
    derived surfaces for readable text, with a note in the preview. Check the
    base, preview and contrast messages before applying. Exports from the library use MeowChan's `.theme.json`.
+6. The picker also opens VS Code color themes (`.json` or `.jsonc`, comments and
+   trailing commas allowed) and Windows Terminal color schemes (a single scheme or
+   a whole `settings.json`). MeowChan recognizes them by their content, not their
+   name, and never reads one of its own `.theme.json` files as a foreign theme or
+   the other way round. A `settings.json` with several schemes asks which one to
+   import. For VS Code, the workbench and terminal colors fill the background,
+   panel, text, muted text, accent, status, tag and statistics roles; semi-transparent
+   colors are blended with the background. A referenced base theme (`include`) is
+   never opened, only listed in the import report as not used, and code token colors
+   are not imported. Windows Terminal fills the background, text, muted text, accent,
+   status, tag and statistics roles from its 16 terminal colors. The largest foreign
+   file the import opens is **Settings → Storage and limits → Advanced: background, tray & pacing → Foreign
+   theme file: largest size (KiB)**: default 256, range 32 to 2048 KiB. A larger file is refused with a
+   message. MeowChan's own `.theme.json` stays limited to 32 KiB.
+7. Open a GTK or libadwaita `.css` palette in the same picker. MeowChan reads
+   named colors and palette variables from the selected file. On Linux,
+   **Import from desktop…** lists installed KDE and GTK palettes with the
+   active ones first. A desktop palette can include CSS files from its theme
+   directory. Adwaita may store its palette in GTK itself, in which case the
+   dialog explains how to choose a palette on disk. Set the CSS read limit
+   under **Storage and limits → Import**.
 
 **Remove theme…** asks before removing the selected named theme from the profile.
 If it was active, MeowChan uses its built-in Light or Dark base afterward.
@@ -2494,10 +2779,15 @@ If it was active, MeowChan uses its built-in Light or Dark base afterward.
 ### App-Farbschemata und eigene Themes
 
 Öffne **Einstellungen → Oberfläche**. Wähle unter **Farbschema** **Hell**,
-**Dunkel**, **System** oder **Sepia** und klicke auf **Speichern**. **Dunkel**
-verwendet standardmäßig die OLED-schwarze Palette. **System** wählt je nach
-Systemeinstellung deine Farben für Hell oder Dunkel. Profile, die bisher
-**OLED-Schwarz** verwendeten, nutzen jetzt **Dunkel**. **Sepia** hat feste Farben.
+**Dunkel**, **System**, **Sepia**, **Klassisch (dunkel)** oder **Klassisch (hell)**
+und klicke auf **Speichern**. **Dunkel** verwendet standardmäßig die weiche
+Flächenleiter-Palette (kein reines Schwarz): Seite, Panels, Felder und Popups
+unterscheiden sich durch Helligkeit statt durch Rahmen, und in **Hell** sind
+Felder heller als die Seite. **System** wählt je nach Systemeinstellung deine
+Farben für Hell oder Dunkel. Profile, die bisher **OLED-Schwarz** verwendeten,
+nutzen jetzt **Dunkel**. **Sepia** und die beiden **Klassisch**-Themes haben feste
+Farben; **Klassisch** behält den früheren Look (reines Schwarz in der dunklen
+Variante).
 
 Mit **Farben anpassen…** bearbeitest du die eingebauten Paletten. Wähle im
 Editor **Hell** oder **Dunkel** und ändere den Akzent oder einzelne Farben.
@@ -2527,14 +2817,49 @@ Profil speichern.
    Namen und die Farben im Editor. Ist der Name bereits vergeben, gib einen
    anderen ein. Mit **Übernehmen** speicherst und aktivierst du das importierte
    Theme. Mit **Abbrechen** bleibt das Profil wie zuvor.
-5. Dieselbe Dateiauswahl öffnet KDE-Plasma-`.colors` und Base16-`.yaml` oder
-   `.yml`. MeowChan übernimmt fünf Farbrollen (Hintergrund, Fläche, Text,
-   gedämpfter Text und Akzent) und erzeugt die übrigen Farben aus der
-   hellen oder dunklen Basis. Bei Tinted Base16 gilt das Feld `variant`,
-   sofern es angegeben ist. Bei KDE und Base16 ohne Variante leitet
+5. Dieselbe Dateiauswahl öffnet KDE-Plasma-`.colors` sowie Base16- oder
+   Base24-`.yaml` und `.yml`. MeowChan übernimmt nur Farben, nie Fensterrahmen
+   oder Effekte. Base16 ordnet alle 16 Palettenplätze Hintergrund, Fläche,
+   Erhöhung, Hover, Rand, Text, gedämpftem Text, Hover-Text, Akzent sowie
+   Status-, Tag- und Statistikfarben zu; Base24 ordnet alle 24 Plätze zu und
+   füllt zusätzlich Karten, Popups, Auswahlränder für Chips und Akzent-Hover.
+   KDE füllt dieselben
+   Kernrollen und rund neun weitere semantische Rollen, wenn das Schema sie
+   enthält. Alle übrigen Farben erzeugt MeowChan aus der hellen oder dunklen
+   Basis. Ein Importbericht in der Vorschau nennt je Rolle, was direkt
+   übernommen, abgeleitet, für den Kontrast angepasst oder nicht verwendet
+   wurde. Der Reader behält sein eigenes Farbschema, außer er steht auf
+   **App-Farbschema**. Bei Tinted Base16 und Base24 gilt das Feld `variant`,
+   sofern es angegeben ist. Bei KDE und Dateien ohne Variante leitet
    MeowChan die Basis aus Hintergrund und Text ab. Für lesbaren Text kann
    MeowChan Linkfarben, gedämpfte Schriftfarben und abgeleitete Flächen anpassen.
    Die Vorschau weist darauf hin. Prüfe Basis und Kontrasthinweise vor dem Übernehmen. Die Bibliothek exportiert MeowChan-`.theme.json`.
+6. Die Dateiauswahl öffnet auch VS-Code-Farbthemes (`.json` oder `.jsonc`,
+   Kommentare und abschließende Kommas erlaubt) und Windows-Terminal-Farbschemata
+   (ein einzelnes Schema oder eine ganze `settings.json`). MeowChan erkennt sie am
+   Inhalt, nicht am Namen, und liest nie ein eigenes `.theme.json` als fremdes
+   Theme oder umgekehrt. Enthält eine `settings.json` mehrere Schemata, fragt
+   MeowChan, welches importiert werden soll. Bei VS Code füllen die Workbench-
+   und Terminalfarben Hintergrund, Fläche, Text, gedämpften Text, Akzent sowie
+   Status-, Tag- und Statistikrollen; halbtransparente Farben werden mit dem
+   Hintergrund verrechnet. Ein referenziertes Basis-Theme (`include`) wird nie
+   geöffnet, sondern im Importbericht nur als nicht verwendet aufgeführt;
+   Code-Token-Farben werden nicht übernommen. Windows Terminal füllt Hintergrund,
+   Text, gedämpften Text, Akzent sowie Status-, Tag- und Statistikrollen aus seinen
+   16 Terminalfarben. Die größte fremde Datei, die der Import öffnet, stellst du
+   unter **Einstellungen → Speicher und Grenzen → Erweitert: Hintergrund, Tray &
+   Taktung → Fremde Theme-Datei: größte Größe (KiB)** ein:
+   Standard 256, Bereich 32 bis 2048 KiB. Eine größere Datei wird mit einer
+   Meldung abgelehnt. Das eigene `.theme.json` von MeowChan bleibt auf 32 KiB
+   begrenzt.
+7. Öffne eine GTK- oder libadwaita-Palette als `.css` in derselben Dateiauswahl.
+   MeowChan liest benannte Farben und Palettenvariablen aus der gewählten Datei.
+   Unter Linux listet **Vom Desktop importieren…** installierte KDE- und
+   GTK-Paletten auf und zeigt aktive Paletten zuerst. Eine Desktop-Palette
+   kann CSS-Dateien aus ihrem Theme-Verzeichnis einbinden. Wenn Adwaita seine
+   Palette in GTK selbst speichert, erklärt der Dialog, wie du eine Palette
+   als Datei auswählst. Das CSS-Leselimit findest du unter
+   **Speicher und Grenzen → Import**.
 
 **Theme entfernen…** fragt nach, bevor das ausgewählte eigene Theme aus dem
 Profil entfernt wird. War es aktiv, verwendet MeowChan danach seine eingebaute
@@ -2559,9 +2884,17 @@ not save, discard or change that draft. The JSON includes `SchemaVersion` and
 `ExportedBy` but omits window geometry, first-run/notice state, integrity consent,
 session pause, the last export/frame directories and last-used Status segment.
 Download paths and shortcut bindings are included: review the file before sharing
-it. This is not an archive, plugin, credential or whole-profile backup, and there
-is no settings-import UI yet. Canceling the picker leaves the draft alone; an
-export error is shown on the settings page without saving the draft.
+it. This is not an archive, plugin, credential or whole-profile backup. Canceling
+the picker leaves the draft alone; an export error is shown on the settings page
+without saving the draft.
+
+To load a portable settings file, choose **Import settings into draft…** under
+**More settings actions** and pick a JSON export. Import validates the schema
+(schema version 1) and value ranges, ignores profile-local state, and loads
+portable settings (including download path and shortcut bindings) into the unsaved
+draft only. You still need **Save** to apply them; **Discard draft** returns to
+your saved settings. Canceling the picker or selecting an invalid or unsupported
+file leaves your existing draft unchanged and shows an error on the settings page.
 
 **Deutsch:** Nutze **Abschnitt zurücksetzen…** neben einer der sieben bearbeitbaren
 Abschnittsüberschriften (Oberfläche, Lesen & Medien, Downloads, Speicher und Grenzen,
@@ -2583,9 +2916,18 @@ Ersteinrichtungs-/Hinweiszustände, Integritätserlaubnisse, Sitzungspause, zule
 benutzten Export-/Einzelbildordner oder zuletzt geöffneten Status-Bereich.
 Downloadpfade und Tastenkürzel sind enthalten: Prüfe die Datei vor dem Weitergeben.
 Sie ersetzt keine Archiv-, Plugin-, Zugangsdaten- oder vollständige Profilsicherung.
-Eine Oberfläche zum Importieren von Einstellungen gibt es noch nicht. Brichst du
-die Dateiauswahl ab oder schlägt der Export fehl, bleibt dein Entwurf unverändert;
-ein Exportfehler wird auf der Einstellungsseite angezeigt.
+Brichst du die Dateiauswahl ab oder schlägt der Export fehl, bleibt dein Entwurf
+unverändert; ein Exportfehler wird auf der Einstellungsseite angezeigt.
+
+Um eine portable Einstellungsdatei zu laden, wähle unter **Weitere
+Einstellungsaktionen** den Eintrag **Einstellungen in Entwurf importieren…** und
+eine JSON-Exportdatei. Der Import prüft Schema (Schemaversion 1) und Wertebereiche,
+ignoriert profil-lokale Zustände und lädt portable Einstellungen (einschließlich
+Downloadpfad und Tastenkürzeln) ausschließlich in den ungespeicherten Entwurf.
+Erst **Speichern** übernimmt sie; **Entwurf verwerfen** stellt wieder deine
+gespeicherten Einstellungen her. Brichst du die Auswahl ab oder ist die Datei
+ungültig beziehungsweise hat ein fremdes Schema, bleibt dein bisheriger Entwurf
+unverändert und ein Fehler wird auf der Einstellungsseite angezeigt.
 
 ### Work-view overview and switch notice
 
@@ -2666,31 +3008,37 @@ möchtest. Die ungespeicherte Ansichtsauswahl allein ändert die Fenstergröße 
 
 ### Status page
 
-**English:** **Status** combines **Statistics** and **Diagnostics** on one page.
+**English:** **Status** combines **Statistics**, **Performance** and **Diagnostics** on one page.
 The shared status line counts active transfers, waiting transfers and current
 problems; while sampling is active it also shows download and disk-write rates.
 Without fresh sampling it omits the rates, rather than presenting stale numbers.
-The Diagnostics tab names the current problem count. The footer button and
+The Diagnostics tab names the current problem count, groups similar entries
+(including known classified failures such as HTTP 429 or 404 under localized
+summaries while preserving individual details and text search), trims long
+paths cleanly and confirms clipboard copies. The footer button and
 the Status shortcut (Ctrl+Shift+S, and a digit that follows the footer: Ctrl+8 in Barebones and Advanced,
 Ctrl+6 in Simple; Command instead of Ctrl on macOS) open the last-used segment; the header graph and tray
 open Statistics. A source's Diagnostics action opens Status → Diagnostics with
 that source selected. Recovery failure opens Diagnostics; Statistics becomes
-available after session recovery. You can assign each segment a shortcut, and
+available after session recovery, as does Performance. You can assign each segment a shortcut, and
 previously saved segment shortcuts keep working. Booru is a separate main page,
 not a Status segment. For the digits of Status, Plugins and Booru, and for how those digits follow
 the footer, see [Page shortcuts and footer numbering](#page-shortcuts-and-footer-numbering);
 for Booru visibility and the saved Plugins shortcut override, see
 [Booru page and display switch](#booru-page-and-display-switch).
 
-**Deutsch:** **Status** vereint **Statistik** und **Diagnose** auf einer Seite.
+**Deutsch:** **Status** vereint **Statistik**, **Leistung** und **Diagnose** auf einer Seite.
 Die gemeinsame Statuszeile zählt aktive und wartende Übertragungen und aktuelle
 Probleme. Solange gemessen wird, zeigt sie auch Download- und Schreibrate; ohne
 frische Messung lässt sie die Raten weg. Der Diagnose-Reiter nennt die Zahl der
-aktuellen Probleme. Der Fußleistenknopf und das Status-Kürzel (Strg+Umschalt+S sowie eine Ziffer, die der
+aktuellen Probleme, fasst gleichartige Einträge einschließlich bekannter
+klassifizierter Fehlerursachen (wie HTTP 429 oder 404) unter lokalisierten
+Kurzformen zusammen (bei Erhalt von Einzeldetails und Textfilter), kürzt lange
+Pfade sauber und bestätigt Kopiervorgänge. Der Fußleistenknopf und das Status-Kürzel (Strg+Umschalt+S sowie eine Ziffer, die der
 Fußleiste folgt: in Minimal und Erweitert Strg+8, in Einfach Strg+6; ⌘ statt Strg auf macOS) öffnen den zuletzt
 benutzten Bereich; Kopfleisten-Graph und Tray öffnen Statistik. Die Diagnose-Aktion
 einer Quelle öffnet Status → Diagnose mit dieser Quelle als Filter. Nach einer
-fehlgeschlagenen Wiederherstellung öffnet sich Diagnose; Statistik ist nach der
+fehlgeschlagenen Wiederherstellung öffnet sich Diagnose; Statistik und Leistung sind nach der
 Sitzungswiederherstellung verfügbar. Du kannst jedem Bereich ein Kürzel zuweisen;
 früher gespeicherte Bereichskürzel funktionieren weiter. Booru ist eine eigene
 Hauptseite, kein Status-Bereich. Die Ziffern von Status, Plugins und Booru und wie sie
@@ -2698,6 +3046,22 @@ der Fußleiste folgen, stehen in der Tabelle unter
 [Seitentasten und Fußleistenzählung](#page-shortcuts-and-footer-numbering). Der
 [Booru-Anzeigeschalter und der gespeicherte Plugins-Kürzelvorrang](#booru-page-and-display-switch)
 sind davon getrennt; der Schalter pausiert keine Suchbeobachtungen.
+
+#### System proxy / Systemproxy
+
+Normal HTTP traffic, including source requests, downloads and update checks,
+uses the system proxy settings. Booru requests that carry
+account credentials (including account verification) connect directly, without
+using the system proxy. If the HTTP client cannot establish a proxy tunnel,
+**Status → Diagnostics** shows **Proxy tunnel failed**. Any HTTP status shown
+for this error comes from the proxy.
+
+Normale HTTP-Anfragen, etwa Quellenanfragen, Downloads und Updateprüfungen,
+folgen den Systemproxy-Einstellungen. Booru-Anfragen mit
+Kontozugangsdaten (einschließlich Kontoprüfungen) gehen direkt und nutzen den
+Systemproxy nicht. Kann der HTTP-Client keinen Proxy-Tunnel aufbauen, zeigt
+**Status → Diagnose** **Proxy-Tunnel fehlgeschlagen** an. Ein dabei
+angezeigter HTTP-Status stammt vom Proxy.
 
 <!-- RELEASE-GALLERY-1.2.0:START:help-status -->
 <!--
@@ -2710,6 +3074,32 @@ sind davon getrennt; der Schalter pausiert keine Suchbeobachtungen.
 </table>
 -->
 <!-- RELEASE-GALLERY-1.2.0:END -->
+
+### Log files / Protokolldateien
+
+**Open log folder** opens the folder with MeowChan's log files in your file manager. You find it under
+**Status → Diagnostics**, in **About** and in the start-error window (together with **Open profile folder**
+when the profile settings need recovery). The action is disabled when the session writes no log files.
+Log files stay on your computer and are never sent anywhere.
+
+| Platform | Log folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\MeowChan\Logs` |
+| macOS | `~/Library/Logs/MeowChan` |
+| Linux | `$XDG_STATE_HOME/MeowChan/logs` (fallback `~/.local/state/MeowChan/logs`) |
+
+Each file (`meowchan-*.log`) holds up to **8 MiB**; MeowChan keeps up to **10** files and removes files older
+than **14** days. Folder sessions (`folderSession`) write no log files.
+
+**Protokollordner öffnen** öffnet den Ordner mit den Protokolldateien von MeowChan im Dateimanager. Die Aktion
+steht unter **Status → Diagnose**, in **Über** und im Startfehlerfenster (dort zusammen mit **Profilordner öffnen**,
+wenn die Profileinstellungen wiederhergestellt werden müssen). Schreibt die Sitzung keine Protokolldateien, ist sie
+deaktiviert. Die Dateien bleiben auf Ihrem Rechner und werden nirgends hingeschickt.
+
+Pfade: Windows `%LOCALAPPDATA%\MeowChan\Logs`, macOS `~/Library/Logs/MeowChan`, Linux
+`$XDG_STATE_HOME/MeowChan/logs` (Ersatz `~/.local/state/MeowChan/logs`). Jede Datei (`meowchan-*.log`) umfasst bis
+zu **8 MiB**; MeowChan behält bis zu **10** Dateien und löscht Dateien nach **14** Tagen. Ordner-Sitzungen
+(`folderSession`) schreiben keine Protokolldateien.
 
 ### Statistics and disk traffic
 
@@ -2819,6 +3209,77 @@ Statistics entry can open that page even with the header display hidden.
 These controls do not alter provider limits, download rules or the saved-media
 progress count.
 
+### Performance diagnostics
+
+**English:** **Status → Performance** records live main-process CPU, memory
+(RSS and managed heap), disk I/O per minute, background verification progress,
+plugin worker memory, active downloads and process threads while the tab is
+open (including while hidden in the tray without rendering). Sampling stops
+completely when you leave the tab.
+
+Alongside MeowChan's own app-side disk-read accounting (covering storage,
+manifests, media library, thumbnails, archive exports, native transfers and
+plugins), **Disk I/O per minute** reads the operating system's process-wide
+read counter — Linux `/proc/self/io` (`read_bytes`, fallback `rchar`), Windows
+`GetProcessIoCounters` (`ReadTransferCount`) and macOS `proc_pid_rusage`
+(`ri_diskio_bytesread`). The tab displays **App reads / min**, **Total disk
+read (process)** and **Unattributed** (`max(0, process − app)`) over the same
+rolling window in binary units (`KiB`/`MiB`/`GiB`). Cached reads may not appear
+in Linux `read_bytes` or macOS disk counters, while Windows and the Linux
+`rchar` fallback can include non-disk I/O; separate plugin worker processes are
+not folded into the main-process total.
+
+After two consecutive completed minute windows at or above **Unattributed read
+warning threshold (MiB/min)**, the tab shows a calm diagnostic note in its
+diagnostics area (no toast and no change to playback or throttling). Under
+**Settings → Session and window → Statistics**, configure:
+
+| Setting | Default | Allowed |
+| --- | --- | --- |
+| Performance sample interval (ms) | 2000 | 500 to 60000 |
+| Performance graph history (samples) | 180 | 30 to 3600 |
+| Performance TSV export history (minutes) | 180 | 10 to 1440 |
+| Unattributed read warning threshold (MiB/min) | 64 | 1 to 16384 |
+
+**Export TSV** (and the opt-in `MEOWCHAN_PERF_MINUTES_FILE` minute log) writes
+66 columns including `proc_disk_read_mib`, `disk_read_unattributed_mib` and
+`proc_disk_read_source`. Existing 63-column log files remain byte-identical and
+automatically continue in a `.schema-66` sibling file. Leaving and reopening
+the Performance tab keeps sub-minute partial rows (`final`) separately without
+displacing completed full minutes. **Clear history** clears both histories. See
+the [per-minute performance format](development/performance-minutes.md).
+
+**Deutsch:** **Status → Leistung** zeichnet Live-Messwerte zu Hauptprozess-CPU,
+Speicher (RSS und Managed Heap), Datenträger-I/O pro Minute, Nachprüfung im
+Hintergrund, Plugin-Workern, aktiven Downloads und Prozess-Threads auf, solange
+der Reiter geöffnet ist (auch im Infobereich ohne Zeichnen). Beim Verlassen des
+Reiters stoppt die Messung vollständig.
+
+Neben MeowChans eigener App-Lesezählung (Speicher, Manifeste, Medienbibliothek,
+Vorschauen, Archivexporte, native Transfers und Plugins) liest **Datenträger-I/O
+pro Minute** den prozessweiten Lesezähler des Betriebssystems – unter Linux
+`/proc/self/io` (`read_bytes`, ersatzweise `rchar`), unter Windows
+`GetProcessIoCounters` (`ReadTransferCount`) und unter macOS `proc_pid_rusage`
+(`ri_diskio_bytesread`). Der Reiter zeigt **Lesen (App) / Min.**, **Disk-Read
+gesamt (Prozess)** und **Davon nicht zugeordnet** (`max(0, Prozess − App)`) im
+selben rollierenden Fenster in binären Einheiten (`KiB`/`MiB`/`GiB`).
+Cache-Treffer können bei Linux-`read_bytes` und macOS fehlen, während Windows
+und der Linux-`rchar`-Fallback auch I/O ohne Datenträgerzugriff enthalten
+können; separat laufende Plugin-Worker werden nicht eingerechnet.
+
+Liegt der nicht zugeordnete Anteil zwei abgeschlossene Minutenfenster in Folge
+mindestens bei der **Hinweisschwelle für nicht zugeordnete Lesezugriffe
+(MiB/min)** (unter **Einstellungen → Sitzung und Fenster → Statistik**, Standard
+**64 MiB/min**, Bereich **1–16 384 MiB/min**), zeigt der Reiter im
+Diagnosebereich einen ruhigen Hinweis – ohne Popup und ohne Änderung an
+Wiedergabe oder Drosselung. **TSV exportieren** (und das optionale
+Minutenprotokoll `MEOWCHAN_PERF_MINUTES_FILE`) schreiben 66 Spalten samt
+`proc_disk_read_mib`, `disk_read_unattributed_mib` und `proc_disk_read_source`;
+vorhandene 63-Spalten-Dateien bleiben unverändert und laufen automatisch in
+einer `.schema-66`-Nachbardatei weiter. Beim Verlassen und Wiederöffnen des
+Reiters bleiben Teilzeilen unter einer Minute (`final`) getrennt erhalten, ohne
+volle Minutenzeilen zu verdrängen.
+
 ### Animations
 
 The **Animations** setting decides whether short fades, hover transitions, chip and
@@ -2907,6 +3368,102 @@ Bundled archives and AppImages avoid a separate VLC installation. Linux still ne
 A damaged bundled runtime or invalid package metadata shows a package repair hint instead: re-extract the complete archive or obtain a fresh AppImage. Bundled packages never silently switch to system VLC. Corrupt, unreadable or unsupported media files remain individual preview/playback errors and leave their originals intact.
 
 Desktop packages contain the application, runtime, icon and legal notices. This guide, screenshots, release notes and developer documentation stay on GitHub; they are not extra files to look for inside the download.
+
+### Linux window effects and compositor recipes
+
+**English:** Window material defaults to **Off** on Linux (opt-in). When enabled, effects only tint or soften the application shell (title bar, sidebars, dialogs, settings, about): the media viewer and LibVLC video surface always remain **opaque** (under X11/XWayland, a transparent top-level window uses a 32-bit ARGB visual while the embedded LibVLC child window stays 24-bit opaque). Window material turns off automatically in fullscreen, high-contrast mode, and when the battery/RDP setting disables effects, falling back to an opaque theme surface with no extra cost when off and no impact on gallery scrolling. Where `org.freedesktop.portal.Settings` (`org.freedesktop.appearance` `accent-color`) is available, MeowChan reads the portal accent color with a silent fallback when no portal is present.
+
+MeowChan sets its X11/XWayland `WM_CLASS` to **`MeowChan`**. **Blur** is offered only when **KWin** is detected, and **Transparent** without blur is never chosen automatically:
+
+- **KDE / KWin:** Select **Blur** in MeowChan. KWin blurs behind the shell automatically via `_KDE_NET_WM_BLUR_BEHIND_REGION` (X11 and XWayland).
+- **Hyprland:** Select **Transparent** with a tint, ensure `decoration:blur:enabled = true`, and match `WM_CLASS` `MeowChan` in `~/.config/hypr/hyprland.conf`:
+
+```ini
+windowrule = opacity 0.90 0.85, match:class ^(MeowChan)$
+# Older Hyprland releases:
+# windowrulev2 = opacity 0.90 0.85, class:^(MeowChan)$
+```
+
+- **SwayFX:** Select **Transparent** and configure blur in `~/.config/sway/config` (standard Sway without SwayFX has no blur):
+
+```ini
+blur enable
+blur_xray disable
+blur_passes 2
+blur_radius 5
+for_window [class="^MeowChan$"] opacity 0.92
+```
+
+- **niri (≥ 26.04):** Select **Transparent** and add a rule in `~/.config/niri/config.kdl`:
+
+```kdl
+window-rule {
+    match app-id="^MeowChan$"
+    background-effect {
+        blur true
+    }
+}
+```
+
+- **Wayfire:** Select **Transparent** and enable the `blur` plugin (for example `kawase`) in `~/.config/wayfire.ini`.
+- **picom (X11):** Select **Transparent** and enable Kawase blur in `~/.config/picom/picom.conf`:
+
+```ini
+blur-method = "dual_kawase";
+blur-strength = 5;
+blur-background = true;
+# Optional exclusion if you want an opaque shell despite global blur:
+# blur-background-exclude = [ "class_g = 'MeowChan'" ];
+```
+
+- **GNOME (Mutter) — warning (no blur):** Under X11/XWayland, GNOME/Mutter provides no background blur (native `ext-background-effect` is Wayland-only in GNOME 51+, otherwise only extensions such as Blur my Shell). Selecting **Transparent** shows unblurred desktop content behind the window and reduces readability; keep window material **Off**.
+
+**Deutsch:** Fenstermaterial steht unter Linux standardmäßig auf **Aus** (Opt-in). Wenn aktiviert, betreffen Effekte nur die App-Oberfläche (Titelleiste, Seitenleisten, Dialoge, Einstellungen, Über): Medienbetrachter und LibVLC-Videofläche bleiben immer **opak** (unter X11/XWayland nutzt ein transparentes Top-Level-Fenster ein 32-Bit-ARGB-Visual, während das eingebettete LibVLC-Kindfenster 24-Bit-opak bleibt). Im Vollbild, im Hochkontrastmodus sowie bei aktivem „Effekte im Akkubetrieb/RDP aus“ wird das Material automatisch deaktiviert und fällt auf eine opake Theme-Fläche zurück — ohne Kosten im Zustand „Aus“ und ohne Auswirkung auf das Galerie-Scrolling. Steht das XDG-Desktop-Portal (`org.freedesktop.appearance` `accent-color`) bereit, liest MeowChan die Akzentfarbe aus dem Portal; ohne Portal greift ein stiller Rückfall.
+
+MeowChan setzt unter X11/XWayland die `WM_CLASS` **`MeowChan`**. **Blur** wird unter Linux nur angeboten, wenn **KWin** erkannt wird; **Transparent** ohne Blur wird nie automatisch gewählt:
+
+- **KDE / KWin:** Wähle in MeowChan **Blur**. KWin zeichnet den Hintergrund automatisch über `_KDE_NET_WM_BLUR_BEHIND_REGION` weich (X11 und XWayland).
+- **Hyprland:** Wähle **Transparent** mit Tint, aktiviere `decoration:blur:enabled = true` und passe eine Regel für `WM_CLASS` `MeowChan` in `~/.config/hypr/hyprland.conf` an:
+
+```ini
+windowrule = opacity 0.90 0.85, match:class ^(MeowChan)$
+# Ältere Hyprland-Versionen:
+# windowrulev2 = opacity 0.90 0.85, class:^(MeowChan)$
+```
+
+- **SwayFX:** Wähle **Transparent** und konfiguriere Blur in `~/.config/sway/config` (normales Sway ohne SwayFX hat keinen Blur):
+
+```ini
+blur enable
+blur_xray disable
+blur_passes 2
+blur_radius 5
+for_window [class="^MeowChan$"] opacity 0.92
+```
+
+- **niri (≥ 26.04):** Wähle **Transparent** und ergänze eine Regel in `~/.config/niri/config.kdl`:
+
+```kdl
+window-rule {
+    match app-id="^MeowChan$"
+    background-effect {
+        blur true
+    }
+}
+```
+
+- **Wayfire:** Wähle **Transparent** und aktiviere das `blur`-Plugin (z. B. `kawase`) in `~/.config/wayfire.ini`.
+- **picom (X11):** Wähle **Transparent** und aktiviere Kawase-Blur in `~/.config/picom/picom.conf`:
+
+```ini
+blur-method = "dual_kawase";
+blur-strength = 5;
+blur-background = true;
+# Optionale Ausnahme, falls das Fenster trotz globalem Blur opak bleiben soll:
+# blur-background-exclude = [ "class_g = 'MeowChan'" ];
+```
+
+- **GNOME (Mutter) — Warnung (kein Blur):** Unter X11/XWayland bietet GNOME/Mutter keine Hintergrundunschärfe (`ext-background-effect` kommt erst mit GNOME 51 unter Wayland; sonst nur Erweiterungen wie Blur my Shell). Mit **Transparent** scheint der Desktop unweichgezeichnet durch und die Lesbarkeit leidet; belasse das Fenstermaterial auf **Aus**.
 
 ## Images, search and navigation
 
@@ -3325,6 +3882,31 @@ gespeichert. Die aktuellen Filter und die Sortierung gelten für das Medienraste
 Ein Album kann eine andere verfügbare Fundstelle derselben Datei verwenden.
 Nicht verfügbare Mitglieder bleiben bis zum Entfernen an ihrer Position. Beim
 Entfernen eines Mitglieds und beim Löschen des Albums bleiben die Dateien erhalten.
+
+### Contact sheet / Kontaktbogen
+
+Select media tiles in **Media** and choose **Contact sheet…** in the selection bar
+(under **More** when the bar is narrow). Optionally tick **Include file names in
+the PNG**, then choose a destination folder and file name. The save dialog suggests
+a timestamped name (`contact-sheet-YYYYMMDD-HHMMSS.png`); if a file already exists
+at the chosen destination, MeowChan writes to a unique sibling name (`-2`, `-3`, …)
+in the same folder without overwriting existing files. The selection bar also shows
+the total size of the selected saved files and offers **Invert selection**
+(`Ctrl+Shift+V`, macOS `⇧⌘V`). You can configure the maximum tile count per contact
+sheet under **Settings → Storage and limits** (**Contact sheet: maximum tiles**,
+default 100, range 1–500).
+
+Markiere in **Medien** Kacheln und wähle in der Auswahlleiste **Kontaktbogen…**
+(bei schmaler Leiste unter **Mehr**). Optional kannst du **Dateinamen ins PNG
+übernehmen** aktivieren und anschließend Zielordner und Dateinamen wählen. Der
+Speicherdialog schlägt einen Namen mit Zeitstempel vor
+(`contact-sheet-YYYYMMDD-HHMMSS.png`); existiert am Ziel bereits eine Datei,
+schreibt MeowChan im selben Ordner unter einem eindeutigen Namen (`-2`, `-3`, …),
+ohne vorhandene Dateien zu überschreiben. Die Auswahlleiste zeigt zudem die
+Gesamtgröße der ausgewählten gespeicherten Dateien und bietet **Auswahl umkehren**
+(`Strg+Umschalt+V`, macOS `⇧⌘V`). Die maximale Kachelzahl pro Kontaktbogen lässt
+sich unter **Einstellungen → Speicher und Grenzen** einstellen (**Kontaktbogen:
+maximale Kachelzahl**, Standard 100, Bereich 1–500).
 
 ### Filter chips and focus mode
 
@@ -3788,19 +4370,37 @@ pausierst du die Animation und setzt sie wieder fort. Die Datei bestimmt die
 Anzahl der Wiederholungen. Kann die Animation nicht abgespielt werden, zeigt
 die Galerie ein gültiges Standardbild an, sofern vorhanden.
 
-Other animated image formats retain their still-first-frame fallback. GIF animation
-uses verified originals in the Reader, Media, Tagging and gallery, with limits of
-64 MiB, 16 million source pixels and 1024 frames. A sidebar keeps its still preview
-when playback fails or exceeds the GIF limits. The gallery shows a failure and
-records details in Diagnostics. Image previews above 64 MiB
-or 80 million source pixels are refused by the gallery. Fit decoding is bounded to 16 million pixels; 1:1 may need substantially
-more memory. Corrupt, missing, unsupported or unverifiable files show a reason.
+**Settings → Storage and limits → Previews** has separate limits for the gallery
+and local playback. The sizes refer to verified source files, not to the size of
+the decoded bitmap or cache. Other animated image formats retain their
+still-first-frame fallback; a sidebar keeps its still preview if playback fails.
+
+| Decoder limit | Default | Range |
+| --- | ---: | ---: |
+| Gallery image file size (MiB) | 64 | 1–256 |
+| Gallery image source resolution (MP) | 80 | 1–120 |
+| Local animation file size (MiB) | 64 | 1–128 |
+| Local animation canvas (MP) | 16 | 1–24 |
+| Local animation frame count | 1024 | 1–2048 |
+| Video source size for posters and timeline previews (MiB) | 512 | 1–2048 |
+
+Fit decoding still caps its output at 16 million pixels. The decoder can need
+substantially more memory, especially at 1:1 or with higher source limits.
+Corrupt, missing, unsupported or unverifiable files show a reason.
 The verified originals remain on disk even when preview is unavailable. These
 viewer limits are separate from download rules and do not cap total archive size.
 For the Reader, Media and Tagging sidebars, the profile setting
 `SidebarPreviewMaximumPixels` defaults to 80 million source pixels and accepts
 1 to 80 million. If the sidebar skips the preview because of its size, the
 verified original can still be favorited, rated and tagged where supported.
+
+Die Grenzen für Galeriebilder, lokale Animationen und die Quelldatei von
+Videopostern und Zeitleistenvorschauen findest du unter **Einstellungen →
+Speicher und Grenzen → Vorschauen**. Standardwerte und Einstellbereiche stehen
+in der Tabelle oben. Das angepasste Galeriebild bleibt auf 16 Millionen Pixel
+begrenzt. Höhere Quellgrenzen können mehr Speicher beanspruchen, besonders bei
+1:1-Ansicht. Die Grenzen ändern weder Downloads noch gespeicherte Originale
+oder die Videowiedergabe.
 
 ### Own tags and the shared media menu
 
@@ -3830,7 +4430,9 @@ selection counts for
 group tagging, and **Undo** for the last dialog edit. Tag-name suggestions put your
 own tags first and Danbooru source tags in a separate group. Choosing a source tag as an
 own tag creates a local tag; it does not edit Danbooru. Clicking a tag chip on a
-media tile filters the view by that tag.
+media tile filters the view by that tag. In **Manage own tags** (German:
+**Eigene Tags verwalten**), use the live search field to filter large tag
+lists before renaming, merging or editing aliases.
 
 Tagging an older loose file records that local occurrence/revision. Equal file
 bytes alone do not merge tags between unrelated files. Back up the profile's
@@ -3903,10 +4505,10 @@ to remove it. A medium that cannot be tagged, for example without a bound versio
 or while the tag index is unavailable, shows the reason with a disabled field
 instead of writing to the previous medium.
 
-**Keys.** In the suggestion strip, Alt+1 through Alt+9 (Option+1 through Option+9
-on macOS) toggle the numbered suggestions by default. The letter shown on a chip
-also toggles it while focus is in the strip. On Windows and Linux, Alt+number also
-works in the tag field. On macOS, Option+number in the tag field goes to text input.
+**Keys.** Alt+1 through Alt+9 (Control+1 through Control+9 on macOS) toggle the
+numbered suggestions by default, both in the tag field and in the suggestion strip.
+The letter shown on a chip also toggles it while focus is in the strip. On macOS,
+Option+number in the tag field goes to text input.
 Page Down and Page Up show the next or previous medium and keep the
 field focused; the counter reads “Medium 4 of 27” or “Medium 4 of at least 27” while
 more threads are still being resolved. Ctrl+Enter (Command+Enter) adds the typed
@@ -4175,6 +4777,70 @@ the Media page's More menu, the Archive rating row and the gallery's More menu,
 not Diagnostics. It lets you inspect stored entries and remove an individual
 rating, including one whose original is no longer available.
 
+### Find similar photos
+
+**English:** Right-click any locally saved static original photo in **Media**
+or the **Gallery** (including the filmstrip and context menus) and choose
+**Find similar…**. The action is available only for single locally saved
+original photos — videos, animated images, preview-only entries, missing files
+and multi-selections are excluded.
+
+The non-modal **Similar photos** window compares verified 64-bit perceptual DCT
+hashes (`photo-dct-v1`) offline and ranks matches by smallest Hamming bit
+distance. Each row shows the bit distance, similarity percentage and grouped
+occurrence count, with actions to **Open in gallery** or jump to the thread,
+plus live index progress (`x of y photos indexed`).
+
+The **Local photo similarity index** is **off by default**. Enable it under
+**Settings → Storage and limits → Archive, media index & export history** (or
+choose **Open settings…** directly in the Similar photos window when it is
+off). Derived hashes are stored in a disposable per-profile SQLite cache
+(`<profile>/media-phash.db`) created only after opt-in; original files and
+manifests are never modified. Eight tuning settings sit beside the switch (see
+[Performance, photo similarity and plugin worker limits](#performance-photo-similarity-and-plugin-worker-limits)):
+maximum bit distance (default 8 bits, range 0–64), maximum results (default
+100, range 1–500), background CPU target (default 50%, range 5–100%),
+concurrent indexing jobs (default 1, range 1–2), maximum file size (default
+32 MiB, range 1–64), maximum source resolution (default 24 MP, range 1–40),
+decoder buffer budget (default 32 MiB, range 8–128) and index cache limit
+(default 64 MiB, range 8–512).
+
+Background indexing shares the **64 MiB/min** media-folder read budget,
+respects the tray pause profile, and yields to user activity and foreground
+gallery decodes. Booru content rules and preview privacy (`Show` / `Blur` /
+`Hide`) are enforced before and after verification and decoding: a cached hash
+never bypasses content rules, and any change to content rules, blacklist,
+ratings or a held Booru page immediately cancels running searches/decodes and
+withdraws displayed results and the source filename from the window title.
+
+**Deutsch:** Klicke bei einem lokal gespeicherten statischen Originalfoto unter
+**Medien** oder in der **Galerie** (einschließlich Filmstreifen und
+Kontextmenüs) mit der rechten Maustaste und wähle **Ähnliche finden…**. Die
+Aktion steht nur für einzelne lokal gespeicherte Originalfotos zur Verfügung –
+Videos, Animationen, reine Vorschauen, fehlende Dateien und Mehrfachauswahlen
+sind ausgeschlossen.
+
+Das nicht-modale Fenster **Ähnliche Fotos** vergleicht geprüfte
+64-Bit-Wahrnehmungs-Hashes (`photo-dct-v1`) offline und sortiert Treffer nach
+dem kleinsten Hamming-Bit-Abstand. Jede Zeile nennt Abstand, Ähnlichkeit in
+Prozent und die gebündelten Fundstellen, öffnet Treffer auf Wunsch in der
+Galerie oder im Thread und zeigt den laufenden Indexfortschritt (*x von y Fotos
+indiziert*).
+
+Der **Lokale Foto-Ähnlichkeitsindex** ist **standardmäßig aus**. Schalte ihn
+unter **Einstellungen → Speicher und Grenzen → Archiv, Medienindex &
+Exporthistorie** ein (oder direkt über **Einstellungen öffnen…** im Dialog).
+Abgeleitete Hashes liegen in einem wegwerfbaren Cache je Profil
+(`<Profil>/media-phash.db`), der erst nach Aktivierung entsteht; Originale und
+Manifeste bleiben unverändert. Die Hintergrund-Indizierung teilt sich das
+Lesebudget von **64 MiB/min** mit dem Medienordner-Hashing, folgt dem
+Tray-Pausenprofil und tritt bei Nutzeraktivität und Galerie-Decodes zurück.
+Booru-Inhaltsregeln und Vorschauschutz (`Anzeigen` / `Weichzeichnen` /
+`Ausblenden`) gelten durchgehend: Ein Cachetreffer umgeht keine Inhaltsregel,
+und jede Regel- oder Bewertungsänderung sowie eine gehaltene Booru-Seite bricht
+laufende Suchen und Decodes sofort ab und zieht angezeigte Treffer samt
+Quelldateiname im Fenstertitel zurück.
+
 ### Saving a video frame
 
 In the gallery, **Save frame as image** (German: **Einzelbild speichern**,
@@ -4188,7 +4854,9 @@ The file is named after the video and the playback position. The command is
 available only while a video is shown and ready, and it sits under **More** in
 every work view. A notice **Frame saved** (German: **Einzelbild gespeichert**)
 names the file; if nothing could be saved, a warning says so.
-There is no separate Settings control for changing the frames folder yet.
+The frames folder can be changed or cleared any time under **Settings → Reading
+and media** (German: **Einstellungen → Lesen und Medien**) with **Browse…** and
+**Reset**.
 
 Deutsch: Das Standbild eines Videos speichert die Galerie als PNG in einem beim
 ersten Mal gewählten Ordner. Der eigene Standbildordner wird gemerkt; der
@@ -4199,8 +4867,9 @@ speichert nichts; vorhandene Dateien werden nie überschrieben. Der Dateiname
 nennt das Video und die Abspielposition. Der Befehl ist nur verfügbar, solange
 ein Video angezeigt wird und bereit ist, und steht in jeder Arbeitsansicht unter
 **Mehr**. Eine Meldung nennt die gespeicherte Datei; scheitert das Speichern,
-warnt eine Meldung. Eine eigene Einstellung zum Wechseln des Standbildordners
-gibt es noch nicht.
+warnt eine Meldung. Der Standbildordner lässt sich jederzeit unter
+**Einstellungen → Lesen und Medien** mit **Durchsuchen…** wählen oder mit
+**Zurücksetzen** leeren.
 
 ### Local video
 
@@ -4495,7 +5164,8 @@ an error. To make a new copy, select the same source file with **Import as manag
 - In **Managed images**, select an image and choose **Move to trash**. In the
   **Trash** tab, choose **Restore** to return it to the list, or confirm
   **Delete permanently…** or **Empty trash…**. Moving an image to Trash keeps
-  its bytes in the profile database.
+  its bytes in the profile database. Stopping a batch import or trash purge
+  reports the exact confirmed count of images already processed.
 - For a suitable 24-bit BMP, select **Compress losslessly…** and review the
   estimated net savings and temporary space before choosing **Compress**.
   **Export original…** delivers the original bytes. After compression or
@@ -4549,7 +5219,9 @@ wähle dieselbe Quelldatei mit **Verwaltet importieren…** aus.
 - Wähle unter **Verwaltete Bilder** ein Bild und **In den Papierkorb**. Im Tab
   **Papierkorb** holst du es mit **Wiederherstellen** zurück in die Liste. Du
   kannst dort auch **Endgültig löschen…** oder **Papierkorb leeren…** bestätigen.
-  Im Papierkorb bleiben die Bilddaten in der Profildatenbank.
+  Im Papierkorb bleiben die Bilddaten in der Profildatenbank. Beim Anhalten
+  eines Stapelimports oder beim Leeren des Papierkorbs nennt MeowChan die
+  genaue bestätigte Anzahl bereits verarbeiteter Bilder.
 - Wähle bei einem geeigneten 24-Bit-BMP **Verlustfrei komprimieren…**. Prüfe die
   geschätzte Nettoersparnis und den vorübergehend benötigten Speicherplatz,
   bevor du **Komprimieren** wählst. **Original exportieren…** liefert die

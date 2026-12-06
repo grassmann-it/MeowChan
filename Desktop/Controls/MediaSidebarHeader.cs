@@ -2,6 +2,7 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -20,10 +21,11 @@ internal class MediaSidebarHeader : Grid
         _leading = leading;
         _position = position;
         _close = close ?? throw new ArgumentNullException(nameof(close));
-        RowDefinitions = new RowDefinitions { new(new GridLength(WorkspaceMetrics.InputHeight)), new(GridLength.Auto) };
+        RowDefinitions = new RowDefinitions("Auto,Auto");
         ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto");
         position.Margin = new Thickness(HeaderGap, 0, HeaderGap, 0);
-        close.Width = close.Height = WorkspaceMetrics.InputHeight;
+        close[!Layoutable.WidthProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput);
+        close[!Layoutable.HeightProperty] = new DynamicResourceExtension(WorkspaceTokens.SizeInput);
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(leading);
@@ -41,7 +43,7 @@ internal class MediaSidebarHeader : Grid
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        Size rowSize = new(double.PositiveInfinity, WorkspaceMetrics.InputHeight);
+        Size rowSize = new(double.PositiveInfinity, double.PositiveInfinity);
         _close.Measure(rowSize);
         double free = Math.Max(0, availableSize.Width - _close.DesiredSize.Width);
         double reserve = WorkspaceMetrics.MediaPanelPositionMinWidth + 2 * HeaderGap;

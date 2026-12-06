@@ -142,6 +142,11 @@ internal static class ReaderUxChecks
             await ReaderPostWidthChecks.RunAsync(window);
             return;
         }
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_TYPOGRAPHY_ONLY") == "1")
+        {
+            await ReaderPostWidthChecks.RunTypographyAsync(window);
+            return;
+        }
         if (Environment.GetEnvironmentVariable("MEOWCHAN_READER_STABILITY_ONLY") == "1")
         {
             await ReaderStabilityChecks.RunAsync(window);

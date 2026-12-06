@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Persistence;
 using MeowChan.Desktop.Localization;
 
@@ -160,7 +161,15 @@ public partial class ArchivePage
                 }
                 catch (Exception exception) { if (Current()) ExportError(HistoryError(exception.Message, writing: true)); }
             }
-            if (Current()) MarkExportSucceeded();
+            if (Current())
+            {
+                MarkExportSucceeded();
+                BackgroundNotification?.Invoke(new SystemNotificationRequest(
+                    SystemNotificationKind.Export,
+                    Texts.T("systemNotify.export.title"),
+                    Texts.T("systemNotify.export.collectionBody", result.ThreadCount, result.FileCount),
+                    Tag: "export:collection"));
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         { if (ExportRequestIsCurrent(request)) ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelled")); }

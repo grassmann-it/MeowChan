@@ -60,6 +60,16 @@ internal sealed partial class DesktopSessionHost
         foreach (BooruSessionComposition owner in owners) owner.SyncSessionPause();
     }
 
+    private TimeSpan GetBooruWatcherInterval() => TimeSpan.FromMinutes(
+        (Volatile.Read(ref _confirmedConfig) ?? Config).ClampedBooruWatcherIntervalMinutes());
+
+    private void ApplyBooruWatcherInterval()
+    {
+        BooruSessionComposition[] owners;
+        lock (_booruSync) owners = _booruTransportOwners.ToArray();
+        foreach (BooruSessionComposition owner in owners) owner.SyncWatcherInterval();
+    }
+
     /// <summary>
     /// Drops resident Booru catalog, pending-content, watcher check-report and HTTP preview/sample byte caches
     /// while the main window is hidden in the tray, keeping the lightweight catalog summary and all content
@@ -128,7 +138,18 @@ internal sealed partial class DesktopSessionHost
     /// </summary>
     internal event Action<BooruWatcherCheckNotice>? BooruWatcherQueued;
 
+    /// <summary>Raised (on any thread) when a Booru original-download queue drains after saving one or more originals.</summary>
+    internal event Action<string, int>? BooruDownloadsCompleted;
+
+    private sealed class ObservedBooruQueue(string sourceName, Action<BooruOriginalDownloadOutcome> handler)
+    {
+        public string SourceName { get; } = sourceName;
+        public Action<BooruOriginalDownloadOutcome> Handler { get; } = handler;
+        public int LinkedCount;
+    }
+
     private readonly HashSet<IBooruWatcherPort> _observedWatchers = new();
+    private readonly Dictionary<BooruOriginalQueue, ObservedBooruQueue> _observedBooruQueues = new();
 
     private void SyncBooruNoticeObservation()
     {
@@ -142,10 +163,55 @@ internal sealed partial class DesktopSessionHost
             }
             foreach (IBooruWatcherPort port in current)
                 if (_observedWatchers.Add(port)) port.CheckQueued += OnBooruCheckQueued;
+
+            HashSet<BooruOriginalQueue> currentQueues = _booruClosed
+                ? new HashSet<BooruOriginalQueue>()
+                : _booruCompositions.Values.Select(composition => composition.Originals).ToHashSet();
+            foreach (KeyValuePair<BooruOriginalQueue, ObservedBooruQueue> entry in _observedBooruQueues.ToArray())
+            {
+                if (currentQueues.Contains(entry.Key)) continue;
+                entry.Key.OutcomeChanged -= entry.Value.Handler;
+                _observedBooruQueues.Remove(entry.Key);
+            }
+            if (!_booruClosed)
+            {
+                foreach (BooruSessionComposition composition in _booruCompositions.Values)
+                {
+                    BooruOriginalQueue queue = composition.Originals;
+                    if (_observedBooruQueues.ContainsKey(queue)) continue;
+                    string sourceName = composition.Services.Search.ProviderName;
+                    ObservedBooruQueue observed = new(sourceName, outcome => OnBooruOriginalOutcome(queue, outcome));
+                    _observedBooruQueues.Add(queue, observed);
+                    queue.OutcomeChanged += observed.Handler;
+                }
+            }
         }
     }
 
     private void OnBooruCheckQueued(BooruWatcherCheckNotice notice) => BooruWatcherQueued?.Invoke(notice);
+
+    private void OnBooruOriginalOutcome(BooruOriginalQueue queue, BooruOriginalDownloadOutcome outcome)
+    {
+        bool linked = outcome.State == BooruOriginalDownloadState.Linked;
+        int active = queue.ActiveCount;
+        if (!linked && active > 0) return;
+
+        string? sourceName = null;
+        int completed = 0;
+        lock (_booruSync)
+        {
+            if (_booruClosed || !_observedBooruQueues.TryGetValue(queue, out ObservedBooruQueue? observed)) return;
+            if (linked) observed.LinkedCount++;
+            if (observed.LinkedCount > 0 && active == 0)
+            {
+                sourceName = observed.SourceName;
+                completed = observed.LinkedCount;
+                observed.LinkedCount = 0;
+            }
+        }
+        if (sourceName != null && completed > 0)
+            BooruDownloadsCompleted?.Invoke(sourceName, completed);
+    }
 
     /// <summary>The running composition (tests, diagnostics); null when Danbooru is not composed.</summary>
     internal BooruSessionComposition? BooruComposition
@@ -261,11 +327,13 @@ internal sealed partial class DesktopSessionHost
             }
             BooruSessionComposition composition = BooruSessionComposition.Create(binding, _downloadQueue, catalog,
                 () => ConfirmedDownloadRoot,
-                _booruProducers, BooruClockForTests, BooruSchedulerOptionsForTests);
+                _booruProducers, BooruClockForTests, BooruSchedulerOptionsForTests,
+                getWatcherInterval: BooruSchedulerOptionsForTests is null ? GetBooruWatcherInterval : null);
             // Recovery may hand originals to the shared queue before StartAsync completes. The session owns
             // their transport even if this composition never publishes. Stop/availability drain only producer
             // ingress; the only proven transport retirement point remains after the shared queue has stopped.
             lock (_booruSync) _booruTransportOwners.Add(composition);
+            composition.SyncWatcherInterval();
             try
             {
                 // Shutdown cancels this token before it waits for the gate, so a start never outlives the session.

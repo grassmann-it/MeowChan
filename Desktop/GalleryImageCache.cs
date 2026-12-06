@@ -504,8 +504,18 @@ internal static class GalleryImageCache
     /// Images decoded at display size are shown from and kept in <see cref="Shared"/>; the result is leased (give it back with
     /// <c>Shared.Release</c>). The original size is never kept: it can be huge and is asked for explicitly.
     /// </summary>
-    internal static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeAsync(GalleryEntry entry, GalleryDecodeRequest request,
-        CancellationToken cancellationToken) => DecodeThrough(Shared, GalleryImageDecoder.DecodeAsync, entry, request, cancellationToken);
+    internal static async Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeAsync(GalleryEntry entry, GalleryDecodeRequest request,
+        CancellationToken cancellationToken)
+    {
+        var limits = Config.MediaDecoderOptions.Current;
+        cancellationToken.ThrowIfCancellationRequested();
+        GalleryImageDecoder.RequireImageLength(entry, limits);
+        var result = await DecodeThrough(Shared, (media, target, token) => GalleryImageDecoder.DecodeAsync(media, target, token, limits),
+            entry, request, cancellationToken).ConfigureAwait(false);
+        if (result.Info.Pixels <= limits.ImagePixels) return result;
+        Shared.Release(result.Bitmap);
+        throw GalleryImageDecoder.PixelLimit(limits.ImageMP);
+    }
 
     /// <summary>
     /// Shows a display-size request from <paramref name="cache"/> when the requested occurrence is proven, otherwise decodes it and

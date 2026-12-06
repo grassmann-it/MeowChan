@@ -15,6 +15,8 @@ namespace MeowChan.Desktop;
 internal sealed partial class GalleryViewer
 {
     // Separate visuals per native root: never transfer a badge between layout managers.
+    internal ToggleButton FavoriteIndicator => _favoriteIndicator;
+    internal ToggleButton NativeFavoriteIndicator => _nativeFavoriteIndicator;
     private readonly ToggleButton _favoriteIndicator = CreateFavoriteIndicator("GalleryFavoriteIndicator");
     private readonly ToggleButton _nativeFavoriteIndicator = CreateFavoriteIndicator("GalleryNativeFavoriteIndicator");
     private bool _favoriteKnown;
@@ -97,7 +99,8 @@ internal sealed partial class GalleryViewer
             ShowFavoriteBadgeState(badge, _favoriteSelected, _favoritePending, label, tip);
         }
         // Never imply "not saved" while a new selection's persisted status is unknown.
-        bool visible = !IsPictureOnlySlideshow && _entry != null && _favoriteKnown && !_terminalRetirement;
+        bool visible = !IsPictureOnlySlideshow && _entry != null && _favoriteKnown && !_terminalRetirement
+            && !RatingBadgeSuppressedByPanel; // the panel's own row carries the favourite toggle: one heart on the screen
         _favoriteIndicator.IsVisible = visible && !_nativeOverlayActive;
         _nativeFavoriteIndicator.IsVisible = visible && _nativeOverlayActive;
         // Tom's rule of 14.11.: the way back stands first at the top left edge and the star sits directly right of it. The post

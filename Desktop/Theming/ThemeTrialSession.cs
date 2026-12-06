@@ -20,6 +20,7 @@ internal sealed class ThemeTrialSession
 {
     private readonly ThemeConfiguratorModel _model;
     private readonly Action<ThemeColorOverrides> _applyLive;
+    private readonly Func<ThemeColorOverrides, bool>? _tryApplyDocument;
     private readonly Func<Action, Action>? _schedule;
     private readonly Action<ThemeTokenTheme?>? _applyVariant;
     private Action? _cancelTimer;
@@ -32,12 +33,14 @@ internal sealed class ThemeTrialSession
     /// <param name="schedule">Runs the callback once, <see cref="CoalesceMilliseconds"/> from now, on the UI thread, and returns what cancels it; null: no coalescing.</param>
     /// <param name="applyVariant">For a fixed app palette, previews the selected editable variant. Null passed to the callback restores the app choice.</param>
     internal ThemeTrialSession(ThemeConfiguratorModel model, Action<ThemeColorOverrides> applyLive,
-        Func<Action, Action>? schedule = null, Action<ThemeTokenTheme?>? applyVariant = null)
+        Func<Action, Action>? schedule = null, Action<ThemeTokenTheme?>? applyVariant = null,
+        Func<ThemeColorOverrides, bool>? tryApplyDocument = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _applyLive = applyLive ?? throw new ArgumentNullException(nameof(applyLive));
         _schedule = schedule;
         _applyVariant = applyVariant;
+        _tryApplyDocument = tryApplyDocument;
     }
 
     /// <summary>A change waits for the end of the current interval (tests and smokes).</summary>
@@ -82,7 +85,11 @@ internal sealed class ThemeTrialSession
     private void Show()
     {
         if (_model.Block != null) return; // the gate refuses it: the window keeps what it shows
-        _applyLive(_model.Draft);
+        if (_tryApplyDocument != null)
+        {
+            if (!_tryApplyDocument(_model.Draft)) return;
+        }
+        else _applyLive(_model.Draft);
         _shown = !_model.Draft.Equals(_model.Saved);
         if (_variant != _appliedVariant)
         {
@@ -116,7 +123,7 @@ internal sealed class ThemeTrialSession
         if (_shown)
         {
             _shown = false;
-            _applyLive(_model.Saved);
+            if (_tryApplyDocument == null) _applyLive(_model.Saved);
         }
         if (_appliedVariant != null)
         {

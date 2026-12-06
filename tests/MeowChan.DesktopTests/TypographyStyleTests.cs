@@ -12,8 +12,8 @@ public sealed class TypographyStyleTests
     [Fact]
     public void DialogHeadingsAndCardTitlesUseTheSubtitleStep()
     {
-        XElement style = Style("Border#DialogFrameHeader TextBlock.page-title, Border#DialogFrameHeader TextBlock.section-title, TextBlock.card-title, SelectableTextBlock.card-title");
-        Assert.Equal("{StaticResource Workspace.Text.Subtitle}", Setting(style, "FontSize"));
+        XElement style = Style("Border#DialogFrameHeader TextBlock.page-title, TextBlock.dialog-title, TextBlock.card-title, SelectableTextBlock.card-title");
+        Assert.Equal("{DynamicResource Workspace.Text.Subtitle}", Setting(style, "FontSize"));
         Assert.Equal("SemiBold", Setting(style, "FontWeight"));
         Assert.Contains("Name = HeaderName", File.ReadAllText(Root("Desktop/Controls/DialogFrame.cs")));
         Assert.Contains("HeaderName = \"DialogFrameHeader\"", File.ReadAllText(Root("Desktop/Controls/DialogFrame.cs")));
@@ -45,7 +45,7 @@ public sealed class TypographyStyleTests
     public void FigureStylesLiveInTheStyleFileOnly()
     {
         XElement value = Style("TextBlock.stats-value");
-        Assert.Equal("{StaticResource Workspace.Text.Subtitle}", Setting(value, "FontSize"));
+        Assert.Equal("{DynamicResource Workspace.Text.Subtitle}", Setting(value, "FontSize"));
         Assert.Equal("SemiBold", Setting(value, "FontWeight"));
         Assert.Equal("tnum", Setting(value, "FontFeatures"));
         Assert.Equal("tnum", Setting(Style("TextBlock.stats-num"), "FontFeatures"));
@@ -72,6 +72,8 @@ public sealed class TypographyStyleTests
             {
                 Assert.DoesNotContain("FontWeight.Bold", text);
                 Assert.DoesNotContain("FontWeight=\"Bold\"", text);
+                Assert.DoesNotContain("FontWeight.Medium", text);
+                Assert.DoesNotContain("FontWeight=\"Medium\"", text);
             }
         }
         string[] allowed = { "Views/About/AboutWindow.axaml: FontSize=\"2", "Views/Archive/ArchivePage.axaml: Property=\"FontSize\" Value=\"1" };

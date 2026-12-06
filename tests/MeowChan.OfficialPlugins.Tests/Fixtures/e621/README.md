@@ -31,7 +31,8 @@ sections. The e926 capture also uses its own CDN hostname.
 | `post-deleted.json` | `flags.deleted` true |
 | `post-non-cdn-url.json` | original address outside the declared media host |
 | `post-bad-md5.json` | malformed md5 |
-| `post-unknown-fields.json` | unknown fields and tag lists are ignored |
+| `post-unknown-fields.json` | unknown post fields are ignored; unknown tag category arrays map to `Unknown` while `invalid` stays omitted |
 | `post-wrong-shape.json` | single post answered as an array |
 | `error-envelope.json` | `{"success":false}` error body |
 | `malformed-json.json` / `html-challenge.html` | truncated JSON / HTML challenge page |
+| `search-tag-categories.json` | three posts separating grouped + unknown category arrays (`contributor`), flat tag array (`Unknown`), and null-only missing tags |

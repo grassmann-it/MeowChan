@@ -80,7 +80,7 @@ internal static class ReaderQuickSettingsChecks
             ListBox list = page.FindControl<ListBox>("ArchivePosts")!;
             await Program.WaitUntilAsync(() => !page.IsBusy && list.ItemCount > 0);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            await CheckAsync(page, window);
+            await CheckAsync(page, window, profile);
         }
         finally
         {
@@ -93,9 +93,11 @@ internal static class ReaderQuickSettingsChecks
         Console.WriteLine("SMOKE reader quick settings: settings gear, live color schemes in light and dark, live display edits, Escape and focus return, all-settings request and failed save passed.");
     }
 
-    private static async Task CheckAsync(ArchivePage page, Window window)
+    private static async Task CheckAsync(ArchivePage page, Window window, string profile)
     {
-        Config config = new();
+        new Config { ReadingFontSize = "Normal", PersonalAppearance = new() { ReaderFontDip = 24 } }.SaveConfig(profile);
+        Config config = Config.LoadConfig(profile);
+        ReaderSettingsPreferences.Apply(page, config);
         List<string?> allSettings = new();
         Exception? fail = null;
         int saves = 0;
@@ -108,6 +110,7 @@ internal static class ReaderQuickSettingsChecks
                 if (fail != null) throw fail;
                 change(config);
                 config.Validate();
+                config.SaveConfig(profile);
                 ReaderSettingsPreferences.Apply(page, config);
                 page.ReaderPostWidthPreference = config.ReaderPostWidth;
                 return Task.CompletedTask;
@@ -138,6 +141,15 @@ internal static class ReaderQuickSettingsChecks
             + ", padding " + surface.Padding);
         ComboBox scheme = (ComboBox)surface.EditorOf(SettingsFieldId.ReaderColorScheme)!;
         await CheckColorSchemesAsync(page, window, config, scheme, surface);
+
+        ComboBox fontSize = (ComboBox)surface.EditorOf(SettingsFieldId.ReadingFontSize)!;
+        Require(page.ReadingFontSizePreference == 24 && fontSize.SelectedItem == null
+            && fontSize.PlaceholderText == Texts.T("r08d.settings.fontCustom", "24"),
+            "The open popover must show the saved custom size.");
+        fontSize.SelectedItem = ((IEnumerable<QuickSettingsSurface.ChoiceItem>)fontSize.ItemsSource!).Single(item => item.Value == "Normal");
+        await Program.WaitUntilAsync(() => page.ReadingFontSizePreference == 15 && config.PersonalAppearance.ReaderFontDip == null);
+        Require(Config.LoadConfig(profile).EffectiveReaderFontDip == 15 && page.IsQuickSettingsOpen,
+            "Choosing Normal did not persist 15 DIP while the popover stayed open.");
 
         // A choice and a number are applied to the reader within the live budget and the editors keep showing them.
         ComboBox width = (ComboBox)surface.EditorOf(SettingsFieldId.ReaderPostWidth)!;

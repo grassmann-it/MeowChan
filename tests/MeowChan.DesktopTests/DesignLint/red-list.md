@@ -16,9 +16,9 @@ which shortens this list and `design-lint-baseline.txt`. Line numbers are for or
 | `spacing-off-grid` | 0 | 0 | P7: 0/2/4/8/12/16/24/32 or Inset token |
 | `glyph-icon` | 3 | 3 | P6: catalog path icon |
 | `row-height-literal` | 2 | 2 | P7: WorkspaceMetrics |
-| `control-height-literal` | 11 | 7 | P1: Workspace.Size token |
+| `control-height-literal` | 9 | 6 | P1: Workspace.Size token |
 | `page-inset` | 2 | 2 | P2: Workspace.Inset.Page |
-| **total** | **18** | 12 | |
+| **total** | **16** | 11 | |
 
 ## Counts per file
 
@@ -26,7 +26,6 @@ which shortens this list and `design-lint-baseline.txt`. Line numbers are for or
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `Desktop/Views/Rules/RulesPage.axaml` |  |  |  |  |  |  |  | 3 |  | 3 |
 | `Desktop/GalleryViewer.Overlay.cs` |  |  |  |  |  |  |  | 2 |  | 2 |
-| `Desktop/Views/Archive/ArchivePage.axaml` |  |  |  |  |  |  |  | 2 |  | 2 |
 | `Desktop/Views/Diagnostics/DiagnosticsPage.axaml` |  |  |  |  |  |  | 1 | 1 |  | 2 |
 | `Desktop/Views/Settings/SettingsEditor.axaml` |  |  |  |  |  |  |  | 1 | 1 | 2 |
 | `Desktop/GalleryViewer.cs` |  |  |  |  |  | 1 |  |  |  | 1 |
@@ -54,10 +53,6 @@ which shortens this list and `design-lint-baseline.txt`. Line numbers are for or
 ### `Desktop/Views/Admission/BoardAdmissionWindow.cs` (1)
 
 - `control-height-literal`: L314 `Button MinHeight=32`
-
-### `Desktop/Views/Archive/ArchivePage.axaml` (2)
-
-- `control-height-literal`: L51 `ToggleButton MinHeight="32"`, L52 `ToggleButton MinHeight="32"`
 
 ### `Desktop/Views/Diagnostics/DiagnosticsPage.axaml` (2)
 

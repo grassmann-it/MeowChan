@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
@@ -17,7 +16,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Interactivity;
-using SkiaSharp;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.Desktop.Commands;
@@ -25,13 +24,6 @@ namespace MeowChan.Desktop.Commands;
 /// <summary>UI wiring for the shared action inventory. Targets are captured by the caller.</summary>
 public static class CommandBindings
 {
-    // Catalog icons are immutable app resources. Keep one decoded mask per icon;
-    // controls/brushes remain separate so foreground and theme bindings stay local.
-    private static readonly Dictionary<string, Bitmap> IconMasks = new(StringComparer.Ordinal);
-    // Application-owned immutable native images, shared by menu items (which borrow their Icon).
-    // Only CommandCatalog.Get can supply a mask name: at most two tones per distinct catalog mask,
-    // never per command/label/shortcut or arbitrary caller key. Do not dispose on menu/window close.
-    private static readonly Dictionary<(string Mask, bool Dark), Bitmap> NativeIcons = new();
     private static readonly ConditionalWeakTable<Button, ButtonContent> ButtonContents = new();
     private static readonly ConditionalWeakTable<AvaloniaObject, RefreshCallback> Presentations = new();
     // One callback holder per owner. Observe swaps Refresh in place and registers the owner with the ShortcutService once per
@@ -186,8 +178,7 @@ public static class CommandBindings
         item.Gesture = null; // Routed context checks own execution; native accelerators cannot enforce them.
         if (applyIcon)
         {
-            Bitmap icon = NativeIcon(id);
-            if (!ReferenceEquals(item.Icon, icon)) item.Icon = icon;
+            FollowNativeIcon(item, id);
         }
     }
 
@@ -195,9 +186,11 @@ public static class CommandBindings
     internal static void ApplyNativeIcon(NativeMenuItem item, string id)
     {
         Observe(item, () => ApplyNativeIcon(item, id));
-        Bitmap icon = NativeIcon(id);
-        if (!ReferenceEquals(item.Icon, icon)) item.Icon = icon;
+        FollowNativeIcon(item, id);
     }
+
+    private static void FollowNativeIcon(NativeMenuItem item, string id) =>
+        IconRuntime.FollowNative(item, CommandCatalog.Get(id).Icon, IsDarkNativeMenu);
 
     public static void Apply(Button button, string id, Func<string?>? unavailableReason = null,
         bool iconOnly = false, int iconSize = 16, bool iconWithLabel = false, string? keyContext = null)
@@ -309,6 +302,8 @@ public static class CommandBindings
             "reader.expand" => MeowChan.Desktop.Localization.Texts.T("command.reader.expand.compact"),
             "gallery.open" => MeowChan.Desktop.Localization.Texts.T("command.gallery.open.compact"),
             "window.fullscreen" => MeowChan.Desktop.Localization.Texts.T("command.window.fullscreen.compact"),
+            "reader.history-back" => MeowChan.Desktop.Localization.Texts.T("command.reader.history-back.compact"),
+            "reader.history-forward" => MeowChan.Desktop.Localization.Texts.T("command.reader.history-forward.compact"),
             _ => CommandCatalog.Label(id)
         };
     }
@@ -388,43 +383,19 @@ public static class CommandBindings
         };
         AutomationProperties.SetAccessibilityView(visual, AccessibilityView.Raw);
         visual.Bind(Border.BackgroundProperty, visual.GetObservable(TextElement.ForegroundProperty));
-        if (deferMask)
+        void Refresh()
         {
-            // Menu items can reserve the icon column before the rendering platform is available.
-            visual.AttachedToVisualTree += LoadMask;
-
-            void LoadMask(object? sender, VisualTreeAttachmentEventArgs e)
-            {
-                mask.Source = IconMask(icon);
-                visual.AttachedToVisualTree -= LoadMask;
-            }
+            if (!deferMask || visual.IsAttachedToVisualTree() || mask.Source != null)
+                mask.Source = IconRuntime.Mask(icon);
         }
-        else mask.Source = IconMask(icon);
+        IconRuntime.Follow(visual, Refresh);
+        if (deferMask) visual.AttachedToVisualTree += (_, _) => Refresh();
+        else Refresh();
         MenuIcons.Record(visual, icon);
         return visual;
     }
 
-    internal static Bitmap IconMask(string icon)
-    {
-        lock (IconMasks)
-        {
-            if (IconMasks.TryGetValue(icon, out Bitmap? bitmap)) return bitmap;
-            try
-            {
-                using Stream stream = AssetLoader.Open(new Uri(IconUri(icon)));
-                bitmap = new Bitmap(stream);
-            }
-            catch (IOException error)
-            {
-                // A name without a mask file is a bug of the caller (the icon-catalog guard test fails for it), but it must not take a page
-                // down: the icon stays empty (a fully transparent mask) and the missing name is logged once.
-                Serilog.Log.Warning(error, "The icon mask {Icon} does not exist in the catalog; an empty icon is shown instead.", icon);
-                bitmap = new WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-            }
-            IconMasks.Add(icon, bitmap);
-            return bitmap;
-        }
-    }
+    internal static Bitmap IconMask(string icon) => IconRuntime.Mask(icon);
 
     /// <summary>
     /// Shows the catalog icon <paramref name="icon"/> before the text of a button whose content is a string, without replacing that
@@ -510,7 +481,7 @@ public static class CommandBindings
         return icon;
     }
 
-    public static string IconUri(string icon) => "avares://MeowChan/Assets/icons/feather/masks/" + icon + ".png";
+    public static string IconUri(string icon) => IconCatalog.FeatherUri(icon);
 
     internal static bool UseDarkNativeIcons(bool isMacOS, PlatformThemeVariant? platformTheme, Avalonia.Styling.ThemeVariant? appTheme) =>
         isMacOS && platformTheme is { } system
@@ -523,29 +494,11 @@ public static class CommandBindings
         if (!ReferenceEquals(item.Icon, icon)) item.Icon = icon;
     }
 
-    private static Bitmap NativeIcon(string id)
-    {
-        string maskName = CommandCatalog.Get(id).Icon;
-        bool dark = UseDarkNativeIcons(OperatingSystem.IsMacOS(),
-            Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant,
-            Application.Current?.ActualThemeVariant);
-        lock (NativeIcons)
-        {
-            if (NativeIcons.TryGetValue((maskName, dark), out Bitmap? cached)) return cached;
-            using Stream source = AssetLoader.Open(new Uri(IconUri(maskName)));
-            using SKBitmap mask = SKBitmap.Decode(source);
-            byte tone = dark ? (byte)240 : (byte)30;
-            for (int y = 0; y < mask.Height; y++)
-                for (int x = 0; x < mask.Width; x++)
-                    mask.SetPixel(x, y, new SKColor(tone, tone, tone, mask.GetPixel(x, y).Alpha));
-            using SKImage image = SKImage.FromBitmap(mask);
-            using SKData png = image.Encode(SKEncodedImageFormat.Png, 100);
-            using Stream output = png.AsStream();
-            Bitmap icon = new(output);
-            NativeIcons.Add((maskName, dark), icon);
-            return icon;
-        }
-    }
+    private static Bitmap NativeIcon(string id) => IconRuntime.Native(CommandCatalog.Get(id).Icon, IsDarkNativeMenu());
+
+    private static bool IsDarkNativeMenu() => UseDarkNativeIcons(OperatingSystem.IsMacOS(),
+        Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant,
+        Application.Current?.ActualThemeVariant);
 
     internal static void BindExisting(Control control, string id, bool preserveHelp = false)
     {

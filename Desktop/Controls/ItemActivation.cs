@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -74,6 +75,10 @@ internal static class ItemActivation
     /// <summary>Enter (or Return) without modifiers: the keyboard form of the primary action.</summary>
     internal static bool IsPrimaryKey(KeyEventArgs e) => !e.Handled && e.Key is Key.Enter or Key.Return && e.KeyModifiers == KeyModifiers.None;
 
+    /// <summary>Whether an IME composition is open in the field; Enter then commits the composition and must not run the form action.</summary>
+    internal static bool IsComposing(TextBox field) =>
+        field.GetVisualDescendants().OfType<TextPresenter>().Any(presenter => !string.IsNullOrEmpty(presenter.PreeditText));
+
     /// <summary>Whether a wheel turn asks for zoom: Ctrl held (also ⌘ on macOS), nothing else.</summary>
     internal static bool IsZoomWheel(KeyModifiers modifiers) =>
         modifiers == KeyModifiers.Control || OperatingSystem.IsMacOS() && modifiers == KeyModifiers.Meta;
@@ -100,5 +105,12 @@ internal sealed class WheelSteps
         int steps = (int)Math.Truncate(_rest);
         _rest -= steps;
         return steps;
+    }
+
+    /// <summary>Drops a half-finished gesture (the rest and its timing), so a mode change never carries one over.</summary>
+    internal void Reset()
+    {
+        _rest = 0;
+        _last = DateTime.MinValue;
     }
 }

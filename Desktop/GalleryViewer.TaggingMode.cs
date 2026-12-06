@@ -526,7 +526,10 @@ internal sealed partial class GalleryViewer
             _helpContent.Children.Add(new TextBlock { Text = CommandBindings.Tooltip(id), [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap });
         _helpContent.Children.Add(new TextBlock { Text = TaggingModeText.HelpNote(), Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap });
         if (_focusWalk)
+        {
+            _helpContent.Children.Add(new TextBlock { Text = CommandBindings.Tooltip(QuickTagCommands.CopyPrevious, keyContext: "gallery"), [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap });
             _helpContent.Children.Add(new TextBlock { Text = Texts.T("tagging.focus.copyPreviousHelp"), Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap });
+        }
         string cardHelp = TaggingCardsText.HelpNote();
         if (cardHelp.Length > 0)
             _helpContent.Children.Add(new TextBlock { Text = cardHelp, Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap });

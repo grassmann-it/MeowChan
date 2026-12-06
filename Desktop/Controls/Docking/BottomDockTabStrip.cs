@@ -15,6 +15,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls.Docking;
@@ -100,7 +101,7 @@ internal sealed class BottomDockTabStrip : Border
         Name = "BottomDockTabStrip";
         Classes.Add("bottom-dock-tab-strip");
         Height = BottomDockPlan.RailHeight;
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
+        this[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
 
         _tabsPanel = new StackPanel
         {
@@ -154,6 +155,7 @@ internal sealed class BottomDockTabStrip : Border
         Child = row;
 
         RefreshText();
+        CommandBindings.ObservePresentation(this, RefreshText);
         ApplyStateVisuals();
     }
 
@@ -196,15 +198,20 @@ internal sealed class BottomDockTabStrip : Border
 
     internal void UpdateState(DockMode effectiveMode, string? activeTabId)
     {
+        bool modeChanged = _effectiveMode != effectiveMode;
+        if (!modeChanged && string.Equals(_activeTabId, activeTabId, StringComparison.Ordinal)) return;
         _effectiveMode = effectiveMode;
         _activeTabId = activeTabId;
-        ApplyStateVisuals();
-        UpdateTabs();
+        if (modeChanged)
+        {
+            ApplyStateVisuals();
+            RefreshShortcuts();
+        }
+        UpdateSelection();
     }
 
     internal void UpdateTabs()
     {
-        bool open = IsBodyOpen;
         foreach (TabSlot slot in _slots)
         {
             BottomDockTab tab = slot.Tab;
@@ -215,17 +222,25 @@ internal sealed class BottomDockTabStrip : Border
             slot.Badge.Text = badge;
             slot.Badge.IsVisible = !string.IsNullOrWhiteSpace(badge);
 
-            bool active = tab.IsVisible && string.Equals(tab.Id, _activeTabId, StringComparison.Ordinal);
-            bool highlighted = active && open;
+            string accessibleName = string.IsNullOrWhiteSpace(badge) ? title : title + " · " + badge;
+            AutomationProperties.SetName(slot.Button, accessibleName);
+            ToolTip.SetTip(slot.Button, accessibleName);
+        }
+        UpdateSelection();
+    }
+
+    private void UpdateSelection()
+    {
+        bool open = IsBodyOpen;
+        foreach (TabSlot slot in _slots)
+        {
+            bool highlighted = open && slot.Tab.IsVisible && string.Equals(slot.Tab.Id, _activeTabId, StringComparison.Ordinal);
+            if (slot.Indicator.IsVisible == highlighted) continue;
             slot.Indicator.IsVisible = highlighted;
             slot.Button.Classes.Set("bottom-dock-tab-active", highlighted);
             slot.Title.FontWeight = highlighted ? FontWeight.SemiBold : FontWeight.Normal;
             slot.Title[!TextBlock.ForegroundProperty] =
                 new DynamicResourceExtension(highlighted ? "Workspace.Text" : "Workspace.Muted");
-
-            string accessibleName = string.IsNullOrWhiteSpace(badge) ? title : title + " · " + badge;
-            AutomationProperties.SetName(slot.Button, accessibleName);
-            ToolTip.SetTip(slot.Button, accessibleName);
         }
     }
 
@@ -234,15 +249,22 @@ internal sealed class BottomDockTabStrip : Border
         string tabsLabel = Texts.T("bottomDock.tabs");
         AutomationProperties.SetName(this, Texts.T("bottomDock.name"));
         AutomationProperties.SetName(_tabsPanel, tabsLabel);
+        RefreshShortcuts();
+        UpdateTabs();
+    }
 
-        string toggleShortcut = BottomDockPlatform.ToggleShortcutDisplay();
+    internal string? ShortcutContext { get; set; }
+
+    internal void RefreshShortcuts()
+    {
+        string? toggleShortcut = CommandCatalog.ShortcutTooltipDisplay(BottomDockHost.ToggleCommandId, BottomDockPlatform.IsMacOS, ShortcutContext);
+        string? heightShortcut = CommandCatalog.ShortcutTooltipDisplay(BottomDockHost.ToggleFullCommandId, BottomDockPlatform.IsMacOS, ShortcutContext);
+        bool isFull = _effectiveMode == DockMode.Full;
         LocalizeAction(_expandButton, Texts.T("bottomDock.expand"), toggleShortcut);
         LocalizeAction(_railButton, Texts.T("bottomDock.rail"), toggleShortcut);
-        LocalizeAction(_halfButton, Texts.T("bottomDock.half"), shortcut: null);
-        LocalizeAction(_fullButton, Texts.T("bottomDock.full"), shortcut: null);
+        LocalizeAction(_halfButton, Texts.T("bottomDock.half"), isFull ? heightShortcut : null);
+        LocalizeAction(_fullButton, Texts.T("bottomDock.full"), isFull ? null : heightShortcut);
         LocalizeAction(_closeButton, Texts.T("bottomDock.close"), shortcut: null);
-
-        UpdateTabs();
     }
 
     internal bool FocusActiveTab()
@@ -317,6 +339,7 @@ internal sealed class BottomDockTabStrip : Border
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
+        title[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
         TextBlock badge = new()
         {
             Name = "BottomDockTabBadge_" + tab.Id,

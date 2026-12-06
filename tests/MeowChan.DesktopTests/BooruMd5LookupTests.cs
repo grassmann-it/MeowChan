@@ -381,12 +381,15 @@ public sealed class BooruMd5LookupTests
             window.Show();
             CheckBox optIn = ById<CheckBox>(window, "booru.md5.batch.optIn");
             TextBlock status = ById<TextBlock>(window, "booru.md5.batch.status");
+            TextBlock error = ById<TextBlock>(window, "booru.md5.batch.error");
             await BooruTestSupport.WaitAsync(() => optIn.IsFocused, "the opt-in checkbox to have initial focus");
             Assert.Equal(Texts.T("booru.md5.batch.contentRequired"), status.Text);
             optIn.IsChecked = true;
             Click(optIn);
             Assert.False(optIn.IsChecked);
-            Assert.Equal(Texts.T("booru.md5.batch.saveFailed"), status.Text);
+            // The failure is the local error strip, not the footer status.
+            Assert.Equal(Texts.T("booru.md5.batch.saveFailed"), error.Text);
+            Assert.Equal(string.Empty, status.Text);
             optIn.IsChecked = true;
             Click(optIn);
             Assert.True(optIn.IsChecked);

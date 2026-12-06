@@ -7,7 +7,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.Gallery;
 
@@ -111,15 +113,19 @@ internal static class MediaAudioCache
     private sealed record EntryDto(string Sha, long Len, int P, string R);
 
     /// <summary>Null when there is no usable cache. Never throws for file content problems.</summary>
-    internal static MediaAudioMap? Load(string path)
+    internal static MediaAudioMap? Load(string path) => LoadAsync(path, CancellationToken.None).GetAwaiter().GetResult();
+
+    internal static async Task<MediaAudioMap?> LoadAsync(string path, CancellationToken token)
     {
         try
         {
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (stream.Length > MaximumBytes) return null;
-            using GalleryDiskReadStream metered = new(stream, leaveOpen: true);
+            using BudgetedMediaReadStream? budgeted = BudgetedMediaReadStream.ForVerification(stream, token);
+            using GalleryDiskReadStream? metered = budgeted == null ? new(stream, leaveOpen: true) : null;
             // Read straight from the stream: the serializer buffers and validates UTF-8 itself, so the file is never held as bytes and text.
-            Document? document = JsonSerializer.Deserialize<Document>(metered, Options);
+            Document? document = await JsonSerializer.DeserializeAsync<Document>((Stream?)budgeted ?? metered!, Options, token)
+                .ConfigureAwait(false);
             if (document is not { Version: CurrentVersion } || document.Entries == null || document.Entries.Count > EntryCeiling) return null;
             HashSet<string> seen = new(StringComparer.Ordinal);
             List<KeyValuePair<string, MediaAudio>> current = new();
