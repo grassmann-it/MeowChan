@@ -6,7 +6,7 @@ internal static class TagSuggestionCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
-        ("tags.promotion.preview", "Preview tag adoption…", "Tag-Übernahme prüfen …"),
+        ("tags.promotion.preview", "Preview tag adoption…", "Tag-Übernahme prüfen…"),
         ("tags.promotion.origin", "Source / model", "Quelle / Modell"),
         ("tags.promotion.proposal", "Original proposal", "Ursprünglicher Vorschlag"),
         ("tags.promotion.target", "Private target", "Privates Ziel"),

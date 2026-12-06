@@ -235,21 +235,41 @@
                                 <TextBlock Text="{Binding WindowMaterialZonesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialZonesFieldLabel}">
-                                <CheckBox x:Name="WindowMaterialZonesInput" IsChecked="{Binding WindowMaterialTitleBar, Mode=TwoWay}">
-                                    <TextBlock Text="{Binding WindowMaterialTitleBarLabel}" TextWrapping="Wrap" />
-                                </CheckBox>
-                                <CheckBox IsChecked="{Binding WindowMaterialNavigation, Mode=TwoWay}">
-                                    <TextBlock Text="{Binding WindowMaterialNavigationLabel}" TextWrapping="Wrap" />
-                                </CheckBox>
-                                <CheckBox IsChecked="{Binding WindowMaterialDocks, Mode=TwoWay}">
-                                    <TextBlock Text="{Binding WindowMaterialDocksLabel}" TextWrapping="Wrap" />
-                                </CheckBox>
-                                <CheckBox IsChecked="{Binding WindowMaterialPopups, Mode=TwoWay}">
-                                    <TextBlock Text="{Binding WindowMaterialPopupsLabel}" TextWrapping="Wrap" />
-                                </CheckBox>
-                                <CheckBox IsChecked="{Binding WindowMaterialSettingsAndAbout, Mode=TwoWay}">
-                                    <TextBlock Text="{Binding WindowMaterialSettingsAndAboutLabel}" TextWrapping="Wrap" />
-                                </CheckBox>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <TextBlock x:Name="WindowMaterialTitleBarFieldLabel" Text="{Binding WindowMaterialTitleBarLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <ToggleSwitch x:Name="WindowMaterialTitleBarInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  IsChecked="{Binding WindowMaterialTitleBar, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialTitleBarFieldLabel}"
+                                                  AutomationProperties.Name="{Binding WindowMaterialTitleBarLabel}" AutomationProperties.HelpText="{Binding WindowMaterialZonesHint}" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <TextBlock x:Name="WindowMaterialNavigationFieldLabel" Text="{Binding WindowMaterialNavigationLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <ToggleSwitch x:Name="WindowMaterialNavigationInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  IsChecked="{Binding WindowMaterialNavigation, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialNavigationFieldLabel}"
+                                                  AutomationProperties.Name="{Binding WindowMaterialNavigationLabel}" AutomationProperties.HelpText="{Binding WindowMaterialZonesHint}" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <TextBlock x:Name="WindowMaterialDocksFieldLabel" Text="{Binding WindowMaterialDocksLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <ToggleSwitch x:Name="WindowMaterialDocksInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  IsChecked="{Binding WindowMaterialDocks, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialDocksFieldLabel}"
+                                                  AutomationProperties.Name="{Binding WindowMaterialDocksLabel}" AutomationProperties.HelpText="{Binding WindowMaterialZonesHint}" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <TextBlock x:Name="WindowMaterialPopupsFieldLabel" Text="{Binding WindowMaterialPopupsLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <ToggleSwitch x:Name="WindowMaterialPopupsInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  IsChecked="{Binding WindowMaterialPopups, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialPopupsFieldLabel}"
+                                                  AutomationProperties.Name="{Binding WindowMaterialPopupsLabel}" AutomationProperties.HelpText="{Binding WindowMaterialZonesHint}" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <TextBlock x:Name="WindowMaterialSettingsAndAboutFieldLabel" Text="{Binding WindowMaterialSettingsAndAboutLabel}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <ToggleSwitch x:Name="WindowMaterialSettingsAndAboutInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  IsChecked="{Binding WindowMaterialSettingsAndAbout, Mode=TwoWay}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=WindowMaterialSettingsAndAboutFieldLabel}"
+                                                  AutomationProperties.Name="{Binding WindowMaterialSettingsAndAboutLabel}" AutomationProperties.HelpText="{Binding WindowMaterialZonesHint}" />
+                                </Grid>
                             </StackPanel>
                         </Grid>
                     </Border>
