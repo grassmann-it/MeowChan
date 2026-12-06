@@ -1059,6 +1059,7 @@
     "urltext.export.choosing": "Eligiendo un archivo local nuevo… No se sobrescribirán archivos existentes.",
     "urltext.export.writing": "Guardando la URL de página confirmada… La cancelación tras iniciar la escritura se intenta sin garantía; puede quedar un archivo.",
     "urltext.export.canceling": "Cancelación solicitada; esperando el resultado de escritura. Puede quedar un archivo o completarse el guardado.",
+    "urltext.export.cancelingPicker": "Cancelación solicitada; esperando a que se cierre el selector de archivos.",
     "urltext.export.saved": "Archivo de URL de página guardado. No se han verificado la accesibilidad ni la compatibilidad con el programa de destino.",
     "urltext.export.canceled": "Exportación cancelada antes de crear el archivo; no se ha escrito ningún archivo.",
     "urltext.export.partialRetained": "El guardado no se completó. Puede quedar un archivo incompleto; no se eliminó automáticamente. Revise el destino elegido antes de reintentar.",

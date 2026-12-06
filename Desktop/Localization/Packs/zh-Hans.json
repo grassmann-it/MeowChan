@@ -1045,6 +1045,7 @@
     "urltext.export.choosing": "正在选择新的本地文件…不会覆盖现有文件。",
     "urltext.export.writing": "正在保存已确认的页面 URL…写入开始后只能尽力取消；可能会留下文件。",
     "urltext.export.canceling": "已请求取消；正在等待写入结果。可能会留下文件，或保存仍可能完成。",
+    "urltext.export.cancelingPicker": "已请求取消，正在等待文件选择窗口关闭。",
     "urltext.export.saved": "页面 URL 文件已保存。尚未验证页面可访问性和目标程序的支持情况。",
     "urltext.export.canceled": "导出在创建文件前已取消；未写入任何文件。",
     "urltext.export.partialRetained": "保存未完成。可能留下一个不完整的文件；它没有被自动删除。重试前请检查所选目标位置。",

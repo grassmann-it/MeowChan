@@ -3495,6 +3495,7 @@
     "urltext.export.choosing": "Escolhendo um novo arquivo local… Arquivos existentes não serão sobrescritos.",
     "urltext.export.writing": "Salvando a URL da página confirmada… O cancelamento depois do início da gravação é feito da melhor forma possível; um arquivo pode permanecer.",
     "urltext.export.canceling": "Cancelamento solicitado; aguardando o resultado da gravação. Um arquivo pode permanecer ou o salvamento ainda pode ser concluído.",
+    "urltext.export.cancelingPicker": "Cancelamento solicitado; aguardando o fechamento da janela de seleção de arquivo.",
     "urltext.export.saved": "Arquivo de URL da página salvo. A acessibilidade da página e o suporte do programa de destino não foram verificados.",
     "urltext.export.canceled": "Exportação cancelada antes da criação do arquivo; nenhum arquivo foi gravado.",
     "urltext.export.partialRetained": "O salvamento não foi concluído. Um arquivo possivelmente incompleto pode permanecer; ele não foi excluído automaticamente. Verifique o destino escolhido antes de tentar de novo.",

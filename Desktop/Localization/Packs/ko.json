@@ -1045,6 +1045,7 @@
     "urltext.export.choosing": "새 로컬 파일을 선택하는 중… 기존 파일은 덮어쓰지 않습니다.",
     "urltext.export.writing": "확정된 페이지 URL을 저장하는 중… 쓰기가 시작된 뒤의 취소는 최선 노력으로만 처리되며 파일이 남을 수 있습니다.",
     "urltext.export.canceling": "취소가 요청되었습니다. 쓰기 결과를 기다리는 중입니다. 파일이 남거나 저장이 그대로 완료될 수 있습니다.",
+    "urltext.export.cancelingPicker": "취소가 요청되었습니다. 파일 선택 창이 닫히기를 기다리는 중입니다.",
     "urltext.export.saved": "페이지 URL 파일을 저장했습니다. 페이지 접근 가능 여부와 대상 프로그램의 지원 여부는 확인하지 않았습니다.",
     "urltext.export.canceled": "파일을 만들기 전에 내보내기가 취소되어 파일이 기록되지 않았습니다.",
     "urltext.export.partialRetained": "저장이 완료되지 않았습니다. 불완전할 수 있는 파일이 남아 있을 수 있으며 자동으로 삭제되지 않았습니다. 다시 시도하기 전에 선택한 대상을 확인하세요.",
