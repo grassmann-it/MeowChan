@@ -121,9 +121,10 @@
                                        IsVisible="{Binding #SetupSourcesSection.IsVisible}" />
                         </StackPanel>
                     </Expander>
-                    <controls:WorkspaceEmptyState x:Name="SetupEmptyState">
+                    <!-- A-FR: the welcome band is the empty state of the path draft and carries no
+                         action: the auto-focused input is the one focusable entry to fill it. -->
+                    <controls:WorkspaceEmptyState x:Name="SetupEmptyState" IsVisible="False">
                         <TextBlock x:Name="SetupEmptyDescription" Classes="workspace-empty-text" />
-                        <Button x:Name="SetupEmptyAction" HorizontalAlignment="Left" Click="OnEmptyStateFolderFocus" />
                     </controls:WorkspaceEmptyState>
                 </StackPanel>
             </ScrollViewer>
