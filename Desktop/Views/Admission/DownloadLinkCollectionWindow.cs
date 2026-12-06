@@ -84,9 +84,12 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         _draft.TextChanged += (_, _) => RefreshActions();
         _draft.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (!IsReviewShortcut(e)) return;
+            if (!IsReviewShortcut(e) || TextComposition.IsComposing(e.Source)) return;
+            // TextChanged may still be queued after a paste. Resolve availability from the
+            // current draft instead of trusting a possibly stale disabled button.
+            RefreshActions();
             e.Handled = true;
-            if (_review.IsEnabled)
+            if (_review.IsEnabled && _reviewRun == null)
                 OpenActions.Start(() => CollectAsync(() => Task.FromResult(_draft.Text), DownloadLinkOrigin.Editor),
                     "downloads.collectLinks.review");
         }, RoutingStrategies.Tunnel);
