@@ -83,7 +83,7 @@ namespace MeowChan
         }
 
         private static bool IsProviderThumbnail(MediaLibraryEntry entry) =>
-            entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread);
+            entry.BooruPostId != null || BooruMediaIdentity.IsProviderNamespace(entry.Thread);
 
         private bool? AllowsThumbnail(MediaLibraryTile tile, bool waitForProfile)
         {
@@ -94,7 +94,7 @@ namespace MeowChan
             bool Check()
             {
                 MediaContentBoundary boundary = new(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog);
-                return tile.Occurrences.All(entry => !BooruMediaIdentity.IsBooruThread(entry.Thread)
+                return tile.Occurrences.All(entry => !BooruMediaIdentity.IsProviderNamespace(entry.Thread)
                     ? boundary.Allows(entry)
                     : BooruMediaIdentity.TryGetPostKey(entry.Thread, out BooruPostKey post)
                         && boundary.ReasonFor(post) == BooruContentReason.Allowed && boundary.Allows(entry));

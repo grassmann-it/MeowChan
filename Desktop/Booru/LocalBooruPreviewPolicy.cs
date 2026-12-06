@@ -45,7 +45,7 @@ internal sealed class LocalBooruPreviewPolicy
             BooruPreviewTreatment next;
             if (occurrence.BooruPostId != null)
                 next = occurrence.BooruIdentity is { } identity ? For(identity) : BooruPreviewTreatment.Hide;
-            else if (BooruMediaIdentity.IsBooruThread(occurrence.Thread))
+            else if (BooruMediaIdentity.IsProviderNamespace(occurrence.Thread))
                 next = BooruMediaIdentity.TryGetPostKey(occurrence.Thread, out BooruPostKey post)
                     ? For(post) : BooruPreviewTreatment.Hide;
             else continue;

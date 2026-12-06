@@ -37,7 +37,7 @@ internal static class MediaDockRules
 
     /// <summary>Whether the medium belongs to an archived thread whose other media the dock can list.</summary>
     internal static bool HasThread(MediaLibraryEntry? entry) => entry is { IsCatalogMedium: false, BooruPostId: null }
-        && !BooruMediaIdentity.IsBooruThread(entry.Thread);
+        && !BooruMediaIdentity.IsProviderNamespace(entry.Thread);
 
     /// <summary>What the Post tab says for a medium that has no post to show (null when it has one).</summary>
     internal static string? PostEmptyKey(MediaLibraryEntry? entry) => entry == null ? "bottomDock.media.noSelection"

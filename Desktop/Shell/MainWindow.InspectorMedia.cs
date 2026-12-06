@@ -70,11 +70,11 @@ public partial class MainWindow
         InspectorMediaGrid.OpenRequested += OpenInspectorMediaTile;
         InspectorMediaGrid.EnableLargePreview(
             () => !InspectorHidesMedia && InspectorMediaBody.IsVisible
-                && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp) && AllowsInspectorLargePreview(stamp.Thread),
+                && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp) && AllowsInspectorPixels(stamp.Thread),
             () => _config.TileHoverPreview);
         InspectorOpeningMedia.EnableLargePreview(
             () => !InspectorHidesMedia && _inspectorPostStamp is { } stamp
-                && CanActivateInspectorPost(stamp) && AllowsInspectorLargePreview(stamp.Capture.Thread),
+                && CanActivateInspectorPost(stamp) && AllowsInspectorPixels(stamp.Capture.Thread),
             () => _config.TileHoverPreview);
         // MR-04: details opened by keyboard land in the post list. A key dispatch is what makes an opening a keyboard opening (a click on the
         // same button asks for nothing): the window's tunnel handlers see every key first, its last bubble handlers end the dispatch.
@@ -101,10 +101,6 @@ public partial class MainWindow
         InspectorMediaSkeleton.ItemTemplate = new FuncDataTemplate<int>((size, _) =>
             new Border { Classes = { "inspector-preview-tile" }, Width = size, Height = size, Margin = new Avalonia.Thickness(0, 0, 4, 4) });
     }
-
-    private bool AllowsInspectorLargePreview(ResourceId thread) => !BooruMediaIdentity.IsBooruThread(thread)
-        || (BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey post)
-            && _inspectorBooruPreviewPolicy?.For(post) == BooruPreviewTreatment.Show);
 
     private void LocalizeInspectorMedia()
     {
@@ -316,7 +312,7 @@ public partial class MainWindow
         if (_inspectorCountStamp != stamp)
         {
             _inspectorCountStamp = stamp;
-            _inspectorMediaCount = !BooruMediaIdentity.IsBooruThread(snapshot.Id) && !filters.AppliesTo(snapshot.Id)
+            _inspectorMediaCount = !BooruMediaIdentity.IsProviderNamespace(snapshot.Id) && !filters.AppliesTo(snapshot.Id)
                 ? row.CompletedMedia : null;
         }
         RefreshInspectorPreviewHeading();
@@ -353,7 +349,7 @@ public partial class MainWindow
 
     private BooruPreviewTreatment InspectorBooruTreatment(ResourceId thread)
     {
-        if (!BooruMediaIdentity.IsBooruThread(thread)) return BooruPreviewTreatment.Show;
+        if (!BooruMediaIdentity.IsProviderNamespace(thread)) return BooruPreviewTreatment.Show;
         if (!BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey post)
             || _session.TryReadLocalThumbnailBoundary(() => ReadLocalGalleryBoundary().Allows(thread)) != true)
             return BooruPreviewTreatment.Hide;
@@ -521,7 +517,7 @@ public partial class MainWindow
 
     private void RefreshInspectorContentBoundary()
     {
-        if (_inspectorSelectionThread is not { } thread || !BooruMediaIdentity.IsBooruThread(thread)) return;
+        if (_inspectorSelectionThread is not { } thread || !BooruMediaIdentity.IsProviderNamespace(thread)) return;
         InvalidateInspectorPreviews();
     }
 

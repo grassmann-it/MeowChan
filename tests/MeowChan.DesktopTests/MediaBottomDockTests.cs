@@ -68,6 +68,18 @@ public sealed class MediaBottomDockTests : IDisposable
         Assert.Equal("bottomDock.media.noSelection", MediaDockRules.ThreadEmptyKey(null));
     }
 
+    [Fact]
+    public void AReservedProviderNamespaceWithAnInvalidIdentityDoesNotBecomeAnArchivedMedium()
+    {
+        MediaLibraryEntry malformed = Entry("100", "1", 0, 1) with
+        {
+            Thread = new ResourceId("danbooru", "posts", "invalid-post")
+        };
+        Assert.False(MediaDockRules.HasPost(malformed));
+        Assert.False(MediaDockRules.HasThread(malformed));
+        Assert.Equal(0, new MediaDockThreadIndex([malformed]).ThreadCount);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

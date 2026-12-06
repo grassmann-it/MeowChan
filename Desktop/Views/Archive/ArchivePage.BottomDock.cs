@@ -67,7 +67,7 @@ public partial class ArchivePage
     private BooruPreviewTreatment ArchiveDockTreatment()
     {
         if (DockPostFiltersReady?.Invoke() == false || _thread?.Summary.Id is not { } thread) return BooruPreviewTreatment.Hide;
-        if (!BooruMediaIdentity.IsBooruThread(thread)) return BooruPreviewTreatment.Show;
+        if (!BooruMediaIdentity.IsProviderNamespace(thread)) return BooruPreviewTreatment.Show;
         return BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey post)
             ? _archiveDockBooruPolicy?.For(post) ?? BooruPreviewTreatment.Hide
             : BooruPreviewTreatment.Hide;
