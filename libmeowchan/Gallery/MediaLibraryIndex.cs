@@ -171,7 +171,8 @@ internal static class MediaLibraryIndexBuilder
         MediaManifestCache manifests,
         MediaLibrarySnapshot? previous = null, IProgress<MediaLibraryProgress>? progress = null,
         CancellationToken cancellationToken = default, Func<BooruCatalogSnapshot?>? readBooruCatalog = null,
-        Func<Import.ManualImportCatalogSnapshot?>? readImportCatalog = null, Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolderSources = null)
+        Func<Import.ManualImportCatalogSnapshot?>? readImportCatalog = null, Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolderSources = null,
+        Func<ResourceId, bool>? mayRead = null)
     {
         ArgumentNullException.ThrowIfNull(openReader);
         ArgumentNullException.ThrowIfNull(manifests);
@@ -199,6 +200,7 @@ internal static class MediaLibraryIndexBuilder
         foreach (var (summary, pageDirectories) in threads)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (mayRead?.Invoke(summary.Id) == false) continue;
             try
             {
                 IReadOnlyList<string> directories = pageDirectories ?? (await reader!.GetMediaDirectoriesAsync(summary.Id, cancellationToken)
@@ -284,14 +286,15 @@ internal static class MediaLibraryIndexBuilder
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException) { }
             if (booru == null)
             {
-                entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.BooruPostId != null && manifests.MayReuseDirectory(entry.Directory)));
+                if (mayRead == null)
+                    entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.BooruPostId != null && manifests.MayReuseDirectory(entry.Directory)));
                 providerManifests = previous?.ProviderManifests ?? providerManifests;
                 complete = false;
                 warnings.Add("Danbooru: the local catalog could not be read.");
             }
             else
             {
-                BooruMediaProjection.Result projected = await BooruMediaProjection.EntriesAsync(booru, manifests, previous, cancellationToken).ConfigureAwait(false);
+                BooruMediaProjection.Result projected = await BooruMediaProjection.EntriesAsync(booru, manifests, previous, cancellationToken, mayRead).ConfigureAwait(false);
                 entries.AddRange(projected.Entries);
                 providerManifests = projected.Manifests;
                 int unreadable = projected.Unreadable;
@@ -308,7 +311,8 @@ internal static class MediaLibraryIndexBuilder
                 or Import.ManualImportException) { }
             if (imports == null)
             {
-                entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.ImportItemId != null && manifests.MayReuseDirectory(entry.Directory)));
+                if (mayRead == null)
+                    entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.ImportItemId != null && manifests.MayReuseDirectory(entry.Directory)));
                 complete = false;
                 warnings.Add("Imports: the import catalog could not be read.");
             }
@@ -336,8 +340,9 @@ internal static class MediaLibraryIndexBuilder
                 // Only the matching real leaf could refer to a parked file. The shadow catalog
                 // is required to prove which physical directory owns a virtual folder item.
                 var reservations = manifests.Reservations;
-                entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.FolderItemId != null
-                    && (reservations == null || reservations.IsEmpty || entry.Name is { } name && !reservations.ContainsName(name))));
+                if (mayRead == null)
+                    entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.FolderItemId != null
+                        && (reservations == null || reservations.IsEmpty || entry.Name is { } name && !reservations.ContainsName(name))));
                 complete = false;
                 warnings.Add(FolderCatalogWarning);
             }

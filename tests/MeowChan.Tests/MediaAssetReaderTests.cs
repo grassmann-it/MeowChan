@@ -395,6 +395,45 @@ public sealed class MediaAssetReaderTests
     }
 
     [Fact]
+    public async Task BudgetedReadChargesVerificationAndEveryDecoderReadAndRejectsSameLengthReplacement()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        MediaCommitResult result = await CommitAsync(new MediaStore(), Item(board, directory.Path, FirstBytes), FirstBytes);
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(Path.GetDirectoryName(result.Path)!);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        VerifiedFileMemo memo = new();
+        int bytes = 0;
+        Task Reserve(int count, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            bytes += count;
+            return Task.CompletedTask;
+        }
+
+        await using (Stream verified = await manifest.OpenSessionVerifiedReadAsync(asset.AssetId, memo, Reserve, open => open(), CancellationToken.None))
+        {
+            Assert.Equal(FirstBytes.Length, bytes);
+            using BudgetedMediaReadStream decoder = new(verified, Reserve, CancellationToken.None);
+            byte[] copy = new byte[FirstBytes.Length];
+            decoder.ReadExactly(copy);
+            Assert.Equal(FirstBytes, copy);
+            decoder.Seek(0, SeekOrigin.Begin);
+            decoder.ReadExactly(copy);
+            Assert.Equal(3 * FirstBytes.Length, bytes);
+        }
+
+        DateTime time = File.GetLastWriteTimeUtc(asset.Path);
+        string replacement = Path.Combine(Path.GetDirectoryName(asset.Path)!, "replacement.bin");
+        await File.WriteAllBytesAsync(replacement, SecondBytes);
+        File.SetLastWriteTimeUtc(replacement, time);
+        File.Move(replacement, asset.Path, overwrite: true);
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => manifest.OpenSessionVerifiedReadAsync(asset.AssetId, memo, Reserve, open => open(), CancellationToken.None));
+        Assert.Equal(4 * FirstBytes.Length, bytes);
+    }
+
+    [Fact]
     public async Task NewManifestWinsWhenBothNamesExist()
     {
         using TempDirectory directory = new TempDirectory();

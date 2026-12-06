@@ -1,0 +1,122 @@
+using MeowChan.Archive;
+using MeowChan.Gallery;
+using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
+
+namespace MeowChan.Tests;
+
+public sealed class PerceptualHashTests
+{
+    [Theory]
+    [InlineData(0, 0x0000000000000000UL)]
+    [InlineData(1, 0x3CE05615CB98E5E3UL)]
+    [InlineData(2, 0x763D5F04BF0172A4UL)]
+    [InlineData(3, 0x9AF74544A2B556A9UL)]
+    public void PhotoDctV1ReferenceVectors(int pattern, ulong expected)
+    {
+        byte[] luma = new byte[32 * 32];
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++)
+                luma[y * 32 + x] = (byte)(pattern switch
+                {
+                    0 => 200,
+                    1 => 13 * x * x + 17 * y + 3 * x * y + 51,
+                    2 => 9 * x + 23 * y + x * y,
+                    _ => 9 * y + 23 * (31 - x) + y * (31 - x)
+                } & 255);
+        Assert.Equal("photo-dct-v1", PerceptualHash.Algorithm);
+        Assert.Equal(expected, PerceptualHash.Compute(luma));
+    }
+
+    [Fact]
+    public void BoundedRankingScansLargeCatalogWithStableTiesAndInclusiveThreshold()
+    {
+        var source = new MediaLibraryEntry(new ResourceId("test", "g", "42"), "", 1, DateTimeOffset.UnixEpoch, null,
+            null, null, null, null, null, "dir", "id", new string('a', 64), 100, "media", "original", "image.png",
+            SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
+        var high = new PhotoHashKey(new string('f', 64), 100);
+        var candidates = Enumerable.Range(0, 100_000).Reverse().Select(i =>
+            (new PhotoHashKey(i.ToString("x64"), 100),
+                i == 2 ? 0UL : i == 1 ? 3UL : 1UL << 63, source with { Name = i.ToString() }, i == 2 ? 4 : 1));
+        var result = PerceptualHash.Rank(0, 1, 3, candidates.Append((high, 0, source with { Name = "last" }, 1)), CancellationToken.None);
+        Assert.Equal(new[] { "2", "last", "0" }, result.Select(item => item.Entry.Name));
+        Assert.Equal(new[] { 0, 0, 1 }, result.Select(item => item.Distance));
+        Assert.Equal(4, result[0].OccurrenceCount);
+        Assert.Single(PerceptualHash.Rank(0, 64, 1, new[] { (high, ulong.MaxValue, source, 1) }, CancellationToken.None));
+
+        Assert.NotNull(PhotoHashKey.Of(source, 100));
+        Assert.Null(PhotoHashKey.Of(source with { Sha256 = null }, 100));
+        Assert.Null(PhotoHashKey.Of(source with { Length = 101 }, 100));
+        Assert.Null(PhotoHashKey.Of(source with { Historical = true }, 100));
+        Assert.Null(PhotoHashKey.Of(source with { Variant = "preview" }, 100));
+        Assert.Null(PhotoHashKey.Of(source with { Kind = SavedMediaKind.Video }, 100));
+        Assert.Null(PhotoHashKey.Of(source with { Presence = MediaLibraryPresence.Missing }, 100));
+    }
+
+    [Fact]
+    public void OldCacheUpgradesAndOnlyTheExactByteKeyIsReusableAfterRestart()
+    {
+        using TempDirectory profile = new();
+        string path = Path.Combine(profile.Path, PerceptualHashStore.FileName);
+        ExecuteSql(path, "PRAGMA user_version=0; VACUUM");
+        PerceptualHashStore first = new(profile.Path, 8);
+        Assert.True(first.Initialize(CancellationToken.None));
+        PhotoHashKey key = new(new string('a', 64), 123);
+        first.Remember(key, 0xFEDCBA9876543210UL);
+        Assert.Equal(1L, ExecuteSql(path, "PRAGMA user_version"));
+        Assert.Equal("FEDCBA9876543210", ExecuteSql(path, "SELECT hex(hash) FROM photo_hashes"));
+        PerceptualHashStore reopened = new(profile.Path, 8);
+        Assert.True(reopened.Initialize(CancellationToken.None));
+        Assert.Equal(0xFEDCBA9876543210UL, reopened.Hashes[key]);
+        Assert.False(reopened.Hashes.ContainsKey(key with { Length = 124 }));
+        Assert.False(reopened.Hashes.ContainsKey(key with { Sha256 = new string('b', 64) }));
+    }
+
+    [Fact]
+    public void CorruptCacheIsRebuiltButAnUnknownNewerCacheIsPreservedByteForByte()
+    {
+        using TempDirectory profile = new();
+        string path = Path.Combine(profile.Path, PerceptualHashStore.FileName);
+        File.WriteAllBytes(path, new byte[4096]);
+        Assert.True(new PerceptualHashStore(profile.Path, 8).Initialize(CancellationToken.None));
+        Assert.Equal(1L, ExecuteSql(path, "PRAGMA user_version"));
+        ExecuteSql(path, "PRAGMA user_version=9");
+        byte[] future = File.ReadAllBytes(path);
+        Assert.False(new PerceptualHashStore(profile.Path, 8).Initialize(CancellationToken.None));
+        Assert.Equal(future, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void TwoConsumersCannotEachSpendTheSameReadCredit()
+    {
+        TestClock clock = new();
+        LocalMediaReadBudget bucket = new(clock) { MiBPerMinute = 1 };
+        int successes = 0;
+        Parallel.For(0, 2, ignored =>
+        {
+            if (bucket.TryTake(LocalMediaReadBudget.BlockBytes, out _)) Interlocked.Increment(ref successes);
+        });
+        Assert.Equal(1, successes);
+        Assert.False(bucket.TryTake(LocalMediaReadBudget.BlockBytes, out TimeSpan untilBlock));
+        Assert.Equal(TimeSpan.FromSeconds(15), untilBlock);
+        clock.Now += TimeSpan.FromSeconds(15);
+        Assert.True(bucket.TryTake(LocalMediaReadBudget.BlockBytes, out _));
+        Assert.False(bucket.TryTake(1, out _));
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        internal TimeSpan Now;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Now.Ticks;
+    }
+
+    private static object? ExecuteSql(string path, string sql)
+    {
+        using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        return command.ExecuteScalar();
+    }
+}

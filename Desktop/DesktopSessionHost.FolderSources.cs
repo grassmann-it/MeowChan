@@ -112,7 +112,7 @@ internal sealed partial class DesktopSessionHost
                 ObjectDisposedException.ThrowIf(_folderSourcesStopped, this);
                 if (_folderSourceHasher == null)
                 {
-                    _folderSourceHasher = new(catalog);
+                    _folderSourceHasher = new(catalog, readBudget: _localMediaReads);
                     _folderSourceHasher.Hashed += QueueFolderSourcesChanged;
                     _folderSourceHasher.BackgroundDeferred = _backgroundWork.DeferBackgroundWork; // P-096
                 }
@@ -435,7 +435,11 @@ internal sealed partial class DesktopSessionHost
     }
 
     /// <summary>The user did something; background hashing waits until they are idle again.</summary>
-    internal void NoteFolderSourceActivity() => _folderSourceHasher?.NoteActivity();
+    internal void NoteFolderSourceActivity()
+    {
+        _folderSourceHasher?.NoteActivity();
+        Interlocked.Exchange(ref _photoActivity, System.Diagnostics.Stopwatch.GetTimestamp());
+    }
 
     /// <summary>Pauses or resumes the background pass (this session only).</summary>
     internal bool FolderHashingPaused
@@ -444,6 +448,7 @@ internal sealed partial class DesktopSessionHost
         set
         {
             FolderSourceHasher.Paused = value;
+            if (value) DeferPhotoBackground();
             QueueFolderSourcesChanged(immediately: true);
         }
     }

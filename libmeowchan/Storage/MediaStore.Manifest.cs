@@ -212,7 +212,7 @@ public sealed partial class MediaStore
     private static async Task<ManifestRead> ReadManifestAsync(string directory, string fileName,
         CancellationToken cancellationToken, SafeFileHandle? root = null, bool allowRecall = true,
         Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null, bool durable = false, bool storageCheck = false,
-        bool throttle = false)
+        bool throttle = false, Func<Func<FileStream>, FileStream>? guardedOpen = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, fileName);
@@ -223,7 +223,8 @@ public sealed partial class MediaStore
         bool indented;
         try
         {
-            await using FileStream stream = OpenManifestRead(path, root, allowRecall);
+            await using FileStream stream = guardedOpen == null
+                ? OpenManifestRead(path, root, allowRecall) : guardedOpen(() => OpenManifestRead(path, root, allowRecall));
             readHandleIdentity ??= RegularProfileFile.TryGetIdentity;
             RegularProfileFileIdentity? opened = readHandleIdentity(stream);
             RegularProfileFileIdentity? proof = durable && opened != null ? MediaReceiptFile.Capture(stream) : null;

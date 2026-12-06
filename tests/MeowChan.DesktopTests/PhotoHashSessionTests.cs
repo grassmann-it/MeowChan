@@ -1,0 +1,123 @@
+using System.Security.Cryptography;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Updates;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+
+namespace MeowChan.DesktopTests;
+
+public sealed class PhotoHashSessionTests
+{
+    [Fact]
+    public async Task OldProfileDoesNotCreateACacheWithoutOptIn()
+    {
+        using TempDirectory profile = new();
+        new Config { DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = Open(profile.Path);
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        Assert.False(host.Config.PhotoHashEnabled);
+        Assert.False(File.Exists(Path.Combine(profile.Path, PerceptualHashStore.FileName)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AContentChangeRevokesPriorHitsAndCancelsAWaitingOriginalOpen(bool changeRating)
+    {
+        using TempDirectory profile = new();
+        string downloads = Path.Combine(profile.Path, "downloads");
+        new Config
+        {
+            DownloadPath = downloads, SaveUrlsOnExit = false, PhotoHashEnabled = true, BackgroundProfileEnabled = true
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true); // Only foreground search should enter the originals in this fixture.
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+
+        BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog);
+        SetCeiling(changeRating ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit);
+        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
+        await SeedAsync("101", BooruPostClaimRating.General);
+        await SeedAsync("102", changeRating ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit);
+
+        var (entries, _) = await BooruMediaProjection.EntriesAsync(host.ReadBooruCatalog()!, host.OpenMediaManifestAsync);
+        MediaLibraryEntry source = Assert.Single(entries, entry => entry.BooruPostId == "101");
+        MediaLibraryEntry target = Assert.Single(entries, entry => entry.BooruPostId == "102");
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
+        long reserved = 0;
+        host.PhotoReadReservedForTests = count => Interlocked.Add(ref reserved, count);
+        PhotoHashSearchResult visible = await host.FindSimilarPhotosAsync(source, deadline.Token);
+        PhotoHashMatch match = Assert.Single(visible.Matches);
+        Assert.Equal(0, match.Distance);
+        Assert.Equal("102", match.Entry.BooruPostId);
+        long cold = Interlocked.Read(ref reserved);
+        Assert.True(cold > 2 * png.Length); // two SHA verifications plus the decoder's reads
+        PhotoHashSearchResult warm = await host.FindSimilarPhotosAsync(source, deadline.Token);
+        Assert.Equal(0, Assert.Single(warm.Matches).Distance);
+        if (OperatingSystem.IsLinux()) Assert.Equal(cold, Interlocked.Read(ref reserved));
+
+        TaskCompletionSource waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource withdrawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int opens = 0;
+        host.PhotoHashContentChanged += () => withdrawn.TrySetResult();
+        host.BeforePhotoOriginalForTests = async (entry, token) =>
+        {
+            if (entry.BooruPostId != "102") return;
+            waiting.TrySetResult();
+            await release.Task.WaitAsync(token);
+        };
+        host.PhotoOriginalOpenedForTests = entry => { if (entry.BooruPostId == "102") Interlocked.Increment(ref opens); };
+
+        Task<PhotoHashSearchResult> pending = host.FindSimilarPhotosAsync(target, deadline.Token);
+        try
+        {
+            await waiting.Task.WaitAsync(deadline.Token);
+            if (changeRating) SetRating("102", BooruPostClaimRating.Explicit);
+            else SetCeiling(BooruPostClaimRating.General);
+            await withdrawn.Task.WaitAsync(deadline.Token);
+            Assert.NotEqual(visible.ContentGeneration, host.PhotoHashContentGeneration);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+            Assert.Equal(0, Volatile.Read(ref opens));
+        }
+        finally { release.TrySetResult(); }
+
+        PhotoHashSearchResult blocked = await host.FindSimilarPhotosAsync(target, deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, blocked.Status);
+        Assert.Empty(blocked.Matches);
+        PhotoHashSearchResult filtered = await host.FindSimilarPhotosAsync(source, deadline.Token);
+        Assert.Empty(filtered.Matches);
+        Assert.Equal(0, filtered.EligibleCount);
+        Assert.Equal(0, Volatile.Read(ref opens));
+
+        async Task SeedAsync(string id, BooruPostClaimRating rating)
+        {
+            using MemoryStream image = new(png);
+            MediaCommitResult result = await new MediaStore().CommitLocalFileAsync(Path.Combine(downloads, id), "original.png",
+                BooruMediaIdentity.MediaIdentifier(id), "original.png", image, Convert.ToHexStringLower(SHA256.HashData(png)),
+                png.Length, CancellationToken.None);
+            SetRating(id, rating);
+            catalog.LinkLocalAsset("danbooru", id, result.AssetId!, result.Path);
+        }
+
+        void SetRating(string id, BooruPostClaimRating rating) => catalog.UpsertPost(
+            new("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating,
+                RawRating: rating == BooruPostClaimRating.General ? "g" : "e"), DateTimeOffset.UtcNow);
+
+        void SetCeiling(BooruPostClaimRating ceiling)
+        {
+            ProfileLease lease = host.ProfileLeaseForTests;
+            BooruContentProfileStore store = new(lease);
+            using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+            host.LocalMediaContent.Publish(store.SaveAdmitted(new(ceiling, string.Empty, []), store.Load().Revision, writer));
+        }
+    }
+
+    private static DesktopSessionHost Open(string path) => new(path, [],
+        updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+}

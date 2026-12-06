@@ -58,7 +58,7 @@ internal sealed class ApngAnimation : IDisposable
 
     // acTL must occur before IDAT. Seek over the payloads to leave ordinary PNGs on the still-image path.
     // Always restore the position because GalleryImageDecoder may use the same verified handle.
-    internal static bool HasAnimationControl(Stream source, CancellationToken token = default)
+    internal static bool HasAnimationControl(Stream source, CancellationToken token = default, bool includeSingleFrame = false)
     {
         long start = source.Position;
         try
@@ -78,7 +78,7 @@ internal sealed class ApngAnimation : IDisposable
                 {
                     if (length != 8) return false;
                     source.ReadExactly(header);
-                    return U32(header) > 1;
+                    return includeSingleFrame || U32(header) > 1;
                 }
                 if (type.SequenceEqual("IDAT"u8) || type.SequenceEqual("IEND"u8)) return false;
                 source.Seek(length + 4L, SeekOrigin.Current);
