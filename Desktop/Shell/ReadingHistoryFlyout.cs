@@ -68,7 +68,7 @@ internal sealed class ReadingHistoryPanel : StackPanel
 {
     internal const string ListName = "ReadingHistoryFlyoutList";
     private readonly ScrollViewer _scroller;
-    private readonly StackPanel _rows = new() { Spacing = 2 };
+    private readonly StackPanel _rows = new() { Spacing = WorkspaceMetrics.Space2 };
     private readonly Button _showAll;
     private readonly List<Button> _rowButtons = [];
     private string _signature = string.Empty;
@@ -78,7 +78,7 @@ internal sealed class ReadingHistoryPanel : StackPanel
     internal ReadingHistoryPanel()
     {
         Name = "ReadingHistoryFlyoutPanel";
-        Spacing = 4;
+        Spacing = WorkspaceMetrics.Space4;
         MinWidth = ReadingHistoryFlyoutLayout.MinWidth;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
@@ -89,7 +89,7 @@ internal sealed class ReadingHistoryPanel : StackPanel
         };
         Border separator = new()
         {
-            Height = 1, Margin = new Thickness(8, 2), IsHitTestVisible = false,
+            Height = 1, Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space2), IsHitTestVisible = false,
             [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Border")
         };
         _showAll = new Button { Name = "ReadingHistoryShowAll", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
@@ -121,7 +121,9 @@ internal sealed class ReadingHistoryPanel : StackPanel
         _scroller.MaxHeight = ReadingHistoryFlyoutLayout.ListMaxHeight(content.Rows.Count, windowSize.Height);
         AutomationProperties.SetName(_rows, Texts.T("resume.history.menu"));
         string busy = Texts.T("archive.command.busy");
-        string signature = string.Join('|', content.Rows.Select(row => row.Id + ":" + row.Title + ":" + row.Detail)) + "#" + content.CanJump;
+        string emptyText = Texts.T("resume.history.empty");
+        string signature = string.Join('|', content.Rows.Select(row => row.Id + ":" + row.Title + ":" + row.Detail))
+            + "#" + content.CanJump + (content.Rows.Count == 0 ? "#" + emptyText : string.Empty);
         if (signature != _signature)
         {
             _signature = signature;
@@ -129,9 +131,9 @@ internal sealed class ReadingHistoryPanel : StackPanel
             _rowButtons.Clear();
             if (content.Rows.Count == 0)
             {
-                TextBlock note = new() { Text = Texts.T("resume.history.empty"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12, 8) };
-                note.Classes.Add("workspace-meta");
-                _rows.Children.Add(note);
+                WorkspaceEmptyState empty = WorkspaceEmptyState.Create("ReadingHistoryFlyoutEmpty", emptyText);
+                empty.Margin = new Thickness(WorkspaceMetrics.SectionInset, WorkspaceMetrics.Space8);
+                _rows.Children.Add(empty);
             }
             foreach (ReadingHistoryRow row in content.Rows)
             {
@@ -143,11 +145,11 @@ internal sealed class ReadingHistoryPanel : StackPanel
         string all = CommandCatalog.Label(ReadingHistoryMenu.HistoryCommandId);
         _showAll.Content = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 8,
+            Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8,
             Children = { Centered(CommandBindings.Icon(ReadingHistoryMenu.HistoryCommandId)), new TextBlock { Text = all, VerticalAlignment = VerticalAlignment.Center } }
         };
         _showAll.IsEnabled = content.HasHistory;
-        string allTip = content.HasHistory ? all : Texts.T("resume.history.empty");
+        string allTip = content.HasHistory ? all : emptyText;
         AutomationProperties.SetName(_showAll, all);
         ToolTip.SetTip(_showAll, allTip);
         ToolTip.SetShowOnDisabled(_showAll, true);
@@ -161,11 +163,16 @@ internal sealed class ReadingHistoryPanel : StackPanel
 
     private Button CreateRow(ReadingHistoryRow row, string? disabledReason)
     {
-        TextBlock title = new() { Text = row.Title, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+        TextBlock title = new()
+        {
+            Text = row.Title, FontWeight = FontWeight.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap
+        };
         TextBlock detail = new() { Text = row.Detail, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
         detail.Classes.Add("workspace-meta");
-        StackPanel lines = new() { Spacing = 0, VerticalAlignment = VerticalAlignment.Center, Children = { title, detail } };
-        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("20,*"), ColumnSpacing = 8 };
+        detail.Classes.Add("tnum");
+        StackPanel lines = new() { Spacing = WorkspaceMetrics.Space2, VerticalAlignment = VerticalAlignment.Center, Children = { title, detail } };
+        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("20,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
         Control icon = Centered(CommandBindings.Icon(ReadingHistoryMenu.ContinueCommandId));
         layout.Children.Add(icon);
         layout.Children.Add(lines);
@@ -173,7 +180,8 @@ internal sealed class ReadingHistoryPanel : StackPanel
         Button button = new()
         {
             Name = "ReadingHistoryRow", Tag = row.Id, Content = layout, HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 8), IsEnabled = disabledReason == null
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8), IsEnabled = disabledReason == null
         };
         button.Classes.Add("gallery-overflow-item");
         AutomationProperties.SetName(button, row.Title + ", " + row.Detail);

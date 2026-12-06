@@ -106,6 +106,7 @@ public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
             Assert.Equal(Texts.T("diagnostics.noMatch"), empty.Sentence?.Text);
             Button clear = Assert.IsType<Button>(empty.Action);
             Assert.Equal(Texts.T("search.clear"), clear.Content);
+            Assert.DoesNotContain("primary", clear.Classes);
 
             // Live language refresh while filtered empty.
             Texts.SetLanguage("de");
@@ -176,6 +177,36 @@ public sealed class ReadingHistoryAndYtDlpDialogTests : IDisposable
             if (dialog.IsVisible) dialog.Close();
             Dispatcher.UIThread.RunJobs();
         }
+    });
+
+    [Fact]
+    public void ReadingHistoryWindowAndFlyoutShareBodyStrongRowTypographyAndCenteredEmptyState() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        LocalReadingHistoryEntry entry = Entry("4chan", "g", "10042", "10099", "Linux Audio Thread");
+        ListBox list = ReadingHistoryWindow.BuildList([entry], Now, _ => { });
+        Control windowRow = list.ItemTemplate!.Build(entry)!;
+        TextBlock[] windowTexts = windowRow.GetLogicalDescendants().OfType<TextBlock>().ToArray();
+        Assert.Equal(2, windowTexts.Length);
+        Assert.Equal(Avalonia.Media.FontWeight.SemiBold, windowTexts[0].FontWeight);
+        Assert.DoesNotContain("section-title", windowTexts[0].Classes);
+        Assert.Contains("workspace-meta", windowTexts[1].Classes);
+        Assert.Contains("tnum", windowTexts[1].Classes);
+
+        ReadingHistoryPanel panel = new();
+        panel.Refresh(new ReadingHistoryFlyoutContent([], CanJump: true, HasHistory: false), new(800, 600));
+        WorkspaceEmptyState flyoutEmpty = Assert.Single(panel.GetLogicalDescendants().OfType<WorkspaceEmptyState>(), e => e.Name == "ReadingHistoryFlyoutEmpty");
+        Assert.Equal(Texts.T("resume.history.empty"), flyoutEmpty.Sentence?.Text);
+        Assert.Empty(panel.PlaceButtons);
+
+        IReadOnlyList<ReadingHistoryRow> rows = ReadingHistoryMenu.Rows([entry], 10, 50, Now);
+        panel.Refresh(new ReadingHistoryFlyoutContent(rows, CanJump: true, HasHistory: true), new(800, 600));
+        Button rowButton = Assert.Single(panel.PlaceButtons);
+        TextBlock[] flyoutTexts = rowButton.GetLogicalDescendants().OfType<TextBlock>().ToArray();
+        Assert.Equal(2, flyoutTexts.Length);
+        Assert.Equal(Avalonia.Media.FontWeight.SemiBold, flyoutTexts[0].FontWeight);
+        Assert.Contains("workspace-meta", flyoutTexts[1].Classes);
+        Assert.Contains("tnum", flyoutTexts[1].Classes);
     });
 
     [Fact]
