@@ -48,6 +48,7 @@ internal sealed class FolderSourcesPanel : UserControl
     private readonly Button _pause = new() { Name = "FolderSourcesPause" };
     private readonly TextBlock _error = new() { Name = "FolderSourcesError", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private Guid? _confirmRemove;
+    private string? _errorKey;
     private bool _busy, _refreshing, _refreshAgain;
     private IReadOnlyList<FolderSourceView> _views = Array.Empty<FolderSourceView>();
     private FolderSourceActivity? _activity;
@@ -68,17 +69,26 @@ internal sealed class FolderSourcesPanel : UserControl
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_blocked, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
-        Grid toolbar = SettingsRowFactory.Actions(_add, _pause);
-        toolbar.MaxWidth = 280;
-        toolbar.HorizontalAlignment = HorizontalAlignment.Right;
-        toolbar.Classes.Add("workspace-toolbar");
-        Content = new StackPanel { Spacing = 8, Children = { _blocked, _status, _rows, _empty, toolbar, _error } };
+        ToolTip.SetShowOnDisabled(_add, true);
+        WrapPanel toolbar = new()
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Classes = { "workspace-toolbar" },
+            Children = { _add, _pause }
+        };
+        Content = new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { _blocked, _status, _rows, _empty, toolbar, _error } };
         CommandBindings.EnsureIconBeforeText(_add, "folder", wrapLabel: true);
         _add.Click += async (_, _) => await AddAsync();
         _pause.Click += (_, _) =>
         {
+            ClearError();
             try { _services.SetPaused(!_services.GetPaused()); }
-            catch (Exception error) when (error is IOException or InvalidOperationException or ObjectDisposedException) { }
+            catch (IOException error)
+            {
+                FolderSourceErrorText.Log(error, "pause");
+                ShowError(FolderSourceErrorText.Key(error));
+            }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException) { }
             Refresh();
         };
         Texts.Changed += OnLanguageChanged;
@@ -132,6 +142,11 @@ internal sealed class FolderSourcesPanel : UserControl
         _blocked.IsVisible = _blockedError != FolderSourceError.None;
         _blocked.Text = _blocked.IsVisible ? Texts.T(FolderSourceDialog.ErrorKey(_blockedError)) : string.Empty;
         _add.IsEnabled = !_busy && _blockedError == FolderSourceError.None;
+        string? addTip = _blockedError != FolderSourceError.None
+            ? _blocked.Text
+            : _busy ? Texts.T("menu.unavailable.busy") : null;
+        ToolTip.SetTip(_add, addTip);
+        AutomationProperties.SetHelpText(_add, addTip);
         bool paused = false;
         try { paused = _services.GetPaused(); } catch (Exception error) when (error is ObjectDisposedException or InvalidOperationException) { }
         _pause.Content = Texts.T(paused ? "folderSource.section.resume" : "folderSource.section.pause");
@@ -139,11 +154,11 @@ internal sealed class FolderSourcesPanel : UserControl
         if (IconButtons.KeyOf(_pause) != icon) CommandBindings.ShowIconBeforeText(_pause, icon, wrapLabel: true);
         AutomationProperties.SetName(_pause, (string)_pause.Content!);
         _pause.IsVisible = _views.Count > 0;
-        Grid.SetColumnSpan(_add, _pause.IsVisible ? 1 : 2);
         _status.Text = StatusLine(_activity, paused);
         _status.IsVisible = _status.Text.Length > 0;
         _empty.Text = Texts.T("folderSource.section.empty");
         _empty.IsVisible = _views.Count == 0 && _blockedError == FolderSourceError.None;
+        if (_errorKey != null) _error.Text = Texts.T(_errorKey);
         _rows.Children.Clear();
         foreach (FolderSourceView view in _views) _rows.Children.Add(Row(view));
         if (focusAction == null) return;
@@ -183,6 +198,12 @@ internal sealed class FolderSourcesPanel : UserControl
         };
         TextBlock scan = new() { Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, Text = view.Scanning ? Texts.T("folderSource.row.scanning") : ScanText(root) };
         Button rescan = new() { Name = "FolderSourceRescan_" + id, Content = Texts.T("folderSource.row.rescan"), IsEnabled = !_busy && !view.Scanning };
+        ToolTip.SetShowOnDisabled(rescan, true);
+        string? rescanTip = view.Scanning
+            ? Texts.T("folderSource.row.scanning")
+            : _busy ? Texts.T("menu.unavailable.busy") : null;
+        ToolTip.SetTip(rescan, rescanTip);
+        AutomationProperties.SetHelpText(rescan, rescanTip);
         Button rename = new() { Name = "FolderSourceRename_" + id, Content = Texts.T("folderSource.row.rename"), IsEnabled = !_busy };
         // The host serializes removal with scans. Opening the question can happen while a scan is still running.
         Button remove = new() { Name = "FolderSourceRemove_" + id, Content = Texts.T("folderSource.row.remove"), IsEnabled = !_busy };
@@ -258,7 +279,7 @@ internal sealed class FolderSourcesPanel : UserControl
     {
         if (_busy) return;
         _busy = true;
-        _error.IsVisible = false;
+        ClearError();
         Render();
         try { await action(); }
         catch (FolderSourceException error) { ShowError(FolderSourceDialog.ErrorKey(error.Error)); }
@@ -272,8 +293,16 @@ internal sealed class FolderSourcesPanel : UserControl
         finally { _busy = false; Refresh(); }
     }
 
+    private void ClearError()
+    {
+        _errorKey = null;
+        _error.Text = string.Empty;
+        _error.IsVisible = false;
+    }
+
     private void ShowError(string key)
     {
+        _errorKey = key;
         _error.Text = Texts.T(key);
         _error.IsVisible = true;
     }

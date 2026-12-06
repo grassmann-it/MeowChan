@@ -50,6 +50,8 @@ public partial class SourcesPage : UserControl
     internal Func<string, bool, Task<bool>>? SetSourceSiteEnabled { get; set; }
     /// <summary>The "Sources page: watch rows per source" setting; read on every render so a saved change shows on the next visit.</summary>
     internal Func<int>? GetWatchPreviewRows { get; set; }
+    /// <summary>External browser handoff seam (tests); defaults to <see cref="ExternalLauncher.OpenAsync"/>.</summary>
+    internal Func<string, Task>? OpenExternalAddress { get; set; }
     private Action? _openMediaFolders;
     /// <summary>Opens Settings at the media folders group; set by the shell. While it is null the link in the overview stays hidden.</summary>
     internal Action? OpenMediaFolders
@@ -196,23 +198,27 @@ public partial class SourcesPage : UserControl
             if (control is Button button && !button.Classes.Contains("command-icon")) button.Content = Texts.T(key);
         }
         CommandBindings.ApplyLabeled(back, "sources.back", CommandCatalog.Label("sources.back"));
-        overview.Content = Texts.T("sources.overview.title");
+        string overviewLabel = Texts.T("sources.overview.title");
+        overview.Content = overviewLabel;
         CommandBindings.EnsureIconBeforeText(overview, "list");
+        AutomationProperties.SetName(overview, overviewLabel);
+        string overviewTip = IsBusy ? overviewLabel + "\n" + Texts.T("menu.unavailable.busy") : overviewLabel;
+        ToolTip.SetShowOnDisabled(overview, true);
+        ToolTip.SetTip(overview, overviewTip);
+        AutomationProperties.SetHelpText(overview, overviewTip);
         CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceRulesButton")!, "rules.edit-scope", Texts.T("sources.rules"));
         CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceDiagnosticsButton")!, "navigation.diagnostics", Texts.T("sources.diagnostics"));
         Button addToDownloads = this.FindControl<Button>("SourceAddToDownloadsButton")!;
-        CommandBindings.ApplyLabeled(addToDownloads, "input.focus-url", Texts.T("sources.addInDownloads"));
         // The explanation belongs to the hover, not to a sentence on the page; the shortcut stays visible.
-        string addToDownloadsTip = Texts.T("sources.addInDownloadsHint")
-            + (CommandCatalog.ShortcutDisplay("input.focus-url") is string shortcut ? " (" + shortcut + ")" : string.Empty);
-        ToolTip.SetTip(addToDownloads, addToDownloadsTip);
+        CommandBindings.ApplyLabeled(addToDownloads, "input.focus-url", Texts.T("sources.addInDownloads"),
+            tip => tip + "\n" + Texts.T("sources.addInDownloadsHint"));
+        string addToDownloadsTip = ToolTip.GetTip(addToDownloads) as string ?? Texts.T("sources.addInDownloadsHint");
         AutomationProperties.SetHelpText(addToDownloads, addToDownloadsTip);
-        CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceOpenWatchButton")!, "watch.show-in-downloads", Texts.T("diagnostics.openWatch"));
         AutomationProperties.SetName(this.FindControl<Button>("SourcesMediaFoldersLink")!, Texts.T("sources.mediaFoldersLink"));
         Button emptyAdd = this.FindControl<Button>("SourcesEmptyAdd")!;
         string emptyAddHelp = Texts.T("plugins.add.help");
         emptyAdd.Content = PluginsPage.IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, emptyAddHelp); AutomationProperties.SetHelpText(emptyAdd, emptyAddHelp);
-        if (row == null || !details.IsVisible) return;
+        if (row == null || !details.IsVisible) { RefreshWatchSelection(); return; }
         this.FindControl<TextBlock>("SourceHeading")!.Text = row.Name;
         RenderSourceAttention(row);
         RenderSourcePluginBlock();
@@ -221,9 +227,9 @@ public partial class SourcesPage : UserControl
         this.FindControl<TextBlock>("SourceIdentity")!.Text = Texts.T("sources.identity", row.Id, row.Address);
         Button website = this.FindControl<Button>("SourceWebsiteButton")!;
         // The address is in the card and under "Technical details"; the label stays one short verb phrase, the address is the hover and the help text.
-        CommandBindings.ApplyLabeled(website, "location.open-source", Texts.T("sources.website"));
-        ToolTip.SetTip(website, row.Address + (CommandCatalog.ShortcutDisplay("location.open-source") is string websiteShortcut ? " · " + websiteShortcut : string.Empty));
-        AutomationProperties.SetHelpText(website, row.Address);
+        string address = row.Address;
+        CommandBindings.ApplyLabeled(website, "location.open-source", Texts.T("sources.website"),
+            tip => tip + "\n" + address);
         website.IsEnabled = !IsBusy;
         this.FindControl<TextBlock>("SourceHosts")!.Text = Texts.T("sources.hosts", row.Descriptor.SupportedHosts.Count > 0
             ? string.Join(", ", row.Descriptor.SupportedHosts) : Texts.T("sources.unspecified"));
@@ -273,8 +279,12 @@ public partial class SourcesPage : UserControl
         watchList.IsVisible = shownWatches.Count > 0;
         SourceAddToDownloadsButton.IsVisible = SourceOpenWatchButton.IsVisible = !row.IsBooruOnly;
         SourceBooruWatchersButton.IsVisible = row.IsBooruOnly && row.IsActive && row.SupportsBooruWatchers;
-        SourceBooruWatchersButton.IsEnabled = _available && !IsBusy && CanOpenBooruWatchers?.Invoke() == true;
-        CommandBindings.ApplyLabeled(SourceBooruWatchersButton, "navigation.booru", Texts.T("sources.booruWatchers"));
+        bool booruWatchersEnabled = _available && !IsBusy && CanOpenBooruWatchers?.Invoke() == true;
+        SourceBooruWatchersButton.IsEnabled = booruWatchersEnabled;
+        ToolTip.SetShowOnDisabled(SourceBooruWatchersButton, true);
+        string? booruWatchersUnavailable = booruWatchersEnabled ? null : Texts.T("menu.unavailable.target");
+        CommandBindings.ApplyLabeled(SourceBooruWatchersButton, "navigation.booru", Texts.T("sources.booruWatchers"),
+            tip => booruWatchersUnavailable is null ? tip : tip + "\n" + booruWatchersUnavailable);
         Button allWatches = this.FindControl<Button>("SourceAllWatchesButton")!;
         allWatches.IsVisible = row.Watches.Count > shownWatches.Count;
         CommandBindings.ApplyLabeled(allWatches, "navigation.downloads", Texts.T("sources.showAll", row.Watches.Count));
@@ -448,8 +458,16 @@ public partial class SourcesPage : UserControl
 
     private SourceWatchRow? SelectedWatch => this.FindControl<ListBox>("SourceWatchesList")!.SelectedItem as SourceWatchRow;
     private void OnWatchSelectionChanged(object? sender, SelectionChangedEventArgs e) => RefreshWatchSelection();
-    private void RefreshWatchSelection() =>
-        this.FindControl<Button>("SourceOpenWatchButton")!.IsEnabled = _available && !IsBusy && SelectedWatch != null;
+    private void RefreshWatchSelection()
+    {
+        Button openWatch = this.FindControl<Button>("SourceOpenWatchButton")!;
+        bool enabled = _available && !IsBusy && SelectedWatch != null;
+        openWatch.IsEnabled = enabled;
+        ToolTip.SetShowOnDisabled(openWatch, true);
+        string? unavailable = enabled ? null : Texts.T("menu.unavailable.target");
+        CommandBindings.ApplyLabeled(openWatch, "watch.show-in-downloads", Texts.T("diagnostics.openWatch"),
+            tip => unavailable is null ? tip : tip + "\n" + unavailable);
+    }
     // Double click and Enter on a selected row are the same action as the button below the list.
     // Interaction audit: only a double click on a row counts (not on empty list space below the rows).
     private void OnWatchDoubleTapped(object? sender, TappedEventArgs e)
@@ -550,8 +568,12 @@ public partial class SourcesPage : UserControl
     private async void OnWebsiteClick(object? sender, RoutedEventArgs e)
     {
         if (_ended || IsBusy || Selected is not SourceListRow row) return;
-        try { await ExternalLauncher.OpenAsync(row.Address); }
-        catch (Exception exception) { if (!_ended && _selectedId == row.Id) SetActionError(exception.Message); }
+        try { await (OpenExternalAddress ?? ExternalLauncher.OpenAsync)(row.Address); }
+        catch (Exception exception)
+        {
+            Serilog.Log.Warning(exception, "Could not open the source address for {SourceId}.", row.Id);
+            if (!_ended && _selectedId == row.Id) SetActionError(Texts.T("sources.openFailed"));
+        }
     }
     private void OnDiagnosticsClick(object? sender, RoutedEventArgs e) { if (_available && !IsBusy && Selected is SourceListRow row) _openDiagnostics?.Invoke(row.Id); }
     private void OnOpenWatchClick(object? sender, RoutedEventArgs e)

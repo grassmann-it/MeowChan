@@ -65,12 +65,12 @@ internal sealed class FolderSourceDialog : Window
         AutomationProperties.SetLabeledBy(_folder, _folderLabel);
         _cancel.Classes.Add("subtle"); _confirm.Classes.Add("primary");
 
-        Grid folderRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        Grid folderRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         folderRow.Children.Add(_folder); folderRow.Children.Add(_choose); Grid.SetColumn(_choose, 1);
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
         if (renaming == null)
-            body.Children.Add(new StackPanel { Spacing = 4, Children = { _folderLabel, folderRow, _folderHint } });
-        body.Children.Add(new StackPanel { Spacing = 4, Children = { _nameLabel, _name } });
+            body.Children.Add(new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _folderLabel, folderRow, _folderHint } });
+        body.Children.Add(new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { _nameLabel, _name } });
         if (renaming == null) body.Children.Add(_subfolders);
         Border footer = DialogFooter.Build(_confirm, new Control[] { _cancel });
         DialogWindow.Frame(this, DialogFrame.Build(_intro, body, footer, DialogFrame.ErrorStrip(_error, maxHeight: 96)), modal: true, captionName: "FolderSourceChrome");
@@ -201,48 +201,78 @@ internal sealed class FolderSourceDialog : Window
         if (_busy || _closed) return;
         string name = (_name.Text ?? string.Empty).Trim(), folder = (_folder.Text ?? string.Empty).Trim();
         if (name.Length == 0) { ShowError("folderSource.error.name"); _name.Focus(); return; }
-        if (_renaming == null)
+        if (_renaming == null && (folder.Length == 0 || !Path.IsPathFullyQualified(folder)))
         {
-            if (folder.Length == 0 || !Path.IsPathFullyQualified(folder)) { ShowError("folderSource.error.unavailable"); _folder.Focus(); return; }
-            FolderSourceError check;
-            try { check = await Task.Run(() => _services.Check(folder)); }
-            catch (Exception error) when (error is not OutOfMemoryException)
-            {
-                // Folder source diagnostics never name paths: type and codes only (FolderSourceErrorText, W3-15).
-                FolderSourceErrorText.Log(error, "check");
-                if (!_closed) { ShowError(IsExpectedFailure(error) ? FolderSourceErrorText.Key(error) : "folderSource.error.unexpected"); _folder.Focus(); }
-                return;
-            }
-            if (_closed) return;
-            if (check != FolderSourceError.None) { ShowError(ErrorKey(check)); _folder.Focus(); return; }
+            ShowError("folderSource.error.unavailable");
+            _folder.Focus();
+            return;
         }
+        FolderSourceRoot? completed = null;
+        string? errorKey = null;
+        bool focusFolder = false;
+        ClearError();
         SetBusy(true);
         try
         {
-            FolderSourceRoot root = _renaming == null
-                ? await _services.Add(folder, name, _subfolders.IsChecked == true)
-                : await _services.Rename(_renaming.Id, name);
-            Result = root;
-            SetBusy(false);
-            if (!_closed) Close(root);
+            bool proceed = true;
+            if (_renaming == null)
+            {
+                try
+                {
+                    FolderSourceError check = await Task.Run(() => _services.Check(folder));
+                    if (_closed) proceed = false;
+                    else if (check != FolderSourceError.None)
+                    {
+                        errorKey = ErrorKey(check);
+                        focusFolder = true;
+                        proceed = false;
+                    }
+                }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    // Folder source diagnostics never name paths: type and codes only (FolderSourceErrorText, W3-15).
+                    FolderSourceErrorText.Log(error, "check");
+                    errorKey = IsExpectedFailure(error) ? FolderSourceErrorText.Key(error) : "folderSource.error.unexpected";
+                    focusFolder = true;
+                    proceed = false;
+                }
+            }
+            if (proceed && !_closed)
+            {
+                completed = _renaming == null
+                    ? await _services.Add(folder, name, _subfolders.IsChecked == true)
+                    : await _services.Rename(_renaming.Id, name);
+                Result = completed;
+            }
         }
         catch (FolderSourceException error)
         {
             // An expected refusal: the person gets the localized sentence of its reason, the log only the reason.
             Log.Information("A folder source was not {Action}: {Reason}.", _renaming == null ? "added" : "renamed", error.Error);
-            SetBusy(false); if (!_closed) ShowError(ErrorKey(error.Error));
+            errorKey = ErrorKey(error.Error);
         }
         catch (Exception error) when (IsExpectedFailure(error))
         {
             FolderSourceErrorText.Log(error, _renaming == null ? "add" : "rename");
-            SetBusy(false);
-            if (!_closed) ShowError(FolderSourceErrorText.Key(error));
+            errorKey = FolderSourceErrorText.Key(error);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             FolderSourceErrorText.Log(error, _renaming == null ? "add (unexpected)" : "rename (unexpected)");
-            SetBusy(false); if (!_closed) ShowError("folderSource.error.unexpected");
+            errorKey = "folderSource.error.unexpected";
         }
+        finally
+        {
+            SetBusy(false);
+        }
+        if (_closed) return;
+        if (errorKey != null)
+        {
+            ShowError(errorKey);
+            if (focusFolder) _folder.Focus();
+            return;
+        }
+        if (completed != null) Close(completed);
     }
 
     /// <summary>A failure of the folder or its catalog with a fitting sentence; anything else is reported as unexpected.</summary>

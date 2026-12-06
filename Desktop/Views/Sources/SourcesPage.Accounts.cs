@@ -26,10 +26,18 @@ public partial class SourcesPage
             if (scope == null) hint.Text += "\n" + Texts.T("plugins.list.accountActivate");
         }
         manage.IsVisible = hint.IsVisible && scope != null && OpenBooruAccount != null;
-        manage.IsEnabled = !IsBusy && _available;
+        bool manageEnabled = !IsBusy && _available;
+        manage.IsEnabled = manageEnabled;
         manage.Content = Texts.T("plugins.list.accountManage");
         CommandBindings.EnsureIconBeforeText(manage, CommandCatalog.Get("navigation.settings").Icon);
-        AutomationProperties.SetName(manage, Texts.T("plugins.list.accountFor", row.Name));
+        string manageName = Texts.T("plugins.list.accountFor", row.Name);
+        string manageTip = manageEnabled
+            ? manageName
+            : manageName + "\n" + Texts.T(IsBusy ? "menu.unavailable.busy" : "menu.unavailable.target");
+        ToolTip.SetShowOnDisabled(manage, true);
+        ToolTip.SetTip(manage, manageTip);
+        AutomationProperties.SetName(manage, manageName);
+        AutomationProperties.SetHelpText(manage, manageTip);
     }
 
     private void OnSourceAccountClick(object? sender, RoutedEventArgs e)
