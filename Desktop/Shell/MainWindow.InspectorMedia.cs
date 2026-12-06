@@ -391,8 +391,8 @@ public partial class MainWindow
     private void OnInspectorMediaSettingsOpened(object? sender, EventArgs e) =>
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_isClosing && InspectorMediaSettings.Flyout?.IsOpen == true && InspectorPostCount.IsEffectivelyVisible)
-                InspectorPostCount.Focus(NavigationMethod.Tab);
+            if (!_isClosing && InspectorMediaSettings.Flyout?.IsOpen == true && InspectorPreviewPlacementChoice.IsEffectivelyVisible)
+                InspectorPreviewPlacementChoice.Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Loaded);
 
     private void OnInspectorMediaSettingsClosed(object? sender, EventArgs e) =>

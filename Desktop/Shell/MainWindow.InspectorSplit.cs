@@ -60,7 +60,7 @@ public partial class MainWindow
         {
             _inspectorSplitAnnouncementTimer.Stop();
             if (InspectorSplitCurrent is { } entry)
-                InspectorSplitMedia.Announce(Texts.T("detail.postImage", InspectorSplitPosition, InspectorSplitMediaCount)
+                InspectorSplitMedia.Announce(Texts.T("reader.sidebar.position", InspectorSplitPosition, InspectorSplitMediaCount)
                     + " · " + InspectorSplitFileName(entry));
         };
 
