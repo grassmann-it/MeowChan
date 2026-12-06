@@ -103,6 +103,9 @@ internal static class ThemeColorsText
         ThemeImportOrigin.Base16Inferred => "settings.userThemes.importBase16InferredNotice",
         ThemeImportOrigin.Base24 => "settings.userThemes.importBase24Notice",
         ThemeImportOrigin.Base24Inferred => "settings.userThemes.importBase24InferredNotice",
+        ThemeImportOrigin.VsCode => "settings.userThemes.importVsCodeNotice",
+        ThemeImportOrigin.VsCodeInferred => "settings.userThemes.importVsCodeInferredNotice",
+        ThemeImportOrigin.WindowsTerminal => "settings.userThemes.importWindowsTerminalNotice",
         _ => null
     };
 

@@ -10,7 +10,7 @@ using MeowChan.Http;
 
 namespace MeowChan.Desktop.Theming;
 
-internal enum ThemeFileError { Invalid, UnsupportedVersion, TooLarge }
+internal enum ThemeFileError { Invalid, UnsupportedVersion, TooLarge, SchemeChoiceRequired }
 
 internal sealed class ThemeFileException(ThemeFileError reason) : Exception(reason.ToString())
 {
@@ -34,22 +34,79 @@ internal static class ThemeFile
     internal static Task<ThemeFileData> ReadAsync(Stream source, CancellationToken cancellationToken = default) =>
         ReadAsync(source, fileName: null, cancellationToken);
 
-    internal static async Task<ThemeFileData> ReadAsync(Stream source, string? fileName, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Reads a theme file. MeowChan's own <c>.theme.json</c>, KDE <c>.colors</c> and Base16/Base24 <c>.yaml</c> keep the fixed
+    /// <see cref="MaximumBytes"/>; a foreign JSON file (VS Code, Windows Terminal) may be as large as <paramref name="foreignLimitKiB"/>
+    /// (the "foreign theme file" setting). A file with several color schemes asks <paramref name="selectScheme"/>.
+    /// </summary>
+    internal static async Task<ThemeFileData> ReadAsync(Stream source, string? fileName, CancellationToken cancellationToken = default,
+        int foreignLimitKiB = Config.ForeignThemeFileKiBDefault, ThemeSchemeSelector? selectScheme = null)
     {
-        // Read one byte past the limit so the same bound applies to portal and other non-seekable streams.
+        string? extension = Path.GetExtension(fileName)?.ToLowerInvariant();
+        bool fixedFormat = extension is ".colors" or ".yaml" or ".yml";
+        int foreignLimit = Math.Max(MaximumBytes,
+            Math.Clamp(foreignLimitKiB, Config.ForeignThemeFileKiBMinimum, Config.ForeignThemeFileKiBMaximum) * 1024);
+        // Read one byte past the fixed bound first so the same bound applies to portal and other non-seekable streams.
         var buffer = new byte[MaximumBytes + 1];
         int length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken)
             .ConfigureAwait(false);
-        if (length > 0 && source is FileStream)
-            Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, length);
-        if (length > MaximumBytes) throw new ThemeFileException(ThemeFileError.TooLarge);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Path.GetExtension(fileName)?.ToLowerInvariant() switch
+        if (length > MaximumBytes)
         {
-            ".colors" => ExternalThemeFile.ReadKde(buffer.AsSpan(0, length), fileName!),
-            ".yaml" or ".yml" => ExternalThemeFile.ReadBase16(buffer.AsSpan(0, length)),
-            _ => Parse(buffer.AsMemory(0, length))
-        };
+            // Only a foreign JSON document may be larger. MeowChan's own format (it names itself near the start) stays at the fixed bound.
+            if (fixedFormat || StartsAsNativeTheme(buffer))
+            {
+                Meter(source, length);
+                throw new ThemeFileException(ThemeFileError.TooLarge);
+            }
+            Array.Resize(ref buffer, foreignLimit + 1);
+            length += await source.ReadAtLeastAsync(buffer.AsMemory(length), buffer.Length - length, throwOnEndOfStream: false, cancellationToken)
+                .ConfigureAwait(false);
+            if (length > foreignLimit)
+            {
+                Meter(source, length);
+                throw new ThemeFileException(ThemeFileError.TooLarge);
+            }
+        }
+        Meter(source, length);
+        cancellationToken.ThrowIfCancellationRequested();
+        switch (extension)
+        {
+            case ".colors":
+                return ExternalThemeFile.ReadKde(buffer.AsSpan(0, length), fileName!);
+            case ".yaml" or ".yml":
+                return ExternalThemeFile.ReadBase16(buffer.AsSpan(0, length));
+        }
+
+        // The content decides, not the name: a document with a "format" member is MeowChan's own strict format and keeps its 32 KiB bound.
+        ThemeFileData? foreign = await ExternalJsonThemes.ReadAsync(buffer.AsMemory(0, length), fileName, selectScheme, cancellationToken)
+            .ConfigureAwait(false);
+        if (foreign != null) return foreign;
+        if (length > MaximumBytes) throw new ThemeFileException(ThemeFileError.TooLarge);
+        return Parse(buffer.AsMemory(0, length));
+    }
+
+    private static void Meter(Stream source, int bytes)
+    {
+        if (bytes > 0 && source is FileStream)
+            Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes);
+    }
+
+    // True when the top-level object of the (possibly cut off) document has a "format" member, as MeowChan's own files do.
+    private static bool StartsAsNativeTheme(ReadOnlySpan<byte> prefix)
+    {
+        if (prefix.StartsWith("\uFEFF"u8)) prefix = prefix[3..];
+        var reader = new Utf8JsonReader(prefix, isFinalBlock: false, new JsonReaderState(new JsonReaderOptions
+        {
+            CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true, MaxDepth = ExternalJsonThemes.MaximumDepth
+        }));
+        try
+        {
+            while (reader.Read())
+                if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 1 && reader.ValueTextEquals("format"u8))
+                    return true;
+        }
+        catch (JsonException) { }
+        return false;
     }
 
     internal static byte[] Serialize(UserTheme theme)

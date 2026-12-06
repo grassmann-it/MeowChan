@@ -8,7 +8,7 @@ using System.Text.Json;
 
 namespace MeowChan.Desktop.Theming;
 
-internal enum ThemeImportOrigin { Kde, Base16, Base16Inferred, Base24, Base24Inferred }
+internal enum ThemeImportOrigin { Kde, Base16, Base16Inferred, Base24, Base24Inferred, VsCode, VsCodeInferred, WindowsTerminal }
 
 internal static class ExternalThemeFile
 {
@@ -461,11 +461,11 @@ internal static class ExternalThemeFile
     private static ThemeTokenTheme InferBase(Dictionary<string, string?> values) =>
         InferBase(values["Workspace.Background"]!, values["Workspace.Text"]!);
 
-    private static ThemeTokenTheme InferBase(string backgroundHex, string textHex) =>
+    internal static ThemeTokenTheme InferBase(string backgroundHex, string textHex) =>
         ContrastRules.Luminance(backgroundHex) < ContrastRules.Luminance(textHex)
             ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
 
-    private static ThemeFileData Create(
+    internal static ThemeFileData Create(
         string? name,
         Dictionary<string, string?> values,
         ThemeTokenTheme variant,

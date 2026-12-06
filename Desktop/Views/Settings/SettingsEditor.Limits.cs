@@ -174,6 +174,9 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.SkiaFontCacheMiB), "budgets.skiaFontCacheMiB",
             Config.SkiaFontCacheMiBDefault, Config.SkiaFontCacheMiBMinimum, Config.SkiaFontCacheMiBMaximum,
             config => config.SkiaFontCacheMiB, (config, value) => config.SkiaFontCacheMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.ForeignThemeFileKiB), "budgets.foreignThemeFileKiB",
+            Config.ForeignThemeFileKiBDefault, Config.ForeignThemeFileKiBMinimum, Config.ForeignThemeFileKiBMaximum,
+            config => config.ForeignThemeFileKiB, (config, value) => config.ForeignThemeFileKiB = value, "settings.unitKiB");
         AddCatalogLimitRow(nameof(Config.CompletionScanTrayMilliseconds), "budgets.completionScanTrayMilliseconds",
             Registry.CompletionScanTrayMillisecondsDefault, Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum,
             config => config.CompletionScanTrayMilliseconds, (config, value) => config.CompletionScanTrayMilliseconds = value, "settings.unitMilliseconds");

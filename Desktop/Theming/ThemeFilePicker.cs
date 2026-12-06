@@ -14,7 +14,8 @@ internal sealed class ThemeExportUnsafeTargetException : IOException { }
 internal static class ThemeFilePicker
 {
     internal static async Task<ThemeFileData?> ImportAsync(IStorageProvider provider, string title, string filterName,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, int foreignLimitKiB = Config.ForeignThemeFileKiBDefault,
+        ThemeSchemeSelector? selectScheme = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!provider.CanOpen) throw new NotSupportedException();
@@ -22,7 +23,7 @@ internal static class ThemeFilePicker
         {
             Title = title,
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType(filterName) { Patterns = ["*.json", "*.colors", "*.yaml", "*.yml"] }]
+            FileTypeFilter = [new FilePickerFileType(filterName) { Patterns = ["*.json", "*.jsonc", "*.colors", "*.yaml", "*.yml"] }]
         });
         if (files.Count == 0) return null;
 
@@ -34,7 +35,7 @@ internal static class ThemeFilePicker
                 cancellationToken.ThrowIfCancellationRequested();
                 if (files.Count != 1) throw new ThemeFileException(ThemeFileError.Invalid);
                 await using Stream stream = await files[0].OpenReadAsync().ConfigureAwait(false);
-                return await ThemeFile.ReadAsync(stream, files[0].Name, cancellationToken).ConfigureAwait(false);
+                return await ThemeFile.ReadAsync(stream, files[0].Name, cancellationToken, foreignLimitKiB, selectScheme).ConfigureAwait(false);
             }
             finally
             {
