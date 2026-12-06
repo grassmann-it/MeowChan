@@ -8,6 +8,7 @@ using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Downloader;
 using MeowChan.FolderSources;
+using MeowChan.Http;
 using MeowChan.Storage;
 using MeowChan.Tags;
 using Microsoft.Data.Sqlite;
@@ -197,13 +198,21 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             try
             {
                 using FileStream file = RegularProfileFile.OpenRead(path);
-                using StreamReader reader = new(file, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-                using JsonDocument document = JsonDocument.Parse(reader.ReadToEnd());
-                JsonElement settings = document.RootElement;
-                if (settings.ValueKind != JsonValueKind.Object) continue;
-                hasSettings = true;
-                if (settings.TryGetProperty("DownloadPath", out JsonElement value)) values.Add(name, value.Clone());
-                else useLegacyDefault = true;
+                try
+                {
+                    using StreamReader reader = new(file, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+                    using JsonDocument document = JsonDocument.Parse(reader.ReadToEnd());
+                    JsonElement settings = document.RootElement;
+                    if (settings.ValueKind != JsonValueKind.Object) continue;
+                    hasSettings = true;
+                    if (settings.TryGetProperty("DownloadPath", out JsonElement value)) values.Add(name, value.Clone());
+                    else useLegacyDefault = true;
+                }
+                finally
+                {
+                    long read = file.Position;
+                    if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+                }
             }
             catch (FileNotFoundException) { }
             catch (JsonException) { } // The settings store owns recovery of unreadable documents.
@@ -283,35 +292,46 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 return;
             }
             using FileStream file = RegularProfileFile.OpenRead(path);
-            bool detectEncoding = name == "saved_urls.json";
-            if (!detectEncoding && ProfileManifest.HasUtf8Bom(file))
-                file.Position = System.Text.Encoding.UTF8.Preamble.Length;
             using var bounded = name == BooruCatalogStore.FileName ? new ProfileBooruCatalogReadStream(file) : null;
-            using StreamReader? reader = detectEncoding ? new StreamReader(file, System.Text.Encoding.UTF8,
-                detectEncodingFromByteOrderMarks: true) : null;
-            using JsonDocument document = reader is null
-                ? JsonDocument.Parse(bounded ?? (Stream)file) : JsonDocument.Parse(reader.ReadToEnd());
-            JsonElement root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return;
-
-            if (name == "saved_urls.json")
+            try
             {
-                if ((root.TryGetProperty("DownloadDirectories", out JsonElement assignments)
-                    || root.TryGetProperty("downloadDirectories", out assignments)) && assignments.ValueKind == JsonValueKind.Object)
-                    foreach (JsonProperty assignment in assignments.EnumerateObject()) AddRoot(assignment.Value);
-                return;
-            }
+                bool detectEncoding = name == "saved_urls.json";
+                if (!detectEncoding && ProfileManifest.HasUtf8Bom(file))
+                    file.Position = System.Text.Encoding.UTF8.Preamble.Length;
+                using StreamReader? reader = detectEncoding ? new StreamReader(file, System.Text.Encoding.UTF8,
+                    detectEncodingFromByteOrderMarks: true, leaveOpen: true) : null;
+                using JsonDocument document = reader is null
+                    ? JsonDocument.Parse(bounded ?? (Stream)file) : JsonDocument.Parse(reader.ReadToEnd());
+                JsonElement root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) return;
 
-            var (collection, field) = PathField(name);
-            if (collection is not null && root.TryGetProperty(collection, out JsonElement rows) && rows.ValueKind == JsonValueKind.Array)
-                foreach (JsonElement row in rows.EnumerateArray())
+                if (name == "saved_urls.json")
                 {
-                    if (row.ValueKind != JsonValueKind.Object) continue;
-                    if (row.TryGetProperty(field!, out JsonElement value)) AddRoot(value);
-                    // Bound originals can outlive both copies of the configured download path.
-                    if (name == BooruCatalogStore.FileName && row.TryGetProperty(OriginalOutputRoot, out JsonElement outputRoot))
-                        AddRoot(outputRoot);
+                    if ((root.TryGetProperty("DownloadDirectories", out JsonElement assignments)
+                        || root.TryGetProperty("downloadDirectories", out assignments)) && assignments.ValueKind == JsonValueKind.Object)
+                        foreach (JsonProperty assignment in assignments.EnumerateObject()) AddRoot(assignment.Value);
+                    return;
                 }
+
+                var (collection, field) = PathField(name);
+                if (collection is not null && root.TryGetProperty(collection, out JsonElement rows) && rows.ValueKind == JsonValueKind.Array)
+                    foreach (JsonElement row in rows.EnumerateArray())
+                    {
+                        if (row.ValueKind != JsonValueKind.Object) continue;
+                        if (row.TryGetProperty(field!, out JsonElement value)) AddRoot(value);
+                        // Bound originals can outlive both copies of the configured download path.
+                        if (name == BooruCatalogStore.FileName && row.TryGetProperty(OriginalOutputRoot, out JsonElement outputRoot))
+                            AddRoot(outputRoot);
+                    }
+            }
+            finally
+            {
+                if (bounded is null)
+                {
+                    long read = file.Position;
+                    if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+                }
+            }
         }
         catch (FileNotFoundException) { }
         catch (JsonException) { } // The store owns document recovery.
@@ -375,12 +395,23 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             }
             using FileStream file = RegularProfileFile.OpenRead(path);
             using var bounded = name == BooruCatalogStore.FileName ? new ProfileBooruCatalogReadStream(file) : null;
-            Stream contents = bounded ?? (Stream)file;
-            bool detectEncoding = name is "settings.json" or "saved_urls.json";
-            if (!detectEncoding && !(readUtf8Bom && name is ("booru-catalog.json" or "private-tags.json" or "local-imports.json")
-                && ProfileManifest.HasUtf8Bom(file))) return JsonNode.Parse(contents);
-            using StreamReader reader = new(contents, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
-            return JsonNode.Parse(reader.ReadToEnd());
+            try
+            {
+                Stream contents = bounded ?? (Stream)file;
+                bool detectEncoding = name is "settings.json" or "saved_urls.json";
+                if (!detectEncoding && !(readUtf8Bom && name is ("booru-catalog.json" or "private-tags.json" or "local-imports.json")
+                    && ProfileManifest.HasUtf8Bom(file))) return JsonNode.Parse(contents);
+                using StreamReader reader = new(contents, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding, leaveOpen: true);
+                return JsonNode.Parse(reader.ReadToEnd());
+            }
+            finally
+            {
+                if (bounded is null)
+                {
+                    long read = file.Position;
+                    if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+                }
+            }
         }
         catch (FileNotFoundException) { return null; }
         catch (InvalidDataException) when (name == MediaPersonStore.FileName) { return null; }
@@ -470,8 +501,12 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         JsonNode? metadata;
         try
         {
-            string? text = RegularProfileFile.ReadBoundedText(path, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
-            if (text is null) return;
+            byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
+            if (bytes is null) return;
+            if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+            using MemoryStream input = new(bytes, writable: false);
+            using StreamReader reader = new(input, System.Text.Encoding.UTF8);
+            string text = reader.ReadToEnd();
             using JsonDocument parsed = JsonDocument.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false });
             metadata = JsonNode.Parse(parsed.RootElement.GetRawText());
         }

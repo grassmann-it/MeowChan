@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Persistence;
 
@@ -162,7 +163,16 @@ internal sealed class ReaderGroupStore
 
     private static string HashFile(string path)
     {
-        try { using FileStream stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)); }
+        try
+        {
+            using FileStream stream = File.OpenRead(path);
+            try { return Convert.ToHexString(SHA256.HashData(stream)); }
+            finally
+            {
+                long read = stream.Position;
+                if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+            }
+        }
         catch (FileNotFoundException) { return "missing"; }
     }
 
@@ -176,6 +186,7 @@ internal sealed class ReaderGroupStore
             if (stream.Length > ReaderGroupsValidation.MaximumBytes) throw new InvalidDataException("Reader groups exceed the 16 MiB file limit.");
             bytes = new byte[checked((int)stream.Length)];
             stream.ReadExactly(bytes);
+            if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
         }
         catch (FileNotFoundException) { return null; }
         // The system messages of these failures name the full profile path; keep the type, drop the path.

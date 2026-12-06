@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Http;
 
 namespace MeowChan.Persistence;
 
@@ -384,7 +385,12 @@ internal sealed class PostFilterStore
         try
         {
             using FileStream stream = Open(path);
-            return Convert.ToHexString(SHA256.HashData(stream));
+            try { return Convert.ToHexString(SHA256.HashData(stream)); }
+            finally
+            {
+                long read = stream.Position;
+                if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+            }
         }
         catch (FileNotFoundException) { return "missing"; }
     }
@@ -404,9 +410,11 @@ internal sealed class PostFilterStore
         if (stream.Length > MaximumFileBytes) throw new InvalidDataException("Post filters exceed 32 MiB.");
         using MemoryStream contents = new();
         byte[] chunk = new byte[64 * 1024];
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         int read;
         while ((read = stream.Read(chunk)) != 0)
         {
+            Interlocked.Add(ref counters.DiskRead, read);
             if (contents.Length + read > MaximumFileBytes) throw new InvalidDataException("Post filters exceed 32 MiB.");
             contents.Write(chunk, 0, read);
         }

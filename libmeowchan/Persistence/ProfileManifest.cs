@@ -9,6 +9,7 @@ using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.FolderSources;
+using MeowChan.Http;
 using MeowChan.Import;
 using MeowChan.Tags;
 using Microsoft.Data.Sqlite;
@@ -63,8 +64,13 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
 
     internal static ProfileManifest? Read(string directory)
     {
-        string? contents = RegularProfileFile.ReadBoundedText(Path.Combine(directory, FileName), 1024 * 1024);
-        if (contents is null) return null;
+        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(Path.Combine(directory, FileName), 1024 * 1024);
+        if (bytes is null) return null;
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+        string contents;
+        using (MemoryStream input = new(bytes, writable: false))
+        using (StreamReader reader = new(input, Encoding.UTF8))
+            contents = reader.ReadToEnd();
         ProfileManifest? manifest;
         try { manifest = JsonSerializer.Deserialize<ProfileManifest>(contents, Json); }
         catch (JsonException error) { throw new InvalidDataException("The profile manifest is damaged.", error); }
@@ -257,24 +263,32 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
                     throw new InvalidDataException($"The profile file '{name}' has an invalid format marker.");
                 return inspection.Version;
             }
-            bool detectEncoding = primary is "settings.json" or "saved_urls.json";
-            bool readUtf8Bom = primary.ToLowerInvariant() is ("private-tags.json" or "local-imports.json" or "booru-search-tabs.json")
-                && HasUtf8Bom(stream);
-            using StreamReader reader = new(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
-            using JsonDocument contents = detectEncoding || readUtf8Bom
-                ? JsonDocument.Parse(reader.ReadToEnd()) : JsonDocument.Parse(stream);
-            JsonElement root = contents.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return null;
-            int? result = null;
-            foreach (JsonProperty property in root.EnumerateObject())
+            try
             {
-                if (!property.Name.Equals("version", StringComparison.OrdinalIgnoreCase)
-                    && !property.Name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase)) continue;
-                if (result is not null || property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out int value))
-                    throw new InvalidDataException($"The profile file '{Path.GetFileName(path)}' has an invalid format marker.");
-                result = value;
+                bool detectEncoding = primary is "settings.json" or "saved_urls.json";
+                bool readUtf8Bom = primary.ToLowerInvariant() is ("private-tags.json" or "local-imports.json" or "booru-search-tabs.json")
+                    && HasUtf8Bom(stream);
+                using StreamReader reader = new(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding, leaveOpen: true);
+                using JsonDocument contents = detectEncoding || readUtf8Bom
+                    ? JsonDocument.Parse(reader.ReadToEnd()) : JsonDocument.Parse(stream);
+                JsonElement root = contents.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) return null;
+                int? result = null;
+                foreach (JsonProperty property in root.EnumerateObject())
+                {
+                    if (!property.Name.Equals("version", StringComparison.OrdinalIgnoreCase)
+                        && !property.Name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (result is not null || property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out int value))
+                        throw new InvalidDataException($"The profile file '{Path.GetFileName(path)}' has an invalid format marker.");
+                    result = value;
+                }
+                return result;
             }
-            return result;
+            finally
+            {
+                long read = stream.Position;
+                if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+            }
         }
         catch (JsonException) { return null; }
         catch (Exception error) when (optionalTabs && error is IOException or UnauthorizedAccessException
@@ -383,6 +397,7 @@ internal sealed class ProfileBooruCatalogReadStream : Stream
     public override int Read(Span<byte> buffer)
     {
         int read = _file.Read(buffer[..Math.Min(buffer.Length, _remaining + 1)]);
+        if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
         CheckLength(BooruCatalogStore.MaximumDocumentBytes - _remaining + (long)read);
         _remaining -= read;
         return read;
