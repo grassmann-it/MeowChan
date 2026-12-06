@@ -411,7 +411,7 @@ internal static class PerformanceMinuteFormatter
     internal const string MinutePrefix = "PERF_MINUTE";
     internal const string SessionPrefix = "PERF_SESSION";
 
-    internal const string TsvHeader =
+    internal const string LegacyTsvHeader =
         "zeit\tuptime_s\tkind\telapsed_s"
         + "\trecheck_files\trecheck_mib\tlegacy_files\tlegacy_mib\tfirst_checks"
         + "\tcaptures\tcapture_read_mib\tcapture_write_mib"
@@ -422,8 +422,9 @@ internal static class PerformanceMinuteFormatter
         + "\tproc_rss_mib\tproc_cpu_pct\tproc_threads\ttp_threads\ttp_queue"
         + "\tworkers\tworker_slots\tworker_rss_mib\tworker_cpu_ms\tworker_temp_mib\tworker_calls\tworker_err\tworker_starts"
         + "\tdiag_events\tdiag_proj_count\tdiag_proj_ms\tdiag_work_cache_count\tdiag_work_cache_ms"
-        + "\tdiag_work_sql_count\tdiag_work_sql_ms\tdiag_queue_count\tdiag_queue_ms\tdiag_hashes\tdiag_manifests\tdiag_top"
-        + "\tproc_disk_read_mib\tdisk_read_unattributed_mib\tproc_disk_read_source";
+        + "\tdiag_work_sql_count\tdiag_work_sql_ms\tdiag_queue_count\tdiag_queue_ms\tdiag_hashes\tdiag_manifests\tdiag_top";
+
+    internal const string TsvHeader = LegacyTsvHeader + "\tproc_disk_read_mib\tdisk_read_unattributed_mib\tproc_disk_read_source";
 
     /// <summary>Compact binary unit token with no embedded space (e.g. <c>0B</c>, <c>512KiB</c>, <c>64.0MiB</c>, <c>1.5GiB</c>).</summary>
     internal static string FormatSize(long bytes) =>
@@ -517,6 +518,7 @@ internal static class PerformanceMinuteFormatter
 
 /// <summary>
 /// Appends unified TSV rows to <c>MEOWCHAN_PERF_MINUTES_FILE</c> on demand without holding an open file handle.
+/// Continues legacy 63-column logs in a sibling file with the current schema.
 /// Refuses relative paths and symlinks/reparse points; I/O failures never throw into the host session.
 /// </summary>
 internal static class PerformanceMinuteFileWriter
@@ -533,31 +535,12 @@ internal static class PerformanceMinuteFileWriter
                 error = new ArgumentException("Performance minute TSV path must be fully qualified.", nameof(path));
                 return false;
             }
-            FileInfo existing = new(path);
-            if (existing.LinkTarget != null || (existing.Exists && (existing.Attributes & FileAttributes.ReparsePoint) != 0))
+            if (!TryAppendToFile(path, row, allowLegacy: true))
             {
-                error = new IOException("Refusing to append performance minute TSV to a symbolic link.");
-                return false;
+                string extension = Path.GetExtension(path);
+                string schemaPath = path[..(path.Length - extension.Length)] + ".schema-66" + extension;
+                TryAppendToFile(schemaPath, row, allowLegacy: false);
             }
-            if (Path.GetDirectoryName(path) is { Length: > 0 } directory)
-                Directory.CreateDirectory(directory);
-
-            using FileStream stream = new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
-            bool writeHeader = stream.Length == 0;
-            if (!writeHeader)
-            {
-                using StreamReader reader = new(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-                Span<char> header = stackalloc char[PerformanceMinuteFormatter.TsvHeader.Length];
-                if (reader.ReadBlock(header) != header.Length || !header.SequenceEqual(PerformanceMinuteFormatter.TsvHeader.AsSpan())
-                    || reader.Read() is not ('\n' or '\r'))
-                    throw new IOException("Performance TSV schema does not match; use a new file.");
-            }
-            stream.Seek(0, SeekOrigin.End);
-            using StreamWriter writer = new(stream, Utf8NoBom, bufferSize: 4096, leaveOpen: true);
-            writer.NewLine = "\n";
-            if (writeHeader) writer.WriteLine(PerformanceMinuteFormatter.TsvHeader);
-            writer.WriteLine(row);
-            writer.Flush();
             return true;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException
@@ -566,5 +549,38 @@ internal static class PerformanceMinuteFileWriter
             error = failure;
             return false;
         }
+    }
+
+    // Returns false only for an exact legacy header at the configured path. All other failures throw.
+    private static bool TryAppendToFile(string path, string row, bool allowLegacy)
+    {
+        FileInfo existing = new(path);
+        if (existing.LinkTarget != null || (existing.Exists && (existing.Attributes & FileAttributes.ReparsePoint) != 0))
+            throw new IOException("Refusing to append performance minute TSV to a symbolic link.");
+        if (Path.GetDirectoryName(path) is { Length: > 0 } directory)
+            Directory.CreateDirectory(directory);
+
+        using FileStream stream = new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+        bool writeHeader = stream.Length == 0;
+        if (!writeHeader)
+        {
+            using StreamReader reader = new(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            Span<char> header = stackalloc char[PerformanceMinuteFormatter.TsvHeader.Length];
+            int count = reader.ReadBlock(header);
+            ReadOnlySpan<char> legacy = PerformanceMinuteFormatter.LegacyTsvHeader.AsSpan();
+            if (allowLegacy && count > legacy.Length && header[..legacy.Length].SequenceEqual(legacy)
+                && header[legacy.Length] is '\n' or '\r')
+                return false;
+            if (count != header.Length || !header.SequenceEqual(PerformanceMinuteFormatter.TsvHeader.AsSpan())
+                || reader.Read() is not ('\n' or '\r'))
+                throw new IOException("Performance TSV schema does not match; use a new file.");
+        }
+        stream.Seek(0, SeekOrigin.End);
+        using StreamWriter writer = new(stream, Utf8NoBom, bufferSize: 4096, leaveOpen: true);
+        writer.NewLine = "\n";
+        if (writeHeader) writer.WriteLine(PerformanceMinuteFormatter.TsvHeader);
+        writer.WriteLine(row);
+        writer.Flush();
+        return true;
     }
 }

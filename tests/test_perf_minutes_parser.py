@@ -65,10 +65,13 @@ SAMPLE_LOG_LINES = [
 class PerfMinutesParserTests(unittest.TestCase):
     def test_tsv_columns_match_csharp_formatter_header_exactly(self) -> None:
         source = CSHARP_REPORT_PATH.read_text(encoding="utf-8")
-        match = re.search(r"internal const string TsvHeader\s*=\s*(.*?);", source, re.DOTALL)
+        legacy = re.search(r"internal const string LegacyTsvHeader\s*=\s*(.*?);", source, re.DOTALL)
+        match = re.search(r"internal const string TsvHeader\s*=\s*LegacyTsvHeader\s*\+\s*(.*?);", source, re.DOTALL)
+        self.assertIsNotNone(legacy, "Could not locate PerformanceMinuteFormatter.LegacyTsvHeader in C# source")
         self.assertIsNotNone(match, "Could not locate PerformanceMinuteFormatter.TsvHeader in C# source")
-        literals = re.findall(r'"([^"]*)"', match.group(1))
-        csharp_header = "".join(literals).replace("\\t", "\t")
+        legacy_header = "".join(re.findall(r'"([^"]*)"', legacy.group(1))).replace("\\t", "\t")
+        self.assertEqual(tuple(legacy_header.split("\t")), parser_mod.TSV_COLUMNS[:-3])
+        csharp_header = legacy_header + "".join(re.findall(r'"([^"]*)"', match.group(1))).replace("\\t", "\t")
         csharp_columns = tuple(csharp_header.split("\t"))
         self.assertEqual(csharp_columns, parser_mod.TSV_COLUMNS)
 
