@@ -2,11 +2,12 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Tags;
@@ -21,7 +22,8 @@ internal sealed class SavedFilterDialog : Window
     private readonly Button _save = new() { Name = "SavedFilterSave" };
     private readonly Button _delete = new() { Name = "SavedFilterDelete" };
     private readonly Button _load = new() { Name = "SavedFilterLoad" };
-    private readonly TextBlock _status = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly TextBlock _error = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("SavedFilterEmpty", string.Empty, sentenceName: "SavedFilterEmptyText");
     private bool _busy;
     private bool _closed;
 
@@ -34,35 +36,66 @@ internal sealed class SavedFilterDialog : Window
         Name = "SavedFilterDialog";
         Title = Texts.T("media.savedFilters.title");
         DialogWindow.Configure(this, DialogSize.M, modal: true);
-        _list.ItemTemplate = new FuncDataTemplate<SavedFilter>((filter, _) => new TextBlock { Text = filter?.Name });
+
+        _list.ItemTemplate = new FuncDataTemplate<SavedFilter>((filter, _) =>
+        {
+            var text = new TextBlock { Text = filter?.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+            if (!string.IsNullOrEmpty(filter?.Name)) ToolTip.SetTip(text, filter.Name);
+            return text;
+        });
         _list.ItemsSource = snapshot.Filters;
         AutomationProperties.SetName(_list, Title);
-        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+
         _name.Watermark = Texts.T("media.savedFilters.placeholder");
         AutomationProperties.SetName(_name, Texts.T("media.savedFilters.placeholder"));
         _save.Content = Texts.T("media.savedFilters.save");
         _delete.Content = Texts.T("media.savedFilters.delete");
         _load.Content = Texts.T("media.savedFilters.load");
+        _load.Classes.Add("primary");
+        _delete.Classes.Add("danger");
 
-        Grid body = new() { Margin = new Thickness(16, 0), RowDefinitions = new("*,Auto"), RowSpacing = 8 };
-        body.Children.Add(_list);
+        TextBlock saveLabel = new() { Text = Texts.T("media.savedFilters.save"), Classes = { "workspace-field-label" } };
+        AutomationProperties.SetLabeledBy(_name, saveLabel);
+
+        Grid body = new() { RowDefinitions = new("*,Auto"), RowSpacing = WorkspaceMetrics.Space12 };
+        body.Children.Add(_list); Grid.SetRow(_list, 0);
+        _empty.IsVisible = snapshot.Filters.Count == 0;
+        body.Children.Add(_empty); Grid.SetRow(_empty, 0);
+
         if (save is not null)
         {
-            Grid editor = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
+            Grid editor = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
             editor.Children.Add(_name);
             Grid.SetColumn(_save, 1);
             editor.Children.Add(_save);
-            Grid.SetRow(editor, 1);
-            body.Children.Add(editor);
+
+            StackPanel saveField = new() { Spacing = WorkspaceMetrics.Space4, Children = { saveLabel, editor } };
+            Control saveSection = DialogSections.Section(null, saveField);
+            body.Children.Add(saveSection); Grid.SetRow(saveSection, 1);
+
             _save.Click += async (_, _) =>
             {
                 if (await ChangeAsync(token => save(_name.Text ?? string.Empty, token))) _name.Text = string.Empty;
             };
+            _name.KeyDown += async (_, e) =>
+            {
+                if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && _save.IsEnabled)
+                {
+                    e.Handled = true;
+                    if (await ChangeAsync(token => save(_name.Text ?? string.Empty, token))) _name.Text = string.Empty;
+                }
+            };
         }
+
         Button close = new() { Name = "SavedFilterClose", Content = Texts.T("action.close") };
+        close.Classes.Add("subtle");
         close.Click += (_, _) => Close();
         _list.SelectionChanged += (_, _) => RefreshActions();
-        _name.TextChanged += (_, _) => RefreshActions();
+        _name.TextChanged += (_, _) =>
+        {
+            RefreshActions();
+            if (!string.IsNullOrWhiteSpace(_error.Text)) _error.Text = string.Empty;
+        };
         _load.Click += (_, _) => OpenSelected();
         _list.DoubleTapped += (_, _) => OpenSelected();
         _delete.Click += async (_, _) =>
@@ -71,8 +104,9 @@ internal sealed class SavedFilterDialog : Window
         };
         Closing += (_, args) => args.Cancel = _busy && !_lifetime.IsCancellationRequested;
         Closed += (_, _) => _closed = true;
-        DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(_load, [close, _delete], _status,
-            statusAbove: true), fillBody: true), modal: true);
+
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(body),
+            DialogFooter.Build(_load, [close], leading: [_delete]), DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
         DialogEscape.Attach(this, () => false, isBusy: () => _busy);
         SetListStatus(snapshot);
         RefreshActions();
@@ -81,7 +115,7 @@ internal sealed class SavedFilterDialog : Window
         {
             if (_busy || _list.SelectedItem is not SavedFilter selected) return;
             if (load(selected)) Close();
-            else _status.Text = Texts.T("media.savedFilters.loadFailed");
+            else _error.Text = Texts.T("media.savedFilters.loadFailed");
         }
     }
 
@@ -92,8 +126,13 @@ internal sealed class SavedFilterDialog : Window
         _save.IsEnabled = !_busy && !string.IsNullOrWhiteSpace(_name.Text);
     }
 
-    private void SetListStatus(SavedFilterSnapshot snapshot) =>
-        _status.Text = snapshot.Filters.Count == 0 ? Texts.T("media.savedFilters.empty") : null;
+    private void SetListStatus(SavedFilterSnapshot snapshot)
+    {
+        bool empty = snapshot.Filters.Count == 0;
+        _empty.Show(Texts.T("media.savedFilters.empty"));
+        _empty.IsVisible = empty;
+        _list.IsVisible = !empty;
+    }
 
     private async Task<bool> ChangeAsync(Func<CancellationToken, Task<SavedFilterSnapshot>> change)
     {
@@ -106,6 +145,7 @@ internal sealed class SavedFilterDialog : Window
             if (_closed) return false;
             _list.ItemsSource = snapshot.Filters;
             SetListStatus(snapshot);
+            _error.Text = string.Empty;
             return true;
         }
         catch (OperationCanceledException) { return false; }
@@ -118,12 +158,12 @@ internal sealed class SavedFilterDialog : Window
                 SavedFilterStoreError.LimitReached => "media.savedFilters.limit",
                 _ => "media.savedFilters.writeFailed"
             };
-            _status.Text = Texts.T(key);
+            _error.Text = Texts.T(key);
             return false;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
         {
-            _status.Text = Texts.T("media.savedFilters.writeFailed");
+            _error.Text = Texts.T("media.savedFilters.writeFailed");
             return false;
         }
         finally
