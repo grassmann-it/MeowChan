@@ -86,7 +86,7 @@ public sealed class SettingsResetContractTests
         Assert.Equal("Polite", (string?)status.Attribute("AutomationProperties.LiveSetting"));
 
         string[] keys = SettingsResetCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(9, keys.Length);
+        Assert.Equal(13, keys.Length);
         Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
         Assert.All(keys, key =>
         {

@@ -66,6 +66,7 @@ public partial class SettingsEditor
             reset: () =>
             {
                 if (setting == null || _isClosed || !IsEditable) return;
+                using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
                 setting.Apply(defaults);
                 ShowDraftResetStatus();
             },

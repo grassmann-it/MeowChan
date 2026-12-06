@@ -340,6 +340,7 @@ namespace MeowChan
             ResetNumber(GallerySlideshowSecondsInput, GallerySlideshowSeconds!.Value);
             ResetNumber(VideoVolumeInput, VideoVolume);
             InitializeWorkViews();
+            InitializeModifiedRows();
 
             Texts.Changed += OnLanguageChanged;
             DownloadDestinationValidator.Shared.CleanupFailed += OnDestinationCleanupFailed;
@@ -865,6 +866,7 @@ namespace MeowChan
             EndSearchVisit();
             _conditionalReveal.Release(keepEdited: false);
             _rowMenu?.Dispose();
+            EndModifiedRowsLifetime();
             DownloadDestinationValidator.Shared.CleanupFailed -= OnDestinationCleanupFailed;
             _sectionNavigation?.Dispose();
             EndResetLifetime();
@@ -879,6 +881,7 @@ namespace MeowChan
             if (_isClosed) return;
             if (theme) RefreshThemeChoices(_config.Theme);
             if (workspaceMode) SelectedWorkspaceMode = WorkspaceChoices.First(item => item.Value == _config.WorkspaceMode);
+            RefreshModifiedRows();
         }
 
         // The shell creates this editor before the first-run modal is offered.
@@ -894,6 +897,7 @@ namespace MeowChan
             // Settings validates raw numeric text, not just the bound Value.
             ResetNumber(ParallelDownloadsInput, MaxParallelDownloads.Value);
             ResetNumber(BandwidthInput, BandwidthLimiterMB.Value);
+            RefreshModifiedRows();
         }
 
         internal void RevealCurrentError() => RevealErrorAfterLayout();
@@ -901,6 +905,7 @@ namespace MeowChan
         internal void CancelChanges()
         {
             if (IsBusy || !IsAvailable || _isClosed) return;
+            using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
             _initialReaderColorScheme = _config.ReaderColorScheme;
             ShortcutsEditor.Load(_config.ShortcutBindings);
             _downloadRootReselected = false;
@@ -1130,6 +1135,7 @@ namespace MeowChan
                 finally { _refreshingLanguageLabels = false; }
                 ApplyCommandIcons();
                 RefreshSectionNavigation();
+                RefreshModifiedRowsLanguage();
 
                 if (input != null && visibleInput is { Width: > 0, Height: > 0 })
                 {
@@ -1533,6 +1539,7 @@ namespace MeowChan
 
         private void CancelChangesAfterSave(ShortcutBindingsSection savedShortcuts)
         {
+            using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
             ShortcutsEditor.CommitSaved(savedShortcuts);
             _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;

@@ -234,6 +234,7 @@ public partial class SettingsEditor
     internal void ResetDraft(SettingsResetScope scope)
     {
         if (_isClosed || IsBusy || !IsAvailable) return;
+        using IDisposable modifiedBatch = BeginModifiedRefreshBatch();
         bool sectionOrAll = true;
         switch (scope)
         {
@@ -278,6 +279,7 @@ public partial class SettingsEditor
         SettingsResetStatus.Text = Texts.T("settings.reset.done");
         SettingsResetStatus.IsVisible = true;
         SweepGroups();
+        RefreshModifiedRows();
     }
 
     /// <summary>

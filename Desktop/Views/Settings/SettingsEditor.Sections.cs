@@ -36,7 +36,7 @@ public partial class SettingsEditor
         yield return ("settings.shortcuts", ShortcutsEditor);
     }
 
-    private void SelectCategory(string id, bool resetWorkViewOverview = true)
+    internal void SelectCategory(string id, bool resetWorkViewOverview = true)
     {
         if (!CategoryPages().Any(item => item.Id == id)) return;
         bool changed = _selectedCategoryId != id;
@@ -53,6 +53,7 @@ public partial class SettingsEditor
         // A regular category entry is not WV12 Details: leave no stale diff, page or text restriction behind.
         if (id == "settings.workviews" && resetWorkViewOverview) _workViewOverview?.SetDifferenceFilter(null);
         if (changed) SettingsScrollViewer.Offset = default;
+        RefreshModifiedFilterOnCategoryChanged();
     }
 
     private void SelectCategoryContaining(Control input)
