@@ -189,6 +189,7 @@ internal sealed class FilenameSearchDialog : Window
     private readonly TextBlock _label = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _scope = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _status = new() { Name = "FilenameSearchStatus", TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("FilenameSearchEmpty", "");
     private readonly ListBox _results = new() { Name = "FilenameSearchResults" };
     private readonly Button _search = new() { Name = "FilenameSearchSubmit" };
     private readonly Button _cancel = new() { Name = "FilenameSearchCancel" };
@@ -218,27 +219,28 @@ internal sealed class FilenameSearchDialog : Window
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        // UX103 P7: the draft, its actions and the request status stay in the fixed header;
-        // results scroll in the body (the list keeps its own virtualized scrolling, bounded
-        // to the body viewport), the scope note follows below, and paging/return stay fixed.
-        var header = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
-        header.Children.Add(_label); header.Children.Add(_query);
-        var actions = new WrapPanel { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
-        actions.Children.Add(_search); actions.Children.Add(_cancel); header.Children.Add(actions); header.Children.Add(_status);
-        // Paging sits on the left (leading); Select stands as primary right before Close on the right. The request status stays in the header.
+        // The draft, its actions in one compact row; results fill the body (the list keeps its own virtualized scrolling);
+        // the request status stands at the left of the footer (rule 2.1), paging leading, Select primary and Close on the right.
+        _label.Classes.Add("workspace-field-label"); _scope.Classes.Add("workspace-meta");
+        _status.Classes.Add("workspace-meta"); _status.Classes.Add("tnum");
+        AutomationProperties.SetLabeledBy(_query, _label);
+        var inputRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        Grid.SetColumn(_search, 1); Grid.SetColumn(_cancel, 2);
+        _search.VerticalAlignment = VerticalAlignment.Center; _cancel.VerticalAlignment = VerticalAlignment.Center;
+        inputRow.Children.Add(_query); inputRow.Children.Add(_search); inputRow.Children.Add(_cancel);
+        var header = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
+        header.Children.Add(_label); header.Children.Add(inputRow);
         _select.Classes.Add("primary");
-        var footer = DialogFooter.Build(_close, new Control[] { _select }, leading: new Control[] { _previous, _next });
+        var footer = DialogFooter.Build(_select, new Control[] { _close }, status: _status, leading: new Control[] { _previous, _next });
         _results.ItemTemplate = new FuncDataTemplate<Row>((row, _) => new TextBlock
         { Text = row?.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(WorkspaceMetrics.Space4) });
-        var body = new StackPanel { Spacing = WorkspaceMetrics.Space8, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
-        body.Children.Add(_results); body.Children.Add(_scope);
-        var frame = DialogFrame.Build(header, body, footer);
-        var scroll = frame.Children.OfType<ScrollViewer>().Single(child => child.Name == DialogFrame.BodyName);
-        scroll.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == ScrollViewer.ViewportProperty)
-                _results.MaxHeight = Math.Max(0, scroll.Viewport.Height - body.Margin.Top - body.Margin.Bottom);
-        };
+        var list = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
+        Grid.SetRow(_scope, 1);
+        // Zero hits: the empty state stands where the list would be (rule 2.6); it shows after a search that found nothing.
+        var results = new Grid();
+        results.Children.Add(_results); results.Children.Add(_empty);
+        list.Children.Add(results); list.Children.Add(_scope);
+        var frame = DialogFrame.Build(header, DialogFrame.Body(list), footer, fillBody: true);
         // The caption bar sits outside the frame; the window keeps cycling Tab through both.
         KeyboardNavigation.SetTabNavigation(frame, KeyboardNavigationMode.Continue);
         DialogWindow.Frame(this, frame, modal: true, captionName: "FilenameSearchChrome");
@@ -316,6 +318,9 @@ internal sealed class FilenameSearchDialog : Window
         _results.ItemsSource = rows;
         _results.SelectedItem = rows.FirstOrDefault(row => ReferenceEquals(row.Hit, selected));
         _select.IsEnabled = _session.CanReturn((_results.SelectedItem as Row)?.Hit);
+        bool none = view.StatusKey == "filename.search.ready" && view.Rows.Length == 0;
+        _empty.IsVisible = none; _results.IsVisible = !none;
+        if (none) _empty.Show(_status.Text ?? "");
     }
     private void OnClosed(object? sender, EventArgs e) => _ = TerminateAsync();
     internal Task TerminateAsync()

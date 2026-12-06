@@ -76,7 +76,7 @@ public partial class MainWindow
             if (_isClosing) return;
             string title = Texts.T("archive.delete.confirm");
             // Modals plan MD3: the form step; the title stands in the title bar only, the destructive action is the primary one.
-            Window dialog = DialogWindow.Create(title, DialogSize.M, modal: true);
+            Window dialog = DialogWindow.Create(title, DialogSize.M, modal: true, maximize: false);
             dialog.Name = "ArchivePermanentDeleteDialog";
             AutomationProperties.SetAutomationId(dialog, "archive.delete.dialog");
             _archiveDeletionDialog = dialog;
@@ -135,12 +135,16 @@ public partial class MainWindow
             IReadOnlyList<ResourceId>? galleryRetryIds = null;
             status.IsVisible = !string.IsNullOrEmpty(status.Text);
             status.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) status.IsVisible = !string.IsNullOrEmpty(status.Text); };
-            // Risk flow: Cancel and the retries stay left of the destructive action, which is the primary one right-most.
-            // The status or result summary keeps the full width above the buttons.
-            Border footer = DialogFooter.Build(delete, new Control[] { cancel, ratingRetry, tagRetry, galleryRetry }, status, statusAbove: true);
-            detail.Margin = new Thickness(16, 4, 16, 16);
+            // Risk flow (rule 2.1): the retries are managing actions and stand at the left edge (leading), never between Cancel and the
+            // destructive action; on the right only Cancel and the destructive action as the primary one. The status or result summary
+            // keeps the full width above the buttons.
+            Border footer = DialogFooter.Build(delete, new Control[] { cancel }, status, statusAbove: true,
+                leading: new Control[] { ratingRetry, tagRetry, galleryRetry });
+            // The details stay a read-only, selectable text (the list of threads and directories can be long and is copied from here),
+            // set on one quiet section card under the introduction line.
             detail.VerticalAlignment = VerticalAlignment.Top;
-            DialogWindow.Frame(dialog, DialogFrame.Build(summary, detail, footer, DialogFrame.ErrorStrip(failure)), modal: true);
+            DialogWindow.Frame(dialog, DialogFrame.Build(DialogSections.Subtitle(summary), DialogFrame.Body(DialogSections.Section(null, detail)), footer,
+                DialogFrame.ErrorStrip(failure)), modal: true);
             bool executing = false;
             dialog.Closing += (_, e) => { if (executing) e.Cancel = true; };
             DialogEscape.Attach(dialog, isBusy: () => executing);

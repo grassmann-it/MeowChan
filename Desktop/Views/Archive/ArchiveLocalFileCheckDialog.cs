@@ -59,11 +59,13 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         AutomationProperties.SetLiveSetting(_empty.Sentence!, AutomationLiveSetting.Polite);
         IconButtons.WithText(_previous, "chevron-left");
         IconButtons.WithText(_next, "chevron-right");
-        StackPanel header = new() { Spacing = WorkspaceMetrics.Space8, Children = { _scopeLabel, _progress, _status, _range } };
+        // The scope and the page range are quiet meta lines; the check's status stands at the left of the footer (rule 2.1).
+        foreach (TextBlock meta in new[] { _scopeLabel, _range }) { meta.Classes.Add("workspace-meta"); meta.Classes.Add("tnum"); }
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space8, Children = { _scopeLabel, _progress, _range } };
         _issueScroll.Content = _issues;
         _empty.IsVisible = false;
         Grid body = new() { Children = { _issueScroll, _empty } };
-        Border footer = DialogFooter.Build(_finish, leading: new Control[] { _previous, _next });
+        Border footer = DialogFooter.Build(_finish, status: _status, leading: new Control[] { _previous, _next });
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, fillBody: true), modal: true);
         DialogEscape.Attach(this);
         _previous.Click += (_, _) => MovePage(forward: false);
@@ -143,6 +145,9 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         bool done = _result != null || _terminalStatus != null;
         _progress.IsVisible = !done;
         _finish.Content = Texts.T(done ? "action.close" : "action.cancel");
+        // Close is the way out of a finished check (primary); while it runs, Cancel is a plain action.
+        if (done) { if (!_finish.Classes.Contains("primary")) _finish.Classes.Add("primary"); }
+        else _finish.Classes.Remove("primary");
         AutomationProperties.SetName(_finish, (string)_finish.Content);
         _finish.IsEnabled = done || !_cancellation.IsCancellationRequested;
         if (_result is not { } result)

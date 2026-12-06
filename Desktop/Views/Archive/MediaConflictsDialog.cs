@@ -78,12 +78,14 @@ internal sealed class MediaConflictsDialog : Window
         // error strip: failure outcomes; footer: polite info status above Reclaim (leading) and Close (right-most).
         StackPanel content = new() { Spacing = WorkspaceMetrics.Space12 };
         content.Children.Add(_rows); content.Children.Add(_more);
-        Grid body = new() { Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
+        // "More" is a compact pager line under the rows, centred, not a full-width button.
+        _more.HorizontalAlignment = HorizontalAlignment.Center;
+        Grid body = new();
         body.Children.Add(content); body.Children.Add(_empty);
         bool canReclaim = _previewReclaim != null && _doReclaim != null;
         Border footer = DialogFooter.Build(_close, status: _status, statusAbove: true,
             leading: canReclaim ? new Control[] { _reclaim } : null);
-        DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
+        DialogWindow.Frame(this, DialogFrame.Build(header: null, DialogFrame.Body(body), footer, DialogFrame.ErrorStrip(_error)), modal: true);
         Title = Texts.T("transfer.conflicts.title");
         Opened += async (_, _) => await LoadAsync(append: false);
         Closed += (_, _) => { _closed = true; Texts.Changed -= OnLanguageChanged; _lifetime.Cancel(); _lifetime.Dispose(); };
@@ -268,8 +270,8 @@ internal sealed class MediaConflictsDialog : Window
         actions.Children.Add(keep); actions.Children.Add(promote); actions.Children.Add(discard);
         StackPanel panel = new() { Spacing = WorkspaceMetrics.Space4 };
         panel.Children.Add(text); panel.Children.Add(actions);
-        Border border = new() { Child = panel, Padding = new Thickness(WorkspaceMetrics.Space8), Name = "MediaConflictRow" };
-        border.Classes.Add("workspace-card");
+        Border border = new() { Child = panel, Name = "MediaConflictRow" };
+        border.Classes.Add("dialog-section-card");
         return border;
     }
 
