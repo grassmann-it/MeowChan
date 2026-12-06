@@ -93,7 +93,7 @@ public partial class DownloadQueue : IAsyncDisposable
             _hostBackoffs.TrimExcess();
         }
     }
-    private readonly TimeSpan _bodyIdleTimeout;
+    private readonly TimeSpan? _bodyIdleTimeout;
     private readonly TimeProvider _timeProvider;
     // Start of the session for the background recheck start delay.
     private readonly long _createdAt;
@@ -523,9 +523,9 @@ public partial class DownloadQueue : IAsyncDisposable
 
         if (maxPendingDownloads <= 0) throw new ArgumentOutOfRangeException(nameof(maxPendingDownloads));
         _maxPendingDownloads = maxPendingDownloads;
-        _bodyIdleTimeout = bodyIdleTimeout ?? TimeSpan.FromSeconds(30);
-        if (_bodyIdleTimeout <= TimeSpan.Zero || _bodyIdleTimeout.TotalMilliseconds > uint.MaxValue - 1)
-            throw new ArgumentOutOfRangeException(nameof(bodyIdleTimeout));
+        // An explicit caller override is fixed; otherwise each new worker reads the current profile setting.
+        if (bodyIdleTimeout is { } idle) IdleTimeoutReadStream.ValidateTimeout(idle, nameof(bodyIdleTimeout));
+        _bodyIdleTimeout = bodyIdleTimeout;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _createdAt = _timeProvider.GetTimestamp();
         StoppingToken = _lifetime.Token;

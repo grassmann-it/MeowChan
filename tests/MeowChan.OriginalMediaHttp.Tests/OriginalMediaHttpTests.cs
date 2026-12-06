@@ -378,6 +378,25 @@ public sealed class OriginalMediaHttpTests
     }
 
     [Fact]
+    public async Task ConfiguredOverallDeadlineSpansRedirectHops()
+    {
+        ManualTime clock = new();
+        int sent = 0;
+        using HttpClient transport = CreateTransport((request, _) =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(8));
+            return Task.FromResult(++sent == 1
+                ? Redirect(request, 302, "https://2ch.su/demo/src/123/file.png")
+                : Response(request, 200));
+        });
+        RequestPolicyState policy = new(clock) { OverallDeadline = TimeSpan.FromSeconds(12) };
+        using HttpClient client = PluginOriginalMediaHttp.CreateClient(transport, Source, policy);
+        await Assert.ThrowsAsync<TimeoutException>(() => client.GetAsync(Initial, HttpCompletionOption.ResponseHeadersRead)
+            .WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(2, sent);
+    }
+
+    [Fact]
     public async Task DisposingWrapperDoesNotDisposeBorrowedTransportAndFinalFailuresRemainCallerOwned()
     {
         using TrackingContent content = new([1]);

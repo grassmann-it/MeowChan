@@ -162,6 +162,15 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
             config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.HttpHeaderDeadlineSeconds), "budgets.httpHeaderDeadline",
+            Config.HttpHeaderDeadlineDefaultSeconds, Config.HttpDeadlineMinimumSeconds, Config.HttpHeaderDeadlineMaximumSeconds,
+            config => config.HttpHeaderDeadlineSeconds, (config, value) => config.HttpHeaderDeadlineSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.HttpOverallDeadlineSeconds), "budgets.httpOverallDeadline",
+            Config.HttpOverallDeadlineDefaultSeconds, Config.HttpDeadlineMinimumSeconds, Config.HttpOverallDeadlineMaximumSeconds,
+            config => config.HttpOverallDeadlineSeconds, (config, value) => config.HttpOverallDeadlineSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.HttpBodyIdleDeadlineSeconds), "budgets.httpBodyIdleDeadline",
+            Config.HttpBodyIdleDeadlineDefaultSeconds, Config.HttpDeadlineMinimumSeconds, Config.HttpBodyIdleDeadlineMaximumSeconds,
+            config => config.HttpBodyIdleDeadlineSeconds, (config, value) => config.HttpBodyIdleDeadlineSeconds = value, "settings.unitSeconds");
         AddCatalogLimitRow(nameof(Config.HostBackoffStartSeconds), "budgets.hostBackoffStart",
             Downloader.DownloadQueue.HostBackoffStartDefaultSeconds, Downloader.DownloadQueue.HostBackoffStartMinSeconds,
             Downloader.DownloadQueue.HostBackoffStartMaxSeconds, config => config.HostBackoffStartSeconds,

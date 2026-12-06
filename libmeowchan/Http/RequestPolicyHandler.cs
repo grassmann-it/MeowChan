@@ -41,6 +41,35 @@ public sealed class RequestPolicyState
     internal const int RecoveryQuietSecondsDefault = 60, RecoveryQuietSecondsMinimum = 5, RecoveryQuietSecondsMaximum = 900;
     private static long _defaultRecoveryQuietTicks = TimeSpan.FromSeconds(RecoveryQuietSecondsDefault).Ticks;
     private long _recoveryQuietTicks = -1;
+    private long _headerDeadlineTicks;
+    private long _overallDeadlineTicks;
+
+    /// <summary>Time allowed for each response-header attempt, excluding admission. Defaults to 10 seconds outside the desktop profile.</summary>
+    public TimeSpan HeaderDeadline
+    {
+        get => ReadDeadline(ref _headerDeadlineTicks, HttpDeadlineSettings.Current.Header);
+        set => WriteDeadline(ref _headerDeadlineTicks, value);
+    }
+
+    /// <summary>Shared network and cooldown budget, starting at dispatch or server cooldown, not healthy initial admission. Defaults to 60 seconds outside the desktop profile.</summary>
+    public TimeSpan OverallDeadline
+    {
+        get => ReadDeadline(ref _overallDeadlineTicks, HttpDeadlineSettings.Current.Overall);
+        set => WriteDeadline(ref _overallDeadlineTicks, value);
+    }
+
+    private static TimeSpan ReadDeadline(ref long ticks, TimeSpan fallback)
+    {
+        long own = Volatile.Read(ref ticks);
+        return own > 0 ? TimeSpan.FromTicks(own) : fallback;
+    }
+
+    private static void WriteDeadline(ref long ticks, TimeSpan value)
+    {
+        if (value < TimeSpan.FromMilliseconds(1) || value.TotalMilliseconds > uint.MaxValue - 1)
+            throw new ArgumentOutOfRangeException(nameof(value));
+        Volatile.Write(ref ticks, value.Ticks);
+    }
 
     /// <summary>Process-wide quiet period for every policy without its own value (a setting of the active profile).</summary>
     internal static TimeSpan DefaultRecoveryQuietPeriod
@@ -356,8 +385,10 @@ public sealed class RequestPolicyState
 /// </summary>
 public sealed class RequestPolicyHandler : HttpMessageHandler
 {
-    public static readonly TimeSpan HeaderTimeout = TimeSpan.FromSeconds(10);
-    public static readonly TimeSpan OverallTimeout = TimeSpan.FromSeconds(60);
+    /// <summary>Built-in default; the effective deadline is on <see cref="RequestPolicyState.HeaderDeadline"/>.</summary>
+    public static readonly TimeSpan HeaderTimeout = TimeSpan.FromSeconds(HttpDeadlineSettings.HeaderDefaultSeconds);
+    /// <summary>Built-in default; the effective deadline is on <see cref="RequestPolicyState.OverallDeadline"/>.</summary>
+    public static readonly TimeSpan OverallTimeout = TimeSpan.FromSeconds(HttpDeadlineSettings.OverallDefaultSeconds);
     public const int MaximumAttempts = 3;
     /// <summary>Opt in to returning a deadline instead of retaining admission during provider waits.</summary>
     public static readonly HttpRequestOptionsKey<bool> DeferWhenWaitingKey = new("MeowChan.RequestPolicyDeferWhenWaiting");
@@ -365,7 +396,7 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
     public static readonly HttpRequestOptionsKey<Action<RequestPolicyProgress>> ObserverKey = new HttpRequestOptionsKey<Action<RequestPolicyProgress>>("MeowChan.RequestPolicyObserver");
 
     /// <summary>Trusted, short nonblocking wrapper hook under host dispatch lock: called once at network/cooldown budget start, never for healthy initial admission.</summary>
-    internal static readonly HttpRequestOptionsKey<Action> BudgetStartedKey = new("MeowChan.RequestPolicyBudgetStarted");
+    internal static readonly HttpRequestOptionsKey<Action<TimeSpan>> BudgetStartedKey = new("MeowChan.RequestPolicyBudgetStarted");
 
     private readonly HttpClient _transport;
     private readonly string _source;
@@ -401,8 +432,9 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
         {
             if (budgetStarted) return;
             budgetStarted = true;
-            budget.Start();
-            if (request.Options.TryGetValue(BudgetStartedKey, out Action? started)) started();
+            TimeSpan overallDeadline = _policy.OverallDeadline;
+            budget.Start(overallDeadline);
+            if (request.Options.TryGetValue(BudgetStartedKey, out Action<TimeSpan>? started)) started(overallDeadline);
         }
         try
         {
@@ -447,7 +479,7 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
         }
         catch (OperationCanceledException exception) when (budget.Expired)
         {
-            throw new TimeoutException("The HTTP request exceeded its 60-second network and cooldown budget.", exception);
+            throw new TimeoutException("The HTTP request exceeded its network and cooldown budget.", exception);
         }
     }
 
@@ -474,7 +506,7 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
                 Task<HttpResponseMessage> sending = await _policy.DispatchAsync(host,
                     RequestPolicyState.GetThreadEndpoint(original.RequestUri!), () =>
                     {
-                        headers = new CancellationTokenSource(HeaderTimeout, _policy.TimeProvider);
+                        headers = new CancellationTokenSource(_policy.HeaderDeadline, _policy.TimeProvider);
                         attempt = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, headers.Token);
                         return _transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
                     }, startBudget,
@@ -531,7 +563,7 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
             _operation = CancellationTokenSource.CreateLinkedTokenSource(caller, _timeout.Token);
         }
 
-        public void Start()
+        public void Start(TimeSpan overallDeadline)
         {
             if (_timer != null) return;
             // Create the timer only now: CancelAfter on a plain CTS would silently
@@ -542,7 +574,7 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
                 try { budget._timeout.Cancel(); }
                 catch (ObjectDisposedException) { }
                 catch (Exception exception) { budget._logger.Warning(exception, "HTTP deadline cancellation observer failed"); }
-            }, this, OverallTimeout, Timeout.InfiniteTimeSpan);
+            }, this, overallDeadline, Timeout.InfiniteTimeSpan);
         }
 
         public void Dispose()

@@ -17,3 +17,7 @@ MeowChan.ThreadWorkSnapshot.ErrorMedia.get -> int
 const MeowChan.Archive.ThreadContentRuntime.DefaultDecisionBatchSize = 32 -> int
 const MeowChan.Archive.ThreadContentRuntime.MaximumDecisionBatchSize = 256 -> int
 const MeowChan.Archive.ThreadContentRuntime.MinimumDecisionBatchSize = 1 -> int
+MeowChan.Http.RequestPolicyState.HeaderDeadline.get -> System.TimeSpan
+MeowChan.Http.RequestPolicyState.HeaderDeadline.set -> void
+MeowChan.Http.RequestPolicyState.OverallDeadline.get -> System.TimeSpan
+MeowChan.Http.RequestPolicyState.OverallDeadline.set -> void
