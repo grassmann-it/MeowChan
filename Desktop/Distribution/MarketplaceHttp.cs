@@ -15,6 +15,8 @@ internal sealed class MarketplaceHttp(HttpClient client)
 {
     internal static HttpClient CreateClient()
     {
+        if (!DesktopFeatureFlags.MarketplaceEnabled)
+            throw new InvalidOperationException("The marketplace is not available in this version.");
         SocketsHttpHandler? handler = new()
         {
             AllowAutoRedirect = false,

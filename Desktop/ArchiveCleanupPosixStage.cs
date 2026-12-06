@@ -2,7 +2,8 @@ using MeowChan.Downloader;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using Microsoft.Win32.SafeHandles;
@@ -42,54 +43,71 @@ internal static class ArchiveCleanupPosixStage
     private static bool MatchesAfterRename(RegularProfileFileIdentity before, RegularProfileFileIdentity after) =>
         before == (after with { ChangedSeconds = before.ChangedSeconds, ChangedNanoseconds = before.ChangedNanoseconds });
 
-    internal static void Delete(SafeFileHandle parent, string name, ArchiveCleanupFile file, FileStream held,
-        RegularProfileFileIdentity identity, bool alreadyStaged, Action? beforeMove, Action? afterMoveForTests,
-        Action? checkAuthority, Action? afterUnlinkForTests, ref bool removed)
+    internal static SafeFileHandle Move(SafeFileHandle parent, string name, ArchiveCleanupFile file, FileStream held,
+        RegularProfileFileIdentity identity, bool alreadyStaged, Action? beforeMove, out RegularProfileFileIdentity staged)
     {
         ProfileDirectoryIdentity.FlushPosixDirectory(parent);
-        using SafeFileHandle stage = LegacyMediaPosixFile.TryOpenPrivateChild(parent, name)
+        SafeFileHandle stage = LegacyMediaPosixFile.TryOpenPrivateChild(parent, name)
             ?? LegacyMediaPosixFile.CreatePrivateChild(parent, name);
-        ProfileDirectoryIdentity.FlushPosixDirectory(stage);
-        string original = Path.GetFileName(file.Path);
-        if (!alreadyStaged)
-        {
-            ProfileDirectoryIdentity.FlushPosixDirectory(parent);
-            beforeMove?.Invoke();
-            int error = PosixExclusiveRename.Move(parent, original, stage, Entry);
-            if (error != 0) throw new IOException($"The owned media could not be staged (native error {error}).");
-        }
-
-        RegularProfileFileIdentity staged;
         try
         {
-            using FileStream moved = RegularProfileFile.OpenReadRelative(stage, Entry);
-            if (RegularProfileFile.TryGetIdentity(moved) is not { } actual
-                || !MatchesAfterRename(identity, actual) || RegularProfileFile.TryGetIdentity(held) != actual
-                || !LegacyMediaPosixFile.HasSingleLink(held.SafeFileHandle))
-                throw new InvalidDataException("Owned media changed at the deletion boundary.");
-            held.Position = 0;
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(held)), file.Sha256, StringComparison.OrdinalIgnoreCase)
-                || RegularProfileFile.TryGetIdentity(held) != actual)
-                throw new InvalidDataException("Owned media bytes changed at the deletion boundary.");
-            staged = actual;
+            ProfileDirectoryIdentity.FlushPosixDirectory(stage);
+            string original = Path.GetFileName(file.Path);
+            if (!alreadyStaged)
+            {
+                ProfileDirectoryIdentity.FlushPosixDirectory(parent);
+                beforeMove?.Invoke();
+                int error = PosixExclusiveRename.Move(parent, original, stage, Entry);
+                if (error != 0) throw new IOException($"The owned media could not be staged (native error {error}).");
+            }
+
+            try
+            {
+                using FileStream moved = RegularProfileFile.OpenReadRelative(stage, Entry);
+                if (RegularProfileFile.TryGetIdentity(moved) is not { } actual
+                    || !MatchesAfterRename(identity, actual) || RegularProfileFile.TryGetIdentity(held) != actual
+                    || !LegacyMediaPosixFile.HasSingleLink(held.SafeFileHandle))
+                    throw new InvalidDataException("Owned media changed at the deletion boundary.");
+                staged = actual;
+            }
+            catch (Exception error) when (!alreadyStaged && error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                // Return the entry we moved without replacing anything at its old name.
+                if (PosixExclusiveRename.Move(stage, Entry, parent, original) != 0)
+                    throw new IOException("A displaced media entry was retained in the private cleanup stage.", error);
+                RemoveEmpty(parent, stage, name);
+                throw;
+            }
+
+            // Persist the move before releasing the commit fence. The journal owns the entry until unlink.
+            ProfileDirectoryIdentity.FlushPosixDirectory(stage);
+            ProfileDirectoryIdentity.FlushPosixDirectory(parent);
+            return stage;
         }
-        catch (Exception error) when (!alreadyStaged && error is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch
         {
-            // Return the entry we moved without replacing anything that has since appeared at its old name.
-            if (PosixExclusiveRename.Move(stage, Entry, parent, original) != 0)
-                throw new IOException("A displaced media entry was retained in the private cleanup stage.", error);
-            RemoveEmpty(parent, stage, name);
+            stage.Dispose();
             throw;
         }
+    }
 
-        // Make the move durable first. If either flush fails, the journal still names the
-        // private stage and the actual file is intact for a retry.
-        ProfileDirectoryIdentity.FlushPosixDirectory(stage);
-        ProfileDirectoryIdentity.FlushPosixDirectory(parent);
-        afterMoveForTests?.Invoke();
-        checkAuthority?.Invoke();
+    internal static async Task VerifyAsync(FileStream held, RegularProfileFileIdentity staged, string sha256,
+        CancellationToken token)
+    {
+        held.Position = 0;
+        byte[] digest = await ArchiveCleanupExecutionFiles.HashCleanupFileAsync(held, token).ConfigureAwait(false);
+        if (!string.Equals(Convert.ToHexString(digest), sha256, StringComparison.OrdinalIgnoreCase)
+            || RegularProfileFile.TryGetIdentity(held) != staged)
+            throw new InvalidDataException("Owned media bytes changed at the deletion boundary.");
+    }
+
+    internal static void Delete(SafeFileHandle parent, SafeFileHandle stage, string name, FileStream held,
+        RegularProfileFileIdentity staged, Action? afterUnlinkForTests, ref bool removed)
+    {
+        RequireCurrentStage(parent, stage, name);
         using FileStream current = RegularProfileFile.OpenReadRelative(stage, Entry);
-        if (RegularProfileFile.TryGetIdentity(current) != staged || RegularProfileFile.TryGetIdentity(held) != staged)
+        if (RegularProfileFile.TryGetIdentity(current) != staged || RegularProfileFile.TryGetIdentity(held) != staged
+            || !LegacyMediaPosixFile.HasSingleLink(held.SafeFileHandle))
             throw new InvalidDataException("The staged media changed before removal.");
         Unlink(stage, Entry, 0);
         removed = true;
@@ -114,11 +132,16 @@ internal static class ArchiveCleanupPosixStage
     private static void RemoveEmpty(SafeFileHandle parent, SafeFileHandle stage, string name)
     {
         ProfileDirectoryIdentity.FlushPosixDirectory(stage);
+        RequireCurrentStage(parent, stage, name);
+        Unlink(parent, name, OperatingSystem.IsMacOS() ? 0x80 : 0x200 /* AT_REMOVEDIR */);
+        ProfileDirectoryIdentity.FlushPosixDirectory(parent);
+    }
+
+    private static void RequireCurrentStage(SafeFileHandle parent, SafeFileHandle stage, string name)
+    {
         using SafeFileHandle? current = LegacyMediaPosixFile.TryOpenPrivateChild(parent, name);
         if (current == null || !ProfileDirectoryIdentity.Capture(stage).SameDirectory(ProfileDirectoryIdentity.Capture(current)))
             throw new InvalidDataException("The private cleanup stage changed.");
-        Unlink(parent, name, OperatingSystem.IsMacOS() ? 0x80 : 0x200 /* AT_REMOVEDIR */);
-        ProfileDirectoryIdentity.FlushPosixDirectory(parent);
     }
 
     private static void Unlink(SafeFileHandle directory, string name, int flags)

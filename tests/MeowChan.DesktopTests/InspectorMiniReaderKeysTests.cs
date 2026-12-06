@@ -1,0 +1,485 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Boards.FourChan;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
+using MeowChan.Gallery;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
+using MeowChan.Tests.Shared;
+using Semi.Avalonia.DataGrid;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
+
+namespace MeowChan.DesktopTests;
+
+/// <summary>
+/// MR-04, the keys of the mini-reader: details opened by keyboard land in the post list, Space opens a reply and then its image in the
+/// gallery, Esc walks back one level at a time, the arrows move the opening with the selection, Left and Right switch the images, Tab leaves
+/// the list toward the tabs of the bottom dock. The window runs on the real shell with a captured thread of six images.
+/// </summary>
+[Collection("Localization")]
+public sealed class InspectorMiniReaderKeysTests : IDisposable
+{
+    public InspectorMiniReaderKeysTests()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    public void Dispose()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    [Fact]
+    public void TheKeysAreNamedTheWayThePlatformSpellsThem()
+    {
+        Assert.Equal(new[] { "Space", "Enter", "Escape", "Left", "Right" }, InspectorPostKeys.Keys(ShortcutPlatform.Windows));
+        Assert.Equal(new[] { "Space", "Enter", "Escape", "Left", "Right" }, InspectorPostKeys.Keys(ShortcutPlatform.Linux));
+        // macOS shows its glyphs for the same keys.
+        Assert.Equal(new[] { "␣", "↩", "⎋", "←", "→" }, InspectorPostKeys.Keys(ShortcutPlatform.MacOS));
+        Texts.SetLanguage("de");
+        Assert.Equal(new[] { "Leertaste", "Enter", "Escape", "Pfeil links", "Pfeil rechts" }, InspectorPostKeys.Keys(ShortcutPlatform.Linux));
+    }
+
+    [Fact]
+    public void TheHelpTextsNameTheLadderAndLeaveNoPlaceholderInAnyLanguage()
+    {
+        const ShortcutPlatform windows = ShortcutPlatform.Windows;
+        Assert.Equal("Space expands the post. Enter opens it in the reader.", InspectorPostKeys.RowHelp(false, 3, windows));
+        Assert.Equal("Escape collapses the post. Enter opens it in the reader.", InspectorPostKeys.RowHelp(true, 0, windows));
+        Assert.Equal("Space shows the image in the gallery. Escape collapses the post. Enter opens it in the reader.",
+            InspectorPostKeys.RowHelp(true, 1, windows));
+        Assert.Equal("Space shows the image in the gallery. Left and Right switch the image. Escape collapses the post. Enter opens it in the reader.",
+            InspectorPostKeys.RowHelp(true, 3, windows));
+        Assert.Equal("Space or a click shows this image in the gallery.", InspectorPostKeys.ImageHelp(1, windows));
+        Assert.Equal("Space or a click shows this image in the gallery. Left and Right switch the image.", InspectorPostKeys.ImageHelp(3, windows));
+        Assert.Equal("␣ shows the image in the gallery. ← and → switch the image. ⎋ collapses the post. ↩ opens it in the reader.",
+            InspectorPostKeys.RowHelp(true, 2, ShortcutPlatform.MacOS));
+        Texts.SetLanguage("de");
+        Assert.Equal("Leertaste zeigt das Bild in der Galerie. Pfeil links und Pfeil rechts wechseln das Bild. Escape klappt den Post zu. Enter öffnet ihn im Reader.",
+            InspectorPostKeys.RowHelp(true, 2, windows));
+
+        foreach (string language in Texts.Languages.Select(language => language.Code))
+        {
+            Texts.SetLanguage(language);
+            foreach (string text in new[]
+            {
+                InspectorPostKeys.RowHelp(false, 0), InspectorPostKeys.RowHelp(true, 0), InspectorPostKeys.RowHelp(true, 1),
+                InspectorPostKeys.RowHelp(true, 4), InspectorPostKeys.ImageHelp(1), InspectorPostKeys.ImageHelp(4)
+            })
+            {
+                Assert.DoesNotContain("{", text, StringComparison.Ordinal);
+                Assert.DoesNotContain("}", text, StringComparison.Ordinal);
+                Assert.False(string.IsNullOrWhiteSpace(text));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 0, new int[0])]
+    [InlineData(1, 0, new[] { 0 })]
+    [InlineData(2, 0, new[] { 0, 1 })]
+    [InlineData(2, 1, new[] { 0, 1 })]     // two equally large images keep their places: the current one only carries the bar
+    [InlineData(3, 0, new[] { 0, 1, 2 })]
+    [InlineData(3, 1, new[] { 1, 2, 0 })]
+    [InlineData(3, 2, new[] { 2, 0, 1 })]
+    [InlineData(9, 4, new[] { 4, 5, 6, 7, 8, 0, 1, 2, 3 })]
+    [InlineData(3, 9, new[] { 2, 0, 1 })]  // outside the post: clamped
+    [InlineData(3, -1, new[] { 0, 1, 2 })]
+    public void TheCurrentImageIsFirstAndTheOthersFollowAroundTheEnd(int count, int current, int[] expected) =>
+        Assert.Equal(expected, InspectorPostMediaView.DisplayOrder(count, current));
+
+    [Fact]
+    public void SpaceOpensTheReplyThenTheGalleryAndEscapeWalksBackToTheClosedRow() => RunAsync(async (window, downloads, recent) =>
+    {
+        Border panel = downloads.Find<Border>("WorkspaceInspector");
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        await OpenByKeyboardAsync(window, downloads, recent, panel);
+        Assert.True(Row(recent, "43").IsFocused);
+        Press(window, Key.Down);
+        ListBoxItem row = Row(recent, "105");
+        Assert.True(row.IsFocused);
+        // Rows carry no tooltip; screen readers get the keys as help text.
+        Assert.Null(ToolTip.GetTip(row));
+        Assert.StartsWith("Space expands the post. Enter opens it in the reader.", AutomationProperties.GetHelpText(row) ?? string.Empty,
+            StringComparison.Ordinal);
+        InspectorPostMediaView media = Media(row);
+
+        Press(window, Key.Space);
+        Assert.True(panel.IsVisible);
+        Assert.True(Details(row).IsEffectivelyVisible);
+        Assert.True(row.IsFocused);
+        await UntilAsync(downloads, () => media.ImageCount == 1, "the image of the opened reply");
+        GalleryEntryKey image = media.Current!.EntryKey;
+
+        // The second Space is the second step of the ladder: the gallery at exactly this image, limited to the thread.
+        Press(window, Key.Space);
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } shown } && shown.EntryKey == image,
+            "the gallery at the image of the reply");
+        Assert.Equal(6, ((GalleryViewer)gallery.Content!).Filmstrip.Count);
+
+        // Esc walks back one level at a time: gallery, opened reply, panel.
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible && row.IsFocused, "the closed gallery and the focus back on the reply");
+        Assert.True(panel.IsVisible);
+        await UntilAsync(downloads, () => Details(row).IsEffectivelyVisible && media.ImageCount == 1 && media.Current is { } again && again.EntryKey == image,
+            "the reply still opened after the gallery");
+        Press(window, Key.Escape);
+        Assert.False(Details(row).IsVisible);
+        Assert.True(panel.IsVisible);
+        Assert.True(row.IsFocused);
+        // BD-04: the dock never closes by Esc; with nothing left to fold the focus goes back to the table, and the next Esc closes the panel.
+        Press(window, Key.Escape);
+        Assert.True(panel.IsVisible);
+        Assert.True(window.DownloadsDock.Plan.IsBodyOpen);
+        Assert.True(downloads.Threads.IsKeyboardFocusWithin);
+        Press(window, Key.Escape);
+        Assert.False(panel.IsVisible);
+        Assert.True(downloads.Threads.IsKeyboardFocusWithin);
+    });
+
+    [Fact]
+    public void LeftAndRightSwitchTheImagesAndTheArrowsMoveTheOpeningWithTheSelection() => RunAsync(async (window, downloads, recent) =>
+    {
+        Border panel = downloads.Find<Border>("WorkspaceInspector");
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        await OpenByKeyboardAsync(window, downloads, recent, panel);
+        // Tab leaves a closed row toward the tabs of the panel, not toward the button below the list.
+        Press(window, Key.Tab);
+        Assert.True(DockTabFocused(window));
+        Assert.False(downloads.Find<Button>("InspectorRemoveButton").IsFocused);
+        Assert.True(panel.IsVisible);
+        Assert.True(recent.FocusPosts());
+
+        // No reply is open: pass the opening post and the latest reply on the way to 104.
+        Press(window, Key.Down);
+        Press(window, Key.Down);
+        Assert.Equal(2, recent.SelectedIndex);
+        ListBoxItem row = Row(recent, "104");
+        Assert.True(row.IsFocused);
+        Press(window, Key.Space);
+        InspectorPostMediaView media = Media(row);
+        await UntilAsync(downloads, () => media.ImageCount == 3, "the three images of the opened reply");
+        GalleryEntryKey first = media.Current!.EntryKey;
+        Press(window, Key.Right);
+        GalleryEntryKey second = media.Current!.EntryKey;
+        Press(window, Key.Right);
+        GalleryEntryKey third = media.Current!.EntryKey;
+        Assert.NotEqual(first, second);
+        Assert.NotEqual(second, third);
+        Assert.NotEqual(first, third);
+        Press(window, Key.Right);
+        Assert.Equal(first, media.Current!.EntryKey);   // around the end
+        Press(window, Key.Left);
+        Assert.Equal(third, media.Current!.EntryKey);
+        Press(window, Key.Right);
+        Press(window, Key.Right);
+        Assert.Equal(second, media.Current!.EntryKey);
+
+        // Space opens the gallery at the image that was switched to.
+        Press(window, Key.Space);
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } shown } && shown.EntryKey == second,
+            "the gallery at the switched image");
+        Press(window, Key.Escape);
+        await UntilAsync(downloads, () => !gallery.IsVisible && row.IsFocused, "back from the gallery");
+        // The panel parked its images under the gallery and kept the current one.
+        await UntilAsync(downloads, () => media.ImageCount == 3 && media.Current is { } kept && kept.EntryKey == second,
+            "the images of the reply after the gallery");
+
+        // Follow mode: the arrows move the selection and the opening moves with it.
+        Press(window, Key.Down);
+        ListBoxItem below = Row(recent, "103");
+        Assert.Equal(3, recent.SelectedIndex);
+        Assert.Equal("103", ((InspectorRecentPost)recent.SelectedItem!).Id);
+        Assert.True(below.IsFocused);
+        Assert.False(Details(row).IsVisible);
+        Assert.True(Details(below).IsVisible);
+        Press(window, Key.Up);
+        Assert.True(row.IsFocused);
+        Assert.False(Details(below).IsVisible);
+        await UntilAsync(downloads, () => Details(row).IsEffectivelyVisible && media.ImageCount == 3, "the reply opened again");
+        Assert.Equal(first, media.Current!.EntryKey);   // a reopened reply starts at its first image
+
+        // Tab steps into the opened reply's button and then leaves toward the tabs; the button below the list is never next.
+        Press(window, Key.Tab);
+        Assert.True(Part<Button>(row, "RecentPostRead").IsFocused);
+        Press(window, Key.Tab);
+        Assert.True(DockTabFocused(window));
+        Assert.False(downloads.Find<Button>("InspectorRemoveButton").IsFocused);
+
+        // Esc from the tabs folds the opened reply first; then the focus goes back to the table (the dock stays open) and the next Esc
+        // closes the panel.
+        Press(window, Key.Escape);
+        Assert.False(Details(row).IsVisible);
+        Assert.True(panel.IsVisible);
+        Press(window, Key.Escape);
+        Assert.True(panel.IsVisible);
+        Assert.True(window.DownloadsDock.Plan.IsBodyOpen);
+        Assert.True(downloads.Threads.IsKeyboardFocusWithin);
+        Press(window, Key.Escape);
+        Assert.False(panel.IsVisible);
+        Assert.True(downloads.Threads.IsKeyboardFocusWithin);
+    });
+
+    [Fact]
+    public void AQuoteOpensThePostInsideTheReplyRepliesListWhoAnswersAndEscapeFoldsTheQuotedPostFirst() => RunAsync(async (window, downloads, recent) =>
+    {
+        Border panel = downloads.Find<Border>("WorkspaceInspector");
+        await OpenByKeyboardAsync(window, downloads, recent, panel);
+        Press(window, Key.Down);
+        Press(window, Key.Down);
+        ListBoxItem quoting = Row(recent, "103");
+        Assert.True(quoting.IsFocused);
+        Press(window, Key.Space);
+        Border nested = Part<Border>(quoting, "RecentPostNested");
+        Assert.True(Details(quoting).IsEffectivelyVisible);
+        Assert.False(nested.IsVisible);
+
+        // The click on >>102 in the opened reply opens 102 compactly, right there, with the reader's body and its own header.
+        ReaderBodyTextBlock body = Part<ReaderBodyTextBlock>(quoting, "RecentPostText");
+        ArchiveQuoteRow quote = ((InspectorRecentPost)quoting.DataContext!).Body!.Value.Segments.Select(segment => segment.Quote).Single(row => row != null)!;
+        body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
+        await UntilAsync(downloads, () => nested.IsVisible, "the quoted post inside the reply");
+        Assert.Contains("Two images", Part<ReaderBodyTextBlock>(quoting, "RecentPostNestedText").Document!.Text);
+        Assert.Equal("102", recent.NestedPostId);
+        Assert.Equal("103", recent.NestedHostId);
+        Assert.True(panel.IsVisible);
+
+        // The same quote again closes it; Esc folds the quoted post before the reply and the reply before the panel.
+        body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
+        await UntilAsync(downloads, () => !nested.IsVisible, "the quoted post closed by the same quote");
+        body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
+        await UntilAsync(downloads, () => nested.IsVisible, "the quoted post opened again");
+        quoting.Focus();
+        Press(window, Key.Escape);
+        Assert.False(nested.IsVisible);
+        Assert.True(Details(quoting).IsVisible);
+        Press(window, Key.Escape);
+        Assert.False(Details(quoting).IsVisible);
+        Assert.True(panel.IsVisible);
+
+        // 102 lists who answers it; the entry opens that answer inside 102, and Tab walks through the buttons of the opened reply.
+        Press(window, Key.Down);
+        ListBoxItem answered = Row(recent, "102");
+        Assert.True(answered.IsFocused);
+        Press(window, Key.Space);
+        WrapPanel replies = Part<WrapPanel>(answered, "RecentPostReplies");
+        await UntilAsync(downloads, () => replies.IsVisible, "the replies of the opened post");
+        Button entry = replies.Children.OfType<Button>().Single();
+        Assert.Equal(">>103", entry.Content);
+        entry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Border shown = Part<Border>(answered, "RecentPostNested");
+        await UntilAsync(downloads, () => shown.IsVisible, "the answer inside the post");
+        Assert.Contains("Third reply", Part<ReaderBodyTextBlock>(answered, "RecentPostNestedText").Document!.Text);
+
+        answered.Focus();
+        Press(window, Key.Tab);
+        Assert.True(Part<Button>(answered, "RecentPostNestedOpen").IsFocused);
+        Press(window, Key.Tab);
+        Assert.True(Part<Button>(answered, "RecentPostNestedClose").IsFocused);
+        Press(window, Key.Tab);
+        Assert.True(entry.IsFocused);
+        Press(window, Key.Tab);
+        Assert.True(Part<Button>(answered, "RecentPostRead").IsFocused);
+        Press(window, Key.Tab, KeyModifiers.Shift);
+        Assert.True(entry.IsFocused);
+        Press(window, Key.Tab, KeyModifiers.Shift);
+        Press(window, Key.Tab, KeyModifiers.Shift);
+        Assert.True(Part<Button>(answered, "RecentPostNestedOpen").IsFocused);
+        Press(window, Key.Tab, KeyModifiers.Shift);
+        Assert.True(answered.IsFocused);
+    });
+
+    [Fact]
+    public void SpaceOnTheDetailsToggleOpensThePanelAndDoesNotCloseItAgain() => RunAsync(async (window, downloads, recent) =>
+    {
+        Border panel = downloads.Find<Border>("WorkspaceInspector");
+        ToggleButton toggle = downloads.Find<ToggleButton>("DetailsToggleButton");
+        // The panel may be open from the profile; close it with the same key first.
+        KeyGesture details = CommandBindings.Gesture("thread.details")!;
+        if (panel.IsVisible) Press(window, details.Key, details.KeyModifiers);
+        Assert.False(panel.IsVisible);
+
+        Assert.True(toggle.Focus());
+        Press(window, Key.Space);
+        Assert.True(panel.IsVisible);
+        // The toggle no longer holds the focus: a second Space cannot press it again while the posts load.
+        Assert.False(toggle.IsFocused);
+        Assert.True(DockTabFocused(window));
+        Press(window, Key.Space);
+        Assert.True(panel.IsVisible);
+        await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.IsKeyboardFocusWithin, "the focus in the post list");
+        Assert.True(Row(recent, "43").IsFocused);
+        Press(window, Key.Down);
+        ListBoxItem row = Row(recent, "105");
+        Assert.True(row.IsFocused);
+        Press(window, Key.Space);
+        Press(window, Key.Space);
+        Assert.True(panel.IsVisible && Details(row).IsVisible);
+    });
+
+    // BD-04: the tabs of the post list are the bottom dock's tabs now.
+    private static bool DockTabFocused(MainWindow window) => window.DownloadsDock.TabStrip.IsKeyboardFocusWithin;
+
+    private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what) =>
+        BooruTestSupport.WaitAsync(() => { downloads.Layout(); return condition(); }, what);
+
+    private static void Press(MainWindow window, Key key, KeyModifiers modifiers = KeyModifiers.None)
+    {
+        RawInputModifiers raw = (RawInputModifiers)modifiers;
+        window.KeyPress(key, raw, PhysicalKey.None, null);
+        window.KeyRelease(key, raw, PhysicalKey.None, null);
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    // The shortcut of "Show details" from the thread list: the panel opens and the focus lands in the post list once it has posts.
+    private static async Task OpenByKeyboardAsync(MainWindow window, DownloadWindowFixture downloads, ListBox recent, Border panel)
+    {
+        KeyGesture details = CommandBindings.Gesture("thread.details")!;
+        if (panel.IsVisible) Press(window, details.Key, details.KeyModifiers);
+        Assert.False(panel.IsVisible);
+        Assert.True(downloads.Threads.Focus());
+        Press(window, details.Key, details.KeyModifiers);
+        Assert.True(panel.IsVisible);
+        await UntilAsync(downloads, () => recent.ItemCount == 6, "the recent posts");
+        await UntilAsync(downloads, () => recent.IsKeyboardFocusWithin, "the keyboard focus in the post list");
+        Assert.False(downloads.Threads.IsKeyboardFocusWithin);
+    }
+
+    private static int Index(ListBox recent, string id) => recent.Items.OfType<InspectorRecentPost>().ToList().FindIndex(post => post.Id == id);
+
+    private static ListBoxItem Row(ListBox recent, string id)
+    {
+        int index = Index(recent, id);
+        Assert.True(index >= 0, id);
+        ListBoxItem? row = recent.ContainerFromIndex(index) as ListBoxItem;
+        Assert.NotNull(row);
+        return row!;
+    }
+
+    private static StackPanel Details(ListBoxItem row) => Part<StackPanel>(row, "RecentPostDetails");
+    private static InspectorPostMediaView Media(ListBoxItem row) => Part<InspectorPostMediaView>(row, "RecentPostMedia");
+
+    private static T Part<T>(ListBoxItem row, string name) where T : Control =>
+        row.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);
+
+    // The real shell over a captured thread: the opening post (43), three text replies and three replies with one, two and three images.
+    // The newest reply is first in the list: 105, 104, 103, 102, 101.
+    private static Task RunAsync(Func<MainWindow, DownloadWindowFixture, InspectorRecentPostList, Task> exercise)
+    {
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+            using TempDirectory profile = new();
+            new Config
+            {
+                DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1,
+                DownloadsPaused = true, WorkspaceMode = "Advanced", Language = "en", SaveUrlsOnExit = false,
+                WindowWidth = 1440, WindowHeight = 920
+            }.SaveConfig(profile.Path);
+
+            const string url = "https://boards.4chan.org/g/thread/43";
+            ResourceId thread = new("4chan", "g", "43");
+            string media = Path.Combine(Path.GetTempPath(), "meowchan-mini-reader-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(media);
+            try
+            {
+                // Six images in one media directory; every attachment matches its asset by id and URL (a legacy capture).
+                (CapturedAttachment a, CapturedAttachment b, CapturedAttachment c, CapturedAttachment d, CapturedAttachment e, CapturedAttachment f)
+                    = await MediaAsync(media);
+                DateTimeOffset posted = new(2026, 12, 6, 7, 0, 0, TimeSpan.Zero);
+                CapturedPost[] posts =
+                [
+                    new("43", 43, PostFieldPresence.All, posted, Html: "Opening post"),
+                    new("101", 101, PostFieldPresence.All, posted.AddMinutes(1), Html: "Second reply"),
+                    new("102", 102, PostFieldPresence.All, posted.AddMinutes(2), Html: "Two images", Attachments: [a, b]),
+                    // MR-05: the third reply quotes the second image post (102), so 102 has one answer.
+                    new("103", 103, PostFieldPresence.All, posted.AddMinutes(3),
+                        Html: "Third reply <a href=\"#p102\" class=\"quotelink\">&gt;&gt;102</a>"),
+                    new("104", 104, PostFieldPresence.All, posted.AddMinutes(4), Html: "Three images", Attachments: [c, d, e]),
+                    new("105", 105, PostFieldPresence.All, posted.AddMinutes(5), Html: "One image", Attachments: [f])
+                ];
+                using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+                {
+                    await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(profile.Path, lease);
+                    await archive.CapturePreservingRevisionsAsync(new(thread, url, "Mini reader", ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, media, posts));
+                    await archive.RegisterThreadAsync(new(thread, url, "Mini reader", media, true, ThreadSourceState.Archived));
+                }
+
+                using OfflineTransport transport = new();
+                using HttpClient client = new(transport, disposeHandler: false);
+                await using DesktopSessionHost host = new(profile.Path, [new FourChanImageBoard(client)],
+                    updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+                await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } };
+                DownloadWindowFixture downloads = new(window, host);
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await window.StartupTimingRestoreTask;
+                long watch = Assert.IsType<long>((await host.AddAsync(url)).WatchId);
+                await BooruTestSupport.WaitAsync(() => window.VisibleThreads.Any(row => row.WatchId == watch), "the watched thread");
+                downloads.Select(watch);
+                InspectorRecentPostList recent = downloads.Find<InspectorRecentPostList>("InspectorRecentList");
+                await exercise(window, downloads, recent);
+            }
+            finally
+            {
+                if (Directory.Exists(media)) Directory.Delete(media, true);
+            }
+        });
+        return Task.CompletedTask;
+    }
+
+    private static async Task<(CapturedAttachment A, CapturedAttachment B, CapturedAttachment C, CapturedAttachment D, CapturedAttachment E,
+        CapturedAttachment F)> MediaAsync(string directory)
+    {
+        Dictionary<string, object> entries = new();
+        List<CapturedAttachment> attachments = new();
+        string[] names = ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png"];
+        // The place of the image in its post: 102 has a and b, 104 has c, d and e, 105 has f.
+        int[] positions = [1, 2, 1, 2, 3, 1];
+        for (int i = 0; i < names.Length; i++)
+        {
+            string name = names[i];
+            byte[] bytes = BooruUiFixtures.Png(i + 1);
+            await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
+            string url = "https://fixture.invalid/" + name;
+            string identifier = (601 + i).ToString();
+            entries[name] = new
+            {
+                MediaIdentifier = identifier, Variant = "original", SourceUrl = url, FileName = name, Length = bytes.Length,
+                Sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), Md5 = Convert.ToBase64String(MD5.HashData(bytes)),
+                OriginalFileName = name
+            };
+            attachments.Add(new CapturedAttachment(positions[i], identifier, "original", url, name));
+        }
+        await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
+            JsonSerializer.Serialize(new { Version = 1, Entries = entries }));
+        return (attachments[0], attachments[1], attachments[2], attachments[3], attachments[4], attachments[5]);
+    }
+
+    private sealed class OfflineTransport : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The paused mini-reader fixture requested network access.");
+    }
+}

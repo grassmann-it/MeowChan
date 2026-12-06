@@ -37,11 +37,14 @@
 
   <ItemGroup>
     <PackageReference Include="Semi.Avalonia" Version="$(SemiAvaloniaVersion)" />
+    <PackageReference Include="Semi.Avalonia.ColorPicker" Version="$(SemiAvaloniaVersion)" />
     <PackageReference Include="Semi.Avalonia.DataGrid" Version="$(SemiAvaloniaVersion)" />
     <PackageReference Include="Irihi.Ursa" Version="$(UrsaVersion)" />
     <PackageReference Include="Irihi.Ursa.Themes.Semi" Version="$(UrsaVersion)" />
     <PackageReference Include="Avalonia" Version="$(MeowChanAvaloniaVersion)" />
+    <PackageReference Include="Xaml.Behaviors.Interactions.DragAndDrop" Version="12.2.0" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="$(MeowChanAvaloniaVersion)" />
     <PackageReference Include="Avalonia.Labs.Notifications" Version="$(AvaloniaLabsNotificationsVersion)" />
     <PackageReference Include="Avalonia.Controls.DataGrid" Version="$(AvaloniaDataGridVersion)" />
     <PackageReference Include="Avalonia.Desktop" Version="$(MeowChanAvaloniaVersion)" />
@@ -59,8 +62,9 @@
     <!-- Embedded data stays available through the assembly in normal, published and single-file builds. -->
     <EmbeddedResource Include="Desktop/Distribution/SpdxLicenseIds.txt" LogicalName="MeowChan.Marketplace.SpdxLicenseIds.txt" />
     <EmbeddedResource Include="CHANGELOG.md" LogicalName="MeowChan.CHANGELOG.md" />
-    <!-- Fixed presets are pure data and are also read before Avalonia has loaded the application styles. -->
+    <!-- Fixed presets and versioned UIX-10 token defaults are pure data and are also read before Avalonia has loaded the application styles. -->
     <EmbeddedResource Include="Desktop/WorkspaceStyles.axaml" LogicalName="MeowChan.WorkspaceStyles.axaml" />
+    <EmbeddedResource Include="Desktop/Theming/DesignTokens.axaml" LogicalName="MeowChan.DesignTokens.axaml" />
     <!-- Keep production XAML explicit so every build always emits the
          precompiled loaders used by AvaloniaXamlLoader.Load. Samples and
          archived build trees are intentionally not part of the app. -->

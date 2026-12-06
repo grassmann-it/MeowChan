@@ -31,6 +31,7 @@ internal sealed class BooruMd5BatchWindow : Window
     private readonly Button _runButton;
     private readonly Button _stopButton;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
+    private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _progress = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
     private CancellationTokenSource? _run;
     private bool _saving;
@@ -55,6 +56,7 @@ internal sealed class BooruMd5BatchWindow : Window
         AutomationProperties.SetAutomationId(_optIn, Key + "optIn");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetAutomationId(_status, Key + "status");
+        AutomationProperties.SetAutomationId(_error, Key + "error");
         AutomationProperties.SetAutomationId(_progress, Key + "progress");
         _optIn.Click += async (_, _) => await SaveOptInAsync(_optIn.IsChecked == true);
 
@@ -85,8 +87,10 @@ internal sealed class BooruMd5BatchWindow : Window
         Grid.SetRow(_details, 2);
         body.Children.Add(_details);
         StackPanel header = new() { Spacing = 8, Children = { _optIn, _progress } };
-        DialogWindow.Frame(this, DialogFrame.Build(header, body,
-            DialogFooter.Build(_runButton, [_close, _stopButton], _status), fillBody: true), modal: true);
+        // The body brings no inset of its own, so the frame's body inset is the only one: 16 at the sides and the bottom.
+        // Stop manages the running lookup, so it stands at the left edge and never between Close and the primary action.
+        DialogWindow.Frame(this, DialogFrame.Build(header, DialogFrame.Body(body),
+            DialogFooter.Build(_runButton, [_close], _status, leading: [_stopButton]), DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
         Opened += (_, _) =>
         {
             Texts.Changed -= OnLanguageChanged;
@@ -237,12 +241,15 @@ internal sealed class BooruMd5BatchWindow : Window
     private void Render()
     {
         bool running = _run is not null;
+        bool failed = _statusKey == Key + "saveFailed";
         _optIn.IsEnabled = !running && !_saving;
         _runButton.Content = Texts.T(Key + (_started ? "resume" : "start"));
         _runButton.IsEnabled = _enabled && _contentReady && !running && !_saving && _batch.Completed < _batch.Total;
         _stopButton.IsEnabled = running;
-        _status.Text = !_contentReady && _statusKey != Key + "saveFailed" ? Texts.T(Key + "contentRequired")
-            : _statusKey == null ? string.Empty
+        // A failure is the local error strip; the footer status keeps the neutral progress and outcome lines.
+        _error.Text = failed ? Texts.T(Key + "saveFailed") : null;
+        _status.Text = !_contentReady && !failed ? Texts.T(Key + "contentRequired")
+            : _statusKey == null || failed ? string.Empty
             : _retryAt is { } until ? Texts.T(_statusKey, BooruText.Time(until), Texts.T("booru.ui.title")) : Texts.T(_statusKey);
         _progress.Text = Texts.T(Key + "progress", _batch.Completed, _batch.Total, _matches.Count, _batch.MissingHash);
     }

@@ -157,8 +157,9 @@ public sealed class DanbooruPlugin : IBooruSourcePlugin
 
 // Passive framework-only mapping of Danbooru's public JSON field names onto SDK booru records.
 // Tag order inside a post: artist, copyright, character, general, meta (then the provider's own order
-// inside each field); the first occurrence of a name wins. A malformed post makes the whole response
-// malformed: nothing is dropped, truncated or repaired silently.
+// inside each field), followed by uncategorized names from the flat "tag_string" as Unknown; the first
+// occurrence of a name wins. A malformed post makes the whole response malformed: nothing is dropped,
+// truncated or repaired silently.
 internal static class DanbooruParser
 {
     private const int MaximumTags = 4096;
@@ -442,6 +443,7 @@ internal static class DanbooruParser
             sources.Add((full, BooruTagCategory.Unknown));
         List<BooruTag> tags = new();
         HashSet<string> names = new(StringComparer.Ordinal);
+        Span<int> counts = stackalloc int[6];
         foreach ((string text, BooruTagCategory category) in sources)
             foreach (string name in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
@@ -449,6 +451,7 @@ internal static class DanbooruParser
                 if (!names.Add(name)) continue;
                 if (tags.Count >= MaximumTags) throw Malformed();
                 tags.Add(new BooruTag(name, category));
+                counts[(int)category]++;
             }
         // Full-list-only tags can cover missing category labels, but each can cover only one
         // missing tag. An inconsistent count removes tag authority, not the rating or withdrawal.
@@ -457,9 +460,9 @@ internal static class DanbooruParser
         foreach (var (_, count, category) in TagFields)
         {
             if (!TryTagCount(element, count, out int reported)) incomplete = true;
-            else missing += Math.Max(0, reported - tags.Count(tag => tag.Category == category));
+            else missing += Math.Max(0, reported - counts[(int)category]);
         }
-        incomplete |= missing > tags.Count(tag => tag.Category == BooruTagCategory.Unknown);
+        incomplete |= missing > counts[(int)BooruTagCategory.Unknown];
         if (sources.Count == 0 && !incomplete) return null;
         fields |= BooruFieldPresence.Tags;
         return tags;

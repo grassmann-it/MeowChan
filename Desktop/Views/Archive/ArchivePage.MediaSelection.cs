@@ -46,9 +46,7 @@ public partial class ArchivePage
     private void AttachMediaSelectionTags(DesktopSessionHost host)
     {
         AddToTagQueue = entries => TagQueueActions.AddAsync(host, entries);
-        MediaTagServices = new(host.GetPublishedPrivateTagSnapshot,
-            (name, subjects, expectedRevision, token) => host.DefineAndSetMediaSubjectTagsAsync(name, subjects, expectedRevision, token),
-            (tag, subjects, assigned, expectedRevision, token) => host.SetMediaSubjectTagsAsync(tag, subjects, assigned, expectedRevision, token));
+        MediaTagServices = host.SelectionTagServices() with { Persons = null };
     }
 
     private void InitializeMediaSelection()
@@ -71,6 +69,8 @@ public partial class ArchivePage
             if (ReferenceEquals(e.Source, ArchiveContentTabs)) UpdateMediaSelectionBar();
         };
         CommandBindings.ObservePresentation(ArchiveMediaSelectionStamp, UpdateMediaSelectionBar);
+        CommandBindings.ObservePresentation(ArchiveMediaTiles, () => { if (!_ended) RefreshMediaSelectionHelp(); });
+        CommandBindings.ObservePresentation(ArchiveMediaSelectionSimilar, UpdateMediaSelectionBar);
         AutomationProperties.SetLiveSetting(ArchiveMediaSelectionStatus, AutomationLiveSetting.Polite);
     }
 
@@ -225,16 +225,24 @@ public partial class ArchivePage
     {
         ArchiveThreadMediaMenuButton.Content = Texts.T("tags.quick.archive.menu");
         ArchiveMediaSelectionStamp.Content = CommandCatalog.Label(QuickTagCommands.StampApply);
+        string similarLabel = CommandCatalog.Label(PhotoSimilarityMenu.CommandId);
+        ArchiveMediaSelectionSimilar.Content = similarLabel;
+        AutomationProperties.SetName(ArchiveMediaSelectionSimilar, similarLabel);
         ArchiveMediaStampUndo.Content = Texts.T("tags.quick.undo");
         ArchiveMediaSelectionTag.Content = Texts.T("media.selection.tag");
         ArchiveMediaSelectionQueue.Content = Texts.T("media.selection.queue");
         ArchiveMediaSelectionGallery.Content = Texts.T("media.selection.gallery");
         ArchiveMediaSelectionExport.Content = Texts.T("media.selection.export");
         ArchiveMediaSelectionClear.Content = Texts.T("media.selection.clear");
-        string help = Texts.T("archive.media.selection.help");
-        foreach (Control list in new Control[] { ArchiveMediaTiles, ArchiveMediaGrid }) AutomationProperties.SetHelpText(list, help);
+        RefreshMediaSelectionHelp();
         AutomationProperties.SetName(ArchiveMediaSelectionBar, Texts.T("archive.media.selection.name"));
         UpdateMediaSelectionBar();
+    }
+
+    private void RefreshMediaSelectionHelp()
+    {
+        string help = PlatformKeyNames.ArchiveMediaSelectionHelp();
+        foreach (Control list in new Control[] { ArchiveMediaTiles, ArchiveMediaGrid }) AutomationProperties.SetHelpText(list, help);
     }
 
     private void UpdateMediaSelectionBar()
@@ -252,6 +260,13 @@ public partial class ArchivePage
         UpdateArchiveStampResult();
         if (showActions)
             SetArchiveStampAction(ArchiveMediaSelectionStamp, QuickTagCommands.StampApply, SelectionStampBlocked());
+        bool showSimilar = showActions && FindSimilarMediaRequested != null;
+        ArchiveMediaSelectionSimilar.IsVisible = showSimilar;
+        if (showSimilar)
+        {
+            (bool similarAvailable, string? similarReason) = EvaluateArchiveSelectionSimilar(count);
+            SetArchiveStampAction(ArchiveMediaSelectionSimilar, PhotoSimilarityMenu.CommandId, similarAvailable ? null : similarReason ?? MediaMenuReasons.Unavailable);
+        }
         if (!show) return;
         ArchiveMediaSelectionStatus.Text = ArchiveMediaSelection.Status(count);
         bool ready = _available && !_busy && !_ended && !IsReaderDialogOpen && !_mediaSelectionBusy && _thread != null;
@@ -493,7 +508,7 @@ public partial class ArchivePage
 
     private static MediaSelectionTagSession NewMediaSelectionTagSession(ArchivedThreadView thread, ArchiveAssetRow[] rows,
         GalleryEntry[] entries, MediaSelectionTagServices services) =>
-        new(MediaLibraryTagging.Candidates(ArchiveMediaSelection.Tiles(thread.Summary, rows, entries)), services.Load, services.DefineAndSetMany, services.SetMany);
+        new(MediaLibraryTagging.Candidates(ArchiveMediaSelection.Tiles(thread.Summary, rows, entries)), services);
 
     /// <summary>Adds or removes one own tag on every occurrence of the selected files; the dialog lists them and tags all by default.</summary>
     private async Task TagMediaSelectionDialogAsync(ArchivedThreadView thread, ArchiveAssetRow[] rows, GalleryEntry[] entries, Control origin)
@@ -501,7 +516,7 @@ public partial class ArchivePage
         if (_mediaSelectionBusy || MediaTagServices is not { } services) return;
         if ((TopLevel.GetTopLevel(origin) ?? TopLevel.GetTopLevel(this)) is not Window owner) return;
         IReadOnlyList<MediaLibraryTile> tiles = ArchiveMediaSelection.Tiles(thread.Summary, rows, entries);
-        MediaSelectionTagSession session = new(MediaLibraryTagging.Candidates(tiles), services.Load, services.DefineAndSetMany, services.SetMany);
+        MediaSelectionTagSession session = new(MediaLibraryTagging.Candidates(tiles), services);
         MediaSelectionTagDialog dialog = new(session, tiles.Count, _sourceTagSuggestions.Read);
         _mediaSelectionTagDialog = dialog;
         _mediaSelectionBusy = true;

@@ -1,0 +1,99 @@
+using System;
+using System.Collections.Frozen;
+using System.Collections.Generic;
+using System.Linq;
+using static MeowChan.Desktop.Controls.WorkspaceIcons;
+
+namespace MeowChan.Desktop.Theming;
+
+/// <summary>Stable role IDs from the existing Feather and workspace icon assignments.</summary>
+internal static class IconCatalog
+{
+    internal const int Version = 1;
+    private static readonly FrozenSet<string> FeatherRoles = new string[]
+    {
+        "activity", "archive", "arrow-down", "arrow-left", "arrow-right", "arrow-up", "book-open", "check",
+        "check-square", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "chevrons-down", "chevrons-up", "circle",
+        "clipboard", "columns", "copy", "corner-up-left", "corner-up-right", "crosshair", "download", "download-cloud",
+        "droplet", "edit-2", "external-link", "eye", "eye-off", "file-text", "film", "filter",
+        "flip-horizontal", "folder", "folder-check", "globe", "grid", "hard-drive", "heart", "heart-filled",
+        "help", "help-circle", "image", "info", "layers", "link", "list", "maximize",
+        "maximize-2", "message-square", "minimize", "minus", "monitor", "moon", "more-horizontal", "mouse-pointer",
+        "package", "panel-left", "panel-right", "pause", "pause-circle", "play", "plus", "plus-circle",
+        "power", "refresh-cw", "repeat", "rotate-ccw", "rotate-cw", "save", "search", "settings",
+        "shield", "shuffle", "sidebar", "skip-forward", "sliders", "square", "star", "star-filled",
+        "star-half", "sun", "tag", "tool", "trash-2", "trending-down", "trending-up", "type",
+        "upload", "volume-2", "volume-x", "workspace-expand", "workspace-shrink", "x", "x-circle", "zoom-in",
+        "zoom-out",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    internal sealed record Definition(string Data, string? ExtraClass = null);
+
+    private static readonly Dictionary<string, Definition> Glyphs = new()
+    {
+        [Close] = new("M4,4 L12,12 M12,4 L4,12"),
+        [CloseSmall] = new("M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5", SmallClass),
+        // Three dots as very short round-capped strokes, so they scale with the stroke weight like every other icon.
+        [More] = new("M3.5,8 L3.6,8 M8,8 L8.1,8 M12.4,8 L12.5,8", HeavyClass),
+        [Star] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z"),
+        [StarFilled] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z"),
+        // Feather's heart scaled from its 24 grid to the 16 grid (two thirds), outline and filled share the path like the star pair.
+        [Heart] = new("M13.89,3.07 A3.67,3.67 0 0 0 8.7,3.07 L8,3.78 L7.29,3.07 A3.67,3.67 0 0 0 2.1,8.26 L2.81,8.97 L8,14.16 L13.19,8.97 L13.9,8.26 A3.67,3.67 0 0 0 13.89,3.07 Z"),
+        [HeartFilled] = new("M13.89,3.07 A3.67,3.67 0 0 0 8.7,3.07 L8,3.78 L7.29,3.07 A3.67,3.67 0 0 0 2.1,8.26 L2.81,8.97 L8,14.16 L13.19,8.97 L13.9,8.26 A3.67,3.67 0 0 0 13.89,3.07 Z"),
+        [StarClear] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z M2.5,2.5 L13.5,13.5"),
+        [Check] = new("M3,8.5 L6.5,12 L13,4.5"),
+        [ChevronLeft] = new("M10,3.5 L5.5,8 L10,12.5"),
+        [ChevronUp] = new("M3.5,10.25 L8,5.75 L12.5,10.25"),
+        [ChevronDown] = new("M3.5,5.75 L8,10.25 L12.5,5.75"),
+        [ArrowDown] = new("M8,3 L8,13 M3,8 L8,13 L13,8"),
+        [ArrowUp] = new("M8,13 L8,3 M3,8 L8,3 L13,8"),
+        [Refresh] = new("M13.5,8 A5.5,5.5 0 1 1 11.9,4.1 M11.9,1.5 L11.9,4.1 L9.3,4.1"),
+        // A question mark without a circle (the arc, the curl down to the stem, the dot). Curl circle and dot share the axis x = 8 (the
+        // middle of the 16 dip grid; it was 7.92); the glyph sits a quarter dip below the geometric middle, because the open curl carries
+        // its weight at the top and a geometrically centred "?" looks high in the round button. The dot is a 0.3 dip stroke, a little
+        // taller than the stroke weight, so it does not read thinner than the curl. Drawn about 1.2 times its first size (12 of 16 dip high) so the bare mark reads
+        // as large as the other icons now that no circle frames it.
+        [Help] = new("M4.6,4.66 A3.6,3.6 0 0 1 11.6,5.86 C11.6,8.26 8,9.46 8,9.46 M8,13.96 L8,14.26"),
+        // A frame split into a narrow left column with three list lines and a wide right part (the grid).
+        [TagList] = new("M2,2.5 L14,2.5 L14,13.5 L2,13.5 Z M7,2.5 L7,13.5 M3.8,5.5 L5.2,5.5 M3.8,8 L5.2,8 M3.8,10.5 L5.2,10.5"),
+        // Circle with a cross (error), triangle with a stroke and a dot (warning), circle with an "i" (information), circle with a tick (success).
+        [SeverityError] = new("M14.2,8 A6.2,6.2 0 1 1 1.8,8 A6.2,6.2 0 1 1 14.2,8 Z M5.9,5.9 L10.1,10.1 M10.1,5.9 L5.9,10.1"),
+        [SeverityWarning] = new("M8,2 L14.6,13.6 L1.4,13.6 Z M8,6.4 L8,9.4 M8,11.5 L8.1,11.5"),
+        [SeverityInfo] = new("M14.2,8 A6.2,6.2 0 1 1 1.8,8 A6.2,6.2 0 1 1 14.2,8 Z M8,7.3 L8,11.3 M8,4.9 L8.1,4.9"),
+        [SeveritySuccess] = new("M14.2,8 A6.2,6.2 0 1 1 1.8,8 A6.2,6.2 0 1 1 14.2,8 Z M5.1,8.2 L7.1,10.2 L10.9,6")
+    };
+
+    // Existing contextual vectors use the same package role while keeping their own built-in proportions.
+    private static readonly Dictionary<string, (string Role, string Data)> Inline = new(StringComparer.Ordinal)
+    {
+        ["history-chevron"] = (ChevronDown, "M 4,6 L 8,10 L 12,6"),
+        ["pause"] = ("pause", "M 5,3 L 5,13 M 11,3 L 11,13"),
+        ["move-up"] = (ArrowUp, "M8,13 L8,3 M4,7 L8,3 L12,7"),
+        ["downloads"] = ("download", "M 9,1 L 9,12 M 5,8 L 9,12 L 13,8 M 2,13 L 2,17 L 16,17 L 16,13"),
+        ["status"] = ("activity", "M 1,10 L 4,10 L 7,3 L 10,16 L 13,10 L 17,10"),
+        ["settings"] = ("sliders", "M 2,4 L 16,4 M 2,9 L 16,9 M 2,14 L 16,14 M 5,2 L 5,6 M 11,7 L 11,11 M 7,12 L 7,16"),
+        ["replies-expand"] = (ChevronDown, "M 0,0 L 3.5,3.5 L 7,0"),
+        ["replies-collapse"] = (ChevronUp, "M 0,3.5 L 3.5,0 L 7,3.5"),
+        ["menu-check"] = (Check, "M 2,8 L 6,12 L 14,4"),
+        ["video-play"] = ("play", "M 0,0 L 0,18 L 14,9 Z")
+    };
+
+    internal static (string Role, string Data) InlineGlyph(string key) => Inline[key];
+
+    internal static IReadOnlyCollection<string> GlyphRoles => Glyphs.Keys;
+    internal static IEnumerable<string> Roles => FeatherRoles.Concat(Glyphs.Keys.Where(role => !FeatherRoles.Contains(role)));
+    internal static bool Contains(string role) => FeatherRoles.Contains(role) || Glyphs.ContainsKey(role);
+    internal static bool HasFeatherMask(string role) => FeatherRoles.Contains(role);
+    internal static Definition Glyph(string role) => Glyphs.TryGetValue(role, out Definition? definition)
+        ? definition : throw new ArgumentOutOfRangeException(nameof(role), role, "Unknown icon role.");
+
+    internal static string Role(string key) => key switch
+    {
+        Close => "x",
+        Refresh => "refresh-cw",
+        More => "more-horizontal",
+        _ => key
+    };
+
+    internal static string FeatherUri(string role) => "avares://MeowChan/Assets/icons/feather/masks/" + role + ".png";
+}

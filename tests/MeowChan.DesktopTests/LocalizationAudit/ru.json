@@ -7,7 +7,36 @@
   "command.gallery.actual-size": {"text": "1:1", "reason": "Aspect-ratio notation."},
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
+  "downloads.statusFilter.chip": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "effects.linux.compositor.gnome": {
+    "text": "GNOME (Mutter)",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.hyprland": {
+    "text": "Hyprland",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.kwin": {
+    "text": "KDE / KWin",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.niri": {
+    "text": "niri",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.picom": {
+    "text": "picom (X11)",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.sway": {
+    "text": "Sway / SwayFX",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.wayfire": {
+    "text": "Wayfire",
+    "reason": "Name of the Linux desktop compositor."
+  },
   "feedback.severity.announce": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "gallery.actual": {"text": "1:1", "reason": "Aspect-ratio notation."},
   "help.workviews.item": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
@@ -81,5 +110,12 @@
   "theme.colors.picker.degrees": {"text": "{0}°", "reason": "Angle with degree symbol."},
   "theme.colors.picker.percent": {"text": "{0} %", "reason": "Number formatted with a percent sign."},
   "viewer.closeLayer": {"text": "{0} · Esc", "reason": "Shared status template with a keyboard key label."},
-  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."}
+  "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
+  "media.fact.sha256": {"text": "SHA-256", "reason": "Standard cryptographic hash algorithm name."},
+  "media.fact.locationValue": {"text": "{0} /{1}/ · {2}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "media.fact.locationPostValue": {"text": "{0} /{1}/ · {2} · #{3}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.association": {"text": "#{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.associationPost": {"text": "#{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.dimensions": {"text": "{0} × {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."}
 }

@@ -16,10 +16,10 @@ namespace MeowChan.Desktop;
 internal static class MediaLibraryBadges
 {
     /// <summary>
-    /// Every badge fact of a tile: favourite, kind, missing file, queue, own tags (or none yet) and the booru source. This is also what the
+    /// Every badge fact of a tile: favourite, kind, missing file, deletion mark, queue, own tags (or none yet) and the booru source. This is also what the
     /// tile's spoken sentence says; <see cref="Visible"/> takes from it what the Layout menu's caption parts hide from the picture.
     /// </summary>
-    internal static MediaBadgeState ForRow(MediaLibraryTileRow row, bool queued)
+    internal static MediaBadgeState ForRow(MediaLibraryTileRow row, bool queued, bool rejected = false)
     {
         int carried = row.TagChips.Count;
         return new MediaBadgeState(
@@ -30,7 +30,8 @@ internal static class MediaLibraryBadges
             Missing: row.Entry.Presence == MediaLibraryPresence.Missing,
             Booru: row.IsProviderMedium,
             Label: row.State?.Label,
-            PreviewOnly: row.Entry.IsPreviewOnly);
+            PreviewOnly: row.Entry.IsPreviewOnly,
+            Rejected: rejected && row.Entry.Presence == MediaLibraryPresence.Present && !row.Entry.IsPreviewOnly);
     }
 
     /// <summary>

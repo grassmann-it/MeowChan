@@ -12,7 +12,7 @@ public static class PluginOriginalMediaHttp
     /// <summary>
     /// The returned client owns its policy/redirect wrappers, never the borrowed transport.
     /// Transport must disable automatic redirects/retries and must not carry authentication headers.
-    /// All redirect headers share one 60-second network/cooldown deadline (excluding healthy initial admission); body deadlines remain with DownloadWorker.
+    /// All redirect headers share the policy's network/cooldown deadline (excluding healthy initial admission); body deadlines remain with DownloadWorker.
     /// </summary>
     public static HttpClient CreateClient(HttpClient transport, SourceDescription source, RequestPolicyState policy, ILogger? logger = null)
         => CreateClient(transport, source, policy, logger, null);
@@ -86,10 +86,10 @@ public static class PluginOriginalMediaHttp
             }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
             int budgetStarted = 0;
-            void StartBudget()
+            void StartBudget(TimeSpan overallDeadline)
             {
                 if (Interlocked.Exchange(ref budgetStarted, 1) == 0)
-                    deadlineTimer.Change(RequestPolicyHandler.OverallTimeout, Timeout.InfiniteTimeSpan);
+                    deadlineTimer.Change(overallDeadline, Timeout.InfiniteTimeSpan);
             }
             try
             {
@@ -108,7 +108,7 @@ public static class PluginOriginalMediaHttp
                     hop.Headers.AcceptEncoding.Clear();
                     hop.Headers.AcceptEncoding.Add(new System.Net.Http.Headers.StringWithQualityHeaderValue("identity"));
                     foreach (var option in request.Options) hop.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
-                    hop.Options.Set(RequestPolicyHandler.BudgetStartedKey, (Action)StartBudget);
+                    hop.Options.Set(RequestPolicyHandler.BudgetStartedKey, (Action<TimeSpan>)StartBudget);
                     HttpResponseMessage response = await _client.SendAsync(hop, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
                     try
                     {
@@ -143,7 +143,7 @@ public static class PluginOriginalMediaHttp
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             { throw new OperationCanceledException(cancellationToken); }
             catch (OperationCanceledException exception) when (deadline.IsCancellationRequested)
-            { throw new TimeoutException("Original-media redirect headers exceeded their shared 60-second deadline.", exception); }
+            { throw new TimeoutException("Original-media redirect headers exceeded their shared deadline.", exception); }
             catch (UnvalidatedTransportRedirectException exception)
             { throw new HttpRequestException("Original-media transport followed an unvalidated redirect.", exception); }
         }

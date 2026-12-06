@@ -24,6 +24,25 @@ public sealed class TagQueueStoreTests
     private static string FileOf(TempDirectory temp) => Path.Combine(temp.Path, TagQueueStore.FileName);
 
     [Fact]
+    public void DropKeepsTheCursorIdentityAndDoesNotWriteAnOldOrMissingTarget()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        TagQueueStore store = new(temp.Path, lease);
+        store.Add(Items(1, 4));
+        TagQueueSnapshot initial = store.SetCursor(2);
+
+        var dropped = store.MovePast(Item(1).Key, Item(4).Key, initial.Revision);
+        Assert.True(dropped.Moved);
+        Assert.Equal(new[] { Item(2).Key, Item(3).Key, Item(4).Key, Item(1).Key }, dropped.Snapshot.Items.Select(item => item.Key));
+        Assert.Equal(Item(3).Key, dropped.Snapshot.Items[dropped.Snapshot.Cursor].Key);
+        byte[] written = File.ReadAllBytes(FileOf(temp));
+        Assert.False(store.MovePast(Item(4).Key, Item(1).Key, initial.Revision).Moved);
+        Assert.False(store.MovePast(Item(4).Key, Item(9).Key, dropped.Snapshot.Revision).Moved);
+        Assert.Equal(written, File.ReadAllBytes(FileOf(temp)));
+    }
+
+    [Fact]
     public void AMissingFileIsAnEmptyQueueAndReadingNeverCreatesIt()
     {
         using TempDirectory temp = new();

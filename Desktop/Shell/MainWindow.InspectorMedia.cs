@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -32,15 +33,11 @@ public partial class MainWindow
         internal long Watch => Content.Watch;
         internal ResourceId Thread => Content.Thread;
     }
-    private static readonly TimeSpan InspectorPreviewDebounce = TimeSpan.FromMilliseconds(175);
     private InspectorThreadStamp? _inspectorMediaStamp;
     private CancellationTokenSource? _inspectorMediaRead;
     private GalleryEntry[] _inspectorMediaEntries = Array.Empty<GalleryEntry>();
-    private bool _inspectorPreviewExpanded = true;
-    private bool _applyingInspectorTab;
     private int? _inspectorMediaCount;
-    private readonly Dictionary<WorkView, bool> _inspectorTabsByView = new();
-    private bool _inspectorShortWindow;
+    private bool _inspectorSourceDetailsOpen;
     private bool _inspectorMediaNeedsRead;
     private int _inspectorMediaVisit;
     private string? _inspectorMediaNoticeKey;
@@ -60,142 +57,153 @@ public partial class MainWindow
             return await reader.ReadThreadExcerptAsync(thread, recent, token).ConfigureAwait(false);
         });
 
-    private Control? _inspectorMediaDown, _inspectorMediaRight;
-
     private void InitializeInspectorMedia()
     {
-        _inspectorMediaDown = CommandBindings.NamedIcon("chevron-down", 12);
-        _inspectorMediaRight = CommandBindings.NamedIcon("chevron-right", 12);
         ThumbnailDecodeGate gate = _archivePage?.ListThumbnailGate ?? new ThumbnailDecodeGate(ThumbnailDecodeGate.ArchiveSlots);
+        // BD-04: Posts and Media live in the bottom dock; its tabs exist before the lists below are wired to it.
+        InitializeDownloadsDock();
         InspectorMediaGrid.FitSquareCellsToViewport();
         InspectorMediaGrid.UseDecodeGate(gate);
+        InspectorMediaGrid.PreviewAllowed = entry => DockPostFiltersReady && !InspectorHidesMedia && AllowsInspectorPixels(entry.Key.Thread);
+        InspectorOpeningMedia.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
+        InspectorRecentList.PreviewAllowed = InspectorMediaGrid.PreviewAllowed;
         InspectorMediaGrid.OpenRequested += OpenInspectorMediaTile;
         InspectorMediaGrid.EnableLargePreview(
             () => !InspectorHidesMedia && InspectorMediaBody.IsVisible
-                && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp) && AllowsInspectorLargePreview(stamp.Thread),
+                && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp) && AllowsInspectorPixels(stamp.Thread),
             () => _config.TileHoverPreview);
         InspectorOpeningMedia.EnableLargePreview(
             () => !InspectorHidesMedia && _inspectorPostStamp is { } stamp
-                && CanActivateInspectorPost(stamp) && AllowsInspectorLargePreview(stamp.Capture.Thread),
+                && CanActivateInspectorPost(stamp) && AllowsInspectorPixels(stamp.Capture.Thread),
             () => _config.TileHoverPreview);
-        InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
-        InspectorPreviewTabs.AddHandler(TappedEvent, OnInspectorPreviewTabTapped, RoutingStrategies.Bubble, handledEventsToo: true);
+        // f-H3: the profile's hover limits reach both inspector grids as soon as the shell is built
+        // (later saves re-apply them through ConfigureMediaPanel).
+        Config.FeedbackLimitOptions feedback = _config.GetFeedbackLimitOptions().Clamped();
+        InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        InspectorOpeningMedia.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        // MR-04: details opened by keyboard land in the post list. A key dispatch is what makes an opening a keyboard opening (a click on the
+        // same button asks for nothing): the window's tunnel handlers see every key first, its last bubble handlers end the dispatch.
+        AddHandler(KeyDownEvent, OnInspectorKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyUpEvent, OnInspectorKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, OnInspectorKeyDone, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(KeyUpEvent, OnInspectorKeyDone, RoutingStrategies.Bubble, handledEventsToo: true);
         InitializeInspectorPosts(gate);
         InspectorTileCount.Minimum = Config.InspectorTileCountMinimum;
         InspectorTileCount.Maximum = Config.InspectorTileCountMaximum;
         InspectorTileSize.Minimum = Config.InspectorTileSizeMinimum;
         InspectorTileSize.Maximum = Config.InspectorTileSizeMaximum;
         InspectorTileSize.Increment = 4;
+        InspectorMediaHeight.Minimum = Config.InspectorMediaHeightPercentMinimum;
+        InspectorMediaHeight.Maximum = Config.InspectorMediaHeightPercentMaximum;
+        InspectorMediaHeight.Increment = 5;
+        InspectorMediaStrip.Minimum = Config.InspectorMediaStripMinimum;
+        InspectorMediaStrip.Maximum = Config.InspectorMediaStripMaximum;
+        InspectorQuoteLines.Minimum = Config.InspectorQuoteLinesMinimum;
+        InspectorQuoteLines.Maximum = Config.InspectorQuoteLinesMaximum;
+        InspectorReplyRefs.Minimum = Config.InspectorReplyRefsMinimum;
+        InspectorReplyRefs.Maximum = Config.InspectorReplyRefsMaximum;
         InspectorMediaSkeleton.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel());
         InspectorMediaSkeleton.ItemTemplate = new FuncDataTemplate<int>((size, _) =>
-            new Border { Classes = { "inspector-preview-tile" }, Width = size, Height = size, Margin = new Avalonia.Thickness(0, 0, 4, 4) });
+            new Border
+            {
+                Classes = { "inspector-preview-tile" }, Width = size, Height = size,
+                Margin = new Avalonia.Thickness(0, 0, 4, 4), ClipToBounds = true,
+                Child = new TileLoadingSkeleton { Delay = TimeSpan.Zero, IsLoading = true }
+            });
     }
-
-    private bool AllowsInspectorLargePreview(ResourceId thread) => !BooruMediaIdentity.IsBooruThread(thread)
-        || (BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey post)
-            && _inspectorBooruPreviewPolicy?.For(post) == BooruPreviewTreatment.Show);
 
     private void LocalizeInspectorMedia()
     {
         SetInspectorIcon(InspectorMediaSettings, "sliders", "detail.previewSettings");
         IconButtons.WithText(InspectorPostMore, "chevron-down");
         IconButtons.WithText(InspectorMediaShowAll, CommandCatalog.Get("thread.show-in-media").Icon);
+        InspectorDockLink.Content = Texts.T("bottomDock.openPostsMedia");
+        ToolTip.SetTip(InspectorDockLink, CommandBindings.Tooltip("dock.bottom.toggle"));
+        AutomationProperties.SetName(InspectorDockLink, Texts.T("bottomDock.openPostsMedia"));
         InspectorMediaShowAll.Content = Texts.T("detail.showAll");
         ToolTip.SetTip(InspectorMediaShowAll, Texts.T("detail.showAll"));
         AutomationProperties.SetName(InspectorMediaGrid, Texts.T("detail.media"));
         InspectorMediaNotice.Text = _inspectorMediaNoticeKey == null ? string.Empty : Texts.T(_inspectorMediaNoticeKey);
         InspectorMediaGrid.RefreshTileNames();
-        string post = Texts.T("detail.post");
-        InspectorPostTabLabel.Text = post;
-        SetInspectorControlText(InspectorPostTab, post, post);
-        AutomationProperties.SetName(InspectorPreviewTabs, Texts.T("detail.previewTabs"));
         LocalizeInspectorPosts();
         RefreshInspectorPreviewHeading();
     }
 
     private void RefreshInspectorPreviewHeading()
     {
-        string label = _inspectorMediaCount is int count ? Texts.T("detail.mediaCount", count) : Texts.T("detail.media");
-        InspectorMediaTabLabel.Text = label;
-        SetInspectorControlText(InspectorMediaTab, label, label);
-        string toggle = Texts.T(_inspectorPreviewExpanded ? "detail.collapsePreviews" : "detail.expandPreviews");
-        InspectorPreviewToggle.Content = _inspectorPreviewExpanded ? _inspectorMediaDown : _inspectorMediaRight;
-        InspectorPreviewToggle.IsChecked = _inspectorPreviewExpanded;
-        SetInspectorControlText(InspectorPreviewToggle, toggle, toggle);
+        // BD-04: the count sits on the dock's Media tab as its badge; the tab's own title stays "Media".
+        SetDownloadsDockMediaBadge(_inspectorMediaCount);
     }
 
-    private void ApplyInspectorHeight(bool shortWindow)
+    private void OnInspectorSourceDetailsMenuClick(object? sender, RoutedEventArgs e) => SetInspectorSourceDetailsOpen(!_inspectorSourceDetailsOpen);
+
+    internal void OpenInspectorSourceDetails() => SetInspectorSourceDetailsOpen(true);
+
+    private void SetInspectorSourceDetailsOpen(bool open)
     {
-        SizeInspectorSummary();
-        if (_inspectorShortWindow == shortWindow) return;
-        _inspectorShortWindow = shortWindow;
-        _inspectorPreviewExpanded = !shortWindow;
-        if (WorkspaceInspector.IsVisible) RefreshWorkspaceInspector();
+        _inspectorSourceDetailsOpen = open;
+        SetInspectorSourceDetailsMenuText();
+        RefreshWorkspaceInspector();
     }
 
-    private void SizeInspectorSummary()
+    private void SetInspectorSourceDetailsMenuText()
     {
-        double height = WorkspaceInspector.Bounds.Height;
-        if (height > 0)
-            InspectorSummaryScroll.MaxHeight = InspectorPreviewHeader.IsVisible && _inspectorPreviewExpanded
-                ? Math.Max(96, height * 0.45)
-                : Math.Max(96, height - (InspectorPreviewHeader.IsVisible ? 158 : 112));
+        InspectorSourceDetailsMenu.Header = Texts.T(_inspectorSourceDetailsOpen ? "detail.hideSource" : "detail.showSource");
+        InspectorSourceDetailsMenu.Icon ??= CommandBindings.NamedIcon("link");
     }
 
-    private bool InspectorShowsMedia => InspectorPreviewTabs.SelectedIndex == 1;
+    // MR-04: Details opened by keyboard land in the post list, which loads after the panel opened.
+    private bool _keyDispatch;
+    private bool _inspectorFocusPosts;
+    private IInputElement? _inspectorFocusPostsOrigin;
 
-    private void OnInspectorPreviewTabKey(object? sender, KeyEventArgs e)
+    private void OnInspectorKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.None || e.Source is not TabItem item
-            || !InspectorPreviewTabs.Items.Contains(item)) return;
-        if (!_inspectorPreviewExpanded && e.Key is (Key.Space or Key.Enter) && ReferenceEquals(item, InspectorPreviewTabs.SelectedItem))
+        // A key pressed outside the panel means the person moved on (the thread list, a field): a list that is still loading no
+        // longer takes the focus. Keys pressed where the panel parked the focus keep the request.
+        if (!WorkspaceInspector.IsKeyboardFocusWithin) _inspectorFocusPosts = false;
+        _keyDispatch = true;
+    }
+
+    private void OnInspectorKeyUp(object? sender, KeyEventArgs e) => _keyDispatch = true;
+
+    private void OnInspectorKeyDone(object? sender, KeyEventArgs e) => _keyDispatch = false;
+
+    /// <summary>Details opens: a keyboard opening puts the focus into the panel, into the post list as soon as it has posts.</summary>
+    private void RequestInspectorPostFocus()
+    {
+        if (!_keyDispatch) return;
+        // The toggle keeps the focus until the posts are there: Space must not press it again and close the panel.
+        if (DetailsToggleButton.IsKeyboardFocusWithin) FocusInspectorPreviewTabs();
+        _inspectorFocusPosts = true;
+        _inspectorFocusPostsOrigin = FocusManager?.GetFocusedElement();
+        TryFocusInspectorPosts();
+    }
+
+    private void TryFocusInspectorPosts()
+    {
+        if (!_inspectorFocusPosts) return;
+        Dispatcher.UIThread.Post(() =>
         {
-            e.Handled = true;
-            _inspectorPreviewExpanded = true;
-            RefreshWorkspaceInspector();
-            return;
-        }
-        int index = e.Key switch
-        {
-            Key.Left or Key.Right => ReferenceEquals(item, InspectorPostTab) ? 1 : 0,
-            Key.Home => 0,
-            Key.End => 1,
-            _ => -1
-        };
-        if (index < 0) return;
-        e.Handled = true;
-        InspectorPreviewTabs.SelectedIndex = index;
-        ((TabItem)InspectorPreviewTabs.Items[index]!).Focus(NavigationMethod.Directional);
+            if (!_inspectorFocusPosts || _isClosing) return;
+            // The focus moved on in the meantime (a click, another control): it is not taken away a second time.
+            if (!FocusStaysAt(FocusManager?.GetFocusedElement(), _inspectorFocusPostsOrigin))
+            {
+                _inspectorFocusPosts = false;
+                return;
+            }
+            if (InspectorRecentPosts.IsEffectivelyVisible && InspectorRecentList.FocusPosts()) _inspectorFocusPosts = false;
+        }, DispatcherPriority.Loaded);
     }
 
-    private void OnInspectorPreviewTabTapped(object? sender, TappedEventArgs e)
-    {
-        if (_inspectorPreviewExpanded || e.Source is not Avalonia.Visual visual
-            || !ReferenceEquals(visual.FindAncestorOfType<TabItem>(includeSelf: true), InspectorPreviewTabs.SelectedItem)) return;
-        _inspectorPreviewExpanded = true;
-        RefreshWorkspaceInspector();
-    }
+    // The focus is still where the request left it, or inside that element (a cell of the focused thread table).
+    private static bool FocusStaysAt(IInputElement? focused, IInputElement? origin) =>
+        ReferenceEquals(focused, origin) || focused is Visual inner && origin is Visual outer && outer.IsVisualAncestorOf(inner);
 
-    private void OnInspectorPreviewTabChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (!_workspaceInitialized || _applyingInspectorTab || !ReferenceEquals(e.Source, InspectorPreviewTabs)) return;
-        WorkView view = ConfiguredWorkView;
-        bool media = InspectorShowsMedia;
-        _inspectorTabsByView[view] = media;
-        string mode = _config.WorkspaceMode;
-        _inspectorPreviewExpanded = true;
-        ++_inspectorMediaVisit;
-        RefreshWorkspaceInspector();
-        OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.GetLayoutProfile(mode).InspectorShowsMedia = media),
-            "inspector.preview-tab");
-    }
+    // MR-04: Tab leaves the post list toward the tabs of the dock; the tabs also hold the focus while Details opens by keyboard.
+    private bool FocusInspectorPreviewTabs() => DownloadsDock.Plan.IsVisible && DownloadsDock.TabStrip.FocusActiveTab();
 
-    private void OnInspectorPreviewToggleClick(object? sender, RoutedEventArgs e)
-    {
-        _inspectorPreviewExpanded = InspectorPreviewToggle.IsChecked == true;
-        ++_inspectorMediaVisit;
-        RefreshWorkspaceInspector();
-    }
+    private bool InspectorShowsMedia => string.Equals(DownloadsDock.ActiveTabId, DockMediaTab, StringComparison.Ordinal);
 
     private void UpdateInspectorPreviewVisibility()
     {
@@ -213,6 +221,14 @@ public partial class MainWindow
         InspectorMediaApply.Content = Texts.T("settings.save");
         InspectorTileCount.Value = _config.InspectorTileCount;
         InspectorTileSize.Value = _config.InspectorTileSize;
+        InspectorMediaHeightLabel.Text = Texts.T("detail.mediaHeight");
+        InspectorMediaHeight.Value = _config.InspectorMediaHeightPercent;
+        InspectorMediaStripLabel.Text = Texts.T("detail.mediaStrip");
+        InspectorMediaStrip.Value = _config.InspectorMediaStrip;
+        InspectorQuoteLinesLabel.Text = Texts.T("detail.quoteLines");
+        InspectorQuoteLines.Value = _config.InspectorQuoteLines;
+        InspectorReplyRefsLabel.Text = Texts.T("detail.replyRefs");
+        InspectorReplyRefs.Value = _config.InspectorReplyRefs;
     }
 
     private void OnInspectorMediaSettingsOpened(object? sender, EventArgs e) =>
@@ -234,6 +250,10 @@ public partial class MainWindow
     private async void OnInspectorMediaSettingsSave(object? sender, RoutedEventArgs e)
     {
         if (InspectorPostCount.Value is not decimal posts || InspectorTileCount.Value is not decimal count
+            || InspectorMediaHeight.Value is not decimal mediaHeight || InspectorMediaStrip.Value is not decimal mediaStrip
+            || mediaHeight != decimal.Truncate(mediaHeight) || mediaStrip != decimal.Truncate(mediaStrip)
+            || InspectorQuoteLines.Value is not decimal quoteLines || InspectorReplyRefs.Value is not decimal replyRefs
+            || quoteLines != decimal.Truncate(quoteLines) || replyRefs != decimal.Truncate(replyRefs)
             || InspectorTileSize.Value is not decimal size || posts != decimal.Truncate(posts) || count != decimal.Truncate(count)
             || size != decimal.Truncate(size) || !InspectorMediaApply.IsEnabled) return;
         InspectorMediaApply.IsEnabled = false;
@@ -244,6 +264,10 @@ public partial class MainWindow
                 config.InspectorPostLimit = (int)posts;
                 config.InspectorTileCount = (int)count;
                 config.InspectorTileSize = (int)size;
+                config.InspectorMediaHeightPercent = (int)mediaHeight;
+                config.InspectorMediaStrip = (int)mediaStrip;
+                config.InspectorQuoteLines = (int)quoteLines;
+                config.InspectorReplyRefs = (int)replyRefs;
             });
             if (_isClosing) return;
             InspectorMediaSettings.Flyout?.Hide();
@@ -255,41 +279,33 @@ public partial class MainWindow
     }
 
     private bool CanShowInspectorPreviews() => _workspaceInitialized && !_isClosing && !_galleryCoversWorkspace && !_largeReaderOpen
-        && !IsDownloadsWatcherTab && WindowState != WindowState.Minimized && WorkspaceInspector.IsEffectivelyVisible
-        && _selectedPage == WorkspacePage.Downloads;
+        && !IsDownloadsWatcherTab && WindowState != WindowState.Minimized && _selectedPage == WorkspacePage.Downloads
+        && DownloadsDockShowsPreviews;
 
     private void RefreshInspectorPreviews(object? selection, bool single)
     {
-        WorkView view = ConfiguredWorkView;
-        _applyingInspectorTab = true;
-        try
-        {
-            bool media = _inspectorTabsByView.GetValueOrDefault(view,
-                _config.GetLayoutProfile(_config.WorkspaceMode).InspectorShowsMedia);
-            InspectorPreviewTabs.SelectedIndex = media ? 1 : 0;
-        }
-        finally { _applyingInspectorTab = false; }
-
-        InspectorPreviewHeader.IsVisible = selection != null;
-        bool expanded = selection != null && _inspectorPreviewExpanded;
-        InspectorMediaBody.IsVisible = expanded && InspectorShowsMedia;
-        InspectorPostBody.IsVisible = expanded && !InspectorShowsMedia;
-        InspectorMediaSettings.IsVisible = single && selection is ThreadRow;
-        SizeInspectorSummary();
-
-        if (!CanShowInspectorPreviews())
-        {
-            PauseInspectorPreviews();
-            return;
-        }
-
         ThreadRow? row = single ? selection as ThreadRow : null;
-        if (row == null || _inspectorSelectionWatch != row.WatchId || _inspectorSelectionThread != row.Snapshot.Id)
+        if (_inspectorSelectionWatch != row?.WatchId || _inspectorSelectionThread != row?.Snapshot.Id)
         {
             ClearInspectorPreviews();
             _inspectorSelectionWatch = row?.WatchId;
             _inspectorSelectionThread = row?.Snapshot.Id;
         }
+
+        bool expanded = selection != null && CanShowInspectorPreviews();
+        InspectorMediaBody.IsVisible = expanded && InspectorShowsMedia;
+        InspectorPostBody.IsVisible = expanded && DownloadsDock.ActiveTabId == DockPostsTab;
+        SetInspectorRepliesVisible(expanded && DownloadsDock.ActiveTabId == DockRepliesTab);
+        _inspectorPostsWanted = expanded && (InspectorPostBody.IsVisible || InspectorRepliesVisible || WorkspaceInspector.IsEffectivelyVisible);
+        InspectorMediaSettings.IsVisible = expanded && row != null;
+        RefreshDownloadsDockSelection(row != null);
+
+        if (!expanded)
+        {
+            PauseInspectorPreviews();
+            return;
+        }
+
         if (row == null)
         {
             string key = selection is BoardRow ? "detail.boardPreview" : "detail.selectOneThread";
@@ -306,27 +322,33 @@ public partial class MainWindow
         if (_inspectorCountStamp != stamp)
         {
             _inspectorCountStamp = stamp;
-            _inspectorMediaCount = !BooruMediaIdentity.IsBooruThread(snapshot.Id) && !filters.AppliesTo(snapshot.Id)
+            _inspectorMediaCount = !BooruMediaIdentity.IsProviderNamespace(snapshot.Id) && !filters.AppliesTo(snapshot.Id)
                 ? row.CompletedMedia : null;
         }
         RefreshInspectorPreviewHeading();
         InspectorMediaShowAll.IsEnabled = _restoreCompleted && !RowCommandBusy;
 
-        if (_postFilterSession is { Current: null, LoadError: null })
+        if (!DockPostFiltersReady)
         {
-            PauseInspectorPreviews();
-            SetInspectorPostNotice("detail.postsLoading");
-            SetInspectorMediaNotice("detail.previewLoading");
+            ClearInspectorPreviews();
+            bool loading = _postFilterSession is { Current: null, LoadError: null };
+            SetInspectorPostNotice(loading ? "detail.postsLoading" : "detail.postsError");
+            SetInspectorMediaNotice(loading ? "detail.previewLoading" : "detail.previewError");
             return;
         }
 
-        if (InspectorPostBody.IsVisible) RefreshInspectorPosts(stamp, filters);
+        if (_inspectorPostsWanted) RefreshInspectorPosts(stamp, filters);
         else PauseInspectorPosts();
 
         if (InspectorHidesMedia) InspectorMediaGrid.DismissLargePreview();
-        bool showMedia = InspectorMediaBody.IsVisible;
+        bool showMedia = InspectorMediaBody.IsVisible && !InspectorHidesMedia;
         InspectorMediaGrid.SetDecodePaused(!showMedia);
         if (showMedia) RefreshInspectorMedia(stamp, filters);
+        else if (InspectorHidesMedia)
+        {
+            ClearInspectorMedia();
+            SetInspectorMediaNotice("detail.previewEmpty");
+        }
         else PauseInspectorMedia();
     }
 
@@ -335,41 +357,48 @@ public partial class MainWindow
     private InspectorThreadStamp? _inspectorCountStamp;
     private CompiledPostFilters InspectorPostFilters => _archivePage?.PostFilter.Filters ?? CompiledPostFilters.Empty;
 
-    private bool AllowsInspectorThread(ResourceId thread) => !BooruMediaIdentity.IsBooruThread(thread)
-        || ReadLocalGalleryBoundary().Allows(thread);
+    private BooruPreviewTreatment InspectorBooruTreatment(ResourceId thread)
+    {
+        if (!BooruMediaIdentity.IsProviderNamespace(thread)) return BooruPreviewTreatment.Show;
+        if (!BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey post)
+            || _session.TryReadLocalThumbnailBoundary(() => ReadLocalGalleryBoundary().Allows(thread)) != true)
+            return BooruPreviewTreatment.Hide;
+        return _inspectorBooruPreviewPolicy?.For(post) ?? BooruPreviewTreatment.Hide;
+    }
+
+    private bool AllowsInspectorThread(ResourceId thread) => InspectorBooruTreatment(thread) != BooruPreviewTreatment.Hide;
+    private bool AllowsInspectorPixels(ResourceId thread) => InspectorBooruTreatment(thread) == BooruPreviewTreatment.Show;
 
     private void RefreshInspectorMedia(InspectorThreadStamp stamp, CompiledPostFilters filters)
     {
         InspectorMediaGrid.SetTileSize(_config.InspectorTileSize);
-        if (_inspectorMediaStamp == stamp && !_inspectorMediaNeedsRead)
+        if (_inspectorMediaStamp == stamp && !_inspectorMediaNeedsRead && _inspectorMediaOnly == InspectorMediaOnly)
         {
             if (_inspectorMediaRead == null) ApplyInspectorMediaEntries();
             return;
         }
-        bool sameWatch = _inspectorMediaStamp?.Watch == stamp.Watch;
-        if (!sameWatch) ClearInspectorMedia();
+        if (_inspectorMediaStamp?.Content != stamp.Content || _inspectorMediaOnly != InspectorMediaOnly) ClearInspectorMedia();
         else CancelInspectorMediaRead();
         _inspectorMediaStamp = stamp;
+        _inspectorMediaOnly = InspectorMediaOnly;
         _inspectorMediaNeedsRead = false;
         if (_inspectorMediaEntries.Length == 0)
-        {
-            InspectorMediaSkeleton.ItemsSource = Enumerable.Repeat(_config.InspectorTileSize, 3).ToArray();
             SetInspectorMediaNotice("detail.previewLoading");
-        }
         _inspectorMediaRead = new CancellationTokenSource();
         CancellationToken token = _inspectorMediaRead.Token;
         long generation = InspectorReads.Select(stamp);
-        OpenActions.Start(() => LoadInspectorMediaAsync(stamp, filters, generation, token), "inspector.media");
+        OpenActions.Start(() => LoadInspectorMediaAsync(stamp, filters, _inspectorMediaOnly, generation, token), "inspector.media");
     }
 
-    private async Task LoadInspectorMediaAsync(InspectorThreadStamp stamp, CompiledPostFilters filters, long generation,
+    private bool _inspectorMediaOnly;
+
+    private async Task LoadInspectorMediaAsync(InspectorThreadStamp stamp, CompiledPostFilters filters, bool mediaOnly, long generation,
         CancellationToken token)
     {
         try
         {
-            await Task.Delay(InspectorPreviewDebounce, token);
             GalleryEntry[] entries = [];
-            if (await Task.Run(() => AllowsInspectorThread(stamp.Thread), token))
+            if (AllowsInspectorPixels(stamp.Thread))
             {
                 // The complete thread and the manifests are shared with the posts of the same selection state.
                 ArchivedThreadView? thread = await InspectorReads.ReadThreadAsync(generation, token);
@@ -379,14 +408,17 @@ public partial class MainWindow
                     InspectorManifestSet manifests = await InspectorReads.ReadManifestsAsync(generation, stamp,
                         thread.MediaDirectories, thread.ProfileDirectory, token);
                     if (!InspectorReads.Accept(generation)) { AbandonInspectorMediaRead(token); return; }
+                    ReaderQuoteGraph? graph = filters.AppliesTo(stamp.Thread) && filters.SpreadsToReplies
+                        ? await InspectorReads.ReadQuoteGraphAsync(generation, thread, token) : null;
                     entries = await Task.Run(() => BuildInspectorGallery(thread,
-                        manifests, InspectorPostProjection.Classify(thread, filters, token), token), token);
+                        manifests, InspectorPostProjection.Classify(thread, filters, token, mediaOnly, graph), token), token);
                 }
             }
-            if (token.IsCancellationRequested || !CanShowInspectorPreviews() || !InspectorMediaBody.IsVisible) return;
+            if (token.IsCancellationRequested || !CanShowInspectorPreviews() || !InspectorMediaBody.IsVisible
+                || !DockPostFiltersReady || InspectorHidesMedia || filters != InspectorPostFilters || mediaOnly != InspectorMediaOnly) return;
             if (!InspectorReads.Accept(generation)) { AbandonInspectorMediaRead(token); return; }
             CancelInspectorMediaRead();
-            _inspectorMediaEntries = entries;
+            _inspectorMediaEntries = AllowsInspectorPixels(stamp.Thread) ? entries : [];
             SetInspectorMediaCount(stamp, _inspectorMediaEntries.Length);
             _inspectorAppliedTileCount = -1;
             ApplyInspectorMediaEntries();
@@ -421,7 +453,9 @@ public partial class MainWindow
     {
         _inspectorMediaNoticeKey = key;
         InspectorMediaGrid.IsVisible = InspectorMediaShowAll.IsVisible = _inspectorMediaEntries.Length > 0;
-        InspectorMediaSkeleton.IsVisible = key == "detail.previewLoading";
+        bool loading = key == "detail.previewLoading";
+        InspectorMediaSkeleton.IsVisible = loading;
+        InspectorMediaSkeleton.ItemsSource = loading ? Enumerable.Repeat(_config.InspectorTileSize, 3).ToArray() : null;
         InspectorMediaNotice.IsVisible = key != null;
         InspectorMediaNotice.Text = key == null ? string.Empty : Texts.T(key);
     }
@@ -466,6 +500,8 @@ public partial class MainWindow
     private void PauseInspectorMedia()
     {
         InspectorMediaGrid.SetDecodePaused(true);
+        InspectorMediaSkeleton.IsVisible = false;
+        InspectorMediaSkeleton.ItemsSource = null;
         if (_inspectorMediaRead != null) _inspectorMediaNeedsRead = true;
         CancelInspectorMediaRead();
     }
@@ -482,6 +518,7 @@ public partial class MainWindow
     {
         ClearInspectorMedia();
         ClearInspectorPosts();
+        _inspectorFocusPosts = false;
         _inspectorThreadReads?.Reset();
         _inspectorSelectionWatch = null;
         _inspectorSelectionThread = null;
@@ -491,7 +528,7 @@ public partial class MainWindow
 
     private void RefreshInspectorContentBoundary()
     {
-        if (_inspectorSelectionThread is not { } thread || !BooruMediaIdentity.IsBooruThread(thread)) return;
+        if (_inspectorSelectionThread is not { } thread || !BooruMediaIdentity.IsProviderNamespace(thread)) return;
         InvalidateInspectorPreviews();
     }
 
@@ -536,7 +573,7 @@ public partial class MainWindow
         GalleryEntry[] entries = _inspectorMediaEntries;
         int visit = _inspectorMediaVisit;
         bool Current() => visit == _inspectorMediaVisit && stamp == _inspectorMediaStamp
-            && InspectorMediaBody.IsVisible && ReferenceEquals(entries, _inspectorMediaEntries) && CanActivateInspectorThread(stamp);
+            && !InspectorHidesMedia && AllowsInspectorPixels(stamp.Thread) && InspectorMediaBody.IsVisible && ReferenceEquals(entries, _inspectorMediaEntries) && CanActivateInspectorThread(stamp);
         if (!Current()) return;
         try { await OpenMediaGalleryAsync(entries, entry.EntryKey, origin, stillRequested: Current); }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "inspector.preview-gallery")) { }

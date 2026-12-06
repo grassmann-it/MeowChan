@@ -9,6 +9,16 @@ internal static class StorageLimitsCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("budgets.themeManifest", "Theme v2 manifest size (KiB)", "Größe des Theme-v2-Manifests (KiB)"),
+        ("budgets.themeTokenEntries", "Color and elevation entries per theme", "Farb- und Höheneinträge je Theme"),
+        ("budgets.themePack", "Uncompressed theme pack size (MiB)", "Entpackte Größe eines Theme-Pakets (MiB)"),
+        ("budgets.themeFonts", "Total font size per theme pack (MiB)", "Gesamtgröße der Schriftdateien je Theme-Paket (MiB)"),
+        ("budgets.themeFontFile", "Size of one theme font file (KiB)", "Größe je Theme-Schriftdatei (KiB)"),
+        ("budgets.themeFontFiles", "Font files per theme pack", "Schriftdateien je Theme-Paket"),
+        ("budgets.themeRange", "Default {0}. Allowed range {1}–{2}.", "Standard {0}. Erlaubter Bereich {1}–{2}."),
+        ("budgets.iconMask", "Maximum icon mask edge (px)", "Maximale Kantenlänge einer Symbolmaske (px)"),
+        ("budgets.iconCache", "Icon cache (MiB)", "Symbolcache (MiB)"),
+        ("budgets.iconPixels", "Pixels (px)", "Bildpunkte (px)"),
         ("budgets.group.lists", "Favorites, ratings, bookmarks, groups and source watches", "Favoriten, Bewertungen, Lesezeichen, Gruppen und Quellenbeobachtungen"),
         ("budgets.group.previews", "Previews and export", "Vorschauen und Export"),
         ("budgets.group.import", "Import", "Import"),

@@ -141,7 +141,7 @@ internal static class ArchiveLocalFileCheck
         // Keep all names relative to the physically attested directory through the read.
         // Rechecking the original spelling also catches a changed mount or directory alias.
         using var root = identity.OpenMatchingDirectory(physical);
-        MediaAssetSnapshot manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false).ConfigureAwait(false);
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false, throttle: true).ConfigureAwait(false);
         if (manifest.Status != MediaManifestStatus.Available || manifest.Generation is not { } generation)
             throw new InvalidDataException("There is no readable media manifest for this registered directory.");
 
@@ -225,7 +225,7 @@ internal static class ArchiveLocalFileCheck
         token.ThrowIfCancellationRequested();
         if (ProfileDirectoryIdentity.ResolvePhysicalDirectory(directory).Identity.RelocationToken != identity.RelocationToken
             || readVolume(physical) != volume
-            || !await MediaStore.IsAssetSnapshotCurrentAsync(directory, root, generation, token, allowRecall: false).ConfigureAwait(false))
+            || !await MediaStore.IsAssetSnapshotCurrentAsync(directory, root, generation, token, allowRecall: false, throttle: true).ConfigureAwait(false))
             throw new IOException("The media location changed during the check.");
         return result;
     }

@@ -1,9 +1,33 @@
 using System.Text.Json;
+using MeowChan.Desktop;
+using System.Text.Json.Nodes;
+using MeowChan.Desktop.Controls.Docking;
 
 namespace MeowChan.DesktopTests;
 
 public sealed class ConfigTests
 {
+    [Fact]
+    public void BooruSearchMemoryLimitsSurviveSettingsSaveReloadAndPortableExport()
+    {
+        using TempDirectory directory = new();
+        Config live = Config.LoadConfig(directory.Path);
+        Assert.Equal((20, 12, 32), (live.BooruSearchHistoryLimit, live.BooruPinnedTagLimit, live.BooruSearchMemoryScopeLimit));
+        Config draft = live.Clone();
+        draft.BooruSearchHistoryLimit = 50;
+        draft.BooruPinnedTagLimit = 41;
+        draft.BooruSearchMemoryScopeLimit = 42;
+        live.CopySettingsFieldsFrom(draft);
+        live.SaveConfig(directory.Path);
+
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal((50, 41, 42), (loaded.BooruSearchHistoryLimit, loaded.BooruPinnedTagLimit, loaded.BooruSearchMemoryScopeLimit));
+        var portable = SettingsTransfer.Export(loaded, "1.2.0");
+        Assert.Equal(50, portable[nameof(Config.BooruSearchHistoryLimit)]!.GetValue<int>());
+        Assert.Equal(41, portable[nameof(Config.BooruPinnedTagLimit)]!.GetValue<int>());
+        Assert.Equal(42, portable[nameof(Config.BooruSearchMemoryScopeLimit)]!.GetValue<int>());
+    }
+
     [Fact]
     public void UnchangedVideoVolumeDraftPreservesDirectPreferenceButExplicitEditWins()
     {
@@ -287,7 +311,7 @@ public sealed class ConfigTests
     [InlineData("{\"RecheckTimer\":0}")]
     [InlineData("{\"RecheckTimer\":9}")]
     [InlineData("{\"RecheckTimer\":4294968}")]
-    [InlineData("{\"BandwidthLimiter\":0}")]
+    [InlineData("{\"BandwidthLimiter\":-1}")]
     [InlineData("{\"MaxParallelDownloads\":0}")]
     [InlineData("{\"DownloadPath\":null}")]
     [InlineData("{\"DownloadPath\":\" \"}")]
@@ -1022,14 +1046,329 @@ public sealed class ConfigTests
     {
         // Tom 05.12.2026 (ux-fable-details-actions): 600 instead of 520, so the German details row fits every label;
         // the splitter's column bounds (MainWindow.Presentation) and the saved width clamp to the same three numbers.
-        Assert.Equal((288.0, 320.0, 600.0), (Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthDefault,
-            Config.DownloadsInspectorDockWidthMaximum));
+        // MR-06 (Tom 06.12.2026): the maximum grows to 720 for the mini-reader; 560 is the wide double-click step.
+        Assert.Equal((288.0, 320.0, 720.0, 560.0), (Config.DownloadsInspectorDockWidthMinimum, Config.DownloadsInspectorDockWidthDefault,
+            Config.DownloadsInspectorDockWidthMaximum, Config.DownloadsInspectorDockWidthWide));
         Config config = new();
         config.DownloadsInspectorDockWidth = 9_999;
-        Assert.Equal(600, config.DownloadsInspectorDockWidth);
+        Assert.Equal(720, config.DownloadsInspectorDockWidth);
         config.DownloadsInspectorDockWidth = 0;
         Assert.Equal(288, config.DownloadsInspectorDockWidth);
         Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.NaN }.DownloadsInspectorDockWidth);
         Assert.Equal(320, new Config { DownloadsInspectorDockWidth = double.PositiveInfinity }.DownloadsInspectorDockWidth);
+    }
+
+    // ---- Bottom dock (BD-02): the three limits are settings; the state each view remembers is a view preference -----------------
+
+    [Fact]
+    public void BottomDockLimitsMatchTheDockPlanRangesAndDriveTheLimitsTheHostConsumes()
+    {
+        Assert.Equal((280, 160, 600), (Config.BottomDockDefaultHeightDefault, Config.BottomDockDefaultHeightMinimum, Config.BottomDockDefaultHeightMaximum));
+        Assert.Equal((120, 96, 240), (Config.BottomDockMinHeightDefault, Config.BottomDockMinHeightMinimum, Config.BottomDockMinHeightMaximum));
+        Assert.Equal((70, 40, 85), (Config.BottomDockMaxHeightPercentDefault, Config.BottomDockMaxHeightPercentMinimum, Config.BottomDockMaxHeightPercentMaximum));
+        // The settings page, the validation and the dock plan of BD-01 share the numbers: a change on one side fails here.
+        Assert.Equal(BottomDockLimits.DefaultHeightDefault, (double)Config.BottomDockDefaultHeightDefault);
+        Assert.Equal(BottomDockLimits.DefaultHeightMin, (double)Config.BottomDockDefaultHeightMinimum);
+        Assert.Equal(BottomDockLimits.DefaultHeightMax, (double)Config.BottomDockDefaultHeightMaximum);
+        Assert.Equal(BottomDockLimits.MinHeightDefault, (double)Config.BottomDockMinHeightDefault);
+        Assert.Equal(BottomDockLimits.MinHeightMin, (double)Config.BottomDockMinHeightMinimum);
+        Assert.Equal(BottomDockLimits.MinHeightMax, (double)Config.BottomDockMinHeightMaximum);
+        Assert.Equal(BottomDockLimits.MaxHeightPercentDefault, Config.BottomDockMaxHeightPercentDefault);
+        Assert.Equal(BottomDockLimits.MaxHeightPercentMin, Config.BottomDockMaxHeightPercentMinimum);
+        Assert.Equal(BottomDockLimits.MaxHeightPercentMax, Config.BottomDockMaxHeightPercentMaximum);
+        Assert.Equal(BottomDockLimits.Default, new Config().GetBottomDockLimits());
+        Config custom = new() { BottomDockDefaultHeight = 400, BottomDockMinHeight = 150, BottomDockMaxHeightPercent = 50 };
+        Assert.Equal(new BottomDockLimits(400, 150, 50), custom.GetBottomDockLimits());
+    }
+
+    [Theory]
+    [InlineData(160, 96, 40)]
+    [InlineData(280, 120, 70)]
+    [InlineData(600, 240, 85)]
+    [InlineData(300, 240, 60)]
+    public void BottomDockLimitsSurviveCloneBothCopiesAndPersistence(int defaultHeight, int minHeight, int percent)
+    {
+        using TempDirectory directory = new();
+        Config source = new()
+        {
+            BottomDockDefaultHeight = defaultHeight, BottomDockMinHeight = minHeight, BottomDockMaxHeightPercent = percent,
+            DownloadPath = Path.Combine(directory.Path, "downloads")
+        };
+        Config cloned = source.Clone();
+        Config copied = new(); copied.CopyFrom(cloned);
+        Config settings = new(); settings.CopySettingsFieldsFrom(cloned);
+        foreach (Config candidate in new[] { cloned, copied, settings })
+        {
+            Assert.Equal((defaultHeight, minHeight, percent), (candidate.BottomDockDefaultHeight, candidate.BottomDockMinHeight, candidate.BottomDockMaxHeightPercent));
+            Assert.Equal(new BottomDockLimits(defaultHeight, minHeight, percent), candidate.GetBottomDockLimits());
+        }
+        source.SaveConfig(directory.Path);
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal((defaultHeight, minHeight, percent), (loaded.BottomDockDefaultHeight, loaded.BottomDockMinHeight, loaded.BottomDockMaxHeightPercent));
+    }
+
+    [Theory]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockDefaultHeight\":100}", 160, 120, 70)]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockDefaultHeight\":900}", 600, 120, 70)]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockMinHeight\":50}", 280, 96, 70)]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockMinHeight\":900}", 280, 240, 70)]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockMaxHeightPercent\":10}", 280, 120, 40)]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockMaxHeightPercent\":99}", 280, 120, 85)]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockDefaultHeight\":160,\"BottomDockMinHeight\":240}", 240, 240, 70)]
+    public void StoredBottomDockLimitsOutsideTheirRangeLoadClampedAndKeepUnrelatedSettings(string json, int defaultHeight, int minHeight, int percent)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory), json);
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal((defaultHeight, minHeight, percent), (loaded.BottomDockDefaultHeight, loaded.BottomDockMinHeight, loaded.BottomDockMaxHeightPercent));
+        Assert.Equal(120, loaded.RecheckTimer);
+        loaded.Validate();
+    }
+
+    [Theory]
+    [InlineData(159, 120, 70, nameof(Config.BottomDockDefaultHeight))]
+    [InlineData(601, 120, 70, nameof(Config.BottomDockDefaultHeight))]
+    [InlineData(280, 95, 70, nameof(Config.BottomDockMinHeight))]
+    [InlineData(280, 241, 70, nameof(Config.BottomDockMinHeight))]
+    [InlineData(280, 120, 39, nameof(Config.BottomDockMaxHeightPercent))]
+    [InlineData(280, 120, 86, nameof(Config.BottomDockMaxHeightPercent))]
+    // The default height is what Enter, a double-click on the grip and a new profile use: it cannot lie below the minimum height.
+    [InlineData(200, 240, 70, nameof(Config.BottomDockDefaultHeight))]
+    public void EditedBottomDockLimitsAreRejectedInsteadOfSilentlyClamped(int defaultHeight, int minHeight, int percent, string field)
+    {
+        Config candidate = new() { BottomDockDefaultHeight = defaultHeight, BottomDockMinHeight = minHeight, BottomDockMaxHeightPercent = percent };
+        var error = Assert.Throws<ArgumentOutOfRangeException>(candidate.Validate);
+        Assert.Equal(field, error.ParamName);
+        Assert.Equal((defaultHeight, minHeight, percent), (candidate.BottomDockDefaultHeight, candidate.BottomDockMinHeight, candidate.BottomDockMaxHeightPercent));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Config().CopyFrom(candidate));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Config().CopySettingsFieldsFrom(candidate));
+    }
+
+    [Fact]
+    public void ViewsStartInTheirDefaultDockStateUntilSomethingIsRemembered()
+    {
+        // Startzustand: Downloads „halb", weil Posts und Medien dort schon sichtbar sind; überall sonst „Schiene".
+        Config config = new() { BottomDockDefaultHeight = 360 };
+        Assert.Empty(config.BottomDockViews);
+        Assert.Equal(new BottomDockViewState(DockMode.Pinned, 360, null), config.GetBottomDockState(BottomDockViewKind.Downloads));
+        foreach (BottomDockViewKind view in new[] { BottomDockViewKind.Archive, BottomDockViewKind.Media, BottomDockViewKind.Gallery })
+            Assert.Equal(new BottomDockViewState(DockMode.Rail, 360, null), config.GetBottomDockState(view));
+    }
+
+    [Theory]
+    [InlineData((int)DockMode.Pinned, (int)DockMode.Pinned)]
+    [InlineData((int)DockMode.Rail, (int)DockMode.Rail)]
+    [InlineData((int)DockMode.Hidden, (int)DockMode.Hidden)]
+    [InlineData((int)DockMode.Full, (int)DockMode.Full)]
+    // The overlay is transient and rests on the rail; it is never a remembered state of its own.
+    [InlineData((int)DockMode.AutoHide, (int)DockMode.Rail)]
+    public void RememberedDockStatesRoundTripAndTheOverlayRestsOnTheRail(int capturedValue, int rememberedValue)
+    {
+        DockMode captured = (DockMode)capturedValue;
+        DockMode remembered = (DockMode)rememberedValue;
+        Config config = new();
+        config.SetBottomDockState(BottomDockViewKind.Gallery, new BottomDockViewState(captured, 280, "media"));
+        Assert.Equal(new BottomDockViewState(remembered, 280, "media"), config.GetBottomDockState(BottomDockViewKind.Gallery));
+        Assert.Equal(remembered, config.Clone().GetBottomDockState(BottomDockViewKind.Gallery).Mode);
+    }
+
+    [Fact]
+    public void RememberedBottomDockStateRoundTripsPerViewThroughCloneSaveAndReload()
+    {
+        using TempDirectory directory = new();
+        Config config = new() { DownloadPath = Path.Combine(directory.Path, "media"), BottomDockMinHeight = 140 };
+        config.SetBottomDockState(BottomDockViewKind.Downloads, new BottomDockViewState(DockMode.Pinned, 328.5, "posts"));
+        config.SetBottomDockState(BottomDockViewKind.Archive, new BottomDockViewState(DockMode.Hidden, 280, "media"));
+        config.SetBottomDockState(BottomDockViewKind.Media, new BottomDockViewState(DockMode.Rail, 180.25, null));
+        config.SetBottomDockState(BottomDockViewKind.Gallery, new BottomDockViewState(DockMode.Full, 400, "answers"));
+
+        static void AssertRemembered(Config candidate)
+        {
+            Assert.Equal(new BottomDockViewState(DockMode.Pinned, 328.5, "posts"), candidate.GetBottomDockState(BottomDockViewKind.Downloads));
+            Assert.Equal(new BottomDockViewState(DockMode.Hidden, 280, "media"), candidate.GetBottomDockState(BottomDockViewKind.Archive));
+            Assert.Equal(new BottomDockViewState(DockMode.Rail, 180.25, null), candidate.GetBottomDockState(BottomDockViewKind.Media));
+            Assert.Equal(new BottomDockViewState(DockMode.Full, 400, "answers"), candidate.GetBottomDockState(BottomDockViewKind.Gallery));
+        }
+
+        AssertRemembered(config);
+        AssertRemembered(config.Clone());
+        Config copied = new();
+        copied.CopyFrom(config);
+        AssertRemembered(copied);
+        config.Validate();
+        config.SaveConfig(directory.Path);
+
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Null(loaded.LoadWarning);
+        AssertRemembered(loaded);
+        // The saved document stays readable: one small object per view, keyed by the view's name.
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(SettingsPath(directory)));
+        JsonElement views = document.RootElement.GetProperty("BottomDockViews");
+        Assert.Equal(new[] { "Archive", "Downloads", "Gallery", "Media" }, views.EnumerateObject().Select(property => property.Name).ToArray());
+        Assert.Equal("Pinned", views.GetProperty("Downloads").GetProperty("Mode").GetString());
+        Assert.Equal(328.5, views.GetProperty("Downloads").GetProperty("Height").GetDouble());
+        Assert.Equal("posts", views.GetProperty("Downloads").GetProperty("TabId").GetString());
+        Assert.Equal(JsonValueKind.Null, views.GetProperty("Media").GetProperty("TabId").ValueKind);
+    }
+
+    [Fact]
+    public void ASettingsDraftChangesTheLimitsAndLeavesTheRememberedDockStateAlone()
+    {
+        Config live = new();
+        live.SetBottomDockState(BottomDockViewKind.Downloads, new BottomDockViewState(DockMode.Pinned, 300, "posts"));
+        Config draft = live.Clone();
+        // The view moved on while the settings were open.
+        live.SetBottomDockState(BottomDockViewKind.Downloads, new BottomDockViewState(DockMode.Pinned, 450, "media"));
+        draft.BottomDockDefaultHeight = 400;
+        draft.BottomDockMaxHeightPercent = 50;
+        live.CopySettingsFieldsFrom(draft);
+        Assert.Equal((400, 120, 50), (live.BottomDockDefaultHeight, live.BottomDockMinHeight, live.BottomDockMaxHeightPercent));
+        Assert.Equal(new BottomDockViewState(DockMode.Pinned, 450, "media"), live.GetBottomDockState(BottomDockViewKind.Downloads));
+        Assert.Equal(300, draft.GetBottomDockState(BottomDockViewKind.Downloads).Height);
+    }
+
+    [Fact]
+    public void AViewPreferencePatchOfOneDockValueReachesTheLiveSettingsThroughCopyFrom()
+    {
+        // SaveViewPreferencesAsync writes a changed JSON path into a serialized copy and CopyFrom's the result back.
+        Config live = new();
+        live.SetBottomDockState(BottomDockViewKind.Downloads, new BottomDockViewState(DockMode.Pinned, 300, "posts"));
+        live.SetBottomDockState(BottomDockViewKind.Archive, new BottomDockViewState(DockMode.Rail, 200, null));
+        JsonObject document = (JsonObject)JsonSerializer.SerializeToNode(live, ConfigJsonContext.Default.Config)!;
+        document["BottomDockViews"]!["Downloads"]!["Height"] = 352.5;
+        live.CopyFrom(document.Deserialize(ConfigJsonContext.Default.Config)!);
+        Assert.Equal(new BottomDockViewState(DockMode.Pinned, 352.5, "posts"), live.GetBottomDockState(BottomDockViewKind.Downloads));
+        Assert.Equal(new BottomDockViewState(DockMode.Rail, 200, null), live.GetBottomDockState(BottomDockViewKind.Archive));
+    }
+
+    [Theory]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockViews\":null}")]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockViews\":5}")]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockViews\":[]}")]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockViews\":\"x\"}")]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockViews\":{\"Downloads\":\"half\"}}")]
+    // A state this version does not know is not remembered: the view keeps its default state.
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockViews\":{\"Downloads\":{\"Mode\":\"Hover\"}}}")]
+    [InlineData("{\"RecheckTimer\":120,\"BottomDockViews\":{\"\":{\"Mode\":\"Rail\"}}}")]
+    public void DamagedBottomDockStateIsDroppedAndNeverDiscardsValidSettings(string json)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory), json);
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal(120, loaded.RecheckTimer);
+        Assert.Empty(loaded.BottomDockViews);
+        Assert.Equal(DockMode.Pinned, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
+        loaded.Validate();
+    }
+
+    [Theory]
+    [InlineData("{\"Mode\":\"Pinned\",\"Height\":\"tall\",\"TabId\":7}", (int)DockMode.Pinned, 280, null)]
+    [InlineData("{\"Mode\":\"Pinned\",\"Height\":-5}", (int)DockMode.Pinned, 280, null)]
+    [InlineData("{\"Mode\":\"Pinned\",\"Height\":1e300}", (int)DockMode.Pinned, 4096, null)]
+    [InlineData("{\"Mode\":\"Rail\",\"TabId\":\"posts\"}", (int)DockMode.Rail, 280, "posts")]
+    [InlineData("{\"Mode\":\"Full\",\"TabId\":\"\"}", (int)DockMode.Full, 280, null)]
+    public void PartiallyReadableDockEntriesRememberWhatCanBeRead(string entry, int modeValue, double height, string? tabId)
+    {
+        DockMode mode = (DockMode)modeValue;
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory), "{\"RecheckTimer\":120,\"BottomDockViews\":{\"Media\":" + entry + "}}");
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Null(loaded.LoadWarning);
+        // No usable height: the default height (280) applies; the other views are not remembered at all.
+        Assert.Equal(new BottomDockViewState(mode, height, tabId), loaded.GetBottomDockState(BottomDockViewKind.Media));
+        Assert.Equal(DockMode.Pinned, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
+        loaded.Validate();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"Height\":null")]
+    [InlineData(",\"Height\":\"tall\"")]
+    [InlineData(",\"Height\":0")]
+    [InlineData(",\"Height\":-1")]
+    [InlineData(",\"Height\":1e999")]
+    public void DamagedHeightKeepsDownloadsHiddenAndRetainsTheSelectedTabAcrossSaves(string height)
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory),
+            "{\"RecheckTimer\":120,\"BottomDockViews\":{\"Downloads\":{\"Mode\":\"Hidden\",\"TabId\":\"media\""
+            + height + "}},\"BottomDockDefaultHeight\":410}");
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal(new BottomDockViewState(DockMode.Hidden, 410, "media"), loaded.GetBottomDockState(BottomDockViewKind.Downloads));
+        loaded.Validate();
+
+        loaded.BottomDockDefaultHeight = 450;
+        loaded.SaveConfig(directory.Path);
+        Config reopened = Config.LoadConfig(directory.Path);
+        Assert.Equal(new BottomDockViewState(DockMode.Hidden, 450, "media"), reopened.GetBottomDockState(BottomDockViewKind.Downloads));
+    }
+
+    [Fact]
+    public void UnknownViewEntriesAreKeptForNewerVersionsAndInvalidStateCannotBeSaved()
+    {
+        using TempDirectory directory = new();
+        File.WriteAllText(SettingsPath(directory),
+            "{\"RecheckTimer\":120,\"BottomDockViews\":{\"Reader\":{\"Mode\":\"Pinned\",\"Height\":300}}}");
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal("Pinned", loaded.BottomDockViews["Reader"].Mode);
+        Assert.Equal(DockMode.Pinned, loaded.GetBottomDockState(BottomDockViewKind.Downloads).Mode);
+        loaded.SaveConfig(directory.Path);
+        Assert.Equal("Pinned", Config.LoadConfig(directory.Path).BottomDockViews["Reader"].Mode);
+
+        Config invalid = new();
+        // The dictionary is public: Validate is the gate for what bypassed SetBottomDockState.
+        invalid.BottomDockViews["Downloads"] = new BottomDockViewPreference("Hover", 280, null);
+        Assert.Throws<InvalidDataException>(invalid.Validate);
+        invalid.BottomDockViews["Downloads"] = new BottomDockViewPreference("Pinned", double.NaN, null);
+        Assert.Throws<InvalidDataException>(invalid.Validate);
+        invalid.BottomDockViews["Downloads"] = new BottomDockViewPreference("Pinned", 280, "tab\nid");
+        Assert.Throws<InvalidDataException>(invalid.Validate);
+        invalid.BottomDockViews["Downloads"] = new BottomDockViewPreference("Pinned", 280, new string('x', 65));
+        Assert.Throws<InvalidDataException>(invalid.Validate);
+
+        // An assigned dictionary keeps what can be saved and drops the rest; null never reaches the settings.
+        invalid.BottomDockViews = new Dictionary<string, BottomDockViewPreference>
+        {
+            ["Downloads"] = new BottomDockViewPreference("Pinned", 280, "posts"),
+            ["bad key"] = new BottomDockViewPreference("Rail", 200, null),
+            [string.Empty] = new BottomDockViewPreference("Rail", 200, null)
+        };
+        Assert.Equal("Pinned", invalid.BottomDockViews["Downloads"].Mode);
+        Assert.False(invalid.BottomDockViews.ContainsKey("bad key"));
+        Assert.False(invalid.BottomDockViews.ContainsKey(string.Empty));
+        invalid.Validate();
+        invalid.BottomDockViews = null!;
+        Assert.Empty(invalid.BottomDockViews);
+    }
+
+    [Fact]
+    public void TheInspectorDockWidthSurvivesSaveReloadAndPortableExportAtTheNewMaximum()
+    {
+        using TempDirectory directory = new();
+        Config live = Config.LoadConfig(directory.Path);
+        live.DownloadsInspectorDockWidth = 720;
+        live.SaveConfig(directory.Path);
+        Config loaded = Config.LoadConfig(directory.Path);
+        Assert.Equal(720, loaded.DownloadsInspectorDockWidth);
+        var portable = SettingsTransfer.Export(loaded, "1.2.0");
+        Assert.Equal(720, portable[nameof(Config.DownloadsInspectorDockWidth)]!.GetValue<double>());
+    }
+
+    [Fact]
+    public void TheSplitterDoubleClickAlternatesTheDefaultAndWideDockWidths()
+    {
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(320));
+        Assert.Equal(320, MainWindow.NextInspectorDockWidth(560));
+        // A dragged width that is neither step widens to the reading step first, then alternates.
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(400));
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(720));
+        Assert.Equal(560, MainWindow.NextInspectorDockWidth(288));
+        // A width within half a pixel of Wide counts as Wide, so a dragged 559.8 still toggles back.
+        Assert.Equal(320, MainWindow.NextInspectorDockWidth(559.8));
     }
 }

@@ -140,27 +140,29 @@ public sealed class TaggingRowStructureTests
         Assert.Equal(0, Grid.GetRow(header));
         Assert.Equal(1, Grid.GetRow(Assert.IsAssignableFrom<Control>(page.List.Parent)));
         Assert.Contains("workspace-table-header", header.Classes);
-        Assert.True(header.TryFindResource("Workspace.Size.Input", out object? height));
-        Assert.Equal(32d, Assert.IsType<double>(height));
-        // Resolve the class style after capturing the statically-resolved resource.
-        // Dynamic brushes are intentionally not resolved by this logical-only fixture.
-        header.ApplyStyling();
-        Assert.Equal(height, header.Height);
-        Assert.Equal(32, header.Height);
-        Assert.Equal(new Thickness(0, 0, 0, 1), header.BorderThickness);
-        // Actual measure/arrange, not merely the Height setter.
-        header.IsVisible = page.ColumnHeader.IsVisible = true;
-        foreach (TextBlock text in page.ColumnHeader.Children.OfType<TextBlock>()) text.IsVisible = false;
-        header.Measure(new Size(1100, double.PositiveInfinity));
-        header.Arrange(new Rect(0, 0, 1100, header.DesiredSize.Height));
-        Assert.Equal(32, header.Bounds.Height);
+        Root root = new() { Child = page };
+        try
+        {
+            Assert.True(header.TryFindResource("Workspace.Size.TableHeader", out object? height));
+            Assert.Equal(32d, Assert.IsType<double>(height));
+            header.ApplyStyling();
+            Assert.Equal(height, header.MinHeight);
+            Assert.Equal(32, header.MinHeight);
+            Assert.Equal(new Thickness(0, 0, 0, 1), header.BorderThickness);
+            header.IsVisible = page.ColumnHeader.IsVisible = true;
+            foreach (TextBlock text in page.ColumnHeader.Children.OfType<TextBlock>()) text.IsVisible = false;
+            header.Measure(new Size(1100, double.PositiveInfinity));
+            header.Arrange(new Rect(0, 0, 1100, header.DesiredSize.Height));
+            Assert.Equal(32, header.Bounds.Height);
+        }
+        finally { root.Child = null; }
     });
 
     [Theory]
-    [InlineData(false, false, false, 44)]
+    [InlineData(false, false, false, 32)]
     [InlineData(false, true, true, 56)]
-    [InlineData(true, false, true, 32)]
-    [InlineData(true, true, false, 32)]
+    [InlineData(true, false, true, 28)]
+    [InlineData(true, true, false, 28)]
     public void RealSemiItemCompleteOuterHeightIncludesPaddingAndSelectionBorder(bool compact, bool showPreview, bool selected, double expected) => WithPage(page =>
     {
         Application app = Application.Current!;

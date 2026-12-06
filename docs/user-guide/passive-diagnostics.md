@@ -1,14 +1,16 @@
-# Passive Diagnose — Vorschau für den nächsten Release
+# Passive Diagnose
 
-**Status:** Diese Anleitung beschreibt die aktuelle Umsetzung für den kommenden
-Releasekandidaten. Die Erweiterung ist noch nicht veröffentlicht; die vollständige
-plattformübergreifende Releaseabnahme steht noch aus.
+**Stand:** MeowChan 1.2.0. Diese Anleitung beschreibt den Diagnosebereich unter
+**Status → Diagnose**.
 
 ## Einen Eintrag verstehen
 
-Öffnen Sie die vorhandene Seite **Diagnose** und wählen Sie unter **Aktuelle
+Öffne **Status → Diagnose** und wähle unter **Aktuelle
 Anfragen und Probleme** einen Eintrag. Die Ansicht zeigt den aktuellen Zustand,
-keine vollständige Anfragehistorie. Die ergänzten Details trennen:
+keine vollständige Anfragehistorie. In der Übersicht fasst MeowChan gleichartige
+Einträge – einschließlich bekannter klassifizierter Fehlerursachen wie HTTP 429
+oder 404 – unter lokalisierten Kurzformen zusammen, während Einzeldetails und
+Textfilter erhalten bleiben. Die Details trennen:
 
 - **Vorgang:** etwa Threadprüfung, Board-Katalogprüfung, Mediendownload,
   Beitragsspeicherung oder Medienauswahl/Filter.
@@ -28,6 +30,7 @@ fehlgeschlagenen Medienabrufs oder dessen CDN-Servers.
 | **HTTP 403** | Der Server hat die Anfrage abgelehnt. Das allein beweist weder eine Sperre noch ein Loginproblem. Prüfen Sie Quellenkonfiguration und gemeldeten Status vor einem erneuten Versuch. |
 | **HTTP 404 bei einer Mediendatei** | Diese Datei wurde nicht gefunden. Daraus folgt nicht, dass der Thread verschwunden ist. |
 | **HTTP 429** | Der Server drosselt Anfragen. Der Code allein belegt weder einen aktuell laufenden Cooldown noch eine bereits geplante Wiederholung. |
+| **Browser-Prüfung** | Markierte Cloudflare- oder Browser-Prüfungen (einschließlich CAPTCHA-Seiten) werden ausdrücklich getrennt gemeldet; `Retry-After` und Hostsperren gelten weiterhin ohne blinde Sofort-Wiederholung. |
 | **DNS-, Verbindungs- oder TLS-Fehler** | Diese Einordnung erscheint nur bei entsprechend typisierten Fehlerdaten, nicht aufgrund einzelner Wörter im Fehlertext. Ein TLS-Fehler beweist insbesondere keinen Zertifikatsfehler. |
 | **Abbruch oder Zeitüberschreitung** | Ein Abbruch ist kein nachgewiesener Netzwerk-Timeout. Eine abgelaufene Frist benennt nicht automatisch die betroffene Netzwerkphase. |
 | **Unbekannte Ursache** | Die verfügbaren Daten reichen nicht aus. Fehlende Zusatzdaten, etwa nach einem Neustart, werden nicht nachträglich aus alten Meldungen rekonstruiert. |
@@ -58,9 +61,9 @@ nicht „behoben“.
 
 ## Details vorsichtig teilen
 
-**Details kopieren** kann unveränderte URLs, lokale Pfade und rohe Fehlermeldungen
-in die Zwischenablage übernehmen. Diese Werte können privat sein. Prüfen und
-bereinigen Sie den Text selbst, bevor Sie ihn weitergeben: Dies ist **kein
+**Details kopieren** bestätigt den Kopiervorgang und kann unveränderte URLs, lokale Pfade und rohe Fehlermeldungen
+in die Zwischenablage übernehmen. Diese Werte können privat sein. Prüfe und
+bereinige den Text selbst, bevor du ihn weitergibst: Dies ist **kein
 bereinigter oder anonymisierter Supportbericht**.
 
 Die passive Diagnose fügt keine automatische Telemetrie oder aktiven

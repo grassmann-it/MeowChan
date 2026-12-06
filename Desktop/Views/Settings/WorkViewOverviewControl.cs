@@ -384,7 +384,7 @@ internal sealed class WorkViewOverviewControl : UserControl, IDisposable
         {
             bool active = _view == _owner._activeView;
             Text = _view.HasValue ? _row.Cell(_view.Value) : _row.ElementText;
-            FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal; // Design weights only (Regular/Medium/SemiBold): no Bold
+            FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal; // Design weights only (Regular/SemiBold): no Medium, no Bold
             string name = _view.HasValue ? _row.CellName(_view.Value, active) : _row.AccessibleName;
             AutomationProperties.SetName(this, name);
             // DataGrid's actual cell peer also needs the name, not only its TextBlock child.

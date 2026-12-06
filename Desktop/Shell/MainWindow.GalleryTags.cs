@@ -183,7 +183,7 @@ public partial class MainWindow
             unavailableReason = null;
             allowsWrite ??= window._session.AllowsLocalMediaSubjects;
             MediaSelectionTagServices services = window._session.SelectionTagServices(allowsWrite);
-            MediaSelectionTagSession selection = MediaSelectionTagSession.ForSubjects(subjects, services.Load, services.DefineAndSetMany, services.SetMany);
+            MediaSelectionTagSession selection = MediaSelectionTagSession.ForSubjects(subjects, services);
             int galleryRequest = window._galleryRequest;
             return QuickTagTarget.For(selection, () =>
             {

@@ -74,12 +74,14 @@ internal sealed class ThemeColorRow : Border
         Child = layout;
 
         _picker.ColorChanged += (_, _) => ColorChosen?.Invoke(this, _picker.Color);
+        _picker.ResetRequested += (_, _) => ResetRequested?.Invoke(this);
         _picker.DoneRequested += (_, _) => _flyout.Hide();
-        _flyout.Content = new Border { Padding = new Thickness(4), Child = _picker };
-        _flyout.Opened += (_, _) => _picker.HueSlider.Focus();
+        _flyout.FlyoutPresenterClasses.Add("theme-color-picker");
+        _flyout.Content = _picker;
+        _flyout.Opened += (_, _) => _picker.FocusInitialControl();
         _flyout.Closed += (_, _) => { if (_swatch.IsEffectivelyVisible) _swatch.Focus(); };
         _swatch.Flyout = _flyout;
-        _flyout.Opening += (_, _) => { if (_view != null) _picker.Color = _view.Color; };
+        _flyout.Opening += (_, _) => { if (_view != null) SyncPicker(_view); };
         _hex.TextChanged += (_, _) => OnHexTyped();
         _hex.LostFocus += (_, _) => RestoreHex();
         _hex.KeyDown += OnHexKeyDown;
@@ -120,7 +122,7 @@ internal sealed class ThemeColorRow : Border
             try { _hex.Text = view.Hex; }
             finally { _syncing = false; }
         }
-        if (_picker.Color != view.Color && !_flyout.IsOpen) _picker.Color = view.Color;
+        SyncPicker(view);
         _contrast.Text = ThemeColorsText.Contrast(view);
         // Weak pairs read as an error line; a good one stays muted. The text says it either way.
         SetClass(_contrast, "workspace-error", !view.PairPasses);
@@ -141,6 +143,14 @@ internal sealed class ThemeColorRow : Border
         AutomationProperties.SetName(_picker, Texts.T("theme.colors.picker.name", name));
         _picker.ApplyTexts();
         if (HasPendingInvalidText) _hexError.Text = Texts.T("theme.colors.hexInvalid", view.Hex);
+    }
+
+    private void SyncPicker(ThemeRoleView view)
+    {
+        _picker.SetPalette(view.Theme);
+        if (_picker.Color != view.Color) _picker.Color = view.Color;
+        _picker.CanReset = view.IsCustom;
+        _picker.SetContrast(view);
     }
 
     private static void SetClass(Control control, string name, bool on)

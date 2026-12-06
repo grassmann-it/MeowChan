@@ -54,7 +54,7 @@ public sealed partial class MediaStore
                 token.ThrowIfCancellationRequested();
                 ValidateCandidateDirectory(root, requireCandidateName: false);
                 ValidatePassiveMergeTargetManifest(root);
-                MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(root, token).ConfigureAwait(false);
+                MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(root, token, throttle: true).ConfigureAwait(false);
                 if (snapshot.Status != MediaManifestStatus.Available || !IsLowerCandidateHash(snapshot.Generation))
                     throw new InvalidDataException("A merge target manifest is missing or corrupt.");
                 items += (long)snapshot.Count + snapshot.AttachmentBindings.Count

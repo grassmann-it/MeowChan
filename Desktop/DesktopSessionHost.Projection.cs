@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Downloader;
 using MeowChan.Desktop.Feedback;
 
 namespace MeowChan.Desktop;
@@ -27,6 +28,9 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
         = Array.AsReadOnly(Array.Empty<MeowChan.Downloader.DownloadTargetWaitState>());
     public IReadOnlyList<SourceMediaIntegrityPolicyView> SourcePolicies { get; init; }
         = Array.AsReadOnly(Array.Empty<SourceMediaIntegrityPolicyView>());
+    public long CompletedThreadSequence { get; init; }
+    public IReadOnlyList<CompletedThreadNotice> RecentCompletedThreads { get; init; }
+        = Array.AsReadOnly(Array.Empty<CompletedThreadNotice>());
 
     /// <summary>
     /// True when <paramref name="current"/> differs from <paramref name="previous"/> in something other than
@@ -43,6 +47,8 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
             || previous.MediaConcurrency.Configured != current.MediaConcurrency.Configured
             || previous.MediaConcurrency.Effective != current.MediaConcurrency.Effective
             || !previous.HighPriorityWatches.SequenceEqual(current.HighPriorityWatches)
+            || previous.CompletedThreadSequence != current.CompletedThreadSequence
+            || TargetWaitStatesChanged(previous.TargetWaitStates, current.TargetWaitStates)
             || previous.View.Threads.Count != current.View.Threads.Count || previous.View.Boards.Count != current.View.Boards.Count)
             return true;
         for (int index = 0; index < current.View.Threads.Count; index++)
@@ -70,6 +76,17 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
     }
     private static bool PromptActivityChange(MeowChan.Interfaces.ThreadActivity before, MeowChan.Interfaces.ThreadActivity after) =>
         before != after && !(MeowChan.Boards.Base.BaseThread.IsRoutineActivity(before) && MeowChan.Boards.Base.BaseThread.IsRoutineActivity(after));
+
+    private static bool TargetWaitStatesChanged(IReadOnlyList<DownloadTargetWaitState> previous,
+        IReadOnlyList<DownloadTargetWaitState> current)
+    {
+        if (previous.Count != current.Count) return true;
+        for (int index = 0; index < current.Count; index++)
+            if (!string.Equals(previous[index].Path, current[index].Path, StringComparison.Ordinal)
+                || !string.Equals(previous[index].Reason, current[index].Reason, StringComparison.Ordinal))
+                return true;
+        return false;
+    }
 
     // Order-independent and allocation-free: this runs for every watch on every projection. A rare hash
     // collision only lets a failure change wait for the next progress refresh (about 100 ms).
@@ -116,6 +133,7 @@ internal sealed partial class DesktopSessionHost
     private bool _projectionWindowVisible = true;
     private long? _lastCaptureEnd;
     private DownloadWaveMemoryCoordinator? _downloadWaveMemory;
+    private readonly CompletedThreadsTracker _completedThreads = new();
 
     /// <summary>
     /// Coalescing spacing while the shell is hidden in the tray or minimized. A hidden window still needs a current
@@ -282,6 +300,10 @@ internal sealed partial class DesktopSessionHost
             try
             {
                 DesktopSessionView view = WithBoardWatcherNames(GetViewCore(downloadTracking));
+                if (previous.View.State == DesktopSessionState.Ready && _state == DesktopSessionState.Ready)
+                    _completedThreads.Observe(view.Threads, () => _registry.GetWorkSnapshots());
+                else if (_state == DesktopSessionState.Ready && previous.View.State != DesktopSessionState.Ready)
+                    _completedThreads.Initialize(view.Threads);
                 DiagnosticTarget[] checkable;
                 lock (_projection)
                     checkable = _threadHandles.Where(pair => pair.Value is MeowChan.Interfaces.ICheckRequestSource
@@ -305,7 +327,9 @@ internal sealed partial class DesktopSessionHost
                     Providers = Array.AsReadOnly(providers),
                     AdmissionExamples = CaptureAdmissionExamples(providers, previous),
                     TargetWaitStates = Array.AsReadOnly(_downloadQueue.TargetWaitStates.ToArray()),
-                    SourcePolicies = CaptureSourceMediaIntegrityPolicies()
+                    SourcePolicies = CaptureSourceMediaIntegrityPolicies(),
+                    CompletedThreadSequence = _completedThreads.Sequence,
+                    RecentCompletedThreads = _completedThreads.Recent
                 };
             }
             catch (Exception exception)

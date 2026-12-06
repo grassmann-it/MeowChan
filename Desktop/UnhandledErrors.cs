@@ -83,12 +83,17 @@ internal sealed class UnhandledErrors
         // The runtime terminates the process after this event; only the record can be kept.
         _log.Fatal(e.ExceptionObject as Exception, "Unhandled exception; the process terminates. {Detail}",
             e.ExceptionObject is Exception ? string.Empty : e.ExceptionObject?.ToString());
+        StartupCrashMarker.Write(DesktopLog.Directory);
+        DesktopLog.Flush();
         Log.CloseAndFlush();
     }
 
     private void FailHard(string source, Exception exception)
     {
         Console.Error.WriteLine($"APPHOST UNHANDLED EXCEPTION ({source}): {exception}");
+        StartupCrashMarker.Write(DesktopLog.Directory);
+        DesktopLog.Flush();
+        Log.CloseAndFlush();
         _exit(SmokeExitCode);
     }
 }

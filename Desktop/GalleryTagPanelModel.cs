@@ -66,11 +66,12 @@ internal sealed record GalleryTagPanelFrame(IQuickTagTarget Target, string Label
 /// <summary>The commands the gallery tag panel handles and how a command maps onto a key action of the surface.</summary>
 internal static class GalleryTagPanelCommands
 {
-    /// <summary>Handled here, and so the ids <see cref="QuickTagCommands"/> counts as wired: paging, commit and next, marking
-    /// (Shift+Page Down/Up, TP4), the thread section, undo, the stamp (PT5) and the nine suggestion toggles.</summary>
+    /// <summary>Handled here, and so the ids <see cref="QuickTagCommands"/> counts as wired: paging, commit and next, copy from previous
+    /// (K1), marking (Shift+Page Down/Up, TP4), the thread section, undo, the stamp (PT5) and the nine suggestion toggles.</summary>
     internal static IReadOnlyList<string> Handled { get; } = Array.AsReadOnly(
-        new[] { QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious,
-            QuickTagCommands.ThreadSection, QuickTagCommands.Undo, QuickTagCommands.StampApply }
+        new[] { QuickTagCommands.Next, QuickTagCommands.Previous, QuickTagCommands.CommitNext, QuickTagCommands.CopyPrevious,
+            QuickTagCommands.MarkNext, QuickTagCommands.MarkPrevious, QuickTagCommands.ThreadSection, QuickTagCommands.Undo,
+            QuickTagCommands.StampApply }
             .Concat(Enumerable.Range(1, QuickTagCommands.SuggestionCount).Select(QuickTagCommands.Suggestion)).ToArray());
 
     /// <summary>The surface action of a handled command; null for any other id.</summary>
@@ -81,6 +82,7 @@ internal static class GalleryTagPanelCommands
             case QuickTagCommands.Next: return new(QuickTagKeyAction.Next);
             case QuickTagCommands.Previous: return new(QuickTagKeyAction.Previous);
             case QuickTagCommands.CommitNext: return new(QuickTagKeyAction.CommitAndNext);
+            case QuickTagCommands.CopyPrevious: return new(QuickTagKeyAction.CopyPrevious);
             case QuickTagCommands.MarkNext: return new(QuickTagKeyAction.MarkNext);
             case QuickTagCommands.MarkPrevious: return new(QuickTagKeyAction.UnmarkPrevious);
             case QuickTagCommands.ThreadSection: return new(QuickTagKeyAction.ThreadSection);

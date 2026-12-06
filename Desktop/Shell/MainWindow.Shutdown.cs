@@ -59,6 +59,10 @@ public partial class MainWindow
 
     protected override void OnClosed(EventArgs e)
     {
+        MeowChan.Desktop.Theming.ThemeRuntime.StopFollowingSystemAccent();
+        MeowChan.Desktop.Theming.SystemFontService.Shutdown();
+        DetachThemeStudioLive();
+        ReleaseWindowMaterial();
         base.OnClosed(e);
         // The window is gone, so the process should follow at once. Whatever still holds it (an exit handler, a foreground thread)
         // is ended after the grace.
@@ -167,6 +171,7 @@ public partial class MainWindow
         }
         _archivePage?.CancelLongOperations();
         _localFileCheckDialog?.Dispose();
+        CloseSimilarPhotosWindow();
     }
 
     private async Task CloseApplicationAsync()
@@ -229,7 +234,7 @@ public partial class MainWindow
             budget.Run("booru-tabs-flush", () => booruSearchTabs = FlushBooruSearchTabsAsync());
             var booruViewerBounds = _booruPage?.View.OpenViewerBounds;
             _isClosing = true;
-            _pluginRecoveryNotices?.Stop();
+            StopPluginRecoveryNotices();
             _shutdownRunning = true;
             ClearInspectorPreviews();
             budget.Run("clipboard-monitor", StopClipboardMonitor);

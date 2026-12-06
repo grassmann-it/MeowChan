@@ -277,7 +277,8 @@ public sealed partial class MediaStore
     private static async Task<ManifestRead> ReadManifestAsync(string directory, string fileName,
         CancellationToken cancellationToken, SafeFileHandle? root = null, bool allowRecall = true,
         Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null, bool durable = false, bool storageCheck = false,
-        bool throttle = false, Func<Func<FileStream>, FileStream>? guardedOpen = null)
+        bool throttle = false, Func<Func<FileStream>, FileStream>? guardedOpen = null,
+        Func<int, CancellationToken, Task>? chargeRead = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, fileName);
@@ -303,7 +304,7 @@ public sealed partial class MediaStore
             // Only a writer needs the content generation for manifest publication.
             using IncrementalHash? hash = storageCheck ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var limit = storageCheck || throttle ? IntegrityReadMeter.ReadLimit : null;
-            using ManifestReadStream reader = new(stream, hash, expectedLength, limit, cancellationToken);
+            using ManifestReadStream reader = new(stream, hash, expectedLength, limit, cancellationToken, chargeRead);
             JsonException? jsonError = null;
             wire = null;
             try
@@ -329,7 +330,7 @@ public sealed partial class MediaStore
                 // Recover only the schema and corruption boundary on invalid input.
                 // Storage checks only consume intact manifests. No second diagnostic pass over damaged bytes is needed.
                 ManifestRead unreadable = storageCheck ? NewManifestRead(corrupt: true)
-                    : await ClassifyUnreadableManifestAsync(stream, expectedLength, limit, cancellationToken).ConfigureAwait(false);
+                    : await ClassifyUnreadableManifestAsync(stream, expectedLength, limit, cancellationToken, chargeRead).ConfigureAwait(false);
                 return unreadable with { Generation = generation, Identity = identity };
             }
         }
@@ -408,12 +409,12 @@ public sealed partial class MediaStore
     }
 
     private static async Task<ManifestRead> ClassifyUnreadableManifestAsync(FileStream stream, long length,
-        BandwidthLimiter? limit, CancellationToken token)
+        BandwidthLimiter? limit, CancellationToken token, Func<int, CancellationToken, Task>? chargeRead)
     {
         stream.Position = 0;
         try
         {
-            using ManifestReadStream reader = new(stream, null, length, limit, token);
+            using ManifestReadStream reader = new(stream, null, length, limit, token, chargeRead);
             using JsonDocument document = await JsonDocument.ParseAsync(reader, cancellationToken: token).ConfigureAwait(false);
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return NewManifestRead(corrupt: true);
@@ -434,7 +435,7 @@ public sealed partial class MediaStore
         catch (JsonException)
         {
             stream.Position = 0;
-            using ManifestReadStream reader = new(stream, null, length, limit, token);
+            using ManifestReadStream reader = new(stream, null, length, limit, token, chargeRead);
             byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
             await reader.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
             await reader.DrainAndVerifyLengthAsync(token).ConfigureAwait(false);
@@ -450,7 +451,7 @@ public sealed partial class MediaStore
     // (85 KiB – 32 MiB) never allocate temporary LOH byte arrays while still computing the exact SHA-256
     // generation, newline indentation flag and length-stability checks in one pass.
     private sealed class ManifestReadStream(FileStream source, IncrementalHash? hash, long expectedLength,
-        BandwidthLimiter? limit, CancellationToken token) : Stream
+        BandwidthLimiter? limit, CancellationToken token, Func<int, CancellationToken, Task>? chargeRead) : Stream
     {
         private readonly SourceCounters _counters = TransferMeter.For(TransferMeter.LocalKey);
         private long _read;
@@ -459,14 +460,12 @@ public sealed partial class MediaStore
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             if (buffer.Length == 0) return 0;
-            if (limit != null && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
+            if ((limit != null || chargeRead != null) && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
             int read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
             if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
-            if (limit != null)
-            {
-                IntegrityReadMeter.Add(read);
-                await limit.ThrottleAsync(read, cancellationToken).ConfigureAwait(false);
-            }
+            IntegrityReadMeter.Add(read);
+            if (read > 0 && chargeRead != null) await chargeRead(read, cancellationToken).ConfigureAwait(false);
+            else if (limit != null) await limit.ThrottleAsync(read, cancellationToken).ConfigureAwait(false);
             Observe(buffer.Span[..read]);
             return read;
         }
@@ -477,14 +476,12 @@ public sealed partial class MediaStore
         public override int Read(Span<byte> buffer)
         {
             if (buffer.Length == 0) return 0;
-            if (limit != null && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
+            if ((limit != null || chargeRead != null) && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
             int read = source.Read(buffer);
             if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
-            if (limit != null)
-            {
-                IntegrityReadMeter.Add(read);
-                limit.ThrottleAsync(read, token).GetAwaiter().GetResult();
-            }
+            IntegrityReadMeter.Add(read);
+            if (read > 0 && chargeRead != null) chargeRead(read, token).GetAwaiter().GetResult();
+            else if (limit != null) limit.ThrottleAsync(read, token).GetAwaiter().GetResult();
             Observe(buffer[..read]);
             return read;
         }
@@ -579,13 +576,13 @@ public sealed partial class MediaStore
     }
 
     private static async Task<string> ReadManifestGenerationAsync(string path, CancellationToken token,
-        SafeFileHandle? root = null, bool allowRecall = true)
+        SafeFileHandle? root = null, bool allowRecall = true, bool throttle = false)
     {
         await using FileStream stream = OpenManifestRead(path, root, allowRecall);
-        return await HashManifestAsync(stream, token).ConfigureAwait(false);
+        return await HashManifestAsync(stream, token, throttle: throttle).ConfigureAwait(false);
     }
 
-    internal static async Task<string> HashManifestAsync(Stream stream, CancellationToken token, ArrayPool<byte>? pool = null)
+    internal static async Task<string> HashManifestAsync(Stream stream, CancellationToken token, ArrayPool<byte>? pool = null, bool throttle = false)
     {
         token.ThrowIfCancellationRequested();
         long length = stream.Length;
@@ -593,6 +590,7 @@ public sealed partial class MediaStore
             throw new InvalidDataException("The media manifest exceeds the supported size limit.");
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         SourceCounters? counters = stream is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
+        BandwidthLimiter? limit = throttle && counters != null ? IntegrityReadMeter.ReadLimit : null;
         int chunkSize = (int)Math.Min(length, MediaBufferSize);
         pool ??= ArrayPool<byte>.Shared;
         byte[]? buffer = chunkSize == 0 ? null : pool.Rent(chunkSize);
@@ -602,18 +600,16 @@ public sealed partial class MediaStore
             while (remaining > 0)
             {
                 int count = (int)Math.Min(remaining, chunkSize);
-                long start = counters != null ? stream.Position : 0;
-                try { await stream.ReadExactlyAsync(buffer!.AsMemory(0, count), token).ConfigureAwait(false); }
-                finally
+                int read = await stream.ReadAsync(buffer!.AsMemory(0, count), token).ConfigureAwait(false);
+                if (read == 0) throw new EndOfStreamException();
+                if (counters != null)
                 {
-                    if (counters != null)
-                    {
-                        long read = stream.Position - start;
-                        if (read > 0) Interlocked.Add(ref counters.DiskRead, read);
-                    }
+                    Interlocked.Add(ref counters.DiskRead, read);
+                    IntegrityReadMeter.Add(read);
                 }
-                hash.AppendData(buffer.AsSpan(0, count));
-                remaining -= count;
+                if (limit != null) await limit.ThrottleAsync(read, token).ConfigureAwait(false);
+                hash.AppendData(buffer.AsSpan(0, read));
+                remaining -= read;
             }
             if (stream.Length != length)
                 throw new InvalidDataException("The media manifest changed length while it was being read.");

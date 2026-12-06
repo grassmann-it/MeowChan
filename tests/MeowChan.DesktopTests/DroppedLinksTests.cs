@@ -8,6 +8,71 @@ namespace MeowChan.DesktopTests;
 public sealed class DroppedLinksTests
 {
     [Fact]
+    public void FileDropChecksTheWholeOfferBeforeReadingNativeItems()
+    {
+        using var first = new FixtureFolder(new Uri(Path.Combine(Path.GetTempPath(), "first-drop")));
+        using var second = new FixtureFolder(new Uri(Path.Combine(Path.GetTempPath(), "second-drop")));
+        int reads = 0;
+        using DataTransfer transfer = Transfer(DataTransferItem.Create(DataFormat.File, () => { reads++; return first; }),
+            DataTransferItem.Create(DataFormat.File, () => { reads++; return second; }));
+
+        Assert.Equal(DroppedContentKind.FileLimit, DroppedLinks.Read(transfer, maximumFileRoots: 1).Kind);
+        Assert.Equal(0, reads);
+        Assert.True(DroppedLinks.Read(transfer, maximumFileRoots: 2).HasCompleteFilePaths);
+    }
+
+    [Fact]
+    public void FileDropDoesNotAcceptOnlyPartOfANativeOffer()
+    {
+        using var folder = new FixtureFolder(new Uri(Path.Combine(Path.GetTempPath(), "first-drop")));
+        using DataTransfer transfer = Transfer(DataTransferItem.CreateFile(folder), DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null));
+        DroppedContent result = DroppedLinks.Read(transfer, maximumFileRoots: 2);
+
+        Assert.Equal(DroppedContentKind.Files, result.Kind);
+        Assert.False(result.HasCompleteFilePaths);
+    }
+
+    [Fact]
+    public void NativeFileOfferWithoutReadableItemsIsNotReportedAsALinkDrop()
+    {
+        using DataTransfer transfer = Transfer(DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null));
+        DroppedContent result = DroppedLinks.Read(transfer, maximumFileRoots: 2);
+        Assert.Equal(DroppedContentKind.Files, result.Kind);
+        Assert.False(result.HasCompleteFilePaths);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public void TextFileAliasMustCoverTheWholeUnreadableNativeOffer(int aliasCount, bool complete)
+    {
+        using TempDirectory folder = new();
+        string[] paths = Enumerable.Range(0, aliasCount).Select(index => Path.Combine(folder.Path, $"drop-{index}.png")).ToArray();
+        string alias = string.Join("\n", paths.Select(path => new Uri(path).AbsoluteUri));
+        using DataTransfer transfer = Transfer(
+            DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null),
+            DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null),
+            DataTransferItem.CreateText(alias));
+
+        DroppedContent result = DroppedLinks.Read(transfer, maximumFileRoots: 3);
+
+        Assert.Equal(DroppedContentKind.Files, result.Kind);
+        Assert.Equal(2, result.FileCount);
+        Assert.Equal(complete, result.HasCompleteFilePaths);
+        Assert.Equal(complete ? paths : Array.Empty<string>(), result.Paths);
+    }
+
+    [Fact]
+    public void FileUriTextCannotBypassTheLimitButOrdinaryLinksAreUnaffected()
+    {
+        using DataTransfer files = Transfer(DataTransferItem.CreateText("file:///first.png\nfile:///second.png"));
+        Assert.Equal(DroppedContentKind.FileLimit, DroppedLinks.Read(files, maximumFileRoots: 1).Kind);
+        using DataTransfer links = Transfer(DataTransferItem.CreateText("https://example.invalid/one\nhttps://example.invalid/two"));
+        Assert.Equal(DroppedContentKind.Links, DroppedLinks.Read(links, maximumFileRoots: 1).Kind);
+    }
+
+    [Fact]
     public async Task DroppedTextIsForwardedUnchangedAndAdmittedLikeTypedText()
     {
         const string text = " https://boards.4chan.org/g/thread/1\r\nnot a URL, https://8kun.top/test/ \n";

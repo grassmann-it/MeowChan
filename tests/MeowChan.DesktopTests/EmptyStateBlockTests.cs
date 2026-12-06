@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using MeowChan.Desktop.Controls;
@@ -52,6 +53,17 @@ public sealed class EmptyStateBlockTests
             }
             finally { window.Close(); }
         });
+
+    [Fact]
+    public void AnUntitledStateKeepsTheCallersAccessibilityName()
+    {
+        WorkspaceEmptyState state = WorkspaceEmptyState.Create("Untitled", "Nothing here.");
+        AutomationProperties.SetName(state, "Caller supplied name");
+
+        state.Show("Still nothing.");
+
+        Assert.Equal("Caller supplied name", AutomationProperties.GetName(state));
+    }
 
     [Fact]
     public void AnActionMovesOutOfItsOldPanelAndAStateWithoutSentenceGetsOne()

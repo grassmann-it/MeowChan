@@ -888,6 +888,8 @@ MeowChan.PluginSdk.TaggerDescription.Name.get -> string!
 MeowChan.PluginSdk.TaggerDescription.Name.init -> void
 MeowChan.PluginSdk.TaggerDescription.NetworkHosts.get -> System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.HttpHostDeclaration!>!
 MeowChan.PluginSdk.TaggerDescription.NetworkHosts.init -> void
+MeowChan.PluginSdk.TaggerDescription.RequestedHashes.get -> MeowChan.PluginSdk.TaggerHashFields
+MeowChan.PluginSdk.TaggerDescription.RequestedHashes.init -> void
 MeowChan.PluginSdk.TaggerDescription.Settings.get -> MeowChan.PluginSdk.SettingsSchema!
 MeowChan.PluginSdk.TaggerDescription.Settings.init -> void
 MeowChan.PluginSdk.TaggerDescription.SupportedMedia.get -> MeowChan.PluginSdk.TaggerMediaKind
@@ -896,6 +898,10 @@ MeowChan.PluginSdk.TaggerDescription.SupportedMimeTypes.get -> System.Collection
 MeowChan.PluginSdk.TaggerDescription.SupportedMimeTypes.init -> void
 MeowChan.PluginSdk.TaggerDescription.TaggerDescription(string! Key, string! Name, string! Description, string! ContractVersion, MeowChan.PluginSdk.TaggerMediaKind SupportedMedia, System.Collections.Generic.IReadOnlyList<string!>! SupportedMimeTypes, System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.TaggerModelRequirement!>! Models, MeowChan.PluginSdk.SettingsSchema! Settings) -> void
 MeowChan.PluginSdk.TaggerDescriptionExtensions
+MeowChan.PluginSdk.TaggerHashFields
+MeowChan.PluginSdk.TaggerHashFields.Md5 = 1 -> MeowChan.PluginSdk.TaggerHashFields
+MeowChan.PluginSdk.TaggerHashFields.None = 0 -> MeowChan.PluginSdk.TaggerHashFields
+MeowChan.PluginSdk.TaggerHashFields.OsHash = 2 -> MeowChan.PluginSdk.TaggerHashFields
 MeowChan.PluginSdk.TaggerItemOutcome
 MeowChan.PluginSdk.TaggerItemOutcome.Cancelled = 4 -> MeowChan.PluginSdk.TaggerItemOutcome
 MeowChan.PluginSdk.TaggerItemOutcome.Error = 5 -> MeowChan.PluginSdk.TaggerItemOutcome
@@ -917,6 +923,8 @@ MeowChan.PluginSdk.TaggerLimits
 MeowChan.PluginSdk.TaggerMediaInput
 MeowChan.PluginSdk.TaggerMediaInput.AssetToken.get -> string!
 MeowChan.PluginSdk.TaggerMediaInput.AssetToken.init -> void
+MeowChan.PluginSdk.TaggerMediaInput.ContentMd5.get -> string?
+MeowChan.PluginSdk.TaggerMediaInput.ContentMd5.init -> void
 MeowChan.PluginSdk.TaggerMediaInput.ContentSha256.get -> string!
 MeowChan.PluginSdk.TaggerMediaInput.ContentSha256.init -> void
 MeowChan.PluginSdk.TaggerMediaInput.DurationMilliseconds.get -> long?
@@ -929,6 +937,8 @@ MeowChan.PluginSdk.TaggerMediaInput.Length.get -> long
 MeowChan.PluginSdk.TaggerMediaInput.Length.init -> void
 MeowChan.PluginSdk.TaggerMediaInput.MimeType.get -> string!
 MeowChan.PluginSdk.TaggerMediaInput.MimeType.init -> void
+MeowChan.PluginSdk.TaggerMediaInput.OsHash.get -> string?
+MeowChan.PluginSdk.TaggerMediaInput.OsHash.init -> void
 MeowChan.PluginSdk.TaggerMediaInput.PixelHeight.get -> int?
 MeowChan.PluginSdk.TaggerMediaInput.PixelHeight.init -> void
 MeowChan.PluginSdk.TaggerMediaInput.PixelWidth.get -> int?
@@ -1067,7 +1077,7 @@ const MeowChan.PluginSdk.SdkLimits.MaximumImageBytes = 33554432 -> long
 const MeowChan.PluginSdk.SdkLimits.MaximumImageChunkBytes = 65536 -> int
 const MeowChan.PluginSdk.SdkLimits.MaximumMetadataBytes = 8388608 -> int
 const MeowChan.PluginSdk.SdkLimits.MaximumTextLength = 1048576 -> int
-const MeowChan.PluginSdk.TaggerContract.Version = "1.0.0" -> string!
+const MeowChan.PluginSdk.TaggerContract.Version = "1.1.0" -> string!
 const MeowChan.PluginSdk.TaggerLimits.MaximumBatchItems = 64 -> int
 const MeowChan.PluginSdk.TaggerLimits.MaximumInputBytes = 268435456 -> long
 const MeowChan.PluginSdk.TaggerLimits.MaximumModelsPerTagger = 8 -> int

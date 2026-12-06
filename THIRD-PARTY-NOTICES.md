@@ -243,9 +243,10 @@ Joda.org (http://www.joda.org/).
 
 ## Desktop themes and controls (2026-10-22)
 
-The desktop uses Semi.Avalonia and Semi.Avalonia.DataGrid 12.1.0.2,
-Irihi.Ursa and Irihi.Ursa.Themes.Semi 2.3.1, and their Irihi.Avalonia.Shared /
-Irihi.Avalonia.Shared.Contracts 0.5.0 dependencies. The six resolved NuGet
+The desktop uses Semi.Avalonia, Semi.Avalonia.ColorPicker, and
+Semi.Avalonia.DataGrid 12.1.0.2, Irihi.Ursa and Irihi.Ursa.Themes.Semi 2.3.1,
+and their Irihi.Avalonia.Shared / Irihi.Avalonia.Shared.Contracts 0.5.0
+dependencies. The seven resolved NuGet
 archives each declare MIT and contain a full LICENSE file. Those texts and
 original hashes appear below. Package author metadata is IRIHI Technology Co.,
 Ltd.; copyright attribution is retained exactly as supplied in each LICENSE,
@@ -322,6 +323,7 @@ proprietary theme assemblies are no longer dependencies or distributed assets.
 | Package | Version | License information | Package attribution |
 | --- | --- | --- | --- |
 | [Semi.Avalonia](https://www.nuget.org/packages/Semi.Avalonia/12.1.0.2) | 12.1.0.2 | MIT | Copyright (c) 2022 IRIHI Technology |
+| [Semi.Avalonia.ColorPicker](https://www.nuget.org/packages/Semi.Avalonia.ColorPicker/12.1.0.2) | 12.1.0.2 | MIT | Copyright (c) 2022 IRIHI Technology |
 | [Semi.Avalonia.DataGrid](https://www.nuget.org/packages/Semi.Avalonia.DataGrid/12.1.0.2) | 12.1.0.2 | MIT | Copyright (c) 2022 IRIHI Technology |
 | [Irihi.Ursa](https://www.nuget.org/packages/Irihi.Ursa/2.3.1) | 2.3.1 | MIT | Copyright (c) 2025 .NET Foundation and Contributors |
 | [Irihi.Ursa.Themes.Semi](https://www.nuget.org/packages/Irihi.Ursa.Themes.Semi/2.3.1) | 2.3.1 | MIT | Copyright (c) 2025 .NET Foundation and Contributors |
@@ -329,6 +331,7 @@ proprietary theme assemblies are no longer dependencies or distributed assets.
 | [Irihi.Avalonia.Shared.Contracts](https://www.nuget.org/packages/Irihi.Avalonia.Shared.Contracts/0.5.0) | 0.5.0 | MIT | Copyright (c) 2023 iriHi Technology |
 | [Avalonia](https://www.nuget.org/packages/Avalonia/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
 | [Avalonia.Angle.Windows.Natives](https://www.nuget.org/packages/Avalonia.Angle.Windows.Natives/2.1.27548.20260419) | 2.1.27548.20260419 | BSD; bundled LICENSE | Copyright 2013-2026 © The AvaloniaUI Project |
+| [Avalonia.Controls.ColorPicker](https://www.nuget.org/packages/Avalonia.Controls.ColorPicker/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
 | [Avalonia.Controls.DataGrid](https://www.nuget.org/packages/Avalonia.Controls.DataGrid/12.1.2) | 12.1.2 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
 | [Avalonia.Desktop](https://www.nuget.org/packages/Avalonia.Desktop/12.2.1) | 12.2.1 | MIT | Copyright 2013-2026 © The AvaloniaUI Project |
 | [Avalonia.Fonts.Inter](https://www.nuget.org/packages/Avalonia.Fonts.Inter/12.2.1) | 12.2.1 | MIT wrapper; SIL OFL 1.1 fonts | Copyright 2013-2026 © The AvaloniaUI Project |
@@ -502,9 +505,12 @@ SOFTWARE.
 ## Semi for Avalonia — MIT
 
 Source: [LICENSE in Semi.Avalonia 12.1.0.2](https://api.nuget.org/v3-flatcontainer/semi.avalonia/12.1.0.2/semi.avalonia.12.1.0.2.nupkg).
-The byte-identical LICENSE is also included in Semi.Avalonia.DataGrid 12.1.0.2.
+The byte-identical LICENSE is also included in Semi.Avalonia.ColorPicker 12.1.0.2 and Semi.Avalonia.DataGrid 12.1.0.2.
 Original SHA-256: `ed829fc24561e453700d3b617321a1af37c5000d64ba4ae0085955eb87d6b688`.
 The NuSpec records [upstream commit b9b91a69](https://github.com/irihitech/Semi.Avalonia/tree/b9b91a69778afb2ea152a8a9da45a83c4f63fc66).
+MeowChan adapts the Button, ComboBox, ListBoxItem and TabItem themes in
+`Desktop/Theming/Controls` and the MenuItem theme in `Desktop/MenuItemTemplate.axaml`
+from this revision.
 
 ````text
 MIT License
@@ -638,6 +644,34 @@ The MIT License (MIT)
 
 Copyright (c) AvaloniaUI OÜ
 All Rights Reserved
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## Xaml.Behaviors DragAndDrop and Interactivity — MIT
+
+Source: [LICENSE.TXT](https://github.com/wieslawsoltes/Xaml.Behaviors/blob/a33fc48a28e8752b0903f784eb0d718eb63577e6/LICENSE.TXT), at the commit recorded in the 12.2.0 packages.
+
+````text
+The MIT License (MIT)
+
+Copyright (c) Wiesław Šoltés
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

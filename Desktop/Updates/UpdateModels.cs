@@ -7,7 +7,10 @@ namespace MeowChan.Desktop.Updates;
 public sealed record UpdateInfo(SemanticVersion Version, Uri ReleaseUri, Uri DownloadUri);
 
 public sealed record UpdateState(DateTimeOffset? LastCheckedUtc = null, UpdateInfo? FoundUpdate = null,
-    SemanticVersion? SkippedVersion = null);
+    SemanticVersion? SkippedVersion = null)
+{
+    internal bool LastAttemptHadTransportFailure { get; init; }
+}
 
 public enum UpdateCheckKind { Automatic, Manual }
 public enum UpdateCheckStatus { Disabled, Throttled, UpToDate, Available, Skipped, Failed }
@@ -40,6 +43,7 @@ public sealed record UpdateServiceOptions
 
     public bool IncludePrereleases { get; init; }
     public bool AutomaticChecksEnabled { get; init; } = true;
+    internal Config.UpdateSchedule Schedule { get; init; } = new(Config.UpdateIntervalDefaultHours, Config.UpdateRetryDefaultMinutes);
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(15);
     public int MaximumResponseBytes { get; init; } = 1024 * 1024;
 }

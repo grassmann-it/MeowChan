@@ -63,6 +63,7 @@ public sealed class ArchiveMediaTileView : UserControl
     /// <summary>The measures this tile has now (smokes and tests).</summary>
     internal ArchiveTileAppearance Appearance => _appearance;
     internal bool HasThumbnail => _bitmap != null;
+    internal TileLoadingSkeleton LoadingSkeleton => _tile.LoadingSkeleton;
     /// <summary>The shared badge view over the shown picture (tests and smokes read its state and plan).</summary>
     internal MediaBadgeView Badges => _tile.Badges;
     /// <summary>The badge sentence in the tile's name (empty when the tile has no badge).</summary>
@@ -264,6 +265,7 @@ public sealed class ArchiveMediaTileView : UserControl
         }
         using CancellationTokenSource loading = new();
         _loading = loading;
+        _tile.SetLoading(true);
         _message.Text = Texts.T("archive.loadingThumbnail");
         UpdateDescription();
         try
@@ -276,7 +278,7 @@ public sealed class ArchiveMediaTileView : UserControl
             if (request != _request || !_visible || !IsEffectivelyVisible || !ReferenceEquals(DataContext, row) || loading.IsCancellationRequested)
             { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
             _bitmap = bitmap; _missing = false;
-            _tile.Thumbnail = bitmap;
+            _tile.ShowThumbnail(bitmap, arrivedAsync: true);
             // The tile has no path line below it, unlike the preview pane, so name only what is missing.
             _message.Text = bitmap == null ? Texts.T(UnavailableKey(row)) : string.Empty;
             UpdateBadges(row);
@@ -292,7 +294,14 @@ public sealed class ArchiveMediaTileView : UserControl
             UpdateBadges(row);
             UpdateDescription();
         }
-        finally { if (ReferenceEquals(_loading, loading)) _loading = null; }
+        finally
+        {
+            if (ReferenceEquals(_loading, loading))
+            {
+                _loading = null;
+                _tile.SetLoading(false);
+            }
+        }
     }
 
     private void UpdateDescription()
@@ -315,6 +324,7 @@ public sealed class ArchiveMediaTileView : UserControl
     {
         ++_request;
         _loading?.Cancel(); _loading = null;
+        _tile.SetLoading(false);
         _tile.Thumbnail = null; if (_bitmap != null) MediaTileThumbnails.Release(_bitmap); _bitmap = null;
         _message.Text = string.Empty;
         UpdateDescription();

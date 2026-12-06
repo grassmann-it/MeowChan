@@ -117,6 +117,7 @@ internal sealed class TagSuggestionIndex
         ArgumentNullException.ThrowIfNull(catalog);
         Dictionary<string, int> posts = new(StringComparer.Ordinal);
         HashSet<string> seen = new(StringComparer.Ordinal);
+        Dictionary<string, BooruPostClaimTagCategory> categories = new(StringComparer.Ordinal);
         foreach (BooruPostRecord record in catalog.Posts)
         {
             if (!record.Identity.IsLegacyDanbooru || !catalog.CheckContent(record.Post).IsAllowed) continue;
@@ -126,10 +127,23 @@ internal sealed class TagSuggestionIndex
             {
                 string name = tags[i].Name;
                 if (seen.Add(name)) posts[name] = posts.GetValueOrDefault(name) + 1;
+                if (tags[i].Category != BooruPostClaimTagCategory.Unknown) categories.TryAdd(name, tags[i].Category);
             }
         }
-        return FromSourceTags(posts.Select(item => (item.Key, item.Value)));
+        TagSuggestionIndex index = FromSourceTags(posts.Select(item => (item.Key, item.Value)));
+        // The provider category of each name (the first one that is known), by comparison key, for the kind mark of the reader tag bar.
+        foreach ((string raw, BooruPostClaimTagCategory category) in categories)
+            if (PrivateTagName.TryCreate(raw, out PrivateTagName? name, out _) && name != null) index._categories.TryAdd(name.Key, category);
+        return index;
     }
+
+    private readonly Dictionary<string, BooruPostClaimTagCategory> _categories = new(StringComparer.Ordinal);
+
+    /// <summary>The provider category of a source tag name; null when the name or its category is unknown. A memory lookup.</summary>
+    internal BooruPostClaimTagCategory? CategoryOf(string? name) =>
+        PrivateTagName.TryCreate(name, out PrivateTagName? parsed, out _) && parsed != null
+            && _categories.TryGetValue(parsed.Key, out BooruPostClaimTagCategory category) && category != BooruPostClaimTagCategory.Unknown
+            ? category : null;
 
     /// <summary>
     /// The comparison key of typed text, the same as <see cref="PrivateTagName.Key"/> for a valid name. Null when the

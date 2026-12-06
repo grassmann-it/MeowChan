@@ -27,6 +27,9 @@ public partial class SettingsEditor
         BooruRetryAfterCooldownHours = config.BooruRetryAfterCooldownHours;
         PrivateTagLimit = config.PrivateTagLimit;
         PrivateTagFileMiB = config.PrivateTagFileLimitMiB;
+        PrivateTagCustomKindLimit = config.PrivateTagCustomKindLimit;
+        PrivateTagParentLimit = config.PrivateTagParentLimit;
+        SavedMediaFilterLimit = config.SavedMediaFilterLimit;
         MediaIndexCacheMiB = config.MediaIndexCacheLimitMiB;
         JournalStartupCacheMiB = config.JournalStartupCacheMiB;
         FavoriteEntryLimit = config.FavoriteEntryLimit;
@@ -50,6 +53,7 @@ public partial class SettingsEditor
         GalleryPreloadBehind = config.GalleryPreloadBehind;
         ImageTileDiskCacheMiB = config.ImageTileDiskCacheMiB;
         PixelBufferReleaseSeconds = config.PixelBufferReleaseSeconds;
+        LoadViewerBackdropCacheDraft(config);
         ImportMaxFilesPerBatch = config.ImportMaxFilesPerBatch;
         ImportMaxBatchGiB = config.ImportMaxBatchGiB;
         ImportMaxFileMiB = config.ImportMaxFileMiB;
@@ -80,6 +84,9 @@ public partial class SettingsEditor
         ResetNumber(BooruRetryAfterCooldownHoursInput, config.BooruRetryAfterCooldownHours);
         ResetNumber(PrivateTagLimitInput, config.PrivateTagLimit);
         ResetNumber(PrivateTagFileMiBInput, config.PrivateTagFileLimitMiB);
+        ResetNumber(PrivateTagCustomKindLimitInput, config.PrivateTagCustomKindLimit);
+        ResetNumber(PrivateTagParentLimitInput, config.PrivateTagParentLimit);
+        ResetNumber(SavedMediaFilterLimitInput, config.SavedMediaFilterLimit);
         ResetNumber(MediaIndexCacheMiBInput, config.MediaIndexCacheLimitMiB);
         ResetNumber(JournalStartupCacheMiBInput, config.JournalStartupCacheMiB);
         ResetNumber(FavoriteEntryLimitInput, config.FavoriteEntryLimit);

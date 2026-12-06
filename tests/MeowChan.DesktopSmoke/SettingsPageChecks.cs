@@ -21,6 +21,7 @@ internal static class SettingsPageChecks
         await SettingsAccessibilityChecks.RunAsync(owner);
         await CheckSmallLayoutAsync(owner);
         await CheckDraftAndFooterAsync(owner);
+        await CheckUiH5LayoutAsync(owner);
         await CheckPendingSaveAsync(owner);
         await CheckPickerCloseAsync(owner);
         Console.WriteLine("SMOKE settings page: retained invalid draft, navigation/focus, field-specific footer commits and failures, Save/Cancel, pending save/picker gates and shutdown passed.");
@@ -182,6 +183,47 @@ internal static class SettingsPageChecks
                 urls.Text = initialUrls;
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsPageChecks: " + exception));
         }
+    }
+
+    // UI-H5: uniform 340 dip control column, no wrap on theme action buttons, first footer up button disabled for pinned Downloads.
+    private static async Task CheckUiH5LayoutAsync(MainWindow window)
+    {
+        SettingsEditor editor = window.SettingsEditor;
+        Navigate(window, true);
+        await Program.WaitUntilAsync(() => editor.IsEffectivelyVisible);
+        editor.FindControl<ScrollViewer>("SettingsScrollViewer")!.Offset = new Vector(0, 0);
+        window.Width = 1100;
+        window.Height = 800;
+        await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, 1100, 800));
+        window.UpdateLayout();
+
+        // The paired theme action buttons fill their column and keep both labels visible.
+        Button create = editor.FindControl<Button>("CreateThemeButton")!;
+        Button import = editor.FindControl<Button>("ImportThemeButton")!;
+        Require(create.IsEffectivelyVisible && import.IsEffectivelyVisible,
+            "Theme action buttons are not both visible.");
+        Rect createBox = Box(create, window), importBox = Box(import, window);
+        Require(Math.Abs(createBox.Width - importBox.Width) <= 1 && Math.Abs(createBox.Right - importBox.Right) <= 1,
+            "Paired theme action buttons do not share the same width and right edge.");
+
+        // Import label is fully inside the button (no wrap).
+        TextBlock importLabel = import.GetVisualDescendants().OfType<TextBlock>()
+            .Single(text => text.IsEffectivelyVisible && text.Text == editor.ImportThemeLabel);
+        Point importOrigin = importLabel.TranslatePoint(default, import)!.Value;
+        Require(importOrigin.X + importLabel.TextLayout.Width <= import.Bounds.Width + 1,
+            "Import theme label wraps inside its button.");
+
+        // Footer: the first up button (Downloads, pinned) is disabled.
+        FooterLayoutEditor footer = editor.FooterEditor;
+        string firstPage = footer.ShownNumbering[0];
+        Button firstUp = footer.MoveButtonOf(firstPage, up: true)!;
+        Require(!firstUp.IsEnabled, "The first footer up button must be disabled for the pinned Downloads page.");
+    }
+
+    private static Rect Box(Control control, Window window)
+    {
+        Point origin = control.TranslatePoint(default, window)!.Value;
+        return new Rect(origin, control.Bounds.Size);
     }
 
     private static async Task CheckRawDraftTransitionsAsync(MainWindow window, SettingsEditor editor,

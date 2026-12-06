@@ -103,7 +103,7 @@ public sealed class GalleryMeasuredGeometryTests
         Assert.Equal(32, cross.Width, 0.5);
         Assert.Equal(32, cross.Height, 0.5);
         Assert.True(tabs.Right + 8 <= position.Left + 0.5);
-        Assert.Equal((tabs.Right + cross.Left) / 2, position.Center.X, 0.5);
+        Assert.Equal(cross.Left - MediaSidebarHeader.HeaderGap, position.Right, 0.5); // the counter sits against the close button
         Assert.Equal(header.Bounds.Width, cross.Right, 0.5);
         Assert.Equal(cross.Center.Y, position.Center.Y, 0.5);
     }

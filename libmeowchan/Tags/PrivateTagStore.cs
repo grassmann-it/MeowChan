@@ -35,7 +35,12 @@ internal enum PrivateTagStoreError
     /// <summary>The write would grow the file past its configured size limit (<see cref="PrivateTagLimits.DocumentLimitBytes"/>).</summary>
     DocumentLimitReached,
     /// <summary>A merge named no other tag, named the target among the merged tags, or an undo did not fit this store.</summary>
-    InvalidMerge
+    InvalidMerge,
+    UnknownKind,
+    KindNameCollision,
+    CustomKindLimitReached,
+    ParentCycle,
+    ParentLimitReached
 }
 
 /// <summary>
@@ -66,14 +71,15 @@ internal sealed class PrivateTagStoreException : Exception
 /// separate thread and media assignments. There is no inheritance between the two target kinds.
 /// Membership does not assert that a thread or media occurrence exists in the archive.
 /// </summary>
-internal sealed class PrivateTagStoreSnapshot
+internal sealed partial class PrivateTagStoreSnapshot
 {
     private Dictionary<LocalMediaTagTarget, HashSet<TagId>>? _localIndex;
 
     internal PrivateTagStoreSnapshot(long revision, string fingerprint, IEnumerable<PrivateTagDefinition> tags,
         IEnumerable<PrivateThreadTagAssignment> threads, IEnumerable<PrivateMediaTagAssignment> media,
         LocalMediaRegistry? localRegistry = null, IEnumerable<PrivateLocalMediaTagAssignment>? local = null, int formatVersion = 1,
-        IEnumerable<PrivateTagAlias>? aliases = null, IEnumerable<PrivateTagFormerId>? formers = null)
+        IEnumerable<PrivateTagAlias>? aliases = null, IEnumerable<PrivateTagFormerId>? formers = null,
+        List<PrivateTagKindDefinition>? customKinds = null, IEnumerable<PrivateTagParentLink>? parentLinks = null)
     {
         Revision = revision;
         Fingerprint = fingerprint;
@@ -85,9 +91,13 @@ internal sealed class PrivateTagStoreSnapshot
         FormatVersion = formatVersion;
         Aliases = Array.AsReadOnly((aliases ?? Array.Empty<PrivateTagAlias>()).ToArray());
         Formers = Array.AsReadOnly((formers ?? Array.Empty<PrivateTagFormerId>()).ToArray());
+        CustomKinds = customKinds is { Count: > 0 } ? Array.AsReadOnly(customKinds.ToArray()) : Array.Empty<PrivateTagKindDefinition>();
+        ParentLinks = Array.AsReadOnly((parentLinks ?? Array.Empty<PrivateTagParentLink>()).ToArray());
     }
 
     internal long Revision { get; }
+    /// <summary>Directed parent links between private tags (TA-06). Empty for documents written before hierarchy support.</summary>
+    internal IReadOnlyList<PrivateTagParentLink> ParentLinks { get; }
     /// <summary>Other names of the tags (v3), in the order they were added. Empty for v1 and v2 documents.</summary>
     internal IReadOnlyList<PrivateTagAlias> Aliases { get; }
     /// <summary>Merged-away tag IDs that resolve to a tag without reserving a name (v3). Empty unless a tag took back its merged-away name.</summary>
@@ -135,9 +145,10 @@ internal sealed class PrivateTagStoreSnapshot
     private Dictionary<string, PrivateTagDefinition>? _byKey;
     /// <summary>SHA-256 of the committed file bytes; the empty store hashes zero bytes.</summary>
     internal string Fingerprint { get; }
-    /// <summary>1 for a v1 (or missing) document, 2 once a local write upgraded it. v2 stays v2.</summary>
+    /// <summary>Committed document format (1 for a missing document); upgrades are sticky.</summary>
     internal int FormatVersion { get; }
     internal IReadOnlyList<PrivateTagDefinition> Tags { get; }
+    internal IReadOnlyList<PrivateTagKindDefinition> CustomKinds { get; }
     internal IReadOnlyList<PrivateThreadTagAssignment> ThreadAssignments { get; }
     /// <summary>Exact bound attachment-version assignments only. Local assignments are in <see cref="LocalAssignments"/>.</summary>
     internal IReadOnlyList<PrivateMediaTagAssignment> MediaAssignments { get; }
@@ -210,6 +221,39 @@ internal sealed class PrivateTagStoreSnapshot
         var ids = MediaAssignments.Where(item => item.Target == target).Select(item => (TagId)item.TagId).ToHashSet();
         return Tags.Where(item => ids.Contains(item.Id)).ToArray();
     }
+
+    /// <summary>Direct parents of the given tag in the stored hierarchy.</summary>
+    internal IReadOnlyList<TagId> ParentsOf(TagId child) =>
+        ParentLinks.Where(link => link.Child == child).Select(link => link.Parent).Distinct().ToArray();
+
+    /// <summary>Transitive ancestors of the given tag, up to <paramref name="maxDepth"/> generations. Cycles are cut.</summary>
+    internal IReadOnlyList<TagId> AncestorsOf(TagId child, int maxDepth = 16)
+    {
+        if (maxDepth < 1) return Array.Empty<TagId>();
+        List<TagId> result = new();
+        HashSet<TagId> seen = new() { child };
+        Queue<(TagId Tag, int Depth)> pending = new();
+        foreach (TagId parent in ParentsOf(child))
+        {
+            if (!seen.Add(parent)) continue;
+            pending.Enqueue((parent, 1));
+        }
+        while (pending.TryDequeue(out var current))
+        {
+            result.Add(current.Tag);
+            if (current.Depth >= maxDepth) continue;
+            foreach (TagId parent in ParentsOf(current.Tag))
+            {
+                if (!seen.Add(parent)) continue;
+                pending.Enqueue((parent, current.Depth + 1));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>Direct children of the given tag in the stored hierarchy.</summary>
+    internal IReadOnlyList<TagId> ChildrenOf(TagId parent) =>
+        ParentLinks.Where(link => link.Parent == parent).Select(link => link.Child).Distinct().ToArray();
 }
 
 /// <summary>Result of one accepted call. <see cref="Changed"/> is false for an idempotent no-op.</summary>
@@ -273,7 +317,7 @@ internal enum PrivateTagWritePhase { BeforeBackupCheck, BeforeReplace, AfterRepl
 
 /// <summary>
 /// Profile-owned persistence for own tags (contracts: private-tag-store-v1, private-tag-store-v2 with the
-/// local-media-occurrence-v1 registry, v3 with aliases and tag merging, v4 with review ownership). One JSON document,
+/// local-media-occurrence-v1 registry, v3 with aliases and tag merging, v4 with review ownership, v5 with kinds). One JSON document,
 /// rewritten atomically with a backup, guarded by the profile lease and store-writer admission.
 /// Invalid or newer documents are never overwritten. No transfer, no source tags and no
 /// archive-existence checks live here.
@@ -284,6 +328,8 @@ internal sealed partial class PrivateTagStore
     // Permanent copy of the v1 bytes taken by the first write that upgrades v1 to v2 (the way back to 1.0.2).
     // Created once, never rewritten, rotated or deleted by this store; unlike ".bak" it survives every later write.
     internal const string V1BackupFileName = "private-tags.v1.bak";
+    internal const string PreKindBackupFileName = "private-tags.before-v5.bak";
+    internal const string PreHierarchyBackupFileName = "private-tags.before-v6.bak";
     // Defensive work bounds, not promised product quotas. Tags and bytes are read ceilings; the write limits below them
     // are settings (PrivateTagLimits). The per-item and assignment bounds stay fixed technical limits: a tag name has at
     // most 128 scalars / 512 UTF-8 bytes (PrivateTagName), and there are at most 50,000 thread, 50,000 bound media and
@@ -304,6 +350,9 @@ internal sealed partial class PrivateTagStore
     // v3 adds "Aliases" (other names of tags; merges keep the merged-away names there). Written only once an alias exists, then sticky.
     private const int AliasVersion = 3;
     private const int ReviewVersion = 4;
+    internal const int KindVersion = 5;
+    internal const int HierarchyVersion = 6;
+    internal const int MaximumReadableVersion = HierarchyVersion;
     /// <summary>Read ceiling of aliases, a fixed technical bound like the assignment counts; the document size limit governs growth.</summary>
     internal const int MaximumAliases = PrivateTagCatalog.MaximumDefinitions;
     private const string Invalid = "The private tag index is invalid.";
@@ -421,6 +470,8 @@ internal sealed partial class PrivateTagStore
         internal int Version = BoundOnlyVersion;
         internal long Revision;
         internal PrivateTagCatalog Catalog = new();
+        internal List<PrivateTagKindDefinition>? CustomKinds;
+        internal bool KindChanged;
         internal readonly List<PrivateThreadTagAssignment> Threads = new();
         internal readonly HashSet<PrivateThreadTagAssignment> ThreadSet = new();
         internal readonly List<PrivateMediaTagAssignment> Media = new();
@@ -429,6 +480,7 @@ internal sealed partial class PrivateTagStore
         internal readonly HashSet<PrivateLocalMediaTagAssignment> LocalSet = new();
         internal readonly List<PrivateTagAlias> Aliases = new();
         internal readonly List<PrivateTagFormerId> Formers = new();
+        internal readonly List<PrivateTagParentLink> ParentLinks = new();
         internal PrivateTagReviewReceipt? LastReview;
         internal readonly Dictionary<PrivateMediaTagAssignment, Guid> BoundReviewOwners = new();
         internal readonly Dictionary<PrivateLocalMediaTagAssignment, Guid> LocalReviewOwners = new();
@@ -459,7 +511,7 @@ internal sealed partial class PrivateTagStore
 
         internal PrivateTagStoreSnapshot Snapshot(byte[] bytes) =>
             new(Revision, Convert.ToHexString(SHA256.HashData(bytes)), Catalog.Definitions, Threads, Media,
-                new LocalMediaRegistry(Occurrences), Local, Version, Aliases, Formers);
+                new LocalMediaRegistry(Occurrences), Local, Version, Aliases, Formers, CustomKinds, ParentLinks);
 
         /// <summary>The tag a typed name stands for: by name, else through an alias (exact, then fold). Null: none.</summary>
         internal PrivateTagDefinition? Resolve(PrivateTagName name) =>
@@ -470,6 +522,7 @@ internal sealed partial class PrivateTagStore
         internal void ReplaceContent(Model other)
         {
             Catalog = other.Catalog;
+            CustomKinds = other.CustomKinds;
             Threads.Clear(); Threads.AddRange(other.Threads);
             ThreadSet.Clear(); ThreadSet.UnionWith(other.ThreadSet);
             Media.Clear(); Media.AddRange(other.Media);
@@ -485,6 +538,7 @@ internal sealed partial class PrivateTagStore
             foreach (var owner in other.LocalReviewOwners) LocalReviewOwners.Add(owner.Key, owner.Value);
             Aliases.Clear(); Aliases.AddRange(other.Aliases);
             Formers.Clear(); Formers.AddRange(other.Formers);
+            ParentLinks.Clear(); ParentLinks.AddRange(other.ParentLinks);
         }
 
         /// <summary>Drops the given occurrences with every assignment that names them; tags stay.</summary>
@@ -534,16 +588,17 @@ internal sealed partial class PrivateTagStore
         return Mutate(admission, expectedRevision, token, model => Define(model, parsed));
     }
 
-    private (bool Changed, TagId Tag) Define(Model model, PrivateTagName name)
+    private (bool Changed, TagId Tag) Define(Model model, PrivateTagName name, PrivateTagKind kind = default)
     {
         // A merged-away name resolves to the tag it was merged into.
         if (model.Resolve(name) is { } existing) return (false, existing.Id);
         RequireTagRoom(model);
         TagId id = new(Guid.NewGuid());
         if (!model.Catalog.TryDefine(id, name, model.Catalog.Revision, out PrivateTagCatalog next,
-            out PrivateTagCatalogError error))
+            out PrivateTagCatalogError error, kind))
             throw new PrivateTagStoreException(Map(error));
         model.Catalog = next;
+        if (kind != PrivateTagKind.Unassigned) model.KindChanged = true;
         return (true, id);
     }
 
@@ -979,8 +1034,42 @@ internal sealed partial class PrivateTagStore
             // Its other names go with it; a later tag of such a name is a new tag.
             model.Aliases.RemoveAll(item => item.Tag == tag);
             model.Formers.RemoveAll(item => item.Tag == tag);
+            model.ParentLinks.RemoveAll(link => link.Child == tag || link.Parent == tag);
             return (true, tag);
         });
+
+    /// <summary>
+    /// Deletes several tags together with every thread, media and local assignment, alias and former ID that uses them, in ONE write.
+    /// All of them or nothing: an unknown tag rejects the whole batch without changing anything.
+    /// </summary>
+    internal PrivateTagCommit DeleteMany(IReadOnlyCollection<TagId> tags, long? expectedRevision = null, CancellationToken token = default)
+    {
+        using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(token);
+        return DeleteManyAdmitted(tags, admission, expectedRevision, token);
+    }
+
+    internal PrivateTagCommit DeleteManyAdmitted(IReadOnlyCollection<TagId> tags, ProfileAdmissionToken admission,
+        long? expectedRevision = null, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        HashSet<TagId> targets = tags.ToHashSet();
+        if (targets.Count == 0) throw new ArgumentException("At least one tag is required.", nameof(tags));
+        return Mutate(admission, expectedRevision, token, model =>
+        {
+            foreach (TagId tag in targets) RequireKnown(model, tag);
+            if (!PrivateTagCatalog.TryCreate(model.Catalog.Definitions.Where(item => !targets.Contains(item.Id)),
+                out PrivateTagCatalog? rebuilt, out _))
+                throw new InvalidDataException(Invalid);
+            model.Catalog = rebuilt;
+            model.Threads.RemoveAll(item => targets.Contains((TagId)item.TagId));
+            model.Media.RemoveAll(item => targets.Contains((TagId)item.TagId));
+            model.Local.RemoveAll(item => targets.Contains(item.TagId));
+            model.LocalSet.RemoveWhere(item => targets.Contains(item.TagId));
+            model.Aliases.RemoveAll(item => targets.Contains(item.Tag));
+            model.Formers.RemoveAll(item => targets.Contains(item.Tag));
+            return (true, default);
+        });
+    }
 
     /// <summary>
     /// Merges <paramref name="merged"/> into <paramref name="target"/> in ONE write: every thread, bound media and local media
@@ -1014,7 +1103,7 @@ internal sealed partial class PrivateTagStore
         return new PrivateTagMergeCommit(commit, new PrivateTagMergeUndo(commit.Snapshot.Revision, target, sources, prior!));
     }
 
-    private static void ApplyMerge(Model model, TagId target, HashSet<TagId> sources, CancellationToken token)
+    private void ApplyMerge(Model model, TagId target, HashSet<TagId> sources, CancellationToken token)
     {
         model.ReleaseReviewOwnership(target);
         PrivateThreadTagId threadTarget = new(target.Value);
@@ -1060,6 +1149,20 @@ internal sealed partial class PrivateTagStore
         model.LocalSet.Clear(); model.LocalSet.UnionWith(localSet);
         model.Aliases.Clear(); model.Aliases.AddRange(aliases);
         model.Formers.Clear(); model.Formers.AddRange(formers);
+        List<PrivateTagParentLink> links = model.ParentLinks
+            .Select(link => sources.Contains(link.Child) ? link with { Child = target } : link)
+            .Select(link => sources.Contains(link.Parent) ? link with { Parent = target } : link)
+            .Where(link => link.Child != link.Parent)
+            .Distinct()
+            .ToList();
+        int targetParentCount = links.Count(link => link.Child == target);
+        if (targetParentCount > Limits.MaximumParentsPerTag
+            && targetParentCount > model.ParentLinks.Count(link => link.Child == target))
+            throw new PrivateTagStoreException(PrivateTagStoreError.ParentLimitReached);
+        if (HasParentCycle(links))
+            throw new PrivateTagStoreException(PrivateTagStoreError.ParentCycle);
+        model.ParentLinks.Clear();
+        model.ParentLinks.AddRange(links);
     }
 
     /// <summary>
@@ -1169,8 +1272,8 @@ internal sealed partial class PrivateTagStore
     {
         (Model model, byte[] bytes) = Read();
         if (!model.RelocateOccurrences(threads, source, destination, allowedNames)) return null;
-        byte[] next = PrepareMutation(model, bytes.Length, out bool upgradesV1, ignoreConfiguredLimit: true);
-        return () => PublishMutation(model, bytes, next, upgradesV1, CancellationToken.None);
+        byte[] next = PrepareMutation(model, bytes.Length, out int priorVersion, ignoreConfiguredLimit: true);
+        return () => PublishMutation(model, bytes, next, priorVersion, CancellationToken.None);
     }
 
     private PrivateTagCommit Mutate(ProfileAdmissionToken admission, long? expectedRevision, CancellationToken token,
@@ -1179,7 +1282,7 @@ internal sealed partial class PrivateTagStore
 
     // The change also sees the exact bytes it starts from (a merge keeps them for its undo).
     private PrivateTagCommit Mutate(ProfileAdmissionToken admission, long? expectedRevision, CancellationToken token,
-        Func<Model, byte[], (bool Changed, TagId Tag)> change, Action? beforePublish = null)
+        Func<Model, byte[], (bool Changed, TagId Tag)> change, Action? beforePublish = null, Action? checkAuthority = null)
     {
         ArgumentNullException.ThrowIfNull(admission);
         return _lease.RunStoreWrite(admission, () =>
@@ -1190,13 +1293,13 @@ internal sealed partial class PrivateTagStore
                 throw new PrivateTagStoreException(PrivateTagStoreError.StaleRevision);
             (bool changed, TagId tag) = change(model, bytes);
             if (!changed) return new PrivateTagCommit(false, tag, model.Snapshot(bytes));
-            byte[] next = PrepareMutation(model, bytes.Length, out bool upgradesV1);
+            byte[] next = PrepareMutation(model, bytes.Length, out int priorVersion);
             beforePublish?.Invoke();
-            return new PrivateTagCommit(true, tag, PublishMutation(model, bytes, next, upgradesV1, token));
+            return new PrivateTagCommit(true, tag, PublishMutation(model, bytes, next, priorVersion, token, checkAuthority));
         });
     }
 
-    private byte[] PrepareMutation(Model model, int priorLength, out bool upgradesV1, bool ignoreConfiguredLimit = false)
+    private byte[] PrepareMutation(Model model, int priorLength, out int priorVersion, bool ignoreConfiguredLimit = false)
     {
         if (model.Revision == long.MaxValue)
             throw new PrivateTagStoreException(PrivateTagStoreError.RevisionOverflow);
@@ -1204,17 +1307,25 @@ internal sealed partial class PrivateTagStore
         // A newer or damaged backup must never be rotated away by this writer.
         try { CheckBackup(); }
         catch (FileNotFoundException) { }
-        return PrepareWrite(model, priorLength, out upgradesV1, ignoreConfiguredLimit);
+        priorVersion = model.Version;
+        return PrepareWrite(model, priorLength, ignoreConfiguredLimit);
     }
 
-    private PrivateTagStoreSnapshot PublishMutation(Model model, byte[] prior, byte[] next, bool upgradesV1, CancellationToken token)
+    private PrivateTagStoreSnapshot PublishMutation(Model model, byte[] prior, byte[] next, int priorVersion, CancellationToken token,
+        Action? checkAuthority = null)
     {
         // The exact v1 bytes are secured before the replace; ".bak" alone would lose them at the next write.
-        if (upgradesV1) KeepV1Backup(prior, token);
+        if (prior.Length > 0 && model.Version > priorVersion)
+        {
+            // Keep the exact predecessors of schema upgrades beyond the normal backup rotation.
+            if (priorVersion == BoundOnlyVersion) KeepV1Backup(prior, token);
+            if (model.Version == KindVersion) KeepUpgradeBackup(PreKindBackupFileName, KindVersion, prior, token);
+            if (model.Version == HierarchyVersion) KeepUpgradeBackup(PreHierarchyBackupFileName, HierarchyVersion, prior, token);
+        }
         WritePhaseForTests?.Invoke(PrivateTagWritePhase.BeforeReplace);
         // One atomic replace publishes registrations together with the assignments that name them.
         // The serialized bytes are written as UTF-8 directly, without a string round trip (P-062).
-        AtomicJsonFile.WriteAllUtf8(_path, next, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
+        AtomicJsonFile.WriteAllUtf8(_path, next, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true, checkAuthority: checkAuthority);
         // The replaced primary, parsed in full above, is what ".bak" now holds for the next write's check.
         if (prior.Length > 0)
         {
@@ -1225,14 +1336,15 @@ internal sealed partial class PrivateTagStore
         return model.Snapshot(next);
     }
 
-    private byte[] PrepareWrite(Model model, int priorLength, out bool upgradesV1, bool ignoreConfiguredLimit = false)
+    private byte[] PrepareWrite(Model model, int priorLength, bool ignoreConfiguredLimit = false)
     {
         model.PruneReviewOwnership();
         model.Revision++;
         // The first committed local data upgrades to v2, the first alias to v3. Versions stay sticky.
         int needed = model.Aliases.Count > 0 || model.Formers.Count > 0 ? AliasVersion : model.HasLocalData ? LocalVersion : BoundOnlyVersion;
         if (model.LastReview is not null) needed = ReviewVersion;
-        upgradesV1 = needed > BoundOnlyVersion && model.Version == BoundOnlyVersion && priorLength > 0;
+        if (model.KindChanged) needed = KindVersion;
+        if (model.ParentLinks.Count > 0) needed = HierarchyVersion;
         model.Version = Math.Max(model.Version, needed);
         byte[] next = Serialize(model);
         // Only growth past the configured limit is refused, so removals still work after the limit was lowered.
@@ -1380,10 +1492,14 @@ internal sealed partial class PrivateTagStore
         long length = stream.Length;
         if (length > MaximumBytes) throw new InvalidDataException("The private tag index exceeds its size limit.");
         byte[] bytes = new byte[checked((int)length)];
-        try { stream.ReadExactly(bytes); }
+        try
+        {
+            stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1 || stream.Length != length)
+                throw new InvalidDataException("The private tag index changed while reading.");
+        }
         catch (EndOfStreamException) { throw new InvalidDataException("The private tag index changed while reading."); }
-        if (stream.ReadByte() != -1 || stream.Length != length)
-            throw new InvalidDataException("The private tag index changed while reading.");
+        finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         return bytes;
     }
 
@@ -1404,16 +1520,27 @@ internal sealed partial class PrivateTagStore
                 LocalVersion => ["Version", "Revision", "Tags", "Threads", "Media", "LocalOccurrences", "LocalMedia"],
                 AliasVersion => ["Version", "Revision", "Tags", "Threads", "Media", "LocalOccurrences", "LocalMedia", "Aliases"],
                 ReviewVersion => ["Version", "Revision", "Tags", "Threads", "Media", "LocalOccurrences", "LocalMedia", "Aliases", "LastReview"],
+                KindVersion => ["Version", "Revision", "Tags", "Threads", "Media", "LocalOccurrences", "LocalMedia", "Aliases", "LastReview", "CustomKinds"],
+                HierarchyVersion => ["Version", "Revision", "Tags", "Threads", "Media", "LocalOccurrences", "LocalMedia", "Aliases", "LastReview", "CustomKinds", "ParentLinks"],
                 _ => throw new InvalidDataException(Invalid)
             });
             Model model = new() { Version = version, Revision = root.GetProperty("Revision").GetInt64() };
             if (model.Revision < 0) throw new InvalidDataException(Invalid);
+            if (version >= KindVersion) model.CustomKinds = ReadCustomKinds(root);
+            var customIds = model.CustomKinds is { Count: > 0 } kinds ? kinds.Select(item => item.Id).ToHashSet() : null;
 
             List<PrivateTagDefinition> tags = new();
             HashSet<TagId> ids = new();
             foreach (JsonElement item in Items(root.GetProperty("Tags"), MaximumTags))
             {
-                CheckObject(item, ["Id", "Name"]);
+                PrivateTagKind kind = default;
+                if (version >= KindVersion && item.ValueKind == JsonValueKind.Object && item.TryGetProperty("Kind", out JsonElement value))
+                {
+                    CheckObject(item, ["Id", "Name", "Kind"]);
+                    if (!PrivateTagKind.TryParse(Text(value), out kind) || kind.IsCustom && customIds?.Contains(kind) != true)
+                        throw new InvalidDataException(Invalid);
+                }
+                else CheckObject(item, ["Id", "Name"]);
                 TagId id = ReadTagId(item.GetProperty("Id"));
                 string text = Text(item.GetProperty("Name"));
                 // Stored names are canonical: they must round-trip through the name rule unchanged.
@@ -1421,7 +1548,7 @@ internal sealed partial class PrivateTagStore
                     || !string.Equals(name!.Display, text, StringComparison.Ordinal)
                     || !ids.Add(id))
                     throw new InvalidDataException(Invalid);
-                tags.Add(new(id, name));
+                tags.Add(new(id, name) { Kind = kind });
             }
             // One linear build with the catalog's own rules (name collisions, capacity) instead of a copy per tag.
             if (!PrivateTagCatalog.TryCreate(tags, out PrivateTagCatalog? catalog, out _)) throw new InvalidDataException(Invalid);
@@ -1463,7 +1590,9 @@ internal sealed partial class PrivateTagStore
             }
             if (version >= LocalVersion) ParseLocal(root, model);
             if (version >= AliasVersion) ParseAliases(root, model);
-            if (version >= ReviewVersion) model.LastReview = ReadReviewReceipt(root, model.Revision);
+            if (version == ReviewVersion || version >= KindVersion && root.GetProperty("LastReview").ValueKind != JsonValueKind.Null)
+                model.LastReview = ReadReviewReceipt(root, model.Revision);
+            if (version >= HierarchyVersion) ParseParentLinks(root, model);
             return model;
         }
         catch (Exception error) when (error is JsonException or DecoderFallbackException or ArgumentException
@@ -1554,8 +1683,27 @@ internal sealed partial class PrivateTagStore
         }
     }
 
+    private static void ParseParentLinks(JsonElement root, Model model)
+    {
+        HashSet<(TagId Child, TagId Parent)> seen = new();
+        Dictionary<TagId, int> counts = new();
+        foreach (JsonElement item in Items(root.GetProperty("ParentLinks"), MaximumTags * PrivateTagLimits.MaximumMaximumParentsPerTag))
+        {
+            CheckObject(item, ["Child", "Parent"]);
+            TagId child = ReadTagId(item.GetProperty("Child"));
+            TagId parent = ReadTagId(item.GetProperty("Parent"));
+            if (!model.Catalog.Contains(child) || !model.Catalog.Contains(parent) || child == parent || !seen.Add((child, parent)))
+                throw new InvalidDataException(Invalid);
+            int count = counts.GetValueOrDefault(child) + 1;
+            if (count > PrivateTagLimits.MaximumMaximumParentsPerTag) throw new InvalidDataException(Invalid);
+            counts[child] = count;
+            model.ParentLinks.Add(new PrivateTagParentLink(child, parent));
+        }
+        if (HasParentCycle(model.ParentLinks)) throw new InvalidDataException(Invalid);
+    }
+
     /// <summary>
-    /// Validates complete document bytes with the canonical parser (v1, v2 or v3), for protection inventories that must
+    /// Validates complete document bytes with the canonical parser, for protection inventories that must
     /// not accept what the store itself would reject. Throws <see cref="InvalidDataException"/>; returns the version.
     /// </summary>
     internal static int ValidateDocumentBytes(byte[] bytes)
@@ -1622,6 +1770,7 @@ internal sealed partial class PrivateTagStore
                 writer.WriteStartObject();
                 writer.WriteString("Id", tag.Id.Value.ToString("D"));
                 writer.WriteString("Name", tag.Name.Display);
+                if (tag.Kind != PrivateTagKind.Unassigned) writer.WriteString("Kind", tag.Kind.Key);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -1695,6 +1844,20 @@ internal sealed partial class PrivateTagStore
                 writer.WriteString("OperationId", receipt.OperationId);
                 writer.WriteNumber("Revision", receipt.Revision);
                 writer.WriteEndObject();
+            }
+            else if (model.Version >= KindVersion) writer.WriteNull("LastReview");
+            if (model.Version >= KindVersion) WriteCustomKinds(writer, model.CustomKinds);
+            if (model.Version >= HierarchyVersion)
+            {
+                writer.WriteStartArray("ParentLinks");
+                foreach (PrivateTagParentLink link in model.ParentLinks)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("Child", link.Child.Value.ToString("D"));
+                    writer.WriteString("Parent", link.Parent.Value.ToString("D"));
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
             }
             writer.WriteEndObject();
         }

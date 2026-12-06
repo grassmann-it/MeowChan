@@ -87,13 +87,14 @@ internal static class MediaAudioProbe
         {
             if (buffer.Length > _remaining) throw new Undecidable(); // over budget
             _remaining -= buffer.Length;
-            int read = _stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-            if (read > 0)
+            while (!buffer.IsEmpty)
             {
+                int read = _stream.Read(buffer);
+                if (read == 0) throw new Undecidable(); // truncated
                 _bytesRead += read;
                 if (_countDiskRead) GalleryDiskReadStream.Count(read);
+                buffer = buffer[read..];
             }
-            if (read < buffer.Length) throw new Undecidable(); // truncated
         }
 
         // Each header read counts as one element, so a file of endless tiny boxes ends here too.

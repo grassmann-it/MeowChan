@@ -176,7 +176,7 @@ public sealed class E621SourceTests
         post["tags"] = new JsonArray("wolf", "wolf");
         post["files"]!["preview"]!["jpg"] = null;
         BooruPost parsed = Assert.IsType<BooruPostSnapshot>((await Read(Json(post.ToJsonString()), new BooruPostId("e621", "6892798"))).Result).Post;
-        Assert.Equal(new BooruTag("wolf", BooruTagCategory.General), Assert.Single(parsed.Tags!));
+        Assert.Equal(new BooruTag("wolf", BooruTagCategory.Unknown), Assert.Single(parsed.Tags!));
         Assert.EndsWith(".webp", parsed.Media!.Single(variant => variant.Role == BooruMediaRole.Preview).Url!.AbsolutePath);
         JsonArray duplicates = new(post.DeepClone(), post.DeepClone());
         Assert.Equal("malformed", Assert.IsType<BooruSearchFailure>((await Search("e621", Json(duplicates.ToJsonString()))).Result).Failure.Code);
@@ -191,7 +191,7 @@ public sealed class E621SourceTests
         Assert.Equal(6, post.Score);
         Assert.Equal(7, post.FavoriteCount);
         Assert.Contains(post.Tags!, tag => tag.Name == "wolf");
-        Assert.All(post.Tags!, tag => Assert.Equal(BooruTagCategory.General, tag.Category));
+        Assert.All(post.Tags!, tag => Assert.Equal(BooruTagCategory.Unknown, tag.Category));
         Assert.Collection(post.Media!,
             original =>
             {
@@ -351,7 +351,8 @@ public sealed class E621SourceTests
         BooruPost foreign = Assert.IsType<BooruPostSnapshot>((await Read(Json(Fixture("post-non-cdn-url.json")), new BooruPostId("e621", "2004"))).Result).Post;
         Assert.Null(foreign.Media!.Single(variant => variant.Role == BooruMediaRole.Original).Url);
         BooruPost unknown = Assert.IsType<BooruPostSnapshot>((await Read(Json(Fixture("post-unknown-fields.json")), new BooruPostId("e621", "2006"))).Result).Post;
-        Assert.DoesNotContain(unknown.Tags!, tag => tag.Name == "x");
+        Assert.Contains(new BooruTag("x", BooruTagCategory.Unknown), unknown.Tags!);
+        Assert.DoesNotContain(unknown.Tags!, tag => tag.Name == "retired_tag");
     }
 
     [Theory]

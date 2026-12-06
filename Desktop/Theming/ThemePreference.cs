@@ -10,9 +10,16 @@ namespace MeowChan.Desktop.Theming;
 internal static class ThemePreference
 {
     internal const string System = "System", Light = "Light", Dark = "Dark", Sepia = "Sepia";
+    /// <summary>"Klassisch": the look from before the 1.2.0 surface ladder, as one fixed dark and one fixed light theme.</summary>
+    internal const string ClassicDark = "ClassicDark", ClassicLight = "ClassicLight";
     private const string UserPrefix = "User:";
 
     internal static readonly ThemeVariant SepiaVariant = new(Sepia, ThemeVariant.Light);
+    internal static readonly ThemeVariant ClassicDarkVariant = new(ClassicDark, ThemeVariant.Dark);
+    internal static readonly ThemeVariant ClassicLightVariant = new(ClassicLight, ThemeVariant.Light);
+
+    /// <summary>The themes with a fixed palette of their own (no accent or colour editing): Sepia and both Klassisch themes.</summary>
+    internal static bool IsFixedPalette(string? preference) => Normalize(preference) is Sepia or ClassicDark or ClassicLight;
 
     internal static string Normalize(string? preference)
     {
@@ -23,6 +30,8 @@ internal static class ThemePreference
             "SYSTEM" => System,
             "DARK" or "OLED" => Dark,
             "SEPIA" => Sepia,
+            "CLASSICDARK" => ClassicDark,
+            "CLASSICLIGHT" => ClassicLight,
             _ => Dark
         };
     }
@@ -41,11 +50,14 @@ internal static class ThemePreference
         Light => ThemeVariant.Light,
         System => ThemeVariant.Default,
         Sepia => SepiaVariant,
+        ClassicDark => ClassicDarkVariant,
+        ClassicLight => ClassicLightVariant,
         _ => ThemeVariant.Dark
     };
 
     internal static ThemeVariant Variant(Config config) => config.ActiveUserTheme is { } theme
-        ? ThemeRuntime.Variant(theme.BaseTheme) : Variant(config.Theme);
+        ? theme.FollowsSystem ? ThemeVariant.Default : ThemeRuntime.Variant(theme.BaseTheme)
+        : Variant(config.Theme);
 
     internal static bool IsDark(ThemeVariant? variant)
     {

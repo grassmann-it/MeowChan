@@ -99,6 +99,21 @@ internal sealed class MediaAlbumStore(ProfileLease lease)
         }, token);
     }
 
+    /// <summary>Moves to the target's former slot, preserving the relative order of all other members.</summary>
+    internal Task<MediaAlbumSnapshot> MovePastAsync(MediaAlbumSnapshot expected, Guid id, MediaAlbumMemberKey key,
+        MediaAlbumMemberKey target, CancellationToken token = default) => ChangeAsync(expected, albums =>
+    {
+        int index = Find(albums, id);
+        SavedMediaAlbum album = albums[index];
+        List<MediaAlbumMemberKey> ordered = album.Members.ToList();
+        int from = ordered.IndexOf(key), to = ordered.IndexOf(target);
+        if (from < 0 || to < 0 || from == to) return false;
+        ordered.RemoveAt(from);
+        ordered.Insert(to, key);
+        albums[index] = album with { Members = ordered.AsReadOnly() };
+        return true;
+    }, token);
+
     internal Task<MediaAlbumSnapshot> RenameAsync(MediaAlbumSnapshot expected, Guid id, string name, CancellationToken token = default)
     {
         string albumName = SavedArchiveSearchStore.ValidateName(name);

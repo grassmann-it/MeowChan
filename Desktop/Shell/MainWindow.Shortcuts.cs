@@ -3,8 +3,11 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
@@ -17,13 +20,44 @@ public partial class MainWindow
     private void InitializeShortcutRouting()
     {
         _shortcutRouter ??= new CommandRouter(this);
+        bool BooruPageActive() => !_isClosing && _selectedPage == WorkspacePage.Booru && _gallery == null && !_largeReaderOpen && CanOpenBooru
+            && _booruPage?.HasSources(_session.ActiveBooruServices) == true;
         _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.ReopenSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanReopenSearchTab == true, () => _booruPage?.View.ReopenSearchTab(),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.NewSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanOpenNewSearchTab == true, () => _booruPage?.View.OpenNewSearchTab(),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.CloseSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanCloseActiveTab == true, () => _ = _booruPage?.View.CloseActiveTab(),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.PreviousSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanSwitchSearchTab == true, () => _ = _booruPage?.View.SelectAdjacentTab(-1),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.NextSearchTabCommand, BooruPageHost,
+            BooruPageActive, () => _booruPage?.View.CanSwitchSearchTab == true, () => _ = _booruPage?.View.SelectAdjacentTab(1),
+            Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, BooruPageHost,
             () => !_isClosing && _selectedPage == WorkspacePage.Booru && _gallery == null && !_largeReaderOpen && CanOpenBooru
                 && _booruPage?.HasSources(_session.ActiveBooruServices) == true,
-            () => _booruPage?.View.CanReopenSearchTab == true, () => _booruPage?.View.ReopenSearchTab(),
-            Priority: 100, AllowInTextInput: true));
+            () => _booruPage?.View.CanFindSimilarCursor() == true, () => _booruPage?.View.TryFindSimilarCursor(),
+            Priority: 100));
         ShortcutService.Changed += OnShortcutsChanged;
     }
+
+    internal void RegisterBottomDockCommands(BottomDockHost host)
+    {
+        if (_shortcutRouter is not { } router) return;
+        WorkspacePage page = host.GetVisualAncestors().FirstOrDefault(owner => owner is global::MeowChan.ArchivePage or global::MeowChan.MediaPage) switch
+        {
+            global::MeowChan.ArchivePage => WorkspacePage.Archive,
+            global::MeowChan.MediaPage => WorkspacePage.Media,
+            _ => WorkspacePage.Downloads
+        };
+        host.RegisterCommands(router, () => !_isClosing && _gallery == null && !_largeReaderOpen && _selectedPage == page,
+            ShellKeyContext(null, page, false, false, StatusSegment.Statistics));
+    }
+
     private void RegisterSettingsCommands()
     {
         if (_shortcutRouter == null || _settingsEditor is not { } settings) return;
@@ -92,6 +126,8 @@ public partial class MainWindow
                 () => live.CanStepMediaSidebar(-1), () => live.StepMediaSidebar(-1), Priority: 100));
             _shortcutRouter.RegisterOwned(new CommandRegistration("reader.sidebar.next-media", readerPane, ReaderShown,
                 () => live.CanStepMediaSidebar(1), () => live.StepMediaSidebar(1), Priority: 100));
+            _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, readerPane, ReaderShown,
+                () => live.CanFindSimilarCurrentMedium(), live.FindSimilarCurrentMedium, Priority: 100));
         }
         // The saved-ratings manager is a dialog of the shell; it opens from the media page, the archive and the gallery (which routes it itself).
         _shortcutRouter.RegisterOwned(new CommandRegistration("media.rating.manage", this,
@@ -115,6 +151,9 @@ public partial class MainWindow
         _shortcutRouter.RegisterOwned(new CommandRegistration(MeowChan.Desktop.MediaPanelKeys.ToggleCommandId, media,
             () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
             () => media.CanTogglePanel, media.TogglePanelByShortcut, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(PhotoSimilarityMenu.CommandId, media,
+            () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+            () => media.CanFindSimilarByShortcut, media.TryFindSimilarByShortcut, Priority: 100));
     }
 
     private void RegisterRuleTemplateCommands()

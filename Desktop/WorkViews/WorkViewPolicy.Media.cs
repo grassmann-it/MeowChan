@@ -74,6 +74,8 @@ public static partial class WorkViewPolicy
         // The selection layout always shows the count and Clear. The selection bar owns the action priority at narrow widths.
         Same("media.selection.status", WorkViewPage.Media, WorkViewKind.Element, Required),
         Same("media.selection.gallery", WorkViewPage.Media, WorkViewKind.Action, Required),
+        new("media.selection.similar", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct,
+            CommandId: "media.similar.find", OverflowOrder: 15),
         new("media.selection.compare", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 17),
         Same("media.selection.clear", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.more", WorkViewPage.Media, WorkViewKind.Element, Required),
@@ -83,8 +85,10 @@ public static partial class WorkViewPolicy
         // MP2: queueing comes before tagging together, in the bar (direct from Simple on, like tagging) and under its More.
         new("media.selection.queue", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 5),
         new("media.selection.album-add", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 18),
+        new("media.selection.collection-check", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 19),
         new("media.selection.copy-table", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 21),
         new("media.selection.export", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 20),
         new("media.selection.contact-sheet", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 22),
+        new("media.selection.invert", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, CommandId: "media.select-invert", OverflowOrder: 23),
     ];
 }

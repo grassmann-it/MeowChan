@@ -43,7 +43,8 @@ internal sealed class StartupPreviewStore
             try
             {
                 using FileStream file = RegularProfileFile.OpenRead(_path);
-                bytes = ReadBounded(file, cancellationToken);
+                try { bytes = ReadBounded(file, cancellationToken); }
+                finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
             }
             catch (FileNotFoundException) { return null; }
 

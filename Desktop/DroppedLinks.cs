@@ -7,7 +7,7 @@ using Avalonia.Input;
 
 namespace MeowChan.Desktop;
 
-internal enum DroppedContentKind { Empty, Links, Files }
+internal enum DroppedContentKind { Empty, Links, Files, FileLimit, UnreadableFiles }
 
 /// <summary>
 /// What a drag over the main window carries. <see cref="Text"/> is set only for links; <see cref="Paths"/> only for
@@ -17,6 +17,7 @@ internal sealed record DroppedContent(DroppedContentKind Kind, string? Text = nu
 {
     public static readonly DroppedContent Empty = new(DroppedContentKind.Empty);
     public IReadOnlyList<string> Paths { get; init; } = Array.Empty<string>();
+    internal bool HasCompleteFilePaths => Kind == DroppedContentKind.Files && FileCount > 0 && Paths.Count == FileCount;
 }
 
 /// <summary>
@@ -26,7 +27,7 @@ internal sealed record DroppedContent(DroppedContentKind Kind, string? Text = nu
 /// </summary>
 internal static class DroppedLinks
 {
-    // URL-only formats that some sources offer without plain text. Avalonia 12.1.4 on X11 maps
+    // URL-only formats that some sources offer without plain text. Avalonia on X11 maps
     // text/uri-list to DataFormat.File and keeps only its file: entries, so browser links reach us
     // there as the text/plain or UTF8_STRING copy browsers add; other backends may expose these raw.
     private static readonly (string Identifier, Encoding Encoding, bool UriList)[] UrlFormats =
@@ -39,13 +40,30 @@ internal static class DroppedLinks
     private static readonly char[] LineSeparators = ['\r', '\n'];
     private const StringSplitOptions EntryOptions = StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries;
 
-    public static DroppedContent Read(IDataTransfer transfer)
+    public static DroppedContent Read(IDataTransfer transfer, int maximumFileRoots = int.MaxValue)
     {
-        Uri[] items = transfer.Contains(DataFormat.File)
+        bool offersFiles = transfer.Contains(DataFormat.File);
+        int offered = offersFiles ? transfer.Items.Count(item => item.Formats.Contains(DataFormat.File)) : 0;
+        if (offered > maximumFileRoots)
+            return new(DroppedContentKind.FileLimit);
+        Uri[] items = offersFiles
             ? (transfer.TryGetFiles() ?? []).Select(item => item.Path).ToArray() : [];
+        if (items.Length > maximumFileRoots) return new(DroppedContentKind.FileLimit);
+        // Prefer native file items without asking the platform for text aliases (which can block on X11).
+        if (items.Any(uri => !uri.IsAbsoluteUri || uri.IsFile))
+            return Classify(null, items) with { FileCount = Math.Max(offered, items.Length) };
         string? text = transfer.Contains(DataFormat.Text) ? transfer.TryGetText() : null;
         if (string.IsNullOrWhiteSpace(text)) text = ReadUrlFormat(transfer);
-        return Classify(text, items);
+        DroppedContent result = Classify(text, items);
+        if (result.Kind == DroppedContentKind.Files)
+        {
+            if (result.FileCount > maximumFileRoots) return new(DroppedContentKind.FileLimit);
+            if (offered > 0 && result.FileCount != offered)
+                return new(DroppedContentKind.Files, FileCount: offered);
+        }
+        if (result.Kind == DroppedContentKind.Empty && offered > 0)
+            return new(DroppedContentKind.Files, FileCount: offered);
+        return result;
     }
 
     /// <summary>

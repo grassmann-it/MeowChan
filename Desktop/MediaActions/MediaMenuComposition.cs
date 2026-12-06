@@ -30,6 +30,7 @@ internal enum MediaMenuAction
     RateAndTag,
     Queue,
     Export,
+    CopyFile,
     CopyPath,
     CopyFileName,
     ShowInFolder,
@@ -113,6 +114,7 @@ internal sealed record MediaMenuFacts(MediaMenuSurface Surface, MediaMenuTarget?
     internal bool ExportWired { get; init; } = true;
     internal bool FolderWired { get; init; } = true;
     internal bool CopyPathWired { get; init; } = true;
+    internal bool CopyFileWired { get; init; }
     internal bool HasFileNames { get; init; } = true;
     internal bool OpenExternalWired { get; init; } = true;
     internal string? OpenExternalBlocked { get; init; }
@@ -145,7 +147,7 @@ internal sealed record MediaMenuItemModel(MediaMenuAction Action, string? Comman
     internal int Group => Action switch
     {
         MediaMenuAction.Open or MediaMenuAction.Favorite or MediaMenuAction.RateAndTag or MediaMenuAction.Queue => 0,
-        MediaMenuAction.Export or MediaMenuAction.CopyPath or MediaMenuAction.CopyFileName => 1,
+        MediaMenuAction.Export or MediaMenuAction.CopyFile or MediaMenuAction.CopyPath or MediaMenuAction.CopyFileName => 1,
         MediaMenuAction.ShowInFolder or MediaMenuAction.OpenExternal or MediaMenuAction.Details => 2,
         _ => 3
     };
@@ -233,6 +235,9 @@ internal static class MediaMenuComposition
             facts.Present && facts.ExportWired, NeedsFile() ?? MediaMenuReasons.Unavailable);
         // One file each (MD-01/KB-06): with several selected they say so instead of acting on one of them; the other entries act on the selection.
         string? OneFile() => NeedsFile() ?? (facts.SeveralSelected ? MediaMenuReasons.SeveralSelected : null);
+        if (inGallery)
+            Add(MediaMenuAction.CopyFile, "media.copy-file", CommandCatalog.Label("media.copy-file"),
+                facts.Present && facts.CopyFileWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable);
         Add(MediaMenuAction.CopyPath, "media.copy-path", CommandCatalog.Label("media.copy-path"),
             facts.Present && facts.CopyPathWired && !facts.SeveralSelected, OneFile() ?? MediaMenuReasons.Unavailable);
         Add(MediaMenuAction.CopyFileName, "media.copy-file-name", CommandCatalog.Label("media.copy-file-name"),

@@ -1,4 +1,5 @@
 using System;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Archive;
@@ -26,6 +27,7 @@ public partial class ArchivePage
         bool constrained = HasArchiveConstraints(_query);
         ArchiveEmptyState.IsVisible = _listLoaded && _listTotal == 0;
         UpdateArchiveSelectHint();
+        LocalizeArchiveMediaEmptyState();
         ArchiveEmpty.Text = Texts.T(constrained ? "archive.noResults" : "archive.empty");
         Button reset = ArchiveResetFilters;
         reset.Content = Texts.T("archive.resetFilters");
@@ -47,11 +49,45 @@ public partial class ArchivePage
     /// A1: "Select an archived thread." only while there is a thread to select. An empty list (really or filtered empty) has its own centred
     /// state on the left; a second hint in the reader beside it would name an action that cannot be taken.
     /// </summary>
-    private void UpdateArchiveSelectHint() =>
-        ArchiveSelectHint.IsVisible = ShowsArchiveSelectHint(_thread != null, _busy, _listLoaded, _listTotal);
+    private void UpdateArchiveSelectHint()
+    {
+        bool show = ShowsArchiveSelectHint(_thread != null, _busy, _listLoaded, _listTotal);
+        ArchiveSelectHintState.IsVisible = show;
+        ArchiveSelectHint.IsVisible = show;
+        if (!show)
+        {
+            ArchiveSelectHintState.Title = null;
+            return;
+        }
+        ArchiveSelectHintState.Title = Texts.T("emptyState.archive.title");
+        ArchiveSelectHint.Text = Texts.T("emptyState.archive.description");
+        ArchiveSelectHintState.RefreshAutomation();
+        bool hasSelection = _selectedThread != null;
+        string actionKey = hasSelection ? "emptyState.archive.openReader" : "archive.postLink.open";
+        ArchiveSelectHintAction.Content = Texts.T(actionKey);
+        AutomationProperties.SetName(ArchiveSelectHintAction, Texts.T(actionKey));
+        ArchiveSelectHintAction.IsEnabled = hasSelection ? CanExpandReader : CanOpenPostLink;
+    }
 
     internal static bool ShowsArchiveSelectHint(bool threadShown, bool busy, bool listLoaded, long listTotal) =>
         !threadShown && !busy && !(listLoaded && listTotal == 0);
+
+    private void LocalizeArchiveMediaEmptyState()
+    {
+        bool themed = ArchiveNoMediaState.IsVisible && !_mediaLoading && !_archiveFavoritesOnly;
+        ArchiveNoMediaState.Title = themed ? Texts.T("emptyState.archive.noMediaTitle") : null;
+        ArchiveNoMediaAction.Content = Texts.T("emptyState.archive.showPosts");
+        AutomationProperties.SetName(ArchiveNoMediaAction, Texts.T("emptyState.archive.showPosts"));
+        ArchiveNoMediaAction.IsVisible = themed;
+    }
+
+    private void OnArchiveSelectHintActionClick(object? sender, RoutedEventArgs e)
+    {
+        if (_selectedThread != null) OnReadPostsClick(sender, e);
+        else OnArchivePostLinkClick(sender, e);
+    }
+
+    private void OnArchiveNoMediaActionClick(object? sender, RoutedEventArgs e) => ArchiveContentTabs.SelectedIndex = 0;
 
     // ---- the reader toolbar without a thread (AR-03) ----------------------------------------------------------------------------------
 
@@ -81,6 +117,12 @@ public partial class ArchivePage
         string? why = shown ? null : ReaderThreadActionsReason;
         SetReaderActionTip(ReaderFindOpen, ReaderFindTip());
         SetReaderActionTip(ReaderThreadOpen, CommandBindings.Tooltip("reader.thread-menu", why, keyContext: "reader"));
+        // R15: the overview names its command and key; both thread-info buttons say why they are off while no thread is open.
+        SetReaderActionTip(ReaderThreadInfoOpen, CommandBindings.Tooltip("reader.thread-info", why, keyContext: "reader"));
+        string dayLabel = Texts.T("readerThreadInfo.openDay");
+        SetReaderActionTip(ReaderThreadDayOpen, CommandBindings.Tooltip("reader.jump-to-day", why, keyContext: "reader"));
+        Avalonia.Automation.AutomationProperties.SetName(ReaderThreadInfoOpen, CommandCatalog.Label("reader.thread-info"));
+        Avalonia.Automation.AutomationProperties.SetName(ReaderThreadDayOpen, dayLabel);
         SetReaderActionTip(ReaderTagsOpen, ReaderTagsTip());
         // Read, Gallery and Export are applied from their commands: the reason is theirs to name, and they are applied again only when it appears or goes.
         bool noThread = _selectedThread == null;

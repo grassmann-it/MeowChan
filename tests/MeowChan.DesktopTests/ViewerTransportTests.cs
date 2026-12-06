@@ -339,7 +339,9 @@ public sealed class ViewerTransportTests : IDisposable
         Assert.Contains("Dispatcher.UIThread.Post(UpdateVolumePopup, DispatcherPriority.Loaded)", player, StringComparison.Ordinal);
         Assert.Contains("TransportIcon(\"video.frame-step\"", transport, StringComparison.Ordinal);
         Assert.Contains("TransportIcon(\"window.fullscreen\"", transport, StringComparison.Ordinal);
-        Assert.Contains("WorkspaceIcons.Create(WorkspaceIcons.More)", transport, StringComparison.Ordinal);
+        // The player menu is the sliders, never a second "⋯" above the viewer's own More.
+        Assert.Contains("CommandBindings.NamedIcon(\"sliders\", 16)", transport, StringComparison.Ordinal);
+        Assert.DoesNotContain("_playerMenuButton.Content = WorkspaceIcons.Create(WorkspaceIcons.More)", transport, StringComparison.Ordinal);
     }
 
     // ---- texts ----

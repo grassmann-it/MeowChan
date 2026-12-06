@@ -21,6 +21,7 @@ public sealed class ConfigCorruptionTests
     {
         (nameof(Config.PrivateTagLimit), Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit),
         (nameof(Config.PrivateTagFileLimitMiB), Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB),
+        (nameof(Config.PrivateTagCustomKindLimit), Config.PrivateTagCustomKindMinimum, Config.PrivateTagCustomKindMaximum),
         (nameof(Config.MediaIndexCacheLimitMiB), Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB),
         (nameof(Config.FavoriteEntryLimit), Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum),
         (nameof(Config.FavoriteFileLimitMiB), Config.FavoriteFileLimitMiBMinimum, Config.FavoriteFileLimitMiBMaximum),

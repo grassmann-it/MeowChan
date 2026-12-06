@@ -73,6 +73,11 @@ internal sealed record GalleryChromeInput(GalleryChromeMode Mode, WorkView View,
     /// <summary>The Tag mode walks the tagging queue: only then is there a decision strip (Back, Skip, Done &amp; next, Stamp &amp; next) and a progress.</summary>
     public bool Walk { get; init; }
     public bool FocusWalk { get; init; }
+    /// <summary>
+    /// Q1-L: the Tag mode has no walk and its tag panel is collapsed (the panel closed, the mode did not). The way back to the input is a
+    /// block of the plan then; it needs no walk, no queue and no write.
+    /// </summary>
+    public bool TagInputClosed { get; init; }
 }
 
 /// <summary>The answer (GL0 members first, G1's single tools as init members). A record: an equal plan needs no new layout pass.</summary>
@@ -81,14 +86,14 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
 {
     /// <summary>From this viewer width on, every tool the view offers fits on the bar.</summary>
     internal const double WideWidth = 1280;
-    /// <summary>Below this width the labelled controls show only their icons (GalleryViewer.CompactToolbarWidth) and two tools leave the bar.</summary>
+    /// <summary>Single source of truth: below this width the labelled controls show only their icons and two tools leave the bar (forwarded by <see cref="GalleryViewer.CompactToolbarWidth"/>).</summary>
     internal const double CompactWidth = 1100;
-    /// <summary>Below this width every tool with a menu row leaves the bar, apart from an active slideshow's toggle.</summary>
+    /// <summary>Single source of truth: below this width every tool with a menu row leaves the bar (apart from an active slideshow's toggle) and the side panel overlays the picture (forwarded by <see cref="GalleryViewer.CompactPostWidth"/>).</summary>
     internal const double NarrowWidth = 900;
     /// <summary>Below this width the 1:1 button leaves the bar (its key stays). The way back has no stage of its own: it shows only its arrow where its measured label no longer fits (<see cref="GalleryBackLabel"/>).</summary>
     internal const double TinyWidth = 640;
     internal const double MenuToolsWidth = 760;
-    /// <summary>Below this viewer height the filmstrip stays away (GalleryViewer.FilmstripMinimumHeight).</summary>
+    /// <summary>Single source of truth: below this viewer height the filmstrip stays away (forwarded by <see cref="GalleryViewer.FilmstripMinimumHeight"/>).</summary>
     internal const double FilmstripMinimumHeight = 420;
 
     /// <summary>
@@ -150,6 +155,12 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     /// </summary>
     public bool LayoutOnBar { get; init; }
     public bool ModeSwitch { get; init; }
+    /// <summary>
+    /// Q1-L: the button that opens the tag input again for the shown medium (Tag mode without a walk, panel collapsed). It sits beside the
+    /// mode switch on the bar; below <see cref="MenuToolsWidth"/> the switch is a row of "More" and so is the same command, the Tags row
+    /// (it opens the input again while the panel is collapsed). The key works at every width.
+    /// </summary>
+    public bool TagInput { get; init; }
     public bool MenuTools { get; init; }
     public bool ModeSwitchInMenu { get; init; }
     public bool ToolsToggleInMenu { get; init; }
@@ -272,6 +283,8 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             ModeSwitch = modeSwitch && !menuTools,
             MenuTools = menuTools,
             ModeSwitchInMenu = modeSwitch && menuTools,
+            // Only the collapsed free Tag mode: with the panel open the input is there, in a walk the strip and the panel's key are.
+            TagInput = bar && tag && !input.Walk && input.TagInputClosed && !menuTools,
             ToolsToggleInMenu = toolsToggle && menuTools,
             InfoQuality = info,
             // The queue decisions/status keep their own row so the gallery toolbar retains the same full-width geometry in both modes.

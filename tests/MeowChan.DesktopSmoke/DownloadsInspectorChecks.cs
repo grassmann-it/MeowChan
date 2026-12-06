@@ -9,6 +9,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -31,23 +32,26 @@ internal static class DownloadsInspectorChecks
             Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
             var tiles = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
-            TabControl previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+            // BD-04: Posts and Media are the tabs of the Downloads bottom dock.
+            var previews = window.DownloadsDock;
             var openingMedia = window.FindControl<InspectorMediaGrid>("InspectorOpeningMedia")!;
             var recent = window.FindControl<ListBox>("InspectorRecentList")!;
-            Require(previews.SelectedIndex == 0, "The Post tab was not the default.");
-            await Program.WaitUntilAsync(() => recent.ItemCount == 9 && Loaded(openingMedia), Details);
+            Require(previews.ActiveTabId == MainWindow.DockPostsTab, "The Posts tab was not the default.");
+            await Program.WaitUntilAsync(() => recent.ItemCount == 10 && Loaded(openingMedia), Details);
             var openingPanel = (MediaTilePanel)openingMedia.ItemsPanelRoot!;
             Require(!openingPanel.FitSquareCells && openingPanel.Columns == 1
                 && openingPanel.ItemHeight == openingPanel.ColumnWidth, "The opening post stopped using its fixed preview size.");
             var workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
             var splitter = window.FindControl<GridSplitter>("WorkspaceInspectorSplitter")!;
             Require(splitter.IsEffectivelyVisible && splitter.ResizeBehavior == GridResizeBehavior.PreviousAndNext
-                && workspace.ColumnDefinitions[2].MinWidth == 288 && workspace.ColumnDefinitions[2].MaxWidth == 600,
+                && workspace.ColumnDefinitions[2].MinWidth == 288 && workspace.ColumnDefinitions[2].MaxWidth == 720,
                 "The docked inspector splitter did not constrain the details column.");
             Require(window.FindControl<TextBlock>("InspectorPostSubject")!.Text == "Alpine light",
                 "The opening post subject was not shown.");
             Require(tiles.ItemCount == 0, "The media tab was populated before being selected.");
-            Require(((InspectorRecentPost)recent.Items[0]!).Id == ShowcaseData.InspectorLongReply, "The most recent reply was not first.");
+            Require(((InspectorRecentPost)recent.Items[0]!).Id == ShowcaseData.Hero.Thread
+                && ((InspectorRecentPost)recent.Items[1]!).Id == ShowcaseData.InspectorLongReply,
+                "The opening post and most recent reply were out of order.");
 
             window.Hide();
             Require(!Loaded(openingMedia), "Hiding the window retained the opening post bitmap.");
@@ -98,41 +102,25 @@ internal static class DownloadsInspectorChecks
             Control longDetails = Part<StackPanel>(longReply, "RecentPostDetails");
             Require(!reader.IsVisible && longReply.IsFocused && longDetails.IsVisible,
                 "Space did not expand the reply in place and keep focus on its row.");
-            ScrollViewer longScroll = Part<ScrollViewer>(longReply, "RecentPostTextScroll");
-            if (longScroll.Content is not SelectableTextBlock longText)
-                throw new InvalidOperationException("The reply's text was not assigned to its scroll viewer.");
-            // Expansion reveals the viewer synchronously. Its template places the text on the next layout pass.
-            await Program.WaitUntilAsync(() => longScroll.IsVisualAncestorOf(longText) && longText.IsEffectivelyVisible
-                && longScroll.Viewport.Height > 0 && longScroll.Extent.Height > longScroll.Viewport.Height,
-                () => $"long reply attached={longText.IsAttachedToVisualTree()}, viewport={longScroll.Viewport}, extent={longScroll.Extent}; {Details()}");
-            Require(longText.Text?.Contains(ShowcaseData.InspectorReplyTail, StringComparison.Ordinal) == true
+            // MR-02: the text is the reader's own block and shows in full; the row does not scroll it inside itself.
+            ReaderBodyTextBlock longText = Part<ReaderBodyTextBlock>(longReply, "RecentPostText");
+            await Program.WaitUntilAsync(() => longText.IsEffectivelyVisible && longText.Bounds.Height > 0,
+                () => $"long reply visible={longText.IsEffectivelyVisible}, bounds={longText.Bounds}; {Details()}");
+            Require(longText.PlainText.Contains(ShowcaseData.InspectorReplyTail, StringComparison.Ordinal)
                 && !Part<Grid>(longReply, "RecentPostSummary").GetVisualDescendants().OfType<TextBlock>()
                     .Any(text => text.IsVisible && text.Text == longPost.Excerpt),
                 "The expanded reply does not show the original longer text in place of its excerpt.");
             Button readLong = Part<Button>(longReply, "RecentPostRead");
             Press(longReply, Key.Tab);
-            Require(longScroll.IsFocused, "Tab from the expanded reply did not reach the overflowing text.");
-            Press(longScroll, Key.PageDown);
-            Require(longScroll.Offset.Y > 0 && longScroll.IsFocused, "Page Down moved the list instead of the reply text.");
-            Press(longScroll, Key.End);
-            Require(Math.Abs(longScroll.Offset.Y - (longScroll.Extent.Height - longScroll.Viewport.Height)) < 1,
-                "End did not reach the final line of the long reply.");
-            Press(longScroll, Key.Home);
-            Require(longScroll.Offset.Y < 1, "Home did not return to the start of the long reply.");
-            Press(longScroll, Key.End);
-            Press(longScroll, Key.Tab);
-            Require(readLong.IsFocused, "Tab from the reply text did not reach Open in reader.");
+            Require(readLong.IsFocused, "Tab from the expanded reply did not reach Open in reader.");
             Press(readLong, Key.Tab, KeyModifiers.Shift);
-            Require(longScroll.IsFocused, "Shift+Tab from Open in reader did not return to the reply text.");
-            Press(longScroll, Key.Tab, KeyModifiers.Shift);
-            Require(longReply.IsFocused, "Shift+Tab from the reply text did not return to its row.");
-            Press(longReply, Key.Tab);
-            Press(longScroll, Key.Enter);
+            Require(longReply.IsFocused, "Shift+Tab from Open in reader did not return to the reply's row.");
+            Press(longReply, Key.Enter);
             await Program.WaitUntilAsync(() => reader.IsVisible
                 && readerPosts.SelectedItem is ArchivePostRow { Id: ShowcaseData.InspectorLongReply }, Details);
             Press(window.FocusManager?.GetFocusedElement() as Control ?? readerPosts, Key.Escape);
             await Program.WaitUntilAsync(() => !reader.IsVisible && longReply.IsFocused, Details);
-            Require(longScroll.Offset.Y > 0 && longDetails.IsVisible, "Returning from the Reader lost the expanded text's place.");
+            Require(longDetails.IsVisible, "Returning from the Reader lost the expanded reply.");
             Tap(Part<Grid>(longReply, "RecentPostSummary"));
             Require(!longDetails.IsVisible && !reader.IsVisible, "A single click did not collapse in place.");
 
@@ -155,16 +143,18 @@ internal static class DownloadsInspectorChecks
                 () => $"image reply={(imageReply.DataContext as InspectorRecentPost)?.Id}, focused={imageReply.IsFocused}, "
                     + $"visible={imageReply.IsEffectivelyVisible}, header hit={ProbeRecentHeader(imageReply).Hit}, "
                     + $"bitmap={recentImage.Source is Bitmap}, arranged={recentImage.Bounds.Width}; {Details()}");
-            double collapsedWidth = recentImage.Bounds.Width;
             Tap(imageSummary);
             Require(!reader.IsVisible && recent.SelectedItem is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply },
                 "Tapping the image reply did not select that reply without leaving the inspector.");
-            await Program.WaitUntilAsync(() => ReadyImageRow() && imageDetails.IsEffectivelyVisible && recentImage.IsEffectivelyVisible
-                && recentImage.Source is Bitmap && recentImage.Bounds.Width > collapsedWidth,
+            // MR-02: the opened reply shows its image across the panel, not as a 104 px thumbnail.
+            InspectorPostMediaView openMedia = Part<InspectorPostMediaView>(imageReply, "RecentPostMedia");
+            await Program.WaitUntilAsync(() => ReadyImageRow() && imageDetails.IsEffectivelyVisible && openMedia.IsEffectivelyVisible
+                && openMedia.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap)
+                && openMedia.Bounds.Width >= imageReply.Bounds.Width * .8 - 1,
                 () => $"image reply={(imageReply.DataContext as InspectorRecentPost)?.Id}, expanded={imageDetails.IsVisible}, "
-                    + $"configured={recentImage.Width}, arranged={recentImage.Bounds.Width}, collapsed={collapsedWidth}; {Details()}");
+                    + $"media={openMedia.Bounds}, row={imageReply.Bounds}; {Details()}");
 
-            bool ReadyImageRow() => imageReply.IsFocused && ReferenceEquals(recent.ContainerFromIndex(2), imageReply)
+            bool ReadyImageRow() => imageReply.IsFocused && ReferenceEquals(recent.ContainerFromIndex(3), imageReply)
                 && imageReply.DataContext is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply };
             Button readImage = Part<Button>(imageReply, "RecentPostRead");
             Press(imageReply, Key.Tab);
@@ -175,7 +165,7 @@ internal static class DownloadsInspectorChecks
             await CheckImageReaderAndReturnAsync();
 
             Control reply = await RealizeRecentAsync(3);
-            recent.SelectedIndex = 3;
+            recent.SelectedIndex = 4;
             reply.Focus();
             Press(reply, Key.Enter);
             await Program.WaitUntilAsync(() => reader.IsVisible
@@ -201,7 +191,7 @@ internal static class DownloadsInspectorChecks
             Require(await window.ArchivePage.UnhidePostAsync(ShowcaseData.Hero, ShowcaseData.Hero.Thread!)
                 && await window.ArchivePage.UnhidePostAsync(ShowcaseData.Hero, ShowcaseData.InspectorLongReply),
                 "The fixture filters could not be restored.");
-            await Program.WaitUntilAsync(() => recent.ItemCount == 9 && Loaded(openingMedia), Details);
+            await Program.WaitUntilAsync(() => recent.ItemCount == 10 && Loaded(openingMedia), Details);
 
             window.ArchivePage.ReaderView.HideMedia = true;
             window.ArchivePage.ReaderView.HideMedia = false;
@@ -212,15 +202,14 @@ internal static class DownloadsInspectorChecks
                 && !Part<StackPanel>(recent.ContainerFromIndex(0)!, "RecentPostDetails").IsVisible,
                 "The new thread inherited the previous reply or its expansion.");
             threads.SelectedItem = synthetic.Threads[0];
-            await Program.WaitUntilAsync(() => recent.ItemCount == 9, Details);
+            await Program.WaitUntilAsync(() => recent.ItemCount == 10, Details);
 
-            TabItem postTab = window.FindControl<TabItem>("InspectorPostTab")!;
-            postTab.Focus();
-            Press(postTab, Key.Right);
-            Require(previews.SelectedIndex == 1 && window.FindControl<TabItem>("InspectorMediaTab")!.IsFocused,
-                "The preview tabs did not support arrow navigation.");
+            previews.TabStrip.FocusActiveTab();
+            Press((Control)window.FocusManager!.GetFocusedElement()!, Key.Right);
+            Require(previews.ActiveTabId == MainWindow.DockMediaTab,
+                "The dock tabs did not support arrow navigation.");
             await Program.WaitUntilAsync(() => tiles.ItemCount == 8 && Loaded(tiles)
-                && window.SessionHost.Config.GetLayoutProfile(window.SessionHost.Config.WorkspaceMode).InspectorShowsMedia, Details);
+                && window.SessionHost.Config.GetBottomDockState(BottomDockViewKind.Downloads).ActiveTabId == MainWindow.DockMediaTab, Details);
             Require(window.FindControl<Border>("InspectorFooter")!.IsEffectivelyVisible, "The fixed inspector footer was hidden.");
             ColumnDefinition detailsColumn = workspace.ColumnDefinitions[2];
             string profile = window.SessionHost.Config.ProfileDirectory!;
@@ -235,7 +224,7 @@ internal static class DownloadsInspectorChecks
                 splitter.KeyboardIncrement = 500;
                 Press(splitter, Key.Left);
                 window.UpdateLayout();
-                Require(Math.Abs(detailsColumn.ActualWidth - 600) < 1, "Left arrow did not widen details to the dock maximum.");
+                Require(Math.Abs(detailsColumn.ActualWidth - 720) < 1, "Left arrow did not widen details to the dock maximum.");
                 Press(splitter, Key.Right);
                 window.UpdateLayout();
                 Require(Math.Abs(detailsColumn.ActualWidth - 288) < 1, "Right arrow did not narrow details to the dock minimum.");
@@ -291,6 +280,10 @@ internal static class DownloadsInspectorChecks
             Press(tile, Key.P);
             Require(Overlay(tile) == null, "Keyboard preview bypassed Hide Media.");
             window.ArchivePage.ReaderView.HideMedia = false;
+            await Program.WaitUntilAsync(() => tiles.ContainerFromIndex(1) is ListBoxItem ready && HasBitmap(ready), Details);
+            tiles.SelectedIndex = 1;
+            tile = (ListBoxItem)tiles.ContainerFromIndex(1)!;
+            tile.Focus();
             ShowBorrowedPreview(tile);
             Press(tile, Key.Left);
             Require(Overlay(tile) == null && tiles.SelectedIndex == 0, "Arrow navigation left a stale image preview.");
@@ -315,13 +308,13 @@ internal static class DownloadsInspectorChecks
             TabControl downloadTabs = window.FindControl<TabControl>("DownloadsTabs")!;
             downloadTabs.SelectedIndex = 1;
             window.FindControl<DataGrid>("BoardsDataGrid")!.SelectedItem = synthetic.Boards[0];
-            previews.SelectedIndex = 0;
+            previews.SelectTab(MainWindow.DockPostsTab);
             await Program.WaitUntilAsync(() => window.FindControl<TextBlock>("InspectorPostNotice")!.Text == Texts.T("detail.boardPreview")
                 && recent.ItemCount == 0 && tiles.ItemCount == 0, Details);
             downloadTabs.SelectedIndex = 0;
             threads.SelectedItem = synthetic.Threads[0];
-            await Program.WaitUntilAsync(() => recent.ItemCount == Config.InspectorPostLimitMinimum, Details);
-            previews.SelectedIndex = 1;
+            await Program.WaitUntilAsync(() => recent.ItemCount == Config.InspectorPostLimitMinimum + 1, Details);
+            previews.SelectTab(MainWindow.DockMediaTab);
             await Program.WaitUntilAsync(() => tiles.ItemCount == Config.InspectorTileCountMinimum && Loaded(tiles), Details);
 
             splitter.Focus();
@@ -355,9 +348,10 @@ internal static class DownloadsInspectorChecks
 
             async Task<ListBoxItem> RealizeRecentAsync(int index)
             {
-                var expected = (InspectorRecentPost)recent.Items[index]!;
+                int firstReply = recent.Items[0] is InspectorRecentPost post && post.Id == ShowcaseData.Hero.Thread ? 1 : 0;
+                var expected = (InspectorRecentPost)recent.Items[index + firstReply]!;
                 ListBoxItem? row = null;
-                int currentIndex = index;
+                int currentIndex = index + firstReply;
                 await Program.WaitUntilAsync(() =>
                 {
                     window.UpdateLayout();

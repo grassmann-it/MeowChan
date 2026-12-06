@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
 
@@ -15,7 +17,7 @@ public sealed class SettingsTransferTests
         nameof(Config.WindowWidth), nameof(Config.WindowHeight), nameof(Config.WindowPositionX), nameof(Config.WindowPositionY),
         nameof(Config.WindowMaximized), nameof(Config.FirstRunSetupPending), nameof(Config.FirstRunSetupVersion),
         nameof(Config.BooruViewerPlacement),
-        nameof(Config.WorkViewNoticePending), nameof(Config.SourceMediaIntegrityPermissions), nameof(Config.DownloadsPaused),
+        nameof(Config.WorkViewNoticePending), nameof(Config.WhatsNewSeenVersion), nameof(Config.SourceMediaIntegrityPermissions), nameof(Config.DownloadsPaused),
         nameof(Config.BooruMd5BatchEnabled),
         nameof(Config.LastExportDirectory), nameof(Config.GalleryFrameDirectory), nameof(Config.GalleryContextOpen),
         nameof(Config.GalleryThreadDockExpanded),
@@ -23,7 +25,91 @@ public sealed class SettingsTransferTests
         nameof(Config.StatusPageSegment),
         nameof(Config.LastTaglineVersion),
         nameof(Config.HeaderTaglineHistory),
+        nameof(Config.BottomDockViews),
     ];
+
+    [Fact]
+    public void HttpDeadlinesKeepLegacyDefaultsAndSurviveTheSettingsDraftAndExport()
+    {
+        Config source = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
+        Assert.Equal((10, 60, 30), (source.HttpHeaderDeadlineSeconds, source.HttpOverallDeadlineSeconds, source.HttpBodyIdleDeadlineSeconds));
+
+        Config draft = source.Clone();
+        draft.HttpHeaderDeadlineSeconds = 30;
+        draft.HttpOverallDeadlineSeconds = 90;
+        draft.HttpBodyIdleDeadlineSeconds = 45;
+        Config saved = new();
+        saved.CopySettingsFieldsFrom(draft.Clone());
+        source.CopyFrom(saved);
+        Config restored = SettingsTransfer.Export(source, "1.2.0").Deserialize(ConfigJsonContext.Default.Config)!;
+        Assert.Equal((30, 90, 45), (restored.HttpHeaderDeadlineSeconds, restored.HttpOverallDeadlineSeconds, restored.HttpBodyIdleDeadlineSeconds));
+    }
+
+    [Fact]
+    public void HttpDeadlinesClampStoredValuesButRejectInvalidDrafts()
+    {
+        Config stored = JsonSerializer.Deserialize("""
+            { "HttpHeaderDeadlineSeconds": 0, "HttpOverallDeadlineSeconds": 601, "HttpBodyIdleDeadlineSeconds": 301 }
+            """, ConfigJsonContext.Default.Config)!;
+        Assert.Equal((1, 600, 300), (stored.HttpHeaderDeadlineSeconds, stored.HttpOverallDeadlineSeconds, stored.HttpBodyIdleDeadlineSeconds));
+
+        stored.HttpHeaderDeadlineSeconds = 0;
+        Assert.Equal(nameof(Config.HttpHeaderDeadlineSeconds), Assert.Throws<System.ArgumentOutOfRangeException>(stored.Validate).ParamName);
+    }
+
+    [Fact]
+    public void BottomDockLimitsArePortableWhileTheRememberedDockStateStaysInTheProfile()
+    {
+        Config source = new() { BottomDockDefaultHeight = 360, BottomDockMinHeight = 150, BottomDockMaxHeightPercent = 55 };
+        source.SetBottomDockState(BottomDockViewKind.Downloads, new BottomDockViewState(DockMode.Pinned, 360, "media"));
+        source.SetBottomDockState(BottomDockViewKind.Archive, new BottomDockViewState(DockMode.Hidden, 280, null));
+        JsonObject export = SettingsTransfer.Export(source, "1.2.0");
+
+        Assert.Equal((360, 150, 55), (export[nameof(Config.BottomDockDefaultHeight)]!.GetValue<int>(),
+            export[nameof(Config.BottomDockMinHeight)]!.GetValue<int>(), export[nameof(Config.BottomDockMaxHeightPercent)]!.GetValue<int>()));
+        Assert.False(export.ContainsKey(nameof(Config.BottomDockViews)));
+        Config restored = export.Deserialize(ConfigJsonContext.Default.Config)!;
+        Assert.Empty(restored.BottomDockViews);
+        Assert.Equal(new BottomDockViewState(DockMode.Pinned, 360, null), restored.GetBottomDockState(BottomDockViewKind.Downloads));
+
+        // The editor's export snapshot carries the limits too; an unchanged settings draft leaves the profile's own dock state alone.
+        Config snapshot = SettingsExportUi.CaptureSavedSnapshot(source);
+        Assert.Equal((360, 150, 55), (snapshot.BottomDockDefaultHeight, snapshot.BottomDockMinHeight, snapshot.BottomDockMaxHeightPercent));
+        Assert.Empty(snapshot.BottomDockViews);
+        Config live = new();
+        live.SetBottomDockState(BottomDockViewKind.Archive, new BottomDockViewState(DockMode.Rail, 420, "posts"));
+        live.CopySettingsFieldsFrom(restored);
+        Assert.Equal((360, 150, 55), (live.BottomDockDefaultHeight, live.BottomDockMinHeight, live.BottomDockMaxHeightPercent));
+        Assert.Equal(new BottomDockViewState(DockMode.Rail, 420, "posts"), live.GetBottomDockState(BottomDockViewKind.Archive));
+        Assert.Equal(new BottomDockViewState(DockMode.Pinned, 360, "media"), source.GetBottomDockState(BottomDockViewKind.Downloads));
+    }
+
+    [Fact]
+    public void PortableSettingsRoundTripPreservesAllSixThemeLimits()
+    {
+        Config source = new()
+        {
+            ThemeManifestKiB = 16,
+            ThemeTokenEntries = 64,
+            ThemePackMiB = 2,
+            ThemeFontsMiB = 1,
+            ThemeFontFileKiB = 512,
+            ThemeFontFiles = 2,
+        };
+        Config defaults = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
+        var limits = new ThemePackageLimits(16, 64, 2, 1, 512, 2);
+        Assert.NotEqual(defaults.ThemeManifestKiB, limits.ManifestKiB);
+        Assert.NotEqual(defaults.ThemeTokenEntries, limits.TokenEntries);
+        Assert.NotEqual(defaults.ThemePackMiB, limits.PackMiB);
+        Assert.NotEqual(defaults.ThemeFontsMiB, limits.FontsMiB);
+        Assert.NotEqual(defaults.ThemeFontFileKiB, limits.FontFileKiB);
+        Assert.NotEqual(defaults.ThemeFontFiles, limits.FontFiles);
+
+        JsonObject export = SettingsTransfer.Export(source, "1.2.0");
+        Config restored = export.Deserialize(ConfigJsonContext.Default.Config)!;
+
+        Assert.Equal(limits, restored.ThemeLimits);
+    }
 
     [Fact]
     public void SidebarPreviewPixelLimitSurvivesCloneCopyAndPortableJson()
@@ -40,11 +126,13 @@ public sealed class SettingsTransferTests
     [InlineData("OLED", "Dark")]
     [InlineData("light", "Light")]
     [InlineData("sepia", "Sepia")]
+    [InlineData("classicdark", "ClassicDark")]
+    [InlineData("ClassicLight", "ClassicLight")]
     [InlineData("system", "System")]
     public void ColorPreferencesSurviveProfileLoadCloneSettingsCopyAndPortableJson(string storedTheme, string expectedTheme)
     {
         string profile = $$"""
-            { "Theme": "{{storedTheme}}", "ReaderColorScheme": "yotsuba b", "ThemeOverrides": { "Dark": { "Workspace.Accent": "#4CC38A" } } }
+            { "Theme": "{{storedTheme}}", "FollowSystemAccent": true, "ReaderColorScheme": "yotsuba b", "ThemeOverrides": { "Dark": { "Workspace.Accent": "#4CC38A" } } }
             """;
         Config source = JsonSerializer.Deserialize(profile, ConfigJsonContext.Default.Config)!;
         Config restored = JsonSerializer.Deserialize(SettingsTransfer.Export(source.Clone(), "1.2.0").ToJsonString(), ConfigJsonContext.Default.Config)!;
@@ -52,6 +140,7 @@ public sealed class SettingsTransferTests
         // A portable snapshot has no editing baseline. Copying an unchanged draft would keep the destination's Reader palette.
         copy.CopySettingsFieldsFrom(restored);
         Assert.Equal(expectedTheme, copy.Theme);
+        Assert.True(copy.FollowSystemAccent);
         Assert.Equal("#4CC38A", copy.ThemeOverrides.Dark["Workspace.Accent"]);
         Assert.Equal("Yotsuba B", copy.ReaderColorScheme);
         Assert.Equal("AppTheme", new Config { ReaderColorScheme = "unknown" }.ReaderColorScheme);
@@ -457,6 +546,11 @@ public sealed class SettingsTransferTests
         source.LastExportDirectory = "sensitive-last-directory";
         source.GalleryFrameDirectory = "sensitive-frame-directory";
         source.GalleryThreadDockExpanded = true;
+        source.InspectorHeaderPercent = 40;
+        source.InspectorMediaHeightPercent = 45;
+        source.InspectorMediaStrip = 6;
+        source.InspectorQuoteLines = 9;
+        source.InspectorReplyRefs = 20;
         JsonObject expected = Serialize(source); // All profiles already present, so this read is non-materializing.
         foreach (string key in ExcludedKeys) expected.Remove(key);
         expected["ExportedBy"] = "MeowChan 1.1.0";
@@ -472,6 +566,11 @@ public sealed class SettingsTransferTests
         Assert.Equal(source.InspectorTileCount, imported.InspectorTileCount);
         Assert.Equal(source.InspectorTileSize, imported.InspectorTileSize);
         Assert.Equal(source.InspectorPostLimit, imported.InspectorPostLimit);
+        Assert.Equal(source.InspectorHeaderPercent, imported.InspectorHeaderPercent);
+        Assert.Equal(source.InspectorMediaHeightPercent, imported.InspectorMediaHeightPercent);
+        Assert.Equal(source.InspectorMediaStrip, imported.InspectorMediaStrip);
+        Assert.Equal(source.InspectorQuoteLines, imported.InspectorQuoteLines);
+        Assert.Equal(source.InspectorReplyRefs, imported.InspectorReplyRefs);
         Assert.False(export[nameof(Config.GalleryOverlayControls)]!.GetValue<bool>());
         Assert.True(export[nameof(Config.GalleryAutoHideControls)]!.GetValue<bool>());
     }

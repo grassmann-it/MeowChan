@@ -13,6 +13,8 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+        Justification = "DisposeSystemNotifications unsubscribes and disposes the coordinator on shutdown and replacement.")]
     private SystemNotificationCoordinator? _systemNotifications;
 
     /// <summary>Test seam allowing headless/unit tests to simulate background/foreground window states.</summary>
@@ -47,13 +49,12 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Mascot for the notification: Mila in the dark theme, Simba in the light one. A user-chosen mascot (TS-30) takes
-    /// precedence once the theme settings expose one; until then only the shipped pair is used.
+    /// Uses the profile's mascot when available, otherwise Mila in the dark theme or Simba in the light theme.
     /// </summary>
     private static string? ResolveSystemNotificationIconPath()
     {
-        bool dark = Desktop.Theming.ThemePreference.IsDark(Application.Current?.ActualThemeVariant);
-        return SystemNotificationIcon.Resolve(dark, customMascotPath: null,
+        var variant = Application.Current?.ActualThemeVariant;
+        return SystemNotificationIcon.Resolve(Desktop.Theming.ThemePreference.IsDark(variant), ThemeLogo.CustomFileFor(variant),
             System.IO.Path.Combine(ProcessEntry.PayloadDirectory(), "Assets"));
     }
 

@@ -1,3 +1,5 @@
+> **Not part of 1.2.0.** The marketplace is hidden in 1.2.0 and arrives with 1.4.0. This page describes the planned design; saved marketplace settings in profiles are preserved.
+
 # Marketplace-lite in MeowChan 1.2.0
 
 Select **Load catalog** under **Plugins → Marketplace** to fetch the enabled repositories. MeowChan starts with `https://github.com/grassmann-it/meowplugins`. In **Settings → Storage limits → Marketplace settings**, enter public GitHub repository URLs, one per line. The source limit defaults to 8 and can be set from 1 to 32. Remove a URL to hide its catalog. An empty list disables catalog sources. The resolver strips a trailing slash and optional `.git` suffix and fetches `https://raw.githubusercontent.com/<owner>/<repo>/main/index.json`.
@@ -38,6 +40,7 @@ The license IDs come from the [SPDX License List 3.27.0](https://github.com/spdx
 
 | Setting | Default | Minimum | Maximum |
 | --- | ---: | ---: | ---: |
+| Maximum repositories | 8 | 1 | 32 |
 | Index size per repository (KiB) | 1,024 | 16 | 4,096 |
 | Entries per index | 256 | 1 | 2,048 |
 | Download per package (MiB, sum of file bytes) | 1,024 | 1 | 4,096 |

@@ -230,7 +230,7 @@ public partial class MainWindow
             if (root == null) throw new DriveNotFoundException();
             if (_isClosing) return;
             var dialog = DialogWindow.Create(Texts.T("work.confirmLocation"), DialogSize.S, modal: true, heightToContent: true);
-            var choices = new StackPanel { Spacing = 8, Margin = new Thickness(16) };
+            var choices = new StackPanel { Spacing = 8 };
             choices.Children.Add(new TextBlock { Text = Texts.T("work.storagePrompt", root.Path), TextWrapping = TextWrapping.Wrap });
             bool selectionFirst = selected.Count > 0 && !preferAll;
             var selection = new RadioButton { Content = Texts.T("work.storageSelected", selected.Count),
@@ -240,9 +240,12 @@ public partial class MainWindow
                 GroupName = "storageScope", IsChecked = !selectionFirst });
             var confirm = new Button { Content = Texts.T("work.confirmLocation"), Classes = { "primary" } };
             var cancel = new Button { Content = Texts.T("action.cancel") };
-            DialogWindow.Frame(dialog, DialogFrame.Build(null, choices, DialogFooter.Build(confirm, [cancel])), modal: true);
+            // Without a header the frame already leaves one inset below the title bar: a body margin of its own doubled it to 32.
+            DialogWindow.Frame(dialog, DialogFrame.Build(null, DialogFrame.Body(choices), DialogFooter.Build(confirm, [cancel])), modal: true);
             confirm.Click += (_, _) => dialog.Close(true);
             cancel.Click += (_, _) => dialog.Close(false);
+            // Cancel takes the initial focus, so a stray Enter never starts a check unnoticed.
+            dialog.Opened += (_, _) => cancel.Focus();
             DialogEscape.Attach(dialog, close: () => dialog.Close(false));
             if (!await dialog.ShowDialog<bool>(this) || _isClosing) return;
             Dictionary<string, long> scope = selection.IsChecked == true ? selected : all;

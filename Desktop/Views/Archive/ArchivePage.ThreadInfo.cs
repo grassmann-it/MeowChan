@@ -6,26 +6,43 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Media;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
+using MeowChan.Interfaces;
 
 namespace MeowChan;
 
+// R15 (thread info): "Thread overview" is a popover with real facts about the open thread (identity, state, period, counts, own tags), the
+// way to its media and external links, and the quick actions of the thread. "Jump to day" is its own, narrower page of the same popover
+// (ReaderThreadDayOpen, command reader.jump-to-day): a month calendar with the days that have posts shaded by how busy they are. The numbers come from ReaderThreadOverview (pure, computed off the UI thread from
+// the thread read the reader already holds); nothing here reads a file.
 public partial class ArchivePage
 {
+    /// <summary>Which page of the popover a toolbar button opens.</summary>
+    internal enum ThreadInfoPage { Overview, Days }
+
     private sealed record ThreadInfoItem(string Label, string PostId, string? Domain = null);
-    private sealed record ThreadInfoSection(string Label, IReadOnlyList<ThreadInfoItem> Items);
+
     private Flyout? _readerThreadInfo;
+    private Button? _readerThreadInfoOrigin;
 
     private void InitializeReaderThreadInfo()
     {
+        foreach (Button opener in new[] { ReaderThreadInfoOpen, ReaderThreadDayOpen })
+        {
+            PopupToggle.Prepare(opener);
+            opener.Focusable = true;
+        }
         VisibleThreadProjectionChanged += (_, _) => DismissReaderThreadInfo();
         ArchiveReaderPane.DetachedFromVisualTree += (_, _) => DismissReaderThreadInfo();
         ArchivePosts.PropertyChanged += (_, change) =>
@@ -33,6 +50,9 @@ public partial class ArchivePage
             if (change.Property == ItemsControl.ItemsSourceProperty) DismissReaderThreadInfo();
         };
     }
+
+    /// <summary>The popover is open (test and smoke seam).</summary>
+    internal bool IsReaderThreadInfoOpen => _readerThreadInfo?.IsOpen == true;
 
     private bool DismissReaderThreadInfo()
     {
@@ -45,165 +65,537 @@ public partial class ArchivePage
         ? rows.Materialized.Where(row => row.SpoilersRevealed).Select(row => row.Id).ToHashSet(StringComparer.Ordinal)
         : new(StringComparer.Ordinal);
 
-    private async void OnReaderThreadInfoClick(object? sender, RoutedEventArgs e)
+    private void OnReaderThreadInfoClick(object? sender, RoutedEventArgs e)
     {
-        if (_ended || IsReaderDialogOpen || sender is not Button origin) return;
-        if (DismissReaderThreadInfo()) return;
+        if (sender is Button origin)
+            OpenReaderThreadInfo(origin, ReferenceEquals(origin, ReaderThreadDayOpen) ? ThreadInfoPage.Days : ThreadInfoPage.Overview);
+    }
+
+    /// <summary>
+    /// Opens the popover at <paramref name="origin"/> (or under More when the button is folded away). The button that opened it closes it again;
+    /// the other opener switches to its own page instead of just closing the one that is open.
+    /// </summary>
+    internal void OpenReaderThreadInfo(Button origin, ThreadInfoPage page)
+    {
+        if (_ended || IsReaderDialogOpen) return;
+        if (_readerThreadInfo != null)
+        {
+            bool same = ReferenceEquals(_readerThreadInfoOrigin, origin);
+            DismissReaderThreadInfo();
+            if (same) return;
+        }
+
         if (VisibleThreadProjection is not { } projection)
         {
             Message(Texts.T(IsProjectionPending ? "readerThreadInfo.loading" : "readerThreadInfo.empty"));
             return;
         }
 
-        bool datesOnly = ReferenceEquals(origin, ReaderThreadDayOpen);
+        bool daysOnly = page == ThreadInfoPage.Days;
+        string? shownPostId = (ArchivePosts.SelectedItem as ArchivePostRow)?.Id;
         Control anchor = ToolbarPopupAnchor(origin, ReaderToolbar, ReaderToolbar);
         if (ReferenceEquals(anchor, ReaderToolbar.More)) ReaderToolbar.More!.IsChecked = false;
-        var categories = new ComboBox { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, IsVisible = false };
-        AutomationProperties.SetName(categories, Texts.T("readerThreadInfo.open"));
-        var domains = new ComboBox { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, IsVisible = false };
-        AutomationProperties.SetName(domains, Texts.T("readerThreadInfo.domains"));
-        AutomationProperties.SetAutomationId(categories, "ReaderThreadInfoCategories");
-        AutomationProperties.SetAutomationId(domains, "ReaderThreadInfoDomains");
-        var status = new TextBlock { Text = Texts.T("readerThreadInfo.loading") };
-        var results = new ListBox
-        {
-            MaxHeight = 280,
-            ItemTemplate = new FuncDataTemplate<ThreadInfoItem>((item, _) =>
-                new TextBlock { Text = item?.Label, TextWrapping = TextWrapping.Wrap }),
-            IsVisible = false
-        };
-        AutomationProperties.SetAutomationId(results, "ReaderThreadInfoResults");
-        AutomationProperties.SetName(results, Texts.T(datesOnly ? "readerThreadInfo.openDay" : "readerThreadInfo.open"));
-        var jump = new Button { Content = Texts.T("readerThreadInfo.jump"), IsEnabled = false, IsVisible = false };
-        AutomationProperties.SetAutomationId(jump, "ReaderThreadInfoJump");
-        var close = new Button { Content = Texts.T("action.close") };
-        AutomationProperties.SetAutomationId(close, "ReaderThreadInfoClose");
-        var panel = new StackPanel
-        {
-            MinWidth = 210, MaxWidth = 360, Spacing = 8, Margin = new Thickness(8),
-            Children = { categories, domains, status, results, jump, close }
-        };
-        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = panel };
-        close.Click += (_, _) => flyout.Hide();
-        bool jumping = false;
+
         bool hideMedia = _readerView.HideMedia;
         ReaderSpoilerMode spoilerMode = ReaderSpoilerModePreference;
         HashSet<string> revealedSpoilers = CaptureReaderRevealedSpoilers();
         bool CurrentProjection() => ReferenceEquals(VisibleThreadProjection, projection)
             && hideMedia == _readerView.HideMedia && spoilerMode == ReaderSpoilerModePreference;
-        async Task JumpAsync()
+
+        ArchiveThreadSummary summary = projection.Thread.Summary;
+        ThreadInfoSurface surface = new(daysOnly, Texts.T(daysOnly ? "readerThreadInfo.openDay" : "readerThreadInfo.open"),
+            IdentityLine(summary.Id), summary.SourceState);
+        var flyout = new Flyout
         {
-            if (results.SelectedItem is not ThreadInfoItem item || !CurrentProjection()) return;
+            Placement = PlacementMode.BottomEdgeAlignedLeft,
+            Content = surface,
+            OverlayInputPassThroughElement = anchor
+        };
+        flyout.FlyoutPresenterClasses.Add("quick-settings");
+        bool jumping = false;
+        surface.CloseRequested += () => flyout.Hide();
+        surface.JumpRequested += postId => OpenActions.Start(async () =>
+        {
+            if (!CurrentProjection()) return;
             jumping = true;
             flyout.Hide();
-            await FocusPostAsync(item.PostId, interactionRevision: null, stillRequested: CurrentProjection);
-        }
-        jump.Click += async (_, _) => await JumpAsync();
-        ListRowActions.OnActivate(results, () =>
+            await FocusPostAsync(postId, interactionRevision: null, stillRequested: CurrentProjection);
+        }, "reader.threadInfo.jump");
+        surface.DaysRequested += () =>
         {
-            if (jump.IsEnabled) jump.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        });
-        panel.AddHandler(KeyDownEvent, (_, key) =>
-        {
-            if (key.Key != Key.Escape || (categories.IsDropDownOpen || domains.IsDropDownOpen)) return;
-            key.Handled = true;
             flyout.Hide();
-        }, RoutingStrategies.Tunnel);
-        results.SelectionChanged += (_, _) => jump.IsEnabled = results.SelectedItem != null;
+            OpenReaderThreadInfo(ReaderThreadDayOpen, ThreadInfoPage.Days);
+        };
+        if (!daysOnly) surface.SetActions(BuildThreadInfoActions(flyout, summary));
 
+        flyout.Opened += (_, _) =>
+        {
+            // The overlay presenter is capped at 400 dip by its style; this popover is a little wider.
+            if (surface.GetVisualAncestors().OfType<FlyoutPresenter>().FirstOrDefault() is { } presenter) presenter.MaxWidth = 440;
+            PopupToggle.Present(origin, true);
+            if (ReferenceEquals(anchor, ReaderToolbar.More) && ReaderToolbar.More is { } more) PopupToggle.Present(more, true);
+        };
+        flyout.Closed += (_, _) =>
+        {
+            PopupToggle.Present(origin, false);
+            if (ReferenceEquals(anchor, ReaderToolbar.More) && ReaderToolbar.More is { } more) PopupToggle.Present(more, false);
+            if (ReferenceEquals(_readerThreadInfo, flyout))
+            {
+                _readerThreadInfo = null;
+                _readerThreadInfoOrigin = null;
+            }
+            if (!jumping) ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, FocusSelectedPostOrList);
+        };
+
+        _readerThreadInfo = flyout;
+        _readerThreadInfoOrigin = origin;
+        flyout.ShowAt(anchor);
+        if (!flyout.IsOpen)
+        {
+            if (ReferenceEquals(_readerThreadInfo, flyout))
+            {
+                _readerThreadInfo = null;
+                _readerThreadInfoOrigin = null;
+            }
+            return;
+        }
+
+        ReaderThreadStatus status = daysOnly ? ReaderThreadStatus.Unknown : CaptureReaderThreadStatus();
+        ReaderThreadStoredFile[]? files = daysOnly || _mediaLoading ? null : _assets.Where(row => row.Asset.IsCurrent)
+            .Select(row => new ReaderThreadStoredFile(
+                SavedMediaTypes.Classify(row.Asset.OriginalFileName ?? row.Asset.Path), row.Asset.Length)).ToArray();
+        OpenActions.Start(() => LoadReaderThreadInfoAsync(flyout, surface, projection, daysOnly, hideMedia, spoilerMode,
+            revealedSpoilers, files, status, shownPostId, CurrentProjection), "reader.threadInfo");
+    }
+
+    private static string IdentityLine(ResourceId id) =>
+        id.Source + " /" + id.Board + "/" + (id.Thread is { Length: > 0 } thread ? " · #" + thread : "");
+
+    private ReaderThreadStatus CaptureReaderThreadStatus()
+    {
+        ArchiveThreadSummary? summary = _thread?.Summary;
+        string[] tags = summary == null || _privateTags == null ? []
+            : _privateTags.TagsOf(summary.Id).Select(tag => tag.Name.Display)
+                .Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
+        return new ReaderThreadStatus(
+            summary != null && CanRemoveWatch != null ? OpenThreadIsWatched : null,
+            (ArchiveCurrentThreadFavorite.DataContext as ArchiveThreadRow)?.ThreadFavorite,
+            tags);
+    }
+
+    private async Task LoadReaderThreadInfoAsync(Flyout flyout, ThreadInfoSurface surface, ReaderPostProjection projection,
+        bool daysOnly, bool hideMedia, ReaderSpoilerMode spoilerMode, HashSet<string> revealedSpoilers,
+        ReaderThreadStoredFile[]? files, ReaderThreadStatus status, string? shownPostId, Func<bool> current)
+    {
         using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         CancellationToken token = cancellation.Token;
         void CancelRead(object? sender, EventArgs args) => cancellation.Cancel();
         flyout.Closed += CancelRead;
-        flyout.Closed += (_, _) =>
-        {
-            if (ReferenceEquals(_readerThreadInfo, flyout)) _readerThreadInfo = null;
-            if (!jumping) ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, FocusSelectedPostOrList);
-        };
-        bool opened = false;
         try
         {
-            _readerThreadInfo = flyout;
-            flyout.ShowAt(anchor);
-            opened = flyout.IsOpen;
-            if (!opened) return;
-
-            ReaderThreadInfo info = await Task.Run(
-                () => ReaderThreadInfo.Create(projection, hideMedia, spoilerMode, revealedSpoilers, token,
-                    includeContent: !datesOnly), token);
-            if (!ReferenceEquals(_readerThreadInfo, flyout) || !CurrentProjection()) return;
-
-            ThreadInfoSection[] sections = BuildThreadInfoSections(info);
-            categories.ItemsSource = sections.Select(section => section.Label).ToArray();
-            string[] linkDomains = info.Links.Select(link => link.Address.IdnHost)
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            domains.ItemsSource = new[] { Texts.T("readerThreadInfo.allDomains") }.Concat(linkDomains).ToArray();
-            domains.SelectedIndex = 0;
-            categories.SelectionChanged += (_, _) => PresentSection();
-            domains.SelectionChanged += (_, _) => PresentSection();
-
-            void PresentSection()
+            (ReaderThreadInfo info, ReaderThreadOverview? overview, DateOnly? activeDay) = await Task.Run(() =>
             {
-                if (categories.SelectedIndex < 0) return;
-                ThreadInfoSection section = sections[categories.SelectedIndex];
-                domains.IsVisible = ReferenceEquals(section, sections[^1]) && linkDomains.Length > 1;
-                IReadOnlyList<ThreadInfoItem> items = domains.IsVisible && domains.SelectedIndex > 0
-                    ? section.Items.Where(item => string.Equals(item.Domain, linkDomains[domains.SelectedIndex - 1],
-                        StringComparison.OrdinalIgnoreCase)).ToArray()
-                    : section.Items;
-                results.ItemsSource = items;
-                results.IsVisible = jump.IsVisible = items.Count > 0;
-                status.IsVisible = items.Count == 0;
-            }
-            status.Text = Texts.T("readerThreadInfo.empty");
-            categories.IsVisible = !datesOnly;
-            categories.SelectedIndex = datesOnly ? 0 : 1;
-            if (datesOnly && !results.IsVisible) close.Focus();
-            else if (datesOnly) results.Focus();
-            else categories.Focus();
+                ReaderThreadInfo read = ReaderThreadInfo.Create(projection, hideMedia, spoilerMode, revealedSpoilers, token,
+                    includeContent: !daysOnly);
+                ReaderThreadOverview? summary = daysOnly ? null : ReaderThreadOverview.Create(projection, read, files, status, token);
+                DateOnly? shownDay = daysOnly ? ReaderDayCalendarModel.DayOfPost(projection, shownPostId) : null;
+                return (read, summary, shownDay);
+            }, token);
+            if (!ReferenceEquals(_readerThreadInfo, flyout) || !current()) return;
+            surface.Present(info, overview, activeDay);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
         {
             Serilog.Log.Warning(error, "Could not read thread info for {Thread}", projection.Thread.Summary.Id);
-            if (opened && ReferenceEquals(_readerThreadInfo, flyout)) status.Text = Texts.T("readerThreadInfo.failed");
+            if (ReferenceEquals(_readerThreadInfo, flyout)) surface.ShowFailed();
         }
         finally
         {
             // The read can finish before the user closes the popup.
             flyout.Closed -= CancelRead;
-            if (!opened || !flyout.IsOpen)
-            {
-                if (ReferenceEquals(_readerThreadInfo, flyout)) _readerThreadInfo = null;
-                if (flyout.IsOpen) flyout.Hide();
-            }
         }
     }
 
-    private static ThreadInfoSection[] BuildThreadInfoSections(ReaderThreadInfo info) =>
-    [
-        MakeSection("readerThreadInfo.days", info.Days.Select(day => new ThreadInfoItem(
-            Texts.T(day.Count == 1 ? "readerThreadInfo.onePostDay" : "readerThreadInfo.day",
-                day.Day?.ToString("D", Texts.Culture) ?? Texts.T("readerThreadInfo.undated"), day.Count), day.PostId))),
-        MakeSection("readerThreadInfo.media", MediaItems(info.Media)),
-        MakeSection("readerThreadInfo.images", MediaItems(info.Media.Where(media => media.Kind == SavedMediaKind.Image))),
-        MakeSection("readerThreadInfo.videos", MediaItems(info.Media.Where(media => media.Kind == SavedMediaKind.Video))),
-        MakeSection("readerThreadInfo.links", info.Links.SelectMany(link =>
-        {
-            (string prefix, string host, string tail) = ReaderExternalLink.Display(link.Address);
-            return link.PostIds.Select(postId => OriginItem(prefix + host + tail, postId) with { Domain = host });
-        }))
-    ];
-
-    private static ThreadInfoSection MakeSection(string key, IEnumerable<ThreadInfoItem> items)
+    // The quick actions of the overview: the same shell callbacks the Thread menu uses, for the thread the popover shows.
+    private Button[] BuildThreadInfoActions(Flyout flyout, ArchiveThreadSummary summary)
     {
-        ThreadInfoItem[] entries = items.ToArray();
-        return new(Texts.T(key, entries.Length), entries);
+        ArchiveThreadRow row = new(summary);
+        bool hasFolder = !string.IsNullOrWhiteSpace(summary.MediaDirectory);
+        bool hasUrl = !string.IsNullOrWhiteSpace(summary.Url);
+        bool Ready() => ThreadMenuReady && _thread?.Summary.Id == summary.Id;
+
+        Button Quick(string commandId, Action run, Func<bool> enabled, Func<string?>? why = null, string? label = null)
+        {
+            void Execute()
+            {
+                flyout.Hide();
+                run();
+            }
+            bool CanRun() => Ready() && enabled();
+            Button button;
+            if (label == null) button = CommandBindings.CreateButton(commandId, Execute, CanRun, why, iconWithLabel: true);
+            else
+            {
+                button = new Button { Command = new DelegateCommand(Execute, CanRun) };
+                CommandBindings.ApplyLabeled(button, commandId, label);
+            }
+            button.Classes.Add("subtle");
+            return button;
+        }
+
+        return
+        [
+            Quick("selection.copy-links", () =>
+            {
+                if (CopySelectedUrls is { } copy)
+                    OpenActions.Start(() => copy(new[] { summary.Url }), "reader.threadInfo.copyLink");
+            }, () => CopySelectedUrls != null && hasUrl, () => hasUrl ? null : Texts.T("archive.command.noSource"),
+                Texts.T("reader.thread.copyLink")),
+            Quick("location.open-folder", () => RunArchiveLeadAction(row, "folder"),
+                () => SelectionLeadAction != null && hasFolder, () => hasFolder ? null : Texts.T("archive.command.noFolder")),
+            Quick("location.open-source", () => RunArchiveLeadAction(row, "browser"),
+                () => SelectionLeadAction != null && hasUrl, () => hasUrl ? null : Texts.T("archive.command.noSource")),
+            Quick("thread.details", () => OpenActions.Start(() => ShowArchiveDetailsAsync(row), "reader.threadInfo.details"),
+                () => true, label: Texts.T("readerThreadInfo.allDetails"))
+        ];
     }
 
-    private static IEnumerable<ThreadInfoItem> MediaItems(IEnumerable<ReaderThreadAttachment> media) =>
-        media.Select(attachment => OriginItem(attachment.Name, attachment.PostId));
+    private sealed class ThreadInfoSurface : StackPanel
+    {
+        private const double Inset = WorkspaceMetrics.SectionInset;
+        private readonly bool _daysOnly;
+        private readonly ThreeWayToggle _tabs = new() { IsEnabled = false };
+        private readonly Panel _body = new();
+        private readonly TextBlock _status = new() { Classes = { "workspace-meta" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        private readonly StackPanel _loaded = new() { Spacing = WorkspaceMetrics.Space12, IsVisible = false };
+        private readonly Button _close = new();
+        private Control[] _views = [];
+        private Button[] _actions = [];
 
-    private static ThreadInfoItem OriginItem(string label, string postId) =>
-        new(Texts.T("readerThreadInfo.origin", label, postId), postId);
+        internal ThreadInfoSurface(bool daysOnly, string title, string identity, ThreadSourceState state)
+        {
+            _daysOnly = daysOnly;
+            MinWidth = 360;
+            Width = daysOnly ? 380 : 410;
+            Spacing = 0;
+            AutomationProperties.SetName(this, title);
+            AutomationProperties.SetAutomationId(this, "ReaderThreadInfo");
+            AutomationProperties.SetAutomationId(_close, "ReaderThreadInfoClose");
+            _close.Click += (_, _) => CloseRequested?.Invoke();
+
+            TextBlock titleText = new() { Text = title };
+            HeaderBar header = OverlayFrame.Header(titleText, _close, Texts.T("action.close"));
+            header.Margin = new Thickness(Inset, Inset, Inset, WorkspaceMetrics.Space4);
+            Children.Add(header);
+
+            StackPanel meta = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8,
+                Margin = new Thickness(Inset, 0, Inset, WorkspaceMetrics.Space8) };
+            meta.Children.Add(new TextBlock { Text = identity, Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
+            Border badge = WorkspaceChips.MarkReadOnly(WorkspaceChips.CreateBadge("ReaderThreadInfoState", Texts.T(state switch
+            {
+                ThreadSourceState.Archived => "readerThreadInfo.state.archived",
+                ThreadSourceState.NotFound => "readerThreadInfo.state.notFound",
+                _ => "readerThreadInfo.state.active"
+            }), compact: true));
+            WorkspaceChips.SetTone(badge, state switch
+            {
+                ThreadSourceState.Archived => ChipTone.Neutral,
+                ThreadSourceState.NotFound => ChipTone.Warning,
+                _ => ChipTone.Success
+            });
+            meta.Children.Add(badge);
+            Children.Add(meta);
+
+            if (!daysOnly)
+            {
+                _tabs.First.Content = Texts.T("readerThreadInfo.tab.overview");
+                _tabs.Second.Content = Texts.T("readerThreadInfo.tile.media");
+                _tabs.Third.Content = Texts.T("readerThreadInfo.tile.links");
+                _tabs.HorizontalAlignment = HorizontalAlignment.Left;
+                _tabs.Margin = new Thickness(Inset, 0, Inset, WorkspaceMetrics.Space8);
+                AutomationProperties.SetName(_tabs, Texts.T("readerThreadInfo.tabs"));
+                AutomationProperties.SetAutomationId(_tabs, "ReaderThreadInfoTabs");
+                _tabs.SelectionChanged += (_, _) => ShowTab(_tabs.SelectedIndex);
+                Children.Add(_tabs);
+            }
+
+            _status.Text = Texts.T("readerThreadInfo.loading");
+            _status.Margin = new Thickness(Inset, 0, Inset, Inset);
+            _loaded.Margin = new Thickness(Inset, 0, Inset, Inset);
+            _body.Children.Add(_loaded);
+            Children.Add(_status);
+            Children.Add(_body);
+
+            // Escape closes the popover, unless a drop-down inside it takes the key first (it handles it before this bubbling handler).
+            AddHandler(KeyDownEvent, (_, key) => OverlayFrame.TryHandleEscape(key, () => CloseRequested?.Invoke()), RoutingStrategies.Bubble);
+        }
+
+        internal event Action? CloseRequested;
+        internal event Action<string>? JumpRequested;
+        internal event Action? DaysRequested;
+
+        internal void SetActions(Button[] actions) => _actions = actions;
+
+        internal void ShowFailed()
+        {
+            _status.Text = Texts.T("readerThreadInfo.failed");
+            _status.IsVisible = true;
+        }
+
+        internal void Present(ReaderThreadInfo info, ReaderThreadOverview? overview, DateOnly? activeDay = null)
+        {
+            _status.IsVisible = false;
+            _loaded.Children.Clear();
+            if (_daysOnly || overview == null)
+            {
+                Control days = BuildDayCalendar(info, activeDay);
+                _loaded.Children.Add(days);
+                _loaded.IsVisible = true;
+                (days as ReaderDayCalendarView)?.FocusGrid();
+                if (days is not ReaderDayCalendarView) _close.Focus();
+                return;
+            }
+
+            Control overviewView = BuildOverview(overview);
+            Control mediaView = BuildMediaView(info);
+            Control linksView = BuildLinksView(info);
+            _views = [overviewView, mediaView, linksView];
+            foreach (Control view in _views) _loaded.Children.Add(view);
+            _tabs.Second.Content = Texts.T("readerThreadInfo.media", info.Media.Count);
+            _tabs.Third.Content = Texts.T("readerThreadInfo.links", info.Links.Count);
+            _tabs.IsEnabled = true;
+            _loaded.IsVisible = true;
+            ShowTab(_tabs.SelectedIndex);
+            (_tabs.SelectedIndex switch { 0 => _tabs.First, 1 => _tabs.Second, _ => _tabs.Third }).Focus();
+        }
+
+        // "Jump to day": the month calendar of the thread's days (or, for a thread without any visible post, the plain empty text).
+        private Control BuildDayCalendar(ReaderThreadInfo info, DateOnly? activeDay)
+        {
+            ReaderDayCalendarModel model = new(info.Days, activeDay, Texts.Culture.DateTimeFormat.FirstDayOfWeek);
+            if (model.TotalDays == 0 && model.Undated == null)
+            {
+                return new TextBlock { Text = Texts.T("readerThreadInfo.empty"), Classes = { "workspace-meta" } };
+            }
+            ReaderDayCalendarView calendar = new(model);
+            calendar.JumpRequested += postId => JumpRequested?.Invoke(postId);
+            return calendar;
+        }
+
+        private void ShowTab(int index)
+        {
+            for (int position = 0; position < _views.Length; position++) _views[position].IsVisible = position == index;
+        }
+
+        private ThreadInfoListPane NewList(string listId, string name, string jumpId)
+        {
+            ThreadInfoListPane pane = new(listId, name, jumpId);
+            pane.JumpRequested += postId => JumpRequested?.Invoke(postId);
+            return pane;
+        }
+
+        // ---- Overview ---------------------------------------------------------------------------------------------------------------
+
+        private Control BuildOverview(ReaderThreadOverview overview)
+        {
+            StackPanel view = new() { Spacing = WorkspaceMetrics.Space12 };
+            AutomationProperties.SetAutomationId(view, "ReaderThreadInfoOverview");
+
+            Grid tiles = new() { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
+            string mediaDetail = Texts.T("readerThreadInfo.tile.mediaDetail", overview.ImageCount, overview.VideoCount)
+                + (overview.MediaBytes is long bytes ? " · " + SizeText.Format(bytes) : "");
+            AddTile(tiles, 0, overview.TotalPosts, "readerThreadInfo.tile.posts",
+                overview.ShownPosts != overview.TotalPosts ? Texts.T("readerThreadInfo.tile.postsShown", overview.ShownPosts) : null);
+            AddTile(tiles, 1, overview.MediaCount, "readerThreadInfo.tile.media", mediaDetail);
+            AddTile(tiles, 2, overview.LinkCount, "readerThreadInfo.tile.links",
+                Texts.T("readerThreadInfo.tile.linksDomains", overview.DomainCount));
+            AddTile(tiles, 3, overview.ActiveDays, "readerThreadInfo.tile.days", null, daysButton: true);
+            view.Children.Add(tiles);
+
+            StackPanel facts = new() { Spacing = WorkspaceMetrics.Space8 };
+            string Date(DateTimeOffset value) => value.ToLocalTime().ToString("d", Texts.Culture);
+            if (overview.FirstPostAt is { } first && overview.LastPostAt is { } last)
+                AddFact(facts, "readerThreadInfo.fact.period", Date(first) + (Date(first) == Date(last) ? "" : " – " + Date(last)));
+            AddFact(facts, "readerThreadInfo.fact.fetched", overview.LastCapturedAt is { } captured
+                ? captured.ToLocalTime().ToString("g", Texts.Culture) : Texts.T("readerThreadInfo.fact.never"));
+            List<string> captureParts = [Texts.T(overview.CaptureEnabled ? "readerThreadInfo.capture.on" : "readerThreadInfo.capture.off")];
+            if (overview.Watched is { } watched) captureParts.Add(Texts.T(watched ? "readerThreadInfo.watch.on" : "readerThreadInfo.watch.off"));
+            AddFact(facts, "readerThreadInfo.fact.capture", string.Join(" · ", captureParts));
+            if (overview.AuthorCount is { } authors) AddFact(facts, "readerThreadInfo.fact.authors", authors.ToString("N0", Texts.Culture));
+            if (overview.HiddenPosts > 0 || overview.StubPosts > 0)
+                AddFact(facts, "readerThreadInfo.fact.hidden", Texts.T("readerThreadInfo.hidden.value", overview.HiddenPosts, overview.StubPosts));
+            if (overview.OwnTags.Count > 0)
+            {
+                WrapPanel tags = new() { ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4 };
+                foreach (string name in overview.OwnTags)
+                    tags.Children.Add(WorkspaceChips.MarkReadOnly(WorkspaceChips.CreateBadge("ReaderThreadInfoTag", name, compact: true)));
+                AddFact(facts, "readerThreadInfo.fact.tags", tags);
+            }
+            view.Children.Add(facts);
+
+            if (_actions.Length > 0)
+            {
+                WrapPanel actions = new() { ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4 };
+                foreach (Button action in _actions) actions.Children.Add(action);
+                AutomationProperties.SetAutomationId(actions, "ReaderThreadInfoActions");
+                view.Children.Add(actions);
+            }
+            return view;
+        }
+
+        private void AddTile(Grid tiles, int column, int value, string labelKey, string? detail, bool daysButton = false)
+        {
+            StackPanel content = new() { Spacing = 2 };
+            content.Children.Add(new TextBlock { Text = value.ToString("N0", Texts.Culture), Classes = { "section-title", "tnum" } });
+            content.Children.Add(new TextBlock { Text = Texts.T(labelKey), Classes = { "workspace-meta" }, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
+            if (detail != null)
+                content.Children.Add(new TextBlock { Text = detail, Classes = { "workspace-meta", "tnum" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+            Border card = new() { CornerRadius = new CornerRadius(6) };
+            card[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
+            if (daysButton)
+            {
+                Button open = new() { Content = content, Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+                open.Classes.Add("subtle");
+                AutomationProperties.SetAutomationId(open, "ReaderThreadInfoDays");
+                AutomationProperties.SetName(open, Texts.T("readerThreadInfo.openDay"));
+                ToolTip.SetTip(open, Texts.T("readerThreadInfo.openDay"));
+                open.Click += (_, _) => DaysRequested?.Invoke();
+                card.Child = open;
+            }
+            else
+            {
+                content.Margin = new Thickness(8);
+                card.Child = content;
+            }
+            Grid.SetColumn(card, column);
+            tiles.Children.Add(card);
+        }
+
+        private static void AddFact(StackPanel facts, string labelKey, string value) =>
+            AddFact(facts, labelKey, new TextBlock { Text = value, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Classes = { "tnum" } });
+
+        private static void AddFact(StackPanel facts, string labelKey, Control value)
+        {
+            Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space12 };
+            row.Children.Add(new TextBlock { Text = Texts.T(labelKey), Classes = { "workspace-meta" }, MinWidth = WorkspaceMetrics.MediaFactLabelWidth,
+                VerticalAlignment = VerticalAlignment.Top });
+            Grid.SetColumn(value, 1);
+            row.Children.Add(value);
+            facts.Children.Add(row);
+        }
+
+        // ---- Media ------------------------------------------------------------------------------------------------------------------
+
+        private Control BuildMediaView(ReaderThreadInfo info)
+        {
+            StackPanel view = new() { Spacing = WorkspaceMetrics.Space8 };
+            int images = info.Media.Count(media => media.Kind == SavedMediaKind.Image);
+            int videos = info.Media.Count(media => media.Kind == SavedMediaKind.Video);
+            ThreeWayToggle filter = new() { HorizontalAlignment = HorizontalAlignment.Left };
+            filter.First.Content = Texts.T("readerThreadInfo.filterAll", info.Media.Count);
+            filter.Second.Content = Texts.T("readerThreadInfo.images", images);
+            filter.Third.Content = Texts.T("readerThreadInfo.videos", videos);
+            AutomationProperties.SetAutomationId(filter, "ReaderThreadInfoMediaFilter");
+            TextBox name = new() { PlaceholderText = Texts.T("readerThreadInfo.filterName") };
+            AutomationProperties.SetName(name, Texts.T("readerThreadInfo.filterName"));
+            AutomationProperties.SetAutomationId(name, "ReaderThreadInfoMediaSearch");
+            ThreadInfoListPane list = NewList("ReaderThreadInfoMedia", Texts.T("readerThreadInfo.media", info.Media.Count), "ReaderThreadInfoMediaJump");
+
+            void Refresh()
+            {
+                SavedMediaKind? kind = filter.SelectedIndex switch { 1 => SavedMediaKind.Image, 2 => SavedMediaKind.Video, _ => null };
+                string text = name.Text?.Trim() ?? "";
+                list.SetItems(info.Media.Where(media => (kind == null || media.Kind == kind)
+                        && (text.Length == 0 || media.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase)))
+                    .Select(media => OriginItem(media.Name, media.PostId)).ToArray());
+            }
+            filter.SelectionChanged += (_, _) => Refresh();
+            name.TextChanged += (_, _) => Refresh();
+            view.Children.Add(filter);
+            view.Children.Add(name);
+            view.Children.Add(list);
+            Refresh();
+            return view;
+        }
+
+        // ---- Links ------------------------------------------------------------------------------------------------------------------
+
+        private Control BuildLinksView(ReaderThreadInfo info)
+        {
+            StackPanel view = new() { Spacing = WorkspaceMetrics.Space8 };
+            string[] domains = info.Links.Select(link => link.Address.IdnHost).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            ComboBox domain = new() { HorizontalAlignment = HorizontalAlignment.Stretch, IsVisible = domains.Length > 1,
+                ItemsSource = new[] { Texts.T("readerThreadInfo.allDomains") }.Concat(domains).ToArray(), SelectedIndex = 0 };
+            AutomationProperties.SetName(domain, Texts.T("readerThreadInfo.domains"));
+            AutomationProperties.SetAutomationId(domain, "ReaderThreadInfoDomains");
+            ThreadInfoListPane list = NewList("ReaderThreadInfoLinks", Texts.T("readerThreadInfo.links", info.Links.Count), "ReaderThreadInfoLinksJump");
+            ThreadInfoItem[] items = info.Links.SelectMany(link =>
+            {
+                (string prefix, string host, string tail) = ReaderExternalLink.Display(link.Address);
+                return link.PostIds.Select(postId => OriginItem(prefix + host + tail, postId) with { Domain = host });
+            }).ToArray();
+
+            void Refresh()
+            {
+                string? selected = domain.SelectedIndex > 0 && domain.SelectedIndex <= domains.Length ? domains[domain.SelectedIndex - 1] : null;
+                list.SetItems(selected == null ? items
+                    : items.Where(item => string.Equals(item.Domain, selected, StringComparison.OrdinalIgnoreCase)).ToArray());
+            }
+            domain.SelectionChanged += (_, _) => Refresh();
+            view.Children.Add(domain);
+            view.Children.Add(list);
+            Refresh();
+            return view;
+        }
+
+        private static ThreadInfoItem OriginItem(string label, string postId) =>
+            new(Texts.T("readerThreadInfo.origin", label, postId), postId);
+    }
+
+    // A list with its "Go to post" footer: Enter and a double click on a row do the same as the button.
+    private sealed class ThreadInfoListPane : StackPanel
+    {
+        private readonly TextBlock _empty = new() { Text = Texts.T("readerThreadInfo.empty"), Classes = { "workspace-meta" }, IsVisible = false };
+        private readonly Button _jump = new() { Content = Texts.T("readerThreadInfo.jump"), IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Right };
+
+        internal ThreadInfoListPane(string listId, string name, string jumpId)
+        {
+            Spacing = WorkspaceMetrics.Space8;
+            Results = new ListBox
+            {
+                MaxHeight = 280,
+                ItemTemplate = new FuncDataTemplate<ThreadInfoItem>((item, _) =>
+                    new TextBlock { Text = item?.Label, TextWrapping = Avalonia.Media.TextWrapping.Wrap })
+            };
+            AutomationProperties.SetAutomationId(Results, listId);
+            AutomationProperties.SetName(Results, name);
+            AutomationProperties.SetAutomationId(_jump, jumpId);
+            _jump.Classes.Add("primary");
+            _jump.Click += (_, _) => RaiseJump();
+            ListRowActions.OnActivate(Results, RaiseJump);
+            Results.SelectionChanged += (_, _) => _jump.IsEnabled = Results.SelectedItem != null;
+            Children.Add(_empty);
+            Children.Add(Results);
+            Children.Add(_jump);
+        }
+
+        internal ListBox Results { get; }
+        internal bool HasItems => Results.IsVisible;
+        internal event Action<string>? JumpRequested;
+
+        internal void SetItems(IReadOnlyList<ThreadInfoItem> items)
+        {
+            Results.ItemsSource = items;
+            Results.IsVisible = _jump.IsVisible = items.Count > 0;
+            _empty.IsVisible = items.Count == 0;
+        }
+
+        private void RaiseJump()
+        {
+            if (Results.SelectedItem is ThreadInfoItem item) JumpRequested?.Invoke(item.PostId);
+        }
+    }
 }

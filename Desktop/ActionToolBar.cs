@@ -23,7 +23,7 @@ namespace MeowChan.Desktop;
 /// Reparents the original controls: commands, disabled reasons and live gestures have
 /// exactly one presentation. No command routing or shortcut resolution lives here.
 /// </summary>
-public sealed class ActionToolBar : ToolBar
+public sealed class ActionToolBar : ToolBar, Controls.IPageHeaderOverflowActions
 {
     protected override Type StyleKeyOverride => typeof(ToolBar);
     internal Panel? OverflowHost;
@@ -325,6 +325,61 @@ public sealed class ActionToolBar : ToolBar
     internal static double MoreSlot(double toggleWidth, double minWidth, Thickness margin) =>
         Math.Max(minWidth, toggleWidth) + margin.Left + margin.Right;
 
+    /// <summary>
+    /// The one keep-inline rule shared by the header's natural-width probe and the panel's overflow placement: a
+    /// <see cref="OverflowMode.Never"/> item, or an <see cref="OverflowMode.AsNeeded"/> primary action. An explicit
+    /// <see cref="OverflowMode.Always"/> from a reduced work view still wins, and hidden/omitted items are filtered by the caller.
+    /// </summary>
+    internal static bool IsRequiredInline(Control item)
+    {
+        OverflowMode mode = ToolBar.GetOverflowMode(item);
+        return mode == OverflowMode.Never
+            || (mode == OverflowMode.AsNeeded && item.Classes.Contains("primary"));
+    }
+
+    /// <summary>
+    /// UIX-11: minimum single-row width needed beside a <see cref="Controls.PageHeader"/> title without mutating overflow state:
+    /// required-inline visible items plus the "More" slot whenever another visible item can overflow.
+    /// </summary>
+    double Controls.IPageHeaderOverflowActions.MeasureMinimumInlineWidth() => MeasureMinimumInlineWidth();
+
+    internal double MeasureMinimumInlineWidth()
+    {
+        if (!IsVisible) return 0;
+        ApplyTemplate();
+        Control[] items = _generatedItems;
+        if (items.Length == 0) return 0;
+        Size unbounded = new(double.PositiveInfinity, double.PositiveInfinity);
+        double width = 0;
+        Control? previous = null;
+        bool hasOverflowable = false;
+        bool hasVisible = false;
+        for (int i = 0; i < items.Length; i++)
+        {
+            Control item = items[i];
+            if (!item.IsVisible || GetOmitted(item)) continue;
+            hasVisible = true;
+            if (IsRequiredInline(item))
+            {
+                item.Measure(unbounded);
+                width += ActionToolBarPanel.LeadingGap(previous, item) + ActionToolBarPanel.DecisionWidth(item);
+                previous = item;
+            }
+            else
+            {
+                hasOverflowable = true;
+            }
+        }
+        if (!hasVisible) return 0;
+        if (hasOverflowable)
+        {
+            double more = MoreWidth();
+            if (previous == null) more = Math.Max(0, more - ActionToolBarPanel.ItemGap);
+            width += more;
+        }
+        return width;
+    }
+
     private bool _overflowShown;
 
     /// <summary>
@@ -454,7 +509,7 @@ public sealed class ActionToolBarPanel : StackPanel
     internal static double DecisionWidth(bool reduced, double barWidth, double desiredWidth) =>
         reduced && !double.IsNaN(barWidth) && !double.IsInfinity(barWidth) ? barWidth : desiredWidth;
 
-    private static double DecisionWidth(Control item)
+    internal static double DecisionWidth(Control item)
     {
         bool reduced = item.Classes.Contains(ReducedPseudoClass);
         double desired = item.DesiredSize.Width;
@@ -637,7 +692,9 @@ public sealed class ActionToolBarPanel : StackPanel
             _visible[i] = visible;
             if (visible) height = Math.Max(height, item.DesiredSize.Height);
             _itemWidths[i] = visible ? DecisionWidth(item) : 0;
-            _modes[i] = ToolBar.GetOverflowMode(item);
+            // The header probe and the real placement must agree. Treat a required-inline primary like Never for this
+            // layout pass only; its attached mode stays AsNeeded so a later work-view reduction can still set Always.
+            _modes[i] = ActionToolBar.IsRequiredInline(item) ? OverflowMode.Never : ToolBar.GetOverflowMode(item);
             _preferred[i] = visible && _modes[i] == OverflowMode.Always && item.GetValue(ActionToolBar.PreferOverflowProperty);
             _hasPreferredOverflow |= _preferred[i];
             _groups[i] = ActionToolBar.GetGroup(item);

@@ -9,7 +9,7 @@ using MeowChan.Desktop.Motion;
 namespace MeowChan.DesktopTests;
 
 // Rules 2.11 and 2.12 (polish plan 04.12.2026, E2/X5): a tip covers neither its control nor the neighbour (footer tips open above the
-// bar, menu tips beside the menu), and only dialogs whose content grows offer maximize.
+// bar, menu tips beside the menu), and only dialogs whose content grows offer maximize (R15: never one whose height follows its content, modeless or not).
 [Collection("Avalonia global state")]
 public sealed class DialogPlacementRuleTests
 {
@@ -22,7 +22,11 @@ public sealed class DialogPlacementRuleTests
     [InlineData(DialogSize.XL, true, false, true)]
     [InlineData(DialogSize.L, true, true, false)]
     [InlineData(DialogSize.S, false, false, true)]
-    [InlineData(DialogSize.M, false, true, true)]
+    // R15: a window whose height follows its content has nothing to maximize, modeless or not (StartupFolderWindow, ProfileCopyWindow).
+    [InlineData(DialogSize.M, false, true, false)]
+    [InlineData(DialogSize.S, false, true, false)]
+    [InlineData(DialogSize.L, false, true, false)]
+    [InlineData(DialogSize.L, false, false, true)]
     public void OnlyDialogsWhoseContentGrowsOfferMaximize(DialogSize size, bool modal, bool heightToContent, bool offers) =>
         Assert.Equal(offers, DialogWindow.OffersMaximize(size, modal, heightToContent));
 
@@ -40,6 +44,10 @@ public sealed class DialogPlacementRuleTests
             Assert.True(list.CanMaximize);
             Assert.False(firstRun.CanMaximize);
             Assert.True(tags.CanMaximize);
+            Window modelessFit = DialogWindow.Create("Startup folder", DialogSize.M, modal: false, heightToContent: true);
+            Window modelessList = DialogWindow.Create("Workbench", DialogSize.L, modal: false);
+            Assert.False(modelessFit.CanMaximize);
+            Assert.True(modelessList.CanMaximize);
             Assert.False(WindowChromePolicy.CanToggleMaximize(WindowState.Normal, prompt.CanMaximize, prompt.CanResize));
         });
 

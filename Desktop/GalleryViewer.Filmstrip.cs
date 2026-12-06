@@ -35,8 +35,8 @@ internal sealed partial class GalleryViewer
     internal const double FilmstripEdgeBand = 24;
     /// <summary>Below this viewer height the thumbnails never exceed the smallest size, so the picture keeps its room (a design constant).</summary>
     internal const double FilmstripCompactHeight = 560;
-    /// <summary>Below this viewer height the filmstrip stays away altogether (a design constant).</summary>
-    internal const double FilmstripMinimumHeight = 420;
+    /// <summary>Below this viewer height the filmstrip stays away altogether (owned by <see cref="GalleryChromePlan"/>).</summary>
+    internal const double FilmstripMinimumHeight = GalleryChromePlan.FilmstripMinimumHeight;
 
     private readonly GalleryFilmstrip _filmstrip = new();
     private readonly ToggleButton _filmstripToggle = new() { Name = "GalleryFilmstripToggle" };
@@ -61,7 +61,7 @@ internal sealed partial class GalleryViewer
         _filmstrip.ZIndex = 16; // Above the picture and the edge hints, below the way back (17), the post panel (20) and the help (30).
         _filmstrip.HorizontalAlignment = HorizontalAlignment.Stretch;
         _filmstrip.VerticalAlignment = VerticalAlignment.Top;
-        _filmstrip.Margin = new Thickness(12, TopRowClearance, 12, 0);
+        _filmstrip.Margin = new Thickness(WorkspaceMetrics.GalleryFloatingInset, TopRowClearance, WorkspaceMetrics.GalleryFloatingInset, 0);
         _filmstrip.IsVisible = false;
         WorkViewElement.SetId(_filmstrip, "gallery.filmstrip"); Mark(_filmstrip);
         WorkViewElement.SetId(_filmstripToggle, "gallery.menu.filmstrip-toggle"); Mark(_filmstripToggle);
@@ -114,8 +114,14 @@ internal sealed partial class GalleryViewer
     /// <summary>Gives the strip the owner's view of favourites, ratings and tags (data that is already loaded; asked only for the flags that are shown).</summary>
     internal void SetFilmstripFlagSource(Func<GalleryEntry, FilmstripFlagKinds, FilmstripFlagFacts>? source) => _filmstrip.FlagSource = source;
 
+    /// <summary>Gives the strip the owner's in-memory deletion-mark lookup (no disk read per tile; honors the content boundary).</summary>
+    internal void SetFilmstripRejectSource(Func<GalleryEntry, bool>? source) => _filmstrip.RejectSource = source;
+
     /// <summary>A favourite, rating or tag changed: the tiles in view read their flags again.</summary>
     internal void RefreshFilmstripFlags() => _filmstrip.RefreshFlags();
+
+    /// <summary>A persisted deletion mark or the content boundary changed: the realized tiles in view read their badges again.</summary>
+    internal void RefreshFilmstripRejects() => _filmstrip.RefreshRejects();
 
     internal ThreadGalleryPositions? ThreadPositions { get; set; }
 
@@ -225,7 +231,8 @@ internal sealed partial class GalleryViewer
         Panel picture = overlay ? OverlayHost : _visualRoot;
         bool panelDocked = ReferenceEquals(_contextPanel.Parent, _body) && picture == _visualRoot;
         bool panelOver = ReferenceEquals(_contextPanel.Parent, picture);
-        double panelRight = _contextOpen && _contextPanel.IsVisible && panelDocked ? panelWidth - 4 : _contextOpen && _contextPanel.IsVisible && panelOver ? panelWidth + 12 : 0;
+        double panelRight = _contextOpen && _contextPanel.IsVisible && (panelDocked || panelOver)
+            ? Math.Max(0, panelWidth + 2 * WorkspaceMetrics.GalleryChromeGap - GalleryFilmstripPlan.PictureMargin) : 0;
         GalleryFilmstripPlan.Placement place = GalleryFilmstripPlan.Place(plan.FilmstripDock, overlay, show, tile, TopRowClearance, panelRight, _nativeOverlayFallback);
         switch (place.Host)
         {
@@ -235,7 +242,8 @@ internal sealed partial class GalleryViewer
             default: MoveOverlayControlAt(_filmstrip, picture, _close != null && ReferenceEquals(_close.Parent, picture) ? picture.Children.IndexOf(_close) + 1 : -1); break;
         }
         Grid.SetRow(_filmstrip, _nativeOverlayFallback && !_nativeOverlayActive ? 1 : 0); Grid.SetRowSpan(_filmstrip, 1);
-        _filmstrip.Margin = new Thickness(place.Left, place.Top, place.Right, place.Bottom);
+        double rightMargin = place.Host != GalleryFilmstripPlan.Host.Picture && DockSharesColumnWithPanel ? 0 : place.Right;
+        _filmstrip.Margin = new Thickness(place.Left, place.Top, rightMargin, place.Bottom);
         // GL1+GL2: a shown band in the dock is its first row; the tools surface below it gives up its own top margin (ApplyDockMargin).
         bool headsDock = show && place.Host == GalleryFilmstripPlan.Host.Dock;
         if (headsDock != _filmstripHeadsDock) { _filmstripHeadsDock = headsDock; ApplyDockMargin(); }

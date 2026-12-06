@@ -1,12 +1,16 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan;
 
@@ -27,11 +31,15 @@ public partial class MainWindow
 
     private void ConfigureBooruMediaLinks(BooruWorkbenchView view)
     {
-        view.ConfigureTileHoverPreview(_session.Config.TileHoverPreview);
+        Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
+        view.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         view.ShowInMedia = (identity, isCurrent) => ShowBooruPostInMediaAsync(view, identity, isCurrent);
         view.IsPostSavedInMedia = IsSavedBooruPost;
+        view.CanFindSimilar = CanFindSimilarBooruPost;
+        view.FindSimilar = (identity, isCurrent) => FindSimilarBooruPostAsync(view, identity, isCurrent);
         view.ResultTagsShown = () => _session.Config.BooruResultTagsShown;
         view.SearchTabsLimit = () => _session.Config.BooruSearchTabs;
+        view.ClosedTabsDepth = () => _session.Config.BooruClosedTabsDepth;
         view.Model.Search.ReadPagerLimits = () => new(_session.Config.BooruSearchPages, _session.Config.BooruSearchPostsPerPage);
         view.GallerySampleMiB = () => _session.Config.BooruGallerySampleMiB;
         view.GalleryCacheMiB = () => _session.Config.BooruGalleryCacheMiB;
@@ -130,5 +138,61 @@ public partial class MainWindow
             // notice. A current failure still propagates to the view's honest navigationFailed path.
             return Cancelled();
         }
+    }
+
+    private (bool Available, string? Reason) CanFindSimilarBooruPost(BooruPostKey identity)
+    {
+        if (_isClosing || !identity.IsValid) return (false, MediaMenuReasons.Unavailable);
+        BooruCatalogSnapshot? catalog = SafeReadBooruCatalog();
+        BooruPostRecord? record = catalog?.VisiblePost(identity);
+        if (record is not { LocalAssetId.Length: > 0 } || BooruMediaProjection.DirectoryOf(record) == null)
+            return (false, MediaMenuReasons.NotSaved);
+        string? fileName = record.LocalPath == null ? null : Path.GetFileName(record.LocalPath);
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            string? ext = record.Post.Media.FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original)?.Extension;
+            if (!string.IsNullOrWhiteSpace(ext)) fileName = "original." + ext.TrimStart('.');
+        }
+        SavedMediaKind kind = SavedMediaTypes.Classify(fileName ?? string.Empty);
+        return PhotoSimilarityMenu.IsSupportedKind(kind)
+            ? (true, null) : (false, Texts.T("phash.menu.reason.notPhoto"));
+    }
+
+    private async Task<bool> FindSimilarBooruPostAsync(BooruWorkbenchView origin, BooruPostKey identity, Func<bool> isCurrent)
+    {
+        Action cancelNotice = origin.CaptureLinkActionCancellation();
+        bool Cancelled() { cancelNotice(); return false; }
+        if (_isClosing || !CanOpenBooru || _booruPage is not { } sourcePage
+            || !ReferenceEquals(sourcePage.View, origin) || !isCurrent()) return Cancelled();
+        BooruCatalogSnapshot catalog = _session.ReadBooruCatalog()
+            ?? throw new InvalidOperationException("The local Booru catalog is unavailable.");
+        if (catalog.VisiblePost(identity) is not { LocalAssetId: { Length: > 0 } assetId } record
+            || !catalog.CheckContent(record.Post).IsAllowed
+            || BooruMediaProjection.DirectoryOf(record) is not { } directory)
+            return false;
+        BooruWorkbenchServices services = sourcePage.Services;
+        if (!ReferenceEquals(_session.BooruServices, services)) return Cancelled();
+        MediaAssetSnapshot manifest;
+        try { manifest = await _session.OpenMediaManifestAsync(directory, default).ConfigureAwait(true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
+        if (_isClosing || !CanOpenBooru || !ReferenceEquals(_booruPage, sourcePage)
+            || !ReferenceEquals(_session.BooruServices, services) || !isCurrent())
+            return Cancelled();
+        if (manifest.Status != MediaManifestStatus.Available
+            || manifest.FindById(assetId) is not { } asset
+            || !BooruMediaProjection.IsTheOriginalOf(asset, identity))
+            return false;
+        string name = asset.OriginalFileName ?? Path.GetFileName(asset.Path);
+        ResourceId thread = BooruMediaIdentity.Thread(identity);
+        string title = (record.SourceId == BooruMediaIdentity.Source ? "Danbooru" : record.SourceId) + " #" + record.PostId;
+        MediaLibraryEntry entry = new(thread, title, 0, record.FirstSeenAtUtc, record.LastSeenAtUtc, null, null, null, null, null,
+            directory, asset.AssetId, asset.Sha256.ToLowerInvariant(), asset.Length, asset.MediaIdentifier, asset.Variant, name,
+            SavedMediaTypes.Classify(name), MediaLibraryPresence.Present, Unassigned: true, Historical: !asset.IsCurrent,
+            LocalSlot: asset.RequestedFileName) { BooruPostId = record.PostId };
+        if (!IsSimilarEntryAllowed(entry)) return Cancelled();
+        (bool available, _) = PhotoSimilarityMenu.Evaluate(entry, several: false, wired: true);
+        if (!available) return Cancelled();
+        OpenSimilarPhotos(entry);
+        return true;
     }
 }

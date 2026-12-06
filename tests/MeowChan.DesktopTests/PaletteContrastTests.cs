@@ -145,7 +145,7 @@ public sealed class PaletteContrastTests
     [InlineData("Workspace.Panel", 1.8), InlineData("Workspace.Raised", 1.6), InlineData("Workspace.Hover", 1.3), InlineData("Workspace.AccentSurface", 1.35)]
     public void DarkProgressTrackIsNotTheHoverFillAndStaysVisibleOnTheRowStates(string surface, double minimum)
     {
-        Assert.Equal("#474754", Color("Dark", "Workspace.ProgressTrack"));
+        Assert.Equal("#50505A", Color("Dark", "Workspace.ProgressTrack"));
         Assert.NotEqual(Color("Dark", "Workspace.Hover"), Color("Dark", "Workspace.ProgressTrack"));
         AssertContrast("Dark", "Workspace.ProgressTrack", surface, minimum);
     }
@@ -185,7 +185,7 @@ public sealed class PaletteContrastTests
         });
         XElement saved = Assert.Single(window.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding CompletedMedia}");
         Assert.Equal("mono", (string?)saved.Attribute("Classes"));
-        Assert.Equal("{StaticResource Workspace.Text.Meta}", (string?)saved.Attribute("FontSize"));
+        Assert.Equal("{DynamicResource Workspace.Text.Meta}", (string?)saved.Attribute("FontSize"));
         Assert.Equal("SemiBold", (string?)saved.Attribute("FontWeight"));
     }
 
@@ -262,6 +262,17 @@ public sealed class PaletteContrastTests
             Assert.Equal(Color("Light", "Workspace.Muted"), Color("Light", key));
             foreach (string surface in new[] { "Workspace.Panel", "Workspace.Background", "Workspace.Card", "Workspace.Raised" })
                 AssertContrast("Light", key, surface, 4.5);
+        }
+    }
+
+    [Theory, InlineData("Dark"), InlineData("Light")]
+    public void DisabledButtonsAndTextBlocksUseOpaqueMutedInBothThemes(string theme)
+    {
+        foreach (string key in new[] { "TextBlockDisabledForeground", "ButtonDefaultDisabledForeground", "ButtonSolidDisabledForeground" })
+        {
+            Assert.Equal(Color(theme, "Workspace.Muted"), Color(theme, key));
+            foreach (string surface in new[] { "Workspace.Panel", "Workspace.Background", "Workspace.Card", "Workspace.Raised", "ButtonSolidDisabledBackground" })
+                AssertContrast(theme, key, surface, 4.5);
         }
     }
 

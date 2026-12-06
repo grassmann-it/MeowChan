@@ -82,6 +82,10 @@ public sealed class PluralCountTextTests : IDisposable
         ["stats.settings.retentionDaysHint"] = "range text of a bounded setting (days)",
         ["tagging.help.note"] = "\"{2}\" is the name of a key, not a count",
         ["tags.dialog.row.some"] = "\"{1} of {2} ticked\" form; the total is at least 2 whenever only some carry the tag",
+        ["tags.manage.confirmDeleteMany"] = "shown only for two or more selected tags (single tag uses tags.manage.confirmDelete)",
+        ["tags.manage.confirmMany"] = "shown only for two or more selected tags (single tag uses tags.manage.confirm)",
+        ["tags.manage.deleteMany"] = "shown only for two or more selected tags (single tag uses tags.manage.delete)",
+        ["tags.manage.deletedMany"] = "shown only when two or more tags are deleted in one batch (single tag uses tags.manage.deleted)",
         ["tags.quick.chip.all"] = "the chip row exists only for a multi-selection, so the total is always at least 2",
         ["tags.quick.chip.some"] = "only shown for a multi-selection (total at least 2)",
     };

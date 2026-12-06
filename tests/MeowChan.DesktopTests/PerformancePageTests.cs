@@ -31,23 +31,23 @@ public sealed class PerformancePageTests
         page.Apply(snapshot);
         Settle(window);
 
-        Assert.Contains("24.5 %", page.FindControl<TextBlock>("CpuValue")!.Text);
-        Assert.Contains("420 MiB", page.FindControl<TextBlock>("MemoryRssValue")!.Text);
-        Assert.Contains("180 MiB", page.FindControl<TextBlock>("MemoryHeapValue")!.Text);
-        Assert.Contains("64 MiB/min", page.FindControl<TextBlock>("DiskReadValue")!.Text);
-        Assert.Contains("16 MiB/min", page.FindControl<TextBlock>("DiskWriteValue")!.Text);
-        Assert.Contains("1.5 GiB/min", page.FindControl<TextBlock>("ProcessDiskReadText")!.Text);
-        Assert.Contains("1.44 GiB/min", page.FindControl<TextBlock>("UnattributedDiskReadText")!.Text);
+        Assert.Contains("24.5\u00A0%", page.FindControl<TextBlock>("CpuValue")!.Text);
+        Assert.Contains("420.0\u00A0MiB", page.FindControl<TextBlock>("MemoryRssValue")!.Text);
+        Assert.Contains("180.0\u00A0MiB", page.FindControl<TextBlock>("MemoryHeapValue")!.Text);
+        Assert.Contains("64\u00A0MiB/min", page.FindControl<TextBlock>("DiskReadValue")!.Text);
+        Assert.Contains("16\u00A0MiB/min", page.FindControl<TextBlock>("DiskWriteValue")!.Text);
+        Assert.Contains("1.5\u00A0GiB/min", page.FindControl<TextBlock>("ProcessDiskReadText")!.Text);
+        Assert.Contains("1.44\u00A0GiB/min", page.FindControl<TextBlock>("UnattributedDiskReadText")!.Text);
         Assert.True(page.FindControl<TextBlock>("ProcessDiskReadSourceText")!.IsVisible);
         Assert.True(page.FindControl<TextBlock>("UnattributedDiskReadDiagnostic")!.IsVisible);
-        Assert.Contains("32 MiB/min", page.FindControl<TextBlock>("RecheckRateValue")!.Text);
+        Assert.Contains("32\u00A0MiB/min", page.FindControl<TextBlock>("RecheckRateValue")!.Text);
         Assert.Equal("16", page.FindControl<TextBlock>("RecheckPendingValue")!.Text);
         Assert.Contains("25 / 40", page.FindControl<TextBlock>("RecheckRoundValue")!.Text);
         Assert.Equal(62.5, page.FindControl<ProgressBar>("RecheckRoundProgress")!.Value, precision: 1);
-        Assert.Contains("64 MiB/min", page.FindControl<TextBlock>("RecheckBudgetValue")!.Text);
+        Assert.Contains("64\u00A0MiB/min", page.FindControl<TextBlock>("RecheckBudgetValue")!.Text);
         Assert.Equal(50.0, page.FindControl<ProgressBar>("RecheckBudgetProgress")!.Value, precision: 1);
         Assert.Equal("2", page.FindControl<TextBlock>("WorkersCountValue")!.Text);
-        Assert.Contains("96 MiB", page.FindControl<TextBlock>("WorkersRamValue")!.Text);
+        Assert.Contains("96.0\u00A0MiB", page.FindControl<TextBlock>("WorkersRamValue")!.Text);
         Assert.Equal("4", page.FindControl<TextBlock>("DownloadsActiveValue")!.Text);
         Assert.Equal("38", page.FindControl<TextBlock>("ThreadsProcessValue")!.Text);
         Assert.Contains("queue.worker:12.5ms", page.FindControl<TextBlock>("PhasesSummaryText")!.Text);
@@ -78,6 +78,38 @@ public sealed class PerformancePageTests
         Assert.False(page.FindControl<TextBlock>("UnattributedDiskReadDiagnostic")!.IsVisible);
         Assert.Equal(Texts.T("perf.recheck.state.deferredTray"), page.FindControl<TextBlock>("VerificationStateText")!.Text);
         Assert.Equal(Texts.T("perf.recheck.budgetUnlimited"), page.FindControl<TextBlock>("RecheckBudgetValue")!.Text);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProcessReadRatesAreDashesUntilTheFirstInterval(bool hasBaseline) => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        page.Apply(new PerformanceMonitorSnapshot { HasBaseline = hasBaseline, Mode = PerformanceMonitorMode.Visible });
+        Assert.Equal(Texts.T("perf.disk.process", "—"), page.FindControl<TextBlock>("ProcessDiskReadText")!.Text);
+        Assert.Equal(Texts.T("perf.disk.unattributed", "—"), page.FindControl<TextBlock>("UnattributedDiskReadText")!.Text);
+        Assert.False(page.FindControl<TextBlock>("ProcessDiskReadSourceText")!.IsVisible);
+    });
+
+    [Fact]
+    public void ShowsAndRelocalizesTheMaterialLoadHintOnlyWhenReported() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        TextBlock hint = page.FindControl<TextBlock>("WindowMaterialLoadHint")!;
+        Assert.False(hint.IsVisible);
+
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, materialLoad: true));
+        Assert.True(hint.IsVisible);
+        string? english = hint.Text;
+        Texts.SetLanguage("de");
+        Assert.Equal(Texts.T("perf.windowMaterial.hint"), hint.Text);
+        Assert.NotEqual(english, hint.Text);
+
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64));
+        Assert.False(hint.IsVisible);
     });
 
     [Fact]
@@ -119,6 +151,7 @@ public sealed class PerformancePageTests
             new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 60, ExportMinutes = 10 },
             activateGlobalCounters: false);
         using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        clock.Advance(TimeSpan.Zero);
 
         for (int i = 0; i < 32; i++)
         {
@@ -329,7 +362,7 @@ public sealed class PerformancePageTests
         {
             page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64,
                 completedVerifications: count));
-            Assert.Equal($"За сеанс: файлов {count} · объём 128,0 MiB", detail.Text);
+            Assert.Equal($"За сеанс: файлов {count} · объём 128,0\u00A0MiB", detail.Text);
         }
     });
 
@@ -359,9 +392,104 @@ public sealed class PerformancePageTests
         }
     }
 
-    private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB,
-        int completedVerifications = 18, bool processDiskReadAvailable = true, bool canExport = true)
+    [Fact]
+    public void YAxisLabelsStayVisibleWhenIdleSoEveryChartKeepsTheSameGutter() => Run(() =>
     {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64, idle: true));
+        Settle(window);
+
+        Assert.False(page.DiskSparkline.HasActivity);
+        Assert.False(page.WorkersSparkline.HasActivity);
+        foreach (string prefix in new[] { "Cpu", "Memory", "Disk", "Recheck", "Workers", "Downloads", "Threads" })
+            foreach (string suffix in new[] { "AxisTop", "AxisHalf" })
+            {
+                TextBlock label = page.FindControl<TextBlock>(prefix + suffix)!;
+                Assert.True(label.IsVisible, prefix + suffix);
+                Assert.False(string.IsNullOrWhiteSpace(label.Text), prefix + suffix);
+            }
+    });
+
+    [Fact]
+    public void MemoryDetailsAndSecondaryDiskTextsKeepUnitsTogetherAndUseSecondaryStyle() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64));
+        Settle(window);
+
+        string gc = page.FindControl<TextBlock>("MemoryGcDetail")!.Text!;
+        Assert.Contains("LOH\u00A0", gc);
+        Assert.Contains("GC\u00A0", gc);
+        foreach (string name in new[] { "ProcessDiskReadText", "UnattributedDiskReadText", "ProcessDiskReadSourceText", "DiskPeakDetail" })
+            Assert.Contains("muted", page.FindControl<TextBlock>(name)!.Classes);
+    });
+
+    [Fact]
+    public void SparklineGuidesUseFullPixelPensInLightAndDarkThemes() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        page.Apply(BuildSnapshot(deferredInTray: false, paused: false, readBudgetMiB: 64));
+        foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            window.RequestedThemeVariant = theme;
+            Settle(window);
+            foreach (MetricSparkline graph in new[] { page.CpuSparkline, page.DiskSparkline, page.WorkersSparkline })
+            {
+                Pen guide = Assert.IsType<Pen>(graph.RenderPens.Guide);
+                Assert.Equal(1.0, guide.Thickness);
+            }
+        }
+    });
+
+    [Fact]
+    public void PerformanceUnitsAreLocalizedAndNeverBreakBetweenNumberAndUnitInAllTwelveLanguages()
+    {
+        Texts.Initialize();
+        try
+        {
+            Assert.Equal(12, Texts.Languages.Count);
+            foreach (LanguageInfo language in Texts.Languages)
+            {
+                Texts.SetLanguage(language.Code);
+                string[] samples =
+                {
+                    PerformanceUnits.Duration(3900), PerformanceUnits.Duration(75), PerformanceUnits.Duration(42),
+                    PerformanceUnits.HistorySpanAxis(180, 2000), PerformanceUnits.HistorySpanAxis(45, 2000),
+                    PerformanceUnits.RatePerMinuteFromMiB(64), PerformanceUnits.SizeFromMiB(3.5), PerformanceUnits.Percent(12.5),
+                };
+                foreach (string sample in samples)
+                    Assert.DoesNotContain(' ', sample);
+                foreach (string template in new[] { "perf.recording.active", "perf.memory.details" })
+                {
+                    string text = Texts.T(template, "10", "20", "30", "40", "50", "60");
+                    Assert.DoesNotContain("LOH ", text);
+                    Assert.DoesNotContain("GC ", text);
+                    Assert.DoesNotContain("0 ms", text);
+                    Assert.DoesNotContain("0 мс", text);
+                }
+            }
+
+            Texts.SetLanguage("ru");
+            Assert.Equal("1\u00A0ч\u00A005\u00A0мин", PerformanceUnits.Duration(3900));
+            Assert.Equal("1\u00A0мин\u00A015\u00A0с", PerformanceUnits.Duration(75));
+            Assert.Equal("\u22126\u00A0мин", PerformanceUnits.HistorySpanAxis(180, 2000));
+            Assert.EndsWith("/мин", PerformanceUnits.RatePerMinuteFromMiB(64));
+            Texts.SetLanguage("ja");
+            Assert.Equal("\u22126分", PerformanceUnits.HistorySpanAxis(180, 2000));
+        }
+        finally
+        {
+            Texts.SetLanguage("en");
+        }
+    }
+
+    private static PerformanceMonitorSnapshot BuildSnapshot(bool deferredInTray, bool paused, int readBudgetMiB,
+        int completedVerifications = 18, bool processDiskReadAvailable = true, bool canExport = true, bool idle = false, bool materialLoad = false)
+    {
+        static float[] Series(bool idle, float[] values) => idle ? new float[values.Length] : values;
         VerificationDiagnosticsSnapshot verification = new(
             PendingScheduledVerifications: 12,
             PendingProvisionalRenewals: 3,
@@ -433,15 +561,15 @@ public sealed class PerformancePageTests
         PerformanceSeries series = new(
             capacity: 30,
             count: 3,
-            cpuPct: [10f, 18f, 24.5f],
-            rssMiB: [400f, 410f, 420f],
-            managedHeapMiB: [160f, 170f, 180f],
-            diskReadMiBPerMin: [30f, 50f, 64f],
-            diskWriteMiBPerMin: [8f, 12f, 16f],
-            recheckMiBPerMin: [16f, 24f, 32f],
-            workerRssMiB: [80f, 88f, 96f],
-            activeDownloads: [2f, 3f, 4f],
-            processThreads: [34f, 36f, 38f]);
+            cpuPct: Series(idle, [10f, 18f, 24.5f]),
+            rssMiB: Series(idle, [400f, 410f, 420f]),
+            managedHeapMiB: Series(idle, [160f, 170f, 180f]),
+            diskReadMiBPerMin: Series(idle, [30f, 50f, 64f]),
+            diskWriteMiBPerMin: Series(idle, [8f, 12f, 16f]),
+            recheckMiBPerMin: Series(idle, [16f, 24f, 32f]),
+            workerRssMiB: Series(idle, [80f, 88f, 96f]),
+            activeDownloads: Series(idle, [2f, 3f, 4f]),
+            processThreads: Series(idle, [34f, 36f, 38f]));
 
         return new PerformanceMonitorSnapshot
         {
@@ -460,7 +588,8 @@ public sealed class PerformancePageTests
             PeakRssBytes = 460L << 20,
             PeakDiskReadBytesPerMinute = 64L << 20,
             PeakRecheckBytesPerMinute = 32L << 20,
-            HasSustainedUnattributedDiskRead = processDiskReadAvailable
+            HasSustainedUnattributedDiskRead = processDiskReadAvailable,
+            HasSustainedWindowMaterialLoad = materialLoad
         };
     }
 

@@ -16,7 +16,7 @@ namespace MeowChan.DesktopSmoke;
 /// <summary>
 /// CM1 (smoke id context-menu-layout): popup menus on the real window in Light and Dark, English and German. A ContextMenu made by the
 /// builder with very long labels, one with short labels, one with the catalog commands that have the longest key names, a MenuFlyout with
-/// long key names and the footer "More" flyout are opened and measured: the menu is between 224 and 416 dip, no row's shortcut is clipped,
+/// long key names and the footer "More" flyout are opened and measured: the menu is between 224 and 480 dip, no row's shortcut is clipped,
 /// every shortcut ends on the same right edge, a label has at least 24 dip of room before its shortcut, and a label that does not fit
 /// (only at the maximum width) is trimmed with an ellipsis and says its text as a tooltip. Captures per scene next to the assembly.
 /// </summary>
@@ -192,7 +192,7 @@ internal static class ContextMenuLayoutChecks
         double popupWidth = rows.Length == 0 || TopLevel.GetTopLevel(rows[0]) is not { } popup ? 0 : popup.ClientSize.Width;
         double menuWidth = rows.Length == 0 ? 0 : rows[0].GetVisualAncestors().OfType<Border>().LastOrDefault()?.Bounds.Width ?? 0;
         if (menuWidth + Tolerance < 224) problems.Add($"the app menu {menuWidth:0.#} is narrower than 224");
-        if (menuWidth - Tolerance > 416) problems.Add($"the app menu {menuWidth:0.#} is wider than 416");
+        if (menuWidth - Tolerance > MenuLayout.DefaultMaximumWidth) problems.Add($"the app menu {menuWidth:0.#} is wider than {MenuLayout.DefaultMaximumWidth}");
         if (popupWidth + Tolerance < menuWidth) problems.Add($"the app menu popup {popupWidth:0.#} is narrower than the menu {menuWidth:0.#}");
         int trimmedRows = 0;
         foreach (MenuItem row in rows)
@@ -234,8 +234,8 @@ internal static class ContextMenuLayoutChecks
         MenuItem[] items = menu.GetVisualDescendants().OfType<MenuItem>().Where(item => item.IsEffectivelyVisible && item.Bounds.Width > 0).ToArray();
         if (items.Length == 0) problems.Add("no rows");
         if (menuWidth + Tolerance < 224) problems.Add($"menu {menuWidth:0.#} is narrower than 224");
-        if (menuWidth - Tolerance > 416) problems.Add($"menu {menuWidth:0.#} is wider than 416");
-        if (mustCap && menuWidth + Tolerance < 416 - TrimSlack) problems.Add($"menu {menuWidth:0.#} did not grow to the maximum although a label needs it");
+        if (menuWidth - Tolerance > MenuLayout.DefaultMaximumWidth) problems.Add($"menu {menuWidth:0.#} is wider than {MenuLayout.DefaultMaximumWidth}");
+        if (mustCap && menuWidth + Tolerance < MenuLayout.DefaultMaximumWidth - TrimSlack) problems.Add($"menu {menuWidth:0.#} did not grow to the maximum although a label needs it");
         if (popup != null && popup.ClientSize.Width + Tolerance < menuWidth) problems.Add($"popup {popup.ClientSize.Width:0.#} is narrower than the menu {menuWidth:0.#}");
         List<double> gestureRights = [];
         List<string> geometry = [];
@@ -263,7 +263,7 @@ internal static class ContextMenuLayoutChecks
                 double natural = MenuLayout.TextWidth(label, text);
                 double labelLeft = label.TranslatePoint(default, menu)?.X ?? 0;
                 bool trimmed = label.Bounds.Width + Tolerance < natural;
-                if (trimmed && menuWidth + Tolerance < 416 - TrimSlack) problems.Add($"label \"{name}\" is clipped at {label.Bounds.Width:0.#} of {natural:0.#} although the menu is not at its maximum");
+                if (trimmed && menuWidth + Tolerance < MenuLayout.DefaultMaximumWidth - TrimSlack) problems.Add($"label \"{name}\" is clipped at {label.Bounds.Width:0.#} of {natural:0.#} although the menu is not at its maximum");
                 if (trimmed && label.TextTrimming == TextTrimming.None) problems.Add($"label \"{name}\" is cut without an ellipsis");
                 if (trimmed && ToolTip.GetTip(item) == null) problems.Add($"trimmed label \"{name}\" has no tooltip");
                 if (!double.IsNaN(gestureLeft))

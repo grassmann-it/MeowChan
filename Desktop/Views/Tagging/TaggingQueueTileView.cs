@@ -24,21 +24,22 @@ internal sealed class TaggingQueueTileView : Border
     private readonly TaggingThumbnail _preview;
     private readonly TaggingTileBadges _badges = new();
     private readonly Border _selected = WorkspaceChips.CreateSelectionCheck("TaggingTileSelected");
-    private readonly TextBlock _name = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, LineHeight = MediaTileMetrics.TaggingCaptionLineHeight };
+    private readonly TextBlock _name = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
     // The number is a caption (MB1b): "#3", bold and marked where "continue" starts.
-    private readonly TextBlock _number = new() { MaxLines = 1, LineHeight = MediaTileMetrics.TaggingCaptionLineHeight, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0), Classes = { "tnum" } };
+    private readonly TextBlock _number = new() { MaxLines = 1, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0), Classes = { "tnum" } };
     private readonly TaggingQueueNextMarker _next = new();
-    private readonly TextBlock _group = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, LineHeight = MediaTileMetrics.TaggingCaptionLineHeight, Classes = { "muted" } };
+    private readonly TextBlock _group = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, Classes = { "muted" } };
     /// <summary>The space the selection check keeps from the slot's right edge when no badge sits in that corner (dip).</summary>
     internal const double CheckInset = 4, CheckGap = 4;
     private IDisposable? _selection;
 
     internal TaggingQueueTileView(TaggingThumbnails? thumbnails = null, Func<TagQueueItem, int?>? tagCount = null, MediaTileAppearance appearance = default,
-        Func<TagQueueItem, (bool Favorite, int? Rating, string? Description)>? decisionOf = null)
+        Func<TagQueueItem, (bool Favorite, int? Rating, string? Description)>? decisionOf = null, double? captionLineHeight = null)
     {
         AutomationProperties.SetAutomationId(this, "TaggingQueueTile");
         AutomationProperties.SetAutomationId(_badges.View, "TaggingTileBadges");
         _decisionOf = decisionOf;
+        _name.LineHeight = _number.LineHeight = _group.LineHeight = captionLineHeight ?? MediaTileMetrics.DefaultTaggingCaptionLineHeight;
         _tagCount = tagCount;
         _appearance = appearance.CellWidth > 0 ? appearance : MediaTileMetrics.StandardTagging;
         MaxWidth = _appearance.CellWidth;

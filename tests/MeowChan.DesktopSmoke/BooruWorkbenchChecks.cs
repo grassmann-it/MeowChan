@@ -793,6 +793,10 @@ internal static partial class BooruWorkbenchChecks
                     string measured = $"{nextLanguage}/{requestedWidth}: row={rowBounds}, mode={modeBounds}, input={inputBounds}, submit={submitBounds}";
                     Require(ReferenceEquals(TopLevel.GetTopLevel(input), window) && input.IsEffectivelyVisible
                         && mode.IsEffectivelyVisible && inputBounds.Width >= 160, "Search controls are not realized: " + measured);
+                    TextBlock modeText = mode.GetVisualDescendants().OfType<TextBlock>()
+                        .First(block => block.IsEffectivelyVisible && block.Text == mode.SelectionBoxItem as string);
+                    Require(modeText.TextTrimming == TextTrimming.CharacterEllipsis && ToolTip.GetTip(mode) as string == modeText.Text,
+                        "The mode selector must end a squeezed label in an ellipsis and name it in the tooltip: " + measured);
                     Require(Math.Abs(inputBounds.Left - modeBounds.Right - 8) <= 1
                         && Math.Abs(submitBounds.Left - inputBounds.Right - 8) <= 1
                         && Math.Abs(submitBounds.Center.Y - inputBounds.Center.Y) <= 1,
@@ -808,7 +812,7 @@ internal static partial class BooruWorkbenchChecks
                         Button lastInline = inlineCount == 0 ? submit : secondary[inlineCount - 1];
                         Require(Math.Abs(SearchLayoutBounds(overflow, window).Left - SearchLayoutBounds(lastInline, window).Right - 8) <= 1,
                             "The overflow button is not next to the last inline action: " + measured);
-                        Require(ToolTip.GetTip(overflow) as string == Texts.T("workview.more"),
+                        Require(ToolTip.GetTip(overflow) as string == Texts.T("booru.search.options"),
                             "The overflow button has the wrong tooltip: " + measured);
                     }
 
@@ -921,14 +925,15 @@ internal static partial class BooruWorkbenchChecks
             TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
             input.Focus(NavigationMethod.Tab);
             await SettleAsync(owner);
-            Border Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "BooruTabSelection");
+            Border Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_RootBorder");
             TabItem selected = (TabItem)tabs.SelectedItem!;
             Border marker = Marker(selected);
             static string Rgb(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
             Require(page.ActualThemeVariant == ThemeVariant.Dark && ReferenceEquals(Focused(page), input)
-                && marker.IsEffectivelyVisible && !Marker(first).IsEffectivelyVisible
-                && marker.Background is ISolidColorBrush mark && selected.Background is ISolidColorBrush activeFill
-                && first.Background is ISolidColorBrush inactiveFill
+                && marker.IsEffectivelyVisible && marker.BorderThickness.Bottom == 2
+                && Marker(first).BorderBrush is ISolidColorBrush inactiveMark && inactiveMark.Color.A == 0
+                && marker.BorderBrush is ISolidColorBrush mark && selected.Background is ISolidColorBrush activeFill
+                && page.FindResource(page.ActualThemeVariant, "Workspace.Background") is ISolidColorBrush inactiveFill
                 && ContrastRules.Contrast(Rgb(mark.Color), Rgb(activeFill.Color)) >= 3
                 && ContrastRules.Contrast(Rgb(mark.Color), Rgb(inactiveFill.Color)) >= 3,
                 "The selected search tab lacks its accent marker after focus moves to the search input in Dark.");
@@ -955,10 +960,11 @@ internal static partial class BooruWorkbenchChecks
         Button jump = FindById<Button>(page, "BooruPageJump");
         Rect left = SearchLayoutBounds(previous, owner), right = SearchLayoutBounds(next, owner), label = SearchLayoutBounds(info, owner);
         Rect footer = SearchLayoutBounds(FindById<Control>(page, "BooruResultsFooter"), owner);
-        Require(left.Size == new Size(24, 24) && right.Size == left.Size && Math.Abs(left.Top - right.Top) <= 1
+        Rect jumpBounds = SearchLayoutBounds(jump, owner);
+        Require(left.Size == new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight) && right.Size == left.Size && Math.Abs(left.Top - right.Top) <= 1
             && Math.Abs(label.Width - info.DesiredSize.Width) <= 1
             && Math.Abs(label.Left - left.Right - 8) <= 1 && Math.Abs(right.Left - label.Right - 8) <= 1
-            && Math.Abs((left.Left + SearchLayoutBounds(jump, owner).Right) / 2 - footer.Center.X) <= 1,
+            && Math.Abs((left.Left + right.Right) / 2 - footer.Center.X) <= 1 && jumpBounds.Left > right.Right,
             $"The pager is not centered and symmetric: previous={left}, label={label}, next={right}, footer={footer}");
     }
 

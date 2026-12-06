@@ -453,7 +453,8 @@ public sealed class FolderSourceTests
         fixture.Scan(fixture.AddRoot());
         var items = fixture.Catalog.Read().Items.ToDictionary(item => item.RelativePath, StringComparer.Ordinal);
         BudgetTime clock = new();
-        await using FolderSourceHasher hasher = new(fixture.Catalog, readClock: clock)
+        LocalMediaReadBudget budget = new(clock);
+        await using FolderSourceHasher hasher = new(fixture.Catalog, readClock: clock, readBudget: budget)
         {
             Parallelism = 1, BackgroundReadMiBPerMinute = 1
         };
@@ -468,7 +469,9 @@ public sealed class FolderSourceTests
             .WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(Sha(Webm), other.Item!.Sha256);
 
-        clock.Advance(TimeSpan.FromSeconds(15));
+        clock.Advance(TimeSpan.FromSeconds(3.75));
+        Assert.False(budget.TryTake(64 * 1024, out _)); // A smaller read cannot steal the credit held for the folder block.
+        clock.Advance(TimeSpan.FromSeconds(11.25));
         await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(30));
         Assert.False(background.IsCompleted);
         FolderSourceHashResult promoted = await hasher.HashAsync(items["second.jpg"].Id, FolderSourceHashPriority.View)

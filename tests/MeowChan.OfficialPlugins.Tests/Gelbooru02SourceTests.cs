@@ -311,11 +311,11 @@ public sealed class Gelbooru02SourceTests
         Assert.Equal("safe", first.RawRating);
         Assert.Equal(12, first.Score);
         Assert.Null(first.FavoriteCount);
-        // No categories in this software: everything is General. Character references are decoded.
+        // No categories in this software: flat DAPI tags stay Unknown. Character references are decoded.
         Assert.Equal(new BooruTag[]
         {
-            new("1girl", BooruTagCategory.General), new("solo", BooruTagCategory.General), new("smile", BooruTagCategory.General),
-            new("rock_&_roll", BooruTagCategory.General), new("don't_look", BooruTagCategory.General)
+            new("1girl", BooruTagCategory.Unknown), new("solo", BooruTagCategory.Unknown), new("smile", BooruTagCategory.Unknown),
+            new("rock_&_roll", BooruTagCategory.Unknown), new("don't_look", BooruTagCategory.Unknown)
         }, first.Tags);
         // No file size anywhere: ExpectedSize stays null (unknown), the integrity claim is the MD5.
         Assert.Equal(new BooruMediaVariant[]
@@ -561,11 +561,11 @@ public sealed class Gelbooru02SourceTests
     }
 
     [Fact]
-    public async Task TagsKeepTheSitesSpellingFirstOccurrenceWinsAndAllAreGeneral()
+    public async Task TagsKeepTheSitesSpellingFirstOccurrenceWinsAndAllAreUnknown()
     {
         BooruPost post = await PostFrom("\"tags\":\"  b a b  &amp;_x  c&#039;d_(e) \"");
         Assert.Equal(new[] { "b", "a", "&_x", "c'd_(e)" }, post.Tags!.Select(tag => tag.Name));
-        Assert.All(post.Tags!, tag => Assert.Equal(BooruTagCategory.General, tag.Category));
+        Assert.All(post.Tags!, tag => Assert.Equal(BooruTagCategory.Unknown, tag.Category));
     }
 
     [Theory]

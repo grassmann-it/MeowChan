@@ -109,7 +109,7 @@ public sealed class IoStatsSettingsEditorTests : IDisposable
         XElement grid = Assert.Single(row.Elements());
         Assert.Equal("Grid", grid.Name.LocalName);
         Assert.Equal("settings-row", (string?)grid.Attribute("Classes"));
-        Assert.Equal("*,280", (string?)grid.Attribute("ColumnDefinitions"));
+        Assert.Equal("*,340", (string?)grid.Attribute("ColumnDefinitions"));
         Assert.Contains(option.Ancestors(), e => ReferenceEquals(e, row));
         Assert.Equal("{Binding StatsHeaderMonitorLabel}", (string?)Named(markup, "StatsHeaderMonitorFieldLabel").Attribute("Text"));
         Assert.Contains(row.Descendants(), e => (string?)e.Attribute("Text") == "{Binding StatsHeaderMonitorHint}");

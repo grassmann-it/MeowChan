@@ -45,7 +45,6 @@ internal sealed partial class GalleryVideoPlayer
     private readonly Border _scrubPreviewFrame = new()
     {
         Name = "GalleryVideoScrubPreviewFrame",
-        BorderThickness = new Thickness(1),
         IsHitTestVisible = false
     };
     // Hide-trigger state machine (pure, unit tested) plus the window facts that feed it. The popup is a separate
@@ -101,10 +100,9 @@ internal sealed partial class GalleryVideoPlayer
         content[!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.8");
         content.Children.Add(_scrubImage);
         content.Children.Add(_scrubTime);
-        _scrubPreviewFrame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
-        _scrubPreviewFrame[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
+        // E4 overlay (Overlay surface, overlay edge, radius 8); the popup it sits in carries no shadow of its own.
+        _scrubPreviewFrame.Classes.Add("workspace-overlay");
         _scrubPreviewFrame[!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Chip");
-        _scrubPreviewFrame[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
         _scrubPreviewFrame.Child = content;
         _scrubPopup.Child = _scrubPreviewFrame;
         _scrubPopup.PlacementTarget = _seek;

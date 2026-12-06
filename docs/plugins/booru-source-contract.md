@@ -13,7 +13,7 @@ enabled sources.
 | `Endpoints` | exactly one `Search` and one `Post` endpoint: exact absolute path (a post endpoint may name `{post}` once) and its declared query parameters | a request must match one endpoint; undeclared, duplicate or missing required parameters are refused |
 | Parameter kinds | `Fixed` (exact value), `TagQuery`, `PageNumber` (1-based), `PageIndex` (0-based), `PageOrBeforeCursor` (`n` or `b<id>`), `Limit`, `PostId`, `PostIdTag` (e.g. `id:42`), `RecordOffset` (zero-based offset) | every value is checked against its kind before the request is sent |
 | `Query` (tag syntax) | `MaximumTagTerms` (1–8), the source's `rating:` values, whether `-tag` exclusions are allowed, optional cursor term prefix (for example `id:<`) | literal tags only (letters, digits, marks, `_ - .`), at most one rating term, no other meta terms, no boolean or grouped expressions; the cursor term is accepted only in the outgoing request, never from the user |
-| `TagCategories` | categories the provider reports (empty = none, e.g. Gelbooru lists) | informational for the UI; mapping stays in the plugin |
+| `TagCategories` | categories the provider may report (informational profile metadata; emitted `BooruTag.Category` values follow the actual response and use `Unknown` when uncategorized) | informational only; mapping stays in the plugin and changing it alters the serialized declaration |
 | `Ratings` | provider ratings the source uses | informational for filters |
 | `MaximumPage`, `MaximumLimit` | provider paging limits | the host allows page numbers up to 1000 and at most 20 posts per page; a profile can lower either limit |
 | `Authentication` | `None` only | plugin requests are anonymous; the host handles any account under the separate descriptor below |
@@ -65,6 +65,31 @@ invokes that worker.
   When an `If-Modified-Since` header and `SourceValidators.LastModified` carry the
   same canonical HTTP date, the host sends that date once. Conflicting dates
   and malformed inputs are rejected before transport.
+
+## Tag categories
+
+The published `BooruTagCategory` enum values are fixed (`Unknown = 0`, `General = 1`, `Artist = 2`, `Copyright = 3`, `Character = 4`, `Meta = 5`) and never change. Official Booru adapters separate four tag-category states instead of inventing a synthetic `General` fallback:
+
+- **Grouped:** The provider sends explicit category fields or a tag-type lookup table. Mapped tags keep their reported category (`Artist`, `Copyright`, `Character`, `General`, `Meta`).
+- **Flat:** The provider sends uncategorized tag strings (flat arrays, flat DAPI tag strings, or an ungrouped fallback list). Adapters emit `BooruTagCategory.Unknown` rather than `General`, and do not guess categories from prefixes unless the provider defines an explicit namespace rule.
+- **Missing:** The tag field is absent, `null`, has no observed tag lists (for example an empty grouped object `{}` or null-only category fields), or carries duplicate conflicting `tags` fields. `BooruFieldPresence.Tags` stays unset and `Tags` stays `null`, distinct from an observed empty tag list (`Fields` includes `Tags` and `Tags` is empty).
+- **Unknown category:** Unrecognized category buckets or unmapped/conflicting type-table entries are preserved as `BooruTagCategory.Unknown` rather than silently dropped or relabeled as `General`.
+
+| Adapter | Grouped | Flat | Missing vs. empty | Unknown categories & special rules |
+| --- | --- | --- | --- | --- |
+| Danbooru / AIBooru (`danbooru`, `aibooru`) | `tag_string_{artist,copyright,character,general,meta}` read first | Extra names from `tag_string` emit `Unknown` | Missing all six fields leaves `Tags` unset; observed empty fields emit `[]` | Unmapped fallback names stay `Unknown` |
+| e621 / e926 (`e621`, `e926`) | `tags` object maps `artist`, `copyright`, `character`, `general`/`species`/`lore` (`General`), `meta`; omits retired `invalid` | Flat `tags` array emits `Unknown` | Absent, `null`, `{}`, null-only grouped fields, or duplicate `tags` fields leave `Tags` unset; `[]`, `{"general":[]}`, or `{"invalid":[...]}` emit `[]` | Unrecognized array buckets (for example `contributor`) emit `Unknown`; non-array keys are ignored. Outgoing requests keep the standard verified endpoint shape; an extended response mode is only enabled after explicit upstream contract verification and profile/consent review |
+| Moebooru (`yandere`, `konachan`) | Envelope `tags` type table maps `general`, `artist`/`circle` (`Artist`), `copyright`, `character`, `faults` (`Meta`) | Without a type table, flat `tags` emit `Unknown` | Missing, `null`, or duplicate post `tags` leaves `Tags` unset; empty `tags` emits `[]` | Unmapped values (such as `style`), conflicting duplicate type-table keys, or duplicate envelope `tags` tables fall back to `Unknown` |
+| Gelbooru 0.2 (`safebooruorg`, `gelbooru`) | None on DAPI post responses | Flat DAPI `tags` emit `Unknown` without prefix guessing | Missing `tags` leaves `Tags` unset; empty `tags` emits `[]` | Never issues per-tag `s=tag` requests. Shipped `BooruProfile.TagCategories` stays unchanged for bundled declaration compatibility |
+| Philomena (`derpibooru`) | Non-empty `artist:` namespace (requiring non-whitespace characters after the prefix) maps to `Artist` and retains `artist:` in `BooruTag.Name` | Flat tags and other namespaces (`oc:`, `character:`, `species:`, …) emit `Unknown` | Missing or `null` `tags` on visible images fails closed as `malformed` (rating depends on tags); empty `tags` emits `[]` | Whitespace-only `artist:` values (for example `"artist:   "`) map to `Unknown` |
+| Szurubooru (editable template) | None | Flat tags emit `Unknown` | Missing `tags` leaves `Tags` unset; empty `tags` emits `[]` | Instance-specific mapping stays outside the shipped bundles |
+
+### Tag-category operational invariants
+
+- **No per-tag requests:** Every search page and single-post read issues at most one HTTP GET through the host-bound `IHostHttp`; adapters never resolve tag categories via additional per-tag endpoints.
+- **No retroactive reclassification:** Already persisted catalog records retain their stored tag categories unchanged on read (including historical Gelbooru, Safebooru, or e621 `General` entries). Opening a profile never rewrites catalog files, starts background jobs, makes network requests, or reads media files.
+- **Existing bounds and performance:** SDK validation caps remain unchanged (at most 4,096 tags per post, 256 UTF-8 bytes per tag name without whitespace or control characters, `SdkLimits.MaximumMetadataBytes` = 8 MiB, 1–8 query terms, page/limit ceilings, and >= 1 s request spacing).
+- **Language-neutral contracts:** Stored source IDs, provider tag names, and `BooruTagCategory` enum values remain language-neutral; the Desktop localizes all six category labels (`booru.tagCategory.*` / `booru.ui.tagCategory.*`) across all 12 supported languages (EN, DE, ES, FR, RU, zh-Hans, JA, KO, pt-BR, CS, IT, PL).
 
 ## Desktop and media
 

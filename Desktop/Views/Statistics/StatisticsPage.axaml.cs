@@ -54,6 +54,11 @@ public partial class StatisticsPage : UserControl, IDisposable
         // A click on an error count (table cell or compact details) asks for the problems of that source.
         AddHandler(Button.ClickEvent, OnErrorLinkClick);
         InitializeRowMenus();
+        // The confirmation is the shared popover: the platform's button order (the loud answer where the platform puts the primary one)
+        // and the open state on the Reset button, which opens the flyout itself (so it is tracked, not bound as Button.Flyout).
+        ResetConfirmActions.Children.Clear();
+        foreach (Control control in DialogFooter.Order(ConfirmResetButton, [CancelResetButton])) ResetConfirmActions.Children.Add(control);
+        ConfirmPopover.Track(ResetStatisticsButton, ResetConfirmation);
         ApplyLanguage();
         ApplyCurrentRates(null);
         AttachedToVisualTree += (_, _) => Texts.Changed += OnLanguageChanged;

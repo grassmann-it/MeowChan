@@ -134,13 +134,13 @@ internal sealed class ThemePalette
     internal IReadOnlyDictionary<string, Color> Colors => _colors;
 
     /// <summary>The overlay shadows, unchanged from the base (composite resources, not colour seeds).</summary>
-    internal IReadOnlyDictionary<string, BoxShadows> Shadows { get; }
+    internal FrozenDictionary<string, BoxShadows> Shadows { get; }
 
     /// <summary>Variation keys that kept the base value because their rule does not reproduce it and no source seed changed.</summary>
-    internal IReadOnlySet<string> Pinned { get; }
+    internal FrozenSet<string> Pinned { get; }
 
     /// <summary>The effective overrides: only seeds whose colour differs from the base.</summary>
-    internal IReadOnlyDictionary<string, Color> Overrides { get; }
+    internal FrozenDictionary<string, Color> Overrides { get; }
 
     /// <summary>The variation rules of a base theme, one per documented variation that theme has.</summary>
     internal static IReadOnlyDictionary<ThemeTokenVariation, ThemeVariationRule> Rules(ThemeTokenTheme theme) => theme switch
@@ -158,7 +158,11 @@ internal sealed class ThemePalette
     }
 
     /// <summary>The shadow keys (identical in both themes).</summary>
-    internal static IEnumerable<string> ShadowKeys => ThemeTokens.ShadowMirrors.Keys.Prepend(ThemeTokens.ShadowSeed);
+    internal static IEnumerable<string> ShadowKeys =>
+        ThemeTokens.ShadowMirrors.Keys
+            .Prepend(ThemeTokens.ShadowSeed)
+            .Concat(ThemeTokens.ElevationShadowKeys)
+            .Concat(ThemeTokens.AccentGlowShadowKeys);
 
     /// <summary>
     /// Builds the complete palette. <paramref name="overrides"/> may only name colour seeds (<see cref="ThemeTokens.Seeds"/>);
@@ -201,9 +205,46 @@ internal sealed class ThemePalette
             else colors[key] = derived;
         }
 
-        var shadows = ShadowKeys.ToDictionary(key => key, key => basePalette.Shadows[key], StringComparer.Ordinal);
+        var shadows = new Dictionary<string, BoxShadows>(StringComparer.Ordinal);
+        bool accentOverridden = effective.ContainsKey("Workspace.Accent");
+        Color accent = Seed("Workspace.Accent");
+        foreach (string key in ShadowKeys)
+        {
+            BoxShadows baseShadow = basePalette.Shadows[key];
+            shadows[key] = accentOverridden && ThemeTokens.AccentGlowShadowKeys.Contains(key)
+                ? ReTintShadow(baseShadow, accent)
+                : baseShadow;
+        }
         return new ThemePalette(theme, colors.ToFrozenDictionary(StringComparer.Ordinal), shadows.ToFrozenDictionary(StringComparer.Ordinal),
             pinned.ToFrozenSet(StringComparer.Ordinal), effective.ToFrozenDictionary(StringComparer.Ordinal));
+    }
+
+    private static BoxShadows ReTintShadow(BoxShadows source, Color accent)
+    {
+        if (source.Count == 0) return source;
+        BoxShadow first = WithShadowColor(source[0], accent);
+        if (source.Count == 1) return new BoxShadows(first);
+        var rest = new BoxShadow[source.Count - 1];
+        for (int i = 1; i < source.Count; i++) rest[i - 1] = WithShadowColor(source[i], accent);
+        return new BoxShadows(first, rest);
+    }
+
+    private static BoxShadow WithShadowColor(BoxShadow shadow, Color accent) => new()
+    {
+        OffsetX = shadow.OffsetX,
+        OffsetY = shadow.OffsetY,
+        Blur = shadow.Blur,
+        Spread = shadow.Spread,
+        Color = WithAlpha(accent, shadow.Color.A),
+        IsInset = shadow.IsInset,
+    };
+
+    internal ThemePalette WithReaderColors(IReadOnlyDictionary<string, string> readerColors)
+    {
+        if (readerColors.Count == 0) return this;
+        var colors = _colors.ToDictionary(StringComparer.Ordinal);
+        foreach (var (key, hex) in readerColors) colors[key] = ThemeCustomization.ParseHex(hex);
+        return new ThemePalette(Theme, colors.ToFrozenDictionary(StringComparer.Ordinal), Shadows, Pinned, Overrides);
     }
 
     /// <summary>The palette as the contrast checker reads it: <c>#RRGGBB</c>, or <c>#AARRGGBB</c> when not opaque.</summary>

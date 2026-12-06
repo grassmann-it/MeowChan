@@ -60,6 +60,16 @@ internal sealed partial class DesktopSessionHost
         foreach (BooruSessionComposition owner in owners) owner.SyncSessionPause();
     }
 
+    private TimeSpan GetBooruWatcherInterval() => TimeSpan.FromMinutes(
+        (Volatile.Read(ref _confirmedConfig) ?? Config).ClampedBooruWatcherIntervalMinutes());
+
+    private void ApplyBooruWatcherInterval()
+    {
+        BooruSessionComposition[] owners;
+        lock (_booruSync) owners = _booruTransportOwners.ToArray();
+        foreach (BooruSessionComposition owner in owners) owner.SyncWatcherInterval();
+    }
+
     /// <summary>
     /// Drops resident Booru catalog, pending-content, watcher check-report and HTTP preview/sample byte caches
     /// while the main window is hidden in the tray, keeping the lightweight catalog summary and all content
@@ -317,11 +327,13 @@ internal sealed partial class DesktopSessionHost
             }
             BooruSessionComposition composition = BooruSessionComposition.Create(binding, _downloadQueue, catalog,
                 () => ConfirmedDownloadRoot,
-                _booruProducers, BooruClockForTests, BooruSchedulerOptionsForTests);
+                _booruProducers, BooruClockForTests, BooruSchedulerOptionsForTests,
+                getWatcherInterval: BooruSchedulerOptionsForTests is null ? GetBooruWatcherInterval : null);
             // Recovery may hand originals to the shared queue before StartAsync completes. The session owns
             // their transport even if this composition never publishes. Stop/availability drain only producer
             // ingress; the only proven transport retirement point remains after the shared queue has stopped.
             lock (_booruSync) _booruTransportOwners.Add(composition);
+            composition.SyncWatcherInterval();
             try
             {
                 // Shutdown cancels this token before it waits for the gate, so a start never outlives the session.

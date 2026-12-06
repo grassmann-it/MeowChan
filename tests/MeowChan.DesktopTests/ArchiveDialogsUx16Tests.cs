@@ -108,6 +108,50 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         finally { populated.Close(); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MediaConflictsDialogRejectsCloseWhileBusyAndKeepsOperationTokenAlive(bool useWindowClose)
+        => BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            TaskCompletionSource<MediaConflictPage> loadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken operationToken = default;
+            MediaConflictsDialog dialog = new((_, _, token) =>
+            {
+                operationToken = token;
+                return loadGate.Task;
+            }, (_, _, _) => Task.FromResult(MediaConflictActionOutcome.Applied));
+            dialog.Show();
+            try
+            {
+                WaitUntil(dialog, () => operationToken.CanBeCanceled, "initial load started");
+                Button close = Find<Button>(dialog, "MediaConflictsClose");
+                Assert.False(close.IsEnabled);
+                bool closed = false;
+                dialog.Closed += (_, _) => closed = true;
+
+                if (useWindowClose) dialog.Close(); // Includes the native title-bar close route.
+                else close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(closed);
+                Assert.True(dialog.IsVisible);
+                Assert.False(operationToken.IsCancellationRequested);
+
+                loadGate.SetResult(new MediaConflictPage(0, []));
+                WaitUntil(dialog, () => close.IsEnabled, "load settled and closing re-enabled");
+                Assert.False(operationToken.IsCancellationRequested);
+                dialog.Close();
+                WaitUntil(dialog, () => closed, "idle dialog closes");
+                Assert.True(operationToken.IsCancellationRequested);
+            }
+            finally
+            {
+                loadGate.TrySetResult(new MediaConflictPage(0, []));
+                if (dialog.IsVisible) dialog.Close();
+            }
+        });
+
     [Fact]
     public void MediaConflictsDialogEscapeStaysOpenWhileActionIsBusyAndClosesWhenIdle() => BooruComponentDispatcher.Run(() =>
     {
@@ -159,6 +203,10 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.True(dialog.IsVisible);
             Assert.True(decideToken.CanBeCanceled);
             Assert.False(decideToken.IsCancellationRequested);
+            dialog.Close(); // Native/programmatic close cannot dispose the running decision's token either.
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(closed);
+            Assert.False(decideToken.IsCancellationRequested);
             Assert.Equal(1, reloads);
             Assert.Contains("danger", Find<Button>(dialog, "MediaConflictDiscard").Classes);
             Assert.False(Find<Button>(dialog, "MediaConflictDiscard").IsEnabled);
@@ -182,6 +230,10 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.True(dialog.IsVisible);
             Assert.True(reclaimToken.CanBeCanceled);
             Assert.False(reclaimToken.IsCancellationRequested);
+            dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(closed);
+            Assert.False(reclaimToken.IsCancellationRequested);
             Assert.Contains("danger", reclaim.Classes);
             Assert.False(reclaim.IsEnabled);
 
@@ -196,10 +248,109 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
         }
         finally
         {
-            if (dialog.IsVisible) dialog.Close();
             decideGate.TrySetResult(MediaConflictActionOutcome.Applied);
             reclaimGate.TrySetResult(new MediaReclaimSummary(0, 0));
+            if (dialog.IsVisible) dialog.Close();
         }
+    });
+
+    [Fact]
+    public void MediaConflictsDialogRecoversFromInternalOperationCanceledExceptionWhileOpen() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        int initialLoadCalls = 0;
+        MediaConflictsDialog emptyDialog = new(
+            (_, _, _) =>
+            {
+                initialLoadCalls++;
+                return Task.FromException<MediaConflictPage>(new OperationCanceledException("internal load timeout"));
+            },
+            (_, _, _) => Task.FromResult(MediaConflictActionOutcome.Applied),
+            _ => Task.FromResult(new MediaReclaimSummary(0, 0)),
+            _ => Task.FromResult(new MediaReclaimSummary(0, 0)));
+        emptyDialog.Show();
+        try
+        {
+            WorkspaceEmptyState empty = Find<WorkspaceEmptyState>(emptyDialog, "MediaConflictsEmpty");
+            Button reclaim = Find<Button>(emptyDialog, "MediaConflictsReclaim");
+            WaitUntil(emptyDialog, () => initialLoadCalls == 1 && reclaim.IsEnabled
+                && emptyDialog.ErrorForTests.Text == Texts.T("transfer.conflicts.error.read"),
+                "initial load internal cancellation recovery");
+            Assert.False(empty.IsVisible);
+            Assert.True(Find<Control>(emptyDialog, DialogFrame.ErrorStripName).IsVisible);
+        }
+        finally { emptyDialog.Close(); }
+
+        string active = new('a', 64), candidate = new('b', 64);
+        MediaConflictRow row = new(candidate, new ResourceId("4chan", "g", "100"), active, candidate,
+            100, 200, MediaConflictUserStatus.Open);
+        int loadCalls = 0, decideCalls = 0, previewCalls = 0, reclaimCalls = 0;
+        MediaConflictsDialog populated = new(
+            (offset, _, _) =>
+            {
+                loadCalls++;
+                if (offset > 0)
+                    return Task.FromException<MediaConflictPage>(new OperationCanceledException("internal page timeout"));
+                return Task.FromResult(new MediaConflictPage(2, [row]));
+            },
+            (_, _, _) =>
+            {
+                decideCalls++;
+                return Task.FromException<MediaConflictActionOutcome>(new OperationCanceledException("internal decide timeout"));
+            },
+            _ =>
+            {
+                previewCalls++;
+                if (previewCalls == 1)
+                    return Task.FromException<MediaReclaimSummary>(new OperationCanceledException("internal preview timeout"));
+                return Task.FromResult(new MediaReclaimSummary(2, 4096));
+            },
+            _ =>
+            {
+                reclaimCalls++;
+                return Task.FromException<MediaReclaimSummary>(new OperationCanceledException("internal reclaim timeout"));
+            });
+        populated.Show();
+        try
+        {
+            Button more = Find<Button>(populated, "MediaConflictsMore");
+            Button reclaim = Find<Button>(populated, "MediaConflictsReclaim");
+            WaitUntil(populated, () => loadCalls == 1 && populated.RowsForTests.Children.Count == 1 && more.IsVisible && more.IsEnabled,
+                "initial populated page");
+
+            // Paging LoadAsync(append: true) throws an internal OperationCanceledException while dialog stays open.
+            Click(more);
+            WaitUntil(populated, () => loadCalls == 2 && more.IsEnabled && reclaim.IsEnabled
+                && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.error.read"),
+                "paging load internal cancellation recovery");
+            Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
+
+            // DecideAsync throws an internal OperationCanceledException while dialog stays open.
+            Click(Find<Button>(populated, "MediaConflictKeep"));
+            WaitUntil(populated, () => decideCalls == 1 && loadCalls == 3 && more.IsEnabled && reclaim.IsEnabled
+                && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.error.action"),
+                "decide internal cancellation recovery");
+            Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
+
+            // ReclaimAsync preview throws an internal OperationCanceledException while dialog stays open.
+            Click(reclaim);
+            WaitUntil(populated, () => previewCalls == 1 && reclaim.IsEnabled && more.IsEnabled
+                && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.reclaim.error"),
+                "reclaim preview internal cancellation recovery");
+            Assert.DoesNotContain("danger", reclaim.Classes);
+            Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
+
+            // ReclaimAsync confirmed execution throws an internal OperationCanceledException while dialog stays open.
+            Click(reclaim);
+            WaitUntil(populated, () => previewCalls == 2 && reclaim.IsEnabled && reclaim.Classes.Contains("danger"),
+                "reclaim confirmation armed");
+            Click(reclaim);
+            WaitUntil(populated, () => reclaimCalls == 1 && reclaim.IsEnabled && !reclaim.Classes.Contains("danger")
+                && populated.ErrorForTests.Text == Texts.T("transfer.conflicts.reclaim.error"),
+                "reclaim execution internal cancellation recovery");
+            Assert.True(Find<Button>(populated, "MediaConflictKeep").IsEnabled);
+        }
+        finally { populated.Close(); }
     });
 
     [Fact]
@@ -327,7 +478,9 @@ public sealed class ArchiveDialogsUx16Tests : IDisposable
             Assert.True(previous.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
             Assert.True(next.GetVisualAncestors().Any(ancestor => ancestor.Name == DialogFooter.LeadingName));
             Assert.Contains("primary", select.Classes);
-            Assert.Equal(new Control[] { select, close }, actions.Children.ToArray());
+            Control[] expected = PlatformManners.CurrentDesktop is PlatformDesktop.Windows or PlatformDesktop.LinuxKde
+                ? [select, close] : [close, select];
+            Assert.Equal(expected, actions.Children.ToArray());
         }
         finally
         {

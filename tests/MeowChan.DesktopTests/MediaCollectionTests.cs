@@ -11,6 +11,40 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaCollectionTests
 {
     [Fact]
+    public void CheckingDroppedMediaShowsOnlyLocalMatchesAndLeavesTheSavedFilterIntact()
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            MediaPage page = new(_ => throw new InvalidOperationException("Collections only change local filters."));
+            try
+            {
+                MediaLibraryEntry included = Entry("1", 'a', "leaf.png");
+                MediaLibraryEntry outsideDrop = Entry("2", 'b', "leaf.png");
+                MediaLibraryEntry outsideFilter = Entry("3", 'c', "branch.png");
+                MediaLibraryEntry provider = included with { Thread = BooruMediaIdentity.Thread("4"), PostId = "4" };
+                page.ShowSnapshotForTests(new MediaLibrarySnapshot([included, outsideDrop, outsideFilter, provider], [], [], complete: true));
+                MediaCollectionDefinition definition = MediaCollectionDefinition.Capture([MediaFilterTerm.Name("leaf")], ArchiveTagMatch.All);
+
+                page.ApplyCollection(definition, [MediaAlbumMemberKey.Of(included)!.Value, MediaAlbumMemberKey.Of(outsideFilter)!.Value]);
+
+                Assert.Same(included, Assert.Single(page.ShownEntries));
+                Assert.Same(included, Assert.Single(Assert.Single(page.Tiles).Occurrences));
+                Assert.Throws<InvalidDataException>(() => page.CaptureCollection());
+
+                page.ApplyCollection(definition);
+                Assert.Contains(outsideDrop, page.ShownEntries);
+                Assert.Equal(definition.FilterTerms(), page.CaptureCollection().FilterTerms());
+            }
+            finally { page.EndLifetime(); }
+        });
+
+        static MediaLibraryEntry Entry(string post, char hash, string name) =>
+            new(new("fixture", "g", post), "Fixture", 1, DateTimeOffset.UnixEpoch, null, post, 1, null, 0, "revision",
+                "media", post, new string(hash, 64), 1, "file", "original", name, SavedMediaKind.Image,
+                MediaLibraryPresence.Present, false, false);
+    }
+
+    [Fact]
     public async Task ReopeningReappliesTheExistingColorMinimumRatingAndTextScopeTogether()
     {
         using TempDirectory profile = new();

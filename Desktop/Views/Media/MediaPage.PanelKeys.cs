@@ -41,6 +41,12 @@ public sealed partial class MediaPage
             if (_building == null && HasThreadRules(entry)) EditThreadRules?.Invoke(entry);
             return true;
         }
+        if (CommandBindings.Matches(e, PhotoSimilarityMenu.CommandId))
+        {
+            e.Handled = true;
+            TryFindSimilarOnEntry(entry, several: false, explain: true);
+            return true;
+        }
         if (CommandBindings.Matches(e, "media.queue.add"))
         {
             e.Handled = true;

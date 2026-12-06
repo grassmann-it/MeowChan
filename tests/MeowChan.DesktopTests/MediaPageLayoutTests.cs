@@ -30,8 +30,10 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.False(standard.TagList);
         Assert.Equal(MediaTagListSide.Left, standard.TagListSide);
         Assert.True(standard.FilterChips && standard.StatusLine && standard.Subtitle);
-        Assert.Equal(MediaTileCaption.All, standard.Caption);
+        Assert.Equal(MediaTileCaption.Default, standard.Caption);
+        Assert.False(standard.Caption.HasFlag(MediaTileCaption.Details));
         Assert.Equal(MediaTileSize.Medium, standard.TileSize);
+        Assert.Equal((8, 0, 32), (standard.TileGap, Config.MediaTileGapMinimum, Config.MediaTileGapMaximum));
         Assert.Equal((256, 180, 480), (standard.TagListWidth, Config.MediaTagListWidthMinimum, Config.MediaTagListWidthMaximum));
         Assert.Equal(MediaPageLayout.Standard, MediaPageLayout.Reset);
     }
@@ -39,16 +41,17 @@ public sealed class MediaPageLayoutTests : IDisposable
     [Fact]
     public void ThePresetsMakeTheBlockStatesTheBriefNames()
     {
-        MediaPageLayout own = MediaPageLayout.Standard with { TagListWidth = 300, TagListSide = MediaTagListSide.Right };
+        MediaPageLayout own = MediaPageLayout.Standard with { TagListWidth = 300, TagListSide = MediaTagListSide.Right, TileGap = 12 };
         // Standard: today's page; the user's own width and side stay.
         MediaPageLayout standard = MediaPageLayout.For(MediaLayoutPreset.Standard, own);
-        Assert.Equal(MediaPageLayout.Standard with { TagListWidth = 300, TagListSide = MediaTagListSide.Right }, standard);
+        Assert.Equal(MediaPageLayout.Standard with { TagListWidth = 300, TagListSide = MediaTagListSide.Right, TileGap = 12 }, standard);
         // Booru view: tag list on the left, compact tiles with the tag count, chips on, status line on, subtitle off.
         MediaPageLayout booru = MediaPageLayout.For(MediaLayoutPreset.BooruView, own);
         Assert.True(booru.TagList && booru.FilterChips && booru.StatusLine);
         Assert.False(booru.Subtitle);
         Assert.Equal(MediaTagListSide.Left, booru.TagListSide);
         Assert.Equal(300, booru.TagListWidth);
+        Assert.Equal(12, booru.TileGap);
         Assert.Equal(MediaTileSize.Small, booru.TileSize);
         Assert.True(booru.Caption.HasFlag(MediaTileCaption.TagCount));
         Assert.False(booru.Caption.HasFlag(MediaTileCaption.Name));
@@ -56,6 +59,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         MediaPageLayout grid = MediaPageLayout.For(MediaLayoutPreset.GridWithSidebar, own with { Panel = false });
         Assert.False(grid.TagList || grid.FilterChips || grid.StatusLine || grid.Subtitle);
         Assert.Equal(MediaTileCaption.None, grid.Caption);
+        Assert.Equal(12, grid.TileGap);
         Assert.True(grid.Panel);
         Assert.Equal((MediaPanelSide.Right, MeowChan.Config.MediaPanelWidthDefault), (grid.PanelSide, grid.PanelWidth));
         // Reset takes the default width back too.
@@ -75,6 +79,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Null((MediaPageLayout.Standard with { Subtitle = false }).MatchingPreset);
         // The Standard preset preserves the user's panel preference; only the blocks that the preset owns are compared.
         Assert.Equal(MediaLayoutPreset.Standard, (MediaPageLayout.Standard with { Panel = false }).MatchingPreset);
+        Assert.Equal(MediaLayoutPreset.Standard, (MediaPageLayout.Standard with { TileGap = 20 }).MatchingPreset); // presets preserve the person's gap
         Assert.Null((MediaPageLayout.For(MediaLayoutPreset.BooruView, MediaPageLayout.Standard) with { TileSize = MediaTileSize.Large }).MatchingPreset);
     }
 
@@ -85,9 +90,11 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Equal(180, (MediaPageLayout.Standard with { TagListWidth = -50 }).Normalized().TagListWidth);
         Assert.Equal(480, (MediaPageLayout.Standard with { TagListWidth = int.MaxValue }).Normalized().TagListWidth);
         Assert.Equal(333, (MediaPageLayout.Standard with { TagListWidth = 333 }).Normalized().TagListWidth);
-        MediaPageLayout broken = MediaPageLayout.Standard with { TagListSide = (MediaTagListSide)9, TileSize = (MediaTileSize)7, Caption = (MediaTileCaption)255 };
+        MediaPageLayout broken = MediaPageLayout.Standard with { TagListSide = (MediaTagListSide)9, TileSize = (MediaTileSize)7, Caption = (MediaTileCaption)255, TileGap = 999 };
         MediaPageLayout fixedUp = broken.Normalized();
-        Assert.Equal((MediaTagListSide.Left, MediaTileSize.Medium, MediaTileCaption.All), (fixedUp.TagListSide, fixedUp.TileSize, fixedUp.Caption));
+        Assert.Equal((MediaTagListSide.Left, MediaTileSize.Medium, MediaTileCaption.Default, Config.MediaTileGapMaximum),
+            (fixedUp.TagListSide, fixedUp.TileSize, fixedUp.Caption, fixedUp.TileGap));
+        Assert.Equal(Config.MediaTileGapMinimum, (MediaPageLayout.Standard with { TileGap = -1 }).Normalized().TileGap);
     }
 
     // ---- The saved text ----
@@ -100,6 +107,8 @@ public sealed class MediaPageLayoutTests : IDisposable
         yield return new MediaPageLayout { TagList = true, TagListSide = MediaTagListSide.Right, TagListWidth = 480, FilterChips = false, StatusLine = true,
             Subtitle = false, Caption = MediaTileCaption.Name | MediaTileCaption.Source, TileSize = MediaTileSize.Large };
         yield return new MediaPageLayout { TagListWidth = 180, Caption = MediaTileCaption.QueueMark };
+        yield return MediaPageLayout.Standard with { TileGap = 0, Caption = MediaTileCaption.Name };
+        yield return MediaPageLayout.Standard with { TileGap = 32, Caption = MediaTileCaption.All & ~MediaTileCaption.Details };
     }
 
     public static IEnumerable<object[]> LayoutIndexes() => LayoutSamples().Select((_, i) => new object[] { i });
@@ -146,15 +155,20 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.False(read.FilterChips);
         Assert.True(read.StatusLine);                 // "banana": the standard for that part
         Assert.False(read.Subtitle);
-        Assert.Equal(MediaTileCaption.All, read.Caption); // one unknown part damages the whole value
+        Assert.Equal(MediaTileCaption.Default, read.Caption); // one unknown part damages the whole value
         Assert.Equal(MediaTileSize.Large, read.TileSize);
         Assert.True(read.TagList);
         MediaPageLayout narrow = MediaPageLayout.Parse("width=3", tagList: false);
         Assert.Equal(180, narrow.TagListWidth);
         Assert.Equal(MediaTileCaption.None, MediaPageLayout.Parse("caption=none", false).Caption);
+        Assert.Equal(MediaTileCaption.Default, MediaPageLayout.Parse("caption=name,tags,queue,source", false).Caption); // old profiles keep the dense default
         Assert.Equal(MediaTileCaption.TagCount | MediaTileCaption.QueueMark, MediaPageLayout.Parse(" CAPTION = Tags , QUEUE ;", false).Caption);
+        Assert.Equal(MediaTileCaption.All, MediaPageLayout.Parse("caption=name,tags,queue,source,details", false).Caption);
         // Later entries of a key win; keys and values ignore case.
         Assert.Equal(MediaTileSize.Small, MediaPageLayout.Parse("SIZE=l;size=S", false).TileSize);
+        Assert.Equal(Config.MediaTileGapMinimum, MediaPageLayout.Parse("gap=-4", false).TileGap);
+        Assert.Equal(Config.MediaTileGapMaximum, MediaPageLayout.Parse("gap=999", false).TileGap);
+        Assert.Equal(12, MediaPageLayout.Parse("gap=12", false).TileGap);
     }
 
     [Fact]
@@ -224,29 +238,35 @@ public sealed class MediaPageLayoutTests : IDisposable
     // ---- The tile measures ----
 
     [Fact]
-    public void TheMediumTileWithEveryPartBudgetsBothInsets()
+    public void TheMediumTileWithTheDenseDefaultBudgetsBothInsets()
     {
         MediaTileAppearance standard = MediaTileMetrics.Standard;
-        // Padding audit (Opus, item 3): 8 DIP on every side adds 4 DIP to the cell's previous height.
-        Assert.Equal((190d, 230d, 120d), (standard.CellWidth, standard.CellHeight, standard.PreviewHeight));
+        // UIX-13: half of the 8-DIP gap on each side; the filling grid turns this into an exact 8-DIP visual gap.
+        Assert.Equal((190d, 182d, 120d), (standard.CellWidth, standard.CellHeight, standard.PreviewHeight));
         Assert.Equal(MediaLibraryTileView.TileHeight, standard.CellHeight);
         Assert.Equal(MediaTilePanel.CellWidth, standard.CellWidth);
-        Assert.Equal(174d, standard.PictureWidth);
+        Assert.Equal(182d, standard.PictureWidth);
+        Assert.Equal(8d, standard.Gap);
     }
 
     [Fact]
     public void TheTileSizesGrowAndALeftOutLineGivesItsRoomBack()
     {
-        MediaTileAppearance small = MediaTileMetrics.For(MediaTileSize.Small, MediaTileCaption.All), medium = MediaTileMetrics.Standard, large = MediaTileMetrics.For(MediaTileSize.Large, MediaTileCaption.All);
+        MediaTileAppearance small = MediaTileMetrics.For(MediaTileSize.Small, MediaTileCaption.All), medium = MediaTileMetrics.Standard,
+            large = MediaTileMetrics.For(MediaTileSize.Large, MediaTileCaption.All), full = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All);
         Assert.True(small.CellWidth < medium.CellWidth && medium.CellWidth < large.CellWidth);
-        Assert.True(small.CellHeight < medium.CellHeight && medium.CellHeight < large.CellHeight);
+        Assert.True(small.CellHeight < full.CellHeight && full.CellHeight < large.CellHeight);
         Assert.True(small.PreviewHeight < medium.PreviewHeight && medium.PreviewHeight < large.PreviewHeight);
         MediaTileAppearance noName = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All & ~MediaTileCaption.Name);
         MediaTileAppearance noSource = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All & ~MediaTileCaption.Source);
+        MediaTileAppearance noDetails = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All & ~MediaTileCaption.Details);
         MediaTileAppearance bare = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.None);
-        Assert.Equal(medium.CellHeight - MediaTileMetrics.NameLine, noName.CellHeight);
-        Assert.Equal(medium.CellHeight - MediaTileMetrics.SourceLine, noSource.CellHeight);
-        Assert.Equal(medium.CellHeight - MediaTileMetrics.NameLine - MediaTileMetrics.SourceLine, bare.CellHeight);
+        Assert.Equal(full.CellHeight - MediaTileMetrics.NameLine, noName.CellHeight);
+        Assert.Equal(full.CellHeight - MediaTileMetrics.SourceLine, noSource.CellHeight);
+        Assert.Equal(full.CellHeight - MediaTileMetrics.DetailsLine, noDetails.CellHeight);
+        Assert.Equal(full.CellHeight - MediaTileMetrics.NameLine - MediaTileMetrics.SourceLine - MediaTileMetrics.DetailsLine, bare.CellHeight);
+        Assert.Equal(full.CellHeight + 4, MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All, 12).CellHeight);
+        Assert.Equal(full.PictureWidth - 4, MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All, 12).PictureWidth);
         // The corner marks do not change the cell: the tag count and the queue mark sit on the picture.
         Assert.Equal(medium.CellHeight, MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.Name | MediaTileCaption.Source).CellHeight);
         Assert.True(medium.Shows(MediaTileCaption.TagCount) && !bare.Shows(MediaTileCaption.TagCount));
@@ -285,7 +305,7 @@ public sealed class MediaPageLayoutTests : IDisposable
     {
         using TempDirectory directory = new();
         MediaPageLayout layout = new() { TagList = true, TagListSide = MediaTagListSide.Right, TagListWidth = 411, FilterChips = false, Subtitle = false,
-            Caption = MediaTileCaption.TagCount, TileSize = MediaTileSize.Large };
+            Caption = MediaTileCaption.TagCount, TileSize = MediaTileSize.Large, TileGap = 14 };
         new Config { MediaLayout = layout.Format(), MediaBooruMode = layout.TagList, BooruCatalogLimitMiB = 17 }.SaveConfig(directory.Path);
         Config loaded = Config.LoadConfig(directory.Path);
         Assert.Equal(ProfileOrigin.ExistingValid, loaded.Origin);
@@ -323,7 +343,7 @@ public sealed class MediaPageLayoutTests : IDisposable
     [Fact]
     public void TheSettingsExportCarriesTheLayoutAndAnImportKeepsIt()
     {
-        MediaPageLayout layout = MediaPageLayout.For(MediaLayoutPreset.BooruView, MediaPageLayout.Standard) with { TagListWidth = 222 };
+        MediaPageLayout layout = MediaPageLayout.For(MediaLayoutPreset.BooruView, MediaPageLayout.Standard) with { TagListWidth = 222, TileGap = 18 };
         Config source = new() { MediaLayout = layout.Format(), MediaBooruMode = layout.TagList };
         JsonObject export = SettingsTransfer.Export(source, "1.1.0");
         Assert.Equal(layout.Format(), export[nameof(Config.MediaLayout)]!.GetValue<string>());
@@ -341,31 +361,46 @@ public sealed class MediaPageLayoutTests : IDisposable
     {
         LayoutMenuModel rows = MediaLayoutMenu.Rows(MediaPageLayout.Standard);
         ContextMenuModel model = LayoutMenuBuilder.ToContextMenu(rows, _ => { }, MediaLayoutMenu.MenuName).ToModel();
-        string[] ids = model.Entries.Select(entry => entry.Id).ToArray();
+        // The group headings are notes (no id a person can choose): the choosable entries are the interactive rows.
+        string[] ids = model.Entries.Where(entry => entry.Kind != ContextMenuEntryKind.Note).Select(entry => entry.Id).ToArray();
         Assert.Equal(
         [
             MediaLayoutMenu.TagListId, MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId,
             MediaLayoutMenu.PanelId, MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId,
             MediaLayoutMenu.ChipsId, MediaLayoutMenu.StatusId, MediaLayoutMenu.SubtitleId,
-            MediaLayoutMenu.CaptionNameId, MediaLayoutMenu.CaptionTagsId, MediaLayoutMenu.CaptionQueueId, MediaLayoutMenu.CaptionSourceId,
+            MediaLayoutMenu.CaptionNameId, MediaLayoutMenu.CaptionTagsId, MediaLayoutMenu.CaptionQueueId, MediaLayoutMenu.CaptionSourceId, MediaLayoutMenu.CaptionDetailsId,
             MediaLayoutMenu.SizeSmallId, MediaLayoutMenu.SizeMediumId, MediaLayoutMenu.SizeLargeId,
             MediaLayoutMenu.PresetStandardId, MediaLayoutMenu.PresetBooruId, MediaLayoutMenu.PresetGridSidebarId, MediaLayoutMenu.ResetId
         ], ids);
-        // The flyout reads the same rows: the interactive ones are the context menu's entries, in order, without a title line.
+        // The flyout reads the same rows: the interactive ones are the context menu's entries, in order. The menu is titled and each group names itself.
         Assert.Equal(ids, rows.Interactive.Select(row => row.Id).ToArray());
-        Assert.Equal(string.Empty, rows.Title);
+        Assert.Equal(MediaLayoutMenu.MenuName, rows.Title);
+        Assert.Equal(5, rows.Rows.Count(row => row.Kind == LayoutMenuRowKind.Note && row.Label.Length > 0));
         Assert.Empty(model.OversizedSections);
-        Assert.Equal(7, model.Sections.Count);
-        // The state of today's page: tag list off, left side, all rows and captions on, medium tiles, Standard preset.
+        Assert.Equal(8, model.Sections.Count); // the title, then the seven groups
+        // The dense default: tag list off, left side, page rows on, extra tile rows off, medium tiles, Standard preset.
         Dictionary<string, bool> checkedState = model.Entries.ToDictionary(entry => entry.Id, entry => entry.Checked);
         Assert.False(checkedState[MediaLayoutMenu.TagListId]);
         Assert.True(checkedState[MediaLayoutMenu.SideLeftId] && !checkedState[MediaLayoutMenu.SideRightId]);
         Assert.True(checkedState[MediaLayoutMenu.ChipsId] && checkedState[MediaLayoutMenu.StatusId] && checkedState[MediaLayoutMenu.SubtitleId]);
-        Assert.True(checkedState[MediaLayoutMenu.CaptionNameId] && checkedState[MediaLayoutMenu.CaptionTagsId] && checkedState[MediaLayoutMenu.CaptionQueueId] && checkedState[MediaLayoutMenu.CaptionSourceId]);
+        Assert.True(checkedState[MediaLayoutMenu.CaptionNameId] && checkedState[MediaLayoutMenu.CaptionTagsId] && checkedState[MediaLayoutMenu.CaptionQueueId]
+            && checkedState[MediaLayoutMenu.CaptionSourceId] && !checkedState[MediaLayoutMenu.CaptionDetailsId]);
         Assert.True(checkedState[MediaLayoutMenu.SizeMediumId] && !checkedState[MediaLayoutMenu.SizeSmallId] && !checkedState[MediaLayoutMenu.SizeLargeId]);
         Assert.True(checkedState[MediaLayoutMenu.PresetStandardId] && !checkedState[MediaLayoutMenu.PresetBooruId] && !checkedState[MediaLayoutMenu.PresetGridSidebarId]);
-        Assert.All(model.Entries, entry => Assert.True(entry.Available && entry.Label.Length > 0 && entry.Label != entry.Id, entry.Id));
-        Assert.All(rows.Interactive, row => Assert.True(row.Enabled && row.DisabledReason == null, row.Id));
+        Assert.All(model.Entries.Where(entry => entry.Kind != ContextMenuEntryKind.Note && entry.Id is not (MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)),
+            entry => Assert.True(entry.Available && entry.Label.Length > 0 && entry.Label != entry.Id, entry.Id));
+        // The tag list is off: its side has no meaning yet and says why; the media panel is on, so its side is a choice.
+        Assert.All(new[] { MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId }, id =>
+            Assert.False(string.IsNullOrEmpty(rows.Find(id)!.DisabledReason) || rows.Find(id)!.Enabled, id));
+        Assert.All(rows.Interactive.Where(row => row.Id is not (MediaLayoutMenu.SideLeftId or MediaLayoutMenu.SideRightId)),
+            row => Assert.True(row.Enabled && row.DisabledReason == null, row.Id));
+        // With both bars on, every row is a choice.
+        Assert.All(MediaLayoutMenu.Rows(MediaPageLayout.Standard with { TagList = true, Panel = true }).Interactive,
+            row => Assert.True(row.Enabled && row.DisabledReason == null, row.Id));
+        // A side of a bar that is off is disabled with a reason, never silently inert.
+        LayoutMenuModel bothOff = MediaLayoutMenu.Rows(MediaPageLayout.Standard with { TagList = false, Panel = false });
+        Assert.All(new[] { MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId, MediaLayoutMenu.PanelSideLeftId, MediaLayoutMenu.PanelSideRightId },
+            id => Assert.False(bothOff.Find(id)!.Enabled || string.IsNullOrEmpty(bothOff.Find(id)!.DisabledReason), id));
     }
 
     [Fact]
@@ -381,10 +416,11 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.False(next[MediaLayoutMenu.ChipsId].FilterChips);
         Assert.False(next[MediaLayoutMenu.StatusId].StatusLine);
         Assert.False(next[MediaLayoutMenu.SubtitleId].Subtitle);
-        Assert.Equal(MediaTileCaption.All & ~MediaTileCaption.Name, next[MediaLayoutMenu.CaptionNameId].Caption);
-        Assert.Equal(MediaTileCaption.All & ~MediaTileCaption.TagCount, next[MediaLayoutMenu.CaptionTagsId].Caption);
-        Assert.Equal(MediaTileCaption.All & ~MediaTileCaption.QueueMark, next[MediaLayoutMenu.CaptionQueueId].Caption);
-        Assert.Equal(MediaTileCaption.All & ~MediaTileCaption.Source, next[MediaLayoutMenu.CaptionSourceId].Caption);
+        Assert.Equal(MediaTileCaption.Default & ~MediaTileCaption.Name, next[MediaLayoutMenu.CaptionNameId].Caption);
+        Assert.Equal(MediaTileCaption.Default & ~MediaTileCaption.TagCount, next[MediaLayoutMenu.CaptionTagsId].Caption);
+        Assert.Equal(MediaTileCaption.Default & ~MediaTileCaption.QueueMark, next[MediaLayoutMenu.CaptionQueueId].Caption);
+        Assert.Equal(MediaTileCaption.Default & ~MediaTileCaption.Source, next[MediaLayoutMenu.CaptionSourceId].Caption);
+        Assert.Equal(MediaTileCaption.All, next[MediaLayoutMenu.CaptionDetailsId].Caption);
         Assert.Equal(MediaTileSize.Small, next[MediaLayoutMenu.SizeSmallId].TileSize);
         Assert.Equal(MediaTileSize.Large, next[MediaLayoutMenu.SizeLargeId].TileSize);
         Assert.Equal(MediaPageLayout.For(MediaLayoutPreset.BooruView, current), next[MediaLayoutMenu.PresetBooruId]);
@@ -511,7 +547,10 @@ public sealed class MediaPageLayoutTests : IDisposable
     {
         string editor = Read("Desktop/Views/Settings/SettingsEditor.TagQueue.cs"), axaml = Read("Desktop/Views/Settings/SettingsEditor.axaml");
         Assert.Contains("Config.MediaTagListWidthMinimum, Config.MediaTagListWidthMaximum", editor);
-        Assert.Contains("with { TagListWidth = tagListWidth, PanelWidth = panelWidth }", editor);
+        Assert.Contains("TagListWidth = tagListWidth, PanelWidth = panelWidth, TileGap = tileGap", editor);
+        Assert.Contains("MediaTileGapInput, MediaTileGap,", editor);
+        Assert.Contains("x:Name=\"MediaTileGapInput\"", axaml);
+        Assert.Equal((8, 0, 32), (Config.MediaTileGapDefault, Config.MediaTileGapMinimum, Config.MediaTileGapMaximum));
         Assert.Contains("MediaTagListWidthInput, MediaTagListWidth,", editor); // part of the numeric validation list
         Assert.Contains("x:Name=\"MediaTagListWidthInput\"", axaml);
         Assert.True(axaml.IndexOf("MediaTagListTopInput", StringComparison.Ordinal) < axaml.IndexOf("MediaTagListWidthInput", StringComparison.Ordinal));
@@ -594,6 +633,35 @@ public sealed class MediaPageLayoutTests : IDisposable
     }
 
     [Fact]
+    public void AChangedTileGapBoxTakesOnlyTheGapOverAndAnUntouchedBoxKeepsANewerLayoutChoice()
+    {
+        Config live = new() { MediaLayout = (MediaPageLayout.Standard with { TileGap = 8, Caption = MediaTileCaption.Name }).Format() };
+        Config draft = live.Clone();
+        Assert.Equal(8, draft.SettingsBaselineMediaTileGap);
+        draft.MediaLayout = (MediaPageLayout.Parse(draft.MediaLayout, false) with { TileGap = 16 }).Format();
+        live.MediaLayout = (MediaPageLayout.Parse(live.MediaLayout, false) with { TileGap = 12, Caption = MediaTileCaption.All }).Format();
+        live.CopySettingsFieldsFrom(draft);
+        Assert.Equal((16, MediaTileCaption.All), (GapOf(live), MediaPageLayout.Parse(live.MediaLayout, false).Caption));
+
+        Config untouched = live.Clone();
+        untouched.RecheckTimer = 90;
+        live.MediaLayout = (MediaPageLayout.Parse(live.MediaLayout, false) with { TileGap = 24 }).Format();
+        live.CopySettingsFieldsFrom(untouched);
+        Assert.Equal(24, GapOf(live));
+        Assert.Equal(90, live.RecheckTimer);
+    }
+
+    [Fact]
+    public void TheTileGapBaselineIsDraftStateAndNeverSaved()
+    {
+        Config draft = new Config { MediaLayout = (MediaPageLayout.Standard with { TileGap = 12 }).Format() }.Clone();
+        Assert.Equal(12, draft.SettingsBaselineMediaTileGap);
+        Assert.DoesNotContain(nameof(Config.SettingsBaselineMediaTileGap), JsonSerializer.Serialize(draft, ConfigJsonContext.Default.Config));
+    }
+
+    private static int GapOf(Config config) => MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode).TileGap;
+
+    [Fact]
     public void TheEditorKeepsTheLoadedWidthAsBaselineAndTheShellShowsAChangedWidthLive()
     {
         string editor = Read("Desktop/Views/Settings/SettingsEditor.TagQueue.cs"), media = Read("Desktop/Shell/MainWindow.Media.cs"),
@@ -602,8 +670,10 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Contains("if (captureBaseline)", editor); // a section reset loads the defaults into the box but keeps the loaded baseline
         Assert.Contains("_initialMediaTagListWidth = layout.TagListWidth;", editor);
         Assert.Contains("candidate.SettingsBaselineMediaTagListWidth = _initialMediaTagListWidth;", editor);
+        Assert.Contains("candidate.SettingsBaselineMediaTileGap = _initialMediaTileGap;", editor);
         Assert.Contains("frozen.SettingsBaselineMediaTagListWidth = settings.SettingsBaselineMediaTagListWidth;", Read("Desktop/DesktopSessionHost.cs"));
-        Assert.Contains("ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore);", shell);
+        Assert.Contains("frozen.SettingsBaselineMediaTileGap = settings.SettingsBaselineMediaTileGap;", Read("Desktop/DesktopSessionHost.cs"));
+        Assert.Contains("ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore, mediaTileGapBefore);", shell);
         Assert.Contains("if (width != widthBefore) _mediaPage?.ApplySavedTagListWidth(width);", media);
         Assert.Contains("ApplyLayout(_layout with { TagListWidth = width }, save: false);", page);
     }
@@ -614,7 +684,8 @@ public sealed class MediaPageLayoutTests : IDisposable
     [
         "media.tagList", "media.tagList.tip", "settings.limits.mediaTagListTop", "settings.limits.mediaTagListWidth", "settings.limits.mediaTagListWidth.hint", "media.layout.name", "media.layout.tip", "media.layout.menuName",
         "media.layout.side.left", "media.layout.side.right", "media.layout.chips", "media.layout.status", "media.layout.subtitle",
-        "media.layout.caption.name", "media.layout.caption.tags", "media.layout.caption.queue", "media.layout.caption.source",
+        "media.layout.caption.name", "media.layout.caption.tags", "media.layout.caption.queue", "media.layout.caption.source", "media.layout.caption.details",
+        "settings.limits.mediaTileGap", "settings.limits.mediaTileGap.hint",
         "media.layout.size.small", "media.layout.size.medium", "media.layout.size.large",
         "media.layout.preset.standard", "media.layout.preset.booru", "media.layout.preset.gridSidebar", "media.layout.reset", "media.layout.resize"
     ];

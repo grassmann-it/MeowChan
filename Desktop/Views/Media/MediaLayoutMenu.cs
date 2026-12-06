@@ -23,7 +23,8 @@ internal static class MediaLayoutMenu
         PanelId = IdPrefix + "panel", PanelSideLeftId = IdPrefix + "panelSide.left", PanelSideRightId = IdPrefix + "panelSide.right",
         ChipsId = IdPrefix + "chips", StatusId = IdPrefix + "status", SubtitleId = IdPrefix + "subtitle",
         CaptionNameId = IdPrefix + "caption.name", CaptionTagsId = IdPrefix + "caption.tags", CaptionQueueId = IdPrefix + "caption.queue",
-        CaptionSourceId = IdPrefix + "caption.source", SizeSmallId = IdPrefix + "size.small", SizeMediumId = IdPrefix + "size.medium",
+        CaptionSourceId = IdPrefix + "caption.source", CaptionDetailsId = IdPrefix + "caption.details",
+        SizeSmallId = IdPrefix + "size.small", SizeMediumId = IdPrefix + "size.medium",
         SizeLargeId = IdPrefix + "size.large", PresetStandardId = IdPrefix + "preset.standard", PresetBooruId = IdPrefix + "preset.booru",
         PresetGridSidebarId = IdPrefix + "preset.gridSidebar", ResetId = IdPrefix + "reset";
 
@@ -35,7 +36,8 @@ internal static class MediaLayoutMenu
         (CaptionNameId, MediaTileCaption.Name, "type"),
         (CaptionTagsId, MediaTileCaption.TagCount, "tag"),
         (CaptionQueueId, MediaTileCaption.QueueMark, "list"),
-        (CaptionSourceId, MediaTileCaption.Source, "globe")
+        (CaptionSourceId, MediaTileCaption.Source, "globe"),
+        (CaptionDetailsId, MediaTileCaption.Details, "list")
     ];
 
     private static readonly (string Id, string Key, MediaTileSize Size)[] Sizes =
@@ -56,7 +58,7 @@ internal static class MediaLayoutMenu
     internal static string MenuName => Texts.T("media.layout.menuName");
 
     /// <summary>
-    /// The menu for the layout as it is now. It has no title line (the button and the menu's name say what it edits). <paramref name="panelHint"/> is what
+    /// The menu for the layout as it is now. Its title is the menu's name; the groups (sidebars, rows above the grid, cards, grid, ready-made layouts) carry headings. <paramref name="panelHint"/> is what
     /// the media panel's row says while the panel is chosen but hidden by the page width (the tooltip of the row).
     /// </summary>
     internal static LayoutMenuModel Rows(MediaPageLayout current, string? panelHint = null)
@@ -68,32 +70,42 @@ internal static class MediaLayoutMenu
             rows.Add(new(LayoutMenuRowKind.Toggle, id, label) { Checked = on, IconKey = icon });
         void Choice(string group, string id, string label, bool on) => rows.Add(new(LayoutMenuRowKind.Choice, id, label) { Checked = on, Group = group });
         void Separator() => rows.Add(new(LayoutMenuRowKind.Separator, IdPrefix + "separator." + rows.Count, string.Empty));
+        // A section names itself (like the gallery's menu): a heading line at the top of each group of rows.
+        void Heading(string key) => rows.Add(new(LayoutMenuRowKind.Note, IdPrefix + "heading." + rows.Count, Texts.T(key)));
+        // The placement of a side bar means nothing while its bar is off: the radios say so instead of silently doing nothing.
+        void Side(string group, string id, string label, bool on, bool barShown, string reasonKey) =>
+            rows.Add(new(LayoutMenuRowKind.Choice, id, label) { Checked = on, Group = group, DisabledReason = barShown ? null : Texts.T(reasonKey) });
 
-        Toggle(TagListId, Texts.T("media.tagList"), now.TagList, now.TagListSide == MediaTagListSide.Left ? "panel-left" : "panel-right");
-        Choice(SideGroup, SideLeftId, Texts.T("media.layout.side.left"), now.TagListSide == MediaTagListSide.Left);
-        Choice(SideGroup, SideRightId, Texts.T("media.layout.side.right"), now.TagListSide == MediaTagListSide.Right);
+        Heading("media.layout.group.sidebars");
+        Toggle(TagListId, Texts.T("media.tagList"), now.TagList, "tag");
+        Side(SideGroup, SideLeftId, Texts.T("media.layout.side.left"), now.TagListSide == MediaTagListSide.Left, now.TagList, "media.layout.side.needsTagList");
+        Side(SideGroup, SideRightId, Texts.T("media.layout.side.right"), now.TagListSide == MediaTagListSide.Right, now.TagList, "media.layout.side.needsTagList");
         Separator();
         rows.Add(new(LayoutMenuRowKind.Toggle, PanelId, Texts.T("media.layout.panel"))
         {
             Checked = now.Panel, Hint = now.Panel ? panelHint : null, CommandId = MediaPanelKeys.ToggleCommandId,
             IconKey = now.PanelSide == MediaPanelSide.Left ? "panel-left" : "panel-right"
         });
-        Choice(PanelSideGroup, PanelSideLeftId, Texts.T("media.layout.panelSide.left"), now.PanelSide == MediaPanelSide.Left);
-        Choice(PanelSideGroup, PanelSideRightId, Texts.T("media.layout.panelSide.right"), now.PanelSide == MediaPanelSide.Right);
+        Side(PanelSideGroup, PanelSideLeftId, Texts.T("media.layout.panelSide.left"), now.PanelSide == MediaPanelSide.Left, now.Panel, "media.layout.panelSide.needsPanel");
+        Side(PanelSideGroup, PanelSideRightId, Texts.T("media.layout.panelSide.right"), now.PanelSide == MediaPanelSide.Right, now.Panel, "media.layout.panelSide.needsPanel");
         Separator();
+        Heading("media.layout.group.meta");
         Toggle(ChipsId, Texts.T(ChipsId), now.FilterChips, "filter");
         Toggle(StatusId, Texts.T(StatusId), now.StatusLine, "info");
         Toggle(SubtitleId, Texts.T(SubtitleId), now.Subtitle, "file-text");
         Separator();
+        Heading("media.layout.group.cards");
         foreach ((string id, MediaTileCaption part, string icon) in Captions) Toggle(id, Texts.T(id), now.Caption.HasFlag(part), icon);
         Separator();
+        Heading("media.layout.group.grid");
         foreach ((string id, string key, MediaTileSize size) in Sizes) Choice(SizeGroup, id, Texts.T(key), now.TileSize == size);
         Separator();
+        Heading("media.layout.group.presets");
         MediaLayoutPreset? matching = now.MatchingPreset;
         foreach ((string id, string key, MediaLayoutPreset preset) in Presets) Choice(PresetGroup, id, Texts.T(key), matching == preset);
         Separator();
         rows.Add(new(LayoutMenuRowKind.Action, ResetId, Texts.T(ResetId)) { Hint = Texts.T("media.layout.resetHelp"), IconKey = "rotate-ccw" });
-        return new LayoutMenuModel(string.Empty, rows);
+        return new LayoutMenuModel(MenuName, rows);
     }
 
     /// <summary>The layout the row <paramref name="rowId"/> asks for, computed from <paramref name="current"/>; null for an unknown row.</summary>

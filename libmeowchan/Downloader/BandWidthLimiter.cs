@@ -12,7 +12,7 @@ using Serilog;
 /// the shared budget instead of costing every chunk a timer of at least one
 /// millisecond. Once a chunk would exceed that burst, it waits until the complete
 /// debt is paid, so the configured rate holds over any interval except for at most
-/// one burst.
+/// one burst. A rate of zero disables throttling and discards any unpaid debt.
 /// </summary>
 public class BandwidthLimiter
 {
@@ -65,9 +65,9 @@ public class BandwidthLimiter
 
     public BandwidthLimiter(long maxBytesPerSecond, TimeProvider? timeProvider = null, ILogger? logger = null)
     {
-        if (maxBytesPerSecond <= 0)
+        if (maxBytesPerSecond < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(maxBytesPerSecond), "Max bytes per second must be greater than zero.");
+            throw new ArgumentOutOfRangeException(nameof(maxBytesPerSecond), "Max bytes per second must be nonnegative; zero means unlimited.");
         }
 
         _maxBytesPerSecond = maxBytesPerSecond;
@@ -79,9 +79,9 @@ public class BandwidthLimiter
 
     public void UpdateMaxBytesPerSecond(long newMax)
     {
-        if (newMax <= 0)
+        if (newMax < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(newMax), "Max bytes per second must be greater than zero.");
+            throw new ArgumentOutOfRangeException(nameof(newMax), "Max bytes per second must be nonnegative; zero means unlimited.");
         }
 
         TaskCompletionSource changed;
@@ -90,6 +90,7 @@ public class BandwidthLimiter
         {
             AccountElapsedBudgetLocked();
             previousMax = Interlocked.Exchange(ref _maxBytesPerSecond, newMax);
+            if (newMax == 0) _outstandingBytes = 0;
             changed = _budgetChanged;
             _budgetChanged = CreateCompletionSource();
         }
@@ -106,13 +107,15 @@ public class BandwidthLimiter
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        if (bytesDownloaded == 0)
+        // Unlimited chunks do not acquire a turn, consult the clock, or accrue debt.
+        if (bytesDownloaded == 0 || MaxBytesPerSecond == 0)
         {
             return;
         }
 
         lock (_budgetLock)
         {
+            if (_maxBytesPerSecond == 0) return;
             AccountElapsedBudgetLocked();
             // Fast path: nobody waits and the debt stays within one burst. The bytes
             // are charged immediately and paid by elapsed time or by the next waiter.
@@ -146,6 +149,7 @@ public class BandwidthLimiter
             cancellationToken.ThrowIfCancellationRequested();
             lock (_budgetLock)
             {
+                if (_maxBytesPerSecond == 0) return;
                 AccountElapsedBudgetLocked();
                 _outstandingBytes += bytesDownloaded;
                 // The turn preserved arrival order. If the debt now fits the burst,

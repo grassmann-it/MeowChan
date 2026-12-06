@@ -92,6 +92,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         if (_workStateAccess is { } access) access.DirtyResourceBudget = config.DirtyResourceBudget;
         // One profile per process: every session policy without its own value follows this profile's setting (P-075).
         MeowChan.Http.RequestPolicyState.DefaultRecoveryQuietPeriod = TimeSpan.FromSeconds(config.HostRecoverySeconds);
+        MeowChan.Http.HttpDeadlineSettings.Current = config.GetHttpDeadlines();
         if (_backgroundWork.SetEnabled(config.BackgroundProfileEnabled)) ApplyBackgroundWork();
         ApplyPhotoHashSettings(config);
     }
@@ -124,7 +125,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             catchUpRescan = !_backgroundWork.DeferBackgroundWork && _folderSourceRescanPending;
             if (catchUpRescan) _folderSourceRescanPending = false;
         }
-        if (_backgroundWork.DeferBackgroundWork) DeferPhotoBackground();
+        OnPhotoBackgroundPolicyChanged();
         if (catchUpRescan) _ = Task.Run(RescanAllFolderSourcesOnTimerAsync);
     }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;
@@ -135,6 +136,16 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     internal IReadOnlyList<ThreadWorkSnapshot> GetThreadWorkSnapshots() => _registry.GetWorkSnapshots();
     internal VideoDecodingSession VideoDecoding { get; }
     public string ProfileDirectory => _profileLease.ProfileDirectory;
+
+    internal void EnableProfileActivation(Func<CancellationToken, Task<bool>> activate) => _profileLease.RunExclusive(() =>
+    {
+#pragma warning disable CA2000 // The lease's Closing event owns the listener and closes it before the OS lock is released.
+        if (ProfileActivation.TryListen(ProfileDirectory, activate) is { } listener)
+            _profileLease.Closing += listener.Dispose;
+#pragma warning restore CA2000
+        return true;
+    });
+
     public DesktopSessionState State => _state;
     public string? StartupError => Volatile.Read(ref _startupError);
     public event Action? StateChanged;
@@ -215,8 +226,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue.DeferLegacyTargetChecks = true;
             queue.SessionVerifiedOriginalHours = Config.SessionVerifiedMediaHours;
             queue.UpdateConcurrencyLimits(Config.MaxParallelDownloads, Config.ParallelDownloadsSafetyLimit, Config.ParallelDownloadsPerSource);
+            queue.SetDownloadRetryPolicy(Config.GetDownloadRetryPolicy());
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
+            Config.TargetGateLimitOptions targetGate = Config.GetTargetGateLimitOptions().Clamped();
+            queue.UpdateTargetGateLimits(TimeSpan.FromSeconds(targetGate.RecheckSeconds), targetGate.MaximumTargets);
             ApplyPrivateTagLimits();
             ApplyStoreLimits();
             queue.PrivateTagLimits = _privateTagLimits;
@@ -405,8 +419,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token).ConfigureAwait(false);
             // Startup ownership is still held. An interrupted transfer must not be
             // bypassed by restarting the ordinary producer/queue epoch.
-            await ResolveInterruptedTransfersAsync(_startupCancellation.Token).ConfigureAwait(false);
-            await _content.Catalog.EnsureNativeMediaRecoveryClearAsync(_startupCancellation.Token).ConfigureAwait(false);
+            using (_downloadQueue.MeasureVerificationReads())
+            {
+                await ResolveInterruptedTransfersAsync(_startupCancellation.Token).ConfigureAwait(false);
+                await _content.Catalog.EnsureNativeMediaRecoveryClearAsync(_startupCancellation.Token).ConfigureAwait(false);
+            }
             await PrepareStorageRelocationAsync(_profileStartupAdmission
                 ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token).ConfigureAwait(false);
             // Thread marks belong to the readable archive, not plugin/registry readiness. Read only
@@ -800,14 +817,17 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         frozen.SettingsBaselineDownloadPath = settings.SettingsBaselineDownloadPath;
         frozen.PendingDownloadRootBinding = settings.PendingDownloadRootBinding;
         frozen.SettingsBaselineReadingFontSize = settings.SettingsBaselineReadingFontSize;
+        frozen.SettingsBaselinePersonalAppearance = settings.SettingsBaselinePersonalAppearance;
         frozen.SettingsBaselineReaderColorScheme = settings.SettingsBaselineReaderColorScheme;
         frozen.SettingsBaselineTheme = settings.SettingsBaselineTheme;
+        frozen.PendingThemePack = settings.PendingThemePack;
         frozen.SettingsBaselineWorkspaceMode = settings.SettingsBaselineWorkspaceMode;
         frozen.SettingsBaselineVideoVolume = settings.SettingsBaselineVideoVolume;
         frozen.SettingsBaselineGalleryPlayback = settings.SettingsBaselineGalleryPlayback;
         frozen.SettingsBaselineGalleryFilmstrip = settings.SettingsBaselineGalleryFilmstrip;
         frozen.SettingsBaselineMediaTagListWidth = settings.SettingsBaselineMediaTagListWidth;
         frozen.SettingsBaselineMediaPanelWidth = settings.SettingsBaselineMediaPanelWidth;
+        frozen.SettingsBaselineMediaTileGap = settings.SettingsBaselineMediaTileGap;
         frozen.GalleryLayoutResetRequested = settings.GalleryLayoutResetRequested;
         frozen.SettingsBaselineProfiles = settings.SettingsBaselineProfiles?.ToDictionary(
             pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
@@ -835,6 +855,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             Config candidate = Config.Clone();
             candidate.CopySettingsFieldsFrom(settings);
             candidate.MergeThemeSettings(Config, settings.SettingsBaselineTheme);
+            candidate.PendingThemePack = settings.PendingThemePack;
             // Use the settings check's evidence even if the mount changes before the write.
             // A direct path change can only establish a binding for a directory that exists now.
             if (settings.PendingDownloadRootBinding is { } verifiedRoot)
@@ -855,6 +876,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 MaxParallelDownloads = candidate.MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = candidate.ParallelDownloadsSafetyLimit,
                 ParallelDownloadsPerSource = candidate.ParallelDownloadsPerSource,
+                DownloadAttemptsPerFile = candidate.DownloadAttemptsPerFile,
+                DownloadFirstRetryMinutes = candidate.DownloadFirstRetryMinutes,
+                DownloadLaterRetryMinutes = candidate.DownloadLaterRetryMinutes,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit,
@@ -877,7 +901,10 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             readingFilesCleanedUp = candidate.TryCleanUpReadingPositionAfterOptOut();
             Commands.ShortcutService.Publish(Config.ShortcutBindings);
             _downloadQueue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
+            Config.TargetGateLimitOptions targetGate = Config.GetTargetGateLimitOptions().Clamped();
+            _downloadQueue.UpdateTargetGateLimits(TimeSpan.FromSeconds(targetGate.RecheckSeconds), targetGate.MaximumTargets);
             ApplyBooruCatalogLimit();
+            ApplyBooruWatcherInterval();
             ApplyOperatingLimits(candidate);
             ApplyPrivateTagLimits();
             ApplyStoreLimits();
@@ -928,6 +955,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 MaxParallelDownloads = candidate.MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = candidate.ParallelDownloadsSafetyLimit,
                 ParallelDownloadsPerSource = candidate.ParallelDownloadsPerSource,
+                DownloadAttemptsPerFile = candidate.DownloadAttemptsPerFile,
+                DownloadFirstRetryMinutes = candidate.DownloadFirstRetryMinutes,
+                DownloadLaterRetryMinutes = candidate.DownloadLaterRetryMinutes,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit, () =>

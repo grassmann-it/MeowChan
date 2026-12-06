@@ -57,6 +57,7 @@ internal static partial class PrivateTagBarChecks
             Texts.SetLanguage("en");
             await FilterJourneyAsync(owner);
             await ManagerJourneyAsync(owner);
+            await LargeReaderManagerJourneyAsync(owner);
         }
         finally
         {
@@ -97,7 +98,10 @@ internal static partial class PrivateTagBarChecks
         internal static string Label(Control control) => control is Button { Content: StackPanel removable } ? MeowChan.Desktop.Controls.WorkspaceChips.RemovableName(removable) ?? ""
             : control is Button { Content: TextBlock text } ? text.Text ?? ""
             : control is Button button ? button.Content?.ToString() ?? "" : control is TextBlock block ? block.Text ?? "" : "";
-        internal string[] Chips() => C<WrapPanel>("ReaderTagChips").Children.OfType<Button>().Select(Label).ToArray();
+        // r15 tag bar v2: a chip is a joined pill (StackPanel: text half that filters, cross half that removes).
+        internal Button[] ChipTexts() => C<WrapPanel>("ReaderTagChips").Children.OfType<StackPanel>().Select(host => host.Children.OfType<Button>().First()).ToArray();
+        internal Button[] RemoveButtons() => C<WrapPanel>("ReaderTagChips").Children.OfType<StackPanel>().Select(host => host.Children.OfType<Button>().Last()).ToArray();
+        internal string[] Chips() => ChipTexts().Select(Label).ToArray();
         internal Button[] Suggestions() => C<WrapPanel>("ReaderTagSuggestions").Children.OfType<Button>().ToArray();
         internal async Task SettleAsync()
         {
@@ -228,10 +232,10 @@ internal static partial class PrivateTagBarChecks
         Require(f.Stored().Revision == before && f.Chips().Length == 2, "Invalid name changed the store.");
         Require(!status.Text!.Contains("bad", StringComparison.Ordinal), "Rejected input was echoed.");
 
-        Button rpt = f.C<WrapPanel>("ReaderTagChips").Children.OfType<Button>().First();
+        Button rpt = f.RemoveButtons().First();
         f.Click(rpt);
         await f.SettleAsync();
-        Require(f.Chips().SequenceEqual(new[] { "my_tag" }) && Equals(open.Content, "Tags (1)"), "Chip click did not remove the tag.");
+        Require(f.Chips().SequenceEqual(new[] { "my_tag" }) && Equals(open.Content, "Tags (1)"), "The cross did not remove the tag.");
         Require(f.Suggestions().Select(Fixture.Label).SequenceEqual(new[] { "+ /rpt/", "+ /sdg/" }), "Removed tag must be suggested again.");
         Require(f.Stored().Tags.Count == 2, "Removing an assignment must keep the tag itself.");
 
@@ -447,7 +451,7 @@ internal static partial class PrivateTagBarChecks
         Require(f.Stored().Tags.Count == tags + 1 && f.Stored().TagsOf(Plain).Any(tag => tag.Name.Display == "silver_hair"),
             "Choosing a source tag must create exactly one own tag on the thread.");
         // Leave the thread and the vocabulary as the journey expects them.
-        for (int round = 0; round < 5 && f.C<WrapPanel>("ReaderTagChips").Children.OfType<Button>().FirstOrDefault() is { } chip; round++)
+        for (int round = 0; round < 5 && f.RemoveButtons().FirstOrDefault() is { } chip; round++)
         {
             f.Click(chip);
             await f.SettleAsync();

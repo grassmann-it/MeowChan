@@ -1,13 +1,10 @@
 using System;
 using System.Linq;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.LogicalTree;
-using Avalonia.Media;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -17,28 +14,23 @@ internal enum GallerySidePanelSegment { Post, Tags }
 
 /// <summary>
 /// The gallery side panel shows the medium counter and the Post and Tags switches on one row with the close button.
-/// Below the header, only the content slot for <see cref="Segment"/> is visible.
-/// A 6-dip grip on the left edge drags the width (<see cref="Config.GalleryPanelWidthMinimum"/>–<see cref="Config.GalleryPanelWidthMaximum"/>).
-/// The host only shows state and raises requests: which segment may be shown, what closing does and where the width is kept is
-/// the viewer's (GalleryViewer.SidePanel.cs). Focus order: segment, content, close.
+/// Below the header, only the content slot for <see cref="Segment"/> is visible. The host (GalleryViewer.SidePanel.cs) owns
+/// the panel's width and its <see cref="Avalonia.Controls.GridSplitter"/> handle; this control only renders the segments and content.
+/// The host only shows state and raises requests: which segment may be shown and what closing does is the viewer's.
+/// Focus order: segment, content, close.
 /// </summary>
 internal sealed class GallerySidePanel : MediaSidebarHeader
 {
     /// <summary>The key of the preferred width in the layout profile's view preferences.</summary>
     internal const string WidthPreferenceKey = "gallery.panelWidth";
-    internal const double GripWidth = 6;
-    // The grip lies on the outer edge of the bordered slot (workspace-section, inset 16), not on the content.
+    // The slot's outer edge is the bordered slot (workspace-section, inset 16), not the content.
     private const double SlotInset = WorkspaceMetrics.SectionInset;
     private readonly MediaSidebarTabs _tabs;
     private readonly ContentControl _postSlot;
     private readonly ContentControl _tagSlot;
-    private readonly Border _grip = new() { Name = "GalleryPanelResize", Width = GripWidth, Background = Brushes.Transparent, Focusable = false,
-        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch };
     private GallerySidePanelSegment _shown = GallerySidePanelSegment.Post;
     private bool _tagsAvailable = true;
     private string? _tagsUnavailableReason;
-    private double? _dragStartX;
-    private double _dragStartWidth;
 
     internal GallerySidePanel(PanelCloseButton close)
         : this(close, new MediaSidebarTabs("GalleryPanel"), new MediaPositionPill("GalleryPanelHeaderCounter"),
@@ -52,18 +44,12 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
         _postSlot = postSlot;
         _tagSlot = tagSlot;
         CloseButton = close;
+        // The counter sits against the close button, not floating between it and the segments.
+        position.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right;
         Name = "GallerySidePanel";
         RowDefinitions[1].Height = GridLength.Star;
-        _grip.Margin = new Thickness(-SlotInset, -MediaSidebarHeader.TopInset, 0, -SlotInset);
-        Children.Add(_grip); SetRowSpan(_grip, 2);
         PostButton.Click += (_, _) => OnSegmentClick(GallerySidePanelSegment.Post);
         TagsButton.Click += (_, _) => OnSegmentClick(GallerySidePanelSegment.Tags);
-        _grip.PointerPressed += OnGripPressed;
-        _grip.PointerMoved += OnGripMoved;
-        _grip.PointerReleased += OnGripReleased;
-        _grip.PointerCaptureLost += (_, _) => EndDrag(commit: true);
-        // The resize cursor needs the platform's cursor factory, so it is set once the grip is shown in a window.
-        _grip.AttachedToVisualTree += (_, _) => _grip.Cursor ??= new Cursor(StandardCursorType.SizeWestEast);
         Localize();
         ApplySegment();
     }
@@ -75,15 +61,14 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
 
     internal void ReserveContentInsets()
     {
-        // The slot's presenter clips its children to the slot. Extend the slot itself so it can paint the scroll bar and dock rule.
+        // The slot's presenter clips its children to the slot. Extend the slot itself so it can paint the scroll bar and the bottom-docked thread surface flush with the panel edges.
         _postSlot.Margin = new Thickness(0, 12, -WorkspaceMetrics.PanelScrollGutter, 0);
-        _tagSlot.Margin = new Thickness(-SlotInset, 12, -SlotInset, 0);
+        _tagSlot.Margin = new Thickness(-SlotInset, 12, -SlotInset, -SlotInset);
     }
 
     internal ToggleButton PostButton => _tabs.Post;
     internal ToggleButton TagsButton => _tabs.Tags;
     internal PanelCloseButton CloseButton { get; }
-    internal Control Grip => _grip;
     internal ContentControl PostSlot => _postSlot;
     internal ContentControl TagSlot => _tagSlot;
     internal MediaPositionPill Position { get; }
@@ -107,12 +92,6 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
     /// </summary>
     internal event Action<GallerySidePanelSegment, bool>? SegmentRequested;
 
-    /// <summary>Raised while the grip is dragged, with the clamped width the panel asks for.</summary>
-    internal event Action<double>? WidthDragged;
-
-    /// <summary>Raised once when a drag ends, with the last clamped width (the one to keep).</summary>
-    internal event Action<double>? WidthCommitted;
-
     /// <summary>The Tags segment is offered only when the shown medium can be tagged; the reason is its tooltip otherwise.</summary>
     internal void SetTagsAvailable(bool available, string? reason)
     {
@@ -124,13 +103,7 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
     }
 
     /// <summary>Labels, accessible names and tooltips from the current language and shortcuts.</summary>
-    internal void Localize()
-    {
-        _tabs.Localize(_tagsAvailable ? null : _tagsUnavailableReason);
-        string resize = Texts.T("gallery.panel.resize", Config.GalleryPanelWidthMinimum, Config.GalleryPanelWidthMaximum);
-        ToolTip.SetTip(_grip, resize);
-        AutomationProperties.SetName(_grip, resize);
-    }
+    internal void Localize() => _tabs.Localize(_tagsAvailable ? null : _tagsUnavailableReason);
 
     private void ApplySegment()
     {
@@ -189,9 +162,6 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
         ? Math.Clamp(Math.Round(requested), Config.GalleryPanelWidthMinimum, Config.GalleryPanelWidthMaximum)
         : Config.GalleryPanelWidthDefault;
 
-    /// <summary>The width a drag asks for: the grip is on the left edge of a right-aligned panel, so moving left widens it.</summary>
-    internal static double DragWidth(double startWidth, double startX, double currentX) => ClampWidth(startWidth + startX - currentX);
-
     /// <summary>
     /// The width the panel gets in a viewer of <paramref name="viewerWidth"/>. Docked (from 900 dip) it keeps the wish while the picture
     /// keeps <paramref name="minimumPicture"/>; laid over the picture below 900 dip it keeps that strip of the picture free as far as the
@@ -205,41 +175,5 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
         if (overlayOption) return Math.Min(wish, fit);
         if (narrow) return Math.Min(fit, Math.Clamp(viewerWidth - minimumPicture - 24, Config.GalleryPanelWidthMinimum, wish));
         return Math.Min(wish, Math.Max(0, viewerWidth - minimumPicture - 8));
-    }
-
-    private Control? Slot => Parent as Control;
-
-    private void OnGripPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (!e.GetCurrentPoint(_grip).Properties.IsLeftButtonPressed || Slot is not { } slot) return;
-        _dragStartX = e.GetPosition(null).X;
-        _dragStartWidth = slot.Bounds.Width > 0 ? slot.Bounds.Width : Config.GalleryPanelWidthDefault;
-        e.Pointer.Capture(_grip);
-        e.Handled = true;
-    }
-
-    private void OnGripMoved(object? sender, PointerEventArgs e)
-    {
-        if (_dragStartX is not double start) return;
-        WidthDragged?.Invoke(DragWidth(_dragStartWidth, start, e.GetPosition(null).X));
-        e.Handled = true;
-    }
-
-    private void OnGripReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (_dragStartX is not double start) return;
-        double width = DragWidth(_dragStartWidth, start, e.GetPosition(null).X);
-        _dragStartX = null;
-        e.Pointer.Capture(null);
-        WidthDragged?.Invoke(width);
-        WidthCommitted?.Invoke(width);
-        e.Handled = true;
-    }
-
-    private void EndDrag(bool commit)
-    {
-        if (_dragStartX == null) return;
-        _dragStartX = null;
-        if (commit && Slot is { } slot && slot.Bounds.Width > 0) WidthCommitted?.Invoke(ClampWidth(slot.Bounds.Width));
     }
 }

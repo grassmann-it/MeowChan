@@ -26,8 +26,37 @@
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "diagnostics.message": {"text": "Message", "reason": "Same-spelling French term “Message” in this context."},
   "diagnostics.session": {"text": "Session", "reason": "Same-spelling French term “Session” in this context."},
+  "downloads.statusFilter.chip": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "downloads.watcher.state.Waiting": {"text": "Active", "reason": "“Active” is the French feminine adjective for an active surveillance."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "effects.linux.compositor.gnome": {
+    "text": "GNOME (Mutter)",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.hyprland": {
+    "text": "Hyprland",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.kwin": {
+    "text": "KDE / KWin",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.niri": {
+    "text": "niri",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.picom": {
+    "text": "picom (X11)",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.sway": {
+    "text": "Sway / SwayFX",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.wayfire": {
+    "text": "Wayfire",
+    "reason": "Name of the Linux desktop compositor."
+  },
   "export.format": {"text": "Format", "reason": "Same-spelling French term “Format” in this context."},
   "export.target": {"text": "Destination", "reason": "Same-spelling French term “Destination” in this context."},
   "feedback.settings": {"text": "Notifications", "reason": "Same-spelling French term “Notifications” in this context."},
@@ -61,6 +90,7 @@
   "mode.simple": {"text": "Simple", "reason": "Same-spelling French term “Simple” in this context."},
   "nav.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "notification.session": {"text": "Session", "reason": "Same-spelling French term “Session” in this context."},
+  "phash.match.occurrences.one": {"text": "{0} occurrence", "reason": "Same-spelling French noun in a singular count template."},
   "plugins.actions": {"text": "Actions", "reason": "Same-spelling French term “Actions” in this context."},
   "plugins.list.groupCount": {"text": "{0} ({1})", "reason": "The localized group name and count use the same parenthetical format."},
   "plugins.sources": {"text": "Sources", "reason": "Same-spelling French term “Sources” in this context."},
@@ -90,8 +120,13 @@
   "sections.open": {"text": "Sections", "reason": "Same-spelling French term “Sections” in this context."},
   "settings.animations": {"text": "Animations", "reason": "Same-spelling French term “Animations” in this context."},
   "settings.interface": {"text": "Interface", "reason": "Same-spelling French term “Interface” in this context."},
+  "settings.motion.easingStandard": {
+    "text": "Standard",
+    "reason": "Standard is the native label for the default easing preset."
+  },
   "settings.reader.spoilers": {"text": "Spoilers", "reason": "Established imageboard term in this locale."},
   "settings.shortcutsEditor.action": {"text": "Action", "reason": "Same-spelling French term “Action” in this context."},
+  "settings.unitBits": {"text": "Bits", "reason": "Same-spelling French unit term “Bits” in this context."},
   "settings.unitGiB": {"text": "GiB", "reason": "IEC binary size unit or a numeric template using it."},
   "settings.unitKiB": {"text": "KiB", "reason": "IEC binary size unit or a numeric template using it."},
   "settings.unitMiB": {"text": "MiB", "reason": "IEC binary size unit or a numeric template using it."},
@@ -142,9 +177,26 @@
   "theme.colors.picker.degrees": {"text": "{0}°", "reason": "Angle with degree symbol."},
   "theme.colors.picker.percent": {"text": "{0} %", "reason": "Number formatted with a percent sign."},
   "theme.colors.picker.saturation": {"text": "Saturation", "reason": "Same-spelling French term “Saturation” in this context."},
+  "theme.studio.density.compact": {"text": "Compact", "reason": "French adjective for the compact density preset."},
+  "theme.studio.density.normal": {"text": "Normal", "reason": "French adjective for the normal density preset."},
+  "theme.studio.depth.standard": {"text": "Standard", "reason": "French adjective for the standard shadow preset."},
   "viewer.export.scope.one": {"text": "{0} · {1} original", "reason": "Same-spelling original label in a summary template."},
   "viewer.video.volume": {"text": "Volume", "reason": "Same-spelling French term “Volume” in this context."},
   "workview.overview.page": {"text": "Page", "reason": "Same-spelling French term “Page” in this context."},
   "workview.page.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
-  "workview.presence.direct": {"text": "Direct", "reason": "Same-spelling French term “Direct” in this context."}
+  "workview.presence.direct": {"text": "Direct", "reason": "Same-spelling French term “Direct” in this context."},
+  "settings.windowMaterial.grain": {"text": "Grain", "reason": "Same-spelling French term “Grain” for a visual texture."},
+  "media.fact.sha256": {"text": "SHA-256", "reason": "Standard cryptographic hash algorithm name."},
+  "media.fact.locationValue": {"text": "{0} /{1}/ · {2}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "media.fact.locationPostValue": {"text": "{0} /{1}/ · {2} · #{3}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.association": {"text": "#{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.post.associationPost": {"text": "#{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.dimensions": {"text": "{0} × {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "gallery.quality.segment": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "perf.unit.perMinute": {"text": "/min", "reason": "Per-minute unit suffix; the abbreviation “min” is identical in this language."},
+  "perf.span.minutes": {"text": "−{0} min", "reason": "Minus sign, count and the minute abbreviation “min”, identical in this language."},
+  "perf.span.seconds": {"text": "−{0} s", "reason": "Minus sign, count and the SI second symbol “s”."},
+  "perf.duration.hoursMinutes": {"text": "{0} h {1} min", "reason": "Hour symbol “h” and minute abbreviation “min” are identical in this language."},
+  "perf.duration.minutesSeconds": {"text": "{0} min {1} s", "reason": "Minute abbreviation “min” and SI second symbol “s” are identical in this language."},
+  "perf.duration.seconds": {"text": "{0} s", "reason": "Count and the SI second symbol “s”."}
 }

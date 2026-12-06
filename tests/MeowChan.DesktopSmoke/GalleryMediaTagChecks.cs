@@ -55,21 +55,39 @@ internal static class GalleryMediaTagChecks
             // On the toolbar the live count is the button's accessible name and tooltip; its visible text stays "Tags" (GalleryViewer.UpdateTagsButton).
             Require(Equals(Avalonia.Automation.AutomationProperties.GetName(tags), Texts.T("tags.media.button")), "Initial tags button label is wrong: " + Avalonia.Automation.AutomationProperties.GetName(tags));
 
-            // AP6: Ctrl+T belongs to the thread's tags (Archive, large reader); the gallery's media tags are Ctrl+Shift+T.
+            // Ctrl+T / ⌘T opens the gallery tag panel directly into the expanded thread-tags section; Ctrl+Shift+T / ⌘⇧T opens media tags with the thread dock collapsed.
             Require(CommandCatalog.ShortcutDisplay("media.tags.edit") == (OperatingSystem.IsMacOS() ? "⇧⌘T" : "Ctrl+Shift+T"),
                 "Media tags did not move to Ctrl+Shift+T: " + CommandCatalog.ShortcutDisplay("media.tags.edit"));
+            Require(CommandCatalog.ShortcutDisplay(QuickTagCommands.ThreadSection) == (OperatingSystem.IsMacOS() ? "⌘T" : "Ctrl+T"),
+                "Thread tags section did not stay on Ctrl+T: " + CommandCatalog.ShortcutDisplay(QuickTagCommands.ThreadSection));
             KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            await ResetGalleryTagEntryStateAsync(viewer);
             viewer.Focus();
-            KeyEventArgs oldKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.T, KeyModifiers = primary };
-            viewer.RaiseEvent(oldKey);
+            KeyEventArgs threadKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.T, KeyModifiers = primary };
+            viewer.RaiseEvent(threadKey);
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Require(window.GalleryMediaTagWindow == null && !oldKey.Handled, "Ctrl+T opened the media tags in the gallery; it is the thread-tags key.");
+            Require(threadKey.Handled && window.GalleryMediaTagWindow == null,
+                "Ctrl+T did not handle the gallery thread-section entry without opening the media dialog.");
+            Require(viewer.IsTagPanelOpen && viewer.TagSurface != null
+                && viewer.SidePanel.Segment == GallerySidePanelSegment.Tags
+                && viewer.ThreadDockExpanded,
+                "Ctrl+T did not open the tag panel with the thread dock expanded.");
+            GalleryThreadDock threadDock = viewer.TagSurface!.GetVisualDescendants().OfType<GalleryThreadDock>().Single();
+            GalleryThreadTagSection threadSection = threadDock.GetVisualDescendants().OfType<GalleryThreadTagSection>().Single();
+            Require(threadDock.IsExpanded && threadSection.Model?.Thread == bound.Key.Thread,
+                "Ctrl+T did not target the shown entry's thread in the expanded thread dock.");
+            await UntilAsync(() => threadSection.Input.IsKeyboardFocusWithin);
+            Require(!viewer.TagSurface!.Input.IsKeyboardFocusWithin,
+                "Ctrl+T left focus on the media tag input instead of the thread tag input.");
+            await ResetGalleryTagEntryStateAsync(viewer);
             // The row opens the shell's dialog, so it is only checked for its presence and label here (the media-ratings smoke opens the dialog).
             Require(viewer.ManageRatingsButton.Tag != null && viewer.ManageRatingsButton.IsEnabled
                 && ToolTip.GetTip(viewer.ManageRatingsButton)?.ToString()?.StartsWith(CommandCatalog.Label("media.rating.manage"), StringComparison.Ordinal) == true,
                 "The gallery menu does not offer the saved-ratings manager next to the rating.");
+            viewer.Focus();
             KeyEventArgs newKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.T, KeyModifiers = primary | KeyModifiers.Shift };
             viewer.RaiseEvent(newKey);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             Require(newKey.Handled, "Ctrl+Shift+T did not reach the gallery's media tags.");
             // TP2: the gallery opens the tag panel next to the picture; the full dialog is behind "Advanced...".
             Require(viewer.IsTagPanelOpen && viewer.TagSurface != null && window.GalleryMediaTagWindow == null,
@@ -78,6 +96,13 @@ internal static class GalleryMediaTagChecks
             // and the Tags segment brings the panel back for the same medium.
             Require(viewer.SidePanel.Segment == MeowChan.Desktop.Controls.GallerySidePanelSegment.Tags && viewer.SidePanel.TagsButton.IsChecked == true
                 && !viewer.TagSurface!.CloseButton.IsVisible, "The tag panel is not the Tags segment of the side panel.");
+            GalleryThreadDock mediaEntryDock = viewer.TagSurface!.GetVisualDescendants().OfType<GalleryThreadDock>().Single();
+            Require(!mediaEntryDock.IsExpanded && viewer.TagPanelController?.Entry.EntryKey == bound.EntryKey
+                && viewer.TagSurface.TargetLabel == GalleryTagPanelCommands.LabelOf(bound),
+                "Ctrl+Shift+T did not target the shown medium with the thread dock collapsed.");
+            await UntilAsync(() => viewer.TagSurface!.Input.IsKeyboardFocusWithin);
+            Require(!mediaEntryDock.GetVisualDescendants().OfType<GalleryThreadTagSection>().Any(section => section.Input.IsKeyboardFocusWithin),
+                "Ctrl+Shift+T focused the thread tag input instead of the media tag input.");
             // The live counter, both segment buttons and the close button share the header row.
             double panelWidth = viewer.PanelWidth;
             QuickTagSurface inspector = viewer.TagSurface!;
@@ -86,6 +111,14 @@ internal static class GalleryMediaTagChecks
             foreach (string counterLanguage in new[] { "en", "de" })
             {
                 Texts.SetLanguage(counterLanguage);
+                // The panel rewrites its texts and accessible names with the language change itself, before any capture below
+                // (ui-ne3: a German panel used to show the English field label and suggestion texts until the next frame).
+                Require(editLabel.Text == Texts.T("gallery.post.tags.edit") && AutomationProperties.GetName(editTags) == editLabel.Text
+                    && inspector.Input.PlaceholderText == Texts.T("tags.input.several")
+                    && inspector.MoreButton.Content?.ToString() == Texts.T("tags.quick.more")
+                    && AutomationProperties.GetName(inspector.MoreButton) == Texts.T("tags.quick.moreName")
+                    && inspector.SuggestionsHeading.Text == Texts.T("tags.quick.suggestions"),
+                    $"The tag panel kept texts or accessible names of the previous language after the switch to {counterLanguage}.");
                 foreach (int width in new[] { 280, 360, 480 })
                 {
                     viewer.PanelWidth = width;
@@ -99,7 +132,7 @@ internal static class GalleryMediaTagChecks
                     Require(position.Width > 0 && Math.Abs(post.Left) <= 1
                         && post.Right <= tagsTab.Left
                         && position.Left >= tagsTab.Right + 7.5
-                        && Math.Abs(position.Center.X - (tagsTab.Right + close.Left) / 2) <= 0.5
+                        && Math.Abs(position.Right - (close.Left - MediaSidebarHeader.HeaderGap)) <= 0.5
                         && Math.Abs(close.Right - panel.Bounds.Width) <= 1
                         && new[] { post, tagsTab, close }.All(control => control.Height == 32 && Math.Abs(control.Center.Y - position.Center.Y) <= 1),
                         $"The gallery header is misaligned (counter {position}, Post {post}, Tags {tagsTab}, Close {close}).");
@@ -693,6 +726,19 @@ internal static class GalleryMediaTagChecks
             if (DateTime.UtcNow >= deadline) throw new TimeoutException("Gallery media tag UI event deadline.");
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         }
+    }
+
+    private static async Task ResetGalleryTagEntryStateAsync(GalleryViewer viewer)
+    {
+        if (viewer.IsTagPanelOpen && viewer.TagSurface?.GetVisualDescendants().OfType<GalleryThreadDock>().FirstOrDefault() is { IsExpanded: true } dock)
+            dock.Header.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (viewer.IsTagPanelOpen) viewer.CloseTagPanel();
+        if (viewer.CaptureState().ContextOpen)
+            viewer.SidePanel.CloseButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        viewer.ThreadDockExpanded = false;
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Require(!viewer.IsTagPanelOpen && !viewer.CaptureState().ContextOpen && !viewer.ThreadDockExpanded,
+            "Gallery did not start from a closed side-panel and collapsed thread-dock state.");
     }
 
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }

@@ -28,7 +28,7 @@ internal sealed class FilenameSearchSession
 {
     internal const int PageSize = 100;
     internal sealed record View(string Text, bool Busy, string StatusKey, int Offset,
-        long Total, ImmutableArray<ArchiveFilenameHit> Rows, bool Closed)
+        long Total, ImmutableArray<ArchiveFilenameHit> Rows, bool Closed, int PageSize = FilenameSearchSession.PageSize)
     {
         internal bool CanPrevious => !Busy && StatusKey == "filename.search.ready" && Offset > 0;
         internal bool CanNext => !Busy && StatusKey == "filename.search.ready" &&
@@ -37,24 +37,32 @@ internal sealed class FilenameSearchSession
     private readonly object _gate = new();
     private readonly Func<ArchiveFilenameSearch, int, int, CancellationToken, Task<ArchiveFilenamePage>> _search;
     private readonly HashSet<Task> _pending = new();
+    private readonly int _pageSize;
+    internal int EffectivePageSize => _pageSize;
     private CancellationTokenSource? _request;
     private long _generation;
     private View _view = new("", false, "filename.search.idle", 0, 0, ImmutableArray<ArchiveFilenameHit>.Empty, false);
     internal View Current { get { lock (_gate) return _view; } }
     internal event Action? Changed;
 
-    internal FilenameSearchSession(Func<CancellationToken, Task<ArchiveReader>> readerFactory)
+    internal FilenameSearchSession(Func<CancellationToken, Task<ArchiveReader>> readerFactory, int pageSize = PageSize)
         : this(async (query, offset, limit, token) =>
         {
             // Factory transfers ownership of a NEW passive reader per request to this operation.
             await using ArchiveReader reader = await readerFactory(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return await reader.SearchFilenamesAsync(query, offset, limit, token).ConfigureAwait(false);
-        }) { ArgumentNullException.ThrowIfNull(readerFactory); }
+        }, pageSize)
+    { ArgumentNullException.ThrowIfNull(readerFactory); }
 
     // Synthetic pure seam. Production constructor above is the only catalog operation.
-    internal FilenameSearchSession(Func<ArchiveFilenameSearch, int, int, CancellationToken, Task<ArchiveFilenamePage>> search)
-    { _search = search ?? throw new ArgumentNullException(nameof(search)); }
+    internal FilenameSearchSession(Func<ArchiveFilenameSearch, int, int, CancellationToken, Task<ArchiveFilenamePage>> search,
+        int pageSize = PageSize)
+    {
+        _search = search ?? throw new ArgumentNullException(nameof(search));
+        _pageSize = Math.Clamp(pageSize, Config.DialogPageLimitMinimum, Config.DialogPageLimitMaximum);
+        _view = Empty("", "filename.search.idle"); // carry the effective page size into the initial view
+    }
 
     internal void Edit(string text)
     {
@@ -68,8 +76,8 @@ internal sealed class FilenameSearchSession
         }
         Cancel(old); Changed?.Invoke();
     }
-    private static View Empty(string text, string status, bool closed = false) =>
-        new(text, false, status, 0, 0, ImmutableArray<ArchiveFilenameHit>.Empty, closed);
+    private View Empty(string text, string status, bool closed = false) =>
+        new(text, false, status, 0, 0, ImmutableArray<ArchiveFilenameHit>.Empty, closed, _pageSize);
     private CancellationTokenSource? Invalidate()
     { _generation++; var old = _request; _request = null; return old; }
     private static void Cancel(CancellationTokenSource? source)
@@ -78,8 +86,8 @@ internal sealed class FilenameSearchSession
         catch (ObjectDisposedException) { } // finishing request already released its own source
     }
     internal Task SearchAsync() => Start(0, pageMove: false);
-    internal Task PreviousAsync() => Start(-PageSize, pageMove: true);
-    internal Task NextAsync() => Start(PageSize, pageMove: true);
+    internal Task PreviousAsync() => Start(-_pageSize, pageMove: true);
+    internal Task NextAsync() => Start(_pageSize, pageMove: true);
     private Task Start(int offsetOrDelta, bool pageMove)
     {
         CancellationTokenSource? old;
@@ -122,10 +130,10 @@ internal sealed class FilenameSearchSession
         try
         {
             token.ThrowIfCancellationRequested();
-            page = await _search(query, offset, PageSize, token).ConfigureAwait(false);
+            page = await _search(query, offset, _pageSize, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             // Defensive bounds for the synthetic seam too. Do not recompute count or matching.
-            if (page.Offset != offset || page.TotalCount < 0 || page.Items.Count > PageSize)
+            if (page.Offset != offset || page.TotalCount < 0 || page.Items.Count > _pageSize)
                 throw new InvalidOperationException();
         }
         catch (OperationCanceledException) { status = "filename.search.canceled"; }
@@ -137,7 +145,7 @@ internal sealed class FilenameSearchSession
             {
                 _request = null;
                 _view = status == "filename.search.ready" && page != null
-                    ? new(query.Text, false, status, page.Offset, page.TotalCount, page.Items.ToImmutableArray(), false)
+                    ? new(query.Text, false, status, page.Offset, page.TotalCount, page.Items.ToImmutableArray(), false, _pageSize)
                     : Empty(query.Text, status);
                 publish = true;
             }
@@ -181,6 +189,7 @@ internal sealed class FilenameSearchDialog : Window
     private readonly TextBlock _label = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _scope = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _status = new() { Name = "FilenameSearchStatus", TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("FilenameSearchEmpty", "");
     private readonly ListBox _results = new() { Name = "FilenameSearchResults" };
     private readonly Button _search = new() { Name = "FilenameSearchSubmit" };
     private readonly Button _cancel = new() { Name = "FilenameSearchCancel" };
@@ -194,9 +203,10 @@ internal sealed class FilenameSearchDialog : Window
     private readonly bool _searchOnOpen;
     // initialQuery: the draft of the scoped search field (AP2). A non-empty draft is searched once when the
     // dialog opens, exactly as if Search had been chosen; the dialog's own field stays editable.
-    internal FilenameSearchDialog(Func<CancellationToken, Task<ArchiveReader>> readerFactory, string? initialQuery = null)
+    internal FilenameSearchDialog(Func<CancellationToken, Task<ArchiveReader>> readerFactory, string? initialQuery = null,
+        int pageSize = FilenameSearchSession.PageSize)
     {
-        _session = new(readerFactory);
+        _session = new(readerFactory, pageSize);
         if (!string.IsNullOrEmpty(initialQuery))
         {
             _query.Text = initialQuery;
@@ -209,27 +219,28 @@ internal sealed class FilenameSearchDialog : Window
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        // UX103 P7: the draft, its actions and the request status stay in the fixed header;
-        // results scroll in the body (the list keeps its own virtualized scrolling, bounded
-        // to the body viewport), the scope note follows below, and paging/return stay fixed.
-        var header = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
-        header.Children.Add(_label); header.Children.Add(_query);
-        var actions = new WrapPanel { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
-        actions.Children.Add(_search); actions.Children.Add(_cancel); header.Children.Add(actions); header.Children.Add(_status);
-        // Paging sits on the left (leading); Select stands as primary right before Close on the right. The request status stays in the header.
+        // The draft, its actions in one compact row; results fill the body (the list keeps its own virtualized scrolling);
+        // the request status stands at the left of the footer (rule 2.1), paging leading, Select primary and Close on the right.
+        _label.Classes.Add("workspace-field-label"); _scope.Classes.Add("workspace-meta");
+        _status.Classes.Add("workspace-meta"); _status.Classes.Add("tnum");
+        AutomationProperties.SetLabeledBy(_query, _label);
+        var inputRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        Grid.SetColumn(_search, 1); Grid.SetColumn(_cancel, 2);
+        _search.VerticalAlignment = VerticalAlignment.Center; _cancel.VerticalAlignment = VerticalAlignment.Center;
+        inputRow.Children.Add(_query); inputRow.Children.Add(_search); inputRow.Children.Add(_cancel);
+        var header = new StackPanel { Spacing = WorkspaceMetrics.Space4 };
+        header.Children.Add(_label); header.Children.Add(inputRow);
         _select.Classes.Add("primary");
-        var footer = DialogFooter.Build(_close, new Control[] { _select }, leading: new Control[] { _previous, _next });
+        var footer = DialogFooter.Build(_select, new Control[] { _close }, status: _status, leading: new Control[] { _previous, _next });
         _results.ItemTemplate = new FuncDataTemplate<Row>((row, _) => new TextBlock
         { Text = row?.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(WorkspaceMetrics.Space4) });
-        var body = new StackPanel { Spacing = WorkspaceMetrics.Space8, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
-        body.Children.Add(_results); body.Children.Add(_scope);
-        var frame = DialogFrame.Build(header, body, footer);
-        var scroll = frame.Children.OfType<ScrollViewer>().Single(child => child.Name == DialogFrame.BodyName);
-        scroll.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == ScrollViewer.ViewportProperty)
-                _results.MaxHeight = Math.Max(0, scroll.Viewport.Height - body.Margin.Top - body.Margin.Bottom);
-        };
+        var list = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
+        Grid.SetRow(_scope, 1);
+        // Zero hits: the empty state stands where the list would be (rule 2.6); it shows after a search that found nothing.
+        var results = new Grid();
+        results.Children.Add(_results); results.Children.Add(_empty);
+        list.Children.Add(results); list.Children.Add(_scope);
+        var frame = DialogFrame.Build(header, DialogFrame.Body(list), footer, fillBody: true);
         // The caption bar sits outside the frame; the window keeps cycling Tab through both.
         KeyboardNavigation.SetTabNavigation(frame, KeyboardNavigationMode.Continue);
         DialogWindow.Frame(this, frame, modal: true, captionName: "FilenameSearchChrome");
@@ -307,6 +318,9 @@ internal sealed class FilenameSearchDialog : Window
         _results.ItemsSource = rows;
         _results.SelectedItem = rows.FirstOrDefault(row => ReferenceEquals(row.Hit, selected));
         _select.IsEnabled = _session.CanReturn((_results.SelectedItem as Row)?.Hit);
+        bool none = view.StatusKey == "filename.search.ready" && view.Rows.Length == 0;
+        _empty.IsVisible = none; _results.IsVisible = !none;
+        if (none) _empty.Show(_status.Text ?? "");
     }
     private void OnClosed(object? sender, EventArgs e) => _ = TerminateAsync();
     internal Task TerminateAsync()

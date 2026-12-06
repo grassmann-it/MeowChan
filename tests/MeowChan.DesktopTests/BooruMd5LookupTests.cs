@@ -246,7 +246,17 @@ public sealed class BooruMd5LookupTests
         Assert.Empty(tags.TagsOf(MediaTagSubjects.Of(blocked)!));
         viewer.CloseTagPanel();
         Assert.False(viewer.IsTagPanelOpen);
+        Assert.True(viewer.IsTagMode); // Q1-L: collapsing the panel keeps the Tag mode ...
+        Assert.Null(viewer.TagPanelController); // ... but not the controller: no write can finish on a later medium
+        Assert.True(viewer.CanReopenTagInput);
+        // The three ways back share one availability: without tag data (revoked access, a change running) the collapsed mode stays read-only.
+        viewer.SetMediaTags(null, "unavailable");
+        Assert.False(viewer.CanOpenTagInputNow);
+        Assert.False(viewer.ReopenTagInput());
+        Assert.False(viewer.IsTagPanelOpen);
+        viewer.EndFreeTagMode();
         Assert.False(viewer.IsTagMode);
+        Assert.False(viewer.CanReopenTagInput);
 
         static bool IsTabLimitNotice(Window window) => AutomationProperties.GetAutomationId(window) == "BooruMd5TabLimit";
 
@@ -371,12 +381,15 @@ public sealed class BooruMd5LookupTests
             window.Show();
             CheckBox optIn = ById<CheckBox>(window, "booru.md5.batch.optIn");
             TextBlock status = ById<TextBlock>(window, "booru.md5.batch.status");
+            TextBlock error = ById<TextBlock>(window, "booru.md5.batch.error");
             await BooruTestSupport.WaitAsync(() => optIn.IsFocused, "the opt-in checkbox to have initial focus");
             Assert.Equal(Texts.T("booru.md5.batch.contentRequired"), status.Text);
             optIn.IsChecked = true;
             Click(optIn);
             Assert.False(optIn.IsChecked);
-            Assert.Equal(Texts.T("booru.md5.batch.saveFailed"), status.Text);
+            // The failure is the local error strip, not the footer status.
+            Assert.Equal(Texts.T("booru.md5.batch.saveFailed"), error.Text);
+            Assert.Equal(string.Empty, status.Text);
             optIn.IsChecked = true;
             Click(optIn);
             Assert.True(optIn.IsChecked);

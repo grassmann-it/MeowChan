@@ -101,6 +101,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_untaggedLink, "media.status.untagged");
         WorkViewElement.SetId(_selectionText, "media.selection.status");
         WorkViewElement.SetId(_selGallery, "media.selection.gallery");
+        WorkViewElement.SetId(_selSimilar, "media.selection.similar");
         WorkViewElement.SetId(_selCompare, CompareAction);
         WorkViewElement.SetId(_selClear, "media.selection.clear");
         WorkViewElement.SetId(_selMore, "media.selection.more");
@@ -108,9 +109,11 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_selTag, "media.selection.tag");
         WorkViewElement.SetId(_selAddToAlbum, "media.selection.album-add");
         _selAddToAlbum.Click += (_, _) => RequestAlbums(fromSelection: true);
+        WorkViewElement.SetId(_checkCollection, "media.selection.collection-check");
         WorkViewElement.SetId(_selCopyTable, "media.selection.copy-table");
         WorkViewElement.SetId(_selExport, "media.selection.export");
         WorkViewElement.SetId(_selContactSheet, "media.selection.contact-sheet");
+        WorkViewElement.SetId(_selInvert, "media.selection.invert");
         WorkViewElement.SetId(_selQueue, "media.selection.queue");
         WorkViewElement.SetId(_selStamp, "media.selection.stamp");
         WorkViewElement.SetId(_tagAllMatches, "media.toolbar.tag-all");
@@ -147,6 +150,12 @@ public sealed partial class MediaPage
         // The drawn "more" icon in the one icon-only square button (P6); the count in the name is set by UpdateMore.
         WorkViewMoreSurface.Apply(_more, Texts.T("workview.more"));
         WorkViewMoreSurface.Apply(_selMore, Texts.T("workview.more"));
+        // The "⋯" buttons show their open state like every other button that owns a popup; they stay on the keyboard path.
+        foreach (Button more in new[] { _more, _selMore })
+        {
+            PopupToggle.BindFlyout(more, more.Flyout!);
+            more.Focusable = true;
+        }
         _workViewRegistered = true;
     }
 
@@ -233,17 +242,28 @@ public sealed partial class MediaPage
         SetSelectionAvailability(_selExport, ExportOriginals != null);
         SetSelectionAvailability(_selContactSheet, true);
         SetSelectionAvailability(_selCopyTable, true);
+        SetSelectionAvailability(_selInvert, true);
         SetSelectionAvailability(_selQueue, AddToTagQueue != null);
         SetSelectionAvailability(_selGallery, OpenGallery != null);
+        SetSelectionAvailability(_selSimilar, FindSimilarPhotosRequested != null && _grid.Selection.Count == 1);
         SetSelectionAvailability(_selCompare, ResolveComparisonAsync != null && _grid.Selection.Count == 2);
         SetSelectionAvailability(_selStamp, TagServices != null && _stampHasTags);
         SetSelectionAvailability(_selAddToAlbum, _albumStore != null);
         _selAddToAlbum.IsEnabled = CanCaptureAlbumSelection;
+        SetSelectionAvailability(_checkCollection, _collectionStore != null);
+        _checkCollection.IsEnabled = CanCaptureAlbumSelection;
         FitSelectionLine();
     }
 
     // The tools of the header a view moved under More, in policy order, with their own state still wanting them (R6 raised the rest).
     // A tool the view leaves out of every surface (Hidden) is in no menu, so it neither fills More nor keeps its button alive (MediaToolbarLayout.IsUnderMore).
+    // R15: the header tools the person may place (the same set the header's More menu is built from).
+    private Control[] CustomizableHeaderTools() => new Control[] { _layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool,
+        _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections, _albums };
+
+    /// <summary>The person's toolbar layouts changed: the header applies them again (placement and the order under More).</summary>
+    internal void ApplyToolbarLayouts() => RefreshWorkView();
+
     private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections, _albums)
         .Where(IsHeaderOverflow).ToList();
 
@@ -257,7 +277,7 @@ public sealed partial class MediaPage
     }
 
     private static List<Control> Overflowed(params Control[] controls) => controls.Where(WorkViewGate.HiddenByView)
-        .OrderBy(control => WorkViewPolicy.Get(WorkViewElement.GetId(control)!).OverflowOrder).ToList();
+        .OrderBy(control => ToolbarCustomization.OrderOf(WorkViewElement.GetId(control)!)).ToList(); // R15: the person's order first
 
     // R7: the button says how many actions it holds.
     private void UpdateMore(Button more, List<Control> items)
@@ -369,7 +389,7 @@ public sealed partial class MediaPage
                 item.Name = "MediaCollectionsOverflow";
                 AutomationProperties.SetAutomationId(item, item.Name);
             }
-            if (control == _albums || control == _selAddToAlbum)
+            if (control == _albums || control == _selAddToAlbum || control == _checkCollection)
             {
                 item.Name = control.Name;
                 AutomationProperties.SetAutomationId(item, item.Name);

@@ -2,7 +2,7 @@
 
 ## Zwischenablage freiwillig prüfen lassen
 
-Die automatische Prüfung ist **standardmäßig ausgeschaltet**. Unter **Einstellungen → Verhalten** können Sie **„Zwischenablage nach URLs durchsuchen“** aktivieren und die Änderung speichern. Zum Ausschalten entfernen Sie das Häkchen und speichern erneut. Das Ausschalten beendet die automatische Prüfung und entfernt den noch offenen Vorschlag; bereits hinzugefügte Downloads werden dadurch nicht entfernt oder abgebrochen.
+Die automatische Prüfung ist **standardmäßig ausgeschaltet**. Unter **Einstellungen → Sitzung und Fenster** kannst du **„Zwischenablage nach URLs durchsuchen“** aktivieren und die Änderung speichern. Zum Ausschalten entfernst du das Häkchen und speicherst erneut. Das Ausschalten beendet die automatische Prüfung und entfernt den noch offenen Vorschlag; bereits hinzugefügte Downloads werden dadurch nicht entfernt oder abgebrochen.
 
 Bei eingeschalteter Funktion prüft die laufende App die Zwischenablage ungefähr alle zwei Sekunden, sofern die Sitzung bereit ist und kein blockierender Dialog oder Vorgang die Prüfung verhindert. Auch eine im Hintergrund oder im Tray weiterlaufende App kann prüfen. MeowChan holt sich dafür nicht selbst in den Vordergrund. Im minimierten oder versteckten Hauptfenster wird kein Vorschlag angezeigt; auch bestimmte Reader-/Galerieansichten unterdrücken die Anzeige.
 
@@ -22,7 +22,7 @@ Erst die ausdrückliche Bestätigung übergibt die angezeigte URL-Liste an den n
 
 Die automatische Erkennung berücksichtigt nur HTTP-/HTTPS-URLs mit einem exakt unterstützten Host einer registrierten Quelle und einem von ihr erkannten Ziel. Andere Webseiten, andere Protokolle, URLs mit eingebetteten Zugangsdaten und bereits beobachtete Ziele werden nicht vorgeschlagen. Ein ausbleibender Vorschlag bedeutet deshalb nicht, dass die Zwischenablage leer ist.
 
-Die Prüfung ist bewusst begrenzt: Texte mit mehr als 65.536 UTF-16-Codeeinheiten (64 Ki Zeichen, kein 64-KiB-Bytelimit) werden vollständig von der Auswertung ausgeschlossen, nicht auf einen Präfix gekürzt. Der Plattformzugriff kann den vollständigen Text bereits vor dieser Längenprüfung in den Speicher laden; pro Text werden höchstens die ersten 32 gefundenen HTTP-/HTTPS-URL-Kandidaten geprüft. Ungültige oder nicht unterstützte Kandidaten können diese Anzahl mit ausschöpfen. Das ist **keine** einstellbare Downloadgrenze und keine Garantie, alle Links eines langen Textes zu finden. Gleiche Vorschlagslisten werden während der laufenden Überwachung nach Bestätigung oder Verwerfen begrenzt im Speicher wiedererkannt und nicht ständig erneut angeboten; dies ist keine dauerhafte Sperrliste.
+Die Prüfung ist bewusst begrenzt: Standardmäßig werden Texte über **64 KiB** (einstellbar von **4 bis 4096 KiB**) vollständig von der Auswertung ausgeschlossen, und je Text werden höchstens die ersten **32** gefundenen HTTP-/HTTPS-URL-Kandidaten geprüft (einstellbar von **1 bis 500**). Beide Grenzen stehen unter **Einstellungen → Speicher und Grenzen**. Der Plattformzugriff kann den vollständigen Text bereits vor dieser Längenprüfung in den Speicher laden; ungültige oder nicht unterstützte Kandidaten können die URL-Grenze mit ausschöpfen. Ein übersprungener Text oder gekürzter Stapel zeigt einen erklärenden Hinweis. Das Speichern geänderter Zwischenablage-Grenzen zieht ein veraltetes Angebot sofort zurück und prüft denselben Inhalt unter den neuen Grenzen erneut, während ausdrücklich verworfene Angebote bei unverändertem Text und unveränderter Hostmenge respektiert werden. Gleiche Vorschlagslisten werden während der laufenden Überwachung nach Bestätigung oder Verwerfen begrenzt im Speicher wiedererkannt und nicht ständig erneut angeboten; dies ist keine dauerhafte Sperrliste.
 
 ### Datenschutz und manuelles Hinzufügen
 
@@ -36,8 +36,9 @@ In den Einstellungen gibt es zwei unterschiedliche Werte:
 
 | Einstellung | Bedeutung |
 | --- | --- |
-| **Parallele Downloads** | Gewünschte Zahl gleichzeitig laufender Mediendownloads; eine positive ganze Zahl. |
+| **Parallele Downloads** | Gewünschte Zahl gleichzeitig laufender Mediendownloads; eine positive ganze Zahl (Standard 5). |
 | **Ressourcenobergrenze für Mediendownloads** | Zusätzliche Sicherheitsgrenze für gleichzeitig aktive/reservierte Mediendownload-Slots: **1–256**, **Standard 32**. |
+| **Parallele Downloads je Quelle** | Höchstzahl gleichzeitiger Übertragungsplätze für eine einzelne Quelle innerhalb der Gesamtgrenze: **1–256**, **Standard 256** (im Standard keine zusätzliche Einzelquellen-Begrenzung; senken, damit eine Quelle nicht die ganze Warteschlange belegt). |
 
 Wirksam ist immer der **kleinere** der beiden Werte: `min(gewünschte Parallelität, Ressourcenobergrenze)`. Diese Grenze zählt Transfer-Slots und begrenzt dadurch indirekt gleichzeitig genutzte Transfer-/Buffer-Ressourcen. Sie misst oder garantiert kein festes Byte- oder RAM-Budget. Beispiele:
 
@@ -49,4 +50,4 @@ Um mehr als 32 Transfers zuzulassen, müssen **beide Werte** über 32 liegen. Da
 
 **Speichern wirkt sofort, ohne Neustart.** Eine Erhöhung kann wartende Arbeit freigeben. Beim Senken werden bereits laufende Transfers nicht nur zur Durchsetzung der neuen Grenze abgebrochen oder neu gestartet: Sie dürfen fertig werden. Deshalb kann die Zahl aktiver Transfers vorübergehend über dem neuen wirksamen Wert liegen; neue Starts warten auf freie Kapazität.
 
-Die Sicherheitsgrenze ist weder ein Limit für beobachtete Threads noch die Zahl wartender Dateien, eine Dateigrößen-/Speicherplatzgrenze oder eine Bandbreiteneinstellung. Sie ersetzt die normalen Grenzen nicht: Quellenlimits und die eingestellte Bandbreitenbegrenzung gelten weiterhin. Ebenso unabhängig davon ist die feste Begrenzung der automatischen Zwischenablageerkennung auf 32 URL-Kandidaten.
+Die Sicherheitsgrenze ist weder ein Limit für beobachtete Threads noch die Zahl wartender Dateien, eine Dateigrößen-/Speicherplatzgrenze oder eine Bandbreiteneinstellung. Sie ersetzt die normalen Grenzen nicht: Quellenlimits, **Parallele Downloads je Quelle** und die eingestellte Bandbreitenbegrenzung gelten weiterhin. Ebenso unabhängig davon sind die einstellbaren Grenzen der automatischen Zwischenablageerkennung.

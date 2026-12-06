@@ -65,6 +65,7 @@ internal sealed partial class DesktopSessionHost
         IReadOnlyCollection<ResourceId> selectedIds, CancellationToken token = default,
         IReadOnlyCollection<ResourceId>? currentOpenThreadIds = null)
     {
+        using var reads = _downloadQueue.MeasureVerificationReads();
         ArgumentNullException.ThrowIfNull(preview);
         ArgumentNullException.ThrowIfNull(selectedIds);
         ResourceId[] selected = selectedIds.ToArray();
@@ -119,6 +120,7 @@ internal sealed partial class DesktopSessionHost
     private async Task<ArchiveCleanupExecutionResult> ExecuteArchiveCleanupAdmittedCoreAsync(ArchiveCleanupExecutionPlan plan,
         ProfileAdmissionToken admission, CancellationToken token = default, IReadOnlyCollection<ResourceId>? currentOpenThreadIds = null)
     {
+        using var reads = _downloadQueue.MeasureVerificationReads();
         ArgumentNullException.ThrowIfNull(plan);
         ResourceId[] currentOpen = (currentOpenThreadIds ?? Array.Empty<ResourceId>()).ToArray();
         List<ResourceId> deleted = new();
@@ -205,7 +207,6 @@ internal sealed partial class DesktopSessionHost
                     }
                     void CommitFile(Action deleteFile)
                     {
-                        BeforeArchiveCleanupFileCommitForTests?.Invoke();
                         _profileLease.RunStoreWrite(admission, () =>
                         {
                             RequireMediaAnnotationsProof();
@@ -221,7 +222,8 @@ internal sealed partial class DesktopSessionHost
                             AfterArchiveCleanupFileDeletedForTests?.Invoke(admission);
                         }, CommitFile, journalBinding, RequireDeletionAuthority, token,
                         AtArchiveCleanupDeletionBoundaryForTests, AfterArchiveCleanupStagingForTests,
-                        BeforeArchiveCleanupJournalFlushForTests, AfterArchiveCleanupUnlinkForTests).ConfigureAwait(false);
+                        BeforeArchiveCleanupJournalFlushForTests, AfterArchiveCleanupUnlinkForTests,
+                        BeforeArchiveCleanupFileCommitForTests).ConfigureAwait(false);
                     if (currentFiles.All(directory => directory.Files.Count == 0))
                     {
                         // A zero-file candidate still needs its storage/anchor evidence immediately before loss of catalog data.

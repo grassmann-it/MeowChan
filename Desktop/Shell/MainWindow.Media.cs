@@ -86,24 +86,33 @@ public partial class MainWindow
     private int ConfiguredMediaTagListWidth() => MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode).TagListWidth;
 
     private int ConfiguredMediaPanelWidth() => MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode).PanelWidth;
+    private int ConfiguredMediaTileGap() => MediaPageLayout.Parse(_session.Config.MediaLayout, _session.Config.MediaBooruMode).TileGap;
 
-    // M1: the settings page saved another tag list width (or media panel width); the page shows it now (nothing is saved again). A save that left the
-    // width alone changes nothing: the page keeps the width the person dragged it to. The panel's video options and fit follow the settings too.
-    private void ApplyMediaTagListWidthAfterSettings(int widthBefore)
+    // M1/UIX-13: the settings page saved another tag list width, panel width or tile gap; the page shows it now (nothing is saved again). A save that left
+    // a value alone changes nothing: the page keeps what the person chose directly. The panel's video options and fit follow the settings too.
+    private void ApplyMediaTagListWidthAfterSettings(int widthBefore, int gapBefore)
     {
         int width = ConfiguredMediaTagListWidth();
         if (width != widthBefore) _mediaPage?.ApplySavedTagListWidth(width);
         // A save that left the panel width alone still lays the page out again: the page width below which the panel hides may have changed.
         _mediaPage?.ApplySavedPanelWidth(ConfiguredMediaPanelWidth());
+        int gap = ConfiguredMediaTileGap();
+        if (gap != gapBefore) _mediaPage?.ApplySavedTileGap(gap);
         ConfigureMediaPanel();
+        _mediaPage?.RefreshSelectionBarForSettings();
     }
 
     // The media panel plays inline always (it is the panel's own control): the gallery's volume, start-muted choice and seek step, the reader's player
     // and file limits, and the gallery's fit limit for its picture.
     private void ConfigureMediaPanel()
     {
-        _mediaPage?.ConfigureTileHoverPreview(_session.Config.TileHoverPreview);
-        _booruPage?.View.ConfigureTileHoverPreview(_session.Config.TileHoverPreview);
+        // f-H3: the hover limits of the media and Booru tile previews and of both inspector grids follow
+        // the profile's feedback limits; this runs on startup and after every settings save.
+        Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
+        _mediaPage?.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        _booruPage?.View.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        InspectorOpeningMedia.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
@@ -153,6 +162,11 @@ public partial class MainWindow
             PersonFilterEnabled = true,
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadContentProfile = _session.ReadLocalMediaContentProfile,
+            ReadDockPostFilters = () => DockPostFiltersReady ? InspectorPostFilters : null,
+            DockMediaOnly = () => InspectorMediaOnly,
+            DockHidesMedia = () => InspectorHidesMedia,
+            DockExcerptSettings = () => (ArchivePage.QuotePreviewMaxLines, ArchivePage.QuotePreviewMaxCharacters,
+                ReaderSettingsPreferences.Spoilers(_config)),
             TryReadThumbnailBoundary = _session.TryReadLocalThumbnailBoundary,
             OccurrenceProfileDirectory = _session.ProfileDirectory,
             CacheLimitBytes = () => (long)_session.Config.MediaIndexCacheLimitMiB * 1024 * 1024,
@@ -160,6 +174,7 @@ public partial class MainWindow
             AudioCacheLimits = () => new((long)_session.Config.AudioProbeCacheLimitMiB * 1024 * 1024, _session.Config.AudioProbeCacheEntries),
             ShouldDeferAudioProbe = () => _config.BackgroundProfileEnabled && ShellHiddenNow,
             ExportAllConfirmSource = () => (_session.Config.ExportConfirmFiles, (long)_session.Config.ExportConfirmGiB * 1024 * 1024 * 1024),
+            ContactSheetMaxTilesSource = () => _session.Config.ContactSheetMaxTiles,
             ReadImportCatalog = _session.ReadManualImportCatalog,
             ReadFolderSources = _session.ReadFolderSources,
             HashFolderFilesAsync = HashFolderFilesForActionAsync,
@@ -195,11 +210,13 @@ public partial class MainWindow
             ManageMediaRatingsAsync = ManageMediaRatingsAsync,
             PanelMinimumPageWidthSource = () => _session.Config.MediaPanelMinimumPageWidth
         };
+        InitializeMediaDock(_mediaPage);
         _mediaPage.AttachCollections(_session.MediaCollections);
         _mediaPage.AttachAlbums(_session.MediaAlbums, (entries, start, current, token) =>
             OpenMediaLibraryGalleryAsync(entries, start, current, useThreadCount: false, fromAlbum: true, cancellationToken: token),
             () => ShowNotification(Texts.T("media.albums.title"), Texts.T("media.albums.galleryUnavailable"), NotificationType.Warning));
         _mediaPage.AttachManagedImages(() => OpenManagedImagesAsync(), CopyExistingManagedImageAsync, TrashExistingMediaAsync);
+        AttachMediaPageRejects(_mediaPage);
         _mediaPage.SetBooruPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         _mediaPage.PlaybackGate = _playbackGate;
         // The order the user chose last visit; the random order is not kept, the last other choice stays (MediaSortPreference.Remember).
@@ -224,6 +241,7 @@ public partial class MainWindow
             if (previous != _config.SidebarFactsVisible)
                 _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarInfo]);
         }, "media.sidebar.info");
+        _mediaPage.AttachSavedFilters(_session);
         _mediaPage.SaveLayoutAsync = layout => _session.SaveViewPreferencesAsync(config => { config.MediaBooruMode = layout.TagList; config.MediaLayout = layout.Format(); });
         _session.StateChanged += OnMediaSessionChanged;
         Closed += (_, _) => _session.StateChanged -= OnMediaSessionChanged;
@@ -371,6 +389,7 @@ public partial class MainWindow
         IReadOnlyList<MediaLibraryTile> tiles = page.Tiles;
         MediaLibrarySort sort = page.Sort;
         MediaLibraryFilter? filter = fromAlbum ? null : page.CurrentFilter();
+        bool rejectsOnly = !fromAlbum && page.RejectsOnly;
         bool presentationCurrent = true;
         void OnPresentationChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
@@ -378,7 +397,8 @@ public partial class MainWindow
             // Freeze the logical entries, not the containers; a real change stays stale on return.
             if (e.Property == ItemsControl.ItemsSourceProperty)
                 presentationCurrent &= page.Sort == sort && page.FilterError == null
-                    && filter == page.CurrentFilter() && shown.SequenceEqual(page.ShownEntries);
+                    && filter == page.CurrentFilter() && (fromAlbum || rejectsOnly == page.RejectsOnly)
+                    && shown.SequenceEqual(page.ShownEntries);
         }
         bool Current() => hostCurrent() && presentationCurrent && current?.Invoke() != false;
         if (!fromAlbum) page.Grid.PropertyChanged += OnPresentationChanged;
@@ -438,7 +458,11 @@ public partial class MainWindow
     // tag changes made there are picked up here. Unchanged stores are a cheap no-op.
     private void RefreshMediaPageUserData()
     {
-        if (!_isClosing) _mediaPage?.RefreshUserData();
+        if (!_isClosing)
+        {
+            _mediaPage?.RefreshUserData();
+            _mediaPage?.RefreshMediaRejects();
+        }
     }
 
     private bool _mediaTagDialogOpen;

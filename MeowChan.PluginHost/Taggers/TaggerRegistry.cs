@@ -21,15 +21,17 @@ internal sealed record TaggerRegistration(string PluginId, string PluginVersion,
         .Select(host => new HttpHostDeclaration(new Uri("https://" + host.Host).IdnHost, HttpHostPurpose.Metadata)).ToArray());
 
     internal bool NeedsNetwork => NetworkHosts.Count > 0;
+    internal bool NeedsHashes => Tagger.RequestedHashes != TaggerHashFields.None;
 }
 
 internal sealed class TaggerGrant : IDisposable
 {
     private readonly CancellationTokenSource _revoked = new();
 
-    internal TaggerGrant(TaggerRegistration registration)
+    internal TaggerGrant(TaggerRegistration registration, TaggerHashFields hashFields)
     {
         Registration = registration;
+        HashFields = hashFields;
         Token = _revoked.Token;
     }
 
@@ -37,6 +39,8 @@ internal sealed class TaggerGrant : IDisposable
 
     internal bool Permits(TaggerRegistration registration) =>
         ReferenceEquals(registration, Registration) && !Token.IsCancellationRequested;
+
+    internal TaggerHashFields HashFields { get; }
 
     // This instance and its token are one grant revision, even across re-granting the same registration.
     internal CancellationToken Token { get; }
@@ -60,15 +64,20 @@ internal sealed class TaggerRegistrationException(TaggerRegistrationError error,
 }
 
 /// <summary>
-/// Registers taggers of validated plugin descriptions and holds the user's network consent. Offline is the default:
-/// a tagger with network capability needs a grant for this registration and verified execution revision.
+/// Registers taggers of validated plugin descriptions and holds separate network and fingerprint consents.
+/// Each requested capability needs consent for this registration and verified execution revision.
 /// Consent is session state. Thread-safe.
 /// </summary>
 internal sealed class TaggerRegistry
 {
     private readonly object _sync = new();
     private readonly Dictionary<string, TaggerRegistration[]> _plugins = new(StringComparer.Ordinal);
-    private readonly Dictionary<TaggerRegistration, TaggerGrant?> _grants = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<TaggerRegistration, ConsentState> _consents = new(ReferenceEqualityComparer.Instance);
+
+    // Session consent per verified execution revision, so it outlives one registration (a run registers and unregisters).
+    private readonly Dictionary<(string PluginId, string TaggerKey, string Revision), TaggerHashFields> _revisionHashConsents = new();
+
+    private sealed record ConsentState(bool Network, bool Hashes, TaggerGrant? Grant);
 
     internal IReadOnlyList<TaggerRegistration> Registrations
     {
@@ -92,7 +101,7 @@ internal sealed class TaggerRegistry
             if (_plugins.ContainsKey(description.PluginId)) throw new TaggerRegistrationException(TaggerRegistrationError.DuplicatePlugin);
             _plugins.Add(description.PluginId, registrations);
             foreach (TaggerRegistration registration in registrations)
-                _grants.Add(registration, registration.NeedsNetwork ? null : new TaggerGrant(registration));
+                SetConsent(registration, network: false, hashes: HasRevisionHashConsent(registration));
         }
         return registrations;
     }
@@ -104,7 +113,7 @@ internal sealed class TaggerRegistry
         {
             if (!_plugins.Remove(pluginId, out TaggerRegistration[]? registrations)) return false;
             foreach (TaggerRegistration registration in registrations)
-                if (_grants.Remove(registration, out TaggerGrant? grant)) grant?.Dispose();
+                if (_consents.Remove(registration, out ConsentState? consent)) consent.Grant?.Dispose();
             return true;
         }
     }
@@ -124,9 +133,8 @@ internal sealed class TaggerRegistry
             || registration.Binding.ConsentedHttp is null) return;
         lock (_sync)
         {
-            if (!_grants.TryGetValue(registration, out TaggerGrant? previous)) return;
-            previous?.Dispose();
-            _grants[registration] = new TaggerGrant(registration);
+            if (_consents.TryGetValue(registration, out ConsentState? previous))
+                SetConsent(registration, network: true, hashes: previous.Hashes);
         }
     }
 
@@ -136,15 +144,99 @@ internal sealed class TaggerRegistry
         if (!registration.NeedsNetwork) return;
         lock (_sync)
         {
-            if (!_grants.TryGetValue(registration, out TaggerGrant? previous)) return;
-            previous?.Dispose();
-            _grants[registration] = null;
+            if (_consents.TryGetValue(registration, out ConsentState? previous))
+                SetConsent(registration, network: false, hashes: previous.Hashes);
+        }
+    }
+
+    /// <summary>Records explicit consent for the exact fields shown to the user for this active registration.</summary>
+    internal void GrantHashConsent(TaggerRegistration registration, TaggerHashFields fields)
+    {
+        ArgumentNullException.ThrowIfNull(registration);
+        if (!registration.NeedsHashes || fields != registration.Tagger.RequestedHashes
+            || string.IsNullOrWhiteSpace(registration.Binding.ExecutionRevision)) return;
+        lock (_sync)
+        {
+            if (_consents.TryGetValue(registration, out ConsentState? previous))
+                SetConsent(registration, network: previous.Network, hashes: true);
+        }
+    }
+
+    /// <summary>
+    /// Production entry: records the fields the user saw for one tagger at one verified execution revision. It applies to
+    /// every current and later registration of exactly that revision and fields, and never to another revision.
+    /// </summary>
+    internal bool GrantHashConsent(string pluginId, string taggerKey, string executionRevision, TaggerHashFields fields)
+    {
+        if (string.IsNullOrWhiteSpace(pluginId) || string.IsNullOrWhiteSpace(taggerKey)
+            || string.IsNullOrWhiteSpace(executionRevision) || fields == TaggerHashFields.None) return false;
+        lock (_sync)
+        {
+            _revisionHashConsents[(pluginId, taggerKey, executionRevision)] = fields;
+            Refresh(pluginId, taggerKey, executionRevision);
+        }
+        return true;
+    }
+
+    /// <summary>Withdraws the revision's consent; running jobs of that revision lose their grant at once.</summary>
+    internal void RevokeHashConsent(string pluginId, string taggerKey, string executionRevision)
+    {
+        if (string.IsNullOrWhiteSpace(executionRevision)) return;
+        lock (_sync)
+        {
+            if (_revisionHashConsents.Remove((pluginId, taggerKey, executionRevision))) Refresh(pluginId, taggerKey, executionRevision);
+        }
+    }
+
+    // Under _sync.
+    private void Refresh(string pluginId, string taggerKey, string executionRevision)
+    {
+        if (!_plugins.TryGetValue(pluginId, out TaggerRegistration[]? registrations)) return;
+        foreach (TaggerRegistration registration in registrations)
+            if (registration.Tagger.Key == taggerKey && registration.Binding.ExecutionRevision == executionRevision
+                && _consents.TryGetValue(registration, out ConsentState? previous))
+                SetConsent(registration, network: previous.Network, hashes: HasRevisionHashConsent(registration));
+    }
+
+    // Under _sync.
+    private bool HasRevisionHashConsent(TaggerRegistration registration) =>
+        registration.NeedsHashes && !string.IsNullOrWhiteSpace(registration.Binding.ExecutionRevision)
+        && _revisionHashConsents.TryGetValue((registration.PluginId, registration.Tagger.Key, registration.Binding.ExecutionRevision), out TaggerHashFields fields)
+        && fields == registration.Tagger.RequestedHashes;
+
+    internal void RevokeHashConsent(TaggerRegistration registration)
+    {
+        ArgumentNullException.ThrowIfNull(registration);
+        if (!registration.NeedsHashes) return;
+        lock (_sync)
+        {
+            if (registration.Binding.ExecutionRevision is { } revision)
+                _revisionHashConsents.Remove((registration.PluginId, registration.Tagger.Key, revision));
+            if (_consents.TryGetValue(registration, out ConsentState? previous))
+                SetConsent(registration, network: previous.Network, hashes: false);
+        }
+    }
+
+    // Under _sync. Any consent change invalidates the old job and every service bound to it.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "The consent dictionary owns a published grant and disposes it on replacement or unregistration.")]
+    private void SetConsent(TaggerRegistration registration, bool network, bool hashes)
+    {
+        _consents.GetValueOrDefault(registration)?.Grant?.Dispose();
+        bool allowed = (!registration.NeedsNetwork || network) && (!registration.NeedsHashes || hashes);
+        TaggerHashFields fields = hashes ? registration.Tagger.RequestedHashes : TaggerHashFields.None;
+        TaggerGrant? grant = allowed ? new TaggerGrant(registration, fields) : null;
+        try { _consents[registration] = new ConsentState(network, hashes, grant); }
+        catch
+        {
+            grant?.Dispose();
+            throw;
         }
     }
 
     internal TaggerGrant? GrantFor(TaggerRegistration registration)
     {
-        lock (_sync) return _grants.GetValueOrDefault(registration);
+        lock (_sync) return _consents.GetValueOrDefault(registration)?.Grant;
     }
 
     internal bool MayRun(TaggerRegistration registration) => GrantFor(registration) is not null;

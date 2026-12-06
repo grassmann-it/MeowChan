@@ -1,12 +1,19 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Downloader;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
 
@@ -366,6 +373,132 @@ public sealed class FavoriteOriginalContentBoundaryTests
     }
 
     [Theory]
+    [InlineData("remounted", true)]
+    [InlineData("different-volume", false)]
+    [InlineData("legacy-remounted", false)]
+    [InlineData("legacy-unchanged", true)]
+    [InlineData("missing-directory-identity", false)]
+    public void RecoveryRequiresTheSameVolumeToIgnoreAReassignedDeviceNumber(string scenario, bool removesPending)
+    {
+        bool remounted = scenario is "remounted" or "legacy-remounted";
+        if (remounted && !ProfileDirectoryIdentity.UsesBootLocalDeviceNumber) return;
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        string destination = Directory.CreateDirectory(Path.Combine(fixture.Path, "export")).FullName;
+        string target = Path.Combine(destination, ".favorite-pending-" + Guid.NewGuid().ToString("N"));
+        string marker = JournalPath(profile, target);
+        string volume = Assert.IsType<string>(DownloadVolumeIdentity.Read(destination, requireExistingDirectory: true));
+        JsonObject crashImage;
+        using (var entry = new FavoriteExportPendingJournal.Entry(profile, target, default))
+            crashImage = Assert.IsType<JsonObject>(JsonNode.Parse(File.ReadAllText(marker)));
+
+        if (remounted)
+        {
+            // Simulate a reboot/replug by changing only the boot-local device number, not the inode/birth time.
+            string identity = crashImage["DirectoryIdentity"]!.GetValue<string>();
+            crashImage["DirectoryIdentity"] = (identity[0] == '0' ? "1" : "0") + identity[1..];
+        }
+        if (scenario == "different-volume") crashImage["VolumeIdentity"] = volume + ":other";
+        if (scenario == "missing-directory-identity") crashImage.Remove("DirectoryIdentity");
+        if (scenario.StartsWith("legacy-", StringComparison.Ordinal)) crashImage.Remove("VolumeIdentity");
+        File.WriteAllText(marker, crashImage.ToJsonString());
+        File.WriteAllBytes(target, [4, 5, 6]);
+
+        FavoriteExportPendingJournal.Recover(profile);
+
+        Assert.Equal(!removesPending, File.Exists(target));
+        Assert.Equal(!removesPending, File.Exists(marker));
+        if (scenario == "remounted") Assert.Equal(volume, crashImage["VolumeIdentity"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("completed", false)]
+    [InlineData("cancelled", false)]
+    [InlineData("preflight-failed", true)]
+    public void OriginalExportOnlyRestoresBrowseAndStartAfterRetryablePreparationFailure(string scenario, bool canEdit) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory fixture = new();
+            string destination = Directory.CreateDirectory(Path.Combine(fixture.Path, "export")).FullName;
+            FavoriteExportAsset asset = MakeOriginal(fixture.Path, "42", [4, 5, 6]);
+            TaskCompletionSource preparing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            string? openedFolder = null;
+            ArchivePage page = new()
+            {
+                LastExportDirectoryPreference = destination,
+                OpenExportFolder = path => { openedFolder = path; return Task.CompletedTask; },
+                ReadSidecarExportRatings = () =>
+                {
+                    if (scenario != "cancelled") throw new IOException("Preparation failed.");
+                    preparing.TrySetResult();
+                    resume.Task.GetAwaiter().GetResult();
+                    throw new OperationCanceledException();
+                }
+            };
+            // The origin provides a top-level without needing the archive page to be activated.
+            Button origin = new();
+            Window owner = new() { Content = origin };
+            owner.Show();
+            Task shown = page.OpenOriginalExportAsync([asset], origin);
+            Window dialog = Assert.Single(owner.OwnedWindows);
+            try
+            {
+                dialog.UpdateLayout();
+                Button browse = Find<Button>("OriginalExportBrowse"), start = Find<Button>("OriginalExportStart");
+                Button close = Find<Button>("OriginalExportClose");
+                CheckBox xmp = Option<CheckBox>("OriginalExportDigiKamXmp");
+                if (scenario != "completed")
+                {
+                    xmp.IsChecked = true;
+                    Option<CheckBox>("OriginalExportRating").IsChecked = true;
+                    Option<SettingsNumberInput>("OriginalExportSidecarPairLimit").Value = 42;
+                }
+                Assert.True(browse.IsEnabled);
+                Assert.True(start.IsEnabled);
+                Click(start);
+                if (scenario == "cancelled")
+                {
+                    await preparing.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                    Assert.False(browse.IsEnabled);
+                    Click(close);
+                    resume.SetResult();
+                }
+                // The finally block restores Close (and hands primary styling to it on successful export).
+                await BooruTestSupport.WaitAsync(() => CommandBindings.ActionId(close) == "export.close",
+                    "original export stopped");
+                Assert.Equal(canEdit, browse.IsEnabled);
+                Assert.Equal(canEdit, start.IsEnabled);
+                Assert.Equal(canEdit, xmp.IsEnabled);
+                Assert.Equal(destination, Find<TextBox>("OriginalExportDestination").Text);
+                if (scenario == "preflight-failed") Assert.Equal("Preparation failed.", Find<TextBlock>("OriginalExportError").Text);
+                if (scenario == "completed")
+                {
+                    Assert.Single(Directory.GetFiles(destination, "*", SearchOption.AllDirectories));
+                    Button open = Assert.Single(dialog.GetLogicalDescendants().OfType<Button>(),
+                        button => CommandBindings.ActionId(button) == "location.open-folder");
+                    Assert.True(open.IsEnabled);
+                    Click(open);
+                    Assert.Equal(destination, openedFolder);
+                }
+
+                T Find<T>(string name) where T : Control =>
+                    Assert.Single(dialog.GetLogicalDescendants().OfType<T>(), item => item.Name == name);
+                T Option<T>(string id) where T : Control => Assert.Single(dialog.GetLogicalDescendants().OfType<T>(),
+                    item => AutomationProperties.GetAutomationId(item) == id);
+                static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            finally
+            {
+                resume.TrySetResult();
+                dialog.Close();
+                owner.Close();
+                await shown;
+            }
+        });
+
+    [Theory]
     [InlineData("before-copy")]
     [InlineData("first-chunk")]
     [InlineData("after-flush")]
@@ -521,6 +654,52 @@ public sealed class FavoriteOriginalContentBoundaryTests
         Assert.False(session.AllowsLocalMediaThread(blocked.Key.Thread));
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.SetMediaRatingAsync(blocked.Key, null));
         Assert.Equal(4, session.GetMediaRating(blocked.Key));
+    }
+
+    [Fact]
+    public async Task DeletionMarksRemainPrivateAcrossContentRevocationAndReopen()
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        new Config
+        {
+            DownloadPath = Path.Combine(profile, "media"), FirstRunSetupVersion = 1, AutomaticUpdateChecks = false
+        }.SaveConfig(profile);
+        string rulesPath = Path.Combine(profile, BooruContentProfileStore.FileName);
+        WriteContentCeiling(rulesPath, "general", 1);
+        FavoriteExportAsset saved = MakeOriginal(profile, "42", [4, 5, 6]);
+        MediaAssetReference asset = saved.Manifest.FindById(saved.AssetId)!;
+        GalleryEntry entry = new(new(saved.Key.Thread, saved.Manifest.Directory, saved.AssetId),
+            saved.Manifest, asset, null, null, Historical: false, Unassigned: true);
+
+        await using (DesktopSessionHost session = new(profile, []))
+        {
+            await session.StartAsync();
+            Assert.Equal(0L, await session.LoadMediaRejectsAsync());
+            BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(session.LocalMediaCatalog);
+            catalog.UpsertPost(Claim("42", BooruPostClaimRating.Explicit), DateTimeOffset.UnixEpoch);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.SetMediaRejectedAsync(entry, true));
+            Assert.Equal<long?>(0L, session.MediaRejectRevision);
+
+            WriteContentCeiling(rulesPath, "explicit", 2);
+            Assert.Equal(new MediaRejectCommit(true, 1), await session.SetMediaRejectedAsync(entry, true));
+            Assert.True(session.IsMediaRejected(entry, session.ReadLocalMediaBoundary()));
+            Assert.Equal(new MediaRejectCommit(false, 1), await session.SetMediaRejectedAsync(entry, true));
+
+            WriteContentCeiling(rulesPath, "general", 3);
+            Assert.False(session.IsMediaRejected(entry, session.ReadLocalMediaBoundary()));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.SetMediaRejectedAsync(entry, false));
+            Assert.Equal<long?>(1L, session.MediaRejectRevision);
+        }
+
+        await using DesktopSessionHost reopened = new(profile, []);
+        await reopened.StartAsync();
+        Assert.Equal(1L, await reopened.LoadMediaRejectsAsync());
+        Assert.False(reopened.IsMediaRejected(entry, reopened.ReadLocalMediaBoundary()));
+        WriteContentCeiling(rulesPath, "explicit", 4);
+        Assert.True(reopened.IsMediaRejected(entry, reopened.ReadLocalMediaBoundary()));
+        Assert.Equal(new MediaRejectCommit(true, 2), await reopened.SetMediaRejectedAsync(entry, false));
+        Assert.False(reopened.IsMediaRejected(entry, reopened.ReadLocalMediaBoundary()));
     }
 
     [Fact]

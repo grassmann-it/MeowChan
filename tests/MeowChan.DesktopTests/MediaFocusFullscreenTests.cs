@@ -159,8 +159,8 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
     {
         page.ApplyLayout(page.PageLayout with { Subtitle = showSubtitle, StatusLine = true }, save: false);
-        HeaderBar titleBar = InMedia<HeaderBar>(page, "MediaTitleBar");
-        TextBlock title = Assert.Single(titleBar.Children.OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
+        PageHeader titleBar = InMedia<PageHeader>(page, "MediaTitleBar");
+        TextBlock title = Assert.Single(titleBar.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
         TextBlock subtitle = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
         Button managed = InMedia<Button>(page, "MediaManagedImages");
         TextBlock counts = InMedia<TextBlock>(page, "MediaStatus"), focusText = InMedia<TextBlock>(page, "MediaFocusText");
@@ -254,7 +254,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Assert.Null(page.AddFilterTerm(MediaFilterTerm.Type(MediaLibraryKindFilter.Image)));
             await page.PresentTask;
             Border header = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
-            HeaderBar titleBar = InMedia<HeaderBar>(page, "MediaTitleBar");
+            PageHeader titleBar = InMedia<PageHeader>(page, "MediaTitleBar");
             Button managed = InMedia<Button>(page, "MediaManagedImages");
             AssertFooter(window, visible: true);
             Assert.True(header.IsEffectivelyVisible);
@@ -667,8 +667,9 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         Grid root = window.FindControl<Grid>("WorkspaceRoot")!;
         Assert.Equal(visible, window.FindControl<Border>("WorkspaceStatusBar")!.IsEffectivelyVisible);
         Assert.Equal(visible, window.FindControl<Border>("WorkspaceNavigation")!.IsEffectivelyVisible);
-        Assert.Equal(new GridLength(visible ? 26 : 0), root.RowDefinitions[2].Height);
-        Assert.Equal(new GridLength(visible ? 52 : 0), root.RowDefinitions[3].Height);
+        // UIX-12: status strip and navigation share the one footer band row.
+        Assert.Equal(3, root.RowDefinitions.Count);
+        Assert.Equal(visible ? WorkspaceMetrics.FooterBandRow : new GridLength(0), root.RowDefinitions[2].Height);
     }
 
     private static bool Press(Control target, Key key, KeyModifiers modifiers = KeyModifiers.None)
