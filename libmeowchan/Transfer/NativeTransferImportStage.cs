@@ -155,7 +155,9 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
                 BufferSize = 64 * 1024, Options = FileOptions.Asynchronous | FileOptions.SequentialScan
             };
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+#pragma warning disable CA2000 // The finally closes the file unless the successful result takes ownership.
             file = new FileStream(path, options); ownsPath = true;
+#pragma warning restore CA2000
             SourceCounters? sourceCounters = source is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
             byte[] buffer = new byte[64 * 1024];
             long copied = 0;

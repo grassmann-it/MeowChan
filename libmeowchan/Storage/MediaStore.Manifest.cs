@@ -288,8 +288,10 @@ public sealed partial class MediaStore
         bool indented;
         try
         {
+#pragma warning disable CA2000 // Either open path puts the same stream under this using declaration.
             using FileStream stream = guardedOpen == null
                 ? OpenManifestRead(path, root, allowRecall) : guardedOpen(() => OpenManifestRead(path, root, allowRecall));
+#pragma warning restore CA2000
             readHandleIdentity ??= RegularProfileFile.TryGetIdentity;
             RegularProfileFileIdentity? opened = readHandleIdentity(stream);
             RegularProfileFileIdentity? proof = durable && opened != null ? MediaReceiptFile.Capture(stream) : null;

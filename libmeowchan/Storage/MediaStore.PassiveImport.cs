@@ -174,7 +174,9 @@ public sealed partial class MediaStore
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string temporary = Path.Combine(directory, ".meowchan-payload-" + Guid.NewGuid().ToString("N") + ".part");
+#pragma warning disable CA2000 // This using owns the stream; CopyPayloadToAsync explicitly leaves it open.
                 using (FileStream output = OpenCandidateNewFile(temporary))
+#pragma warning restore CA2000
                 {
                     TransferMeasuredBlob measured = await stage.CopyPayloadToAsync(group.Key, output, cancellationToken).ConfigureAwait(false);
                     if (measured != package.Envelope.MeasuredPayloads[group.Key]) throw new InvalidDataException("The payload changed.");

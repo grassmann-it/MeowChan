@@ -203,7 +203,9 @@ public sealed class MediaAssetSnapshot
                 bool useIdentityMemo = memo != null && (!windows || directoryIdentity == null);
                 RegularProfileFileIdentity? identity = useIdentityMemo && !windows ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
                 long? changeSequence = null;
+#pragma warning disable CA2000 // The finally closes ownedStream unless successful verification transfers it to the caller.
                 if (reserveRead == null) ownedStream = OpenAssetStream(asset.Path, directoryIdentity);
+#pragma warning restore CA2000
                 else
                 {
                     using var parent = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(asset.Path)!);
