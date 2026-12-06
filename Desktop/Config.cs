@@ -2884,6 +2884,8 @@ namespace MeowChan
                 TaggingCards = (string[])TaggingCards.Clone(),
                 TaggingCardCount = TaggingCardCount,
                 Theme = Theme,
+                WindowBorderColor = WindowBorderColor,
+                DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop,
                 UserThemes = UserThemes,
                 ThemeOverrides = ThemeOverrides,
                 SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides),
@@ -3264,6 +3266,8 @@ namespace MeowChan
 
             ShortcutBindings = source.ShortcutBindings.Clone();
             Theme = source.Theme;
+            WindowBorderColor = source.WindowBorderColor;
+            DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
@@ -3607,6 +3611,8 @@ namespace MeowChan
 
             ShortcutBindings = source.ShortcutBindings.Clone();
             Theme = source.Theme;
+            WindowBorderColor = source.WindowBorderColor;
+            DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
