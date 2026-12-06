@@ -103,7 +103,7 @@ public sealed class GalleryDockTransportTests
         Assert.True(host > 0 && tools > host);
         Assert.Contains("Spacing = 4", chrome[(chrome.IndexOf("private Control WithDockTransport", StringComparison.Ordinal))..]);
         Assert.Contains("_chrome.Child = WithDockTransport(WithTaggingStrip(toolbar));", viewer);
-        Assert.Contains("Margin = new Thickness(8, 0, 8, 0), [!Border.PaddingProperty] = new DynamicResourceExtension(\"Workspace.Inset.MediaTools\"), HorizontalAlignment = HorizontalAlignment.Stretch };", viewer);
+        Assert.Contains("Margin = new Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8, 0), [!Border.PaddingProperty] = new DynamicResourceExtension(\"Workspace.Inset.MediaTools\"), HorizontalAlignment = HorizontalAlignment.Stretch };", viewer);
         // The overlay footer keeps its host; the docked placement moves the bar into the dock; the fallback sends it back under the picture.
         Assert.Contains("_video?.SetExternalTransportHost(_overlayTransportHost);", overlay);
         Assert.Contains("if (DockHostsTransport) _video?.SetExternalTransportHost(_dockTransportHost);", overlay);
@@ -147,7 +147,12 @@ public sealed class GalleryDockTransportTests
         Thickness padding = Thickness.Parse(inset.Value.Trim());
         Assert.Equal(new Thickness(8, 6), padding);
         Assert.Equal(44d, 32 + padding.Top + padding.Bottom);
-        Assert.Contains("Padding = new Thickness(8, 2), HorizontalAlignment = HorizontalAlignment.Stretch,", viewer);
+        Assert.Contains("[!Border.PaddingProperty] = new DynamicResourceExtension(\"Workspace.Inset.GalleryInfo\"), HorizontalAlignment = HorizontalAlignment.Stretch,", viewer);
+        XElement infoInset = Assert.Single(XDocument.Parse(Source("Desktop/WorkspaceStyles.axaml")).Descendants(),
+            element => (string?)element.Attribute(x + "Key") == "Workspace.Inset.GalleryInfo");
+        Thickness infoPadding = Thickness.Parse(infoInset.Value.Trim());
+        Assert.Equal(2d, infoPadding.Top);
+        Assert.Equal(2d, infoPadding.Bottom);
         Assert.Contains("BorderThickness = new Thickness(0), Background = Brushes.Transparent }; // GL5b", viewer);
         Assert.Contains("Name = \"GalleryVideoPlayPause\", Classes = { \"media-control\", \"media-play\" }, Width = 32, Height = 32, CornerRadius = new CornerRadius(16)", player);
         Assert.Contains("StackPanel dock = new() { Spacing = 4 };", Source("Desktop/GalleryViewer.Chrome.cs")); // the 4 dip between the rows

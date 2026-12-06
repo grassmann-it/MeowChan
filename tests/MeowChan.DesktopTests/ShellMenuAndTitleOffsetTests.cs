@@ -114,7 +114,7 @@ public sealed class ShellMenuAndTitleOffsetTests
         foreach (string file in new[] { "Desktop/Views/Archive/ArchivePage.axaml", "Desktop/Views/Plugins/PluginsPage.axaml", "Desktop/Views/Rules/RulesPage.axaml" })
             Assert.Contains("Margin=\"{StaticResource Workspace.Inset.Page}\"", File.ReadAllText(Root(file)));
         XElement rules = Assert.Single(XDocument.Load(Root("Desktop/Views/Rules/RulesPage.axaml")).Descendants(), e => (string?)e.Attribute(X + "Name") == "RulesHeader");
-        Assert.Equal(0d, Top((string)rules.Attribute("Margin")!));
+        Assert.Equal(0d, Top((string?)rules.Attribute("Margin") ?? "0"));
     }
 
     [Theory]
@@ -130,6 +130,6 @@ public sealed class ShellMenuAndTitleOffsetTests
     public void TheTaggingPageHeadStartsAtTheOneOffsetFromTheConstant()
     {
         string code = File.ReadAllText(Root("Desktop/Views/Tagging/TaggingPage.cs"));
-        Assert.Contains("Margin = new Thickness(12, PageHeader.PageTopOffset, 12, 8)", code);
+        Assert.Contains("Margin = new Thickness(WorkspaceMetrics.Space12, PageHeader.PageTopOffset, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8)", code);
     }
 }
