@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
@@ -66,7 +67,7 @@ public sealed partial class MediaStore
 
     // The directory lease covers these reads and later edits. A caller detaches the
     // object before mutation and returns it to the cache only after a successful save.
-    private async Task<ManifestRead> ReadCachedWriterManifestAsync(string directory, CancellationToken token, bool durable)
+    private async Task<ManifestRead> ReadCachedWriterManifestAsync(string directory, CancellationToken token, bool durable, bool throttle = false)
     {
         token.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, ManifestFileName);
@@ -81,7 +82,7 @@ public sealed partial class MediaStore
             return cached;
 
         ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token,
-            readHandleIdentity: _readWriterManifestHandleIdentity, durable: durable).ConfigureAwait(false);
+            readHandleIdentity: _readWriterManifestHandleIdentity, durable: durable, throttle: throttle).ConfigureAwait(false);
         if (!read.Corrupt) RememberWriterManifest(directory, read);
         return read;
     }
@@ -151,12 +152,13 @@ public sealed partial class MediaStore
     // Called only while the new directory lease is held. The legacy lease spans the entire
     // adoption, including a failed publish, so an old owner cannot change the source mid-copy.
     private async Task<ManifestRead> ReadWriterManifestAsync(string directory, CancellationToken cancellationToken,
-        LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, SafeFileHandle? localTargetRoot = null)
+        LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, SafeFileHandle? localTargetRoot = null,
+        bool throttle = false)
     {
         RequireTargetVolume(directory, item, localImportTarget);
         RecoverClaimedManifest(directory);
         ManifestRead current = localTargetRoot == null
-            ? await ReadCachedWriterManifestAsync(directory, cancellationToken, item?.WorkResourceUrl != null).ConfigureAwait(false)
+            ? await ReadCachedWriterManifestAsync(directory, cancellationToken, item?.WorkResourceUrl != null, throttle).ConfigureAwait(false)
             : await ReadLocalWriterManifestAsync(directory, localTargetRoot, cancellationToken).ConfigureAwait(false);
         if (current.Corrupt && (current.SourceVersion >= 3 || current.HasRepresentationFields || current.HasStructuredCorruption))
             throw new InvalidDataException("The media manifest has invalid attachment evidence and cannot be replaced.");
@@ -182,7 +184,7 @@ public sealed partial class MediaStore
         using FileStream legacyLease = await AcquireDirectoryLeaseAsync(directory,
             LegacyDirectoryLeaseFileName, cancellationToken, item, localImportTarget).ConfigureAwait(false);
         // Recheck after acquiring the old lease; only a valid old manifest may be adopted.
-        ManifestRead legacy = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken).ConfigureAwait(false);
+        ManifestRead legacy = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken, throttle: throttle).ConfigureAwait(false);
         if (legacy.Missing) return current;
         if (legacy.Corrupt)
             throw new InvalidDataException("The legacy media manifest is invalid and cannot be migrated.");
@@ -202,14 +204,15 @@ public sealed partial class MediaStore
             await SaveManifestAsync(directory, legacy with { Missing = true }, CancellationToken.None, localImportTarget, item).ConfigureAwait(false);
         }
         catch (ManifestChangedException) { /* Another publisher supplied the current name during adoption. */ }
-        ManifestRead adopted = await ReadCachedWriterManifestAsync(directory, cancellationToken, item?.WorkResourceUrl != null).ConfigureAwait(false);
+        ManifestRead adopted = await ReadCachedWriterManifestAsync(directory, cancellationToken, item?.WorkResourceUrl != null, throttle).ConfigureAwait(false);
         if (adopted.Missing || adopted.Corrupt) throw new InvalidDataException("The migrated media manifest changed.");
         return adopted;
     }
 
     private static async Task<ManifestRead> ReadManifestAsync(string directory, string fileName,
         CancellationToken cancellationToken, SafeFileHandle? root = null, bool allowRecall = true,
-        Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null, bool durable = false, bool storageCheck = false)
+        Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null, bool durable = false, bool storageCheck = false,
+        bool throttle = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, fileName);
@@ -232,7 +235,7 @@ public sealed partial class MediaStore
             // Only a writer needs the content generation for manifest publication.
             using IncrementalHash? hash = storageCheck ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using ManifestReadStream reader = new(stream, hash, expectedLength,
-                storageCheck ? IntegrityReadMeter.ReadLimit : null, cancellationToken);
+                storageCheck || throttle ? IntegrityReadMeter.ReadLimit : null, cancellationToken);
             JsonException? jsonError = null;
             wire = null;
             try
@@ -339,9 +342,10 @@ public sealed partial class MediaStore
     private static async Task<ManifestRead> ClassifyUnreadableManifestAsync(FileStream stream, CancellationToken token)
     {
         stream.Position = 0;
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         try
         {
-            using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false);
+            using JsonDocument document = await ParseDocumentAsync().ConfigureAwait(false);
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return NewManifestRead(corrupt: true);
             int? version = null;
@@ -357,6 +361,16 @@ public sealed partial class MediaStore
                 SourceVersion = version,
                 HasRepresentationFields = root.TryGetProperty("OriginalEvidence", out _) || root.TryGetProperty("DerivedRepresentations", out _)
             };
+
+            async Task<JsonDocument> ParseDocumentAsync()
+            {
+                try { return await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false); }
+                finally
+                {
+                    long read = stream.Position;
+                    if (read > 0) Interlocked.Add(ref counters.DiskRead, read);
+                }
+            }
         }
         catch (JsonException)
         {
@@ -376,6 +390,7 @@ public sealed partial class MediaStore
     private sealed class ManifestReadStream(FileStream source, IncrementalHash? hash, long expectedLength,
         BandwidthLimiter? limit, CancellationToken token) : Stream
     {
+        private readonly SourceCounters _counters = TransferMeter.For(TransferMeter.LocalKey);
         private long _read;
         internal bool HasNewLine { get; private set; }
 
@@ -384,6 +399,7 @@ public sealed partial class MediaStore
             if (buffer.Length == 0) return 0;
             if (limit != null && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
             int read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
             if (limit != null)
             {
                 IntegrityReadMeter.Add(read);
@@ -401,6 +417,7 @@ public sealed partial class MediaStore
             if (buffer.Length == 0) return 0;
             if (limit != null && buffer.Length > MediaBufferSize) buffer = buffer[..MediaBufferSize];
             int read = source.Read(buffer);
+            if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
             if (limit != null)
             {
                 IntegrityReadMeter.Add(read);
@@ -486,7 +503,13 @@ public sealed partial class MediaStore
         if (length > MaximumManifestBytes)
             throw new InvalidDataException("The media manifest exceeds the supported size limit.");
         byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
-        await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
+        long start = stream.Position;
+        try { await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false); }
+        finally
+        {
+            long read = stream.Position - start;
+            if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+        }
         if (stream.Length != length)
             throw new InvalidDataException("The media manifest changed length while it was being read.");
         cancellationToken.ThrowIfCancellationRequested();
@@ -507,6 +530,7 @@ public sealed partial class MediaStore
         if (length > MaximumManifestBytes)
             throw new InvalidDataException("The media manifest exceeds the supported size limit.");
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        SourceCounters? counters = stream is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
         int chunkSize = (int)Math.Min(length, MediaBufferSize);
         pool ??= ArrayPool<byte>.Shared;
         byte[]? buffer = chunkSize == 0 ? null : pool.Rent(chunkSize);
@@ -516,7 +540,16 @@ public sealed partial class MediaStore
             while (remaining > 0)
             {
                 int count = (int)Math.Min(remaining, chunkSize);
-                await stream.ReadExactlyAsync(buffer!.AsMemory(0, count), token).ConfigureAwait(false);
+                long start = counters != null ? stream.Position : 0;
+                try { await stream.ReadExactlyAsync(buffer!.AsMemory(0, count), token).ConfigureAwait(false); }
+                finally
+                {
+                    if (counters != null)
+                    {
+                        long read = stream.Position - start;
+                        if (read > 0) Interlocked.Add(ref counters.DiskRead, read);
+                    }
+                }
                 hash.AppendData(buffer.AsSpan(0, count));
                 remaining -= count;
             }

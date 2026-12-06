@@ -132,7 +132,7 @@ public sealed partial class MediaStore
             // still be imported from its legacy path below, without a read probe creating files.
             using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
             LocalOriginalTargetProof? localTarget = observeBoundTarget == null ? null : ReadLocalOriginalTarget(item, directory);
-            ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item).ConfigureAwait(false);
+            ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item, throttle: true).ConfigureAwait(false);
             VerifiedManifestStamp? manifestStamp = GetVerifiedManifest(item, directory, manifestRead.ReceiptIdentity);
             if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
                 throw new InvalidDataException("Cannot bind media from a corrupt manifest.");

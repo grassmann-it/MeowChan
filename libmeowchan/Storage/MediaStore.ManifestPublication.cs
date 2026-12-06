@@ -3,6 +3,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Threading;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
 
@@ -63,7 +65,7 @@ public sealed partial class MediaStore
                 using (var previous = RegularProfileFile.OpenRead(claimed))
                 {
                     if (expected.Generation == null || previous.Length > MaximumManifestBytes
-                        || !Convert.ToHexStringLower(SHA256.HashData(previous)).Equals(expected.Generation, StringComparison.Ordinal))
+                        || !Convert.ToHexStringLower(HashClaimedManifest(previous)).Equals(expected.Generation, StringComparison.Ordinal))
                         throw new ManifestChangedException();
                 }
             }
@@ -82,6 +84,17 @@ public sealed partial class MediaStore
         finally
         {
             if (hasClaim) RestoreClaim(claimed, primary);
+        }
+    }
+
+    private static byte[] HashClaimedManifest(FileStream stream)
+    {
+        long start = stream.Position;
+        try { return SHA256.HashData(stream); }
+        finally
+        {
+            long read = stream.Position - start;
+            if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
         }
     }
 
