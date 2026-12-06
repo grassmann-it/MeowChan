@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.WorkViews;
@@ -11,14 +12,22 @@ public partial class MainWindow
     // loads them once, hands the saving to the session, and every page applies them again when they change (a saved choice, "Restore defaults").
     private void InitializeToolbarLayouts()
     {
+        Func<string, Task> save = text => _session.SaveViewPreferencesAsync(config => config.ToolbarLayouts = text);
+        ToolbarCustomization.Save = save;
+        int revision = ToolbarCustomization.Revision;
         ToolbarCustomization.Load(_session.Config.ToolbarLayouts);
-        ToolbarCustomization.Save = text => _session.SaveViewPreferencesAsync(config => config.ToolbarLayouts = text);
-        ToolbarCustomization.Changed += OnToolbarLayoutsChanged;
+        if (ToolbarCustomization.Revision != revision) OnToolbarLayoutsChanged();
+        ToolbarCustomization.Changed += ApplyIfCurrent;
         Closed += (_, _) =>
         {
-            ToolbarCustomization.Changed -= OnToolbarLayoutsChanged;
-            ToolbarCustomization.Save = null;
+            ToolbarCustomization.Changed -= ApplyIfCurrent;
+            if (ReferenceEquals(ToolbarCustomization.Save, save)) ToolbarCustomization.Save = null;
         };
+
+        void ApplyIfCurrent()
+        {
+            if (ReferenceEquals(ToolbarCustomization.Save, save)) OnToolbarLayoutsChanged();
+        }
     }
 
     private void OnToolbarLayoutsChanged()

@@ -9,6 +9,14 @@ namespace MeowChan.Desktop.Commands;
 /// <summary>Maintained runtime copy of the R09-08d action inventory. No docs filesystem dependency.</summary>
 public static class CommandCatalog
 {
+    public const string MoveMediaToTrash = "media.trash";
+    public const string OpenTrash = "media.trash.open";
+    public const string RestoreFromTrash = "trash.restore";
+    public const string PurgeTrashSelection = "trash.purge";
+    public const string EmptyTrash = "trash.empty";
+    internal const string RetiredArchiveDelete = "archive.delete-permanently";
+    internal const string TrashContext = "dialog:trash";
+
     private static readonly CommandDefinition[] Entries =
     {
         new("help.user-guide", "help.userGuide", "User guide", "Anleitung", "book-open", null, CommandScope.Application, new[] { "shell" }),
@@ -159,6 +167,16 @@ public static class CommandCatalog
         new("selection.select-all", "command.selection.select-all", "Select all", "Alle auswählen", "check-square", "Primary+A", CommandScope.Downloads, new[] { "downloads-thread-list", "downloads-board-list" }),
         new("thread.read", "command.thread.read", "Read posts", "Posts lesen", "eye", "Enter", CommandScope.Archive | CommandScope.Reader | CommandScope.Gallery | CommandScope.Downloads, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar", "gallery-empty-state", "thread-double-click" }),
         new("gallery.open", "command.gallery.open", "Open in gallery", "In der Galerie öffnen", "image", "Enter", CommandScope.Archive | CommandScope.Reader | CommandScope.Media | CommandScope.Downloads | CommandScope.Gallery, new[] { "downloads-thread-menu", "archive-card-menu", "archive-table-menu", "reader-toolbar", "media-list", "media-tiles", "inline-attachment" }),
+        new(MoveMediaToTrash, "media.managed.park", "Move to trash", "In den Papierkorb", "trash-2", "Delete",
+            CommandScope.Media | CommandScope.Gallery | CommandScope.Reader, new[] { "media-selection-bar", "media-context-menu", "gallery-toolbar", "gallery-menu", "reader-attachment-menu" },
+            new[] { "media", "gallery", "gallery-tagging" }),
+        new(OpenTrash, "media.managed.trash", "Trash", "Papierkorb", "trash-2", null, CommandScope.Media, new[] { "media-page-menu" }),
+        new(RestoreFromTrash, "media.managed.restore", "Restore", "Wiederherstellen", "rotate-ccw", null,
+            CommandScope.Dialog, new[] { "trash-selection" }, new[] { TrashContext }),
+        new(PurgeTrashSelection, "media.managed.purge", "Delete permanently…", "Endgültig löschen…", "x-circle", null,
+            CommandScope.Dialog, new[] { "trash-selection" }, new[] { TrashContext }),
+        new(EmptyTrash, "media.managed.purgeAll", "Empty trash…", "Papierkorb leeren…", "x-circle", null,
+            CommandScope.Dialog, new[] { "trash-page-menu" }, new[] { TrashContext }),
         // The empty Media page opens the read-only folder-source flow; keep its presentation in the shared command catalog.
         // QW-A #1: the empty Media page offers "Link folder…"; the page's More menu offers
         // the settings group that manages all linked folders.
@@ -196,7 +214,6 @@ public static class CommandCatalog
         new("selection.copy-links", "command.selection.copy-links", "Copy link(s)", "Link(s) kopieren", "link", "Primary+C", CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "reader-thread-menu" }),
         new("watch.copy-all-links", "command.watch.copy-all-links", "Copy list URLs", "Listen-URLs kopieren", "copy", null, CommandScope.Downloads | CommandScope.Application, new[] { "downloads-footer" }),
         new("watch.remove", "command.watch.remove", "Stop watching", "Beobachtung beenden", "eye-off", "Delete", CommandScope.Archive | CommandScope.Downloads, new[] { "downloads-thread-menu", "downloads-board-menu", "downloads-inspector", "archive-card-menu", "archive-table-menu", "reader-thread-menu" }),
-        new("archive.delete-permanently", "command.archive.delete-permanently", "Delete from archive…", "Aus Archiv löschen…", "x-circle", "Shift+Delete", CommandScope.Archive, new[] { "archive-card-menu", "archive-table-menu" }),
         new("archive.previous-page", "command.archive.previous-page", "Previous results page", "Vorherige Ergebnisseite", "chevron-left", "Alt+PageUp", CommandScope.Archive, new[] { "archive-results-list" }),
         new("archive.next-page", "command.archive.next-page", "Next results page", "Nächste Ergebnisseite", "chevron-right", "Alt+PageDown", CommandScope.Archive, new[] { "archive-results-list" }),
         new("archive.select-page", "command.archive.select-page", "Select all on this page", "Alle auf dieser Seite auswählen", "check-square", "Primary+A", CommandScope.Archive, new[] { "archive-results-list" }),
@@ -492,8 +509,11 @@ public static class CommandCatalog
         new("dock.bottom.toggle-full", "command.dock.bottom.toggle-full", "Switch bottom dock between half and full height", "Unteres Dock zwischen halber und voller Höhe umschalten", "panel-bottom",
             null, CommandScope.Application, new[] { "shell" }),
     };
+    // Keep presentation lookups working for archive callers while the old surfaces are removed.
+    private static readonly CommandDefinition ArchiveDeletePresentation = new(RetiredArchiveDelete, "command.archive.delete-permanently",
+        "Delete from archive…", "Aus Archiv löschen…", "x-circle", null, CommandScope.None, Array.Empty<string>(), Array.Empty<string>());
     private static readonly IReadOnlyDictionary<string, CommandDefinition> ById =
-        new ReadOnlyDictionary<string, CommandDefinition>(Entries.ToDictionary(x => x.Id, StringComparer.Ordinal));
+        new ReadOnlyDictionary<string, CommandDefinition>(Entries.Append(ArchiveDeletePresentation).ToDictionary(x => x.Id, StringComparer.Ordinal));
 
     internal static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> StateIcons =
         new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal)
@@ -561,7 +581,8 @@ public static class CommandCatalog
         EffectiveShortcutBindings snapshot = bindings ?? ShortcutService.Current;
         var platform = macOS ? ShortcutPlatform.MacOS : ShortcutPlatform.Windows;
         return snapshot.For(id)
-            .Where(g => context == null || ShortcutHelp.ActsHere(id, g, context, snapshot))
+            .Where(g => context == null || EffectiveShortcutBindings.ObjectShortcutApplies(id, context)
+                && ShortcutHelp.ActsHere(id, g, context, snapshot))
             .Select(g => g.Display(platform)).Distinct(StringComparer.Ordinal).ToArray();
     }
 

@@ -44,11 +44,16 @@ public static class ToolbarCustomization
 
     private static Task Replace(ToolbarLayoutSet next, bool save)
     {
-        if (Current.SameAs(next)) return Task.CompletedTask;
-        Volatile.Write(ref _current, next);
-        Interlocked.Increment(ref _revision);
-        Changed?.Invoke();
-        return save && Save is { } saver ? saver(next.Format()) : Task.CompletedTask;
+        bool changed = !Current.SameAs(next);
+        if (changed)
+        {
+            Volatile.Write(ref _current, next);
+            Interlocked.Increment(ref _revision);
+        }
+        // A second Save can retry the same choice after the profile write failed. Queue the write
+        // before notifying the pages so a reentrant update cannot be overwritten by this one.
+        try { return save && Save is { } saver ? saver(next.Format()) : Task.CompletedTask; }
+        finally { if (changed) Changed?.Invoke(); }
     }
 
     // ---- The pure rules ----

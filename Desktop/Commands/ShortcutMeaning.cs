@@ -12,7 +12,6 @@ internal static class ShortcutMeaning
         new[] { "tagging.continue-here", "thread.read", "media.open", "gallery.open", "reader.media.activate" },
         new[] { "tagging.mark-skipped", "tags.queue.skip" },
         new[] { "tags.quick.commit-next", "tags.queue.done-next" },
-        new[] { "tagging.remove", "watch.remove" },
         new[] { "tagging.show-in-media", "thread.show-in-media" },
         new[] { "plugins.refresh", "watch.check" },
         new[] { "selection.select-all", "media.select-all", "archive.select-page" },

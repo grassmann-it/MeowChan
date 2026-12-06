@@ -163,13 +163,13 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 39;
-    /// <summary>Command ids that existed in an earlier build and were removed on purpose (the previous/next media-panel keys).
+    public const int DefaultsRevision = 40;
+    /// <summary>Command ids that existed in an earlier build and were removed on purpose.
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
     internal static readonly IReadOnlySet<string> RetiredCommands = new HashSet<string>(StringComparer.Ordinal)
     {
-        "media.panel.previous", "media.panel.next",
+        "media.panel.previous", "media.panel.next", CommandCatalog.RetiredArchiveDelete,
     };
     /// <summary>Commands whose default gesture set was introduced or changed after profiles with saved
     /// bindings may already exist, with the revision that did it. A new default on such a command yields to
@@ -177,6 +177,8 @@ public sealed class EffectiveShortcutBindings
     /// saved binding can date from any earlier revision (including frozen "add another shortcut" lists).</summary>
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
+        // Revision 40: the Media default moves a file to trash. The tagging list keeps its queue default.
+        [CommandCatalog.MoveMediaToTrash] = 40, ["tagging.remove"] = 40,
         ["gallery.first"] = 38, ["gallery.last"] = 38,
         // Revision 39 (BD-03): the bottom dock toggle (⌘⇧B / Strg+Umschalt+B) gets a yielding default.
         ["dock.bottom.toggle"] = 39,
@@ -214,7 +216,7 @@ public sealed class EffectiveShortcutBindings
         ["thread.favorite-toggle"] = 2, ["thread.tags"] = 2,
         ["archive.filters-toggle"] = 2, ["board.filters"] = 2, ["media.select-all"] = 2,
         // macOS standards of revision 2 (Defaults(command, MacOS)).
-        ["window.fullscreen"] = 2, ["viewer.shortcut-help"] = 2, ["watch.remove"] = 2, ["archive.delete-permanently"] = 2,
+        ["window.fullscreen"] = 2, ["viewer.shortcut-help"] = 2, ["watch.remove"] = 2,
         ["thread.details"] = 2, ["watch.check"] = 2, ["watch.retry-media"] = 2, ["archive.previous-page"] = 2,
         ["archive.next-page"] = 2, ["media.return"] = 2,
         // New in revision 2: find next / previous in the large reader.
@@ -330,7 +332,7 @@ public sealed class EffectiveShortcutBindings
         // Revision 20 (one revision for the quick-win packages of 15.11.2026; each entry yields to a saved binding of another command like every new default):
         // - "menus, delete, Esc": Delete (and Primary+Back on macOS) also acts on the media page, where it removes the selected media that are in the
         //   tagging queue from it (the same command as the tagging list's, now also in the context "media"; introduced in revision 9). It never deletes a file.
-        ["tagging.remove"] = 20,
+        //   The later revision 40 governs the queue command's defaults above.
         // - "mouse and keyboard" (audit V4, V13): Ctrl/Cmd+Plus and Ctrl/Cmd+Minus step the reader's font size, Ctrl/Cmd+0 sets it back to Normal
         //   (Ctrl+wheel does the first two); F5 refreshes the Plugins page (macOS: Cmd+Option+R first and F5 as an extra; not Cmd+R, which
         //   is rules.edit-scope, also on the Plugins page).
@@ -362,7 +364,7 @@ public sealed class EffectiveShortcutBindings
     // and keeps the ordinary symmetric conflict rule.
     private static readonly HashSet<string> MacOnlyDefaultChanges = new(StringComparer.Ordinal)
     {
-        "window.fullscreen", "viewer.shortcut-help", "watch.remove", "archive.delete-permanently", "thread.details",
+        "window.fullscreen", "viewer.shortcut-help", "watch.remove", "thread.details",
         "watch.check", "watch.retry-media", "archive.previous-page", "archive.next-page", "media.return", "window.minimize", "window.close",
         "booru.preview-privacy"
     };
@@ -408,12 +410,29 @@ public sealed class EffectiveShortcutBindings
     public bool Matches(KeyEventArgs e, string id) => Matches(e, id, _keyContext);
     /// <summary><see cref="Matches(KeyEventArgs, string)"/> for a caller that knows its execution context (see <see cref="ExecutionContexts"/>): a default that
     /// a saved binding took away elsewhere still matches here, where nothing else has the gesture.</summary>
-    public bool Matches(KeyEventArgs e, string id, string? context) => For(id).Any(g =>
+    public bool Matches(KeyEventArgs e, string id, string? context)
     {
-        var resolved = g.Resolve(Platform);
-        return resolved.KeyModifiers == e.KeyModifiers && (resolved.Key == e.Key || g.Symbol != null && g.Symbol == e.KeySymbol)
-            && !IsYielded(CommandCatalog.CanonicalId(id), g, context);
-    });
+        string canonicalId = CommandCatalog.CanonicalId(id);
+        if (!ObjectShortcutApplies(canonicalId, context) ||
+            (canonicalId is CommandCatalog.MoveMediaToTrash or CommandCatalog.RestoreFromTrash or CommandCatalog.PurgeTrashSelection
+                or CommandCatalog.EmptyTrash or "tagging.remove" or "watch.remove") && CommandRouter.IsNativeInput(e.Source, e.Key))
+            return false;
+        return For(canonicalId).Any(g =>
+        {
+            var resolved = g.Resolve(Platform);
+            return resolved.KeyModifiers == e.KeyModifiers && (resolved.Key == e.Key || g.Symbol != null && g.Symbol == e.KeySymbol)
+                && !IsYielded(canonicalId, g, context);
+        });
+    }
+
+    // The owning surface still checks the current object, its permissions and the active window before acting.
+    internal static bool ObjectShortcutApplies(string id, string? context) => id switch
+    {
+        CommandCatalog.MoveMediaToTrash or CommandCatalog.RestoreFromTrash or CommandCatalog.PurgeTrashSelection
+            or CommandCatalog.EmptyTrash => context != null && ExecutionContexts(id).Contains(context, StringComparer.Ordinal),
+        "tagging.remove" or "watch.remove" => context == null || ExecutionContexts(id).Contains(context, StringComparer.Ordinal),
+        _ => true
+    };
     /// <summary>The contexts in which the gesture of <paramref name="id"/> gives way to a saved binding of another command (empty when it does not;
     /// a gesture that gives way everywhere is not in <see cref="Gestures"/> at all). The default is per command, not per context, so it stays active
     /// in every other context of the command.</summary>
@@ -493,7 +512,7 @@ public sealed class EffectiveShortcutBindings
                 new ShortcutGesture("OemQuestion", new[] { "Shift" }, "?"), ShortcutGesture.Parse("F1")
             }),
             "watch.remove" => Of("Primary+Back", "Delete"),
-            "archive.delete-permanently" => Of("Primary+Shift+Back", "Shift+Delete"),
+            CommandCatalog.MoveMediaToTrash => Of("Primary+Back", "Delete"),
             "thread.details" => Of("Primary+I", "Alt+Enter"),
             "watch.check" => Of("Primary+Alt+R", "F5"),
             "watch.retry-media" => Of("Primary+Alt+Shift+R", "Shift+F5"),
@@ -674,16 +693,20 @@ public sealed class EffectiveShortcutBindings
         // A default is per command, not per context. When the saved binding collides in only some of the command's contexts (a saved archive command on F
         // against favorites.toggle, which also runs in the gallery), the default stays active in the others and records where it gives way.
         var contextYields = new Dictionary<string, List<ContextYield>>(StringComparer.Ordinal);
+        // The standard Delete key belongs to local files in Media. A user who explicitly assigned a
+        // queue shortcut keeps that assignment, with ordinary precedence over the new trash default.
+        if (!section.IsEditable || !section.HasOverride("tagging.remove"))
+            contextYields["tagging.remove"] = values["tagging.remove"].Select(gesture => new ContextYield(gesture, ["media"])).ToList();
         if (section.IsEditable)
         foreach (string id in DefaultChangedInRevision.Keys)
         {
             if (section.HasOverride(id) || !values.ContainsKey(id) || !YieldsOn(id, os)) continue;
             var retained = new List<ShortcutGesture>();
-            IReadOnlyList<string> own = ConflictContexts(id);
             foreach (ShortcutGesture gesture in values[id])
             {
+                IReadOnlyList<string> own = ContextsOf(id, gesture);
                 string[] owners = CommandCatalog.All.Where(c => c.IsImplemented && c.Id != id
-                    && section.HasOverride(c.Id) && ContextsOverlap(id, c.Id)
+                    && section.HasOverride(c.Id) && ContextsOverlap(own, ConflictContexts(c.Id))
                     && values[c.Id].Any(g => Equivalent(gesture, g, os))).Select(c => c.Id).ToArray();
                 if (owners.Length == 0) { retained.Add(gesture); continue; }
                 // Where the saved binding works: all execution contexts of its command, also those where a video key gives way to its page's commands
