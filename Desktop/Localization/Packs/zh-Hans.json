@@ -7339,6 +7339,7 @@
     "settings.mascot.error.unlicensed": "请先输入你的吉祥物的许可证。",
     "settings.mascot.error.unavailable": "配置文件文件夹不可用，因此无法存储任何图片。",
     "settings.mascot.error.failed": "无法存储图片。",
+    "settings.mascot.error.resetFailed": "无法移除自定义吉祥物。",
     "budgets.group.mascot": "吉祥物",
     "budgets.mascotFileLimitKiB": "自己的吉祥物：源文件大小 (KiB)",
     "budgets.mascotFileLimitKiBHint": "选择吉祥物图片时应用读取的最大文件；更大的文件会被拒绝并提示过大。已存储的吉祥物绝不受此限制影响。默认值：{0} KiB；允许：{1} 到 {2} KiB。",

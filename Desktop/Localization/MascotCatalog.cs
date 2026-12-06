@@ -47,6 +47,7 @@ internal static class MascotCatalog
         ("settings.mascot.error.unlicensed", "Enter the license of your mascot first.", "Gib zuerst die Lizenz deines Maskottchens ein."),
         ("settings.mascot.error.unavailable", "The profile folder is not available, so no picture can be stored.", "Der Profilordner ist nicht verfügbar, deshalb kann kein Bild gespeichert werden."),
         ("settings.mascot.error.failed", "The picture could not be stored.", "Das Bild konnte nicht gespeichert werden."),
+        ("settings.mascot.error.resetFailed", "The own mascot could not be removed.", "Das eigene Maskottchen konnte nicht entfernt werden."),
         ("budgets.group.mascot", "Mascot", "Maskottchen"),
         ("budgets.mascotFileLimitKiB", "Own mascot: source file size (KiB)", "Eigenes Maskottchen: Größe der Quelldatei (KiB)"),
         ("budgets.mascotFileLimitKiBHint",

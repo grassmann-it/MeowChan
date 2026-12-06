@@ -7480,6 +7480,7 @@
     "settings.mascot.error.unlicensed": "Inserisci prima la licenza della tua mascotte.",
     "settings.mascot.error.unavailable": "La cartella del profilo non è disponibile, quindi non è possibile salvare alcuna immagine.",
     "settings.mascot.error.failed": "Non è stato possibile salvare l’immagine.",
+    "settings.mascot.error.resetFailed": "Non è stato possibile rimuovere la mascotte personalizzata.",
     "budgets.group.mascot": "Mascotte",
     "budgets.mascotFileLimitKiB": "Mascotte personale: dimensione del file di origine (KiB)",
     "budgets.mascotFileLimitKiBHint": "Il file più grande che l’applicazione legge quando scegli un’immagine per la mascotte; un file più grande viene rifiutato e segnalato come troppo grande. Una mascotte salvata non viene mai toccata da questo limite. Predefinito: {0} KiB; consentito: da {1} a {2} KiB.",

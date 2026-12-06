@@ -7480,6 +7480,7 @@
     "settings.mascot.error.unlicensed": "Informe primeiro a licença do seu mascote.",
     "settings.mascot.error.unavailable": "A pasta do perfil não está disponível, portanto nenhuma imagem pode ser salva.",
     "settings.mascot.error.failed": "Não foi possível salvar a imagem.",
+    "settings.mascot.error.resetFailed": "Não foi possível remover o mascote personalizado.",
     "budgets.group.mascot": "Mascote",
     "budgets.mascotFileLimitKiB": "Mascote próprio: tamanho do arquivo de origem (KiB)",
     "budgets.mascotFileLimitKiBHint": "O maior arquivo que o aplicativo lê ao escolher uma imagem de mascote; um arquivo maior é recusado e indicado como grande demais. Um mascote salvo nunca é afetado por este limite. Padrão: {0} KiB; permitido: de {1} a {2} KiB.",

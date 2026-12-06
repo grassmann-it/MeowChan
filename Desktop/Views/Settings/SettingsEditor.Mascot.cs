@@ -226,19 +226,19 @@ public partial class SettingsEditor
     private async void OnMascotResetClick(object? sender, RoutedEventArgs e)
     {
         if (IsBusy || !IsEditable || _isClosed) return;
-        MascotStore.Reset();
-        Config candidate = _config.Clone();
-        candidate.MascotMode = Config.MascotModeBuiltin;
         try
         {
+            MascotStore.Reset();
+            Config candidate = _config.Clone();
+            candidate.MascotMode = Config.MascotModeBuiltin;
             await CommitMascotSettingsAsync(candidate).ConfigureAwait(true);
             SelectedMascotMode = Choice(MascotModeChoices, Config.MascotModeBuiltin) ?? SelectedMascotMode;
             SetMascotStatus(Texts.T(MascotText + "status.reset"));
         }
         catch (Exception error)
         {
-            Log.Warning(error, "The own mascot settings could not be saved.");
-            SetMascotStatus(Texts.T(MascotText + "error.failed"));
+            Log.Warning("The own mascot could not be reset ({Reason}).", error.GetType().Name);
+            SetMascotStatus(Texts.T(MascotText + "error.resetFailed"));
         }
     }
 

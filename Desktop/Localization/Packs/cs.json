@@ -7546,6 +7546,7 @@
     "settings.mascot.error.unlicensed": "Nejprve zadejte licenci svého maskota.",
     "settings.mascot.error.unavailable": "Složka profilu není k dispozici, takže nelze uložit žádný obrázek.",
     "settings.mascot.error.failed": "Obrázek se nepodařilo uložit.",
+    "settings.mascot.error.resetFailed": "Vlastního maskota se nepodařilo odstranit.",
     "budgets.group.mascot": "Maskot",
     "budgets.mascotFileLimitKiB": "Vlastní maskot: velikost zdrojového souboru (KiB)",
     "budgets.mascotFileLimitKiBHint": "Největší soubor, který aplikace čte při výběru obrázku maskota; větší soubor je odmítnut a označen jako příliš velký. Uloženého maskota se tento limit nikdy nedotkne. Výchozí: {0} KiB; povoleno: {1} až {2} KiB.",

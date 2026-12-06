@@ -7546,6 +7546,7 @@
     "settings.mascot.error.unlicensed": "Najpierw wpisz licencję swojej maskotki.",
     "settings.mascot.error.unavailable": "Folder profilu jest niedostępny, więc nie można zapisać żadnego obrazu.",
     "settings.mascot.error.failed": "Nie udało się zapisać obrazu.",
+    "settings.mascot.error.resetFailed": "Nie udało się usunąć własnej maskotki.",
     "budgets.group.mascot": "Maskotka",
     "budgets.mascotFileLimitKiB": "Własna maskotka: rozmiar pliku źródłowego (KiB)",
     "budgets.mascotFileLimitKiBHint": "Największy plik, który aplikacja czyta przy wyborze obrazu maskotki; większy plik jest odrzucany i wskazywany jako zbyt duży. Zapisanej maskotki ten limit nigdy nie dotyka. Domyślnie: {0} KiB; dozwolone: od {1} do {2} KiB.",

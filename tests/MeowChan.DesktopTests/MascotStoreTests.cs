@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Skia;
 using Avalonia.Styling;
 using MeowChan;
 using MeowChan.Desktop;
@@ -167,14 +168,61 @@ public sealed class MascotStoreTests : IDisposable
         byte[] stored = File.ReadAllBytes(Path.Combine(root, "light.png"));
         Assert.Equal(MascotStore.WindowEdgePx, PngWidth(stored));
         Assert.Equal(171, PngHeight(stored));
+        using IDisposable scope = AvaloniaLocator.EnterScope();
+        SkiaPlatform.Initialize();
         Assert.NotNull(MascotStore.TryBitmap(MascotSlot.Light));
         Assert.Null(MascotStore.TryBitmap(MascotSlot.Dark));
         Assert.True(MascotStore.HasOwnMascot);
 
+        string unrelatedImage = Path.Combine(root, "dark.png");
+        string notes = Path.Combine(root, "notes.txt");
+        File.WriteAllBytes(unrelatedImage, source);
+        File.WriteAllText(notes, "Keep my notes");
+
         MascotStore.Reset();
         Assert.False(MascotStore.HasOwnMascot);
         Assert.Null(MascotStore.Active);
-        Assert.Empty(Directory.GetFiles(root));
+        Assert.False(File.Exists(Path.Combine(root, "light.png")));
+        Assert.False(File.Exists(Path.Combine(root, MascotStore.ManifestFileName)));
+        Assert.Equal(source, File.ReadAllBytes(unrelatedImage));
+        Assert.Equal("Keep my notes", File.ReadAllText(notes));
+        Assert.Empty(Directory.GetDirectories(root));
+    }
+
+    [Fact]
+    public async Task ResetRestoresDeletedAssetsAndKeepsTheActivePackageWhenManifestDeletionFails()
+    {
+        using TempDirectory directory = new();
+        MascotStore.Bind(directory.Path, Config.MascotModeCustom);
+        byte[] source = Png(64, 64, SKColors.Red);
+        MascotManifest manifest = await MascotStore.ImportAsync(MascotSlot.Light, _ => Task.FromResult<Stream>(new MemoryStream(source)),
+            source.Length, Config.MascotFileLimitKiBDefault, Config.MascotSourceEdgePxDefault, "CC0-1.0", CancellationToken.None);
+        string root = Path.Combine(directory.Path, MascotStore.DirectoryName);
+        string picture = Path.Combine(root, manifest.Slots[MascotSlot.Light]);
+        string manifestPath = Path.Combine(root, MascotStore.ManifestFileName);
+        byte[] storedPicture = File.ReadAllBytes(picture);
+        byte[] storedManifest = File.ReadAllBytes(manifestPath);
+        using IDisposable scope = AvaloniaLocator.EnterScope();
+        SkiaPlatform.Initialize();
+        var bitmap = MascotStore.TryBitmap(MascotSlot.Light);
+        Assert.NotNull(bitmap);
+
+        Assert.Throws<IOException>(() => MascotStore.Reset(path =>
+        {
+            if (path == manifestPath)
+            {
+                Assert.False(File.Exists(picture));
+                throw new IOException("Simulated manifest deletion failure.");
+            }
+            File.Delete(path);
+        }));
+
+        Assert.Same(manifest, MascotStore.Active);
+        Assert.Same(bitmap, MascotStore.TryBitmap(MascotSlot.Light));
+        Assert.Equal(Config.MascotModeCustom, MascotStore.Mode);
+        Assert.Equal(storedPicture, File.ReadAllBytes(picture));
+        Assert.Equal(storedManifest, File.ReadAllBytes(manifestPath));
+        Assert.Empty(Directory.GetDirectories(root));
     }
 
     [Fact]

@@ -7474,6 +7474,7 @@
     "settings.mascot.error.unlicensed": "Saisissez d’abord la licence de votre mascotte.",
     "settings.mascot.error.unavailable": "Le dossier du profil n’est pas disponible, aucune image ne peut donc être enregistrée.",
     "settings.mascot.error.failed": "L’image n’a pas pu être enregistrée.",
+    "settings.mascot.error.resetFailed": "La mascotte personnalisée n’a pas pu être supprimée.",
     "budgets.group.mascot": "Mascotte",
     "budgets.mascotFileLimitKiB": "Mascotte personnelle : taille du fichier source (KiB)",
     "budgets.mascotFileLimitKiBHint": "Le plus grand fichier que l’application lit lorsque vous choisissez une image de mascotte ; un fichier plus grand est refusé et signalé comme trop grand. Une mascotte enregistrée n’est jamais touchée par cette limite. Par défaut : {0} KiB ; autorisé : de {1} à {2} KiB.",

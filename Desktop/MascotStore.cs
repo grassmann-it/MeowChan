@@ -147,26 +147,87 @@ internal static class MascotStore
         RaiseChanged();
     }
 
-    /// <summary>Removes the stored package and returns to the built-in cats at once.</summary>
-    internal static void Reset()
+    /// <summary>Removes the stored package. A failed reset keeps the published package and its cache.</summary>
+    internal static void Reset() => Reset(File.Delete);
+
+    internal static void Reset(Action<string> deleteFile)
     {
-        string? root = Root;
-        if (root != null)
+        lock (s_gate)
         {
+            if (s_root is not { } root || s_active is not { } package) return;
+            string staging = Path.Combine(root, ".mascot-reset-" + Guid.NewGuid().ToString("N"));
+            var backedUp = new List<string>(MaximumSlots + 1);
+            int deleted = 0;
             try
             {
-                if (Directory.Exists(root))
-                    foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.TopDirectoryOnly))
-                        File.Delete(file);
+                if ((File.GetAttributes(root) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                    throw new IOException("The mascot package folder is not a regular directory.");
+                foreach (string name in PackageFiles(package).Append(ManifestFileName))
+                {
+                    string path = Path.Combine(root, name);
+                    FileAttributes attributes;
+                    try { attributes = File.GetAttributes(path); }
+                    catch (FileNotFoundException) { continue; }
+                    if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                        throw new IOException("A mascot package file is not a regular file.");
+                    Directory.CreateDirectory(staging);
+                    backedUp.Add(name);
+                    File.Copy(path, Path.Combine(staging, name));
+                }
+
+                // Remove the manifest last. Keep the backups until every deletion has succeeded.
+                foreach (string name in backedUp)
+                {
+                    deleteFile(Path.Combine(root, name));
+                    deleted++;
+                }
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch
             {
-                Log.Warning("The own mascot files could not be removed ({Reason}).", error.GetType().Name);
+                for (int index = deleted - 1; index >= 0; index--)
+                {
+                    string name = backedUp[index];
+                    try { File.Move(Path.Combine(staging, name), Path.Combine(root, name)); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        Log.Warning("An own mascot file could not be restored after reset failed ({Reason}).", error.GetType().Name);
+                    }
+                }
+                for (int index = deleted; index < backedUp.Count; index++)
+                    DeleteRetiredFile(Path.Combine(staging, backedUp[index]));
+                RemoveResetDirectory(staging);
+                throw;
             }
+
+            s_active = null;
+            DropCache();
+            foreach (string name in backedUp) DeleteRetiredFile(Path.Combine(staging, name));
+            RemoveResetDirectory(staging);
         }
-        lock (s_gate) s_active = null;
-        DropCache();
         RaiseChanged();
+    }
+
+    private static IEnumerable<string> PackageFiles(MascotManifest manifest) => manifest.Slots.Values
+        .Where(reference => IsSafeReference(reference) && !IsBuiltIn(reference))
+        .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    private static void DeleteRetiredFile(string path)
+    {
+        try { File.Delete(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning("A retired own mascot file could not be removed ({Reason}).", error.GetType().Name);
+        }
+    }
+
+    private static void RemoveResetDirectory(string path)
+    {
+        try { Directory.Delete(path); }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning("The own mascot reset folder could not be removed ({Reason}).", error.GetType().Name);
+        }
     }
 
     /// <summary>The decoded picture of a slot, or null when the package does not fill it.</summary>

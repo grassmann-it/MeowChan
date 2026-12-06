@@ -7339,6 +7339,7 @@
     "settings.mascot.error.unlicensed": "먼저 마스코트 라이선스를 입력하세요.",
     "settings.mascot.error.unavailable": "프로필 폴더를 사용할 수 없어 그림을 저장할 수 없습니다.",
     "settings.mascot.error.failed": "그림을 저장할 수 없습니다.",
+    "settings.mascot.error.resetFailed": "사용자 지정 마스코트를 제거하지 못했습니다.",
     "budgets.group.mascot": "마스코트",
     "budgets.mascotFileLimitKiB": "내 마스코트: 원본 파일 크기(KiB)",
     "budgets.mascotFileLimitKiBHint": "마스코트 그림을 고를 때 앱이 읽는 가장 큰 파일입니다. 더 큰 파일은 거부되고 너무 크다고 표시됩니다. 저장된 마스코트는 이 제한의 영향을 받지 않습니다. 기본값: {0} KiB, 허용: {1}~{2} KiB.",

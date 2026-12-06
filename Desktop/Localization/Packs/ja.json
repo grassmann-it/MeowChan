@@ -7339,6 +7339,7 @@
     "settings.mascot.error.unlicensed": "先にマスコットのライセンスを入力してください。",
     "settings.mascot.error.unavailable": "プロファイルフォルダーを利用できないため、画像を保存できません。",
     "settings.mascot.error.failed": "画像を保存できませんでした。",
+    "settings.mascot.error.resetFailed": "カスタムマスコットを削除できませんでした。",
     "budgets.group.mascot": "マスコット",
     "budgets.mascotFileLimitKiB": "独自のマスコット: 元ファイルのサイズ (KiB)",
     "budgets.mascotFileLimitKiBHint": "マスコットの画像を選ぶときにアプリが読む最大のファイルです。これより大きいファイルは拒否され、大きすぎると表示されます。保存済みのマスコットがこの制限で変更されることはありません。既定: {0} KiB、許可: {1} から {2} KiB。",

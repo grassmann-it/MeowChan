@@ -7474,6 +7474,7 @@
     "settings.mascot.error.unlicensed": "Primero introduce la licencia de tu mascota.",
     "settings.mascot.error.unavailable": "La carpeta del perfil no está disponible, así que no se puede guardar ninguna imagen.",
     "settings.mascot.error.failed": "No se pudo guardar la imagen.",
+    "settings.mascot.error.resetFailed": "No se pudo eliminar la mascota personalizada.",
     "budgets.group.mascot": "Mascota",
     "budgets.mascotFileLimitKiB": "Mascota propia: tamaño del archivo de origen (KiB)",
     "budgets.mascotFileLimitKiBHint": "El archivo más grande que la aplicación lee al elegir una imagen de mascota; un archivo mayor se rechaza y se indica como demasiado grande. Una mascota guardada nunca se ve afectada por este límite. Predeterminado: {0} KiB; permitido: de {1} a {2} KiB.",
