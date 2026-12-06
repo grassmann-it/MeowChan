@@ -2,7 +2,6 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
-using MeowChan.Http;
 
 namespace MeowChan.Persistence;
 
@@ -16,15 +15,7 @@ internal sealed record ExportHistoryLimits(int SizeMiB, int Entries)
 
     internal string? ReadText(string path)
     {
-        try
-        {
-            byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
-            if (bytes is null) return null;
-            if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
-            using MemoryStream input = new(bytes, writable: false);
-            using StreamReader reader = new(input, Encoding.UTF8);
-            return reader.ReadToEnd();
-        }
+        try { return RegularProfileFile.ReadBoundedText(path, MaximumBytes, countDiskRead: true); }
         catch (ProfileDocumentTooLargeException) { throw new InvalidDataException(LimitError); }
     }
 

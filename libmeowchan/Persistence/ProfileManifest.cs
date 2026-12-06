@@ -64,13 +64,8 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
 
     internal static ProfileManifest? Read(string directory)
     {
-        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(Path.Combine(directory, FileName), 1024 * 1024);
-        if (bytes is null) return null;
-        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
-        string contents;
-        using (MemoryStream input = new(bytes, writable: false))
-        using (StreamReader reader = new(input, Encoding.UTF8))
-            contents = reader.ReadToEnd();
+        string? contents = RegularProfileFile.ReadBoundedText(Path.Combine(directory, FileName), 1024 * 1024, countDiskRead: true);
+        if (contents is null) return null;
         ProfileManifest? manifest;
         try { manifest = JsonSerializer.Deserialize<ProfileManifest>(contents, Json); }
         catch (JsonException error) { throw new InvalidDataException("The profile manifest is damaged.", error); }
@@ -284,11 +279,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
                 }
                 return result;
             }
-            finally
-            {
-                long read = stream.Position;
-                if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
-            }
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         }
         catch (JsonException) { return null; }
         catch (Exception error) when (optionalTabs && error is IOException or UnauthorizedAccessException
@@ -302,9 +293,16 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
     internal static bool HasUtf8Bom(FileStream stream)
     {
         Span<byte> prefix = stackalloc byte[3];
-        int count = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
-        stream.Position = 0;
-        return prefix[..count].SequenceEqual(System.Text.Encoding.UTF8.Preamble);
+        try
+        {
+            int count = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
+            return prefix[..count].SequenceEqual(Encoding.UTF8.Preamble);
+        }
+        finally
+        {
+            RegularProfileFile.CountLocalDiskRead(stream.Position);
+            stream.Position = 0;
+        }
     }
 
     private static BooruCatalogJsonInspection InspectBooruCatalog(Stream stream, bool checkCollections, CancellationToken cancellationToken)
@@ -380,6 +378,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
 internal sealed class ProfileBooruCatalogReadStream : Stream
 {
     private readonly FileStream _file;
+    private readonly SourceCounters _counters = TransferMeter.For(TransferMeter.LocalKey);
     private int _remaining = BooruCatalogStore.MaximumDocumentBytes;
 
     internal ProfileBooruCatalogReadStream(FileStream file)
@@ -397,7 +396,7 @@ internal sealed class ProfileBooruCatalogReadStream : Stream
     public override int Read(Span<byte> buffer)
     {
         int read = _file.Read(buffer[..Math.Min(buffer.Length, _remaining + 1)]);
-        if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+        if (read > 0) Interlocked.Add(ref _counters.DiskRead, read);
         CheckLength(BooruCatalogStore.MaximumDocumentBytes - _remaining + (long)read);
         _remaining -= read;
         return read;

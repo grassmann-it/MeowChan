@@ -3,13 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Downloader;
-using MeowChan.Http;
 using MeowChan.Storage;
 
 namespace MeowChan.Persistence;
@@ -64,13 +62,8 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
 
     private static ArchiveCleanupJournal? ReadFile(string profile, string path, string? directory = null, string? binding = null)
     {
-        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
-        if (bytes == null) return null;
-        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
-        string text;
-        using (MemoryStream input = new(bytes, writable: false))
-        using (StreamReader reader = new(input, Encoding.UTF8))
-            text = reader.ReadToEnd();
+        string? text = RegularProfileFile.ReadBoundedText(path, MaximumBytes, countDiskRead: true);
+        if (text == null) return null;
         ArchiveCleanupJournal? journal;
         try { journal = JsonSerializer.Deserialize<ArchiveCleanupJournal>(text, Json); }
         catch (JsonException error) { throw new InvalidDataException("The cleanup journal is invalid.", error); }

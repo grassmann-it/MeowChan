@@ -8,7 +8,6 @@ using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Downloader;
 using MeowChan.FolderSources;
-using MeowChan.Http;
 using MeowChan.Storage;
 using MeowChan.Tags;
 using Microsoft.Data.Sqlite;
@@ -208,11 +207,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                     if (settings.TryGetProperty("DownloadPath", out JsonElement value)) values.Add(name, value.Clone());
                     else useLegacyDefault = true;
                 }
-                finally
-                {
-                    long read = file.Position;
-                    if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
-                }
+                finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
             }
             catch (FileNotFoundException) { }
             catch (JsonException) { } // The settings store owns recovery of unreadable documents.
@@ -292,12 +287,13 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 return;
             }
             using FileStream file = RegularProfileFile.OpenRead(path);
+            bool detectEncoding = name == "saved_urls.json";
+            if (!detectEncoding && ProfileManifest.HasUtf8Bom(file))
+                file.Position = System.Text.Encoding.UTF8.Preamble.Length;
+            long start = file.Position;
             using var bounded = name == BooruCatalogStore.FileName ? new ProfileBooruCatalogReadStream(file) : null;
             try
             {
-                bool detectEncoding = name == "saved_urls.json";
-                if (!detectEncoding && ProfileManifest.HasUtf8Bom(file))
-                    file.Position = System.Text.Encoding.UTF8.Preamble.Length;
                 using StreamReader? reader = detectEncoding ? new StreamReader(file, System.Text.Encoding.UTF8,
                     detectEncodingFromByteOrderMarks: true, leaveOpen: true) : null;
                 using JsonDocument document = reader is null
@@ -326,11 +322,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             }
             finally
             {
-                if (bounded is null)
-                {
-                    long read = file.Position;
-                    if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
-                }
+                if (bounded is null) RegularProfileFile.CountLocalDiskRead(file.Position - start);
             }
         }
         catch (FileNotFoundException) { }
@@ -406,11 +398,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             }
             finally
             {
-                if (bounded is null)
-                {
-                    long read = file.Position;
-                    if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
-                }
+                if (bounded is null) RegularProfileFile.CountLocalDiskRead(file.Position);
             }
         }
         catch (FileNotFoundException) { return null; }
@@ -501,12 +489,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         JsonNode? metadata;
         try
         {
-            byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
-            if (bytes is null) return;
-            if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
-            using MemoryStream input = new(bytes, writable: false);
-            using StreamReader reader = new(input, System.Text.Encoding.UTF8);
-            string text = reader.ReadToEnd();
+            string? text = RegularProfileFile.ReadBoundedText(path, ProfileSnapshot.GalleryFileMetadataMaximumBytes, countDiskRead: true);
+            if (text is null) return;
             using JsonDocument parsed = JsonDocument.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false });
             metadata = JsonNode.Parse(parsed.RootElement.GetRawText());
         }
