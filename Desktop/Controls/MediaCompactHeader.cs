@@ -15,7 +15,7 @@ internal sealed class MediaCompactHeader : Grid
 {
     private readonly TextBlock _title;
     private readonly MediaPositionPill _pill;
-    private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+    private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4 };
     private readonly Button?[] _labeled;
     private readonly string? _infoKeyContext;
     private readonly string[] _captions = ["", "", ""];
@@ -29,13 +29,14 @@ internal sealed class MediaCompactHeader : Grid
     internal double FileNameReserve { get; init; } = 112;
     internal TextBlock Position { get; } = new()
     {
-        FontWeight = FontWeight.SemiBold, Height = 16, MaxLines = 1, Classes = { "workspace-meta" },
+        FontWeight = FontWeight.SemiBold, Height = WorkspaceMetrics.Space16, MaxLines = 1,
+        Classes = { "workspace-meta", "tnum" },
         [!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Text")
     };
 
     internal TextBlock Meta { get; } = new()
     {
-        Name = "ReaderMediaSidebarMeta", Classes = { "workspace-meta" }, MaxLines = 1, Height = 16
+        Name = "ReaderMediaSidebarMeta", Classes = { "workspace-meta", "tnum" }, MaxLines = 1, Height = WorkspaceMetrics.Space16
     };
 
     internal MediaCompactHeader(TextBlock title, MediaPositionPill pill, ArchiveFavoriteButton favorite, ToggleButton info, Button? open, Button? settings,
@@ -45,7 +46,7 @@ internal sealed class MediaCompactHeader : Grid
         _pill = pill;
         _labeled = [favorite, info, open];
         _infoKeyContext = infoKeyContext;
-        RowDefinitions = new RowDefinitions("32,Auto");
+        RowDefinitions = new RowDefinitions($"{WorkspaceMetrics.InputHeight},Auto");
         ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto");
         Children.Add(title);
         Localize();
@@ -115,14 +116,14 @@ internal sealed class MediaCompactHeader : Grid
         // Reserve enough of the actual name to recognize it before spending space on action labels.
         double fileMinimum = prefixWidth + MeasureText(Meta, separator + Line("")) + Math.Min(FileNameReserve, MeasureText(Meta, _file));
         if (_file.Length > 0 && _detail.Length > 0) fileMinimum += MeasureText(Meta, " · ");
-        double free = width - icons - titleWidth - fileMinimum - 24;
+        double free = width - icons - titleWidth - fileMinimum - WorkspaceMetrics.Space24;
         bool single = free >= 0;
         // Add labels in reverse order of removal: gallery, favorite, then info.
         bool fits = single;
         foreach (int i in LabelPriority)
         {
             if (_labeled[i] is not { IsVisible: true } button) continue;
-            double extra = Math.Ceiling(MeasureCaption(button, _captions[i])) + 8;
+            double extra = Math.Ceiling(MeasureCaption(button, _captions[i])) + WorkspaceMetrics.Space8;
             fits = fits && free >= extra;
             if (_visibleLabels[i] != fits)
             {
@@ -137,14 +138,14 @@ internal sealed class MediaCompactHeader : Grid
                     else CommandBindings.Apply(button, command, iconOnly: true, keyContext: i == 1 ? _infoKeyContext : null);
                 }
             }
-            button.Width = 32 + (fits ? extra : 0);
+            button.Width = WorkspaceMetrics.InputHeight + (fits ? extra : 0);
             button.Classes.Set(WorkspaceIcons.SquareClass, !fits);
-            button.Padding = new Thickness(fits ? 8 : 0, 0);
+            button.Padding = new Thickness(fits ? WorkspaceMetrics.Space8 : 0, 0);
             if (fits) free -= extra;
         }
         _actions.Measure(Size.Infinity);
         _title.MinWidth = 0;
-        _title.MaxWidth = Math.Max(0, width - _actions.DesiredSize.Width - 4);
+        _title.MaxWidth = Math.Max(0, width - _actions.DesiredSize.Width - WorkspaceMetrics.Space4);
         // At 280 DIP keep the identifying digits when the translated post prefix no longer fits.
         int start = _fullTitle.Length;
         while (start > 0 && char.IsDigit(_fullTitle[start - 1])) start--;
@@ -155,8 +156,8 @@ internal sealed class MediaCompactHeader : Grid
         SetColumn(_metadata, single ? 1 : 0);
         SetColumnSpan(_metadata, single ? 1 : 3);
         Meta.VerticalAlignment = VerticalAlignment.Center;
-        _metadata.Margin = single ? new Thickness(16, 0, 8, 0) : default;
-        double fileRoom = single ? width - titleWidth - _actions.DesiredSize.Width - 24 : width;
+        _metadata.Margin = single ? new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space8, 0) : default;
+        double fileRoom = single ? width - titleWidth - _actions.DesiredSize.Width - WorkspaceMetrics.Space24 : width;
         string full = ReaderMediaSidebarRules.HeaderText(prefix, _file, _detail);
         string file = MediaFactGrid.FitFileName(_file, candidate => prefixWidth + MeasureText(Meta, separator + Line(candidate)) <= fileRoom);
         Meta.Text = separator + Line(file);
