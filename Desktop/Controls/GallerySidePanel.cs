@@ -52,6 +52,8 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
         _postSlot = postSlot;
         _tagSlot = tagSlot;
         CloseButton = close;
+        // The counter sits against the close button, not floating between it and the segments.
+        position.HorizontalAlignment = HorizontalAlignment.Right;
         Name = "GallerySidePanel";
         RowDefinitions[1].Height = GridLength.Star;
         _grip.Margin = new Thickness(-SlotInset, -MediaSidebarHeader.TopInset, 0, -SlotInset);

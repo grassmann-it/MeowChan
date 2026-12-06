@@ -21,10 +21,10 @@ internal sealed class PanelActionStack : MinLineWrapPanel
     }
 
     /// <summary>Distributes each line across equal-width columns filling the row, stacking at full width when narrow or when a label exceeds a shared column.</summary>
-    internal bool FillRow { get; init; }
+    internal bool FillRow { get; set; }
 
     /// <summary>Available width below which <see cref="FillRow"/> stacks visible buttons vertically at full width.</summary>
-    internal double StackBelowWidth { get; init; }
+    internal double StackBelowWidth { get; set; }
 
     internal static void SizeButton(Button button, bool compactSpacing = false, bool fill = false)
     {

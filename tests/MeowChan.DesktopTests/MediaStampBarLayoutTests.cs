@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopTests;
@@ -30,5 +31,27 @@ public sealed class MediaStampBarLayoutTests
             Assert.Equal(list, button.ContentTemplate != null);
         });
         Assert.False(actions[^1].IsVisible);
+    }
+
+    [Fact]
+    public void ListLayoutRowsShareOneRasterOnTheColumnEdge()
+    {
+        MediaStampBar bar = new("Fixture", "gallery", (_, _) => { }, () => { }, MediaStampBarLayout.List);
+        Button prepare = new() { Name = "FixtureSelect", Content = "Select all" };
+        bar.AddPreparingAction(prepare, "media.select-all");
+        bar.Show("3 media", 0, null, null, null, false);
+        bar.ShowStampPreview([]);
+
+        StackPanel rows = Assert.IsType<StackPanel>(bar.Children[1]);
+        Assert.Equal(WorkspaceMetrics.Space4, rows.Spacing);
+        Assert.All(rows.Children.Cast<Button>(), button =>
+        {
+            Assert.Equal(WorkspaceMetrics.InputHeight, button.MinHeight);
+            Assert.Equal(0, button.Padding.Left);
+            Assert.Equal(0, button.Padding.Right);
+            Assert.Equal(default, button.Margin);
+        });
+        TextBlock preview = Assert.IsAssignableFrom<TextBlock>(bar.Children[0]);
+        Assert.Equal(default, preview.Margin);
     }
 }
