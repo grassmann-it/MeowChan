@@ -37,6 +37,7 @@ public partial class PluginsPage
     /// <summary>Set by the Sources page: focuses its selected source card (or the detail heading, narrow). False when it has none.</summary>
     internal Func<bool>? FocusSourceCard { get; set; }
     internal Func<string?>? FocusedSourcePluginKey { get; set; }
+    internal Func<bool>? OpenFocusedSourceActions { get; set; }
     internal IReadOnlyList<PluginCatalogEntry> CatalogEntries => _catalog?.Entries ?? Array.Empty<PluginCatalogEntry>();
     internal SourcesPluginsFilter Filter => (SourcesPluginsFilter)Math.Max(0, C<ComboBox>("PluginCategory").SelectedIndex);
     internal bool ShowingSourcePluginDetails => SourceContent != null && Filter == SourcesPluginsFilter.Sources
@@ -54,6 +55,12 @@ public partial class PluginsPage
     {
         if (_sourceOperationBusy == busy) return;
         _sourceOperationBusy = busy;
+        if (busy)
+        {
+            ClosePluginActionMenu();
+            ClosePluginSurfaceMenu();
+        }
+        FitHeaderActions();
         C<WrapPanel>("PluginsHeaderActions").IsEnabled = !busy;
         UpdateTestButtons();
         UpdateListInteraction();
@@ -62,16 +69,43 @@ public partial class PluginsPage
         if (!busy) ScheduleCatalogRefresh();
     }
 
+    internal void ClosePluginMenus()
+    {
+        ClosePluginActionMenu();
+        ClosePluginSurfaceMenu();
+    }
+
+    internal void CloseSourceDetailMenu()
+    {
+        if (PluginActionMenu?.PlacementTarget is Button { Name: "SourcePluginMore" }) ClosePluginActionMenu();
+        if (_pluginSurfaceMenu?.PlacementTarget is Button { Name: "SourcesMoreButton" }) ClosePluginSurfaceMenu();
+    }
+
     internal bool TryDismissMergedLayer()
     {
         if (PluginActionMenu?.IsOpen == true) { ClosePluginActionMenu(restoreFocus: true); return true; }
+        if (ClosePluginSurfaceMenu()) return true;
+        if (IsDiscardConfirmationOpen) { CancelDiscardConfirmation(); return true; }
+        if (_sourceOperationBusy) return false;
         if (_busy) { OnCancelClick(this, new Avalonia.Interactivity.RoutedEventArgs()); return true; }
-        return (ShowingSourcePluginDetails || IsFocusInPluginDetail()) && TryNavigateBack();
+        if (ShowingSourcePluginDetails || IsFocusInPluginDetail())
+        {
+            if (CurrentDraft?.HasDiscardableChanges == true)
+            {
+                Button save = C<Button>("PluginSave");
+                if (!save.IsEnabled || !save.Focus()) C<Button>("PluginDiscard").Focus();
+                return true;
+            }
+            return TryNavigateBack();
+        }
+        return false;
     }
 
     internal void SetFilter(SourcesPluginsFilter filter)
     {
         if (_ended || _busy || IsDiscardConfirmationOpen) return;
+        ClosePluginActionMenu();
+        ClosePluginSurfaceMenu();
         _showDetails = false;
         _olderBuildsGroup = null;
         C<ComboBox>("PluginCategory").SelectedIndex = (int)filter;
@@ -101,6 +135,8 @@ public partial class PluginsPage
     private bool ReturnToSourceOverview()
     {
         if (_busy || IsDiscardConfirmationOpen) return false;
+        ClosePluginActionMenu();
+        ClosePluginSurfaceMenu();
         _showDetails = false;
         _olderBuildsGroup = null;
         ApplyPaneVisibility();
@@ -153,20 +189,24 @@ public partial class PluginsPage
         if (_catalog == null || _sourceList == null || _entries.GetValueOrDefault(key) is not { } entry) return;
         var target = PluginActionTarget.Capture(entry, _catalog.Profile.Revision);
         var listContext = new ListActionContext(_sourceList, sourceId, origin);
-        ContextMenu? sourceMenu = origin.ContextMenu;
+        var presentation = ListPresentation(entry);
         menu.Section();
-        foreach (string id in new[] { "plugins.details", entry.Activation?.Enabled == true ? "plugins.disable" : "plugins.enable",
-            "plugins.show-settings", "plugins.select-candidate", "plugins.rollback", "plugins.show-grants", "plugins.show-developer-tools" })
+        Add("plugins.details");
+        Add(entry.Activation?.Enabled == true ? "plugins.disable" : "plugins.enable");
+        if (presentation.Sources.Any(source => source.SourceId == sourceId)) Add("plugins.watches");
+        if (entry.PluginId != null || entry.Description?.PluginId != null) Add("plugins.copyPluginId");
+        menu.Section();
+        if (presentation.NeedsRepairReview) Add("plugins.repair.review");
+        if (HasPluginSettings(entry)) Add("plugins.show-settings");
+        if (presentation.Filters.Count > 0) Add("plugins.show-grants");
+        Add("plugins.show-developer-tools");
+
+        void Add(string id)
         {
-            var invocation = CapturePluginActionInvocation(id, target) with { ListContext = listContext };
-            bool CanExecute() => PluginActionUnavailableReason(invocation) == null;
-            menu.Command(id, () =>
-            {
-                sourceMenu?.Close();
-                _ = ExecutePluginActionAsync(invocation, origin);
-            },
-                CanExecute(), PluginActionUnavailableReason(invocation), availableWhen: CanExecute,
-                reasonWhen: () => PluginActionUnavailableReason(invocation));
+            var invocation = CapturePluginActionInvocation(id, target) with
+            { ListContext = listContext, SourceId = id == "plugins.watches" ? sourceId : null };
+            string? Reason() => PluginActionUnavailableReason(invocation);
+            AddPluginMenuItem(menu, invocation, origin, () => Reason() == null, Reason);
         }
     }
 
@@ -179,7 +219,7 @@ public partial class PluginsPage
         Dispatcher.UIThread.Post(() =>
         {
             if (!_ended && Selected?.Key == entry.Key && ShowingSourcePluginDetails)
-                OpenActions.Start(() => ReviewBundledBuildsCoreAsync(offer), "plugins.bundled.review");
+                OpenActions.Start(() => RunRepairReviewAsync(offer, C<Button>("PluginReviewRepair")), "plugins.bundled.review");
         }, DispatcherPriority.Loaded);
     }
 

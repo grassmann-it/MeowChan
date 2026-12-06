@@ -1,17 +1,22 @@
-using System.Collections.Generic;
+using System;
 using System.Linq;
+using MeowChan.Desktop;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
-// Work views (plan AP5, WV6, §1.9): capability cards fold in Barebones; Source rules, Diagnostics and Plugin settings move
-// under More as the view asks. The source list, its state, the consent, the observed threads and every error stay in all views.
 public partial class SourcesPage
 {
-    // A page without a main window (fixtures, tests) shows everything, as before work views; the window sets its own view.
     private WorkView _workView = WorkView.Advanced;
+    private SourceListRow? _sourceMenuTarget;
+    private string? _sourceMenuLanguage;
+    private bool _sourceMenuWasBusy;
 
     internal WorkView WorkView => _workView;
 
@@ -19,21 +24,79 @@ public partial class SourcesPage
     {
         if (_ended) return;
         _workView = view;
+        if (viewChanged)
+        {
+            CloseSourceContextMenu();
+            SourcePluginManagement.CloseSourceDetailMenu();
+        }
         WorkViewPresenter.ApplyExpander(CapabilitiesExpander, view, viewChanged);
         WorkViewPresenter.ApplyExpander(AdapterDetails, view, viewChanged);
         RefreshWorkViewPresentation();
     }
 
-    // Called with every render of the details, so the buttons follow the view whatever the state did to them.
     private void RefreshWorkViewPresentation()
     {
-        Button[] moved = MovableActions();
-        foreach (Button button in moved) WorkViewGate.Apply(button, _workView, button != SourcePluginButton || Selected?.Plugin != null);
-        WorkViewMoreSurface.Configure(SourcesMoreButton, WorkViewMoreSurface.ForButtons(moved, _workView).Count());
+        var row = Selected;
+        if (!ReferenceEquals(_sourceMenuTarget, row) || _sourceMenuLanguage != Texts.Language || _sourceMenuWasBusy != IsBusy)
+        {
+            if (_sourceMenuTarget != null) SourcePluginManagement.CloseSourceDetailMenu();
+            _sourceMenuTarget = row;
+            _sourceMenuLanguage = Texts.Language;
+            _sourceMenuWasBusy = IsBusy;
+        }
+        ValidateSourceContextMenu();
+
+        WorkViewGate.Apply(this.FindControl<Button>("SourceWebsiteButton")!, _workView);
+        WorkViewGate.Apply(SourceAddToDownloadsButton, _workView, row?.IsBooruOnly == false);
+        WorkViewGate.Apply(SourceRulesButton, _workView);
+        WorkViewGate.Apply(SourceDiagnosticsButton, _workView);
+        WorkViewGate.Apply(SourcePluginButton, _workView, row?.Plugin != null);
+        this.FindControl<Button>("SourceAttentionDetails")!.IsVisible = false;
+
+        Button pluginMore = this.FindControl<Button>("SourcePluginMore")!;
+        pluginMore.IsVisible = row?.Plugin != null;
+        SourcesMoreButton.IsVisible = row != null && !pluginMore.IsVisible;
+        if (row == null) return;
+        Button owner = pluginMore.IsVisible ? pluginMore : SourcesMoreButton;
+        string label = Texts.T("plugins.actionsFor", row.Name);
+        if (!pluginMore.IsVisible) WorkViewMoreSurface.Apply(owner, label);
+        else AutomationProperties.SetName(owner, label);
+        ToolTip.SetTip(owner, label);
+        owner.IsEnabled = !IsBusy && !SourcePluginManagement.IsDiscardConfirmationOpen;
     }
 
-    private Button[] MovableActions() => [SourceRulesButton, SourceDiagnosticsButton, SourcePluginButton];
+    private void OnSourcesMoreClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button origin || Selected is not { } row || _ended || IsBusy) return;
+        if (row.Plugin is { } plugin)
+        {
+            SourcePluginManagement.OpenPluginActionMenu(SourcePluginManagement.RepresentativeOrSelf(plugin).Key,
+                origin, details: true, appendSourceActions: builder => AppendSourceActions(builder, row));
+            return;
+        }
 
-    private void OnSourcesMoreClick(object? sender, RoutedEventArgs e) =>
-        WorkViewMoreSurface.Open(SourcesMoreButton, WorkViewMoreSurface.ForButtons(MovableActions(), _workView));
+        var menu = new ContextMenuBuilder().Named(AutomationProperties.GetName(origin)!);
+        AppendSourceActions(menu, row);
+        SourcePluginManagement.OpenPluginSurfaceMenu(origin, menu);
+    }
+
+    private void AppendSourceActions(ContextMenuBuilder menu, SourceListRow row, bool fromList = false)
+    {
+        menu.Section();
+        bool Current() => !_ended && !IsBusy && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources
+            && (fromList ? SourceList.IsEffectivelyVisible && _rows.Any(item => ReferenceEquals(item, row))
+                         : ReferenceEquals(Selected, row));
+        Add("location.open-source", "sources.website", () => _ = OpenFrozenSourceAsync(row), requiresSession: false);
+        Add("rules.edit-scope", "sources.rules", () => _editRules?.Invoke(row.Id), _editRules != null);
+        Add("navigation.diagnostics", "sources.diagnostics", () => _openDiagnostics?.Invoke(row.Id), _openDiagnostics != null);
+        if (!row.IsBooruOnly)
+            Add("input.focus-url", "sources.addInDownloads", () => OnAddToDownloadsClick(this, new RoutedEventArgs()), _addToDownloads != null);
+
+        void Add(string id, string label, Action run, bool hasHandler = true, bool requiresSession = true)
+        {
+            bool Available() => Current() && hasHandler && (!requiresSession || _available);
+            string? Reason() => Available() ? null : IsBusy ? Texts.T("menu.unavailable.busy") : UnavailableReason();
+            menu.Command(id, run, Available(), Reason(), Texts.T(label), availableWhen: Available, reasonWhen: Reason);
+        }
+    }
 }

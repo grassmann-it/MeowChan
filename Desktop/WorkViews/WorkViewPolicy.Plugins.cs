@@ -3,9 +3,8 @@ using static MeowChan.Desktop.WorkViews.Presence;
 
 namespace MeowChan.Desktop.WorkViews;
 
-// Plan AP5 §1.10: plugins page. Owned by WV6. Approval and activation flows (enable, candidate choice, SDK transition,
-// draft footer with its reasons, recovery) are never reduced; refresh, folders, watches and the developer area move
-// under More or fold. Adding a plugin remains direct. The plugin's More menu carries Watches and developer details in every view.
+// Inventory maintenance belongs to the page menu. Plugin-specific Watches and developer tools belong to the object.
+// Recovery, permission reviews and the draft footer follow the selected build's state in every view.
 public static partial class WorkViewPolicy
 {
     private static IEnumerable<WorkViewEntry> PluginsEntries() =>
@@ -24,7 +23,6 @@ public static partial class WorkViewPolicy
         // Approval and activation flows: Required, never moved.
         Same("plugins.detail.sdk-transition", WorkViewPage.Sources, WorkViewKind.Action, Required, safety: true),
         Same("plugins.detail.draft-footer", WorkViewPage.Sources, WorkViewKind.Element, Required, safety: true),
-        // Watches: the "More actions" menu of the plugin lists them in every view, Barebones keeps only that entry.
         new("plugins.detail.watches", WorkViewPage.Sources, WorkViewKind.Action, Overflow, Direct, Direct, "plugins.watches",
             OverflowOrder: 10),
         Same("plugins.detail.info", WorkViewPage.Sources, WorkViewKind.Section, Collapsed),

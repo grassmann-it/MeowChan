@@ -18,20 +18,27 @@ namespace MeowChan;
 public partial class PluginsPage
 {
     private sealed record ListChange(PluginListRow Row, string? PluginId, string? PluginName, string? SourceId,
-        string? Blocked, IReadOnlyList<(string Id, string Name)> Sites, bool AlsoChangesPlugin);
+        PluginActionTarget? Target, string? Blocked, IReadOnlyList<(string Id, string Name)> Sites, bool AlsoChangesPlugin);
 
     internal Func<string, PluginCatalogEntry?>? ResolveSourcePlugin { get; set; }
 
+    private string? ListChangeBlockReason(PluginSelectionList list, PluginListRow row, bool enabled, PluginCatalogEntry? entry)
+    {
+        if (_services == null || entry?.PluginId == null || entry.Activation == null || row.Enabled == null
+            || list == _sourceList && _services.SetSourceEnabledAsync == null)
+            return "plugins.reason.noActivation";
+        if (row.Enabled == enabled) return enabled ? "plugins.reason.alreadyEnabled" : "plugins.reason.alreadyDisabled";
+        return enabled ? EnableReviewBlockReason(entry) : null;
+    }
+
     private ListChange PlanListChange(PluginSelectionList list, PluginListRow row, bool enabled)
     {
-        bool sourceList = list == _sourceList;
-        PluginCatalogEntry? entry = sourceList ? ResolveSourcePlugin?.Invoke(row.Id) : _entries.GetValueOrDefault(row.Target);
+        PluginCatalogEntry? entry = ListActionEntry(list, row);
         var activation = entry?.Activation;
         string? pluginId = entry?.PluginId;
-        string? blocked = pluginId == null || activation == null || row.Enabled == null
-            || sourceList && _services?.SetSourceEnabledAsync == null ? "plugins.reason.noActivation"
-            : row.Enabled == enabled ? enabled ? "plugins.reason.alreadyEnabled" : "plugins.reason.alreadyDisabled" : null;
-        string? sourceId = sourceList ? row.Id : null;
+        string? blocked = ListChangeBlockReason(list, row, enabled, entry);
+        PluginActionTarget? target = entry != null && _catalog != null ? PluginActionTarget.Capture(entry, _catalog.Profile.Revision) : null;
+        string? sourceId = list == _sourceList ? row.Id : null;
         bool? siteSwitch = sourceId != null && pluginId != null ? _services?.GetSourceSiteEnabled?.Invoke(pluginId, sourceId) : null;
         bool changesPlugin = activation != null && activation.Enabled != enabled && (enabled || siteSwitch == null);
         IEnumerable<SourceDescription> affected = entry?.Description?.Sources ?? [];
@@ -48,12 +55,22 @@ public partial class PluginsPage
                 .Select(site => (site.SourceId, site.Name)).ToArray()
             : [];
         if (sourceId != null && !sites.Any(site => site.Id == sourceId)) sites = [.. sites, (sourceId, row.Name)];
-        return new(row, pluginId, entry?.Name, sourceId, blocked, sites, changesPlugin);
+        return new(row, pluginId, entry?.Name, sourceId, target, blocked, sites, changesPlugin);
     }
 
-    private Task ToggleListRowAsync(PluginSelectionList list, PluginListRow row)
+    private Task ToggleListRowAsync(PluginSelectionList list, PluginListRow row, Control origin)
     {
-        if (row.Enabled is not bool enabled) return Task.CompletedTask;
+        if (row.Enabled is not bool enabled || !CanUseLists() || list != ActiveList || !list.IsEffectivelyVisible)
+            return Task.CompletedTask;
+        if (list == PluginList)
+        {
+            if (_catalog == null || ListActionEntry(list, row) is not { } entry || list.Realized(row.Id) is not { } item)
+                return Task.CompletedTask;
+            var target = PluginActionTarget.Capture(entry, _catalog.Profile.Revision);
+            var action = CapturePluginActionInvocation(enabled ? "plugins.disable" : "plugins.enable", target)
+                with { ListContext = new(list, row.Id, item) };
+            return ExecutePluginActionAsync(action, origin);
+        }
         var change = PlanListChange(list, row, !enabled);
         bool family = change.SourceId != null && change.AlsoChangesPlugin && change.Sites.Any(site => site.Id != change.SourceId);
         return ExecuteListChangesAsync(list, [change], !enabled, confirm: family, originId: row.Id);
@@ -64,6 +81,7 @@ public partial class PluginsPage
     private void RunBulk(bool enabled)
     {
         var list = ActiveList;
+        if (!_bulkMode) return;
         OpenActions.Start(() => ExecuteListChangesAsync(list, list.Matches.Where(row => row.Marked)
             .Select(row => PlanListChange(list, row, enabled)).ToArray(), enabled, confirm: true), "plugins.list.bulk");
     }
@@ -73,6 +91,8 @@ public partial class PluginsPage
     {
         if (changes.Count == 0 || !CanUseLists() || _services is not { } services || _catalog is not { } catalog
             || !CommandRouter.IsRoutingContextActive(this, this)) return;
+        var owner = TopLevel.GetTopLevel(this);
+        long operationGeneration = _operationGeneration;
         var runnable = changes.Where(change => change.Blocked == null).ToArray();
         var blocked = changes.Where(change => change.Blocked != null).Select(change => change.Row.Name + " · " + Texts.T(change.Blocked!)).ToArray();
         string action = Texts.T(enabled ? "plugins.list.enable" : "plugins.list.disable", runnable.Length);
@@ -97,16 +117,21 @@ public partial class PluginsPage
         }
         if (confirm)
         {
-            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (owner is not Window window) return;
             var prompt = DialogPrompt.Build(action, message, action, Texts.T("plugins.cancel"), danger: !enabled,
                 automationId: "PluginListConfirmation");
-            Task<bool> answer = prompt.Window.ShowDialog<bool>(owner);
+            Task<bool> answer = prompt.Window.ShowDialog<bool>(window);
             // Some window managers leave native focus on the now-disabled owner.
             prompt.Window.Activate();
             if (!await answer) return;
         }
-        if (!CanUseLists() || !ReferenceEquals(services, _services) || !ReferenceEquals(list, ActiveList)) return;
-        if (catalog.Profile.Revision != _catalog?.Profile.Revision)
+        if (!CanUseLists() || !ReferenceEquals(services, _services) || !ReferenceEquals(list, ActiveList)
+            || !IsEffectivelyVisible || !list.IsEffectivelyVisible || !ReferenceEquals(owner, TopLevel.GetTopLevel(this))
+            || operationGeneration != _operationGeneration) return;
+        var current = list.Matches.Where(row => originId == null ? row.Marked : row.Id == originId)
+            .Select(row => PlanListChange(list, row, enabled)).ToArray();
+        if (catalog.Profile.Revision != _catalog?.Profile.Revision || changes.Count != current.Length
+            || !changes.Zip(current).All(pair => SameListChange(pair.First, pair.Second)))
         {
             ErrorLocalized("plugins.list.conflict");
             return;
@@ -179,8 +204,17 @@ public partial class PluginsPage
             {
                 FinishOperation(generation);
             }
-            if (restoreFocus && !_ended && ReferenceEquals(services, _services) && ReferenceEquals(list, ActiveList))
-                list.FocusId(originId!, "PluginRowSwitch");
+            if (!_ended && generation == _operationGeneration && ReferenceEquals(services, _services)
+                && ReferenceEquals(list, ActiveList) && list.IsEffectivelyVisible)
+            {
+                if (restoreFocus) list.FocusId(originId!, "PluginRowSwitch");
+                else if (originId == null && !C<Button>("PluginListMatch").Focus()) FocusListOrFilter();
+            }
         }
     }
+
+    private static bool SameListChange(ListChange expected, ListChange current) =>
+        expected.Row.Id == current.Row.Id && expected.Row.Target == current.Row.Target
+        && expected.Target == current.Target && expected.SourceId == current.SourceId && expected.Blocked == current.Blocked
+        && expected.AlsoChangesPlugin == current.AlsoChangesPlugin && expected.Sites.SequenceEqual(current.Sites);
 }

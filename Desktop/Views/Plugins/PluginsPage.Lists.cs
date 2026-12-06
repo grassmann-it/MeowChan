@@ -40,14 +40,20 @@ public partial class PluginsPage
         ConfigureList(PluginList);
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Handled || !CanUseLists() || e.Key != Key.F
-                || (e.KeyModifiers != KeyModifiers.Control && !(OperatingSystem.IsMacOS() && e.KeyModifiers == KeyModifiers.Meta))) return;
-            TryNavigateBack();
-            _restoreSourceList?.Invoke();
+            KeyModifiers primary = ShortcutService.Current.Platform == ShortcutPlatform.MacOS
+                ? KeyModifiers.Meta : KeyModifiers.Control;
+            if (e.Handled || ShortcutService.IsCapturing || !CanUseLists() || e.Key != Key.F || e.KeyModifiers != primary) return;
+            if (!C<WrapPanel>("PluginListTools").IsEffectivelyVisible)
+            {
+                if (CurrentDraft?.HasDiscardableChanges == true && C<Border>("PluginDetailCard").IsEffectivelyVisible) return;
+                TryNavigateBack();
+                _restoreSourceList?.Invoke();
+            }
             var search = C<TextBox>("PluginListSearch");
             search.Focus(); search.SelectAll();
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
+        WorkViewMoreSurface.PrepareKeyboardToggle(C<Button>("PluginListMoreButton"));
         foreach (string part in new[] { "PluginListSearch", "PluginListFilter", "PluginListReset", "PluginListSelect", "PluginListMatch", "PluginListEnable", "PluginListDisable" })
             AutomationProperties.SetAutomationId(C<Control>(part), part);
     }
@@ -81,10 +87,10 @@ public partial class PluginsPage
             else
             {
                 Select(row.Target);
-                OnReviewBundledRepairsClick(C<Button>("PluginReviewRepair"), new RoutedEventArgs());
+                OnPluginReviewRepairClick(C<Button>("PluginReviewRepair"), new RoutedEventArgs());
             }
         };
-        list.ToggleRequested += (row, _) => OpenActions.Start(() => ToggleListRowAsync(list, row), "plugins.list.toggle");
+        list.ToggleRequested += (row, origin) => OpenActions.Start(() => ToggleListRowAsync(list, row, origin), "plugins.list.toggle");
         list.MarkRequested += row =>
         {
             if (!_bulkMarks.Add(row.Id)) _bulkMarks.Remove(row.Id);
@@ -98,6 +104,7 @@ public partial class PluginsPage
     {
         _sourceListHidden = hidden;
         FitListTools();
+        FitHeaderActions();
     }
 
     private void FitListTools()
@@ -105,6 +112,7 @@ public partial class PluginsPage
         bool sourceOverview = Filter == SourcesPluginsFilter.Sources && _sourceList != null && !ShowingSourcePluginDetails;
         bool singlePaneDetail = sourceOverview ? _sourceListHidden : _narrow && _showDetails;
         C<WrapPanel>("PluginListTools").IsVisible = !singlePaneDetail;
+        C<DockPanel>("PluginBulkActions").IsVisible = !singlePaneDetail && _bulkMode && ActiveList.Matches.Any(row => row.Marked);
         // Keep room for the focused detail field when an error and the fixed footer are visible together.
         C<TextBlock>("PluginsSubtitle").IsVisible = !singlePaneDetail;
         C<TextBlock>("PluginsCount").IsVisible = !singlePaneDetail && (_catalog != null || ActiveList == _sourceList && _sourceRows.Count > 0);
@@ -116,6 +124,7 @@ public partial class PluginsPage
     {
         bool ready = CanUseLists();
         C<WrapPanel>("PluginListTools").IsEnabled = ready;
+        C<DockPanel>("PluginBulkActions").IsEnabled = ready;
         PluginList.IsEnabled = ready;
         if (_sourceList != null) _sourceList.IsEnabled = ready;
     }
@@ -139,6 +148,8 @@ public partial class PluginsPage
             filter.SelectedIndex = selected;
             AutomationProperties.SetName(filter, Texts.T("plugins.list.filter"));
             if (_sourceList != null) AutomationProperties.SetName(_sourceList, Texts.T("plugins.sources"));
+            Button clear = C<Button>("PluginBulkClear");
+            WorkspaceIcons.MakeSquare(clear, WorkspaceIcons.Close, Texts.T("media.selection.clear"), Texts.T("media.selection.clear"));
             C<Expander>("PluginSettingsExpander").Header = Texts.T("plugins.list.settings");
             RenderInventory();
         }
@@ -253,14 +264,17 @@ public partial class PluginsPage
         C<Button>("PluginsEmptyAdd").IsVisible = !filtered;
         SetLabel("PluginsEmptyReset", "plugins.list.reset", "media.filter.reset-all", filtered);
         SetLabel("PluginListReset", "plugins.list.reset", "media.filter.reset-all", filtered && !empty);
-        FitHeaderActions();
         string selectionCommand = _bulkMode ? "plugins.list.done" : "plugins.list.selection";
         SetLabel("PluginListSelect", selectionCommand, selectionCommand);
         SetLabel("PluginListMatch", "plugins.list.selectMatches", "selection.select-all", _bulkMode);
-        int marked = matches.Count(row => row.Marked);
-        SetLabel("PluginListEnable", "plugins.list.enable", "plugins.enable", _bulkMode && marked > 0, marked);
-        SetLabel("PluginListDisable", "plugins.list.disable", "plugins.disable", _bulkMode && marked > 0, marked);
+        PluginListRow[] marked = matches.Where(row => row.Marked).ToArray();
+        int canEnable = marked.Count(row => ListChangeBlockReason(list, row, true, ListActionEntry(list, row)) == null);
+        int canDisable = marked.Count(row => ListChangeBlockReason(list, row, false, ListActionEntry(list, row)) == null);
+        SetLabel("PluginListEnable", "plugins.list.enable", "plugins.enable", canEnable > 0, canEnable);
+        SetLabel("PluginListDisable", "plugins.list.disable", "plugins.disable", canDisable > 0, canDisable);
+        C<TextBlock>("PluginBulkCount").Text = Texts.Count("media.selection.count", marked.Length);
         RefreshListToolsWorkView();
+        FitHeaderActions();
         if (list == _sourceList) SourceListProjected?.Invoke(this, EventArgs.Empty);
         return;
 
@@ -288,8 +302,19 @@ public partial class PluginsPage
         if (showOverview) RenderPluginOverviewWorkers();
     }
 
-    private void OnListSearchChanged(object? sender, TextChangedEventArgs e) => ProjectActiveList();
-    private void OnListFilterChanged(object? sender, SelectionChangedEventArgs e) => ProjectActiveList();
+    private void OnListSearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        ClosePluginActionMenu();
+        ClosePluginSurfaceMenu();
+        ProjectActiveList();
+    }
+
+    private void OnListFilterChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        ClosePluginActionMenu();
+        ClosePluginSurfaceMenu();
+        ProjectActiveList();
+    }
     private void OnListReset(object? sender, RoutedEventArgs e)
     {
         ResetListFilters();
@@ -307,6 +332,14 @@ public partial class PluginsPage
         if (!_bulkMode) _bulkMarks.Clear();
         ProjectActiveList();
     }
+    private void OnListClearSelection(object? sender, RoutedEventArgs e)
+    {
+        if (!CanUseLists()) return;
+        _bulkMarks.Clear();
+        ProjectActiveList();
+        if (!C<Button>("PluginListMatch").Focus()) FocusListOrFilter();
+    }
+
     private void OnListSelectMatches(object? sender, RoutedEventArgs e)
     {
         _bulkMarks.UnionWith(ActiveList.Matches.Select(row => row.Id));

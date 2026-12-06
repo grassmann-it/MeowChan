@@ -20,8 +20,33 @@ namespace MeowChan;
 
 public partial class SourcesPage
 {
+    private ContextMenu? _sourceContextMenu;
+    private SourceListRow? _sourceContextRow;
+    private string? _sourceContextLanguage;
+    private bool _sourceContextWasAvailable;
+    private SourceWatchRow? _watchContextRow;
+    private string? _watchContextSourceId;
+
+    private void CloseSourceContextMenu() => _sourceContextMenu?.Close();
+
+    private void ValidateSourceContextMenu()
+    {
+        if (_sourceContextMenu?.IsOpen == true && (_ended || IsBusy || _sourceContextWasAvailable != _available
+            || _sourceContextLanguage != Texts.Language || !SourceList.IsEffectivelyVisible
+            || SourcePluginManagement.Filter != SourcesPluginsFilter.Sources
+            || _sourceContextRow is not { } target || !_rows.Any(row => ReferenceEquals(row, target))
+            || !SourceList.Matches.Any(row => row.Id == target.Id)))
+            CloseSourceContextMenu();
+        if (this.FindControl<ListBox>("SourceWatchesList") is { ContextMenu: { IsOpen: true } menu } grid
+            && (_ended || IsBusy || !_available || _selectedId != _watchContextSourceId
+                || SourcePluginManagement.Filter != SourcesPluginsFilter.Sources || !grid.IsEffectivelyVisible
+                || !Equals(grid.SelectedItem, _watchContextRow)))
+            menu.Close();
+    }
+
     private void InitializeContextMenus()
     {
+        SourcePluginManagement.OpenFocusedSourceActions = OpenFocusedSourceActions;
         ListBox grid = this.FindControl<ListBox>("SourceWatchesList")!;
         grid.ContextMenu = ContextMenuBuilder.Empty();
         grid.ContextMenu.Opening += (_, args) =>
@@ -29,8 +54,40 @@ public partial class SourcesPage
             BuildWatchContextMenu(grid);
             args.Cancel = grid.ContextMenu.ItemCount == 0;
         };
+        grid.SelectionChanged += (_, _) => ValidateSourceContextMenu();
+        SourceList.RowClearing += item =>
+        {
+            if (ReferenceEquals(_sourceContextMenu?.PlacementTarget, item)) CloseSourceContextMenu();
+        };
+        SourcePluginManagement.SourceListProjected += (_, _) => ValidateSourceContextMenu();
+        SourcePluginManagement.PresentationChanged += (_, _) => ValidateSourceContextMenu();
+        Border details = this.FindControl<Border>("SourceDetailsPanel")!;
+        details.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != IsVisibleProperty) return;
+            SourcePluginManagement.SetSourceDetailVisible(details.IsVisible);
+            if (!details.IsVisible)
+            {
+                SourcePluginManagement.CloseSourceDetailMenu();
+                grid.ContextMenu.Close();
+            }
+        };
         grid.AddHandler(PointerPressedEvent, OnWatchContextPointer, RoutingStrategies.Tunnel);
         grid.AddHandler(ContextRequestedEvent, OnWatchContextRequested, RoutingStrategies.Tunnel);
+    }
+
+    private bool OpenFocusedSourceActions()
+    {
+        if (FocusInSourceDetails())
+        {
+            Button more = this.FindControl<Button>("SourcePluginMore")!;
+            if (!more.IsEffectivelyVisible || !more.IsEffectivelyEnabled) return false;
+            OnSourcesMoreClick(more, new RoutedEventArgs());
+            return true;
+        }
+
+        return SourceList.IsKeyboardFocusWithin && SourceList.Current is { IsGroup: false } row
+            && SourceList.Realized(row.Id) is { } item && OpenSourceContextMenu(item, row.Id);
     }
 
     private void OnSourceContextPointer(object? sender, PointerPressedEventArgs e)
@@ -43,14 +100,33 @@ public partial class SourcesPage
 
     internal bool OpenSourceContextMenu(ListBoxItem button, string sourceId, bool atPointer = false)
     {
+        if (_sourceContextMenu is { IsOpen: true } open && ReferenceEquals(open.PlacementTarget, button))
+        {
+            CloseSourceContextMenu();
+            return true;
+        }
+        CloseSourceContextMenu();
+        SourcePluginManagement.ClosePluginMenus();
         button.ContextMenu?.Close();
         var menu = ContextMenuBuilder.Empty();
         button.ContextMenu = menu;
         if (!BuildSourceContextMenu(button, sourceId)) { button.ContextMenu = null; return false; }
+        _sourceContextMenu = menu;
+        menu.PlacementTarget = button;
         menu.Placement = atPointer ? PlacementMode.Pointer : PlacementMode.BottomEdgeAlignedLeft;
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(button.ContextMenu, menu)) button.ContextMenu = null;
+            if (!ReferenceEquals(_sourceContextMenu, menu)) return;
+            _sourceContextMenu = null;
+            _sourceContextRow = null;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+                if (!_ended && _sourceContextMenu == null && SourceList.IsEffectivelyVisible
+                    && focused is null or MenuItem or ContextMenu)
+                    SourceList.FocusCursor();
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
         };
         menu.Open(button);
         return true;
@@ -61,36 +137,30 @@ public partial class SourcesPage
         ContextMenu menu = button.ContextMenu!;
         SourceListRow? source = _rows.FirstOrDefault(row => row.Id == sourceId);
         if (source == null || _ended) return false;
-        bool Ready() => !_ended && !IsBusy;
-        string reason = UnavailableReason();
-        ContextMenuBuilder builder = new ContextMenuBuilder().Named(source.Name);
-        // Selecting and opening the address need no session; rules and diagnostics do (same gates as the detail buttons).
-        void Add(string id, Action action, bool available = true, bool needsSession = true)
-        {
-            bool CanExecute() => Ready() && available && (!needsSession || _available);
-            builder.Command(id, action, CanExecute(), CanExecute() ? null : reason,
-                availableWhen: CanExecute, reasonWhen: () => CanExecute() ? null : reason);
-        }
-        Add("sources.select", () =>
-        {
-            if (_ended || !_rows.Any(row => row.Id == source.Id)) return;
-            if (_selectedId != source.Id) SetActionError(string.Empty);
-            SetSelectedSource(source.Id);
-            _showDetails = true; RenderDetails();
-            FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
-        }, needsSession: false);
-        Add("location.open-source", () => _ = OpenFrozenSourceAsync(source.Address), needsSession: false);
-        Add("rules.edit-scope", () => _editRules?.Invoke(source.Id), _editRules != null);
-        Add("navigation.diagnostics", () => _openDiagnostics?.Invoke(source.Id), _openDiagnostics != null);
+        _sourceContextRow = source;
+        _sourceContextLanguage = Texts.Language;
+        _sourceContextWasAvailable = _available;
+        ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("plugins.actionsFor", source.Name));
+        bool Ready() => !_ended && !IsBusy && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources
+            && SourceList.IsEffectivelyVisible && ReferenceEquals(SourceList.Realized(sourceId), button)
+            && _rows.Any(row => ReferenceEquals(row, source));
+        builder.Command("sources.select", () => SelectSource(source.Id), Ready(),
+            Ready() ? null : UnavailableReason(), availableWhen: Ready, reasonWhen: () => Ready() ? null : UnavailableReason());
+        AppendSourceActions(builder, source, fromList: true);
         if (source.Plugin is { } plugin)
             SourcePluginManagement.AppendSourcePluginActions(builder, plugin.Key, sourceId, button);
         builder.Populate(menu);
         return true;
     }
 
-    private async Task OpenFrozenSourceAsync(string address)
+    private async Task OpenFrozenSourceAsync(SourceListRow source)
     {
-        try { await ExternalLauncher.OpenAsync(address); }
+        if (_selectedId == source.Id)
+        {
+            OnWebsiteClick(this, new RoutedEventArgs());
+            return;
+        }
+        try { await (OpenExternalAddress ?? ExternalLauncher.OpenAsync)(source.Address); }
         catch (Exception exception)
         {
             Log.Warning(exception, "Could not open the frozen source address.");
@@ -121,7 +191,11 @@ public partial class SourcesPage
     {
         ContextMenu menu = grid.ContextMenu!;
         if (grid.SelectedItem is not SourceWatchRow frozen || _ended) { ContextMenuBuilder.Clear(menu); menu.Close(); return; }
-        bool Ready() => !_ended && _available && !IsBusy && _openWatch != null;
+        _watchContextRow = frozen;
+        _watchContextSourceId = _selectedId;
+        string? sourceId = _selectedId;
+        bool Ready() => !_ended && _available && !IsBusy && _openWatch != null && grid.IsEffectivelyVisible
+            && _selectedId == sourceId && Equals(grid.SelectedItem, frozen);
         string reason = UnavailableReason();
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("sources.watches"));
         bool CanExecute() => Ready();

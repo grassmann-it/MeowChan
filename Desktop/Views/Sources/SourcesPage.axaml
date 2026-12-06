@@ -14,7 +14,7 @@
               <Grid x:Name="SourcesListPane" Grid.Row="1" RowDefinitions="Auto,*">
                 <controls:WorkspaceEmptyState x:Name="SourcesEmptyState" IsVisible="False">
                     <TextBlock x:Name="SourcesEmpty" Classes="workspace-empty-text" />
-                    <Button x:Name="SourcesEmptyAdd" HorizontalAlignment="Center" Click="OnSourcesEmptyAddClick" />
+                    <Button x:Name="SourcesEmptyAdd" Classes="primary" HorizontalAlignment="Center" Click="OnSourcesEmptyAddClick" />
                 </controls:WorkspaceEmptyState>
                 <TextBlock x:Name="SourcesListNoMatches" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False"
                            AutomationProperties.LiveSetting="Polite" />
@@ -62,7 +62,11 @@
                         <Button x:Name="SourceBackButton" controls:HeaderBar.IsBack="True" VerticalAlignment="Top" IsVisible="False" Click="OnBackClick" />
                         <TextBlock x:Name="SourceHeading" Classes="section-title" TextWrapping="Wrap" Focusable="True" />
                         <Button x:Name="SourceShowOverview" controls:HeaderBar.IsEnd="True" Classes="bar-flat" IsVisible="False" Click="OnShowSourceOverviewClick" />
+                        <Button x:Name="SourcePluginMore" controls:HeaderBar.IsEnd="True" Classes="icon-square" Click="OnSourcesMoreClick" IsVisible="False" />
+                        <Button x:Name="SourcesMoreButton" controls:HeaderBar.IsEnd="True" Classes="icon-square" Click="OnSourcesMoreClick" IsVisible="False" />
                     </controls:HeaderBar>
+                    <TextBlock x:Name="SourceAccountHint" Classes="workspace-help plugin-prose" TextWrapping="Wrap" IsVisible="False" />
+                    <Button x:Name="SourceAccountButton" HorizontalAlignment="Left" IsVisible="False" Click="OnSourceAccountClick" />
                     <controls:WorkspaceBanner x:Name="SourceAttentionBanner" Type="Warning" ShowSeverityIcon="True" IsVisible="False">
                         <StackPanel Spacing="8">
                             <TextBlock x:Name="SourceAttentionReason" Classes="plugin-prose" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
@@ -92,9 +96,6 @@
                             </ScrollViewer>
                         </controls:WorkspaceBanner>
                     </StackPanel>
-                    <TextBlock x:Name="SourceAccountHint" Classes="workspace-help plugin-prose" TextWrapping="Wrap" IsVisible="False" />
-                    <Button x:Name="SourceAccountButton" HorizontalAlignment="Left" IsVisible="False" Click="OnSourceAccountClick" />
-                    <Button x:Name="SourceWebsiteButton" wv:WorkViewElement.Id="sources.detail.website" HorizontalAlignment="Left" Click="OnWebsiteClick" />
                     <!-- The capability cards fold in Barebones; whether capture works at all stays visible below them. -->
                     <Expander x:Name="CapabilitiesExpander" wv:WorkViewElement.Id="sources.detail.capabilities" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <Expander.Header><TextBlock Tag="ud.sources.capabilities" Classes="section-title localized" TextWrapping="Wrap" /></Expander.Header>
@@ -109,11 +110,10 @@
                         </StackPanel>
                     </Expander>
                     <WrapPanel Classes="workspace-toolbar">
+                    <Button x:Name="SourceWebsiteButton" wv:WorkViewElement.Id="sources.detail.website" HorizontalAlignment="Left" Click="OnWebsiteClick" />
                         <Button x:Name="SourceAddToDownloadsButton" wv:WorkViewElement.Id="sources.detail.add-downloads" Click="OnAddToDownloadsClick" />
                         <Button x:Name="SourceRulesButton" wv:WorkViewElement.Id="sources.detail.rules" Tag="sources.rules" Classes="localized bar-flat" Click="OnRulesClick" />
                         <Button x:Name="SourceDiagnosticsButton" wv:WorkViewElement.Id="sources.detail.diagnostics" Tag="sources.diagnostics" Classes="localized bar-flat" Click="OnDiagnosticsClick" />
-                        <!-- What the work view moved off this row (rules, plugin settings, diagnostics): shown only when something is there. -->
-                        <Button x:Name="SourcesMoreButton" Classes="bar-flat icon-square" IsVisible="False" Click="OnSourcesMoreClick" />
                     </WrapPanel>
                     <TextBlock x:Name="SourceWatchesHeading" Tag="sources.watches" Classes="section-title localized" TextWrapping="Wrap" />
                     <controls:StatFooterRow x:Name="SourceStats" IsVisible="False" />
@@ -147,7 +147,6 @@
                                 <Button x:Name="SourcePluginEnabled" Click="OnSourcePluginEnabledClick" />
                                 <Button x:Name="SourcePluginCandidate" Click="OnSourcePluginCandidateClick" />
                                 <Button x:Name="SourcePluginButton" wv:WorkViewElement.Id="sources.detail.plugin" Click="OnPluginClick" />
-                                <Button x:Name="SourcePluginMore" Classes="icon-square" Click="OnSourcePluginMoreClick" />
                             </WrapPanel>
                         </StackPanel>
                     </Border>
