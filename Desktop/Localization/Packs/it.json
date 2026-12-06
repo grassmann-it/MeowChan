@@ -1491,6 +1491,7 @@
     "error.cause.io": "Non è stato possibile leggere o scrivere il file.",
     "error.cause.other": "Si è verificato un errore imprevisto. I dettagli sono nel file di registro.",
     "error.unexpected": "Si è verificato un errore imprevisto: {0} MeowChan continua a funzionare, ma l’ultima azione potrebbe essere incompleta. I dettagli sono nel file di log.",
+    "error.unexpected.summary": "{0} MeowChan continua a funzionare, ma l’ultima azione potrebbe essere incompleta.",
     "notification.settings": "Impostazioni",
     "settings.load.recovered": "Impossibile leggere le tue impostazioni da {0}, quindi è in uso l’ultima copia valida ({1}). I file originali sono stati conservati.",
     "settings.load.defaults": "Impossibile leggere le tue impostazioni da {0} e non era disponibile nessuna copia valida, quindi sono in uso le impostazioni predefinite. I file originali sono stati conservati.",

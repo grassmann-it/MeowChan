@@ -1509,6 +1509,7 @@
     "error.cause.io": "Nie udało się odczytać ani zapisać pliku.",
     "error.cause.other": "Wystąpił nieoczekiwany błąd. Szczegóły są w pliku dziennika.",
     "error.unexpected": "Wystąpił nieoczekiwany błąd: {0} MeowChan działa dalej, ale ostatnia akcja może być niekompletna. Szczegóły znajdują się w pliku dziennika.",
+    "error.unexpected.summary": "{0} MeowChan działa dalej, ale ostatnia akcja może być niekompletna.",
     "notification.settings": "Ustawienia",
     "settings.load.recovered": "Nie udało się odczytać ustawień z {0}, dlatego używana jest ostatnia dobra kopia ({1}). Pliki oryginalne zostały zachowane.",
     "settings.load.defaults": "Nie udało się odczytać ustawień z {0}, a dobra kopia nie była dostępna, dlatego używane są ustawienia domyślne. Pliki oryginalne zostały zachowane.",

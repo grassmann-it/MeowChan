@@ -1744,6 +1744,7 @@
     "error.cause.io": "No se pudo leer o escribir el archivo.",
     "error.cause.other": "Se produjo un error inesperado. Los detalles están en el archivo de registro.",
     "error.unexpected": "Se produjo un error inesperado: {0} MeowChan sigue funcionando, pero la última acción puede estar incompleta. Los detalles están en el archivo de registro.",
+    "error.unexpected.summary": "{0} MeowChan sigue funcionando, pero la última acción puede estar incompleta.",
     "notification.settings": "Configuración",
     "settings.load.recovered": "No se pudo leer la configuración de {0}, así que se usa la última copia válida ({1}). Los archivos originales se conservan.",
     "settings.load.defaults": "No se pudo leer la configuración de {0} y no había ninguna copia válida, así que se usa la configuración predeterminada. Los archivos originales se conservan.",

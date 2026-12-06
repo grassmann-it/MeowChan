@@ -1510,6 +1510,7 @@
     "error.cause.io": "Soubor se nepodařilo přečíst nebo zapsat.",
     "error.cause.other": "Došlo k neočekávané chybě. Podrobnosti jsou v souboru protokolu.",
     "error.unexpected": "Došlo k neočekávané chybě: {0} MeowChan běží dál, ale poslední akce může být neúplná. Podrobnosti jsou v souboru protokolu.",
+    "error.unexpected.summary": "{0} MeowChan běží dál, ale poslední akce může být neúplná.",
     "notification.settings": "Nastavení",
     "settings.load.recovered": "Vaše nastavení se nepodařilo načíst z {0}, proto se používá poslední platná kopie ({1}). Původní soubory byly zachovány.",
     "settings.load.defaults": "Vaše nastavení se nepodařilo načíst z {0} a žádná platná kopie nebyla k dispozici, proto se používá výchozí nastavení. Původní soubory byly zachovány.",

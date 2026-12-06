@@ -463,6 +463,7 @@ internal static class BuiltInCatalog
         ("error.cause.io", "The file could not be read or written.", "Die Datei konnte nicht gelesen oder geschrieben werden."),
         ("error.cause.other", "An unexpected error occurred. Details are in the log file.", "Ein unerwarteter Fehler ist aufgetreten. Details stehen in der Logdatei."),
         ("error.unexpected", "An unexpected error occurred: {0} MeowChan keeps running, but the last action may be incomplete. Details are in the log file.", "Ein unerwarteter Fehler ist aufgetreten: {0} MeowChan läuft weiter, aber die letzte Aktion ist möglicherweise unvollständig. Details stehen in der Logdatei."),
+        ("error.unexpected.summary", "{0} MeowChan keeps running, but the last action may be incomplete.", "{0} MeowChan läuft weiter, die letzte Aktion ist aber möglicherweise unvollständig."),
         ("notification.settings", "Settings", "Einstellungen"),
         ("settings.load.recovered", "Your settings could not be read from {0}, so the last good copy ({1}) is in use. The original files were kept.", "Deine Einstellungen konnten nicht aus {0} gelesen werden, daher wird die letzte gute Kopie ({1}) verwendet. Die Originaldateien bleiben erhalten."),
         ("settings.load.defaults", "Your settings could not be read from {0} and no good copy was available, so the default settings are in use. The original files were kept.", "Deine Einstellungen konnten nicht aus {0} gelesen werden und es gab keine gute Kopie, daher gelten die Standardeinstellungen. Die Originaldateien bleiben erhalten."),
