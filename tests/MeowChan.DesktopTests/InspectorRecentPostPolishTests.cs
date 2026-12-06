@@ -5,14 +5,17 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
@@ -107,6 +110,132 @@ public sealed class InspectorRecentPostPolishTests
             Assert.Equal(1, Excerpt(1, later.Excerpt).MaxLines);
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public void ScrollingPastAnExpandedPostSurvivesRefreshAndLateDecode() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var fixture = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false);
+        ResourceId thread = new("fixture", "g", "1");
+        const int openedIndex = 2;
+        const string openedId = "3";
+        CapturedPost captured = new(openedId, openedIndex, PostFieldPresence.All);
+        GalleryEntry entry = new(new(thread, fixture.Directory, fixture.Asset.AssetId), fixture.Snapshot,
+            fixture.Asset, captured, fixture.Attachment, false, false);
+        Assert.Null(entry.Attachment!.Width);
+        Assert.Null(entry.Attachment.Height);
+
+        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts" } };
+        Window window = new() { Width = 380, Height = 540, Content = list };
+        InspectorRecentPost[] posts = Enumerable.Range(1, 80).Select(number =>
+        {
+            string excerpt = number % 3 == 0 ? "First line\nSecond line\nThird line" : "Short reply";
+            return new InspectorRecentPost(number.ToString(), $"Post {number}", "", excerpt, excerpt, "");
+        }).ToArray();
+        TaskCompletionSource<bool> allowDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool>[] held = Enumerable.Range(0, ThumbnailDecodeGate.InspectorPostMediaSlots).Select(_ =>
+            list.PreviewGate.RunAsync(ThumbnailDecodePriority.Image, () => allowDecode.Task, CancellationToken.None)).ToArray();
+        try
+        {
+            Publish(window, 100);
+            list.SetPosts(posts);
+            list.SetThumbnails(new Dictionary<string, IReadOnlyList<GalleryEntry>> { [openedId] = [entry] });
+            list.SetDecodePaused(false);
+            window.Show();
+            Layout();
+            list.SelectedIndex = openedIndex;
+            Assert.True(list.FocusPosts());
+            Press(Key.Space);
+            Layout();
+            Assert.Equal(openedId, list.OpenPostId);
+            var row = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(openedIndex));
+            InspectorPostMediaView media = row.GetVisualDescendants().OfType<InspectorPostMediaView>().Single();
+            double reservedHeight = Assert.Single(media.Cells).Bounds.Height;
+            Assert.True(reservedHeight > 120);
+            Assert.DoesNotContain(media.GetVisualDescendants().OfType<Image>(), image => image.Source is Bitmap);
+
+            var scroll = Assert.IsType<ScrollViewer>(list.Scroll);
+            var viewport = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
+            double offset = scroll.Offset.Y + 2000;
+            scroll.Offset = new Vector(scroll.Offset.X, offset);
+            Layout();
+            Assert.InRange(scroll.Offset.Y, offset - 1, offset + 1);
+            var anchor = FirstVisible();
+            Assert.NotEqual(openedId, anchor.Id);
+
+            // A capture rereads the post/document objects while the panel-sized decode is still queued.
+            posts = posts.Select(post => post with { Body = new(() => new ReaderBodyDocument(post.ExpandedText, [], false)) }).ToArray();
+            list.SetPosts(posts);
+            Layout();
+            AssertPosition();
+
+            allowDecode.TrySetResult(true);
+            await Task.WhenAll(held);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                Layout();
+                return media.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap);
+            }, "the offscreen expanded post's preview to decode");
+            Assert.InRange(Assert.Single(media.Cells).Bounds.Height, reservedHeight - 1, reservedHeight + 1);
+            AssertPosition();
+
+            // A change to the selected row must retain the visible anchor even if the old container is recycled.
+            posts = posts.Select(post => post.Id == openedId ? post with { Metadata = "Edited post" } : post).ToArray();
+            list.SetPosts(posts);
+            Layout();
+            AssertPosition();
+            Assert.Equal(openedId, Assert.IsType<InspectorRecentPost>(list.SelectedItem).Id);
+
+            // A new reply ahead of the viewport changes row indices. The same post stays at the same viewport Y.
+            list.SetPosts([posts[0], posts[1] with { Id = "new", Metadata = "New reply" }, .. posts.Skip(1)]);
+            Layout();
+            AssertAnchor();
+            Assert.Equal(openedId, list.OpenPostId);
+            scroll.ScrollToHome();
+            Layout();
+            var returned = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(openedIndex + 1));
+            Assert.True(returned.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "RecentPostDetails").IsVisible);
+
+            void AssertPosition()
+            {
+                Assert.InRange(scroll.Offset.Y, offset - 1, offset + 1);
+                AssertAnchor();
+                Assert.Equal(openedId, list.OpenPostId);
+            }
+
+            void AssertAnchor()
+            {
+                var now = FirstVisible();
+                Assert.Equal(anchor.Id, now.Id);
+                Assert.InRange(now.Top, anchor.Top - 1, anchor.Top + 1);
+            }
+
+            (string Id, double Top) FirstVisible() => list.GetRealizedContainers()
+                .Select(item => (Item: item, Top: item.TranslatePoint(default, viewport)?.Y ?? double.NaN))
+                .Where(row => row.Top + row.Item.Bounds.Height > 0 && row.Top < viewport.Bounds.Height)
+                .OrderBy(row => row.Top)
+                .Select(row => (((InspectorRecentPost)row.Item.DataContext!).Id, row.Top)).First();
+        }
+        finally
+        {
+            allowDecode.TrySetResult(true);
+            await Task.WhenAll(held);
+            window.Close();
+        }
+
+        void Layout()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        void Press(Key key)
+        {
+            window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
+            window.KeyRelease(key, RawInputModifiers.None, PhysicalKey.None, null);
+        }
     });
 
     [Fact]

@@ -223,9 +223,9 @@ internal sealed class InspectorPostMediaView : Panel
         (double maxHeight, int strip) = _limits?.Invoke() ?? (480, Config.InspectorMediaStripDefault);
         if (FillPane) return InspectorPostMediaLayout.ArrangeInPane(_entries.Count, available, strip);
         List<double?> aspects = new(_entries.Count);
-        // A decoded bitmap knows its real shape when the capture did not record one.
+        // The slot keeps the same size before and after decoding. Missing dimensions use the layout's default aspect.
         foreach (Slot slot in _slots)
-            aspects.Add(InspectorPostMediaLayout.Aspect(slot.Entry.Attachment?.Width, slot.Entry.Attachment?.Height) ?? slot.BitmapAspect);
+            aspects.Add(InspectorPostMediaLayout.Aspect(slot.Entry.Attachment?.Width, slot.Entry.Attachment?.Height));
         // The layout counts every image of the post (the "+n" of the last strip tile); the hidden ones need no shape.
         while (aspects.Count < _entries.Count) aspects.Add(null);
         return InspectorPostMediaLayout.Arrange(aspects, available.Width, maxHeight, strip);
@@ -310,8 +310,6 @@ internal sealed class InspectorPostMediaView : Panel
         internal GalleryEntry Entry { get; }
         /// <summary>The place of the image in its post (the large cell shows another one after Left and Right).</summary>
         internal int Index { get; }
-        internal double? BitmapAspect => (_preview.Value ?? _placeholder.Value) is { Size: { Width: > 0, Height: > 0 } size }
-            ? size.Width / size.Height : null;
 
         internal Slot(InspectorPostMediaView owner, GalleryEntry entry, int index, int total, bool decodePreview)
         {
@@ -376,6 +374,8 @@ internal sealed class InspectorPostMediaView : Panel
         {
             _cellSize = size;
             _scaling = scaling;
+            Width = size.Width;
+            Height = size.Height;
             ApplyImageSize();
             if (_previewRefreshQueued) return;
             _previewRefreshQueued = true;
@@ -434,7 +434,6 @@ internal sealed class InspectorPostMediaView : Panel
                 _placeholder.Set(bitmap);
                 _image.Source = bitmap;
                 ApplyImageSize();
-                _owner.InvalidateMeasure();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error)
@@ -495,7 +494,6 @@ internal sealed class InspectorPostMediaView : Panel
             _preview.Set(bitmap);
             _image.Source = bitmap;
             ApplyImageSize();
-            _owner.InvalidateMeasure();
         }
 
         private void ApplyImageSize()

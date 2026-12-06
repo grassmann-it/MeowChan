@@ -548,7 +548,7 @@ public partial class MainWindow
         _inspectorPinnedPostId = post.PostId;
         if (_inspectorInDownloadsDock) DownloadsDock.SelectTab(DockPostsTab);
         else InspectorPreviewTabs.SelectedIndex = 0;
-        InspectorRecentList.TrySelectPost(post.PostId);
+        InspectorRecentList.TryRevealPost(post.PostId);
         FocusInspectorPreviewTabs();
         RequestInspectorPostFocus();
         return true;

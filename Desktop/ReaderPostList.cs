@@ -1,7 +1,9 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -32,6 +34,26 @@ public sealed class ReaderPostList : ListBox
 
     /// <summary>A new panel template: assigned when the shown order is rebuilt, to clear stale virtualized positions.</summary>
     internal static FuncTemplate<Panel?> NewPanelTemplate() => new(() => new ReaderPostsPanel());
+
+    // Semi's list template does not forward the attached property to the scroll parts.
+    internal static void DisableFocusScrolling(ScrollViewer scroll)
+    {
+        scroll.BringIntoViewOnFocusChange = false;
+        scroll.TemplateApplied -= OnScrollTemplateApplied;
+        scroll.TemplateApplied += OnScrollTemplateApplied;
+        DisablePresenterFocusScrolling(scroll);
+    }
+
+    private static void OnScrollTemplateApplied(object? sender, TemplateAppliedEventArgs e)
+    {
+        if (sender is ScrollViewer scroll) DisablePresenterFocusScrolling(scroll);
+    }
+
+    private static void DisablePresenterFocusScrolling(ScrollViewer scroll)
+    {
+        if (scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().FirstOrDefault() is { } presenter)
+            ScrollViewer.SetBringIntoViewOnFocusChange(presenter, false);
+    }
 
     protected override Type StyleKeyOverride => typeof(ListBox);
 

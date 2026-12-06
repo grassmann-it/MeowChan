@@ -403,23 +403,8 @@ public partial class ArchivePage
 
     private static void KeepFocusFromScrolling(ListBox posts)
     {
-        if (posts.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } scroll) return;
-        scroll.BringIntoViewOnFocusChange = false;
-        // A named handler: this runs for every template application of the list, and a lambda would add one more each time.
-        scroll.TemplateApplied -= OnReaderScrollTemplateApplied;
-        scroll.TemplateApplied += OnReaderScrollTemplateApplied;
-        KeepPresenterFromScrolling(scroll);
-    }
-
-    private static void OnReaderScrollTemplateApplied(object? sender, TemplateAppliedEventArgs e)
-    {
-        if (sender is ScrollViewer scroll) KeepPresenterFromScrolling(scroll);
-    }
-
-    private static void KeepPresenterFromScrolling(ScrollViewer scroll)
-    {
-        if (scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().FirstOrDefault() is { } presenter)
-            ScrollViewer.SetBringIntoViewOnFocusChange(presenter, false);
+        if (posts.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } scroll)
+            ReaderPostList.DisableFocusScrolling(scroll);
     }
     internal bool ReaderShowsPosts => _showReader && ArchiveContentTabs.SelectedIndex == 0;
     /// <summary>Whether <paramref name="source"/> is the reader pane or one of its visual descendants (no new event handler).</summary>
