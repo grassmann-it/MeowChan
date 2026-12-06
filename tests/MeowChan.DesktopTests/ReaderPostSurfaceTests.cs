@@ -124,7 +124,9 @@ public sealed class ReaderPostSurfaceTests
         Assert.Equal("{StaticResource Workspace.FocusAdorner}", Setting(adornerStyle, "FocusAdorner"));
         XElement adorner = Assert.Single(styles.Descendants(A + "Template").Where(element =>
             (string?)element.Attribute(X + "Key") == "Workspace.FocusAdorner"));
-        Assert.Equal("-4", (string?)adorner.Element(A + "Border")!.Attribute("Margin"));
+        XElement ring = Assert.Single(adorner.Elements());
+        Assert.Equal("1", (string?)ring.Attribute("BorderThickness"));
+        Assert.Equal("-1", (string?)ring.Attribute("Margin"));
     }
 
     [Fact]

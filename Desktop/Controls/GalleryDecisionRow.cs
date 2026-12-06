@@ -24,7 +24,6 @@ internal sealed class GalleryDecisionRow : StackPanel
     /// <summary>Edge of a star glyph in dip.</summary>
     private const int FavoriteGlyphSize = 16;
     private readonly int _starGlyphSize;
-    private readonly TranslateTransform _starOffset = new();
     private readonly bool _popover;
     private readonly bool _sidebar;
     private readonly bool _keyboardRating;
@@ -43,8 +42,8 @@ internal sealed class GalleryDecisionRow : StackPanel
         },
         HorizontalAlignment = HorizontalAlignment.Left
     };
-    private readonly TextBlock _favoriteLabel = new() { Classes = { "panel-action-label" }, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Grid _favoriteContent;
+    private readonly TextBlock _favoriteLabel = new() { Classes = { "panel-action-label" } };
+    private readonly IconLabel _favoriteContent;
     private bool? _favoriteAvailable;
     private GalleryDecisionView _view = GalleryDecisionView.Unavailable;
     // The star the pointer is on (1 to 5): the stars up to it show as set. Never a state of the row, never a request.
@@ -66,9 +65,8 @@ internal sealed class GalleryDecisionRow : StackPanel
         FavoriteVisible = favorite;
         _favorite.Name = name + "Favorite"; _clear.Name = name + "RatingClear"; _group.Name = name + "Rating";
         _favorite.IsThreeState = true;
-        _favoriteContent = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space8,
-            Children = { FavoriteStar.Create(false, FavoriteGlyphSize), _favoriteLabel } };
-        Grid.SetColumn(_favoriteLabel, 1);
+        _favoriteContent = new IconLabel(FavoriteStar.Create(false, FavoriteGlyphSize), _favoriteLabel) { SlotThenCenter = true };
+        _favorite.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         _favorite.Content = _favoriteContent;
         for (int index = 0; index < _stars.Length; index++)
         {
@@ -111,24 +109,17 @@ internal sealed class GalleryDecisionRow : StackPanel
         double width = !_popover ? WorkspaceMetrics.RatingStarMinWidth
             : availableSize.Width < 336 ? WorkspaceMetrics.InputHeight : WorkspaceMetrics.RatingPopoverStarSize;
         double height = Math.Max(WorkspaceMetrics.InputHeight, width);
-        // The label is the same for on, off and mixed. Measure it even while the icon form is shown.
-        double labelWidth = new FormattedText(_favoriteLabel.Text ?? "", Texts.Culture, FlowDirection,
-            new Typeface(_favoriteLabel.FontFamily, _favoriteLabel.FontStyle, _favoriteLabel.FontWeight),
-            _favoriteLabel.FontSize, _favoriteLabel.Foreground).Width;
         double labelPadding = _gallerySidebarChrome ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space12;
-        double labelGap = _gallerySidebarChrome ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
-        double favoriteWidth = 2 + 2 * labelPadding + FavoriteGlyphSize + labelGap + Math.Ceiling(labelWidth);
+        double favoriteWidth = 2 + 2 * labelPadding + _favoriteContent.SlotWidth + Math.Ceiling(_favoriteContent.MeasureLabelWidth());
         const double galleryLabelWidth = Config.GalleryPanelWidthDefault
             - 2 * WorkspaceMetrics.SectionInset - WorkspaceMetrics.PanelScrollGutter - 2;
         const double clearWidthWithGaps = WorkspaceMetrics.InputHeight + 2 * WorkspaceMetrics.Space8;
         bool labelFits = availableSize.Width >= width * _stars.Length + clearWidthWithGaps + favoriteWidth
             && (!_gallerySidebarChrome || availableSize.Width >= galleryLabelWidth);
-        _favoriteLabel.IsVisible = labelFits;
-        _favoriteContent.ColumnSpacing = labelFits ? labelGap : 0;
+        _favoriteContent.ShowLabel = labelFits;
         _favorite.Width = labelFits ? favoriteWidth : WorkspaceMetrics.InputHeight;
         _favorite.Padding = new Thickness(labelFits ? labelPadding : 0, 0);
         _group.ColumnDefinitions[3].Width = new GridLength(FavoriteVisible ? WorkspaceMetrics.Space8 : 0);
-        _starOffset.X = (_starGlyphSize - width) / 2;
         foreach (ToggleButton star in _stars)
         {
             star.Width = width;
@@ -142,6 +133,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     internal void UseGallerySidebarChrome()
     {
         _gallerySidebarChrome = true;
+        _favoriteContent.LabelGap = WorkspaceMetrics.IconTextGapCompact;
         FavoriteButton.Classes.Add("bar-flat");
         ClearButton.Classes.Add("bar-flat");
     }
@@ -163,11 +155,11 @@ internal sealed class GalleryDecisionRow : StackPanel
     /// <summary>The star that takes the focus: the checked one (the current rating), star 1 while the medium is unrated.</summary>
     internal ToggleButton FocusStar => _stars.FirstOrDefault(star => star.IsChecked == true) ?? _stars[0];
 
-    /// <summary>Puts the keyboard focus on <see cref="FocusStar"/> (as a Tab would); false when the row cannot take it (disabled or not shown).</summary>
-    internal bool FocusRating()
+    /// <summary>Moves focus to <see cref="FocusStar"/>; false when the row cannot take it (disabled or not shown).</summary>
+    internal bool FocusRating(NavigationMethod method = NavigationMethod.Unspecified)
     {
         ToggleButton star = FocusStar;
-        return star.IsEffectivelyEnabled && star.IsEffectivelyVisible && star.Focus(NavigationMethod.Tab);
+        return star.IsEffectivelyEnabled && star.IsEffectivelyVisible && star.Focus(method);
     }
 
     /// <summary>True while the keyboard focus is on one of the stars or the remove button.</summary>
@@ -233,7 +225,7 @@ internal sealed class GalleryDecisionRow : StackPanel
         bool all = view.Favorite == GalleryDecisionCoverage.All;
         _favorite.IsEnabled = favoriteAvailable ?? view.Available;
         _favorite.IsChecked = view.Favorite == GalleryDecisionCoverage.Some ? null : all;
-        _favoriteContent.Children[0] = FavoriteStar.Create(all, FavoriteGlyphSize, mixed: view.Favorite == GalleryDecisionCoverage.Some);
+        _favoriteContent.Icon = FavoriteStar.Create(all, FavoriteGlyphSize, mixed: view.Favorite == GalleryDecisionCoverage.Some);
         _favoriteLabel.Text = Texts.T("gallery.decision.favorite");
         ToolTip.SetTip(_favorite, view.Favorite == GalleryDecisionCoverage.Some ? GalleryDecisionText.Favorite(view)
             : _favoriteLabel.Text + " · " + Texts.T("gallery.decision.favorite.tip"));
@@ -295,9 +287,7 @@ internal sealed class GalleryDecisionRow : StackPanel
         for (int index = 0; index < _stars.Length; index++)
         {
             ToggleButton star = _stars[index];
-            Border glyph = RatingStar.Create(index < shown, _starGlyphSize, tinted: !previewing);
-            glyph.RenderTransform = _starOffset;
-            star.Content = glyph;
+            star.Content = RatingStar.Create(index < shown, _starGlyphSize, tinted: !previewing);
             star.Classes.Set("rating-preview", previewing && index < shown);
         }
     }

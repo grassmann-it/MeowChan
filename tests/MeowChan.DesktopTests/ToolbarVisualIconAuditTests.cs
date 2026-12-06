@@ -220,7 +220,7 @@ public sealed class ToolbarVisualIconAuditTests
         {
             media.ApplyWorkView(WorkView.Advanced, viewChanged: true);
             Settle(window);
-            var layoutIcon = Assert.IsAssignableFrom<Control>(Assert.IsType<StackPanel>(media.LayoutButton.Content).Children[0]);
+            var layoutIcon = Assert.IsType<IconLabel>(media.LayoutButton.Content).Icon;
             var focusIcon = Assert.IsAssignableFrom<Control>(media.FocusButton.Content);
             Assert.Equal("columns", MenuIcons.KeyOf(layoutIcon));
             Assert.Equal(CommandCatalog.Get("media.focus-mode").Icon, MenuIcons.KeyOf(focusIcon));

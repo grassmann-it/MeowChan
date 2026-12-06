@@ -1,8 +1,6 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Markup.Xaml.MarkupExtensions;
-using Avalonia.Media;
+using Avalonia.Layout;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -24,26 +22,19 @@ internal static class FavoriteStar
     /// A heart icon of <paramref name="size"/> dip. Unmarked follows the foreground of the control that hosts it; a marked heart keeps the
     /// filled shape but follows the foreground too when <paramref name="tinted"/> is false (a failed write shows the error edge, not red).
     /// </summary>
-    internal static Border Create(bool marked, int size = 16, bool tinted = true, bool mixed = false, string token = Token, Stretch stretch = Stretch.Uniform) =>
-        Draw(marked ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart, marked, size, tinted, mixed, MarkedTag, UnmarkedTag, token, stretch);
+    internal static Border Create(bool marked, int size = 16, bool tinted = true, bool mixed = false, string token = Token) =>
+        Draw(marked ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart, marked, size, tinted, mixed, MarkedTag, UnmarkedTag, token);
 
-    /// <summary>The shared drawing of a favourite heart and a rating star: one path of WorkspaceIcons scaled to <paramref name="size"/>, tinted with the theme colour <paramref name="token"/> when set.</summary>
-    internal static Border Draw(string key, bool marked, int size, bool tinted, bool mixed, string markedTag, string unmarkedTag, string token, Stretch stretch = Stretch.Uniform)
+    /// <summary>Renders the shared heart or rating glyph in its full raster, with the current state tint.</summary>
+    internal static Border Draw(string key, bool marked, int size, bool tinted, bool mixed, string markedTag, string unmarkedTag, string token)
     {
-        // One drawing: the icon of WorkspaceIcons (outline / filled path on the 16 dip grid), scaled to <size>; this wrapper only carries
-        // the state tag and the favourite tint. The path builds its geometry when it joins a visual tree (no platform at construction).
-        Avalonia.Controls.Shapes.Path star = WorkspaceIcons.CreatePath(key, inheritForeground: !(mixed || marked && tinted));
-        // The theme key carries a tone of its own for Light and Dark (FavoriteTintContrastTests): gold only reads on the dark surfaces.
+        IconGlyph glyph = new() { Role = key, SlotSize = size };
         if (mixed || marked && tinted)
-        {
-            star[!Avalonia.Controls.Shapes.Shape.StrokeProperty] = new DynamicResourceExtension(token);
-            if (marked) star[!Avalonia.Controls.Shapes.Shape.FillProperty] = new DynamicResourceExtension(token);
-        }
-        star.Stretch = stretch; star.Width = size; star.Height = size;
+            glyph[!IconGlyph.ForegroundProperty] = new DynamicResourceExtension(token);
         return new Border
         {
-            Width = size, Height = size, Tag = marked ? markedTag : unmarkedTag, Child = star, IsHitTestVisible = false,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            Width = size, Height = size, Tag = marked ? markedTag : unmarkedTag, Child = glyph, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
     }
 

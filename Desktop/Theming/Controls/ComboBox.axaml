@@ -167,7 +167,7 @@
         </Style>
 
         <!--  Focus State  -->
-        <Style Selector="^:focus">
+        <Style Selector="^:focus-visible">
             <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorFocusBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorFocusBorderBrush}" />
             <Style Selector="^ /template/ controls|IconGlyph#DropDownGlyph">
@@ -222,7 +222,7 @@
                 <Setter Property="Background" Value="{DynamicResource DataValidationErrorsPressedBackground}" />
                 <Setter Property="BorderBrush" Value="Transparent" />
             </Style>
-            <Style Selector="^:focus /template/ Border#Background">
+            <Style Selector="^:focus-visible /template/ Border#Background">
                 <Setter Property="Background" Value="{DynamicResource DataValidationErrorsSelectedBackground}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource DataValidationErrorsSelectedBorderBrush}" />
             </Style>
@@ -246,7 +246,7 @@
                 <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorBorderedPressedBackground}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorBorderedPressedBorderBrush}" />
             </Style>
-            <Style Selector="^:focus /template/ Border#Background">
+            <Style Selector="^:focus-visible /template/ Border#Background">
                 <Setter Property="Background" Value="{DynamicResource ComboBoxSelectorBorderedFocusBackground}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxSelectorBorderedFocusBorderBrush}" />
             </Style>
@@ -281,7 +281,7 @@
                     <Setter Property="Background" Value="{DynamicResource DataValidationErrorsPressedBackground}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource DataValidationErrorsPressedBorderBrush}" />
                 </Style>
-                <Style Selector="^:focus /template/ Border#Background">
+                <Style Selector="^:focus-visible /template/ Border#Background">
                     <Setter Property="Background" Value="{DynamicResource DataValidationErrorsSelectedBackground}" />
                     <Setter Property="BorderBrush" Value="{DynamicResource DataValidationErrorsSelectedBorderBrush}" />
                 </Style>

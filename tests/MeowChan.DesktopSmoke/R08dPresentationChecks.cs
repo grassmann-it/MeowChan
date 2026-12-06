@@ -15,6 +15,7 @@ using MeowChan.Desktop.Updates;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -42,9 +43,7 @@ internal static class R08dPresentationChecks
         await SettingsSectionChecks.OpenAsync(settings, "settings.behavior");
         Button aboutButton = settings.FindControl<Button>("AboutSettingsButton")!;
         string aboutLabel = Texts.T("r08d.settings.about");
-        Require(aboutButton.Content is StackPanel panel && panel.Children.Count == 2
-            && panel.Children[0] is Control
-            && panel.Children[1] is TextBlock label && label.Text == aboutLabel
+        Require(aboutButton.Content is IconLabel { Icon: not null } content && content.Text == aboutLabel
             && Avalonia.Automation.AutomationProperties.GetName(aboutButton) == aboutLabel,
             "Settings About lost its icon, translated label, or accessibility name.");
         aboutButton.BringIntoView();
@@ -258,9 +257,7 @@ internal static class R08dPresentationChecks
                 await Program.WaitUntilAsync(() => { window.UpdateLayout(); return full.IsAttachedToVisualTree() && full.Bounds.Width > 0; },
                     () => "Full screen is shown neither on the reader bar nor in the opened More popup.");
                 Require(full.IsEnabled && full.Bounds.Width > 0
-                    && full.Content is StackPanel fullPanel && fullPanel.Children.Count == 2
-                    && fullPanel.Children[0] is Control
-                    && fullPanel.Children[1] is TextBlock fullLabel && !string.IsNullOrWhiteSpace(fullLabel.Text)
+                    && full.Content is IconLabel { Icon: not null } fullLabel && !string.IsNullOrWhiteSpace(fullLabel.Text)
                     && !string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(full)),
                     "The reader's visible OS full-screen action is missing.");
                 if (fullUnderMore) readerBar.More!.IsChecked = false;

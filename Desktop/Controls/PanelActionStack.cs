@@ -4,13 +4,13 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 
 namespace MeowChan.Desktop.Controls;
 
 internal sealed class PanelActionStack : MinLineWrapPanel
 {
+    private const double MinLabeledButtonWidth = 96;
     private readonly List<Control> _fillItems = new();
     private double _fillWidest;
 
@@ -34,7 +34,7 @@ internal sealed class PanelActionStack : MinLineWrapPanel
         button.Classes.Set("panel-action", true);
         button.HorizontalAlignment = fill ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         button.Padding = new Thickness(compactSpacing ? WorkspaceMetrics.Space8 : WorkspaceMetrics.Space12, 0);
-        button.MinWidth = fill ? 0 : 96;
+        button.MinWidth = fill ? 0 : MinLabeledButtonWidth;
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Height = WorkspaceMetrics.InputHeight;
     }
@@ -43,25 +43,24 @@ internal sealed class PanelActionStack : MinLineWrapPanel
         bool allowIconOnly = false, bool fill = false)
     {
         SizeButton(button, compactSpacing, fill);
-        double labelPadding = button.Padding.Left + button.Padding.Right;
-        double gap = compactSpacing ? 4 : 8;
+        Thickness labelInset = allowIconOnly ? button.Padding : default;
         if (allowIconOnly)
         {
             button.MinWidth = WorkspaceMetrics.InputHeight;
-            button.Padding = new Thickness(0);
+            button.Padding = default;
         }
         button.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
         {
-            TextBlock text = new()
-            {
-                Text = content?.ToString(), Classes = { "panel-action-label" }, TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxLines = 1, VerticalAlignment = VerticalAlignment.Center
-            };
+            TextBlock text = new() { Text = content?.ToString(), Classes = { "panel-action-label" } };
             text.Classes.Set("compact-action-label", compactLabel);
-            Grid.SetColumn(text, 1);
             Control mark = CommandBindings.ButtonIcon(icon, 16, text, byKey: true);
-            if (allowIconOnly) return new FittingAction(mark, text, gap, labelPadding);
-            return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = gap, Children = { mark, text } };
+            return new IconLabel(mark, text)
+            {
+                SlotThenCenter = true,
+                LabelGap = compactSpacing ? WorkspaceMetrics.IconTextGapCompact : WorkspaceMetrics.IconTextGap,
+                LabelInset = labelInset,
+                IconOnlyBelowWidth = allowIconOnly ? MinLabeledButtonWidth - button.BorderThickness.Left - button.BorderThickness.Right : 0
+            };
         });
         ToolTip.SetTip(button, ToolTip.GetTip(button) ?? button.Content);
     }
@@ -137,32 +136,4 @@ internal sealed class PanelActionStack : MinLineWrapPanel
         return EqualWidthWrapPanel.Grid(count, widest, available, ItemSpacing, fill: true);
     }
 
-    private sealed class FittingAction : Border
-    {
-        private readonly Control _icon;
-        private readonly TextBlock _label;
-        private readonly Border _caption;
-        private readonly double _labelPadding;
-
-        internal FittingAction(Control icon, TextBlock label, double gap, double labelPadding)
-        {
-            _icon = icon;
-            _label = label;
-            _caption = new Border { Child = label, Margin = new Thickness(gap, 0, 0, 0) };
-            _labelPadding = labelPadding;
-            Child = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
-                Children = { icon, _caption } };
-        }
-
-        protected override Size MeasureOverride(Size availableSize)
-        {
-            // The label stays measurable inside its collapsed caption, including after resizing or changing language.
-            _icon.Measure(Size.Infinity);
-            _label.Measure(Size.Infinity);
-            double fullWidth = Math.Max(96 - 2, _icon.DesiredSize.Width + _caption.Margin.Left + _label.DesiredSize.Width + _labelPadding);
-            _caption.IsVisible = fullWidth <= availableSize.Width;
-            Size content = base.MeasureOverride(availableSize);
-            return content.WithWidth(_caption.IsVisible ? fullWidth : content.Width);
-        }
-    }
 }

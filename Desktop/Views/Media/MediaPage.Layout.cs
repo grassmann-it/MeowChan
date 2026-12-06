@@ -80,12 +80,8 @@ public sealed partial class MediaPage
     // Called once by the constructor, before the toolbar is built.
     private void InitializeLayoutButton()
     {
-        _layoutButton.Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
-            [!StackPanel.SpacingProperty] = new DynamicResourceExtension(WorkspaceTokens.IconTextGap),
-            Children = { CommandBindings.ButtonIcon(GalleryLayoutMenu.OpenCommandId, 16, _layoutLabel), _layoutLabel, WorkspaceIcons.CreateChevron() }
-        };
+        _layoutButton.Content = new IconLabel(CommandBindings.ButtonIcon(GalleryLayoutMenu.OpenCommandId, 16, _layoutLabel),
+            _layoutLabel, trailingIcon: WorkspaceIcons.CreateChevron());
         _layoutPanel = new LayoutMenuPanel("MediaLayoutMenu", () => MediaLayoutMenu.Rows(_layout, PanelHint()), ApplyLayoutRow);
         _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
         _layoutFlyout.FlyoutPresenterClasses.Add("gallery-overflow");

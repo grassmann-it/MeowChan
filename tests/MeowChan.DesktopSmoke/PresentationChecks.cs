@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using MeowChan.Admission;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -517,9 +518,7 @@ internal static class PresentationChecks
     private static string? Mode(ComboBox modes) => (modes.SelectedItem as ComboBoxItem)?.Tag as string;
 
     private static bool HasIconLabel(Button button, string expected) =>
-        button.Content is StackPanel panel && panel.Children.Count == 2
-        && panel.Children[0] is Control
-        && panel.Children[1] is TextBlock label && label.Text == expected
+        button.Content is IconLabel { Icon: not null } content && content.Text == expected
         && Avalonia.Automation.AutomationProperties.GetName(button) == expected;
 
     private static void RequireIconLabel(Button button, string expected) =>

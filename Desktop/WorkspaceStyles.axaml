@@ -1040,6 +1040,7 @@
         <x:Double x:Key="Workspace.Icon.Slot.Compact">14</x:Double>
         <x:Double x:Key="Workspace.Icon.Slot.Normal">16</x:Double>
         <x:Double x:Key="Workspace.Icon.Slot.Large">18</x:Double>
+        <x:Double x:Key="Workspace.Icon.Slot.Title">20</x:Double>
         <x:Double x:Key="Workspace.Icon.Slot.ChevronCompact">12</x:Double>
         <x:Double x:Key="Workspace.Icon.Slot.Chevron">14</x:Double>
         <x:Double x:Key="Workspace.Layout.Space.IconText.Compact">4</x:Double>
@@ -1129,38 +1130,16 @@
         <!-- List cards (Sources list, Plugins list): inner spacing (on the 12 dip grid, one value for both lists) and the start-edge selection bar (LW-06). -->
         <Thickness x:Key="Workspace.Inset.ListCard">12</Thickness>
         <Thickness x:Key="Workspace.ListCard.SelectionBar">3,0,0,0</Thickness>
-        <!-- Native keyboard-only focus decoration; it overlays rather than moves
-             content, and remains separate from selected/error border state.
-             D4 (E7): two shells. The outer 2-px ring is the accent; the inner 1-px ring is the window background, so the
-             focus stays readable on a solid accent button and on accent-tinted rows (both colours differ from every surface
-             they touch by at least 3:1 in Light and Dark). The outer border keeps Margin -4 (the 4-dip offset); the adorner layer must not clip it, or the right and bottom of the ring are
-             cut by 8 dip (the clip rectangle is the control's own, measured from the ring's shifted origin). -->
+        <!-- Avalonia installs the focus adorner for :focus-visible (Tab or directional navigation). -->
         <Template x:Key="Workspace.FocusAdorner">
-            <Border Classes="workspace-focus-ring" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
-                    CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" Margin="-4"
-                    AdornerLayer.IsClipEnabled="False" IsHitTestVisible="False">
-                <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
-                        CornerRadius="{DynamicResource Workspace.Radius.Badge}" IsHitTestVisible="False" />
-            </Border>
+            <controls:WorkspaceFocusRing Classes="workspace-focus-ring" BorderBrush="{DynamicResource Workspace.Accent}"
+                    BorderThickness="1" Opacity="0.8" CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}"
+                    Margin="-1" AdornerLayer.IsClipEnabled="False" IsHitTestVisible="False" />
         </Template>
-        <!-- Keep the adorner root aligned with the focused element so Avalonia can apply the viewport's clip.
-             The negative margin belongs to the ring inside that coordinate space. -->
-        <Template x:Key="Workspace.ViewportFocusAdorner">
-            <Panel AdornerLayer.IsClipEnabled="True" IsHitTestVisible="False">
-                <Border BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
-                        CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" Margin="-4">
-                    <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
-                            CornerRadius="{DynamicResource Workspace.Radius.Badge}" />
-                </Border>
-            </Panel>
-        </Template>
-        <!-- Templated controls also clip at their own bounds. Keep both strokes inside those bounds. -->
+        <!-- For scroll surfaces, keep the same stroke within the viewport and control bounds. -->
         <Template x:Key="Workspace.InsetViewportFocusAdorner">
-            <Border BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
-                    CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" AdornerLayer.IsClipEnabled="True" IsHitTestVisible="False">
-                <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
-                        CornerRadius="{DynamicResource Workspace.Radius.Badge}" />
-            </Border>
+            <controls:WorkspaceFocusRing BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="1" Opacity="0.8"
+                    CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" AdornerLayer.IsClipEnabled="True" IsHitTestVisible="False" />
         </Template>
     </Styles.Resources>
     <Style Selector="Window">
@@ -1568,15 +1547,7 @@
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
     </Style>
     <Style Selector="Button.row-action">
-        <Setter Property="FocusAdorner">
-            <Template>
-                <Border BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="2"
-                        CornerRadius="{DynamicResource Workspace.Shape.Radius.Control}" IsHitTestVisible="False">
-                    <Border BorderBrush="{DynamicResource Workspace.Background}" BorderThickness="1"
-                            CornerRadius="{DynamicResource Workspace.Radius.Badge}" IsHitTestVisible="False" />
-                </Border>
-            </Template>
-        </Setter>
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
     </Style>
     <!-- An inline link: accent text only, no outline and no fill (the default button outline made About links look like boxes). -->
     <Style Selector="Button.link">
@@ -1904,7 +1875,7 @@
     </Style>
     <Style Selector="ToggleButton.segment:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.segment:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="ToggleButton.segment:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
@@ -1915,7 +1886,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="ToggleButton.segment:checked:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.segment:checked:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.segment:checked:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <!-- The parts of the "where was it found" row under the Media search (MediaTextBreakdownRow): separate toggle chips of the control height
          with the frame and states of the segments; on = accent surface. -->
@@ -2882,6 +2853,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="ToggleButton.segment-single">
+        <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
     <Style Selector=":is(Panel).compact-sidebar > ToggleButton.segment">
@@ -3582,11 +3554,8 @@
     <Style Selector="Border.booru-tile:pointerover WrapPanel.booru-tile-actions, Border.booru-tile:focus-within WrapPanel.booru-tile-actions, Border.booru-tile.booru-tile-selected WrapPanel.booru-tile-actions">
         <Setter Property="Opacity" Value="1" />
     </Style>
-    <!-- A card the keyboard reaches (Booru hit): the shared double focus ring, drawn only for keyboard focus (Avalonia shows the adorner for Tab and arrow focus). -->
+    <!-- A card the keyboard reaches (Booru hit): the shared focus ring, drawn only for keyboard focus (Avalonia shows the adorner for Tab and arrow focus). -->
     <Style Selector="Border.workspace-card-focusable">
-        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.ViewportFocusAdorner}" />
-    </Style>
-    <Style Selector="Border.workspace-card-focusable.booru-tile">
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
     </Style>
     <Style Selector="Border.booru-stage-focus">
@@ -3845,12 +3814,6 @@
     </Style>
     <Style Selector=":is(TopLevel).effects-elevation-glow ToggleButton:not(.tile-favorite):not(.gallery-overflow-item):pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.HoverGlow}" />
-    </Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow Button:not(.window-caption):not(.link):not(.video-activator):not(.tile-favorite):not(.gallery-overflow-item):not(.filmstrip-chevron):focus-visible:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.FocusGlow}" />
-    </Style>
-    <Style Selector=":is(TopLevel).effects-elevation-glow ToggleButton:not(.tile-favorite):not(.gallery-overflow-item):focus-visible:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.FocusGlow}" />
     </Style>
     <!-- Never apply BoxShadows to controls inside virtualised containers, gallery grids, tiles, or filmstrips. -->
     <Style Selector=":is(TopLevel).effects-elevation-glow ListBoxItem Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="BoxShadow" Value="none" /></Style>

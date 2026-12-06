@@ -675,7 +675,7 @@ internal sealed class QuickTagPopover
     private void FocusInside()
     {
         if (_closed) return;
-        if ((Surface == null || _options.Decision is { InitialFocus: QuickTagInitialFocus.Rating }) && _decisionRow?.FocusRating() == true) return;
+        if ((Surface == null || _options.Decision is { InitialFocus: QuickTagInitialFocus.Rating }) && _decisionRow?.FocusRating(NavigationMethod.Tab) == true) return;
         if (Surface != null) Surface.FocusField();
         else BlockedClose?.Focus(NavigationMethod.Tab);
     }

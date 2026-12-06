@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
 using MeowChan.Rules;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -568,9 +569,7 @@ internal static partial class RulesPageChecks
                 && candidate.SizeLimit == rule.SizeLimit));
     private static void RequireIconLabel(Button button, string expected)
     {
-        Require(button.Content is StackPanel panel && panel.Children.Count == 2
-            && panel.Children[0] is Control
-            && panel.Children[1] is TextBlock label && label.Text == expected,
+        Require(button.Content is IconLabel { Icon: not null } content && content.Text == expected,
             $"{button.Name} lost its icon or translated action label.");
     }
 

@@ -266,7 +266,7 @@ internal static class WorkspaceChips
         {
             bool marked = toggle.IsChecked == true;
             // The original 16-DIP drawing has balanced margins. Uniform stretch anchors its shorter dimension to the top.
-            if (FavoriteStar.MarkOf(toggle.Content) != marked) toggle.Content = FavoriteStar.Create(marked, stretch: Stretch.None);
+            if (FavoriteStar.MarkOf(toggle.Content) != marked) toggle.Content = FavoriteStar.Create(marked);
         }
         toggle.IsCheckedChanged += (_, _) => ShowMark();
         ShowMark();

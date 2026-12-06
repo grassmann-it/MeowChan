@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:MeowChan.Desktop.Controls">
     <!-- Adapted from Semi.Avalonia 12.1.0.2 (MIT, Copyright (c) 2022 IRIHI Technology).
          https://github.com/irihitech/Semi.Avalonia/blob/b9b91a69778afb2ea152a8a9da45a83c4f63fc66/src/Semi.Avalonia/Controls/TabItem.axaml
          See THIRD-PARTY-NOTICES.md for the MIT notice. -->
@@ -19,27 +20,34 @@
                 <Border Name="PART_RootBorder" Padding="{TemplateBinding Padding}"
                         Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                         BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
-                    <DockPanel HorizontalSpacing="{DynamicResource Workspace.Layout.Space.IconText}">
-                        <ContentPresenter Name="PART_IconPresenter" DockPanel.Dock="Left"
-                                          Content="{TemplateBinding Icon}" ContentTemplate="{TemplateBinding IconTemplate}"
-                                          Foreground="{TemplateBinding Foreground}"
-                                          IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}">
-                            <ContentPresenter.DataTemplates>
-                                <DataTemplate DataType="Geometry">
-                                    <PathIcon Theme="{DynamicResource InnerPathIcon}" Data="{Binding}" />
-                                </DataTemplate>
-                            </ContentPresenter.DataTemplates>
-                        </ContentPresenter>
+                    <controls:IconLabel LabelGap="{DynamicResource Workspace.Layout.Space.IconText}"
+                                        SlotThenCenter="True" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}">
+                        <Viewbox UseLayoutRounding="False" IsHitTestVisible="False"
+                                 IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <ContentPresenter Name="PART_IconPresenter"
+                                              Content="{TemplateBinding Icon}" ContentTemplate="{TemplateBinding IconTemplate}"
+                                              Foreground="{TemplateBinding Foreground}">
+                                <ContentPresenter.DataTemplates>
+                                    <DataTemplate DataType="Geometry">
+                                        <PathIcon Theme="{DynamicResource InnerPathIcon}" Data="{Binding}" />
+                                    </DataTemplate>
+                                </ContentPresenter.DataTemplates>
+                            </ContentPresenter>
+                        </Viewbox>
                         <ContentPresenter Name="PART_HeaderPresenter"
                                           HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                                           Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
                                           FontFamily="{TemplateBinding FontFamily}" FontWeight="{TemplateBinding FontWeight}"
-                                          Foreground="{TemplateBinding Foreground}" RecognizesAccessKey="True" />
-                    </DockPanel>
+                                          Foreground="{TemplateBinding Foreground}" RecognizesAccessKey="True" UseLayoutRounding="False" />
+                    </controls:IconLabel>
                 </Border>
             </ControlTemplate>
         </Setter>
+        <Style Selector="^ /template/ ContentPresenter#PART_HeaderPresenter > AccessText">
+            <Setter Property="MaxLines" Value="1" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
         <Style Selector="^[TabStripPlacement=Bottom]">
             <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.TopThickness}" />
             <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Radius.ControlBottom}" />

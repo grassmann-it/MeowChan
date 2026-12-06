@@ -203,7 +203,7 @@ internal sealed partial class GalleryViewer
     }
 
     /// <summary>
-    /// Moves the focus to the checked star (star 1 while unrated) of the panel, as a Tab would. Panel closed: the Post segment opens first.
+    /// Moves the focus to the checked star (star 1 while unrated) of the panel. Panel closed: the Post segment opens first.
     /// The Tags segment open: it stays and its row's stars take the focus (switching would drop the marked-media context). False when no
     /// panel can take the focus.
     /// </summary>

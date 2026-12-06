@@ -159,10 +159,10 @@ public sealed class InspectorRecentPostPolishTests
 
             ContentPresenter presenter = read.GetVisualDescendants().OfType<ContentPresenter>()
                 .Single(part => part.Name == "PART_ContentPresenter");
-            StackPanel iconLabel = Assert.IsType<StackPanel>(presenter.Child);
+            IconLabel iconLabel = Assert.IsType<IconLabel>(presenter.Child);
             Assert.Equal(2, iconLabel.Children.Count);
-            Assert.IsType<Border>(iconLabel.Children[0]);
-            TextBlock label = Assert.IsType<TextBlock>(iconLabel.Children[1]);
+            Assert.IsType<Border>(iconLabel.Icon);
+            TextBlock label = iconLabel.Label;
             Assert.Equal(Texts.T("detail.openRecentPost"), label.Text);
         }
         finally

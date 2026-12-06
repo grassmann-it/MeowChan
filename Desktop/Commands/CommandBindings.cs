@@ -255,47 +255,13 @@ public static class CommandBindings
             return;
         }
 
-        TextBlock? text = withLabel
-            ? new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } : null;
-        Control content = ButtonIcon(id, iconSize, text);
-        if (text != null && wrapLabel)
-        {
-            content = WrappingIconLabel(content, text);
-        }
-        else if (text != null)
-        {
-            StackPanel panel = new()
-            {
-                Orientation = Orientation.Horizontal,
-                Classes = { "command-icon-label" },
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { content, text }
-            };
-            panel.SetValue(StackPanel.SpacingProperty, IconLabelGap(content), Avalonia.Data.BindingPriority.Style);
-            content = panel;
-        }
+        TextBlock? text = withLabel ? new TextBlock { Text = label } : null;
+        Control icon = ButtonIcon(id, iconSize, text);
+        Control content = text == null ? icon : new IconLabel(icon, text, wrap: wrapLabel);
         button.Content = content;
         ButtonContents.Remove(button);
         ButtonContents.Add(button, new ButtonContent(id, iconSize, withLabel, wrapLabel, content, text));
     }
-
-    private static Grid WrappingIconLabel(Control icon, TextBlock label)
-    {
-        label.TextWrapping = TextWrapping.Wrap;
-        label.TextAlignment = TextAlignment.Center;
-        icon.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(label, 1);
-        return new Grid
-        {
-            ColumnDefinitions = new("Auto,*"),
-            ColumnSpacing = IconLabelGap(icon),
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { icon, label }
-        };
-    }
-
-    private static double IconLabelGap(Control icon) => icon is IconGlyph { SlotSize: WorkspaceMetrics.ChevronNormal }
-        ? WorkspaceMetrics.IconTextGap : WorkspaceMetrics.IconTextGapCompact;
 
     private static string CompactLabel(string id)
     {
@@ -419,26 +385,15 @@ public static class CommandBindings
         if (control is Button button) MeowChan.Desktop.Controls.IconButtons.Record(button, icon);
         control.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
         {
-            TextBlock text = new() { Text = content?.ToString(), VerticalAlignment = VerticalAlignment.Center };
+            TextBlock text = new() { Text = content?.ToString() };
             if (showLabel != null) text.Bind(Visual.IsVisibleProperty, showLabel);
             Control visual = ButtonIcon(icon, size, text, byKey: true);
-            if (wrapLabel) return WrappingIconLabel(visual, text);
-            StackPanel panel = new()
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = IconLabelGap(visual),
-                VerticalAlignment = VerticalAlignment.Center,
-                Children = { visual, text }
-            };
-            // F17: a toggle tool shows a small x inside its own button while it is on (the bar it opened closes with it).
+            // The close glyph is a second slot while the toggle's tool is open.
+            IconGlyph? close = null;
             if (closeWhenChecked)
             {
-                IconGlyph close = WorkspaceIcons.Create(WorkspaceIcons.CloseSmall);
-                close.Margin = new Thickness(4, 0, 0, 0);
-                close.VerticalAlignment = VerticalAlignment.Center;
+                close = WorkspaceIcons.Create(WorkspaceIcons.CloseSmall);
                 close.Name = "ToolActiveClose";
-                // Follows the owner's IsChecked through the captured button (no ancestor lookup, which is not resolvable while the template
-                // content is still detached); the subscription ends with the content (a new label builds a new content).
                 Avalonia.Controls.Primitives.ToggleButton owner = (Avalonia.Controls.Primitives.ToggleButton)control;
                 close.IsVisible = owner.IsChecked == true;
                 WeakReference<IconGlyph> weak = new(close);
@@ -446,12 +401,11 @@ public static class CommandBindings
                 {
                     if (e.Property != Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty) return;
                     if (weak.TryGetTarget(out IconGlyph? target)) target.IsVisible = owner.IsChecked == true;
-                    else owner.PropertyChanged -= Follow; // a rebuilt content replaced this one
+                    else owner.PropertyChanged -= Follow;
                 }
                 owner.PropertyChanged += Follow;
-                panel.Children.Add(close);
             }
-            return panel;
+            return new IconLabel(visual, text, wrap: wrapLabel, trailingIcon: close);
         });
     }
 

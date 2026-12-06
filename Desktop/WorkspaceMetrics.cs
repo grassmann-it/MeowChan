@@ -24,7 +24,7 @@ public static class WorkspaceMetrics
     public const double CompactRowHeight = 32;
     internal const double InputHeight = 32;
     internal const double SplitMenuWidth = InputHeight;
-    internal const double IconSmall = 10, IconCompact = 14, IconNormal = 16, IconLarge = 18;
+    internal const double IconSmall = 10, IconCompact = 14, IconNormal = 16, IconLarge = 18, IconTitle = 20;
     internal const double ChevronCompact = 12, ChevronNormal = 14;
     internal const double IconTextGap = 6, IconTextGapCompact = 4;
     internal const double FilterChipHeight = 28;

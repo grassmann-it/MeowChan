@@ -1487,7 +1487,7 @@ namespace MeowChan
             {
                 CommandBindings.ApplyLabeled(button, commandId, visibleLabel, describe: null, wrapLabel: true);
                 // Rule 2.11 / E2: a labelled footer button gets no tooltip that only repeats its label; keep it only when a shortcut adds information.
-                if (CommandCatalog.ShortcutTooltipDisplay(commandId) is null) ToolTip.SetTip(button, null);
+                if (CommandCatalog.ShortcutTooltipDisplay(commandId) is null) button.ClearValue(ToolTip.TipProperty);
             }
             Refresh();
             CommandBindings.ObservePresentation(button, Refresh);

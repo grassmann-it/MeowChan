@@ -255,9 +255,9 @@ public sealed class GalleryDecisionRowDesignTests : IDisposable
         row.UseGallerySidebarChrome();
         row.Show(View(3));
         ToggleButton favorite = row.FavoriteButton;
-        Grid content = Assert.IsType<Grid>(favorite.Content);
-        Control icon = content.Children[0];
-        TextBlock label = Assert.Single(content.Children.OfType<TextBlock>());
+        IconLabel content = Assert.IsType<IconLabel>(favorite.Content);
+        Control icon = content.Icon;
+        TextBlock label = content.Label;
         Window window = new()
         {
             Width = 400, Height = 240, Content = row,
@@ -273,9 +273,10 @@ public sealed class GalleryDecisionRowDesignTests : IDisposable
                 window.UpdateLayout();
                 Assert.Equal("Избранное", label.Text);
                 Assert.True(label.IsEffectivelyVisible);
+                Assert.Equal(1, label.Opacity);
                 Assert.True(icon.IsEffectivelyVisible);
                 Assert.Equal(new Thickness(WorkspaceMetrics.Space8, 0), favorite.Padding);
-                Assert.Equal(WorkspaceMetrics.Space4, content.ColumnSpacing);
+                Assert.Equal(WorkspaceMetrics.IconTextGapCompact, content.LabelGap);
                 Assert.Equal(row.RatingBar.Bounds.Right + WorkspaceMetrics.Space8, row.ClearButton.Bounds.Left, 0.5);
                 Assert.Equal(row.ClearButton.Bounds.Right + WorkspaceMetrics.Space8, favorite.Bounds.Left, 0.5);
                 Assert.True(favorite.Bounds.Right <= width + 0.5);
@@ -288,7 +289,8 @@ public sealed class GalleryDecisionRowDesignTests : IDisposable
             row.Width = 248;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Assert.False(label.IsEffectivelyVisible);
+            Assert.Equal(0, label.Opacity);
+            Assert.False(content.ShowLabel);
             Assert.True(icon.IsEffectivelyVisible);
             Assert.Equal(WorkspaceMetrics.InputHeight, favorite.Bounds.Width, 0.5);
             Assert.True(favorite.Bounds.Right <= row.Width + 0.5);
@@ -331,14 +333,14 @@ public sealed class GalleryDecisionRowDesignTests : IDisposable
             GalleryDecisionView view = View(3, coverage);
             row.Show(view);
             Assert.Equal(GalleryDecisionText.Favorite(view), AutomationProperties.GetHelpText(row.FavoriteButton));
-            Grid content = Assert.IsType<Grid>(row.FavoriteButton.Content);
-            Assert.Equal(16, content.Children[0].Width);
-            Assert.Equal(16, content.Children[0].Height);
+            IconLabel content = Assert.IsType<IconLabel>(row.FavoriteButton.Content);
+            Assert.Equal(16, content.Icon.Width);
+            Assert.Equal(16, content.Icon.Height);
         }
     }
 
     private static string FavoriteLabel(GalleryDecisionRow row) =>
-        Assert.IsType<Grid>(row.FavoriteButton.Content).Children.OfType<TextBlock>().Single().Text!;
+        Assert.IsType<IconLabel>(row.FavoriteButton.Content).Text;
 
     [Fact]
     public void TheFavouriteLabelSaysSomeWhileOnlySomeOfASelectionAreFavouritesAndKeepsItsName()

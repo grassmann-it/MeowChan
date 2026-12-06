@@ -96,7 +96,7 @@ public sealed class DetailsPanelAccessibilityTests : IDisposable
     });
 
     [Fact]
-    public void GridSplitterUsesSharedDoubleRingFocusAdorner()
+    public void GridSplitterUsesSharedKeyboardFocusAdorner()
     {
         XElement styles = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
         XElement style = Assert.Single(styles.Elements(A + "Style").Where(element =>

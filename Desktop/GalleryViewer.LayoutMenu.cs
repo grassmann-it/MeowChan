@@ -6,8 +6,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
-using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
@@ -88,20 +86,9 @@ internal sealed partial class GalleryViewer
     {
         AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
         _nativeVideoOverlay.AddHandler(KeyDownEvent, OnGalleryModeEscape, RoutingStrategies.Tunnel);
-        _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId), string.Empty)
-        {
-            LabelGap = WorkspaceMetrics.IconTextGap
-        };
-        _layoutButton.Content = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
-            [!StackPanel.SpacingProperty] = new DynamicResourceExtension(WorkspaceTokens.IconTextGap),
-            Children =
-            {
-                _layoutButtonLabel,
-                ChevronDown()
-            }
-        };
+        _layoutButtonLabel = new GalleryToolbarActionContent(CommandBindings.Icon(GalleryLayoutMenu.OpenCommandId),
+            string.Empty, trailingIcon: ChevronDown());
+        _layoutButton.Content = _layoutButtonLabel;
         _layoutPanel = new LayoutMenuPanel("GalleryLayoutMenu", LayoutMenuNow, ApplyLayoutRow);
         _layoutPanel.CloseRequested += () => _layoutFlyout.Hide();
         _layoutFlyout.FlyoutPresenterClasses.Add("gallery-overflow");

@@ -274,9 +274,6 @@
                                         <Style Selector="Button:not(:in-overflow)">
                                             <Setter Property="Padding" Value="12,4" />
                                         </Style>
-                                        <Style Selector="StackPanel.command-icon-label">
-                                            <Setter Property="Spacing" Value="{StaticResource Workspace.Space.8}" />
-                                        </Style>
                                     </desktop:ActionToolBar.Styles>
                                     <controls:DisclosureButton x:Name="DownloadSearchButton" AutomationProperties.AutomationId="DownloadSearchButton" wv:WorkViewElement.Id="downloads.toolbar.search" Classes="toolbar-toggle surface-toggle icon-square" Click="OnDownloadSearchClick" ursa:ToolBar.OverflowMode="Never" FontSize="{DynamicResource Workspace.Text.Meta}" />
                                     <Button x:Name="DownloadFilterButton" AutomationProperties.AutomationId="DownloadFilterButton"

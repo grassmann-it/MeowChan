@@ -82,63 +82,28 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
 /// Icon and label of an action whose label a panel shows only while there is room (<see cref="ILabelFitHost"/>: the gallery toolbar and
 /// the details action row). The label is measured also while hidden, so the panel knows its width without showing it first.
 /// </summary>
-internal sealed class GalleryToolbarActionContent : Panel
+internal sealed class GalleryToolbarActionContent : IconLabel
 {
-    private readonly TextBlock _label = new() { Classes = { "panel-action-label" }, IsHitTestVisible = false, Opacity = 0 };
-
-    internal GalleryToolbarActionContent(Control icon, string text)
+    internal GalleryToolbarActionContent(Control icon, string text, Control? trailingIcon = null)
+        : base(icon, new TextBlock { Text = text, Classes = { "panel-action-label" } }, trailingIcon: trailingIcon)
     {
         IsHitTestVisible = false;
-        _label.Text = text;
-        AutomationProperties.SetAccessibilityView(_label, AccessibilityView.Raw);
-        Children.Add(icon);
-        Children.Add(_label);
+        AutomationProperties.SetAccessibilityView(Label, AccessibilityView.Raw);
+        ShowLabel = false;
     }
 
-    /// <summary>Gap between icon and label in dip (a multiple of 4).</summary>
-    internal double LabelGap { get; init; } = WorkspaceMetrics.Space4;
-    /// <summary>False while the owner wants the icon alone whatever the room (the compact toolbar); the panel never shows the label then.</summary>
+    /// <summary>False while the owner chooses icon-only presentation for the compact toolbar.</summary>
     internal bool AllowLabel
     {
         get => _allowLabel;
-        set { if (_allowLabel == value) return; _allowLabel = value; if (!value) ShowLabel = false; InvalidateMeasure(); }
-    }
-    private bool _allowLabel = true;
-
-    internal string Text { get => _label.Text ?? string.Empty; set => _label.Text = value; }
-    internal double LabelWidth { get; private set; }
-    internal bool ShowLabel
-    {
-        get => _label.Opacity == 1;
-        set => _label.Opacity = value ? 1 : 0;
-    }
-    internal Control Icon { get => Children[0]; set => Children[0] = value; }
-
-    protected override Size MeasureOverride(Size availableSize)
-    {
-        Control icon = Icon;
-        icon.Measure(Size.Infinity);
-        _label.Measure(Size.Infinity);
-        double width = _label.DesiredSize.Width + LabelGap;
-        if (LabelWidth != width)
+        set
         {
-            LabelWidth = width;
-            // The label may be hidden, so this content's own size did not change: tell the panel that fits the labels (gallery toolbar,
-            // details action row) that the width it decides on is another one now.
-            foreach (Visual ancestor in this.GetVisualAncestors())
-                if (ancestor is ILabelFitHost and Layoutable host) { host.InvalidateMeasure(); break; }
+            if (_allowLabel == value) return;
+            _allowLabel = value;
+            if (!value) ShowLabel = false;
+            InvalidateMeasure();
         }
-        return new Size(icon.DesiredSize.Width + (ShowLabel ? LabelWidth : 0),
-            Math.Max(icon.DesiredSize.Height, _label.DesiredSize.Height));
     }
 
-    protected override Size ArrangeOverride(Size finalSize)
-    {
-        Control icon = Icon;
-        Size size = icon.DesiredSize;
-        icon.Arrange(new Rect(new Point(0, (finalSize.Height - size.Height) / 2), size));
-        Size text = _label.DesiredSize;
-        _label.Arrange(ShowLabel ? new Rect(new Point(size.Width + LabelGap, (finalSize.Height - text.Height) / 2), text) : default);
-        return finalSize;
-    }
+    private bool _allowLabel = true;
 }
