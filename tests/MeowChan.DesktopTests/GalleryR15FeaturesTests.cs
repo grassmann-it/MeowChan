@@ -9,6 +9,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using MeowChan.Desktop;
@@ -33,7 +35,7 @@ public sealed class GalleryR15FeaturesTests : IDisposable
 
     private static MediaMenuTarget Target() => new(Thread, "dir", "asset", "43", 0, "rev", "ab12", null);
 
-    private static GalleryEntry ImageEntry(string fileName)
+    private static GalleryEntry Entry(string fileName)
     {
         const string folder = "/media/123";
         string path = Path.Combine(folder, fileName);
@@ -137,7 +139,8 @@ public sealed class GalleryR15FeaturesTests : IDisposable
                 Task.FromException<(Bitmap, GalleryImageInfo)>(new InvalidDataException(expectedReason));
             int retries = 0;
             viewer.RetryMediaRequested += () => retries++;
-            GalleryEntry entry = ImageEntry("broken.png");
+            viewer.ShowInFolderRequested += _ => { };
+            GalleryEntry entry = Entry("broken.png");
 
             await viewer.ShowAsync(entry, CancellationToken.None);
 
@@ -151,12 +154,45 @@ public sealed class GalleryR15FeaturesTests : IDisposable
             Assert.Equal(Texts.T("media.filter.retry"), AutomationProperties.GetName(viewer.RetryMediaButton));
             Assert.Equal(Texts.T("media.filter.retry"), ToolTip.GetTip(viewer.RetryMediaButton));
 
+            Border plate = Get<Border>(viewer, "_fileOnlyPlate");
+            Assert.Contains("workspace-overlay", plate.Classes);
+            StackPanel content = Assert.IsType<StackPanel>(plate.Child);
+            ContentControl icon = Assert.IsType<ContentControl>(content.Children[0]);
+            Assert.Equal("x-circle", MenuIcons.KeyOf(icon.Content as Control));
+            Assert.Equal(TextAlignment.Center, Assert.IsType<TextBlock>(content.Children[1]).TextAlignment);
+            Assert.Contains("primary", viewer.RetryMediaButton.Classes);
+            Assert.DoesNotContain("primary", viewer.OpenExternalButton.Classes);
+            Assert.DoesNotContain("primary", viewer.FileOnlyFolderButton.Classes);
+
+            WrapPanel buttons = Assert.IsType<WrapPanel>(content.Children[2]);
+            Assert.Equal(new Control[] { viewer.OpenExternalButton, viewer.FileOnlyFolderButton, viewer.RetryMediaButton }, buttons.Children);
+            Assert.Equal(Orientation.Horizontal, buttons.Orientation);
+            Assert.Equal(HorizontalAlignment.Center, buttons.HorizontalAlignment);
+            Assert.Equal(WorkspaceMetrics.Space8, buttons.ItemSpacing);
+            Assert.Equal(WorkspaceMetrics.Space8, buttons.LineSpacing);
+
             viewer.RetryMediaButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(1, retries);
 
+            GalleryEntry pdf = Entry("document.pdf");
+            await viewer.ShowAsync(pdf, CancellationToken.None);
+            Assert.True(viewer.FileOnlyShown);
+            Assert.Equal("file-text", MenuIcons.KeyOf(icon.Content as Control));
+            Assert.Contains("primary", viewer.FileOnlyFolderButton.Classes);
+            Assert.DoesNotContain("primary", viewer.OpenExternalButton.Classes);
+            Assert.DoesNotContain("primary", viewer.RetryMediaButton.Classes);
+            Assert.False(viewer.RetryMediaButton.IsVisible);
+
+            viewer.OpenExternalRequested += _ => { };
+            await viewer.ShowAsync(pdf, CancellationToken.None);
+            Assert.True(viewer.FileOnlyShown);
+            Assert.Contains("primary", viewer.OpenExternalButton.Classes);
+            Assert.DoesNotContain("primary", viewer.FileOnlyFolderButton.Classes);
+            Assert.DoesNotContain("primary", viewer.RetryMediaButton.Classes);
+
             // f-C7 compatibility: explicit showDiagnosis surfaces configured limit details on the error plate,
             // and executable extensions append the blocked-program explanation.
-            GalleryEntry blocked = ImageEntry("script.sh");
+            GalleryEntry blocked = Entry("script.sh");
             await viewer.ShowAsync(blocked, CancellationToken.None);
             await viewer.SetMediaUnavailable("Image exceeds 128 MiB limit", viewer.MediaRequestGeneration, showDiagnosis: true);
             Assert.True(viewer.FileOnlyShown);
