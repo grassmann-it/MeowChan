@@ -22,8 +22,8 @@ namespace MeowChan.Desktop.Controls;
 /// </summary>
 internal sealed class ReaderDayCalendarView : StackPanel
 {
-    /// <summary>Opacity of the accent fill for intensity 1..4.</summary>
-    internal static readonly double[] IntensityOpacity = [0.16, 0.32, 0.52, 0.74];
+    /// <summary>Opacity of the accent fill for intensity 1..4 (level 4 is opaque Accent so OnAccent keeps its tested contrast).</summary>
+    internal static readonly double[] IntensityOpacity = [0.14, 0.28, 0.42, 1.0];
 
     private readonly ReaderDayCalendarModel _model;
     private readonly CultureInfo _culture = Texts.Culture;
@@ -52,8 +52,9 @@ internal sealed class ReaderDayCalendarView : StackPanel
         if (_model.TotalDays > 1 || _model.ActiveDay != null) Children.Add(BuildQuickRow());
 
         _host.Child = _grid;
-        _host.Padding = new Thickness(WorkspaceMetrics.Space4);
-        _host.CornerRadius = new CornerRadius(WorkspaceMetrics.Space4);
+        _host.Padding = new Thickness(WorkspaceMetrics.Space8);
+        _host[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card");
+        _host[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Card");
         AutomationProperties.SetAutomationId(_host, "ReaderDayCalendarGrid");
         _host.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel);
         _host.GotFocus += (_, _) => RefreshCursor();
@@ -170,8 +171,9 @@ internal sealed class ReaderDayCalendarView : StackPanel
             Border swatch = WorkspaceChips.MarkReadOnly(new Border
             {
                 Width = WorkspaceMetrics.Space12, Height = WorkspaceMetrics.Space12,
-                CornerRadius = new CornerRadius(2), Opacity = IntensityOpacity[level - 1], IsHitTestVisible = false
+                Opacity = IntensityOpacity[level - 1], IsHitTestVisible = false
             });
+            swatch[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
             swatch[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Accent");
             legend.Children.Add(swatch);
         }
@@ -236,10 +238,20 @@ internal sealed class ReaderDayCalendarView : StackPanel
         Grid root = new() { Margin = new Thickness(2) };
         bool active = cell.InMonth && cell.PostCount > 0;
 
+        Border? hover = null;
+        if (cell.InMonth)
+        {
+            hover = new Border { IsHitTestVisible = false, IsVisible = false };
+            hover[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Hover");
+            hover[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            root.Children.Add(hover);
+        }
+
+        Border? fill = null;
         if (active)
         {
-            Border fill = new() { CornerRadius = new CornerRadius(WorkspaceMetrics.Space4), Opacity = IntensityOpacity[cell.Intensity - 1],
-                IsHitTestVisible = false };
+            fill = new Border { Opacity = IntensityOpacity[cell.Intensity - 1], IsHitTestVisible = false };
+            fill[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
             fill[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Accent");
             root.Children.Add(fill);
         }
@@ -253,11 +265,15 @@ internal sealed class ReaderDayCalendarView : StackPanel
         count.Classes.Add("workspace-meta");
         count.Classes.Add("tnum");
         if (!active) number.Classes.Add("workspace-meta");
-        if (!cell.InMonth) number.Opacity = 0.4;
-        if (cell.Intensity == 4)
+        if (!cell.InMonth) number.Opacity = 0.55;
+        if (active && cell.Intensity == 4)
         {
             number[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnAccent");
             count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.OnAccent");
+        }
+        else if (active)
+        {
+            count[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         }
         content.Children.Add(number);
         content.Children.Add(count);
@@ -265,16 +281,25 @@ internal sealed class ReaderDayCalendarView : StackPanel
 
         if (cell.InMonth && cell.IsActiveDay)
         {
-            Border outline = new() { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(WorkspaceMetrics.Space4), IsHitTestVisible = false };
-            outline[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
+            Border outline = new() { BorderThickness = new Thickness(2), IsHitTestVisible = false };
+            outline[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            outline[!Border.BorderBrushProperty] = new DynamicResourceExtension(active && cell.Intensity == 4
+                ? "Workspace.OnAccent" : "Workspace.Accent");
             root.Children.Add(outline);
         }
 
         if (cell.InMonth)
         {
-            Border ring = new() { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(WorkspaceMetrics.Space4),
-                IsHitTestVisible = false, IsVisible = false, Margin = new Thickness(2) };
-            ring[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Text");
+            Border innerRing = new() { BorderThickness = new Thickness(1), IsHitTestVisible = false };
+            innerRing[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Background");
+            innerRing[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Micro");
+            Border ring = new()
+            {
+                BorderThickness = new Thickness(2), IsHitTestVisible = false, IsVisible = false,
+                Margin = new Thickness(1), Child = innerRing
+            };
+            ring[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Shape.Radius.Control");
+            ring[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
             root.Children.Add(ring);
             _rings[cell.Date] = ring;
 
@@ -283,7 +308,20 @@ internal sealed class ReaderDayCalendarView : StackPanel
                 : Texts.T(cell.PostCount == 1 ? "readerThreadInfo.onePostDay" : "readerThreadInfo.day", label, cell.PostCount);
             AutomationProperties.SetName(root, name);
             if (cell.PostCount > 0) ToolTip.SetTip(root, name);
+            if (active) root.Cursor = PointerCursors.Hand;
             root.Background = Brushes.Transparent; // the whole cell takes the click, not only its text
+            root.PointerEntered += (_, _) =>
+            {
+                if (hover != null) hover.IsVisible = true;
+                if (active && cell.Intensity == 4 && fill != null)
+                    fill[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.AccentHover");
+            };
+            root.PointerExited += (_, _) =>
+            {
+                if (hover != null) hover.IsVisible = false;
+                if (active && cell.Intensity == 4 && fill != null)
+                    fill[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Accent");
+            };
             root.PointerPressed += (_, e) =>
             {
                 if (!e.GetCurrentPoint(root).Properties.IsLeftButtonPressed) return;

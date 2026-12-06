@@ -308,13 +308,68 @@ public sealed class ReaderDayCalendarTests
         string source = File.ReadAllText(Path.Combine(Root("Desktop"), "Controls", "ReaderDayCalendarView.cs"));
         Assert.Contains("Workspace.Accent", source);
         Assert.Contains("Workspace.OnAccent", source);
+        Assert.Contains("Workspace.Card", source);
+        Assert.Contains("Workspace.Hover", source);
+        Assert.Contains("Workspace.Shape.Radius.Card", source);
+        Assert.Contains("Workspace.Shape.Radius.Control", source);
+        Assert.Contains("Workspace.Shape.Radius.Micro", source);
         Assert.DoesNotContain("#", source.Replace("#region", ""));
         Assert.DoesNotContain("Colors.", source);
         Assert.DoesNotContain("MinHeight", source);
+        Assert.DoesNotContain("new CornerRadius(", source);
         Assert.DoesNotContain("_ = ", source);
         Assert.DoesNotContain("async void", source);
-        Assert.Equal([0.16, 0.32, 0.52, 0.74], MeowChan.Desktop.Controls.ReaderDayCalendarView.IntensityOpacity);
+        Assert.Equal([0.14, 0.28, 0.42, 1.0], MeowChan.Desktop.Controls.ReaderDayCalendarView.IntensityOpacity);
     }
+
+    [Fact]
+    public void ActiveCellsShowHandCursorAndHoverLayerWhileGridUsesCardPaddingAndTwoPxFocusRing() => BooruComponentDispatcher.Run(() =>
+    {
+        MeowChan.Desktop.Controls.ReaderDayCalendarView view = new(Model(DayOfWeek.Monday, D(2026, 12, 3),
+            Day(D(2026, 12, 3), 8, "p3"), Day(D(2026, 12, 4), 2, "p4")));
+
+        Assert.Empty(DeadAffordanceGuard.Offenders(view));
+
+        Avalonia.Controls.Border host = view.Children.OfType<Avalonia.Controls.Border>().Single(border =>
+            Avalonia.Automation.AutomationProperties.GetAutomationId(border) == "ReaderDayCalendarGrid");
+        Assert.Equal(new Avalonia.Thickness(MeowChan.Desktop.Controls.WorkspaceMetrics.Space8), host.Padding);
+
+        Avalonia.Controls.Grid grid = Assert.IsType<Avalonia.Controls.Grid>(host.Child);
+        // Header row + 5 week rows for December 2026 (row 0 is weekday headers; row 1 col 0 is 2026-11-30 out-of-month).
+        Avalonia.Controls.Grid outOfMonth = grid.Children.OfType<Avalonia.Controls.Grid>()
+            .Single(cell => Avalonia.Controls.Grid.GetRow(cell) == 1 && Avalonia.Controls.Grid.GetColumn(cell) == 0);
+        Assert.Null(outOfMonth.Cursor);
+        Avalonia.Controls.TextBlock outNumber = outOfMonth.Children.OfType<Avalonia.Controls.StackPanel>().Single()
+            .Children.OfType<Avalonia.Controls.TextBlock>().First();
+        Assert.Equal(0.55, outNumber.Opacity);
+
+        // 1 December 2026 is Tuesday -> 2026-12-03 is Thursday (row 1 col 3, intensity 4) and 2026-12-05 is Saturday (row 1 col 5, empty).
+        Avalonia.Controls.Grid activeCell = grid.Children.OfType<Avalonia.Controls.Grid>()
+            .Single(cell => Avalonia.Controls.Grid.GetRow(cell) == 1 && Avalonia.Controls.Grid.GetColumn(cell) == 3);
+        Avalonia.Controls.Grid emptyCell = grid.Children.OfType<Avalonia.Controls.Grid>()
+            .Single(cell => Avalonia.Controls.Grid.GetRow(cell) == 1 && Avalonia.Controls.Grid.GetColumn(cell) == 5);
+
+        Assert.NotNull(activeCell.Cursor);
+        Assert.Same(MeowChan.Desktop.Controls.PointerCursors.Hand, activeCell.Cursor);
+        Assert.Null(emptyCell.Cursor);
+
+        Avalonia.Controls.Border hoverLayer = Assert.IsType<Avalonia.Controls.Border>(activeCell.Children[0]);
+        Assert.False(hoverLayer.IsVisible);
+        Assert.False(hoverLayer.IsHitTestVisible);
+
+        using Avalonia.Input.Pointer pointer = new(Avalonia.Input.Pointer.GetNextFreeId(), Avalonia.Input.PointerType.Mouse, true);
+        activeCell.RaiseEvent(new Avalonia.Input.PointerEventArgs(Avalonia.Input.InputElement.PointerEnteredEvent, activeCell, pointer, activeCell,
+            default, 0, Avalonia.Input.PointerPointProperties.None, Avalonia.Input.KeyModifiers.None));
+        Assert.True(hoverLayer.IsVisible);
+        activeCell.RaiseEvent(new Avalonia.Input.PointerEventArgs(Avalonia.Input.InputElement.PointerExitedEvent, activeCell, pointer, activeCell,
+            default, 0, Avalonia.Input.PointerPointProperties.None, Avalonia.Input.KeyModifiers.None));
+        Assert.False(hoverLayer.IsVisible);
+
+        Avalonia.Controls.Border focusRing = activeCell.Children.OfType<Avalonia.Controls.Border>().Last();
+        Assert.Equal(new Avalonia.Thickness(2), focusRing.BorderThickness);
+        Assert.Equal(new Avalonia.Thickness(1), focusRing.Margin);
+        Assert.IsType<Avalonia.Controls.Border>(focusRing.Child);
+    });
 
     [Fact]
     public void TheNextMonthChevronIsTheLeftOneMirroredSoItPointsRight()
