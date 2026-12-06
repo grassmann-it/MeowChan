@@ -681,7 +681,7 @@ public sealed class HelpDocumentationTests
         string text = Plain(Section(Read(Help), "Images, search and navigation"));
         // Fable #1: document the heart and rating stars beside Back to ….
         Assert.Contains("far left of the header, before the title. The favorite heart and rating stars sit beside it when space permits.", text);
-        Assert.Contains("Zoom steps, original export, saved ratings, frame saving, video rules, overlays and fullscreen stay under More in every view", text);
+        Assert.Contains("Zoom steps, original export, frame saving, video rules, overlays and fullscreen stay under More in every view", text);
         Assert.Contains("Back to {target}", text);
         Assert.Contains("Post | Tags are on the left of the header, followed by the position pill and the close button", text);
         Assert.Contains("Both tabs show the same position, including the queue position in Tag mode", text);
@@ -729,7 +729,7 @@ public sealed class HelpDocumentationTests
         Assert.Contains("_mediaPage.SaveSortAsync = (sort, direction) => sort == MediaLibrarySort.Random", mediaHost);
         Assert.Contains("MediaSortPreference.Remember(config, sort, direction)", mediaHost);
         Assert.Contains("_mediaPage.RestoreSort(savedSort, savedDirection)", Read("Desktop/Shell/MainWindow.Media.cs"));
-        Assert.Contains("Use the Page menu (Seitenmenü) for Refresh, Managed images…", text);
+        Assert.Contains("Use the Page menu (Seitenmenü) for Refresh and Managed images…", text);
         Assert.Contains("and direction stay at the right edge of the grid", text);
         foreach (WorkView view in Enum.GetValues<WorkView>())
             Assert.Equal(Presence.Required, WorkViewPolicy.Resolve("media.sort", view));

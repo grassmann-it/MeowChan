@@ -3880,7 +3880,7 @@ as do **Ctrl/⌘+0**, **Z**, **Shift+P**, **F**, and double-click for fullscreen
 **⋯ (More gallery actions)** to the toolbar in Simple; Advanced also brings
 shortcut help onto the bar. The slideshow's seconds per image and its playback
 mode stay under More in every view; the slideshow button stays on the bar. Zoom
-steps, original export, saved ratings, frame saving, video rules, overlays and
+steps, original export, frame saving, video rules, overlays and
 fullscreen stay under More in every view. Their shortcuts still work directly. In a narrow window the
 toolbar uses icons and the post panel floats over the image.
 

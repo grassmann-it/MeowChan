@@ -454,7 +454,7 @@ public sealed class MediaSimilarCommandTests : IDisposable
             FindSimilarMediaRequested = requested.Add,
             IsAvailable = true
         };
-        Window window = new() { Content = page, Width = 1440, Height = 900 };
+        Window window = new() { Content = page, Width = 1920, Height = 900 };
         try
         {
             window.Show();
