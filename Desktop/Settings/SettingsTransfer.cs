@@ -257,6 +257,8 @@ public static class SettingsTransfer
             FolderSourceHashMaxFileGiB = source.FolderSourceHashMaxFileGiB,
             FolderSourceHashParallelism = source.FolderSourceHashParallelism,
             FolderSourceHashReadMiBPerMinute = source.FolderSourceHashReadMiBPerMinute,
+            TargetGateRecheckSeconds = source.TargetGateRecheckSeconds,
+            TargetGateMaximumTargets = source.TargetGateMaximumTargets,
             PhotoHashEnabled = source.PhotoHashEnabled,
             PhotoHashDistance = source.PhotoHashDistance,
             PhotoHashMaxResults = source.PhotoHashMaxResults,

@@ -1466,6 +1466,7 @@ namespace MeowChan
             FolderSourceHashReadMiBPerMinute = Math.Clamp(FolderSourceHashReadMiBPerMinute,
                 FolderSourceHashReadMiBPerMinuteMinimum, FolderSourceHashReadMiBPerMinuteMaximum);
             SetPhotoHashOptions(GetPhotoHashOptions().Clamped());
+            SetTargetGateLimitOptions(GetTargetGateLimitOptions().Clamped());
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
             CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
                 Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
@@ -2517,6 +2518,9 @@ namespace MeowChan
             PhotoHashOptions photoHash = GetPhotoHashOptions();
             if (photoHash != photoHash.Clamped())
                 throw new ArgumentOutOfRangeException(nameof(photoHash));
+            TargetGateLimitOptions targetGate = GetTargetGateLimitOptions();
+            if (targetGate != targetGate.Clamped())
+                throw new ArgumentOutOfRangeException(nameof(targetGate));
             if (FolderSourceHashMaxFileGiB is < FolderSourceHashMaxFileGiBMinimum or > FolderSourceHashMaxFileGiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(FolderSourceHashMaxFileGiB), "FolderSourceHashMaxFileGiB is outside its supported range (" + FolderSourceHashMaxFileGiBMinimum + " to " + FolderSourceHashMaxFileGiBMaximum + ").");
             if (FolderSourceRescanMinutes is < FolderSourceRescanMinutesMinimum or > FolderSourceRescanMinutesMaximum)
@@ -2775,6 +2779,8 @@ namespace MeowChan
                 FolderSourceMaxRoots = FolderSourceMaxRoots,
                 FolderSourceHashParallelism = FolderSourceHashParallelism,
                 FolderSourceHashReadMiBPerMinute = FolderSourceHashReadMiBPerMinute,
+                TargetGateRecheckSeconds = TargetGateRecheckSeconds,
+                TargetGateMaximumTargets = TargetGateMaximumTargets,
                 PhotoHashEnabled = PhotoHashEnabled,
                 PhotoHashDistance = PhotoHashDistance,
                 PhotoHashMaxResults = PhotoHashMaxResults,
@@ -3167,6 +3173,7 @@ namespace MeowChan
             FolderSourceHashParallelism = source.FolderSourceHashParallelism;
             FolderSourceHashReadMiBPerMinute = source.FolderSourceHashReadMiBPerMinute;
             SetPhotoHashOptions(source.GetPhotoHashOptions());
+            SetTargetGateLimitOptions(source.GetTargetGateLimitOptions());
             FolderSourceHashMaxFileGiB = source.FolderSourceHashMaxFileGiB;
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes;
             FolderSourceCatalogLimitMiB = source.FolderSourceCatalogLimitMiB;
@@ -3519,6 +3526,7 @@ namespace MeowChan
             FolderSourceHashParallelism = source.FolderSourceHashParallelism;
             FolderSourceHashReadMiBPerMinute = source.FolderSourceHashReadMiBPerMinute;
             SetPhotoHashOptions(source.GetPhotoHashOptions());
+            SetTargetGateLimitOptions(source.GetTargetGateLimitOptions());
             FolderSourceHashMaxFileGiB = source.FolderSourceHashMaxFileGiB;
             FolderSourceRescanMinutes = source.FolderSourceRescanMinutes;
             FolderSourceCatalogLimitMiB = source.FolderSourceCatalogLimitMiB;
