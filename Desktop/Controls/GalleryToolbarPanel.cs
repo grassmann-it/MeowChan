@@ -17,6 +17,12 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
 
     internal bool WrapWhenNarrow { get; init; }
 
+    /// <summary>
+    /// With <see cref="WrapWhenNarrow"/>: also wrap as soon as the pager cannot stand on the bar's geometric centre between the two edge
+    /// regions (each needs half the bar minus half the pager minus the gap), instead of letting the pager dodge sideways.
+    /// </summary>
+    internal bool WrapToKeepCentre { get; init; }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         Size size = base.MeasureOverride(availableSize);
@@ -47,7 +53,9 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
         }
         if (changed) size = base.MeasureOverride(availableSize);
         double edges = Children[0].DesiredSize.Width + Children[2].DesiredSize.Width;
-        _wrap = WrapWhenNarrow && edges + Children[1].DesiredSize.Width + 2 * RegionGap > availableSize.Width;
+        double sideBudget = (availableSize.Width - Children[1].DesiredSize.Width) / 2 - RegionGap;
+        bool centreDodges = WrapToKeepCentre && (Children[0].DesiredSize.Width > sideBudget || Children[2].DesiredSize.Width > sideBudget);
+        _wrap = WrapWhenNarrow && (centreDodges || edges + Children[1].DesiredSize.Width + 2 * RegionGap > availableSize.Width);
         _wrapEdges = _wrap && edges + RegionGap > availableSize.Width;
         if (!_wrap) return size;
         double height = _wrapEdges

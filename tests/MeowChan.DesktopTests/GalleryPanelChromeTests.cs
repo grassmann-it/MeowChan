@@ -42,19 +42,24 @@ public sealed class GalleryPanelChromeTests
             viewer.SetRating(3, null);
             Border badge = viewer.RatingIndicator!;
             Assert.True(badge.IsVisible);
+            Assert.True(viewer.FavoriteIndicator.IsVisible);
             Assert.False(viewer.RatingBadgeSuppressedByPanel);
 
             Set(viewer, "_contextOpen", true); // the Post segment's favourite and rating row is on the screen
             Assert.True(viewer.DecisionRowVisible);
-            typeof(GalleryViewer).GetMethod("UpdateRatingIndicators", Fields)!.Invoke(viewer, null);
+            typeof(GalleryViewer).GetMethod("UpdateFavoriteIndicators", Fields)!.Invoke(viewer, null);
             Assert.True(viewer.RatingBadgeSuppressedByPanel);
             Assert.False(badge.IsVisible);
             Assert.False(viewer.NativeRatingIndicator!.IsVisible);
+            // One heart on the screen: the panel's row carries the toggle.
+            Assert.False(viewer.FavoriteIndicator.IsVisible);
+            Assert.False(viewer.NativeFavoriteIndicator.IsVisible);
 
             Set(viewer, "_contextOpen", false);
-            typeof(GalleryViewer).GetMethod("UpdateRatingIndicators", Fields)!.Invoke(viewer, null);
+            typeof(GalleryViewer).GetMethod("UpdateFavoriteIndicators", Fields)!.Invoke(viewer, null);
             Assert.False(viewer.RatingBadgeSuppressedByPanel);
             Assert.True(badge.IsVisible);
+            Assert.True(viewer.FavoriteIndicator.IsVisible);
             return true;
         }
     });
@@ -90,6 +95,30 @@ public sealed class GalleryPanelChromeTests
             host.UpdateLayout();
             Assert.False(layout.ShowLabel);
             Assert.InRange(Math.Abs(middle.Bounds.Center.X - bar.Bounds.Width / 2), 0, 1);
+        }
+        finally { host.Close(); }
+    });
+
+    // An edge region wider than half the bar minus half the pager minus the gap (here 460 > (1000 - 100) / 2 - 8 = 442) cannot leave the pager on the
+    // centre: the bar wraps the pager onto its own centred row instead of letting it dodge sideways.
+    [Fact]
+    public void ThePagerWrapsToItsOwnCentredRowInsteadOfDodgingWhenAnEdgeIsTooWide() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Border Block(double width) => new() { Width = width, Height = 32 };
+        GalleryToolbarPanel bar = new() { Width = 1000, WrapWhenNarrow = true, WrapToKeepCentre = true };
+        Border middle = Block(100);
+        bar.Children.Add(Block(100));
+        bar.Children.Add(middle);
+        bar.Children.Add(Block(460)); // fits beside the pager in total (660 of 1000) but not symmetrically (460 > 450 - 8)
+        Window host = new() { Width = 1000, Height = 300, Content = bar };
+        try
+        {
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            host.UpdateLayout();
+            Assert.InRange(Math.Abs(middle.Bounds.Center.X - bar.Bounds.Width / 2), 0, 1);
+            Assert.True(middle.Bounds.Top >= 32, "the pager stands on its own row");
         }
         finally { host.Close(); }
     });

@@ -302,14 +302,17 @@ internal static partial class GalleryToolbarLayoutChecks
     {
         Require(viewer.RatingIndicator is not { IsVisible: true } && viewer.NativeRatingIndicator is not { IsVisible: true },
             $"{tag}: the rating badge stays on the picture while the panel shows the rating.");
+        Require(viewer.FavoriteIndicator is not { IsVisible: true } && viewer.NativeFavoriteIndicator is not { IsVisible: true },
+            $"{tag}: a second heart stays on the picture while the panel's row carries the favourite.");
+        Require(viewer.DecisionRowVisible, $"{tag}: the panel shows no favourite and rating row to operate.");
         Border chrome = Find<Border>(viewer, "GalleryOverlayControls");
         Require(!viewer.IsFooterSurfaceOpaque || !viewer.IsContextOverPicture, $"{tag}: the footer is opaque under a panel that lies over the picture.");
         if (viewer.IsFooterSurfaceOpaque)
             Require(chrome.Background is Avalonia.Media.ISolidColorBrush { Color.A: 255 }, $"{tag}: the footer beside the docked panel is translucent: a seam.");
-        if (width < 1100) return;
+        // At every width (no 1100 DIP exemption): the pager stands on the toolbar's centre, on its own row when the edges cannot leave it there.
         Control toolbar = Find<Control>(viewer, "GalleryToolbar"), middle = Find<Control>(viewer, "GalleryToolbarMiddle");
         double delta = (middle.TranslatePoint(default, toolbar) ?? default).X + middle.Bounds.Width / 2 - toolbar.Bounds.Width / 2;
-        Require(Math.Abs(delta) <= 1.5, $"{tag}: the pager is {delta:0.#} dip off the toolbar's centre with the panel open.");
+        Require(Math.Abs(delta) <= 1.5, $"{tag} ({width} dip): the pager is {delta:0.#} dip off the toolbar's centre with the panel open.");
     }
 
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
