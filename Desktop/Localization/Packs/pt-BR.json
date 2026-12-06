@@ -2738,7 +2738,7 @@
     "about.logoSimba": "Simba, gato laranja",
     "about.logoMila": "Mila, gata cinza",
     "about.photoCreditFlickr": "{0} no Flickr",
-    "about.licenseSearch": "Pesquisar componentes, versões, direitos autorais e textos de licença…",
+    "about.licenseSearch": "Pesquisar componentes ou licenças…",
     "about.licenseHint": "Textos locais completos e referências de código-fonte/substituição dos avisos empacotados. Selecione um componente para lê-lo offline.",
     "about.licenseReadFailed": "Não foi possível ler o inventário de licenças empacotado: {0}",
     "about.licenseIncompleteRuntimeRow": "A linha do ambiente de execução do .NET em THIRD-PARTY-NOTICES.md está incompleta.",

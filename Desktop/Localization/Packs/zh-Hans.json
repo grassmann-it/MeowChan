@@ -3108,7 +3108,7 @@
     "about.logoSimba": "Simba，橘猫",
     "about.logoMila": "Mila，灰猫",
     "about.photoCreditFlickr": "Flickr 上的 {0}",
-    "about.licenseSearch": "搜索组件、版本、版权和许可证文本…",
+    "about.licenseSearch": "搜索组件或许可证…",
     "about.licenseHint": "来自打包声明的完整本地文本以及源代码/替换指引。选择一个组件即可离线阅读。",
     "about.licenseReadFailed": "无法读取打包的许可证清单：{0}",
     "about.licenseIncompleteRuntimeRow": "THIRD-PARTY-NOTICES.md 中的 .NET 运行时条目不完整。",

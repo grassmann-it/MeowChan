@@ -3108,7 +3108,7 @@
     "about.logoSimba": "Simba、オレンジの猫",
     "about.logoMila": "Mila、グレーの猫",
     "about.photoCreditFlickr": "Flickrの {0}",
-    "about.licenseSearch": "コンポーネント、バージョン、著作権、ライセンス文を検索…",
+    "about.licenseSearch": "コンポーネントやライセンスを検索…",
     "about.licenseHint": "同梱の通知ファイルに含まれる全文と、ソース／代替の参照先です。コンポーネントを選ぶとオフラインで読めます。",
     "about.licenseReadFailed": "同梱のライセンス一覧を読み取れませんでした: {0}",
     "about.licenseIncompleteRuntimeRow": "THIRD-PARTY-NOTICES.md の .NET ランタイムの行が不完全です。",

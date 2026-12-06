@@ -2762,7 +2762,7 @@
     "about.logoSimba": "Simba, rudy kot",
     "about.logoMila": "Mila, szara kotka",
     "about.photoCreditFlickr": "{0} na Flickrze",
-    "about.licenseSearch": "Szukaj komponentów, wersji, praw autorskich i treści licencji…",
+    "about.licenseSearch": "Szukaj komponentów lub licencji…",
     "about.licenseHint": "Pełne lokalne teksty oraz odnośniki do źródeł/zamienników z dołączonych informacji. Wybierz komponent, aby przeczytać go offline.",
     "about.licenseReadFailed": "Nie udało się odczytać dołączonego spisu licencji: {0}",
     "about.licenseIncompleteRuntimeRow": "Wiersz dotyczący środowiska uruchomieniowego .NET w pliku THIRD-PARTY-NOTICES.md jest niekompletny.",
