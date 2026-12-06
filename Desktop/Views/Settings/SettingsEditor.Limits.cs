@@ -84,6 +84,9 @@ public partial class SettingsEditor
             config => config.PluginSharedCrashIsolationThreshold, (config, value) => config.PluginSharedCrashIsolationThreshold = value,
             host: SettingsWorkerBudgetsDynamicRows, scope: SettingsResetScope.LimitsWorkerBudgets);
         // P53-PERF-V3 operating limits: grouped under "Advanced: background, tray & pacing", reset/exported with the other limits.
+        AddCatalogLimitRow(nameof(Config.BooruWatcherIntervalMinutes), "budgets.booruWatcherInterval",
+            Config.BooruWatcherIntervalMinutesDefault, Config.BooruWatcherIntervalMinutesMinimum, Config.BooruWatcherIntervalMinutesMaximum,
+            config => config.BooruWatcherIntervalMinutes, (config, value) => config.BooruWatcherIntervalMinutes = value, "settings.unitMinutes");
         AddCatalogToggleRow(nameof(Config.BackgroundProfileEnabled), "settings.backgroundProfile", defaultValue: false,
             config => config.BackgroundProfileEnabled, (config, value) => config.BackgroundProfileEnabled = value);
         AddCatalogLimitRow(nameof(Config.DownloadTrimAfterJobs), "budgets.downloadTrimAfterJobs",

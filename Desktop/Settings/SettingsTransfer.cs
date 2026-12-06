@@ -133,6 +133,7 @@ public static class SettingsTransfer
             TagSuggestionConfidencePercent = source.TagSuggestionConfidencePercent,
             TagSuggestionStoreMiB = source.TagSuggestionStoreMiB,
             BooruCatalogLimitMiB = source.BooruCatalogLimitMiB,
+            BooruWatcherIntervalMinutes = source.BooruWatcherIntervalMinutes,
             BooruRetryAfterCooldownHours = source.BooruRetryAfterCooldownHours,
             ArchiveTagFilterTagsPerList = source.ArchiveTagFilterTagsPerList,
             UrlTextExportLimitMiB = source.UrlTextExportLimitMiB,

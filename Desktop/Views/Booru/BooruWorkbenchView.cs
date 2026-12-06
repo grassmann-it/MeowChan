@@ -1710,9 +1710,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         DateTimeOffset now = _model.Services.Clock.GetUtcNow();
         TextBlock schedule = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
         bool showNext = !_watcherSessionPaused && (status != BooruWatcherStatus.Error || !accountBlocked);
-        void ShowSchedule(DateTimeOffset at) => schedule.Text = WatcherSchedule(watcher, showNext,
-            value => WatcherListTime(value, at), value => DisplayTime.Compact(value, at),
-            value => WatcherListTime(NextCheckShown(value, at), at));
+        void ShowSchedule(DateTimeOffset at) => schedule.Text = FormatWatcherSchedule(watcher, showNext, at);
         ShowSchedule(now);
         _watcherRelativeTimes.Add(ShowSchedule);
         if (watcher.LastCheckedAt is not null || watcher.NextCheckAt is not null || watcher.PauseUntilUtc is not null)
@@ -1916,6 +1914,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         return card;
     }
 
+    internal static string FormatWatcherSchedule(BooruWatcherView watcher, bool showNext, DateTimeOffset now) =>
+        WatcherSchedule(watcher, showNext, value => WatcherListTime(value, now), value => DisplayTime.Compact(value, now),
+            value => WatcherListTime(NextCheckShown(value, now), now, roundHours: watcher.Status == BooruWatcherStatus.Active));
+
     private static string WatcherSchedule(BooruWatcherView watcher, bool showNext, Func<DateTimeOffset, string> formatCheck,
         Func<DateTimeOffset, string> formatUntil, Func<DateTimeOffset, string>? formatNext = null)
     {
@@ -1933,7 +1935,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal static DateTimeOffset NextCheckShown(DateTimeOffset nextAt, DateTimeOffset now) =>
         nextAt <= now ? now + TimeSpan.FromMinutes(1) : nextAt;
 
-    private static string WatcherListTime(DateTimeOffset value, DateTimeOffset now)
+    private static string WatcherListTime(DateTimeOffset value, DateTimeOffset now, bool roundHours = false)
     {
         TimeSpan remaining = value - now;
         if (remaining.Duration() >= TimeSpan.FromDays(1))
@@ -1945,6 +1947,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
         if (remaining <= TimeSpan.Zero) return DisplayTime.List(value, now);
         (long amount, string unitKey) = ReaderDateText.DurationParts(remaining);
+        // Round approximate future hours so a six-hour cadence does not read as five hours just after a check.
+        if (roundHours && remaining.TotalHours >= 1)
+            amount = (long)Math.Round(remaining.TotalHours, MidpointRounding.AwayFromZero);
         return Texts.T("booru.watcher.time.future", Texts.T(unitKey, Math.Max(1L, amount)));
     }
 

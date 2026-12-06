@@ -14,7 +14,7 @@ internal sealed partial class DanbooruWatcherScheduler
             if (_lifetime == null || !_loaded || _stopping || _sessionPaused || _fault != null || _backoffUntil > now
                 || !_watchers.TryGetValue(watcherId, out DanbooruWatcher? watcher)
                 || !_lastChecks.TryGetValue(watcherId, out DanbooruWatcherCheckSummary? last)) return false;
-            if (!IsRecentReachableWatch(watcher.State, last, now, _options.Interval)) return false;
+            if (!IsRecentReachableWatch(watcher.State, last, now, _interval)) return false;
             try { return !(_search.GetProviderCooldownUntilUtc() > now); }
             catch (Exception error) when (error is not OutOfMemoryException) { return false; }
         }

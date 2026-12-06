@@ -873,6 +873,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             Commands.ShortcutService.Publish(Config.ShortcutBindings);
             _downloadQueue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
             ApplyBooruCatalogLimit();
+            ApplyBooruWatcherInterval();
             ApplyOperatingLimits(candidate);
             ApplyPrivateTagLimits();
             ApplyStoreLimits();
