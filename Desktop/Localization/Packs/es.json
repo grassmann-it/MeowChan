@@ -7747,6 +7747,18 @@
     "media.layout.group.presets": "Diseños predefinidos",
     "media.layout.side.needsTagList": "Activa la lista de etiquetas para elegir su lado.",
     "media.layout.panelSide.needsPanel": "Activa la barra de medios para elegir su lado.",
-    "booru.search.options": "Opciones de búsqueda"
+    "booru.search.options": "Opciones de búsqueda",
+    "settings.effects.heading": "Efectos de diseño",
+    "settings.effects.accentMode.label": "Color de acento",
+    "settings.effects.accentMode.hint": "Elige si el color de acento sigue el tema activo (Sistema), se adapta a la imagen o miniatura de vídeo mostrada en la galería (Del medio) o permanece fijo en tus colores de tema guardados (Personalizado). Nunca se ejecuta al desplazarse por la galería, en Alto contraste ni en Sepia.",
+    "settings.effects.accentMode.system": "Sistema",
+    "settings.effects.accentMode.media": "Del medio",
+    "settings.effects.accentMode.custom": "Personalizado",
+    "settings.effects.disableBatteryRdp.label": "Desactivar efectos con batería o escritorio remoto",
+    "settings.effects.disableBatteryRdp.hint": "Desactiva los efectos dinámicos al funcionar con batería, en modo de ahorro de energía o en una sesión de escritorio remoto (RDP, VNC, X2Go o X11 remoto). El Alto contraste los desactiva siempre.",
+    "settings.effects.accentTransitionMs.label": "Duración de transición del acento del medio (ms)",
+    "settings.effects.accentTransitionMs.hint": "Cuánto tarda en fundirse el acento al cambiar de medio en la galería; 0 se aplica de inmediato. Se omite si el movimiento reducido está activo. Predeterminado: {0} ms (permitido: de {1} a {2}).",
+    "settings.effects.accentCacheEntries.label": "Caché de colores de acento del medio",
+    "settings.effects.accentCacheEntries.hint": "Cuántos colores de acento extraídos de medios se guardan en memoria para que volver a ver una imagen o vídeo se aplique al instante sin remuestrear. Predeterminado: {0} (permitido: de {1} a {2})."
   }
 }

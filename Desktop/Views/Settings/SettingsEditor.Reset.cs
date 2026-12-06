@@ -307,6 +307,7 @@ public partial class SettingsEditor
         LoadBottomDockDraft(defaults);
         RefreshStatsHeaderGraphChoices(defaults.StatsHeaderGraph);
         ResetViewerBackdropInterfaceDraft(defaults);
+        LoadAccentEffectsDraft(defaults);
     }
 
     private void ResetReadingMediaDraft(Config? source = null)

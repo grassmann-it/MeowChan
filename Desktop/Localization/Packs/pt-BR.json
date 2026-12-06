@@ -7753,6 +7753,18 @@
     "media.layout.group.presets": "Layouts prontos",
     "media.layout.side.needsTagList": "Ative a lista de tags para escolher o lado dela.",
     "media.layout.panelSide.needsPanel": "Ative a barra de mídia para escolher o lado dela.",
-    "booru.search.options": "Opções de pesquisa"
+    "booru.search.options": "Opções de pesquisa",
+    "settings.effects.heading": "Efeitos de design",
+    "settings.effects.accentMode.label": "Cor de destaque",
+    "settings.effects.accentMode.hint": "Escolha se o destaque segue o tema ativo (Sistema), se adapta à imagem ou miniatura de vídeo exibida na galeria (Da mídia) ou fica fixo nas cores salvas do tema (Personalizada). Nunca é executado durante a rolagem da galeria, em Alto contraste ou em Sépia.",
+    "settings.effects.accentMode.system": "Sistema",
+    "settings.effects.accentMode.media": "Da mídia",
+    "settings.effects.accentMode.custom": "Personalizada",
+    "settings.effects.disableBatteryRdp.label": "Desativar efeitos na bateria ou área de trabalho remota",
+    "settings.effects.disableBatteryRdp.hint": "Desativa efeitos dinâmicos na bateria, no modo de economia de energia ou em sessões de área de trabalho remota (RDP, VNC, X2Go ou X11 remoto). O Alto contraste sempre os desativa.",
+    "settings.effects.accentTransitionMs.label": "Duração da transição do destaque da mídia (ms)",
+    "settings.effects.accentTransitionMs.hint": "Quanto tempo a cor de destaque leva para transitar ao trocar de mídia na galeria; 0 aplica imediatamente. Ignorada quando o movimento reduzido está ativo. Padrão: {0} ms (permitido: {1} a {2}).",
+    "settings.effects.accentCacheEntries.label": "Cache de cores de destaque da mídia",
+    "settings.effects.accentCacheEntries.hint": "Quantas cores de destaque extraídas de mídias ficam em memória para que revisitar uma imagem ou vídeo aplique imediatamente sem reamostragem. Padrão: {0} (permitido: {1} a {2})."
   }
 }

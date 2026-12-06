@@ -7753,6 +7753,18 @@
     "media.layout.group.presets": "Layout predefiniti",
     "media.layout.side.needsTagList": "Attiva l'elenco dei tag per scegliere il suo lato.",
     "media.layout.panelSide.needsPanel": "Attiva la barra dei media per scegliere il suo lato.",
-    "booru.search.options": "Opzioni di ricerca"
+    "booru.search.options": "Opzioni di ricerca",
+    "settings.effects.heading": "Effetti di design",
+    "settings.effects.accentMode.label": "Colore di accento",
+    "settings.effects.accentMode.hint": "Scegli se il colore di accento rimane quello del tema attivo (Sistema), si adatta all’immagine o alla miniatura video mostrata nella galleria (Dal media), oppure resta fisso sui tuoi colori del tema salvati (Personalizzato). Non viene mai eseguito durante lo scorrimento della galleria, con contrasto elevato o in Seppia.",
+    "settings.effects.accentMode.system": "Sistema",
+    "settings.effects.accentMode.media": "Dal media",
+    "settings.effects.accentMode.custom": "Personalizzato",
+    "settings.effects.disableBatteryRdp.label": "Disattiva effetti con batteria o desktop remoto",
+    "settings.effects.disableBatteryRdp.hint": "Disattiva gli effetti dinamici durante l’uso a batteria, in modalità risparmio energetico o in una sessione di desktop remoto (RDP, VNC, X2Go o X11 remoto). Il contrasto elevato li disattiva sempre.",
+    "settings.effects.accentTransitionMs.label": "Durata transizione accento dal media (ms)",
+    "settings.effects.accentTransitionMs.hint": "Quanto dura la sfumatura del colore di accento al cambio di media nella galleria; 0 si applica subito. Ignorata se il movimento ridotto è attivo. Predefinito: {0} ms (consentito: da {1} a {2}).",
+    "settings.effects.accentCacheEntries.label": "Cache dei colori di accento dei media",
+    "settings.effects.accentCacheEntries.hint": "Quanti colori di accento estratti dai media vengono tenuti in memoria per applicarli subito alla riapertura senza ricampionare. Predefinito: {0} (consentito: da {1} a {2})."
   }
 }

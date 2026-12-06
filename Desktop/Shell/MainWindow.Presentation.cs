@@ -73,6 +73,7 @@ public partial class MainWindow
         _admissionFlyout.Hide();
         DisposeMediaFocusChrome();
         CloseGallery(restoreOrigin: false);
+        DisposeMediaAccent();
         CloseLargeReader(restoreOrigin: false);
         if (!_workspaceInitialized) return;
         EndWatcherAccountVisit();

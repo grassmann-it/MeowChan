@@ -1091,6 +1091,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         UpdateFindSimilarButton();
         _info = null; ClearBitmaps();
         UpdateBlurredBackdropForCurrentImage();
+        NotifyAccentCleared();
         StopSlideshow();
         HideFileOnlyPlate();
         if (_entry != null && _fileOnlyPlate != null)
@@ -1542,6 +1543,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 Dispatcher.UIThread.Post(CheckNativeOverlayTransparency, DispatcherPriority.Loaded);
             _video.PrepareRotation(_rotation, _flipped);
             UpdateBlurredBackdropForCurrentVideo();
+            NotifyAccentVideoShown(entry);
             await _video.ShowAsync(entry, cancellationToken);
             if (request != _request || cancellationToken.IsCancellationRequested || AllowsMedia?.Invoke(entry) == false) return;
             _videoReadyRequest = request;
@@ -1675,6 +1677,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 UpdateBlurredBackdropForCurrentImage();
                 if (decode is GalleryDecodeRequest.Fit) ReleaseDetailAtFit(); // P-065: a fresh fit buffer replaces the detail at fit
                 MarkVisibleImageReady();
+                if (_image.Source is Bitmap shownBitmap) NotifyAccentImageReady(entry, shownBitmap);
                 if (_manualZoom && !HasOriginal) _ = EnsureDetailAsync();
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested) { }
@@ -2265,6 +2268,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (!_videoSuspended) _suspendedPlaybackMode = _video?.PlaybackMode;
         PauseSlideshow();
         CloseFavoriteConfirm();
+        NotifyAccentCleared();
         _gif?.SetActive(false);
         _videoSuspended = _entry?.Kind == SavedMediaKind.Video;
         if (_videoSuspended && _video is { } video)
@@ -2313,7 +2317,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         await RetireGifAsync();
         InvalidateMediaMenu();
         DisposeBlurredBackdrop();
-        ClearBitmaps(); _entry = null; _info = null; _restore = null;
+        ClearBitmaps(); NotifyAccentCleared(); _entry = null; _info = null; _restore = null;
         UpdateAlbumDragControls();
         _provenance.Text = string.Empty; _provenance.IsVisible = false;
         _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false; _saveFrame.IsEnabled = false;

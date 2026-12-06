@@ -7821,6 +7821,18 @@
     "media.layout.group.presets": "Gotowe układy",
     "media.layout.side.needsTagList": "Włącz listę tagów, aby wybrać jej stronę.",
     "media.layout.panelSide.needsPanel": "Włącz panel mediów, aby wybrać jego stronę.",
-    "booru.search.options": "Opcje wyszukiwania"
+    "booru.search.options": "Opcje wyszukiwania",
+    "settings.effects.heading": "Efekty wizualne",
+    "settings.effects.accentMode.label": "Kolor akcentu",
+    "settings.effects.accentMode.hint": "Wybierz, czy akcent ma pozostać zgodny z aktywnym motywem (Systemowy), dostosowywać się do obrazu lub miniatury wideo w przeglądarce (Z medium), czy pozostać przypięty do zapisanych kolorów motywu (Własny). Nigdy nie działa podczas przewijania galerii, w trybie wysokiego kontrastu ani w Sepii.",
+    "settings.effects.accentMode.system": "Systemowy",
+    "settings.effects.accentMode.media": "Z medium",
+    "settings.effects.accentMode.custom": "Własny",
+    "settings.effects.disableBatteryRdp.label": "Wyłącz efekty na baterii i przy pulpicie zdalnym",
+    "settings.effects.disableBatteryRdp.hint": "Wyłącza dynamiczne efekty podczas pracy na baterii, w trybie oszczędzania energii lub w sesji pulpitu zdalnego (RDP, VNC, X2Go lub zdalne X11). Wysoki kontrast zawsze je wyłącza.",
+    "settings.effects.accentTransitionMs.label": "Czas przejścia akcentu z medium (ms)",
+    "settings.effects.accentTransitionMs.hint": "Jak długo kolor akcentu płynnie przechodzi przy zmianie medium w przeglądarce; 0 stosuje zmianę natychmiast. Pomijane, gdy włączone jest ograniczenie ruchu. Domyślnie: {0} ms (dozwolone: {1}–{2}).",
+    "settings.effects.accentCacheEntries.label": "Pamięć podręczna kolorów akcentu mediów",
+    "settings.effects.accentCacheEntries.hint": "Ile wyodrębnionych kolorów akcentu mediów pozostaje w pamięci, aby ponowne otwarcie obrazu lub wideo działało od razu bez ponownego próbkowania. Domyślnie: {0} (dozwolone: {1}–{2})."
   }
 }

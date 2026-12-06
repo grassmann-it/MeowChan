@@ -79,6 +79,7 @@ internal sealed partial class GalleryViewer
         _retryMediaButton.IsVisible = false;
         RefreshFileOnlyText(entry);
         _fileOnlyPlate.IsVisible = true;
+        NotifyAccentCleared();
     }
 
     private void HideFileOnlyPlate()

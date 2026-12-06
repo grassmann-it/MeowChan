@@ -7799,6 +7799,18 @@
     "media.layout.group.presets": "Готовые макеты",
     "media.layout.side.needsTagList": "Включи список тегов, чтобы выбрать его сторону.",
     "media.layout.panelSide.needsPanel": "Включи панель медиа, чтобы выбрать её сторону.",
-    "booru.search.options": "Параметры поиска"
+    "booru.search.options": "Параметры поиска",
+    "settings.effects.heading": "Эффекты оформления",
+    "settings.effects.accentMode.label": "Акцентный цвет",
+    "settings.effects.accentMode.hint": "Выберите, остаётся ли акцент от активной темы (Система), подстраивается под изображение или миниатюру видео в просмотрщике (Из медиа) или фиксируется на сохранённых цветах темы (Свой). Не работает при прокрутке галереи, в высоком контрасте и в режиме Сепия.",
+    "settings.effects.accentMode.system": "Система",
+    "settings.effects.accentMode.media": "Из медиа",
+    "settings.effects.accentMode.custom": "Свой",
+    "settings.effects.disableBatteryRdp.label": "Отключать эффекты от батареи и в RDP",
+    "settings.effects.disableBatteryRdp.hint": "Отключает динамические эффекты при работе от батареи, в режиме энергосбережения и в сеансах удалённого рабочего стола (RDP, VNC, X2Go или удалённый X11). Высокий контраст всегда их отключает.",
+    "settings.effects.accentTransitionMs.label": "Длительность перехода акцента медиа (мс)",
+    "settings.effects.accentTransitionMs.hint": "Сколько времени акцент плавно меняется при переключении медиа в просмотрщике; 0 применяет сразу. При уменьшении движения применяется мгновенно. По умолчанию: {0} мс (допустимо: от {1} до {2}).",
+    "settings.effects.accentCacheEntries.label": "Кэш акцентных цветов медиа",
+    "settings.effects.accentCacheEntries.hint": "Сколько извлечённых акцентных цветов медиа хранится в памяти, чтобы при повторном просмотре цвет применялся сразу без пересчёта. По умолчанию: {0} (допустимо: от {1} до {2})."
   }
 }

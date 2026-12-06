@@ -130,7 +130,9 @@ internal sealed partial class GalleryViewer
             player.Adopt();
             AdoptVerifiedImageRotation();
             SetImageCommands(true);
-            FitIfAutomatic(); ApplyRestoredState(); UpdateBlurredBackdropForCurrentImage(); MarkVisibleImageReady(); UpdateGifPresentation();
+            FitIfAutomatic(); ApplyRestoredState(); UpdateBlurredBackdropForCurrentImage(); MarkVisibleImageReady();
+            if (_image.Source is Bitmap gifBitmap) NotifyAccentImageReady(entry, gifBitmap);
+            UpdateGifPresentation();
             return true;
         }
         catch (GifRetirementException cleanup) when (opened != null)

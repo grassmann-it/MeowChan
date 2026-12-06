@@ -7610,6 +7610,18 @@
     "media.layout.group.presets": "预设布局",
     "media.layout.side.needsTagList": "开启标签列表后才能选择它的位置。",
     "media.layout.panelSide.needsPanel": "开启媒体侧栏后才能选择它的位置。",
-    "booru.search.options": "搜索选项"
+    "booru.search.options": "搜索选项",
+    "settings.effects.heading": "设计效果",
+    "settings.effects.accentMode.label": "强调色",
+    "settings.effects.accentMode.hint": "选择强调色是保持当前主题设置（系统）、根据图库查看器中显示的图片或视频缩略图自动适配（来自媒体），还是固定为你保存的主题颜色（自定义）。绝不在图库滚动、高对比度或怀旧模式下运行。",
+    "settings.effects.accentMode.system": "系统",
+    "settings.effects.accentMode.media": "来自媒体",
+    "settings.effects.accentMode.custom": "自定义",
+    "settings.effects.disableBatteryRdp.label": "电池供电或远程桌面时关闭效果",
+    "settings.effects.disableBatteryRdp.hint": "在使用电池、省电模式或远程桌面会话（RDP、VNC、X2Go 或远程 X11）时关闭动态效果。高对比度模式下始终关闭。",
+    "settings.effects.accentTransitionMs.label": "媒体强调色过渡时长（毫秒）",
+    "settings.effects.accentTransitionMs.hint": "在图库中切换媒体时强调色的平滑过渡时长；设为 0 则立即生效。开启减少动态效果时将立即切换。默认：{0} ms（允许：{1} 至 {2}）。",
+    "settings.effects.accentCacheEntries.label": "媒体强调色缓存数量",
+    "settings.effects.accentCacheEntries.hint": "在内存中保留的已提取媒体强调色数量，再次查看图片或视频时可立即应用而无需重新采样。默认：{0}（允许：{1} 至 {2}）。"
   }
 }

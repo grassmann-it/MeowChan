@@ -7610,6 +7610,18 @@
     "media.layout.group.presets": "기본 제공 레이아웃",
     "media.layout.side.needsTagList": "위치를 고르려면 태그 목록을 켜세요.",
     "media.layout.panelSide.needsPanel": "위치를 고르려면 미디어 사이드바를 켜세요.",
-    "booru.search.options": "검색 옵션"
+    "booru.search.options": "검색 옵션",
+    "settings.effects.heading": "디자인 효과",
+    "settings.effects.accentMode.label": "강조 색상",
+    "settings.effects.accentMode.hint": "강조 색상을 현재 테마 그대로 유지할지(시스템), 갤러리에 표시된 이미지나 동영상 썸네일에 맞출지(미디어에서), 저장된 테마 색상에 고정할지(사용자 지정) 선택합니다. 갤러리 스크롤 중이나 고대비, 세피아에서는 실행되지 않습니다.",
+    "settings.effects.accentMode.system": "시스템",
+    "settings.effects.accentMode.media": "미디어에서",
+    "settings.effects.accentMode.custom": "사용자 지정",
+    "settings.effects.disableBatteryRdp.label": "배터리 사용 및 원격 데스크톱에서 효과 끄기",
+    "settings.effects.disableBatteryRdp.hint": "배터리 전원, 절전 모드 또는 원격 데스크톱 세션(RDP, VNC, X2Go, 원격 X11)에서는 동적 효과를 끕니다. 고대비 모드에서는 항상 꺼집니다.",
+    "settings.effects.accentTransitionMs.label": "미디어 강조 색상 전환 시간 (ms)",
+    "settings.effects.accentTransitionMs.hint": "갤러리에서 미디어를 전환할 때 강조 색상이 부드럽게 바뀌는 시간입니다. 0이면 즉시 적용됩니다. 동작 줄이기가 켜져 있으면 즉시 전환됩니다. 기본값: {0} ms(허용: {1}–{2}).",
+    "settings.effects.accentCacheEntries.label": "미디어 강조 색상 캐시",
+    "settings.effects.accentCacheEntries.hint": "이미지나 동영상을 다시 볼 때 재계산 없이 바로 적용할 수 있도록 메모리에 보관할 추출 강조 색상 수입니다. 기본값: {0}(허용: {1}–{2})."
   }
 }

@@ -168,6 +168,42 @@ internal static class VideoPosterCache
             return bitmap;
         }, token);
 
+    /// <summary>
+    /// Returns a verified cached video poster PNG if already present on disk, without ever launching a native LibVLC decode.
+    /// Used by optional design effects (FX-06) so live video playback stays opaque and uncontested.
+    /// </summary>
+    internal static async Task<byte[]?> TryGetCachedPngAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
+        string? cacheDirectory, CancellationToken token, VerifiedFileMemo? verifiedFiles = null)
+    {
+        token.ThrowIfCancellationRequested();
+        if (manifest == null || asset == null || manifest.FindById(asset.AssetId) != asset) return null;
+        if (SavedMediaTypes.Classify(asset.PreviewFileName) != SavedMediaKind.Video
+            || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
+            || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return null;
+
+        cacheDirectory ??= Path.Combine(
+            manifest.ProfileDirectory ?? ProfileUpgrade.WorkingDirectoryFor(Config.GetConfigDirectory()),
+            "cache", "video-posters-v1");
+        string directory = Path.GetFullPath(cacheDirectory);
+        string path = Path.Combine(directory, asset.Sha256.ToLowerInvariant() + ".png");
+
+        byte[]? cached = await ReadAsync(path, token).ConfigureAwait(false);
+        if (cached == null) return null;
+        long request = PerformanceDiagnostics.NextId();
+        try
+        {
+            VerifiedFileMemo memo = verifiedFiles ?? new VerifiedFileMemo(capacity: 1);
+            await VerifyOriginalAsync(manifest, asset, memo, token, request).ConfigureAwait(false);
+            return cached;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Log.Debug(error, "Cached video poster could not be verified for media accent extraction.");
+            return null;
+        }
+    }
+
     // Kept independent of Avalonia initialization so native decoder/cache acceptance can run without any display.
     internal static async Task<byte[]?> GetPngAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
         string? cacheDirectory, CancellationToken token, VerifiedFileMemo? verifiedFiles = null,
