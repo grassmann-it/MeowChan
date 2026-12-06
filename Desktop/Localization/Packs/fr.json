@@ -951,8 +951,6 @@
     "failure.short.dns": "Échec de la résolution de noms",
     "failure.short.connection": "Échec de la connexion",
     "failure.short.tls": "Échec de la connexion sécurisée",
-    "failure.short.proxyTunnel": "Échec du tunnel proxy",
-    "diagnostics.observed.proxyTunnel": "Le tunnel proxy n’a pas pu être établi. Cela ne permet pas de conclure à un problème sur le serveur de destination.",
     "failure.short.timeout": "Délai dépassé",
     "failure.short.cancelled": "Annulé",
     "failure.short.storage": "Erreur de stockage",

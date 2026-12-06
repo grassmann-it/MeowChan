@@ -28,7 +28,7 @@ public interface IWorkStateStore
 public enum ThreadSourceStateValue { Active, Archived, NotFound }
 public enum WorkIntent { Watching, Suppressed, Completed, Repairing }
 public enum MediaWorkStatus { Ready, Waiting, Succeeded, NeedsIntervention, Expired, Excluded }
-internal enum MediaWorkFailureReason { ResponseEnded = 1, ArchivedOriginalMissing = 2, BrowserChallenge = 3, ProxyTunnel = 4 }
+internal enum MediaWorkFailureReason { ResponseEnded = 1, ArchivedOriginalMissing = 2, BrowserChallenge = 3 }
 
 public sealed record WorkResource
 {

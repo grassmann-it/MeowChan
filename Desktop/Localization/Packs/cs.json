@@ -1030,8 +1030,6 @@
     "failure.short.dns": "Překlad názvu selhal",
     "failure.short.connection": "Připojení selhalo",
     "failure.short.tls": "Zabezpečené připojení selhalo",
-    "failure.short.proxyTunnel": "Tunel přes proxy selhal",
-    "diagnostics.observed.proxyTunnel": "Tunel přes proxy se nepodařilo navázat. To samo o sobě nedokládá chybu cílového serveru.",
     "failure.short.timeout": "Časový limit vypršel",
     "failure.short.cancelled": "Zrušeno",
     "failure.short.storage": "Chyba úložiště",

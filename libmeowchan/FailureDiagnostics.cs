@@ -22,7 +22,6 @@ public interface IFailureInfoProvider
 internal static class FailureDiagnostics
 {
     internal const string ResponseEndedCode = "http-response-ended";
-    internal const string ProxyTunnelCode = "http-proxy-tunnel";
 
     internal static FailureInfo FromException(Exception exception)
     {
@@ -39,9 +38,6 @@ internal static class FailureDiagnostics
             TimeoutException => new FailureInfo(FailureKind.Timeout, exception.Message),
             Http.BrowserChallengeException challenge => new FailureInfo(FailureKind.Http, string.Empty, challenge.ObservedStatus)
                 { DiagnosticCode = Http.BrowserChallengeException.Code },
-            // Any status on a typed tunnel failure describes the proxy, not the origin.
-            HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } proxy =>
-                new FailureInfo(FailureKind.Network, proxy.Message, proxy.StatusCode) { DiagnosticCode = ProxyTunnelCode },
             HttpRequestException request when request.StatusCode != null =>
                 new FailureInfo(FailureKind.Http, request.Message, request.StatusCode),
             HttpRequestException request => FromHttp(request, request.HttpRequestError),
@@ -98,7 +94,7 @@ internal static class FailureDiagnostics
         // These are explicit transport/protocol observations, but do not establish
         // DNS, connection establishment, TLS, or the party responsible for the failure.
         var kind = error is HttpRequestError.HttpProtocolError or HttpRequestError.InvalidResponse or
-            HttpRequestError.ResponseEnded or HttpRequestError.ProxyTunnelError ? FailureKind.Network : FailureKind.Unknown;
+            HttpRequestError.ResponseEnded ? FailureKind.Network : FailureKind.Unknown;
         return new FailureInfo(kind, exception.Message) { DiagnosticCode = HttpCode(error) };
     }
 
@@ -110,7 +106,6 @@ internal static class FailureDiagnostics
         HttpRequestError.HttpProtocolError => "http-protocol",
         HttpRequestError.InvalidResponse => "http-invalid-response",
         HttpRequestError.ResponseEnded => ResponseEndedCode,
-        HttpRequestError.ProxyTunnelError => ProxyTunnelCode,
         _ => null
     };
 

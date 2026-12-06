@@ -214,7 +214,6 @@ public static class WorkStatusFormatter
         if (item.Status == MediaWorkStatus.Excluded) return ("work.excludedCause", true);
         if (item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing) return ("work.archivedOriginalMissing", true);
         if (item.FailureReason == MediaWorkFailureReason.BrowserChallenge) return ("work.browserChallenge", true);
-        if (item.FailureReason == MediaWorkFailureReason.ProxyTunnel) return ("failure.short.proxyTunnel", true);
         if (item.HttpStatus is int code) return (code.ToString(CultureInfo.InvariantCulture), false);
         if (item.FailureReason == MediaWorkFailureReason.ResponseEnded) return ("work.responseEnded", true);
         if (item.Status == MediaWorkStatus.Ready && !item.HasFailure) return ("work.transferPending", true);

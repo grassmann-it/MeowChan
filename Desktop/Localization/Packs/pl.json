@@ -1029,8 +1029,6 @@
     "failure.short.dns": "Nie udało się rozpoznać nazwy",
     "failure.short.connection": "Połączenie nie powiodło się",
     "failure.short.tls": "Bezpieczne połączenie nie powiodło się",
-    "failure.short.proxyTunnel": "Nie udało się utworzyć tunelu proxy",
-    "diagnostics.observed.proxyTunnel": "Nie udało się utworzyć tunelu proxy. Nie dowodzi to problemu na serwerze docelowym.",
     "failure.short.timeout": "Przekroczono limit czasu",
     "failure.short.cancelled": "Anulowano",
     "failure.short.storage": "Błąd pamięci masowej",

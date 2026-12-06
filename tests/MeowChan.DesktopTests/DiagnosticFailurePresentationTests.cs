@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -52,35 +51,6 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             Assert.DoesNotContain("CAPTCHA required", details);
             AssertNoTransportStage(details);
         }
-    }
-
-    [Fact]
-    public void TypedProxyTunnelFailureHasItsOwnDiagnosticCauseEvenWithHttpStatus()
-    {
-        FailureInfo failure = FailureDiagnostics.FromException(new HttpRequestException(HttpRequestError.ProxyTunnelError,
-            "opaque proxy failure", statusCode: HttpStatusCode.Forbidden));
-        DiagnosticEntry entry = Assert.Single(DiagnosticsSnapshot.From(View(Thread(), Board(failure))).Entries);
-
-        Assert.Equal(FailureKind.Network, failure.Kind);
-        Assert.Null(failure.NetworkStage);
-        Assert.Equal("Proxy tunnel failed", entry.Summary);
-        Assert.Contains("The proxy tunnel could not be established.", entry.Details);
-        Assert.Contains("HTTP 403", entry.Details);
-        Assert.DoesNotContain("The server refused this request", entry.Details);
-    }
-
-    [Fact]
-    public void JournaledMediaProxyFailureKeepsItsCauseAndRetryTime()
-    {
-        MediaWork failed = Media() with
-        {
-            Status = MediaWorkStatus.Waiting, DueAt = ReportedRetry, Attempts = 1,
-            FailureReason = MediaWorkFailureReason.ProxyTunnel
-        };
-
-        string details = DiagnosticFailurePresentation.FormatWork(Work(failed), string.Empty);
-        Assert.Contains("The proxy tunnel could not be established.", details);
-        Assert.Contains(Texts.T("diagnostics.observed.retryAt", TimestampText.Detail(ReportedRetry)), details);
     }
 
     [Fact]

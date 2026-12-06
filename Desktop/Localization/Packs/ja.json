@@ -937,8 +937,6 @@
     "failure.short.dns": "名前解決に失敗しました",
     "failure.short.connection": "接続に失敗しました",
     "failure.short.tls": "セキュア接続に失敗しました",
-    "failure.short.proxyTunnel": "プロキシトンネルの確立に失敗しました",
-    "diagnostics.observed.proxyTunnel": "プロキシトンネルを確立できませんでした。接続先サーバーに問題があるとは限りません。",
     "failure.short.timeout": "タイムアウト",
     "failure.short.cancelled": "キャンセルされました",
     "failure.short.storage": "保存エラー",
