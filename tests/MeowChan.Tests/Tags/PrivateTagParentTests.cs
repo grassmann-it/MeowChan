@@ -196,8 +196,8 @@ public sealed class PrivateTagParentTests
         TagId a = store.Define("a").Tag;
         TagId b = store.Define("b").Tag;
         TagId c = store.Define("c").Tag;
-        store.AddParent(a, b);
-        store.AddParent(b, c);
+        store.AddParent(a, c);
+        store.AddParent(c, b);
 
         PrivateTagStoreSnapshot snapshot = store.ReadSnapshot();
         Assert.Equal([c, b], snapshot.AncestorsOf(a));

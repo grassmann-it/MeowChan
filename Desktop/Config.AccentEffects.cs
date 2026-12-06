@@ -20,12 +20,6 @@ public partial class Config
     }
 
     /// <summary>
-    /// Disable dynamic visual effects (such as FX-06 media accent) while running on battery,
-    /// in power-saver mode, or inside a remote desktop session (RDP/VNC/X2Go/SSH-X11). Default on.
-    /// </summary>
-    [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
-
-    /// <summary>
     /// Transition duration in milliseconds when the media accent changes between media (0 applies immediately).
     /// </summary>
     public int MediaAccentTransitionMs { get; set; } = MediaAccentTransitionMsDefault;

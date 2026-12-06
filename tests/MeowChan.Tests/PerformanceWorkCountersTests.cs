@@ -14,7 +14,8 @@ public sealed class PerformanceWorkCountersTests
     {
         Assert.False(PerformanceWorkCounters.IsSharedActive);
 
-        using (PerformanceReadScope.BeginIfActive()) { }
+        using (PerformanceReadScope.BeginIfActive())
+            PerformanceReadScope.Add(4096);
         long observedBytes = 0;
         long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
         for (int index = 0; index < 1000; index++)
