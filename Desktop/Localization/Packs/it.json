@@ -7230,7 +7230,7 @@
     "perf.disk.unavailable": "Non disponibile",
     "perf.disk.source.storage": "Contatore del disco del sistema operativo; le letture dalla cache possono mancare.",
     "perf.disk.source.transfer": "Contatore di lettura del sistema operativo; può includere I/O non su disco.",
-    "perf.disk.diagnostic": "Le letture non attribuite restano elevate. La riproduzione o l’accesso al database possono contribuire.",
+    "perf.disk.diagnostic": "Il volume delle letture non attribuite resta elevato. La riproduzione nativa o le operazioni di I/O del database possono contribuire.",
     "perf.settings.unattributedRead": "Soglia di avviso per le letture non attribuite (MiB/min)",
     "perf.settings.unattributedRead.hint": "Mostra una nota nella diagnostica delle prestazioni dopo due minuti consecutivi a questa soglia o oltre.",
     "perf.disk.write": "Scrittura / min",

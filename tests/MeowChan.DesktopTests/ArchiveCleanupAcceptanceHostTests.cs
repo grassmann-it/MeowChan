@@ -23,6 +23,46 @@ public sealed class ArchiveCleanupAcceptanceHostTests
     private static ResourceId Id(string thread, string board = "g") => new("4chan", board, thread);
 
     [Fact]
+    public async Task CleanupUsesSharedReadBudgetAndPosixStageChargesTheHeldFile()
+    {
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 1));
+        string asset = Path.Combine(fixture.Media(id), "asset0.bin");
+        long assetBytes = new FileInfo(asset).Length;
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        List<BandwidthLimiter?> observations = [];
+        host.ArchiveCleanupAssetHashedForTests = path =>
+        {
+            if (path == asset) observations.Add(IntegrityReadMeter.ReadLimit);
+        };
+        var preview = await host.PrepareArchiveCleanupAsync([]);
+        Assert.NotEmpty(observations);
+        BandwidthLimiter limit = Assert.IsType<BandwidthLimiter>(observations[0]);
+        Assert.All(observations, seen => Assert.Same(limit, seen));
+        observations.Clear();
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(preview, [id]);
+        Assert.True(plan.CanExecute);
+        Assert.NotEmpty(observations);
+        Assert.All(observations, seen => Assert.Same(limit, seen));
+        observations.Clear();
+
+        long stageStart = -1;
+        long stagedBytes = -1;
+        host.AtArchiveCleanupDeletionBoundaryForTests = () => stageStart = IntegrityReadMeter.ActiveScope?.Bytes ?? -1;
+        host.AfterArchiveCleanupStagingForTests = () =>
+        {
+            if (stagedBytes < 0) stagedBytes = (IntegrityReadMeter.ActiveScope?.Bytes ?? -1) - stageStart;
+        };
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        Assert.Empty(result.Errors);
+        Assert.Equal(new[] { id }, result.DeletedThreads);
+        Assert.NotEmpty(observations);
+        Assert.All(observations, seen => Assert.Same(limit, seen));
+        if (!OperatingSystem.IsWindows()) Assert.Equal(assetBytes, stagedBytes);
+    }
+
+    [Fact]
     public async Task OnlyExplicitZeroOneTwoSelectionIsDeletedAndGlobalStateSurvivesReopen()
     {
         using Fixture fixture = new();

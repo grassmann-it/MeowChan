@@ -201,7 +201,10 @@ internal static class AtomicJsonFile
         if (IsDanglingSymbolicLink(filePath))
             return PreserveDanglingLink(filePath);
         string preservedPath = $"{filePath}.corrupt-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}";
+        // Keep native copy semantics for recovery evidence (metadata, permissions and links).
         File.Copy(filePath, preservedPath, overwrite: false);
+        if (RegularProfileFile.TryGetIdentity(preservedPath) is { } copied)
+            RegularProfileFile.CountLocalDiskRead(copied.Size);
         return preservedPath;
     }
 

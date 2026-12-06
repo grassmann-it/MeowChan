@@ -82,8 +82,10 @@ public sealed class MediaDiskReadMeteringTests
         }
     });
 
-    [Fact]
-    public async Task GalleryPreloadReadsAndBudgetsTheEncodedBytesOnceWithoutHoldingTheForegroundGate()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GalleryPreloadReadsAndBudgetsTheEncodedBytesOnceWithoutHoldingTheForegroundGate(bool sidebar)
     {
         using IDisposable platform = AvaloniaTestPlatform.EnterSkia();
         using TempDirectory temp = new();
@@ -99,18 +101,27 @@ public sealed class MediaDiskReadMeteringTests
         BandwidthLimiter limiter = new(1, clock);
         Func<long>? counted = null;
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
-        Task preload = preloader.Schedule(window, fit, measureBackgroundReads: () =>
+        Task preload = sidebar
+            ? Task.Run(async () =>
+            {
+                using IntegrityReadMeter.Scope scope = Measure();
+                (Bitmap bitmap, _) = await GalleryImageDecoder.DecodeBackgroundPreviewAsync(neighbor, fit, 1_000_000, timeout.Token);
+                bitmap.Dispose();
+            }, timeout.Token)
+            : preloader.Schedule(window, fit, measureBackgroundReads: Measure);
+
+        IntegrityReadMeter.Scope Measure()
         {
             IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure(limiter);
             counted = () => scope.Bytes;
             return scope;
-        });
+        }
 
         try
         {
             await AssertBudgetPauseAsync(1, png.LongLength); // verification and decoder input share the same bytes
             await preload.WaitAsync(timeout.Token);
-            Assert.Equal(1, preloader.Decoded);
+            Assert.Equal(sidebar ? 0 : 1, preloader.Decoded);
             Assert.Equal(png.LongLength, counted!());
         }
         finally

@@ -85,7 +85,10 @@ public sealed class RuleTemplateStore
         string json;
         try
         {
-            json = StrictUtf8.GetString(File.ReadAllBytes(path));
+            using FileStream file = File.OpenRead(path);
+            using StreamReader reader = new(file, StrictUtf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+            try { json = reader.ReadToEnd(); }
+            finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
             if (json.Length > 0 && json[0] == '\uFEFF') json = json[1..];
         }
         catch (FileNotFoundException) { return new(); }

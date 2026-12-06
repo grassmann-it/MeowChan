@@ -75,12 +75,9 @@ public partial class MainWindow
         PerformanceMonitorMode previous = _perfClaim.Mode;
         if (previous == want) return;
         if (previous == PerformanceMonitorMode.Visible) _perfMonitor.Sampled -= OnPerformanceSampled;
+        if (want == PerformanceMonitorMode.Visible) _perfMonitor.Sampled += OnPerformanceSampled;
         _perfClaim.Mode = want;
-        if (want == PerformanceMonitorMode.Visible)
-        {
-            _perfMonitor.Sampled += OnPerformanceSampled;
-            _perfUpdate?.RequestImmediate();
-        }
+        if (want == PerformanceMonitorMode.Visible) _perfUpdate?.RequestImmediate();
     }
 
     private void OnPerformanceSampled() => Volatile.Read(ref _perfUpdate)?.Request();

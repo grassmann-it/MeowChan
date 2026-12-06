@@ -10,6 +10,7 @@ using LibVLCSharp.Shared;
 using SkiaSharp;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
@@ -107,7 +108,7 @@ internal static class VideoPosterDecoder
         private readonly VideoDecodeContext? _context;
         private bool _ownsEngine = true;
         private LibVLC? _engine;
-        private GalleryDiskReadStream? _meteredVideo;
+        private Stream? _meteredVideo;
         private StreamMediaInput? _input;
         private VerifiedVideoFile? _nativeFile;
         private Media? _media;
@@ -172,7 +173,10 @@ internal static class VideoPosterDecoder
             {
                 MarkPhase("open native stream media");
                 PerformanceDiagnostics.Record("video.native.open", "stream", Id, value: MediaLength(_verifiedVideo));
-                _meteredVideo = GalleryDiskReadStream.TryWrapFile(_verifiedVideo);
+                _meteredVideo = _verifiedVideo is FileStream
+                    ? (Stream?)BudgetedMediaReadStream.ForVerification(_verifiedVideo, token, nativeCallbacks: true)
+                        ?? GalleryDiskReadStream.TryWrapFile(_verifiedVideo)
+                    : null;
                 _input = new StreamMediaInput(_meteredVideo ?? _verifiedVideo);
                 _media = new Media(_engine, _input);
             }
@@ -195,6 +199,7 @@ internal static class VideoPosterDecoder
             if (!_player!.Play(_media!)) throw new InvalidDataException("The local video decoder could not start.");
             MarkPhase("wait for frame");
             Frame frame = await _frame.Task.WaitAsync(token).ConfigureAwait(false);
+            (_meteredVideo as BudgetedMediaReadStream)?.CheckRead();
             // vmem receives coded dimensions (for example VP8 160×96 for visible 160×90).
             // Crop padding using the played media's visible track dimensions; retain the native pitch.
             MarkPhase("read video track");

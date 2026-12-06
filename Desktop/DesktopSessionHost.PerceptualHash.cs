@@ -270,7 +270,7 @@ internal sealed partial class DesktopSessionHost
     {
         await WaitForPhotoBackgroundAsync(cpu, options.CpuPercent, token).ConfigureAwait(false);
         if (LoadPhotoStore(options, token) is not { Full: false } store) return;
-        PhotoFrame frame = await ReadPhotoFrameAsync(generation, token).ConfigureAwait(false);
+        PhotoFrame frame = await ReadPhotoFrameAsync(generation, background: true, token).ConfigureAwait(false);
         if (options.VideoPostersEnabled && !SavedPhotoPoster.HasCacheDirectory(ProfileDirectory))
             options = options with { VideoPostersEnabled = false };
         bool photosDone = ReferenceEquals(_photoCompleted, frame.Snapshot);
@@ -417,7 +417,7 @@ internal sealed partial class DesktopSessionHost
         return true;
     }
 
-    private async Task<PhotoFrame> ReadPhotoFrameAsync(long generation, CancellationToken token)
+    private async Task<PhotoFrame> ReadPhotoFrameAsync(long generation, bool background, CancellationToken token)
     {
         CheckPhotoCurrent(generation, token);
         RegularProfileFileIdentity?[]? inputs = ReadPhotoLibraryInputs();
@@ -433,7 +433,7 @@ internal sealed partial class DesktopSessionHost
         Task<MediaAssetSnapshot> Open(string directory, CancellationToken cancellation)
         {
             CheckPhotoCurrent(generation, cancellation);
-            return ReadPhotoManifestAsync(directory, open => OpenCurrentPhotoFile(open, generation, cancellation), cancellation);
+            return ReadPhotoManifestAsync(directory, open => OpenCurrentPhotoFile(open, generation, cancellation), background, cancellation);
         }
         PhotoSnapshotBuildingForTests?.Invoke();
         MediaManifestCache manifests = new(Open, token, identity: true, profileDirectory: ProfileDirectory);
@@ -454,8 +454,10 @@ internal sealed partial class DesktopSessionHost
         return new(snapshot, boundary, generations);
     }
 
-    private Task<MediaAssetSnapshot> ReadPhotoManifestAsync(string directory, Func<Func<FileStream>, FileStream> guard, CancellationToken token) =>
-        _photoManifests.ReadAsync(directory, ProfileDirectory, guard, PhotoManifestParsingForTests, token);
+    private Task<MediaAssetSnapshot> ReadPhotoManifestAsync(string directory, Func<Func<FileStream>, FileStream> guard,
+        bool background, CancellationToken token) =>
+        _photoManifests.ReadAsync(directory, ProfileDirectory, guard, PhotoManifestParsingForTests, token,
+            (bytes, cancel) => ReservePhotoReadAsync(bytes, background, cancel));
 
     private sealed class PhotoGroup(MediaLibraryEntry first)
     {
@@ -523,7 +525,7 @@ internal sealed partial class DesktopSessionHost
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
             if (LoadPhotoStore(options, token) is not { } store)
                 return PhotoStatus(PhotoHashSearchStatus.IndexUnavailable, generation);
-            PhotoFrame frame = await ReadPhotoFrameAsync(generation, token).ConfigureAwait(false);
+            PhotoFrame frame = await ReadPhotoFrameAsync(generation, background: false, token).ConfigureAwait(false);
             MediaLibraryEntry? origin = frame.Snapshot.Entries.FirstOrDefault(source.Matches);
             if (origin == null || !frame.Boundary.Allows(origin))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
@@ -701,7 +703,7 @@ internal sealed partial class DesktopSessionHost
         try
         {
             if (!Allowed()) return false;
-            MediaAssetSnapshot manifest = await ReadPhotoManifestAsync(entry.Directory!, GuardOpen, token).ConfigureAwait(false);
+            MediaAssetSnapshot manifest = await ReadPhotoManifestAsync(entry.Directory!, GuardOpen, background, token).ConfigureAwait(false);
             if (!Allowed() || manifest.Generation != expectedGeneration || AssetOf(manifest, entry, key) is not { } asset) return false;
             if (BeforePhotoOriginalForTests is { } beforeOriginal)
             {
@@ -759,7 +761,7 @@ internal sealed partial class DesktopSessionHost
             }
             if (!Allowed()) return false;
             manifest.RequireReadableOriginal(asset.Path);
-            MediaAssetSnapshot after = await ReadPhotoManifestAsync(entry.Directory!, GuardOpen, token).ConfigureAwait(false);
+            MediaAssetSnapshot after = await ReadPhotoManifestAsync(entry.Directory!, GuardOpen, background, token).ConfigureAwait(false);
             if (!Allowed() || after.Generation != expectedGeneration || AssetOf(after, entry, input.Original)?.Path != asset.Path
                 || RegularProfileFile.TryGetIdentity(asset.Path) != before || input.Poster is { IsCurrent: false }) return false;
             if (!decode) return true;

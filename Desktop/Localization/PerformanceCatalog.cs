@@ -54,7 +54,7 @@ internal static class PerformanceCatalog
         ("perf.disk.unavailable", "Not available", "Nicht verfügbar"),
         ("perf.disk.source.storage", "OS disk counter; cached reads may be missing.", "Datenträgerzähler des Betriebssystems; Cache-Lesezugriffe können fehlen."),
         ("perf.disk.source.transfer", "OS read counter; may include non-disk I/O.", "Lesezähler des Betriebssystems; kann auch I/O ohne Datenträgerzugriff enthalten."),
-        ("perf.disk.diagnostic", "Unattributed read activity has stayed high. Playback or database access can contribute.", "Nicht zugeordnete Leseaktivität ist anhaltend hoch. Wiedergabe oder Datenbankzugriffe können dazu beitragen."),
+        ("perf.disk.diagnostic", "Unattributed read activity has stayed high. Native playback or database I/O can contribute.", "Nicht zugeordnete Leseaktivität ist anhaltend hoch. Native Wiedergabe oder Datenbank-I/O können dazu beitragen."),
         ("perf.disk.write", "Write / min", "Schreiben / Min."),
         ("perf.disk.peak", "Peak read: {0}", "Spitze Lesen: {0}"),
 

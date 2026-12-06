@@ -377,7 +377,8 @@ public static class Texts
     private static Catalog ReadPack(string path, IReadOnlyDictionary<string, string> english)
     {
         using FileStream stream = File.OpenRead(path);
-        return ReadPack(stream, english, allowHistoricalFormats: true);
+        try { return ReadPack(stream, english, allowHistoricalFormats: true); }
+        finally { MeowChan.Persistence.RegularProfileFile.CountLocalDiskRead(stream.Position); }
     }
 
     private static Catalog ReadPack(Stream stream, IReadOnlyDictionary<string, string> english, bool allowHistoricalFormats = false)

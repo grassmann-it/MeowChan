@@ -308,8 +308,9 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
 
     private static JsonDocument ParseRecoveryDocument(FileStream stream)
     {
+        long start = stream.Position;
         try { return JsonDocument.Parse(stream, new JsonDocumentOptions { AllowDuplicateProperties = false }); }
-        finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
+        finally { RegularProfileFile.CountLocalDiskRead(stream.Position - start); }
     }
 
     private bool HasWorkBackupReference(string source, CancellationToken token, string? profile = null,

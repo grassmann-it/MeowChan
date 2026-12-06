@@ -9,9 +9,20 @@ namespace MeowChan.Storage;
 
 /// <summary>Non-owning, seekable view; sync codec callbacks share a budgeted read-ahead block.</summary>
 internal sealed class BudgetedMediaReadStream(Stream source, Func<int, CancellationToken, Task> reserve,
-    CancellationToken lifetime, bool nativeCallbacks = false) : Stream
+    CancellationToken lifetime, bool nativeCallbacks = false, bool chargeAfterRead = false) : Stream
 {
     private const int ReadAheadBytes = 64 * 1024;
+    // LibVLC invokes reads on native threads, without the caller's ExecutionContext.
+    internal static BudgetedMediaReadStream? ForVerification(Stream source, CancellationToken token, bool nativeCallbacks = false)
+    {
+        if (IntegrityReadMeter.ActiveScope is not { Limiter: { } limit } scope) return null;
+        return new(source, (count, cancel) =>
+        {
+            scope.Record(count);
+            return limit.ThrottleAsync(count, cancel);
+        }, token, nativeCallbacks, chargeAfterRead: true);
+    }
+
     private Exception? _readError;
     private byte[]? _buffer;
     private long _position = source.Position;
@@ -23,7 +34,7 @@ internal sealed class BudgetedMediaReadStream(Stream source, Func<int, Cancellat
     {
         lifetime.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_readError is { } error) throw new IOException("The photo stream could not be read.", error);
+        if (_readError is { } error) throw new IOException("The budgeted media stream could not be read.", error);
     }
     public override bool CanRead => !_disposed;
     public override bool CanSeek => !_disposed;
@@ -86,13 +97,14 @@ internal sealed class BudgetedMediaReadStream(Stream source, Func<int, Cancellat
         int count = Count(ReadAheadBytes);
         if (count == 0) return false;
         // Only a refill can block on budget. Cached reads (including rewinds inside this block) cost no I/O.
-        reserve(count, lifetime).GetAwaiter().GetResult();
+        if (!chargeAfterRead) reserve(count, lifetime).GetAwaiter().GetResult();
         lifetime.ThrowIfCancellationRequested();
         _buffer ??= ArrayPool<byte>.Shared.Rent(ReadAheadBytes);
         _bufferCount = 0;
         SeekSource();
         int read = source.Read(_buffer.AsSpan(0, count));
         CountDiskRead(read);
+        if (chargeAfterRead && read > 0) reserve(read, lifetime).GetAwaiter().GetResult();
         _bufferStart = _position;
         _bufferCount = read;
         return read != 0;
@@ -110,13 +122,14 @@ internal sealed class BudgetedMediaReadStream(Stream source, Func<int, Cancellat
         // Verification already reads sizeable, sequential blocks. No read-ahead or extra copy on that path.
         int count = Count(buffer.Length);
         if (count == 0) return 0;
-        await reserve(count, cancellationToken).ConfigureAwait(false);
+        if (!chargeAfterRead) await reserve(count, cancellationToken).ConfigureAwait(false);
         lifetime.ThrowIfCancellationRequested();
         cancellationToken.ThrowIfCancellationRequested();
         SeekSource();
         int read = await source.ReadAsync(buffer[..count], cancellationToken).ConfigureAwait(false);
         CountDiskRead(read);
         _position += read;
+        if (chargeAfterRead && read > 0) await reserve(read, cancellationToken).ConfigureAwait(false);
         return read;
     }
 

@@ -52,6 +52,52 @@ public sealed class ArchiveLocalFileCheckTests
         Assert.Equal(content, await File.ReadAllBytesAsync(path));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BothManifestPassesWaitForTheVerificationBudget(bool legacy)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        string directory = Path.Combine(temp.Path, "media");
+        using ProfileLease owner = ProfileLease.Acquire(profile);
+        using StubImageBoard provider = OfflineProvider();
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, owner);
+        var saved = await SaveAsync(catalog, provider, Selected, directory, "original");
+        string manifest = Path.Combine(directory, MediaStore.ManifestFileName);
+        if (legacy)
+        {
+            string legacyPath = Path.Combine(directory, MediaStore.LegacyManifestFileName);
+            File.Move(manifest, legacyPath);
+            manifest = legacyPath;
+        }
+        long length = new FileInfo(manifest).Length;
+        File.Delete(Path.Combine(directory, "original.png")); // Only the two manifest reads can spend this scope's budget.
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        BudgetTime clock = new();
+        using var timeout = new CancellationTokenSource(TestWait.Timeout);
+        using var reads = IntegrityReadMeter.Measure(new BandwidthLimiter(1, clock));
+        Task<ArchiveLocalFileCheckResult> check = ArchiveLocalFileCheck.RunAsync(reader, Selected, [saved], null, timeout.Token,
+            readVolume: _ => Volume);
+        try
+        {
+            for (int pass = 1; pass <= 2; pass++)
+            {
+                await TestWait.UntilAsync(() => clock.TimerCount >= pass || check.IsCompleted);
+                Assert.False(check.IsCompleted);
+                Assert.Equal(pass * length, reads.Bytes);
+                clock.Advance(TimeSpan.FromSeconds(length + 1));
+            }
+            Assert.Equal(1, (await check.WaitAsync(timeout.Token)).Missing);
+        }
+        finally
+        {
+            timeout.Cancel();
+            try { await check.WaitAsync(TestWait.Timeout); }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+        }
+    }
+
     [Fact]
     public async Task OfflineCheckReadsALocalLegacyManifestWithoutMigratingIt()
     {

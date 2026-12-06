@@ -7093,7 +7093,7 @@
     "perf.disk.unavailable": "取得不可",
     "perf.disk.source.storage": "OS のディスクカウンター。キャッシュからの読み込みは含まれない場合があります。",
     "perf.disk.source.transfer": "OS の読み込みカウンター。ディスク以外の I/O を含む場合があります。",
-    "perf.disk.diagnostic": "内訳不明の読み込みが高い状態です。メディアの再生やデータベースへのアクセスが影響している可能性があります。",
+    "perf.disk.diagnostic": "内訳不明の読み込みが高い状態です。ネイティブ再生やデータベースの入出力が影響している可能性があります。",
     "perf.settings.unattributedRead": "内訳不明の読み込みの通知しきい値（MiB/min）",
     "perf.settings.unattributedRead.hint": "しきい値以上の状態が 2 分連続した場合、パフォーマンス診断に注記を表示します。",
     "perf.disk.write": "書込 / 分",

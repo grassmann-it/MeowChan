@@ -3883,11 +3883,15 @@ namespace MeowChan
             if (length > SettingsFileCeilingBytes)
                 throw new InvalidDataException($"The settings file is larger than its fixed {SettingsFileCeilingBytes / (1024 * 1024)} MiB ceiling.");
             byte[] bytes = new byte[length];
-            try { stream.ReadExactly(bytes); }
+            try
+            {
+                stream.ReadExactly(bytes);
+                // Never judge a prefix: a file that grew meanwhile is read again on the next start.
+                if (stream.ReadByte() != -1)
+                    throw new InvalidDataException("The settings file changed while it was read.");
+            }
             catch (EndOfStreamException) { throw new InvalidDataException("The settings file changed while it was read."); }
-            // Never judge a prefix: a file that grew meanwhile is read again on the next start.
-            if (stream.ReadByte() != -1)
-                throw new InvalidDataException("The settings file changed while it was read.");
+            finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
             using StreamReader reader = new(new MemoryStream(bytes, writable: false), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return reader.ReadToEnd();
         }

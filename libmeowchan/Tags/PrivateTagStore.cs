@@ -1380,10 +1380,14 @@ internal sealed partial class PrivateTagStore
         long length = stream.Length;
         if (length > MaximumBytes) throw new InvalidDataException("The private tag index exceeds its size limit.");
         byte[] bytes = new byte[checked((int)length)];
-        try { stream.ReadExactly(bytes); }
+        try
+        {
+            stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1 || stream.Length != length)
+                throw new InvalidDataException("The private tag index changed while reading.");
+        }
         catch (EndOfStreamException) { throw new InvalidDataException("The private tag index changed while reading."); }
-        if (stream.ReadByte() != -1 || stream.Length != length)
-            throw new InvalidDataException("The private tag index changed while reading.");
+        finally { RegularProfileFile.CountLocalDiskRead(stream.Position); }
         return bytes;
     }
 

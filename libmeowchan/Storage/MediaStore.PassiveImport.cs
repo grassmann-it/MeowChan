@@ -202,7 +202,7 @@ public sealed partial class MediaStore
             checkpoint?.Invoke(PassiveMediaCandidatePhase.ManifestSaved, directory);
             cancellationToken.ThrowIfCancellationRequested();
             ValidateCandidateRegularFile(Path.Combine(directory, ManifestFileName));
-            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken).ConfigureAwait(false);
+            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken, throttle: true).ConfigureAwait(false);
             if (snapshot.Status != MediaManifestStatus.Available || snapshot.Generation == null)
                 throw new InvalidDataException("The candidate manifest failed verification.");
             journal = journal with { Phase = "ready", ManifestGeneration = snapshot.Generation };
@@ -242,7 +242,7 @@ public sealed partial class MediaStore
                 return new(PassiveMediaCandidateStatus.Incomplete);
             }
             ValidateCandidateRegularFile(Path.Combine(directory, ManifestFileName));
-            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken).ConfigureAwait(false);
+            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken, throttle: true).ConfigureAwait(false);
             await VerifyCandidateSnapshotAsync(journal, directory, snapshot, cancellationToken).ConfigureAwait(false);
             return new(PassiveMediaCandidateStatus.Ready, CandidateFrom(journal, directory, snapshot));
         }
@@ -280,7 +280,7 @@ public sealed partial class MediaStore
             || !keys.SequenceEqual(journal.RevisionKeys, StringComparer.Ordinal))
             throw new InvalidDataException("The candidate completion marker differs from the issued plan.");
         ValidateCandidateRegularFile(Path.Combine(directory, ManifestFileName));
-        MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken).ConfigureAwait(false);
+        MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, cancellationToken, throttle: true).ConfigureAwait(false);
         await VerifyCandidateSnapshotAsync(journal, directory, snapshot, cancellationToken).ConfigureAwait(false);
         if (expected.Bindings.Length != keys.Length || !expected.Bindings.OrderBy(b => b.Reference.RevisionKey, StringComparer.Ordinal)
             .SequenceEqual(keys.Select(key => snapshot.AttachmentBindings[key])))
@@ -395,7 +395,7 @@ public sealed partial class MediaStore
         }
         if (hasManifest)
         {
-            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, token).ConfigureAwait(false);
+            MediaAssetSnapshot snapshot = await ReadAssetSnapshotAsync(directory, token, throttle: true).ConfigureAwait(false);
             // The copying journal deliberately has no completion-generation claim. A complete
             // manifest must nevertheless match the operation, selected bindings and real bytes.
             await VerifyCandidateSnapshotAsync(journal with { ManifestGeneration = snapshot.Generation },
@@ -421,7 +421,8 @@ public sealed partial class MediaStore
         ValidateCandidateRegularFile(path);
         FileStamp? before = ReadFileStamp(path);
         if (before == null || (length.HasValue && before.Length != length.Value)) return null;
-        FileDigest? digest = await TryHashFileAsync(path, token, length).ConfigureAwait(false);
+        FileDigest? digest = await TryHashFileAsync(path, token, length,
+            budgeted: true).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         return before == ReadFileStamp(path) ? digest : null;
     }

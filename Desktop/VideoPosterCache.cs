@@ -415,6 +415,11 @@ internal static class VideoPosterCache
             {
                 byte[] bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
                 GalleryDiskReadStream.Count(bytes.Length);
+                if (IntegrityReadMeter.ReadLimit is { } limit)
+                {
+                    IntegrityReadMeter.Add(bytes.Length);
+                    await limit.ThrottleAsync(bytes.Length, token).ConfigureAwait(false);
+                }
                 if (ValidStored(bytes)) return bytes;
             }
             DeleteIfUnchanged(path, observedLength, observedWrite);

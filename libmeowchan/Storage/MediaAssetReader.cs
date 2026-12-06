@@ -300,12 +300,12 @@ public sealed class MediaAssetSnapshot
         internal async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token)
         {
             int read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
-            if (_counters != null) Interlocked.Add(ref _counters.DiskRead, read);
-            if (read > 0 && _limit != null)
+            if (_counters != null)
             {
+                Interlocked.Add(ref _counters.DiskRead, read);
                 IntegrityReadMeter.Add(read);
-                await _limit.ThrottleAsync(read, token).ConfigureAwait(false);
             }
+            if (read > 0 && _limit != null) await _limit.ThrottleAsync(read, token).ConfigureAwait(false);
             return read;
         }
     }
@@ -330,10 +330,13 @@ public static class MediaAssetReader
     public static Task<MediaAssetSnapshot> OpenAsync(string threadDirectory, CancellationToken cancellationToken = default) =>
         Open(threadDirectory, preview: false, cancellationToken);
 
+    internal static Task<MediaAssetSnapshot> OpenBudgetedAsync(string directory, CancellationToken token) =>
+        Open(directory, preview: false, token, throttle: true);
+
     internal static async Task<MediaAssetSnapshot> OpenAsync(string directory, string? profileDirectory,
-        CancellationToken token, bool presentation = true)
+        CancellationToken token, bool presentation = true, bool throttle = false)
     {
-        MediaAssetSnapshot snapshot = await OpenAsync(directory, token).ConfigureAwait(false);
+        MediaAssetSnapshot snapshot = await Open(directory, preview: false, token, throttle).ConfigureAwait(false);
         var reserved = presentation && profileDirectory != null
             ? LegacyTrashService.ReadReservedPaths(profileDirectory, snapshot.OriginalDirectory) : null;
         return snapshot.ForProfile(profileDirectory, reserved);
@@ -354,9 +357,12 @@ public static class MediaAssetReader
     internal static Task<MediaAssetSnapshot> OpenForPreviewAsync(string threadDirectory, CancellationToken cancellationToken = default) =>
         Open(threadDirectory, preview: true, cancellationToken);
 
+    internal static Task<MediaAssetSnapshot> OpenForBudgetedPreviewAsync(string directory, CancellationToken token) =>
+        Open(directory, preview: true, token, throttle: true);
+
     internal static async Task<MediaAssetSnapshot> OpenLocalForPhotoHashAsync(string directory, string profile, CancellationToken token,
         Func<Func<FileStream>, FileStream> guardedOpen, bool includeReservations = true,
-        Action<string, RegularProfileFileIdentity>? onManifestRead = null)
+        Action<string, RegularProfileFileIdentity>? onManifestRead = null, Func<int, CancellationToken, Task>? chargeRead = null)
     {
         string full = Path.GetFullPath(directory);
         MediaAssetSnapshot snapshot;
@@ -369,18 +375,18 @@ public static class MediaAssetReader
                 return new(full, MediaManifestStatus.Missing, null, null, Array.Empty<MediaAssetReference>());
             using var root = ProfileDirectoryIdentity.OpenDirectory(full);
             snapshot = await MediaStore.ReadAssetSnapshotAsync(full, token, root, allowRecall: false,
-                onManifestRead: onManifestRead, guardedOpen: guardedOpen).ConfigureAwait(false);
+                onManifestRead: onManifestRead, guardedOpen: guardedOpen, chargeRead: chargeRead).ConfigureAwait(false);
         }
         return snapshot.ForProfile(profile, includeReservations ? LegacyTrashService.ReadReservedPaths(profile, snapshot.OriginalDirectory) : null);
     }
 
-    private static Task<MediaAssetSnapshot> Open(string threadDirectory, bool preview, CancellationToken cancellationToken)
+    private static Task<MediaAssetSnapshot> Open(string threadDirectory, bool preview, CancellationToken cancellationToken, bool throttle = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(threadDirectory);
         string directory = Path.GetFullPath(threadDirectory);
         // A folder source item has no manifest file: its catalog answers (and nothing is read from or written to a folder).
         if (VirtualMediaManifests.TryOpen(directory, cancellationToken, out Task<MediaAssetSnapshot> virtualManifest, preview)) return virtualManifest;
-        return MediaStore.ReadAssetSnapshotAsync(directory, cancellationToken);
+        return MediaStore.ReadAssetSnapshotAsync(directory, cancellationToken, throttle: throttle);
     }
 }
 
@@ -389,13 +395,13 @@ public sealed partial class MediaStore
     // The generation is the digest of the pinned, already parsed manifest. Recheck the
     // bytes directly when an operation only needs to reject a stale generation.
     internal static async Task<bool> IsAssetSnapshotCurrentAsync(string directory, SafeFileHandle root,
-        string generation, CancellationToken token, bool allowRecall = true)
+        string generation, CancellationToken token, bool allowRecall = true, bool throttle = false)
     {
         string current;
-        try { current = await ReadManifestGenerationAsync(Path.Combine(directory, ManifestFileName), token, root, allowRecall).ConfigureAwait(false); }
+        try { current = await ReadManifestGenerationAsync(Path.Combine(directory, ManifestFileName), token, root, allowRecall, throttle).ConfigureAwait(false); }
         catch (FileNotFoundException)
         {
-            try { current = await ReadManifestGenerationAsync(Path.Combine(directory, LegacyManifestFileName), token, root, allowRecall).ConfigureAwait(false); }
+            try { current = await ReadManifestGenerationAsync(Path.Combine(directory, LegacyManifestFileName), token, root, allowRecall, throttle).ConfigureAwait(false); }
             catch (FileNotFoundException) { return false; }
         }
         return string.Equals(current, generation, StringComparison.OrdinalIgnoreCase);
@@ -404,16 +410,16 @@ public sealed partial class MediaStore
     internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken,
         SafeFileHandle? root = null, bool allowRecall = true, bool includeLegacy = true,
         Action<string, RegularProfileFileIdentity>? onManifestRead = null, Func<Func<FileStream>, FileStream>? guardedOpen = null,
-        bool throttle = false)
+        bool throttle = false, Func<int, CancellationToken, Task>? chargeRead = null)
     {
         string fileName = ManifestFileName;
         ManifestRead read = await ReadManifestAsync(directory, fileName, cancellationToken, root, allowRecall,
-            throttle: throttle, guardedOpen: guardedOpen).ConfigureAwait(false);
+            throttle: throttle, guardedOpen: guardedOpen, chargeRead: chargeRead).ConfigureAwait(false);
         if (read.Missing && includeLegacy)
         {
             fileName = LegacyManifestFileName;
             read = await ReadManifestAsync(directory, fileName, cancellationToken, root, allowRecall,
-                throttle: throttle, guardedOpen: guardedOpen).ConfigureAwait(false);
+                throttle: throttle, guardedOpen: guardedOpen, chargeRead: chargeRead).ConfigureAwait(false);
         }
         if (read.Missing)
             return new MediaAssetSnapshot(directory, MediaManifestStatus.Missing, null, null,

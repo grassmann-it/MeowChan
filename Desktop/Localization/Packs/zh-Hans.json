@@ -7093,7 +7093,7 @@
     "perf.disk.unavailable": "不可用",
     "perf.disk.source.storage": "操作系统的磁盘计数器；可能不含从缓存读取的数据。",
     "perf.disk.source.transfer": "操作系统的读取计数器；可能包含非磁盘 I/O。",
-    "perf.disk.diagnostic": "未归属的读取量持续偏高。媒体播放或数据库访问可能是原因之一。",
+    "perf.disk.diagnostic": "未归属的读取量持续偏高。原生媒体播放或数据库 I/O 可能是原因之一。",
     "perf.settings.unattributedRead": "未归属读取量提示阈值（MiB/min）",
     "perf.settings.unattributedRead.hint": "连续两分钟达到或超过此速率时，在性能诊断中显示提示。",
     "perf.disk.write": "写入 / 分钟",

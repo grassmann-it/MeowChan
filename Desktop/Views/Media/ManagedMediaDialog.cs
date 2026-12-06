@@ -16,7 +16,6 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
-using MeowChan.Gallery;
 using MeowChan.Lifecycle;
 using Microsoft.Data.Sqlite;
 using SkiaSharp;
@@ -425,8 +424,7 @@ internal sealed class ManagedMediaDialog : Window
 
     private static Bitmap DecodePreview(Stream original, CancellationToken token)
     {
-        using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(original);
-        using SKManagedStream input = new(metered ?? original, disposeManagedStream: false);
+        using SKManagedStream input = new(original, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(input);
         if (codec is null) throw new InvalidDataException(Texts.T("media.managed.imageUnsupported"));
         PixelSize source = ImageOrientation.DisplaySize(codec);

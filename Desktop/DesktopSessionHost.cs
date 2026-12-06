@@ -416,8 +416,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token).ConfigureAwait(false);
             // Startup ownership is still held. An interrupted transfer must not be
             // bypassed by restarting the ordinary producer/queue epoch.
-            await ResolveInterruptedTransfersAsync(_startupCancellation.Token).ConfigureAwait(false);
-            await _content.Catalog.EnsureNativeMediaRecoveryClearAsync(_startupCancellation.Token).ConfigureAwait(false);
+            using (_downloadQueue.MeasureVerificationReads())
+            {
+                await ResolveInterruptedTransfersAsync(_startupCancellation.Token).ConfigureAwait(false);
+                await _content.Catalog.EnsureNativeMediaRecoveryClearAsync(_startupCancellation.Token).ConfigureAwait(false);
+            }
             await PrepareStorageRelocationAsync(_profileStartupAdmission
                 ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token).ConfigureAwait(false);
             // Thread marks belong to the readable archive, not plugin/registry readiness. Read only

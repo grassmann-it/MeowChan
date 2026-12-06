@@ -13,7 +13,6 @@ namespace MeowChan.Desktop;
 internal sealed partial class DesktopSessionHost
 {
     private PerformanceMonitorHub? _performanceMonitor;
-    private DateTimeOffset? _performanceProcessStartUtc;
     private long _performanceObservedPeakRssBytes;
 
     internal PerformanceMonitorHub PerformanceMonitor =>
@@ -38,9 +37,7 @@ internal sealed partial class DesktopSessionHost
 
     private PerformanceProbeReading CapturePerformanceProbeReading()
     {
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        DateTimeOffset processStartUtc = _performanceProcessStartUtc ??= ReadProcessStartUtc();
-        TimeSpan uptime = now >= processStartUtc ? now - processStartUtc : TimeSpan.Zero;
+        (DateTimeOffset now, TimeSpan uptime) = Program.PerformanceClock.Read();
         (int active, int pending, int waiting) = _downloadQueue.GetCapacitySnapshot();
         (_, long finishedDownloads) = _downloadQueue.GetMemoryTrimProgress();
         long receivedBytes = _downloadQueue.ReceivedMediaBytes;

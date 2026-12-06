@@ -72,6 +72,14 @@ internal sealed class GalleryDiskReadStream : Stream
         return reader.ReadToEnd();
     }
 
+    internal static string ReadAllText(string path)
+    {
+        using FileStream file = File.OpenRead(path);
+        using StreamReader reader = new(file, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        try { return reader.ReadToEnd(); }
+        finally { Count(file.Position); }
+    }
+
     public override bool CanRead => _inner.CanRead;
     public override bool CanSeek => _inner.CanSeek;
     public override bool CanWrite => false;

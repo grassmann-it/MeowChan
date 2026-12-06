@@ -132,6 +132,19 @@ internal static class GalleryImageDecoder
         GalleryDecodeRequest request, bool background, CancellationToken cancellationToken,
         Config.MediaDecoderOptions limits, int? previewMaximumPixels = null, Action? verified = null) => Task.Run(async () =>
     {
+        if (background && previewMaximumPixels.HasValue && IntegrityReadMeter.ReadLimit != null)
+        {
+            // Verify and buffer before the codec gate so a budget wait cannot block the shown image.
+            if (entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
+            if (entry.Manifest.FindById(entry.Asset.AssetId) != entry.Asset)
+                throw new InvalidDataException("The requested original does not belong to this manifest.");
+            using Stream input = await entry.Manifest.OpenBufferedVerifiedReadAsync(entry.Asset.AssetId,
+                MaximumBytes, cancellationToken).ConfigureAwait(false);
+            await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
+            try { return DecodeVerified(input, entry, request, limits, previewMaximumPixels, cancellationToken); }
+            finally { Gate.Release(); }
+        }
+
         await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
         try
         {

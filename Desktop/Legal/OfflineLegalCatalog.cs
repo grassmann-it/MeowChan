@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop.Legal;
 
@@ -44,7 +45,7 @@ public sealed class OfflineLegalCatalog
         {
             // Git checkouts and Windows packages can use CRLF. Section boundaries
             // are Markdown lines, independent of the host's newline convention.
-            string notices = File.ReadAllText(Path.Combine(directory, "THIRD-PARTY-NOTICES.md"))
+            string notices = GalleryDiskReadStream.ReadAllText(Path.Combine(directory, "THIRD-PARTY-NOTICES.md"))
                 .ReplaceLineEndings("\n");
             var entries = new List<Entry>();
             string ownLicense = ReadOptional(directory, "LICENSE");
@@ -141,7 +142,7 @@ public sealed class OfflineLegalCatalog
     private static string ReadOptional(string root, string relative)
     {
         string path = Path.Combine(root, relative);
-        return File.Exists(path) ? File.ReadAllText(path) : $"Local document missing: {relative}";
+        return File.Exists(path) ? GalleryDiskReadStream.ReadAllText(path) : $"Local document missing: {relative}";
     }
 
     private static LoadError? AddLinuxRuntime(List<Entry> entries, string directory)
@@ -156,7 +157,7 @@ public sealed class OfflineLegalCatalog
                 "This local build has no Linux package mode file. Bundled native components cannot be inferred.\n\n" + guidance));
             return null;
         }
-        using JsonDocument mode = JsonDocument.Parse(File.ReadAllText(modePath));
+        using JsonDocument mode = JsonDocument.Parse(GalleryDiskReadStream.ReadAllText(modePath));
         string? value = mode.RootElement.TryGetProperty("Mode", out JsonElement property) ? property.GetString() : null;
         if (value == "system")
         {
@@ -182,7 +183,7 @@ public sealed class OfflineLegalCatalog
             return null;
         }
 
-        string inventoryText = File.ReadAllText(inventoryPath);
+        string inventoryText = GalleryDiskReadStream.ReadAllText(inventoryPath);
         using JsonDocument inventory = JsonDocument.Parse(inventoryText);
         if (inventory.RootElement.ValueKind != JsonValueKind.Object)
             return new LoadError("about.licenseIncompleteLinuxInventory");
@@ -220,7 +221,7 @@ public sealed class OfflineLegalCatalog
             if (file.LinkTarget != null || file.Length > maxFileBytes || (total += file.Length) > maxTotalBytes)
                 throw new InvalidDataException("Linux license inventory is not a bounded set of regular local files.");
             string relative = Path.GetRelativePath(licensesRoot, path).Replace('\\', '/');
-            content.Add(relative, File.ReadAllText(path));
+            content.Add(relative, GalleryDiskReadStream.ReadAllText(path));
         }
         if (inventory.RootElement.TryGetProperty("packages", out JsonElement packages))
         {

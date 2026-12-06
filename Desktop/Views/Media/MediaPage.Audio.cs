@@ -147,13 +147,15 @@ public sealed partial class MediaPage
         {
             if (checkBoundary) snapshot = SoundProbeSnapshot(snapshot, readProfile, readCatalog);
             scan.Token.ThrowIfCancellationRequested();
+            using IntegrityReadMeter.Scope? readBudget = MeasureBackgroundReads?.Invoke();
             // The stored results are one small read and are shown at once; only opening the video files waits for the first previews.
-            if (current.Count == 0 && cachePath != null && MediaAudioCache.Load(cachePath) is { } stored) { current = stored; Post(stored, null); }
+            if (current.Count == 0 && cachePath != null
+                && await MediaAudioCache.LoadAsync(cachePath, scan.Token).ConfigureAwait(false) is { } stored)
+            { current = stored; Post(stored, null); }
             MediaAudioCacheLimits? limits = AudioCacheLimits?.Invoke();
             scan.Token.ThrowIfCancellationRequested();
             bool waited = false;
             RecentManifestViews manifests = new(_manifests);
-            using IntegrityReadMeter.Scope? readBudget = MeasureBackgroundReads?.Invoke();
             MediaAudioMap result = await MediaLibraryAudioScanner.ScanAsync(snapshot, current, async (entry, token) =>
             {
                 if (!waited) { waited = true; await WaitForFirstThumbnailWaveAsync(token).ConfigureAwait(false); }

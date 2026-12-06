@@ -7224,7 +7224,7 @@
     "perf.disk.unavailable": "No disponible",
     "perf.disk.source.storage": "Contador de disco del sistema operativo; puede omitir lecturas de la caché.",
     "perf.disk.source.transfer": "Contador de lectura del sistema operativo; puede incluir E/S ajena al disco.",
-    "perf.disk.diagnostic": "El volumen de lecturas sin atribuir se mantiene alto. La reproducción o el acceso a la base de datos pueden contribuir.",
+    "perf.disk.diagnostic": "El volumen de lecturas sin atribuir se mantiene alto. La reproducción nativa o las operaciones de E/S de la base de datos pueden contribuir.",
     "perf.settings.unattributedRead": "Umbral de aviso de lecturas sin atribuir (MiB/min)",
     "perf.settings.unattributedRead.hint": "Muestra una nota en el diagnóstico de rendimiento tras dos minutos consecutivos en el umbral o por encima.",
     "perf.disk.write": "Escritura / min",

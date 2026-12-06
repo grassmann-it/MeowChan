@@ -80,6 +80,19 @@ public sealed class PerformancePageTests
         Assert.Equal(Texts.T("perf.recheck.budgetUnlimited"), page.FindControl<TextBlock>("RecheckBudgetValue")!.Text);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProcessReadRatesAreDashesUntilTheFirstInterval(bool hasBaseline) => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        page.Apply(new PerformanceMonitorSnapshot { HasBaseline = hasBaseline, Mode = PerformanceMonitorMode.Visible });
+        Assert.Equal(Texts.T("perf.disk.process", "—"), page.FindControl<TextBlock>("ProcessDiskReadText")!.Text);
+        Assert.Equal(Texts.T("perf.disk.unattributed", "—"), page.FindControl<TextBlock>("UnattributedDiskReadText")!.Text);
+        Assert.False(page.FindControl<TextBlock>("ProcessDiskReadSourceText")!.IsVisible);
+    });
+
     [Fact]
     public void ThemeSwitchBetweenLightAndDarkUpdatesSparklinePensAndKeepsDynamicBrushes() => Run(() =>
     {
@@ -119,6 +132,7 @@ public sealed class PerformancePageTests
             new PerformanceMonitorOptions { SampleIntervalMs = 2000, HistorySamples = 60, ExportMinutes = 10 },
             activateGlobalCounters: false);
         using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        clock.Advance(TimeSpan.Zero);
 
         for (int i = 0; i < 32; i++)
         {

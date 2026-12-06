@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using Avalonia;
 using MeowChan.Archive;
+using MeowChan.Storage;
 using MeowChan.Http;
 using SkiaSharp;
 
@@ -224,8 +225,10 @@ internal static class ReaderPreviewHeaderProbe
             using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 16 * 1024, FileOptions.RandomAccess);
             if (file.Length != expectedLength) return null;
             using HeaderWindowStream window = new(file, ReaderPreviewReservation.HeaderReadCeilingBytes);
-            using SKManagedStream managed = new(window, disposeManagedStream: false);
+            using BudgetedMediaReadStream? budgeted = BudgetedMediaReadStream.ForVerification(window, token, nativeCallbacks: true);
+            using SKManagedStream managed = new((Stream?)budgeted ?? window, disposeManagedStream: false);
             using SKCodec? codec = SKCodec.Create(managed);
+            budgeted?.CheckRead();
             if (codec == null) return null;
             PixelSize shown = ImageOrientation.DisplaySize(codec);
             return MediaSlotGeometry.AspectOf(shown.Width, shown.Height);

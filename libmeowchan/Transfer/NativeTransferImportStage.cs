@@ -246,6 +246,7 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
             if (!destination.CanWrite) throw new ArgumentException("An unpublished writable stream is required.", nameof(destination));
             _file.Position = entry.DataOffset;
             SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+            var limit = MeowChan.Storage.IntegrityReadMeter.ReadLimit;
             using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using IncrementalHash md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
             using IncrementalHash sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
@@ -259,6 +260,8 @@ internal sealed class NativeTransferImportStage : IAsyncDisposable
                 int count = await _file.ReadAsync(buffer.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
                 if (count == 0) throw new InvalidDataException("The staged payload is truncated.");
                 Interlocked.Add(ref counters.DiskRead, count);
+                MeowChan.Storage.IntegrityReadMeter.Add(count);
+                if (limit != null) await limit.ThrottleAsync(count, cancellationToken).ConfigureAwait(false);
                 hash.AppendData(buffer, 0, count); md5.AppendData(buffer, 0, count); sha1.AppendData(buffer, 0, count);
                 crc.Add(buffer.AsSpan(0, count));
                 await destination.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
