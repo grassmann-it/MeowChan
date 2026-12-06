@@ -387,7 +387,7 @@ public sealed class ViewerBackdropEffectsTests
             Grid backdrop = ByName<Grid>(viewer, "GalleryBlurredBackdrop");
             Image backdropImage = ByName<Image>(viewer, "GalleryBlurredBackdropImage");
             Assert.True(backdrop.IsVisible);
-            int hitsBefore = cache.Hits;
+            long hitsBefore = cache.Hits;
 
             released = false;
             rotate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); // back to the warm 0-degree entry

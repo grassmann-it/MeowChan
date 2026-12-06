@@ -35,7 +35,7 @@ internal static class NativeTransferPreviewLifecycleChecks
 
     private static async Task CompletedInventorySurvivesReselectionAsync(MainWindow owner)
     {
-        using Fixture fixture = await Fixture.CreateAsync();
+        await using Fixture fixture = await Fixture.CreateAsync();
         string replacement = fixture.Source + ".replacement.zip";
         string missing = fixture.Source + ".missing.zip";
         TaskCompletionSource<string?> picker = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -58,7 +58,7 @@ internal static class NativeTransferPreviewLifecycleChecks
             File.WriteAllText(Path.Combine(directory, "retained.marker"), "synthetic cleanup blocker");
         };
 
-        NativeTransferPreviewDialog dialog = new(fixture.Session, selections.Dequeue, key => key switch
+        NativeTransferPreviewDialog dialog = fixture.CreateDialog(selections.Dequeue, key => key switch
         {
             "transfer.preview.source" => "{0}",
             "transfer.preview.thread" => "{2}",
@@ -128,7 +128,7 @@ internal static class NativeTransferPreviewLifecycleChecks
 
     private static async Task CancelOrCloseRejectsLatePickerAsync(MainWindow owner, bool closeWhilePending)
     {
-        using Fixture fixture = await Fixture.CreateAsync();
+        await using Fixture fixture = await Fixture.CreateAsync();
         TaskCompletionSource pickerEntered = Signal();
         TaskCompletionSource releasePicker = Signal();
         TaskCompletionSource pickerReturned = Signal();
@@ -142,7 +142,7 @@ internal static class NativeTransferPreviewLifecycleChecks
         }
 
         int labels = 0;
-        NativeTransferPreviewDialog dialog = new(fixture.Session, Picker, key => { ++labels; return key; });
+        NativeTransferPreviewDialog dialog = fixture.CreateDialog(Picker, key => { ++labels; return key; });
         Require(dialog.IsLanguageSubscribedForTests, "The live dialog never subscribed to Texts.Changed.");
         Task shown = dialog.ShowDialog(owner);
         Task? choosing = null;
@@ -385,38 +385,59 @@ internal static class NativeTransferPreviewLifecycleChecks
         }
     }
 
-    private sealed class Fixture : IDisposable
+    private sealed class Fixture : IAsyncDisposable
     {
         internal string Work { get; }
         internal string Source { get; }
-        internal NativeTransferPreviewSession Session { get; }
+        // The tests inspect the session after handing ownership to the dialog.
+        internal NativeTransferPreviewSession Session => _session;
+        private readonly NativeTransferPreviewSession _session;
+        private bool _dialogOwnsSession;
 
-        private Fixture(string work, string source, NativeTransferPreviewSession session)
-        { Work = work; Source = source; Session = session; }
+        private Fixture(string work, string source)
+        {
+            Work = work;
+            Source = source;
+            _session = new NativeTransferPreviewSession(work);
+        }
 
         internal static async Task<Fixture> CreateAsync()
         {
             string work = ArchivePage.CreateTransferPreviewWorkDirectory();
+            string source = Path.Combine(TemporaryWorkspacePaths.TempRoot,
+                "meowchan-transfer-preview-smoke-" + Guid.NewGuid().ToString("N") + ".zip");
             try
             {
-                string source = Path.Combine(TemporaryWorkspacePaths.TempRoot,
-                    "meowchan-transfer-preview-smoke-" + Guid.NewGuid().ToString("N") + ".zip");
                 await WriteSyntheticPackageAsync(source);
-                return new Fixture(work, source, new NativeTransferPreviewSession(work));
+                return new Fixture(work, source);
             }
             catch
             {
+                try { File.Delete(source); } catch { }
                 try { Directory.Delete(work, recursive: false); } catch { }
                 throw;
             }
         }
 
-        public void Dispose()
+        internal NativeTransferPreviewDialog CreateDialog(Func<Task<string?>> chooseFile, Func<string, string> label)
         {
-            // The dialog is the sole session owner after construction. Never call
-            // Session.DisposeAsync here; the terminal assertions above cover ownership.
-            try { File.Delete(Source); } catch { }
-            try { Directory.Delete(Work, recursive: false); } catch { }
+            if (_dialogOwnsSession) throw new InvalidOperationException("The dialog already owns the session.");
+            NativeTransferPreviewDialog dialog = new(_session, chooseFile, label);
+            _dialogOwnsSession = true;
+            return dialog;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                if (!_dialogOwnsSession) await _session.DisposeAsync();
+            }
+            finally
+            {
+                try { File.Delete(Source); } catch { }
+                try { Directory.Delete(Work, recursive: false); } catch { }
+            }
         }
     }
 

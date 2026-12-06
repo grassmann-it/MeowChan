@@ -123,7 +123,7 @@ internal sealed partial class GalleryViewer
         }
         _effectsEnvironment = EffectsEnvironment.ReadCurrent();
         _effectsEnvironmentRead = true;
-        if (this.GetVisualRoot() != null) SubscribeBlurredBackdropColorValues();
+        if (this.IsAttachedToVisualTree()) SubscribeBlurredBackdropColorValues();
         RefreshBlurredBackdropForCurrentMedia();
     }
 

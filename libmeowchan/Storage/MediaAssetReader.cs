@@ -242,13 +242,18 @@ public sealed class MediaAssetSnapshot
     private FileStream OpenAssetForVerification(string path, ProfileDirectoryIdentity? directoryIdentity, bool relative,
         bool buffered, Func<Func<FileStream>, FileStream>? guardedOpen)
     {
-        if (!relative)
-            return guardedOpen == null ? OpenAssetStream(path, directoryIdentity, buffered)
-                : guardedOpen(() => OpenAssetStream(path, directoryIdentity, buffered));
+        if (relative)
+        {
+            using var parent = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(path)!);
+            return guardedOpen!(() => RegularProfileFile.OpenReadRelative(parent, Path.GetFileName(path),
+                allowRecall: false, bufferSize: 1));
+        }
+        if (guardedOpen != null)
+            return guardedOpen(() => OpenAssetStream(path, directoryIdentity, buffered));
 
-        using var parent = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(path)!);
-        return guardedOpen!(() => RegularProfileFile.OpenReadRelative(parent, Path.GetFileName(path),
-            allowRecall: false, bufferSize: 1));
+#pragma warning disable CA2000 // The returned handle is owned by OpenVerifiedReadCoreAsync and passed on only after verification.
+        return OpenAssetStream(path, directoryIdentity, buffered);
+#pragma warning restore CA2000
     }
 
     private async Task VerifyOpenAssetAsync(MediaAssetReference asset, FileStream stream, VerifiedFileMemo? memo,
