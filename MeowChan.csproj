@@ -45,6 +45,7 @@
     <PackageReference Include="Xaml.Behaviors.Interactions.DragAndDrop" Version="12.2.0" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="$(MeowChanAvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Labs.Notifications" Version="$(AvaloniaLabsNotificationsVersion)" />
     <PackageReference Include="Avalonia.Controls.DataGrid" Version="$(AvaloniaDataGridVersion)" />
     <PackageReference Include="Avalonia.Desktop" Version="$(MeowChanAvaloniaVersion)" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="$(MeowChanAvaloniaVersion)" />

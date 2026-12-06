@@ -325,6 +325,7 @@ namespace MeowChan
             LoadQuickTagDraft(config);
             LoadLimitsDraft(config);
             LoadWorkViewSwitchNoticeDraft(config);
+            LoadSystemNotificationsDraft(config);
             LoadShutdownLimitDraft(config);
             LoadBulkRetryDraft(config);
             LoadAdaptiveRecheckDraft(config);
@@ -945,6 +946,7 @@ namespace MeowChan
             AutomaticUpdateChecks = _config.AutomaticUpdateChecks;
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
+            LoadSystemNotificationsDraft(_config);
             LoadShutdownLimitDraft(_config);
             ShowWarningNotifications = _config.ShowWarningNotifications;
             ShowErrorNotifications = _config.ShowErrorNotifications;
@@ -964,6 +966,7 @@ namespace MeowChan
             LoadQuickTagDraft(_config);
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
+            LoadSystemNotificationsDraft(_config);
             LoadShutdownLimitDraft(_config);
             LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
@@ -1131,6 +1134,7 @@ namespace MeowChan
                 RaiseQuickTagTextsChanged();
                 RaiseLimitsTextsChanged();
                 RaiseWorkViewNoticeTextsChanged();
+                RaiseSystemNotificationsTextsChanged();
                 RaiseShutdownLimitTextsChanged();
                 RaiseBulkRetryTextsChanged();
                 RaiseAdaptiveRecheckTextsChanged();
@@ -1374,7 +1378,7 @@ namespace MeowChan
             SetStatusMessage(null);
             try
             {
-                if (!ValidateDestinationSyntax(out string? normalizedPath) || !ValidateNumericDraft() || !ValidateExportFilenameTemplateDraft() || !ValidateGalleryPlaybackDraft() || !ValidateGalleryFrameDirectoryDraft())
+                if (!ValidateDestinationSyntax(out string? normalizedPath) || !ValidateNumericDraft() || !ValidateExportFilenameTemplateDraft() || !ValidateGalleryPlaybackDraft() || !ValidateGalleryFrameDirectoryDraft() || !ValidateSystemNotificationsDraft())
                     return;
 
                 // Reveal before shortcut validation captures focus for its guarded
@@ -1431,6 +1435,7 @@ namespace MeowChan
                 candidate.AutomaticUpdateChecks = AutomaticUpdateChecks;
                 candidate.ShowInformationNotifications = ShowInformationNotifications;
                 ApplyWorkViewSwitchNoticeDraft(candidate);
+                ApplySystemNotificationsDraft(candidate);
                 ApplyShutdownLimitDraft(candidate);
                 ApplyBulkRetryDraft(candidate);
                 candidate.ShowWarningNotifications = ShowWarningNotifications;
@@ -1580,6 +1585,7 @@ namespace MeowChan
             AutomaticUpdateChecks = _config.AutomaticUpdateChecks;
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
+            LoadSystemNotificationsDraft(_config);
             LoadShutdownLimitDraft(_config);
             ShowWarningNotifications = _config.ShowWarningNotifications;
             ShowErrorNotifications = _config.ShowErrorNotifications;
@@ -1599,6 +1605,7 @@ namespace MeowChan
             LoadQuickTagDraft(_config);
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
+            LoadSystemNotificationsDraft(_config);
             LoadShutdownLimitDraft(_config);
             LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);

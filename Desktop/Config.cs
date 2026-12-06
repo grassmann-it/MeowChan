@@ -2181,6 +2181,7 @@ namespace MeowChan
                 throw new InvalidDataException($"Unsupported settings schema version: {SchemaVersion}.");
             if (WorkViewSwitchNoticeSeconds is < WorkViewSwitchNoticeSecondsMinimum or > WorkViewSwitchNoticeSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(WorkViewSwitchNoticeSeconds), "The work-view switch notice duration must be between 0 and 60 seconds.");
+            ValidateSystemNotificationSettings();
             if (ShutdownTimeLimitSeconds is < ShutdownTimeLimitSecondsMinimum or > ShutdownTimeLimitSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ShutdownTimeLimitSeconds), "The shutdown time limit must be between 5 and 600 seconds.");
             if (BulkRetryConfirmTargets is < BulkRetryConfirmTargetsMinimum or > BulkRetryConfirmTargetsMaximum)
@@ -2655,6 +2656,13 @@ namespace MeowChan
                 ShowInformationNotifications = ShowInformationNotifications,
                 ShowWarningNotifications = ShowWarningNotifications,
                 ShowErrorNotifications = ShowErrorNotifications,
+                SystemNotifyDownloads = SystemNotifyDownloads,
+                SystemNotifyImports = SystemNotifyImports,
+                SystemNotifyExports = SystemNotifyExports,
+                SystemNotificationQuietHoursEnabled = SystemNotificationQuietHoursEnabled,
+                SystemNotificationQuietHoursStart = SystemNotificationQuietHoursStart,
+                SystemNotificationQuietHoursEnd = SystemNotificationQuietHoursEnd,
+                SystemNotificationsMaxPerMinute = SystemNotificationsMaxPerMinute,
                 IncludePrereleaseUpdates = IncludePrereleaseUpdates,
                 UpdateIntervalHours = UpdateIntervalHours,
                 UpdateRetryMinutes = UpdateRetryMinutes,
@@ -3076,6 +3084,7 @@ namespace MeowChan
             ShowInformationNotifications = source.ShowInformationNotifications;
             ShowWarningNotifications = source.ShowWarningNotifications;
             ShowErrorNotifications = source.ShowErrorNotifications;
+            CopySystemNotificationSettingsFrom(source);
             IncludePrereleaseUpdates = source.IncludePrereleaseUpdates;
             SetUpdateSchedule(source.GetUpdateSchedule());
             MinimumFreeSpaceGiB = source.MinimumFreeSpaceGiB;
@@ -3425,6 +3434,7 @@ namespace MeowChan
             ShowInformationNotifications = source.ShowInformationNotifications;
             ShowWarningNotifications = source.ShowWarningNotifications;
             ShowErrorNotifications = source.ShowErrorNotifications;
+            CopySystemNotificationSettingsFrom(source);
             IncludePrereleaseUpdates = source.IncludePrereleaseUpdates;
             SetUpdateSchedule(source.GetUpdateSchedule());
             MinimumFreeSpaceGiB = source.MinimumFreeSpaceGiB;
@@ -3981,6 +3991,7 @@ namespace MeowChan
                 // Coerce stored preferences only; edited candidates must pass Validate without coercion.
                 config.WorkViewSwitchNoticeSeconds = Math.Clamp(config.WorkViewSwitchNoticeSeconds,
                     WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum);
+                config.NormalizeLoadedSystemNotificationSettings();
                 config.PluginSourcesPerWorker = Math.Clamp(config.PluginSourcesPerWorker,
                     PluginSourcesPerWorkerMinimum, PluginSourcesPerWorkerMaximum);
                 config.PluginSharedCrashIsolationThreshold = ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold);

@@ -275,6 +275,7 @@ public sealed class OfflineLegalCatalog
             var n when n.StartsWith("Irihi.Ursa", StringComparison.Ordinal) => ["Ursa for Avalonia — MIT"],
             var n when n.StartsWith("Irihi.Avalonia.Shared", StringComparison.Ordinal) => ["Irihi Avalonia Shared — MIT"],
             "Avalonia.Fonts.Inter" => ["Inter fonts — SIL Open Font License 1.1", "Avalonia — MIT"],
+            "Avalonia.Labs.Notifications" => ["Avalonia.Labs.Notifications — MIT"],
             var n when n.StartsWith("Avalonia.Angle", StringComparison.Ordinal) => ["ANGLE Windows native assets — BSD license"],
             var n when n.StartsWith("Avalonia", StringComparison.Ordinal) => ["Avalonia — MIT", "Avalonia — upstream third-party notices"],
             var n when n.StartsWith("HarfBuzzSharp", StringComparison.Ordinal) || n.StartsWith("SkiaSharp", StringComparison.Ordinal)

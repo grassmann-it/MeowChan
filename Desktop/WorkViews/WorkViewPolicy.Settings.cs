@@ -29,6 +29,7 @@ public static partial class WorkViewPolicy
         SettingsGroup("behavior", Direct),
         SettingsGroup("limits", Collapsed),
         SettingsGroup("shortcuts", Collapsed),
+        SettingsGroup("system-notifications", Collapsed),
         // Safety and state (R5): never in a group, never reduced.
         Same("settings.safety.reserve", WorkViewPage.Settings, WorkViewKind.Element, Required, safety: true),
         Same("settings.footer.actions", WorkViewPage.Settings, WorkViewKind.Element, Required, safety: true),

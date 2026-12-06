@@ -3,6 +3,7 @@ using System;
 using Serilog;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Performance;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Persistence;
 using System.IO;
 
@@ -88,7 +89,8 @@ internal static partial class Program
         bool removed;
         try
         {
-            exitCode = BuildAvaloniaApp().AfterSetup(_ => UnhandledErrors.AttachDispatcher())
+            exitCode = SystemNotificationBootstrap.Configure(BuildAvaloniaApp())
+                .AfterSetup(_ => UnhandledErrors.AttachDispatcher())
                 .StartWithClassicDesktopLifetime(args);
         }
         finally
