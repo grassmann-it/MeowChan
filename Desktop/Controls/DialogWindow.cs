@@ -32,11 +32,13 @@ internal static class DialogWindow
     /// <summary>
     /// Rule 2.12 / X5 (polish plan 04.12.2026): whether a dialog offers maximize. Only content that grows with the window (lists,
     /// pictures, workbenches) earns it; a confirmation, a single question or any dialog whose height follows its content (the
-    /// contact sheet, a prompt) only closes. A modeless window keeps it, it is a window of its own. A dialog decides for itself with
+    /// contact sheet, a prompt) only closes. R15: that holds for a modeless window too: a window whose height follows its content has nothing
+    /// to maximize, so it offers no button either (<c>heightToContent</c> wins over modeless). Other modeless windows keep it, they are
+    /// windows of their own. A dialog decides for itself with
     /// <c>maximize</c> (true for a list in a form-size dialog, false for a large dialog with a fixed task such as the first run).
     /// </summary>
     internal static bool OffersMaximize(DialogSize size, bool modal, bool heightToContent) =>
-        !modal || (!heightToContent && size != DialogSize.S);
+        !heightToContent && (!modal || size != DialogSize.S);
 
     internal static async Task<T> ShowActiveDialogAsync<T>(Window window, Window owner)
     {

@@ -155,9 +155,13 @@ public sealed class DialogWindowTests
     {
         Button primary = new() { Name = "Primary" }, first = new() { Name = "First" }, second = new() { Name = "Second" };
         primary.Classes.Add("danger");
-        Assert.Equal(new Control[] { first, second, primary }, DialogFooter.Order(primary, new Control[] { first, primary, second }));
-        Assert.Equal(new Control[] { first }, DialogFooter.Order(null, new Control[] { first }));
-        Assert.Equal(new Control[] { primary }, DialogFooter.Order(primary, null));
+        // Explicit order, so the contract holds on every platform; the defaults and the PrimaryLeft case are in PlatformMannersAndModalShellTests.
+        Assert.Equal(new Control[] { first, second, primary }, DialogFooter.Order(primary, new Control[] { first, primary, second }, DialogButtonOrder.PrimaryRight));
+        Assert.Equal(new Control[] { primary, first, second }, DialogFooter.Order(primary, new Control[] { first, primary, second }, DialogButtonOrder.PrimaryLeft));
+        Assert.Equal(new Control[] { first }, DialogFooter.Order(null, new Control[] { first }, DialogButtonOrder.PrimaryRight));
+        Assert.Equal(new Control[] { first }, DialogFooter.Order(null, new Control[] { first }, DialogButtonOrder.PrimaryLeft));
+        Assert.Equal(new Control[] { primary }, DialogFooter.Order(primary, null, DialogButtonOrder.PrimaryRight));
+        Assert.Equal(new Control[] { primary }, DialogFooter.Order(primary, null, DialogButtonOrder.PrimaryLeft));
 
         Border footer = DialogFooter.Build(primary, new Control[] { first, second });
         Assert.Contains("workspace-dialog-footer", footer.Classes);
