@@ -439,19 +439,23 @@ public sealed class RuntimeProcessTests
     {
         using Workspace workspace = new();
         await using PluginWorkerManager manager = new();
-        TaskCompletionSource<(IPluginWorkerClient Client, PluginWorkerSnapshot Snapshot)> recovered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        manager.ProductionRecoveryChanged += client => recovered.TrySetResult((client, client.Snapshot));
+        TaskCompletionSource<(PluginWorkerClient Client, PluginWorkerSnapshot Snapshot, PluginWorkerRecoveryOutcome Outcome)> recovered =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        manager.ProductionRecoveryChanged += changed => recovered.TrySetResult((changed, changed.Snapshot, changed.RecoveryOutcome));
         await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
         Assert.False(recovered.Task.IsCompleted); // ordinary first start is not a recovery outcome
         int original = Assert.IsType<int>(worker.Snapshot.ProcessId);
         PluginWorkerClient client = Assert.IsType<PluginWorkerClient>(worker);
         DateTimeOffset lastUsed = client.LastUsed;
+        long registration = client.RecoveryOutcome.RegistrationId;
         using Process process = Process.GetProcessById(original);
         process.Kill();
-        var notice = await recovered.Task.WaitAsync(HangGuard);
-        Assert.Same(worker, notice.Client);
-        Assert.Equal("ready", notice.Snapshot.State);
-        Assert.Equal(1L, notice.Snapshot.RecoveryCount);
+        var outcome = await recovered.Task.WaitAsync(HangGuard);
+        Assert.Same(client, outcome.Client);
+        Assert.Equal(new PluginWorkerRecoveryOutcome(registration, 1), outcome.Outcome);
+        Assert.Equal("ready", outcome.Snapshot.State);
+        Assert.Equal(1L, outcome.Snapshot.RecoveryCount);
+        Assert.NotEqual(original, Assert.IsType<int>(outcome.Snapshot.ProcessId));
         await WaitUntilAsync(() => worker.Snapshot is { State: "ready", RecoveryCount: 1 }, HangGuard);
         Assert.NotEqual(original, worker.Snapshot.ProcessId);
         Assert.True(client.LastUsed > lastUsed, "Background recovery must renew the idle interval without a foreground call.");

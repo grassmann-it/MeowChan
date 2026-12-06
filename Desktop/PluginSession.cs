@@ -605,8 +605,9 @@ internal sealed partial class PluginSession : IAsyncDisposable
                 if (!stale) _clients[pluginId] = client;
             }
             if (stale) { await client.DisposeAsync().ConfigureAwait(false); throw new OperationCanceledException("Plugin activation changed.", cancellationToken); }
-            // An exit can race registration immediately after the initial handshake.
-            if (client is PluginWorkerClient worker && worker.HasRecoveryOutcome) OnProductionRecoveryChanged(worker);
+            // A worker can exit immediately after its first handshake, before the session registers it.
+            if (client is PluginWorkerClient worker && worker.RecoveryOutcome is { RecoveryCount: > 0 } or { RequiresIntervention: true })
+                OnProductionRecoveryChanged(worker);
             return client;
         }
         finally { gate.Release(); }

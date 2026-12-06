@@ -1,9 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Plugins;
+using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Runtime;
 
@@ -19,11 +20,33 @@ internal sealed partial class PluginSession
         lock (_state)
         {
             if (_disposed || !_clients.TryGetValue(pluginId, out var registered) || !ReferenceEquals(registered, worker)
-                || !_active.TryGetValue(pluginId, out var activation) || !activation.Enabled || activation.Active is not { } release
-                || worker.Identity.ExecutionRevision != release.ExecutionRevision
-                || worker.Identity.ConfigurationRevision != release.Configuration.Revision) return;
+                || !TryGetCurrentWorkerRelease(pluginId, worker.Identity, out _)) return;
         }
         ProductionRecoveryChanged?.Invoke(this);
+    }
+
+    internal IReadOnlyList<(string PluginId, string Name, PluginWorkerRecoveryOutcome Outcome)> GetProductionRecoveryOutcomes()
+    {
+        lock (_state)
+        {
+            if (_disposed) return [];
+            List<(string, string, PluginWorkerRecoveryOutcome)> outcomes = [];
+            foreach (var (pluginId, client) in _clients)
+            {
+                if (client is PluginWorkerClient worker && TryGetCurrentWorkerRelease(pluginId, worker.Identity, out var release))
+                    outcomes.Add((pluginId, release.Description.Name, worker.RecoveryOutcome));
+            }
+            return outcomes;
+        }
+    }
+
+    // Called with _state held. A matching build alone is insufficient if the activation or configuration changed.
+    private bool TryGetCurrentWorkerRelease(string pluginId, PluginWorkerIdentity identity,
+        [NotNullWhen(true)] out PluginReleaseSnapshot? release)
+    {
+        release = _active.TryGetValue(pluginId, out var activation) && activation.Enabled ? activation.Active : null;
+        return release != null && identity.ExecutionRevision == release.ExecutionRevision
+            && identity.ConfigurationRevision == release.Configuration.Revision;
     }
 
     /// <summary>
@@ -36,17 +59,14 @@ internal sealed partial class PluginSession
         lock (_state)
         {
             if (_disposed) return Array.Empty<PluginProductionWorkerSnapshot>();
-            return _clients.Where(item => _active.TryGetValue(item.Key, out var activation) &&
-                    activation.Enabled && activation.Active != null)
-                .Select(item => new PluginProductionWorkerSnapshot(item.Key, item.Value.Snapshot)
-                {
-                    Name = _active[item.Key].Active!.Description.Name,
-                    RegistrationId = (item.Value as PluginWorkerClient)?.RegistrationId ?? 0
-                })
-                .Where(item => _active[item.PluginId].Active is { } release &&
-                    item.Worker.Identity.ExecutionRevision == release.ExecutionRevision &&
-                    item.Worker.Identity.ConfigurationRevision == release.Configuration.Revision)
-                .ToArray();
+            List<PluginProductionWorkerSnapshot> snapshots = [];
+            foreach (var (pluginId, client) in _clients)
+            {
+                PluginWorkerSnapshot snapshot = client.Snapshot;
+                if (TryGetCurrentWorkerRelease(pluginId, snapshot.Identity, out var release))
+                    snapshots.Add(new(pluginId, snapshot) { Name = release.Description.Name });
+            }
+            return snapshots;
         }
     }
 

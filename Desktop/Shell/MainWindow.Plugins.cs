@@ -9,6 +9,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.Localization;
+using MeowChan.PluginHost.Runtime;
 
 namespace MeowChan;
 
@@ -102,7 +103,7 @@ public partial class MainWindow
     private readonly object _pluginRecoveryGate = new();
     private PluginSession? _pluginRecoverySource;
     private bool _pluginRecoveryPosted;
-    private Dictionary<string, (long Registration, long Restarts, bool Blocked)> _seenPluginRecovery = new(StringComparer.Ordinal);
+    private Dictionary<string, PluginWorkerRecoveryOutcome> _seenPluginRecovery = new(StringComparer.Ordinal);
 
     private void StartPluginRecoveryNotices()
     {
@@ -113,7 +114,7 @@ public partial class MainWindow
             _pluginRecoverySource = plugins;
             plugins.ProductionRecoveryChanged += QueuePluginRecoveryNotices;
         }
-        QueuePluginRecoveryNotices(plugins); // Include outcomes that preceded the restore barrier.
+        QueuePluginRecoveryNotices(plugins); // Include outcomes that preceded session restore.
     }
 
     private void StopPluginRecoveryNotices()
@@ -134,7 +135,7 @@ public partial class MainWindow
             if (_pluginRecoverySource != plugins || _pluginRecoveryPosted) return;
             _pluginRecoveryPosted = true;
         }
-        // Coalesce notifications already pending on the dispatcher, with no periodic wakeup.
+        // Coalesce outcomes already waiting on the dispatcher, including those from a shared process.
         Dispatcher.UIThread.Post(() =>
         {
             lock (_pluginRecoveryGate)
@@ -149,7 +150,7 @@ public partial class MainWindow
     private void ShowPluginRecoveryNotices(PluginSession plugins)
     {
         if (_isClosing) return;
-        var (current, restarted, blocked) = SamplePluginRecovery(plugins.GetProductionWorkerSnapshots(), _seenPluginRecovery);
+        var (current, restarted, blocked) = SamplePluginRecovery(plugins.GetProductionRecoveryOutcomes(), _seenPluginRecovery);
         _seenPluginRecovery = current;
         List<string> lines = [];
         if (blocked.Count > 0) lines.Add(Texts.T("plugins.worker.pausedNotice", string.Join(", ", blocked.Distinct())));
@@ -159,25 +160,23 @@ public partial class MainWindow
                 blocked.Count > 0 ? NotificationType.Warning : NotificationType.Information, operation: "plugins.worker.recovery");
     }
 
-    internal static (Dictionary<string, (long Registration, long Restarts, bool Blocked)> Seen, List<string> Restarted, List<string> Blocked)
-        SamplePluginRecovery(IEnumerable<PluginProductionWorkerSnapshot> snapshots,
-            IReadOnlyDictionary<string, (long Registration, long Restarts, bool Blocked)> seen)
+    internal static (Dictionary<string, PluginWorkerRecoveryOutcome> Seen, List<string> Restarted, List<string> Blocked)
+        SamplePluginRecovery(IEnumerable<(string PluginId, string Name, PluginWorkerRecoveryOutcome Outcome)> outcomes,
+            IReadOnlyDictionary<string, PluginWorkerRecoveryOutcome> seen)
     {
-        Dictionary<string, (long Registration, long Restarts, bool Blocked)> current = new(StringComparer.Ordinal);
+        Dictionary<string, PluginWorkerRecoveryOutcome> current = new(StringComparer.Ordinal);
         List<string> restarted = [], blocked = [];
-        foreach (var item in snapshots)
+        // The outcome was captured on the worker transition. Live process state can already have changed.
+        foreach (var (pluginId, name, outcome) in outcomes)
         {
-            var before = seen.GetValueOrDefault(item.PluginId);
-            if (before.Registration != item.RegistrationId) before = default;
-            bool needsIntervention = item.Worker.State == "intervention-required";
-            bool showRestart = !needsIntervention && item.Worker.ProcessId != null && item.Worker.State != "unavailable"
-                && item.Worker.RecoveryCount > before.Restarts;
-            string name = item.Name ?? item.PluginId;
-            if (needsIntervention && !before.Blocked) blocked.Add(name);
-            if (showRestart) restarted.Add(name);
-            // A temporarily unobservable restart is still pending, not already shown.
-            // Intervention supersedes older successful restarts, even if its warning was already shown.
-            current[item.PluginId] = (item.RegistrationId, needsIntervention || showRestart ? item.Worker.RecoveryCount : before.Restarts, needsIntervention);
+            var before = seen.GetValueOrDefault(pluginId);
+            if (before?.RegistrationId != outcome.RegistrationId) before = null;
+            current[pluginId] = outcome;
+            if (outcome.RequiresIntervention)
+            {
+                if (before?.RequiresIntervention != true) blocked.Add(name);
+            }
+            else if (outcome.RecoveryCount > (before?.RecoveryCount ?? 0)) restarted.Add(name);
         }
         return (current, restarted, blocked);
     }
