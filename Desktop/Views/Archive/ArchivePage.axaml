@@ -137,12 +137,12 @@
                          toggle sits 8 below "Filters and sorting" and 8 above the first card. -->
                     <!-- A-AR: the hits menu and the view selector frame the result toolbar. The former result buttons stay in
                          the toolbar as command/shortcut executors and for saved layouts (the page omits them unless pinned). -->
-                    <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0">
+                    <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                         <Button x:Name="ArchiveResultsMenu" AutomationProperties.AutomationId="ArchiveResultsMenu" Classes="bar-flat"
-                                wv:WorkViewElement.Id="archive.results.menu" Click="OnArchiveResultsMenuClick" />
+                                wv:WorkViewElement.Id="archive.results.menu" Click="OnArchiveResultsMenuClick" Margin="0,8,0,0" />
                         <!-- Primary result actions lead; Columns and the joined List/Table pair dock right.
                              The shared panel owns item/group spacing, including when actions move under More. -->
-                        <desktop:ActionToolBar x:Name="ArchiveResultActions" Grid.Column="1" AutomationProperties.AutomationId="ArchiveResultActions">
+                        <desktop:ActionToolBar x:Name="ArchiveResultActions" Grid.Column="1" AutomationProperties.AutomationId="ArchiveResultActions" Margin="0,8,0,0">
                         <Button x:Name="ArchiveResultsGallery" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="archive.results.gallery" Tag="gallery.results" Classes="localized" ursa:ToolBar.OverflowMode="AsNeeded" />
                         <Button x:Name="ArchiveResultsOpenInMedia" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="archive.results.open-in-media" ursa:ToolBar.OverflowMode="AsNeeded" />
                         <Button x:Name="ArchiveFavoritesOverview" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="archive.results.favorites" Content="Favorites" ursa:ToolBar.OverflowMode="AsNeeded" />
@@ -159,7 +159,7 @@
                         <!-- A-AR: at the 330-dip split the two layout segments become one selector; full width keeps the pair. -->
                         <ComboBox x:Name="ArchiveViewSelector" Grid.Column="2" AutomationProperties.AutomationId="ArchiveViewSelector"
                                   wv:WorkViewElement.Id="archive.results.view" MinWidth="96" IsVisible="False" VerticalAlignment="Center"
-                                  SelectionChanged="OnArchiveViewSelectionChanged" />
+                                  Margin="0,8,0,0" SelectionChanged="OnArchiveViewSelectionChanged" />
                     </Grid>
                 </Grid></ScrollViewer>
                 <!-- P2: local filter surface anchored over the result list. Same controls and
