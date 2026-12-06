@@ -42,7 +42,8 @@ internal static class FailureDiagnostics
             HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } request =>
                 FromProxyTunnel(request, request.StatusCode),
             HttpRequestException request when request.StatusCode != null =>
-                new FailureInfo(FailureKind.Http, request.Message, request.StatusCode),
+                new FailureInfo(FailureKind.Http, request.Message, request.StatusCode)
+                { DiagnosticCode = request.HttpRequestError == HttpRequestError.ProxyTunnelError ? ProxyTunnelCode : null },
             HttpRequestException request => FromHttp(request, request.HttpRequestError),
             HttpIOException io => FromHttp(io, io.HttpRequestError),
             SocketException socket => FromSocket(socket, socket.Message),
@@ -115,6 +116,7 @@ internal static class FailureDiagnostics
         HttpRequestError.HttpProtocolError => "http-protocol",
         HttpRequestError.InvalidResponse => "http-invalid-response",
         HttpRequestError.ResponseEnded => ResponseEndedCode,
+        HttpRequestError.ProxyTunnelError => ProxyTunnelCode,
         _ => null
     };
 

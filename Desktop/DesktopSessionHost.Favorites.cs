@@ -86,6 +86,7 @@ internal sealed partial class DesktopSessionHost
         limits.TagQueueGroups = Config.TagQueueGroupLimit;
         limits.TagQueueGroupNameCharacters = Config.TagQueueGroupNameLimit;
         VideoPosterCache.Configure((long)Config.PosterCacheLimitMiB * 1024 * 1024, Config.PosterCacheFileLimit);
+        global::MeowChan.Config.MediaDecoderOptions.Configure(Config.GetMediaDecoderOptions());
         MediaTileThumbnails.Configure(Config.ThumbnailCacheTiles);
         Controls.MediaBadgeLimits.Configure(Config); // MB1: the thumbnail sizes at which the badges collapse or hide, and the corner capacity
         GalleryImageCache.Configure(Config.GalleryImageCacheMiB, Config.GalleryPreloadAhead, Config.GalleryPreloadBehind);

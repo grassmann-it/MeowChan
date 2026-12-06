@@ -434,7 +434,7 @@ public partial class MainWindow
                         if (KnownImageSuffix(entry.Asset.OriginalFileName ?? entry.Asset.Path)) { verified.Add(entry); continue; }
                         try
                         {
-                            if (entry.Asset.Length > GalleryImageDecoder.MaximumBytes) continue;
+                            if (entry.Asset.Length > Config.MediaDecoderOptions.Current.ImageBytes) continue;
                             await using Stream stream = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token);
                             GalleryImageDecoder.Inspect(stream);
                             verified.Add(entry);

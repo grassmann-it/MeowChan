@@ -67,13 +67,14 @@ internal static class GalleryFitTarget
 /// <summary>Only verified manifest handles enter this decoder. No path/filename cache or network access.</summary>
 internal static class GalleryImageDecoder
 {
-    internal const long MaximumBytes = 64L * 1024 * 1024;
+    internal const long MaximumBytes = Config.GalleryImageFileMiBDefault * 1048576L; // fixed for sidebar previews
+    private static readonly object UserVisibleLimit = new();
     // A canceled waiter leaves immediately; a noncancelable codec holds just this single worker.
     private static readonly SemaphoreSlim Gate = new(1, 1);
     internal static Action<GalleryDecodeRequest>? DecodeStarted { get; set; }
 
     internal static GalleryImageInfo Inspect(Stream stream, long maximumPixels = ImageOrientation.MaximumPixels, bool preview = false,
-        bool inspectApng = false, CancellationToken token = default)
+        bool inspectApng = false, CancellationToken token = default, int? configuredMegapixels = null)
     {
         using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(stream);
         Stream input = metered ?? stream;
@@ -87,7 +88,8 @@ internal static class GalleryImageDecoder
         if ((long)shown.Width * shown.Height > maximumPixels)
         {
             if (preview) throw new GalleryPreviewTooLargeException();
-            throw new InvalidDataException(Localization.Texts.T("gallery.image.error.pixelLimit"));
+            throw configuredMegapixels is { } megapixels ? PixelLimit(megapixels)
+                : new InvalidDataException(Localization.Texts.T("gallery.image.error.pixelLimit"));
         }
         if (apng && codec.EncodedFormat == SKEncodedImageFormat.Png) return new(shown.Width, shown.Height, "APNG", StillFrame: true);
         return new(shown.Width, shown.Height, codec.EncodedFormat.ToString(),
@@ -98,15 +100,19 @@ internal static class GalleryImageDecoder
     private static int _foregroundWaiting;
 
     internal static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeAsync(GalleryEntry entry,
-        GalleryDecodeRequest request, CancellationToken cancellationToken) => DecodeCoreAsync(entry, request, background: false, cancellationToken);
+        GalleryDecodeRequest request, CancellationToken cancellationToken) => DecodeAsync(entry, request, cancellationToken, Config.MediaDecoderOptions.Current);
+
+    internal static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeAsync(GalleryEntry entry,
+        GalleryDecodeRequest request, CancellationToken cancellationToken, Config.MediaDecoderOptions limits) =>
+        DecodeCoreAsync(entry, request, background: false, cancellationToken, limits);
 
     internal static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodePreviewAsync(GalleryEntry entry,
         GalleryDecodeRequest request, int maximumPixels, Action verified, CancellationToken cancellationToken) =>
-        DecodeCoreAsync(entry, request, background: false, cancellationToken, maximumPixels, verified);
+        DecodeCoreAsync(entry, request, background: false, cancellationToken, Config.MediaDecoderOptions.Default, maximumPixels, verified);
 
     internal static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeBackgroundPreviewAsync(GalleryEntry entry,
         GalleryDecodeRequest request, int maximumPixels, CancellationToken cancellationToken) =>
-        DecodeCoreAsync(entry, request, background: true, cancellationToken, maximumPixels);
+        DecodeCoreAsync(entry, request, background: true, cancellationToken, Config.MediaDecoderOptions.Default, maximumPixels);
 
     /// <summary>
     /// A decode for the preloader: it starts only while no decode of the shown image is waiting, does not report to
@@ -115,36 +121,52 @@ internal static class GalleryImageDecoder
     internal static async Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeBackgroundAsync(GalleryEntry entry,
         Stream verifiedSource, GalleryDecodeRequest request, CancellationToken cancellationToken)
     {
+        Config.MediaDecoderOptions limits = Config.MediaDecoderOptions.Current;
+        RequireImageLength(entry, limits);
         await EnterGateAsync(entry, background: true, cancellationToken).ConfigureAwait(false);
-        try { return DecodeVerified(verifiedSource, entry, request, null, cancellationToken); }
+        try { return DecodeVerified(verifiedSource, entry, request, limits, null, cancellationToken); }
         finally { Gate.Release(); }
     }
 
     private static Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeCoreAsync(GalleryEntry entry,
         GalleryDecodeRequest request, bool background, CancellationToken cancellationToken,
-        int? previewMaximumPixels = null, Action? verified = null) => Task.Run(async () =>
+        Config.MediaDecoderOptions limits, int? previewMaximumPixels = null, Action? verified = null) => Task.Run(async () =>
     {
         await EnterGateAsync(entry, background, cancellationToken).ConfigureAwait(false);
         try
         {
             if (!background) DecodeStarted?.Invoke(request);
-            if (!previewMaximumPixels.HasValue) RequireImageLength(entry);
+            if (!previewMaximumPixels.HasValue) RequireImageLength(entry, limits);
             await using Stream raw = await (previewMaximumPixels.HasValue
                 ? GallerySidebarOriginal.OpenAsync(entry, cancellationToken)
                 : entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, cancellationToken)).ConfigureAwait(false);
             using GalleryDiskReadStream? metered = GalleryDiskReadStream.TryWrapFile(raw);
             verified?.Invoke();
-            if (entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
-            return DecodeVerified(metered ?? raw, entry, request, previewMaximumPixels, cancellationToken);
+            if (previewMaximumPixels.HasValue && entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
+            return DecodeVerified(metered ?? raw, entry, request, limits, previewMaximumPixels, cancellationToken);
         }
         finally { Gate.Release(); }
     }, cancellationToken);
 
-    private static void RequireImageLength(GalleryEntry entry)
+    internal static void RequireImageLength(GalleryEntry entry, Config.MediaDecoderOptions limits)
     {
-        if (entry.Asset.Length > MaximumBytes)
-            throw new InvalidDataException(Localization.Texts.T("gallery.image.error.fileLimit"));
+        if (entry.Asset.Length > limits.ImageBytes)
+            throw LimitError("gallery.image.error.configuredFileLimit", limits.ImageMiB);
     }
+
+    internal static InvalidDataException PixelLimit(int megapixels) =>
+        LimitError("gallery.image.error.configuredPixelLimit", megapixels);
+
+    // Preserve InvalidDataException for existing decoder callers. The viewer only shows details inline for
+    // errors created here from a localized template and a configured number, not arbitrary codec errors.
+    internal static InvalidDataException LimitError(string key, int value)
+    {
+        InvalidDataException error = new(Localization.Texts.T(key, value));
+        error.Data[UserVisibleLimit] = true;
+        return error;
+    }
+
+    internal static bool IsLimitError(Exception error) => error is InvalidDataException && error.Data.Contains(UserVisibleLimit);
 
     private static async Task EnterGateAsync(GalleryEntry entry, bool background, CancellationToken cancellationToken)
     {
@@ -162,13 +184,13 @@ internal static class GalleryImageDecoder
     }
 
     private static (Bitmap Bitmap, GalleryImageInfo Info) DecodeVerified(Stream stream, GalleryEntry entry,
-        GalleryDecodeRequest request, int? previewMaximumPixels, CancellationToken cancellationToken)
+        GalleryDecodeRequest request, Config.MediaDecoderOptions limits, int? previewMaximumPixels, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         GalleryImageInfo info;
         using (PerformanceDiagnostics.Measure("gallery.decoder.inspect", asset: entry.Asset.AssetId))
-            info = Inspect(stream, previewMaximumPixels ?? ImageOrientation.MaximumPixels, preview: previewMaximumPixels.HasValue,
-                inspectApng: !previewMaximumPixels.HasValue, token: cancellationToken);
+            info = Inspect(stream, (long?)previewMaximumPixels ?? limits.ImagePixels, preview: previewMaximumPixels.HasValue,
+                inspectApng: !previewMaximumPixels.HasValue, token: cancellationToken, configuredMegapixels: limits.ImageMP);
         cancellationToken.ThrowIfCancellationRequested();
         stream.Position = 0;
         PixelSize target = request is GalleryDecodeRequest.Fit fit
@@ -176,7 +198,8 @@ internal static class GalleryImageDecoder
         Bitmap bitmap;
         using (PerformanceDiagnostics.Measure(request is GalleryDecodeRequest.Original
             ? "gallery.decoder.original" : "gallery.decoder.fit", asset: entry.Asset.AssetId))
-            bitmap = request is GalleryDecodeRequest.Original ? ImageOrientation.DecodeOriginal(stream) : DecodeFit(stream, target);
+            bitmap = request is GalleryDecodeRequest.Original
+                ? ImageOrientation.DecodeOriginal(stream, limits.ImagePixels) : DecodeFit(stream, target, limits.ImagePixels);
         PerformanceDiagnostics.Record("gallery.decoder.pixels", "decoded", asset: entry.Asset.AssetId,
             value: (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height);
         if (cancellationToken.IsCancellationRequested) { bitmap.Dispose(); cancellationToken.ThrowIfCancellationRequested(); }
@@ -187,11 +210,13 @@ internal static class GalleryImageDecoder
     // to zero on very thin images. Explicit dimensions keep the published Fit
     // buffer and adequacy checks on the same rounded target. Codecs without
     // native scaling (such as PNG) still need a source-sized temporary buffer.
-    internal static Bitmap DecodeFit(Stream stream, PixelSize target)
+    internal static Bitmap DecodeFit(Stream stream, PixelSize target) => DecodeFit(stream, target, ImageOrientation.MaximumPixels);
+
+    private static Bitmap DecodeFit(Stream stream, PixelSize target, long maximumPixels)
     {
         using SKManagedStream managed = new(stream, disposeManagedStream: false);
         using SKCodec codec = ImageOrientation.OpenCodec(managed);
-        return ImageOrientation.DecodeScaled(codec, target); // target is the displayed size; a rotated photo is moved upright
+        return ImageOrientation.DecodeScaled(codec, target, maximumPixels); // target is displayed size; a rotated photo is moved upright
     }
 
 }

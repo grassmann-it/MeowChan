@@ -18,7 +18,7 @@ namespace MeowChan;
 public partial class SettingsEditor
 {
     private sealed record LimitRow(SettingsNumberInput Input, TextBlock Label, TextBlock Hint, TextBlock Tooltip, TextBlock Error,
-        string Key, int Default, int Minimum, int Maximum, Func<Config, int> Read, Action<Config, int> Write, string UnitKey, SettingsResetScope GroupScope);
+        string Key, string HintKey, int Default, int Minimum, int Maximum, Func<Config, int> Read, Action<Config, int> Write, string UnitKey, SettingsResetScope GroupScope);
     private readonly List<LimitRow> _catalogLimitRows = [];
     private sealed record ToggleRow(ToggleSwitch Input, TextBlock Label, TextBlock Hint, TextBlock Tooltip, string Key, bool Default,
         Func<Config, bool> Read, Action<Config, bool> Write, SettingsResetScope GroupScope);
@@ -47,6 +47,30 @@ public partial class SettingsEditor
             Config.DownloadLaterRetryMinutesDefault, Config.DownloadRetryMinutesMinimum, Config.DownloadRetryMinutesMaximum,
             config => config.DownloadLaterRetryMinutes, (config, value) => config.DownloadLaterRetryMinutes = value,
             "settings.unitMinutes", host: SettingsDownloadsPerformanceBody, scope: SettingsResetScope.DownloadsPerformance);
+        AddCatalogLimitRow(nameof(Config.GalleryImageFileMiB), "budgets.galleryImageFileMiB",
+            Config.GalleryImageFileMiBDefault, Config.GalleryImageFileMiBMinimum, Config.GalleryImageFileMiBMaximum,
+            config => config.GalleryImageFileMiB, (config, value) => config.GalleryImageFileMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews, hintKey: "budgets.mediaDecoderLimitHint");
+        AddCatalogLimitRow(nameof(Config.GalleryImageMegapixels), "budgets.galleryImageMegapixels",
+            Config.GalleryImageMegapixelsDefault, Config.GalleryImageMegapixelsMinimum, Config.GalleryImageMegapixelsMaximum,
+            config => config.GalleryImageMegapixels, (config, value) => config.GalleryImageMegapixels = value,
+            "settings.unitMegapixels", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews, hintKey: "budgets.mediaDecoderLimitHint");
+        AddCatalogLimitRow(nameof(Config.GalleryAnimationFileMiB), "budgets.galleryAnimationFileMiB",
+            Config.GalleryAnimationFileMiBDefault, Config.GalleryAnimationFileMiBMinimum, Config.GalleryAnimationFileMiBMaximum,
+            config => config.GalleryAnimationFileMiB, (config, value) => config.GalleryAnimationFileMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews, hintKey: "budgets.mediaDecoderLimitHint");
+        AddCatalogLimitRow(nameof(Config.GalleryAnimationMegapixels), "budgets.galleryAnimationMegapixels",
+            Config.GalleryAnimationMegapixelsDefault, Config.GalleryAnimationMegapixelsMinimum, Config.GalleryAnimationMegapixelsMaximum,
+            config => config.GalleryAnimationMegapixels, (config, value) => config.GalleryAnimationMegapixels = value,
+            "settings.unitMegapixels", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews, hintKey: "budgets.mediaDecoderLimitHint");
+        AddCatalogLimitRow(nameof(Config.GalleryAnimationFrames), "budgets.galleryAnimationFrames",
+            Config.GalleryAnimationFramesDefault, Config.GalleryAnimationFramesMinimum, Config.GalleryAnimationFramesMaximum,
+            config => config.GalleryAnimationFrames, (config, value) => config.GalleryAnimationFrames = value,
+            host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews, hintKey: "budgets.mediaDecoderLimitHint");
+        AddCatalogLimitRow(nameof(Config.VideoPreviewFileMiB), "budgets.videoPreviewFileMiB",
+            Config.VideoPreviewFileMiBDefault, Config.VideoPreviewFileMiBMinimum, Config.VideoPreviewFileMiBMaximum,
+            config => config.VideoPreviewFileMiB, (config, value) => config.VideoPreviewFileMiB = value,
+            "settings.unitMiB", host: LimitsMediaDecoderRows, scope: SettingsResetScope.LimitsPreviews, hintKey: "budgets.mediaDecoderLimitHint");
         AddCatalogLimitRow(nameof(Config.BoardArchiveCacheLimit), "budgets.boardArchiveCacheLimit",
             Config.BoardArchiveCacheLimitDefault, Config.BoardArchiveCacheLimitMinimum, Config.BoardArchiveCacheLimitMaximum,
             config => config.BoardArchiveCacheLimit, (config, value) => config.BoardArchiveCacheLimit = value,
@@ -229,7 +253,7 @@ public partial class SettingsEditor
 
     private void AddCatalogLimitRow(string name, string key, int defaultValue, int minimum, int maximum,
         Func<Config, int> read, Action<Config, int> write, string unitKey = "settings.unitCount",
-        Control? before = null, Panel? host = null, SettingsResetScope? scope = null)
+        Control? before = null, Panel? host = null, SettingsResetScope? scope = null, string? hintKey = null)
     {
         SettingsNumberInput input = new() { Name = name + "Input", Minimum = minimum, Maximum = maximum };
         input.PropertyChanged += (_, change) =>
@@ -263,7 +287,7 @@ public partial class SettingsEditor
         else (host ?? SettingsBackgroundPolicyBody).Children.Add(row);
         SettingsResetScope groupScope = scope ?? (before == FolderSourceBackgroundHashingRow
             ? SettingsResetScope.LimitsFolderSources : SettingsResetScope.LimitsBackgroundPolicy);
-        _catalogLimitRows.Add(new(input, label, hint, tooltip, error, key, defaultValue, minimum, maximum, read, write, unitKey, groupScope));
+        _catalogLimitRows.Add(new(input, label, hint, tooltip, error, key, hintKey ?? key + "Hint", defaultValue, minimum, maximum, read, write, unitKey, groupScope));
     }
 
     private void ResetCatalogRows(SettingsResetScope scope, Config config)
@@ -282,7 +306,7 @@ public partial class SettingsEditor
         foreach (LimitRow row in _catalogLimitRows)
         {
             row.Label.Text = Texts.T(row.Key);
-            row.Hint.Text = Texts.T(row.Key + "Hint", row.Default, row.Minimum, row.Maximum);
+            row.Hint.Text = Texts.T(row.HintKey, row.Default, row.Minimum, row.Maximum);
             row.Tooltip.Text = row.Hint.Text;
             AutomationProperties.SetName(row.Input, row.Label.Text);
         }

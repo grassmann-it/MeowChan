@@ -2500,7 +2500,8 @@ reader-group files are bounded at 32, 8 and 16 MiB respectively. The post-filter
 file has a fixed 32 MiB ceiling. Favorites, thread favorites and ratings are read up to 500000 entries and 128 MiB. The
 Danbooru, own-tag and import catalogs are read up to 128 MiB even when the
 configured write limit is lower; the saved media index is read up to 1 GiB.
-A video poster is at most 4 MiB and is generated for videos up to 512 MiB.
+A generated video poster is at most 4 MiB. The source-file limit for posters and
+timeline hover previews is configurable (default: 512 MiB); it does not limit video playback.
 A selected original export (favorites or selection) is bounded at 50000 entries.
 The gallery's image/GIF decoder limits remain separate, as described below.
 
@@ -4022,19 +4023,37 @@ pausierst du die Animation und setzt sie wieder fort. Die Datei bestimmt die
 Anzahl der Wiederholungen. Kann die Animation nicht abgespielt werden, zeigt
 die Galerie ein gültiges Standardbild an, sofern vorhanden.
 
-Other animated image formats retain their still-first-frame fallback. GIF animation
-uses verified originals in the Reader, Media, Tagging and gallery, with limits of
-64 MiB, 16 million source pixels and 1024 frames. A sidebar keeps its still preview
-when playback fails or exceeds the GIF limits. The gallery shows a failure and
-records details in Diagnostics. Image previews above 64 MiB
-or 80 million source pixels are refused by the gallery. Fit decoding is bounded to 16 million pixels; 1:1 may need substantially
-more memory. Corrupt, missing, unsupported or unverifiable files show a reason.
+**Settings → Storage and limits → Previews** has separate limits for the gallery
+and local playback. The sizes refer to verified source files, not to the size of
+the decoded bitmap or cache. Other animated image formats retain their
+still-first-frame fallback; a sidebar keeps its still preview if playback fails.
+
+| Decoder limit | Default | Range |
+| --- | ---: | ---: |
+| Gallery image file size (MiB) | 64 | 1–256 |
+| Gallery image source resolution (MP) | 80 | 1–120 |
+| Local animation file size (MiB) | 64 | 1–128 |
+| Local animation canvas (MP) | 16 | 1–24 |
+| Local animation frame count | 1024 | 1–2048 |
+| Video source size for posters and timeline previews (MiB) | 512 | 1–2048 |
+
+Fit decoding still caps its output at 16 million pixels. The decoder can need
+substantially more memory, especially at 1:1 or with higher source limits.
+Corrupt, missing, unsupported or unverifiable files show a reason.
 The verified originals remain on disk even when preview is unavailable. These
 viewer limits are separate from download rules and do not cap total archive size.
 For the Reader, Media and Tagging sidebars, the profile setting
 `SidebarPreviewMaximumPixels` defaults to 80 million source pixels and accepts
 1 to 80 million. If the sidebar skips the preview because of its size, the
 verified original can still be favorited, rated and tagged where supported.
+
+Die Grenzen für Galeriebilder, lokale Animationen und die Quelldatei von
+Videopostern und Zeitleistenvorschauen findest du unter **Einstellungen →
+Speicher und Grenzen → Vorschauen**. Standardwerte und Einstellbereiche stehen
+in der Tabelle oben. Das angepasste Galeriebild bleibt auf 16 Millionen Pixel
+begrenzt. Höhere Quellgrenzen können mehr Speicher beanspruchen, besonders bei
+1:1-Ansicht. Die Grenzen ändern weder Downloads noch gespeicherte Originale
+oder die Videowiedergabe.
 
 ### Own tags and the shared media menu
 

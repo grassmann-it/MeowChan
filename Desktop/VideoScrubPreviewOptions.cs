@@ -1,7 +1,5 @@
 using System;
 using System.Globalization;
-using System.Linq;
-using MeowChan.Gallery;
 using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
@@ -92,10 +90,7 @@ internal readonly record struct VideoScrubFrameKey(string Sha256, long Length, i
 
     /// <summary>Only a recorded video of this manifest with a well-formed checksum and a supported length has scrub previews.</summary>
     internal static bool IsEligible(MediaAssetSnapshot manifest, MediaAssetReference asset) =>
-        manifest.FindById(asset.AssetId) == asset
-        && SavedMediaTypes.Classify(asset.PreviewFileName) == SavedMediaKind.Video
-        && asset.Length > 0 && asset.Length <= VideoPosterCache.MaximumVideoBytes
-        && asset.Sha256.Length == 64 && asset.Sha256.All(char.IsAsciiHexDigit);
+        VideoPosterCache.IsEligibleSource(manifest, asset, Config.MediaDecoderOptions.Current);
 
     internal static VideoScrubFrameKey For(MediaAssetReference asset, int slot) =>
         new(asset.Sha256.ToLowerInvariant(), asset.Length, VideoScrubSlots.Validate(slot));

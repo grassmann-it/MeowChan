@@ -145,7 +145,7 @@ internal sealed partial class GalleryViewer
     }
 
     internal static string SafeMediaFailureReason(Exception error) =>
-        IsKnownLocalizedDecoderFailure(error.Message) ? error.Message : UserFacingError.Describe(error);
+        GalleryImageDecoder.IsLimitError(error) || IsKnownLocalizedDecoderFailure(error.Message) ? error.Message : UserFacingError.Describe(error);
 
     private static string SafeMediaUnavailableReason(string diagnosis) =>
         string.IsNullOrWhiteSpace(diagnosis) ? Texts.T("gallery.mediaUnavailable")

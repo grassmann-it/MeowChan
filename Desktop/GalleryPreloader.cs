@@ -167,7 +167,7 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
                 try
                 {
                     using Stream verified = await entry.Manifest.OpenBufferedVerifiedReadAsync(entry.Asset.AssetId,
-                        GalleryImageDecoder.MaximumBytes, token).ConfigureAwait(false);
+                        Config.MediaDecoderOptions.Current.ImageBytes, token).ConfigureAwait(false);
                     // The candidate can become invalid or be evicted while verifying. A fallback decode
                     // uses the same verified bytes, not a second pass over the original.
                     if (!validity.IsCurrent()) continue;
@@ -221,7 +221,7 @@ internal static class GalleryPreload
     internal static bool Eligible(GalleryEntry entry) =>
         entry.Kind is SavedMediaKind.Image or SavedMediaKind.Unknown
         && GifFrameDecoder.AnimationFormat(entry) != SKEncodedImageFormat.Gif
-        && entry.Asset.Length <= GalleryImageDecoder.MaximumBytes;
+        && entry.Asset.Length <= Config.MediaDecoderOptions.Current.ImageBytes;
 
     /// <summary>
     /// Positions to preload, nearest first, alternating the directions while both have images left: index+1, index-1, index+2, ...

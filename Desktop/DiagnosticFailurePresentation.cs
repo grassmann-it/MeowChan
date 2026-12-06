@@ -232,6 +232,8 @@ internal static class DiagnosticFailurePresentation
         if (IsProxyTunnel(failure))
             return [Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel")];
         List<Fact> facts = new();
+        if (failure.DiagnosticCode == FailureDiagnostics.ProxyTunnelCode)
+            facts.Add(Of("diagnostics.observed.proxyTunnel", "failure.short.proxyTunnel"));
         if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
             facts.Add(Of("work.responseEnded", "work.responseEnded"));
         // Selection uses Storage as a legacy catch-all, including an unavailable filter host.
