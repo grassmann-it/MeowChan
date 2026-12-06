@@ -1,6 +1,6 @@
-# Sammlungs-Workflow — aktuelle Vorschau
+# Sammlungs-Workflow in MeowChan 1.2.0
 
-**Status:** unveröffentlichter Zwischenstand. Diese Seite beschreibt nur Funktionen, die in der aktuellen Arbeitskopie sichtbar sind. Sie ist keine vollständige Import-/Exportlösung, keine Grabber-Alternative und keine native Plattformabnahme.
+**Stand:** MeowChan 1.2.0. Diese Seite beschreibt Funktionen, die in der Oberfläche nutzbar sind. Sie ist keine vollständige Import-/Exportlösung und keine Grabber-Alternative.
 
 ## Was heute nutzbar ist
 
@@ -107,5 +107,6 @@ Nach einem Absturz, unsauberen Beenden oder ersten Start ohne geeigneten Cache g
 - **SHA-256:** Hat der gespeicherte Thread genau einen Medienbestand, wählen Sie im Archiv oder Reader den Suchbereich **SHA-256** und geben Sie einen exakten Hash ein. Die Suche verwendet die erfassten Hashwerte dieses Bestands.
 - **Eigene Tags:** Sie können Threads und Medien taggen und die Medienseite nach eigenen Tags filtern. Die [Hilfe zu eigenen Tags](../Help.md#own-tags-and-the-shared-media-menu) beschreibt die Bedienwege.
 - **Lokale Dateien:** Über **Dateien importieren…** können Sie [eigene Dateien](../Help.md#importing-your-own-files) in die Medienbibliothek aufnehmen.
+- **Ähnliche Fotos finden (Opt-in):** Über **Ähnliche finden…** im Kontextmenü eines lokal gespeicherten Originalfotos unter **Medien** oder in der **Galerie** vergleicht MeowChan statische Originalfotos offline per 64-Bit-Wahrnehmungs-Hash (standardmäßig aus; aktivierbar unter **Einstellungen → Speicher und Grenzen**, beachtet alle Booru-Inhaltsregeln). Siehe [Ähnliche Fotos finden](../Help.md#find-similar-photos).
 
-Transferpakete nur für Favoriten und der Import fremder Sammlungsformate gehören derzeit nicht zur Vorschau.
+Transferpakete nur für Favoriten und der Import fremder Sammlungsformate sind nicht enthalten.

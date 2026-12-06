@@ -38,6 +38,7 @@ The license IDs come from the [SPDX License List 3.27.0](https://github.com/spdx
 
 | Setting | Default | Minimum | Maximum |
 | --- | ---: | ---: | ---: |
+| Maximum repositories | 8 | 1 | 32 |
 | Index size per repository (KiB) | 1,024 | 16 | 4,096 |
 | Entries per index | 256 | 1 | 2,048 |
 | Download per package (MiB, sum of file bytes) | 1,024 | 1 | 4,096 |
