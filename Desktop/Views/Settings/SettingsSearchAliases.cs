@@ -17,6 +17,7 @@ internal static class SettingsSearchAliases
         ["SaveArchiveThumbnailsWhenOriginalMissing"] = "archive archived thumbnail thumbnails preview 404 2ch missing original fallback archiv archiviert vorschaubild vorschaubilder vorschau original fehlt",
         ["Language"] = "locale translation sprache übersetzung deutsch english",
         ["Theme"] = "oled amoled sepia schwarz black dark mode light mode dark light dunkel hell dunkelmodus nachtmodus farbschema appearance design color scheme darstellung",
+        ["AccentColor"] = "accent color colour picker palette hex rgb hsv contrast wcag reset akzent akzentfarbe farbwähler palette kontrast zurücksetzen",
         ["ThemeColors"] = "accent color colour customize palette presets contrast orange blue green violet pink grey akzent akzentfarbe farben anpassen vorlagen kontrast orange blau grün violett rosa grau",
         ["Animations"] = "motion effects transitions reduce motion bewegung effekte animation weniger bewegung",
         ["CompactDensity"] = "density spacing dense kompakt dichte abstand zeilenabstand",

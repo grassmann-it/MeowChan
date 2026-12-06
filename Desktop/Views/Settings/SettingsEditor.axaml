@@ -144,6 +144,25 @@
                             </ComboBox>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider" x:Name="AccentColor">
+                        <Grid Classes="settings-row theme-actions-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock x:Name="AccentColorFieldLabel" Text="{Binding AccentColorLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AccentColorHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                <TextBlock x:Name="AccentColorContrastText" Text="{Binding AccentColorContrast}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasAccentColorContrast}" AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                            <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="340" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                <Button x:Name="AccentColorPickerButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Center" Padding="8,6" AutomationProperties.LabeledBy="{Binding ElementName=AccentColorFieldLabel}" AutomationProperties.Name="{Binding AccentColorButtonName}" AutomationProperties.HelpText="{Binding AccentColorHint}" IsEnabled="{Binding CanEditAccentColor}">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                        <Border x:Name="AccentColorSwatch" Width="20" Height="20" BorderThickness="1" CornerRadius="{DynamicResource Workspace.Radius.Badge}" BorderBrush="{DynamicResource Workspace.ControlBorder}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="AccentColorHexLabel" Grid.Column="1" Text="{Binding AccentColorHex}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="2" Text="{Binding AccentColorState}" Classes="muted" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="AccentColorResetButton" Grid.Column="1" VerticalAlignment="Center" Click="OnResetAccentColorClick" IsEnabled="{Binding CanResetAccentColor}" />
+                            </Grid>
+                        </Grid>
+                    </Border>
                     <Border Classes="settings-divider" x:Name="ThemeColors">
                         <Grid Classes="settings-row theme-actions-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
