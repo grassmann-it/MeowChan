@@ -87,7 +87,8 @@ internal static class DownloadsInspectorScaleChecks
         Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
         if (inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
         var tabs = window.FindControl<TabControl>("InspectorPreviewTabs")!;
-        Require(!window.GetVisualDescendants().OfType<BottomDockHost>().Any(), "Downloads has a bottom dock.");
+        Require(window.DownloadsDock.Plan is { IsVisible: false, ReservedHeight: 0 },
+            "The bottom dock reserved space with Details closed.");
 
         DesktopThreadEntry entry = SnapshotFixtures.Thread(980022000, ThreadId, "Downloads Details scale", MediaCount, MediaCount);
         DesktopThreadEntry second = SnapshotFixtures.Thread(980032000, SecondThreadId, "Downloads Details media scale", MediaCount, MediaCount);

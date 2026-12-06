@@ -9,7 +9,6 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
-using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -34,8 +33,8 @@ internal static class DownloadsInspectorChecks
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
             var previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
             var recent = window.FindControl<InspectorRecentPostList>("InspectorRecentList")!;
-            Require(previews.SelectedIndex == 0 && !window.GetVisualDescendants().OfType<BottomDockHost>().Any()
-                && inspector.IsVisualAncestorOf(recent), "The right Details panel must show Posts without a bottom dock.");
+            Require(previews.SelectedIndex == 0 && window.DownloadsDock.Plan is { IsVisible: false, ReservedHeight: 0 }
+                && inspector.IsVisualAncestorOf(recent), "The right Details panel must show Posts while the bottom dock stays hidden.");
             await Program.WaitUntilAsync(() => recent.ItemCount == 10 && OpeningRow() is { } row && HasBitmap(row), Details);
             var openingMedia = Part<InspectorPostMediaView>(OpeningRow()!, "RecentPostMedia");
             Require(openingMedia.IsEffectivelyVisible && openingMedia.Bounds.Width >= OpeningRow()!.Bounds.Width * .8 - 1,
