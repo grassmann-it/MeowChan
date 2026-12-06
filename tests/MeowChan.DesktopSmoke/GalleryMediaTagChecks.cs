@@ -86,6 +86,14 @@ internal static class GalleryMediaTagChecks
             foreach (string counterLanguage in new[] { "en", "de" })
             {
                 Texts.SetLanguage(counterLanguage);
+                // The panel rewrites its texts and accessible names with the language change itself, before any capture below
+                // (ui-ne3: a German panel used to show the English field label and suggestion texts until the next frame).
+                Require(editLabel.Text == Texts.T("gallery.post.tags.edit") && AutomationProperties.GetName(editTags) == editLabel.Text
+                    && inspector.Input.PlaceholderText == Texts.T("tags.input.several")
+                    && inspector.MoreButton.Content?.ToString() == Texts.T("tags.quick.more")
+                    && AutomationProperties.GetName(inspector.MoreButton) == Texts.T("tags.quick.moreName")
+                    && inspector.SuggestionsHeading.Text == Texts.T("tags.quick.suggestions"),
+                    $"The tag panel kept texts or accessible names of the previous language after the switch to {counterLanguage}.");
                 foreach (int width in new[] { 280, 360, 480 })
                 {
                     viewer.PanelWidth = width;

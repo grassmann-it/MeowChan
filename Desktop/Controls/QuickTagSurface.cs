@@ -533,6 +533,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// <summary>The footer button that gives the stamp set to the shown medium or selection.</summary>
     internal Button StampButton => _stamp;
     internal Button AdvancedButton => _advanced;
+    internal TextBlock SuggestionsHeading => _suggestionsHeading;
     internal Button MoreButton => _more;
     internal TextBlock Status => _status;
     internal TextBlock Title => _title;
@@ -1168,12 +1169,20 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         return description.StartsWith(label, StringComparison.Ordinal) ? description : label + " · " + description;
     }
 
-    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    // On the UI thread the texts are rewritten at once: a post would leave the panel (and its accessible names) in the old language
+    // for the frames in between, and a label rewritten by another path first would run ahead of its name.
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) { RelocalizeAll(); return; }
+        Dispatcher.UIThread.Post(RelocalizeAll);
+    }
+
+    private void RelocalizeAll()
     {
         if (_disposed) return;
         Localize();
         Refresh();
-    });
+    }
 
     // The help texts name the keys as bound now: a rebinding in the shortcut window rewrites them (the surface is attached while it can show).
     private void OnShortcutsChanged() => Dispatcher.UIThread.Post(() =>
@@ -1260,6 +1269,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         if (button.Content is not Grid { Children: [ContentControl slot, TextBlock text] }) return;
         text.Text = label;
+        // The gallery's Edit tags button is named by its visible label: they change together, whichever path rewrites the label.
+        if (_sidebarSections != null && ReferenceEquals(button, _advanced)) AutomationProperties.SetName(button, label);
         text.Classes.Set("compact-action-label", _sidebarSections != null);
         // At the popover minimum keep the full command names; the outbound editor retains its arrow.
         slot.IsVisible = Footer.Children is [PanelActionStack] || !_compact || FooterStacked || ReferenceEquals(button, _advanced);
