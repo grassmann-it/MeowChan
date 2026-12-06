@@ -209,7 +209,8 @@ public partial class MainWindow
             || _admissionFailure || AdmissionStatusButton.IsKeyboardFocusWithin || _admissionFlyout.IsOpen) return;
         StopAdmissionStatusTimeout();
         _admissionStatusTimeout = DispatcherTimer.RunOnce(HideAdmissionStatus, ToastDuration.For(
-            NotificationType.Success, AdmissionStatusText.Text?.Length ?? 0, _archiveBridgeHintVisible) ?? ToastDuration.Minimum);
+            NotificationType.Success, AdmissionStatusText.Text?.Length ?? 0, _archiveBridgeHintVisible,
+            _config.GetFeedbackLimitOptions().Clamped()) ?? ToastDuration.Minimum);
     }
 
     private void RefreshAdmissionReport()

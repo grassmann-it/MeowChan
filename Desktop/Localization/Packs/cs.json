@@ -7285,6 +7285,19 @@
     "budgets.photoHashDecodeMiB": "Podobnost fotografií: limit vyrovnávací paměti dekodéru (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maximální odhadovaná nativní vyrovnávací paměť dekodéru vyhrazená napříč běžícími úlohami podobnosti fotografií. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobnost fotografií: limit mezipaměti indexu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maximální velikost odvozené místní databáze podobnosti fotografií na disku v tomto profilu; původní mediální soubory zůstávají nedotčeny. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "settings.unitPixels": "Pixelů",
+    "budgets.toastActionSeconds": "Upozornění s akcí (sekundy)",
+    "budgets.toastActionSecondsHint": "Jak dlouho zůstane otevřené upozornění nabízející akci (například „Zpět“), než se samo zavře. Zvyšte, pokud akci často nestihnete; snižte pro klidnější prostředí. Výchozí: {0} s. Rozsah: {1}–{2} s.",
+    "budgets.toastWarningSeconds": "Upozornění pro varování (sekundy)",
+    "budgets.toastWarningSecondsHint": "Jak dlouho zůstávají varovná upozornění otevřená, než se sama zavřou. Upozornění chyb zůstávají vždy otevřená, dokud je nezavřete. Výchozí: {0} s. Rozsah: {1}–{2} s.",
+    "budgets.toastMinimumSeconds": "Upozornění minimální doba čtení (sekundy)",
+    "budgets.toastMinimumSecondsHint": "Nejkratší doba, po kterou zůstane informativní upozornění otevřené; delší texty dostanou navíc delší dobu na čtení. Výchozí: {0} s. Rozsah: {1}–{2} s.",
+    "budgets.toastMaximumSeconds": "Upozornění maximální doba čtení (sekundy)",
+    "budgets.toastMaximumSecondsHint": "Nejdelší doba, po kterou zůstane informativní upozornění otevřené, bez ohledu na délku textu. Hodnota pod minimální dobou čtení se řídí tím minimem. Výchozí: {0} s. Rozsah: {1}–{2} s.",
+    "budgets.tileHoverDelayMilliseconds": "Prodleva náhledu dlaždice (ms)",
+    "budgets.tileHoverDelayMillisecondsHint": "Jak dlouho musí ukazatel zůstat na dlaždici média, než se zobrazí její náhled. Zvyšte, aby se náhledy nezobrazovaly při přejíždění přes mřížku; snižte pro rychlejší náhledy. Výchozí: {0} ms. Rozsah: {1}–{2} ms.",
+    "budgets.tileHoverMaximumEdgePixels": "Náhled dlaždice maximální hrana (pixely)",
+    "budgets.tileHoverMaximumEdgePixelsHint": "Největší délka hrany náhledu; větší obrázky se zmenší, aby se vešly. Náhled nikdy není větší než dvojnásobek samotné dlaždice. Výchozí: {0} px. Rozsah: {1}–{2} px."
   }
 }

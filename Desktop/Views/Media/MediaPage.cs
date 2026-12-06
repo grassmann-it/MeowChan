@@ -1791,7 +1791,9 @@ public sealed partial class MediaPage : UserControl
     private readonly IDisposable _pageKeyContext;
     private readonly TileHoverPreview _tileHoverPreview = new();
 
-    internal void ConfigureTileHoverPreview(bool enabled) => _tileHoverPreview.Configure(enabled);
+    internal void ConfigureTileHoverPreview(bool enabled, int delayMilliseconds = Config.TileHoverDelayMillisecondsDefault,
+        int maximumEdgePixels = Config.TileHoverMaximumEdgePixelsDefault)
+        => _tileHoverPreview.Configure(enabled, delayMilliseconds, maximumEdgePixels);
     internal void DismissTileHoverPreview() => _tileHoverPreview.Clear();
 
     internal void EndLifetime()

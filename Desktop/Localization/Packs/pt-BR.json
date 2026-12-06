@@ -7219,6 +7219,19 @@
     "budgets.photoHashDecodeMiB": "Semelhança de fotos: limite de buffer do decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memória nativa estimada máxima de buffer do decodificador reservada entre as tarefas ativas de semelhança de fotos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Semelhança de fotos: limite do cache do índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "settings.unitPixels": "Pixéis",
+    "budgets.toastActionSeconds": "Notificação com ação (segundos)",
+    "budgets.toastActionSecondsHint": "Por quanto tempo uma notificação que oferece uma ação, como Desfazer, fica aberta antes de fechar sozinha. Aumente se costuma perder a ação; reduza para uma interface mais discreta. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.toastWarningSeconds": "Notificação de avisos (segundos)",
+    "budgets.toastWarningSecondsHint": "Por quanto tempo as notificações de aviso ficam abertas antes de fechar sozinhas. Notificações de erro ficam sempre abertas até serem fechadas manualmente. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.toastMinimumSeconds": "Tempo mínimo de leitura da notificação (segundos)",
+    "budgets.toastMinimumSecondsHint": "Menor tempo de exibição de uma notificação informativa; textos mais longos recebem tempo de leitura adicional. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.toastMaximumSeconds": "Tempo máximo de leitura da notificação (segundos)",
+    "budgets.toastMaximumSecondsHint": "Maior tempo de exibição de uma notificação informativa, independentemente do tamanho do texto. Um valor abaixo do tempo mínimo de leitura segue esse mínimo. Padrão: {0} s. Faixa: {1}–{2} s.",
+    "budgets.tileHoverDelayMilliseconds": "Atraso da prévia dos blocos (ms)",
+    "budgets.tileHoverDelayMillisecondsHint": "Quanto tempo o ponteiro precisa ficar sobre um bloco antes de a prévia aparecer. Aumente para evitar prévias ao mover pelo grid; reduza para prévias mais rápidas. Padrão: {0} ms. Faixa: {1}–{2} ms.",
+    "budgets.tileHoverMaximumEdgePixels": "Prévia dos blocos, borda máxima (pixels)",
+    "budgets.tileHoverMaximumEdgePixelsHint": "Maior comprimento de borda da prévia; imagens maiores são reduzidas para caber. A prévia nunca é maior que o dobro do próprio bloco. Padrão: {0} px. Faixa: {1}–{2} px."
   }
 }

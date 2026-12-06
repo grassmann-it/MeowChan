@@ -7285,6 +7285,19 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "settings.unitPixels": "Pikseli",
+    "budgets.toastActionSeconds": "Powiadomienie z akcją (sekundy)",
+    "budgets.toastActionSecondsHint": "Jak długo powiadomienie oferujące akcję (np. „Cofnij”) pozostaje otwarte, zanim zamknie się samo. Zwiększ, jeśli często nie zdążysz użyć akcji; zmniejsz, aby interfejs był spokojniejszy. Domyślnie: {0} s. Zakres: {1}–{2} s.",
+    "budgets.toastWarningSeconds": "Powiadomienie ostrzegawcze (sekundy)",
+    "budgets.toastWarningSecondsHint": "Jak długo powiadomienia ostrzegawcze pozostają otwarte, zanim zamkną się same. Powiadomienia o błędach zawsze pozostają otwarte do zamknięcia. Domyślnie: {0} s. Zakres: {1}–{2} s.",
+    "budgets.toastMinimumSeconds": "Minimalny czas czytania powiadomienia (sekundy)",
+    "budgets.toastMinimumSecondsHint": "Najkrótszy czas wyświetlania powiadomienia informacyjnego; dłuższe teksty otrzymują dodatkowy czas na przeczytanie. Domyślnie: {0} s. Zakres: {1}–{2} s.",
+    "budgets.toastMaximumSeconds": "Maksymalny czas czytania powiadomienia (sekundy)",
+    "budgets.toastMaximumSecondsHint": "Najdłuższy czas wyświetlania powiadomienia informacyjnego, niezależnie od długości tekstu. Wartość poniżej minimalnego czasu czytania przyjmuje ten czas minimalny. Domyślnie: {0} s. Zakres: {1}–{2} s.",
+    "budgets.tileHoverDelayMilliseconds": "Opóźnienie podglądu kafelków (ms)",
+    "budgets.tileHoverDelayMillisecondsHint": "Jak długo wskaźnik musi pozostać nad kafelkiem, zanim pojawi się jego podgląd. Zwiększ, aby podglądy nie pojawiały się przy przesuwaniu po siatce; zmniejsz, aby podglądy pojawiały się szybciej. Domyślnie: {0} ms. Zakres: {1}–{2} ms.",
+    "budgets.tileHoverMaximumEdgePixels": "Maksymalna krawędź podglądu kafelków (piksele)",
+    "budgets.tileHoverMaximumEdgePixelsHint": "Największa długość krawędzi podglądu; większe obrazy są zmniejszane, aby się zmieściły. Podgląd nigdy nie jest większy niż dwukrotność samego kafelka. Domyślnie: {0} px. Zakres: {1}–{2} px."
   }
 }

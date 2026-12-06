@@ -31,15 +31,29 @@ internal sealed class TileHoverPreview
     private Control? _anchor;
     private Func<Bitmap?>? _readThumbnail;
     private bool _keyboard;
+    private int _delayMilliseconds = DelayMilliseconds;
+    private double _maximumEdge = MaximumEdge;
 
     internal bool Enabled { get; private set; }
     internal bool IsShowing => _layer != null;
     internal bool IsKeyboardPreview => _keyboard && IsShowing;
+    // The values Configure(bool, int, int) accepted after clamping (tests and shell introspection).
+    internal int ConfiguredDelayMilliseconds => _delayMilliseconds;
+    internal double ConfiguredMaximumEdge => _maximumEdge;
 
     internal void Configure(bool enabled)
     {
         Enabled = enabled;
         if (!enabled) Clear();
+    }
+
+    /// <summary>Same switch with the profile's hover limits (f-H3); both values are clamped to their setting bounds.</summary>
+    internal void Configure(bool enabled, int delayMilliseconds, int maximumEdgePixels)
+    {
+        _delayMilliseconds = Math.Clamp(delayMilliseconds, Config.TileHoverDelayMillisecondsMinimum, Config.TileHoverDelayMillisecondsMaximum);
+        _maximumEdge = Math.Clamp(maximumEdgePixels, Config.TileHoverMaximumEdgePixelsMinimum, Config.TileHoverMaximumEdgePixelsMaximum);
+        if (_delay != null) _delay.Interval = TimeSpan.FromMilliseconds(_delayMilliseconds);
+        Configure(enabled);
     }
 
     internal void Track(Control anchor, PointerEventArgs pointer, Func<Bitmap?> readThumbnail, Func<bool>? allowsPreview = null)
@@ -51,7 +65,7 @@ internal sealed class TileHoverPreview
         Begin(anchor, readThumbnail, allowsPreview);
         if (_delay == null)
         {
-            _delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DelayMilliseconds) };
+            _delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(_delayMilliseconds) };
             _delay.Tick += (_, _) => Show();
         }
         _delay.Start();
@@ -134,7 +148,7 @@ internal sealed class TileHoverPreview
         }
         if (anchor.TranslatePoint(default, layer) is not { } origin
             || _readThumbnail?.Invoke() is not { } bitmap
-            || Placement(new Rect(origin, anchor.Bounds.Size), layer.Bounds.Size, bitmap.Size) is not { } area)
+            || Placement(new Rect(origin, anchor.Bounds.Size), layer.Bounds.Size, bitmap.Size, _maximumEdge) is not { } area)
         {
             Clear();
             return;
@@ -165,11 +179,13 @@ internal sealed class TileHoverPreview
         layer.SizeChanged += OnSizeChanged;
     }
 
-    internal static Rect? Placement(Rect anchor, Size window, Size picture)
+    internal static Rect? Placement(Rect anchor, Size window, Size picture) => Placement(anchor, window, picture, MaximumEdge);
+
+    internal static Rect? Placement(Rect anchor, Size window, Size picture, double maximumEdge)
     {
         if (picture.Width <= 0 || picture.Height <= 0 || anchor.Width <= 0 || anchor.Height <= 0) return null;
         const double border = 2 * FrameInset;
-        double edge = Math.Min(MaximumEdge, 2 * Math.Max(anchor.Width, anchor.Height));
+        double edge = Math.Min(maximumEdge, 2 * Math.Max(anchor.Width, anchor.Height));
         double scale = Math.Min(edge / Math.Max(picture.Width, picture.Height),
             Math.Min((window.Width - 2 * Gap - border) / picture.Width, (window.Height - 2 * Gap - border) / picture.Height));
         if (scale <= 0) return null;

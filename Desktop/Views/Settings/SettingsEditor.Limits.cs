@@ -166,6 +166,25 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.SqliteWalCheckpointMiB), "budgets.sqliteWalCheckpointMiB",
             Config.SqliteWalCheckpointMiBDefault, Config.SqliteWalCheckpointMiBMinimum, Config.SqliteWalCheckpointMiBMaximum,
             config => config.SqliteWalCheckpointMiB, (config, value) => config.SqliteWalCheckpointMiB = value, "settings.unitMiB");
+        // f-H3: shell feedback pacing — toast durations and the tile hover preview of media, Booru and inspector.
+        AddCatalogLimitRow(nameof(Config.ToastActionSeconds), "budgets.toastActionSeconds",
+            Config.ToastActionSecondsDefault, Config.ToastActionSecondsMinimum, Config.ToastActionSecondsMaximum,
+            config => config.ToastActionSeconds, (config, value) => config.ToastActionSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.ToastWarningSeconds), "budgets.toastWarningSeconds",
+            Config.ToastWarningSecondsDefault, Config.ToastWarningSecondsMinimum, Config.ToastWarningSecondsMaximum,
+            config => config.ToastWarningSeconds, (config, value) => config.ToastWarningSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.ToastMinimumSeconds), "budgets.toastMinimumSeconds",
+            Config.ToastMinimumSecondsDefault, Config.ToastMinimumSecondsMinimum, Config.ToastMinimumSecondsMaximum,
+            config => config.ToastMinimumSeconds, (config, value) => config.ToastMinimumSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.ToastMaximumSeconds), "budgets.toastMaximumSeconds",
+            Config.ToastMaximumSecondsDefault, Config.ToastMaximumSecondsMinimum, Config.ToastMaximumSecondsMaximum,
+            config => config.ToastMaximumSeconds, (config, value) => config.ToastMaximumSeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.TileHoverDelayMilliseconds), "budgets.tileHoverDelayMilliseconds",
+            Config.TileHoverDelayMillisecondsDefault, Config.TileHoverDelayMillisecondsMinimum, Config.TileHoverDelayMillisecondsMaximum,
+            config => config.TileHoverDelayMilliseconds, (config, value) => config.TileHoverDelayMilliseconds = value, "settings.unitMilliseconds");
+        AddCatalogLimitRow(nameof(Config.TileHoverMaximumEdgePixels), "budgets.tileHoverMaximumEdgePixels",
+            Config.TileHoverMaximumEdgePixelsDefault, Config.TileHoverMaximumEdgePixelsMinimum, Config.TileHoverMaximumEdgePixelsMaximum,
+            config => config.TileHoverMaximumEdgePixels, (config, value) => config.TileHoverMaximumEdgePixels = value, "settings.unitPixels");
         UpdateCatalogLimitTexts();
     }
 

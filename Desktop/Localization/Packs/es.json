@@ -7213,6 +7213,19 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "settings.unitPixels": "Píxeles",
+    "budgets.toastActionSeconds": "Notificación con acción (segundos)",
+    "budgets.toastActionSecondsHint": "Cuánto tiempo permanece abierta una notificación que ofrece una acción, como Deshacer, antes de cerrarse sola. Auméntelo si suele perder la acción; redúzcalo para una interfaz más discreta. Predeterminado: {0} s. Rango: {1}–{2} s.",
+    "budgets.toastWarningSeconds": "Notificación de avisos (segundos)",
+    "budgets.toastWarningSecondsHint": "Cuánto tiempo permanecen abiertas las notificaciones de aviso antes de cerrarse solas. Las notificaciones de error permanecen abiertas hasta que se cierran manualmente. Predeterminado: {0} s. Rango: {1}–{2} s.",
+    "budgets.toastMinimumSeconds": "Tiempo mínimo de lectura de notificación (segundos)",
+    "budgets.toastMinimumSecondsHint": "Tiempo mínimo que permanece abierta una notificación informativa; los textos más largos reciben tiempo de lectura adicional. Predeterminado: {0} s. Rango: {1}–{2} s.",
+    "budgets.toastMaximumSeconds": "Tiempo máximo de lectura de notificación (segundos)",
+    "budgets.toastMaximumSecondsHint": "Tiempo máximo que permanece abierta una notificación informativa, sin importar la longitud de su texto. Un valor por debajo del tiempo mínimo de lectura sigue ese mínimo. Predeterminado: {0} s. Rango: {1}–{2} s.",
+    "budgets.tileHoverDelayMilliseconds": "Retardo de la vista previa de miniaturas (ms)",
+    "budgets.tileHoverDelayMillisecondsHint": "Cuánto tiempo debe permanecer el puntero sobre una miniatura antes de que aparezca su vista previa. Auméntelo para evitar vistas previas al moverse por la cuadrícula; redúzcalo para vistas previas más rápidas. Predeterminado: {0} ms. Rango: {1}–{2} ms.",
+    "budgets.tileHoverMaximumEdgePixels": "Vista previa de miniaturas, borde máximo (píxeles)",
+    "budgets.tileHoverMaximumEdgePixelsHint": "Longitud de borde mayor de la vista previa; las imágenes más grandes se reducen para encajar. La vista previa nunca es mayor que el doble de la propia miniatura. Predeterminado: {0} px. Rango: {1}–{2} px."
   }
 }

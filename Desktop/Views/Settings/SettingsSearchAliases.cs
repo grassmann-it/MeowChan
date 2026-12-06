@@ -137,6 +137,12 @@ internal static class SettingsSearchAliases
         ["PhotoHashMegapixels"] = "phash similar photos max resolution megapixels mp pixel auflösung",
         ["PhotoHashDecodeMiB"] = "phash similar photos decoder buffer memory ram mib puffer speicher",
         ["PhotoHashCacheMiB"] = "phash similar photos index cache database disk size mib datenbank speicher",
+        ["ToastActionSeconds"] = "toast notification action seconds stay open undo benachrichtigung hinweis aktion sekunden rückgängig",
+        ["ToastWarningSeconds"] = "toast notification warning seconds stay open benachrichtigung warnung sekunden",
+        ["ToastMinimumSeconds"] = "toast notification minimum reading time seconds benachrichtigung hinweis mindestlesezeit sekunden",
+        ["ToastMaximumSeconds"] = "toast notification maximum reading time seconds benachrichtigung hinweis höchstlesezeit sekunden",
+        ["TileHoverDelayMilliseconds"] = "hover mouse pointer tile preview delay milliseconds maus zeiger kachel vorschau verzögerung millisekunden",
+        ["TileHoverMaximumEdgePixels"] = "hover tile preview maximum edge pixels size scale kachel vorschau kantenlänge pixel größe",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)

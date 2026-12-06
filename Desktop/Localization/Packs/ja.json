@@ -7080,6 +7080,19 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "settings.unitPixels": "ピクセル",
+    "budgets.toastActionSeconds": "操作付きトースト表示（秒）",
+    "budgets.toastActionSecondsHint": "「元に戻す」などの操作を提供するトーストが、自動的に閉じるまで開いたままになる時間です。操作をよく見逃す場合は長くし、表示を控えめにしたい場合は短くします。既定: {0} 秒。範囲: {1}〜{2} 秒。",
+    "budgets.toastWarningSeconds": "警告トースト表示（秒）",
+    "budgets.toastWarningSecondsHint": "警告トーストが自動的に閉じるまで開いたままになる時間です。エラーのトーストは閉じるまで常に表示されます。既定: {0} 秒。範囲: {1}〜{2} 秒。",
+    "budgets.toastMinimumSeconds": "トーストの最短表示時間（秒）",
+    "budgets.toastMinimumSecondsHint": "情報トーストが開いたままになる最短の時間です。長いテキストには追加の読み時間が加わります。既定: {0} 秒。範囲: {1}〜{2} 秒。",
+    "budgets.toastMaximumSeconds": "トーストの最長表示時間（秒）",
+    "budgets.toastMaximumSecondsHint": "テキストの長さに関係なく、情報トーストが開いたままになる最長の時間です。最短表示時間より小さい値は最短表示時間に従います。既定: {0} 秒。範囲: {1}〜{2} 秒。",
+    "budgets.tileHoverDelayMilliseconds": "タイルプレビューの遅延（ミリ秒）",
+    "budgets.tileHoverDelayMillisecondsHint": "タイルにポインターを置いてからプレビューが表示されるまでの時間です。長くするとグリッド上を移動するだけではプレビューが出ず、短くするとすぐに表示されます。既定: {0} ミリ秒。範囲: {1}〜{2} ミリ秒。",
+    "budgets.tileHoverMaximumEdgePixels": "タイルプレビューの最大辺（ピクセル）",
+    "budgets.tileHoverMaximumEdgePixelsHint": "プレビューの最大の辺の長さです。それより大きい画像は収まるように縮小されます。プレビューはタイルの2倍を超えません。既定: {0} ピクセル。範囲: {1}〜{2} ピクセル。"
   }
 }

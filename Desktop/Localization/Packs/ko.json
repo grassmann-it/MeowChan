@@ -7080,6 +7080,19 @@
     "budgets.photoHashDecodeMiB": "사진 유사도: 디코더 버퍼 한도(MiB)",
     "budgets.photoHashDecodeMiBHint": "실행 중인 사진 유사도 작업 전체에 예약되는 추정 네이티브 디코더 버퍼 메모리 상한입니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "사진 유사도: 색인 캐시 한도(MiB)",
-    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "이 프로필에 저장되는 파생 로컬 사진 유사도 데이터베이스의 최대 디스크 크기입니다. 원본 미디어 파일에는 영향을 주지 않습니다. 기본값: {0} MiB. 범위: {1}–{2} MiB.",
+    "settings.unitPixels": "픽셀",
+    "budgets.toastActionSeconds": "작업 포함 토스트 (초)",
+    "budgets.toastActionSecondsHint": "실행 취소 같은 작업을 제공하는 토스트가 자동으로 닫히기 전까지 열려 있는 시간입니다. 작업을 자주 놓친다면 늘리고, 화면을 조용히 하고 싶다면 줄이세요. 기본값: {0}초. 범위: {1}–{2}초.",
+    "budgets.toastWarningSeconds": "경고 토스트 (초)",
+    "budgets.toastWarningSecondsHint": "경고 토스트가 자동으로 닫히기 전까지 열려 있는 시간입니다. 오류 토스트는 직접 닫을 때까지 항상 열려 있습니다. 기본값: {0}초. 범위: {1}–{2}초.",
+    "budgets.toastMinimumSeconds": "토스트 최소 읽기 시간 (초)",
+    "budgets.toastMinimumSecondsHint": "정보 토스트가 열려 있는 최소 시간입니다. 긴 텍스트에는 추가 읽기 시간이 더해집니다. 기본값: {0}초. 범위: {1}–{2}초.",
+    "budgets.toastMaximumSeconds": "토스트 최대 읽기 시간 (초)",
+    "budgets.toastMaximumSecondsHint": "텍스트 길이와 관계없이 정보 토스트가 열려 있는 최대 시간입니다. 최소 읽기 시간보다 작은 값은 그 최소값을 따릅니다. 기본값: {0}초. 범위: {1}–{2}초.",
+    "budgets.tileHoverDelayMilliseconds": "타일 미리보기 지연 (밀리초)",
+    "budgets.tileHoverDelayMillisecondsHint": "타일 위에 포인터가 머물러야 미리보기가 나타나기까지의 시간입니다. 늘리면 격자 위를 이동할 때 미리보기가 나타나지 않고, 줄이면 더 빨리 나타납니다. 기본값: {0}밀리초. 범위: {1}–{2}밀리초.",
+    "budgets.tileHoverMaximumEdgePixels": "타일 미리보기 최대 변 (픽셀)",
+    "budgets.tileHoverMaximumEdgePixelsHint": "미리보기의 최대 변 길이입니다. 더 큰 이미지는 맞추기 위해 축소됩니다. 미리보기는 타일 자체의 두 배를 넘지 않습니다. 기본값: {0}픽셀. 범위: {1}–{2}픽셀."
   }
 }

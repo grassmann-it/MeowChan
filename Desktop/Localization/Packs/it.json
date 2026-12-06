@@ -7219,6 +7219,19 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "settings.unitPixels": "Pixel",
+    "budgets.toastActionSeconds": "Notifica con azione (secondi)",
+    "budgets.toastActionSecondsHint": "Per quanto tempo resta aperta una notifica che offre un’azione, come Annulla, prima di chiudersi da sola. Aumentala se spesso perdi l’azione; riducila per un’interfaccia più discreta. Predefinito: {0} s. Intervallo: {1}–{2} s.",
+    "budgets.toastWarningSeconds": "Notifica di avviso (secondi)",
+    "budgets.toastWarningSecondsHint": "Per quanto tempo restano aperte le notifiche di avviso prima di chiudersi da sole. Le notifiche di errore restano sempre aperte finché non vengono chiuse manualmente. Predefinito: {0} s. Intervallo: {1}–{2} s.",
+    "budgets.toastMinimumSeconds": "Tempo minimo di lettura notifica (secondi)",
+    "budgets.toastMinimumSecondsHint": "Tempo minimo di visualizzazione di una notifica informativa; i testi più lunghi ricevono tempo di lettura aggiuntivo. Predefinito: {0} s. Intervallo: {1}–{2} s.",
+    "budgets.toastMaximumSeconds": "Tempo massimo di lettura notifica (secondi)",
+    "budgets.toastMaximumSecondsHint": "Tempo massimo di visualizzazione di una notifica informativa, indipendentemente dalla lunghezza del testo. Un valore inferiore al tempo minimo di lettura segue quel minimo. Predefinito: {0} s. Intervallo: {1}–{2} s.",
+    "budgets.tileHoverDelayMilliseconds": "Ritardo anteprima tessere (ms)",
+    "budgets.tileHoverDelayMillisecondsHint": "Per quanto tempo il puntatore deve restare su una tessera prima che compaia la sua anteprima. Aumentalo per evitare anteprime mentre ti sposti nella griglia; riducilo per anteprime più rapide. Predefinito: {0} ms. Intervallo: {1}–{2} ms.",
+    "budgets.tileHoverMaximumEdgePixels": "Dimensione massima anteprima tessere (pixel)",
+    "budgets.tileHoverMaximumEdgePixelsHint": "Lato più grande dell’anteprima; le immagini più grandi vengono ridotte per adattarsi. L’anteprima non è mai più grande del doppio della tessera stessa. Predefinito: {0} px. Intervallo: {1}–{2} px."
   }
 }

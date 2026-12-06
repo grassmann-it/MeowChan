@@ -102,8 +102,13 @@ public partial class MainWindow
     // and file limits, and the gallery's fit limit for its picture.
     private void ConfigureMediaPanel()
     {
-        _mediaPage?.ConfigureTileHoverPreview(_session.Config.TileHoverPreview);
-        _booruPage?.View.ConfigureTileHoverPreview(_session.Config.TileHoverPreview);
+        // f-H3: the hover limits of the media and Booru tile previews and of both inspector grids follow
+        // the profile's feedback limits; this runs on startup and after every settings save.
+        Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
+        _mediaPage?.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        _booruPage?.View.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        InspectorOpeningMedia.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
