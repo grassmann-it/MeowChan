@@ -5,6 +5,7 @@ using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Runtime;
@@ -86,11 +87,13 @@ public sealed class FilterStageCoordinator : IAsyncDisposable, IOriginalMediaFil
         FileStream file = lease.Image ?? throw new UnauthorizedAccessException("Image stage is not readable.");
         if (offset > file.Length) throw new ArgumentOutOfRangeException(nameof(offset));
         byte[] bytes = new byte[(int)Math.Min(count, file.Length - offset)];
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         int total = 0;
         while (total < bytes.Length)
         {
             int read = await RandomAccess.ReadAsync(file.SafeFileHandle, bytes.AsMemory(total), offset + total, cancellationToken).ConfigureAwait(false);
             if (read == 0) throw new EndOfStreamException("The bound stage changed.");
+            Interlocked.Add(ref counters.DiskRead, read);
             total += read;
         }
         lease.EnsureCurrent();

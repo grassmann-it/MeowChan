@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Favorites;
@@ -76,8 +77,16 @@ internal static class FavoriteExportPendingJournal
             Marker? recorded;
             using (FileStream stream = RegularProfileFile.OpenRead(marker))
             {
-                if (stream.Length > MaximumMarkerBytes) return;
-                recorded = JsonSerializer.Deserialize<Marker>(stream);
+                try
+                {
+                    if (stream.Length > MaximumMarkerBytes) return;
+                    recorded = JsonSerializer.Deserialize<Marker>(stream);
+                }
+                finally
+                {
+                    long read = stream.Position;
+                    if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+                }
             }
             if (recorded?.Path is not { } target || !Path.IsPathFullyQualified(target)
                 || Path.GetFullPath(target) != target

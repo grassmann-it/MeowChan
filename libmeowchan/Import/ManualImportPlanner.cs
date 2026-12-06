@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Booru;
 using MeowChan.Gallery;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
@@ -361,10 +362,12 @@ internal static class ManualImportPlanner
         await using FileStream stream = OpenSource(path);
         LegacyTrashMediaAccess.RequireAvailable(profileDirectory, path);
         using IncrementalHash sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
         long length = 0, reported = 0;
         int read;
         while ((read = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
         {
+            Interlocked.Add(ref counters.DiskRead, read);
             sha.AppendData(buffer, 0, read);
             length += read;
             if (length > maximum) return (string.Empty, length);

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -10,6 +11,7 @@ using System.Threading.Tasks;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Gallery;
+using MeowChan.Http;
 using MeowChan.Interop;
 using MeowChan.Interop.Sidecars;
 using MeowChan.Persistence;
@@ -257,7 +259,7 @@ public static class FavoriteOriginalExporter
                 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
                 Stream output = hooks?.WrapOutput?.Invoke(item, file) ?? file;
-                await source.CopyToAsync(output, token).ConfigureAwait(false);
+                await CopyMeteredAsync(source, output, token).ConfigureAwait(false);
                 await output.FlushAsync(token).ConfigureAwait(false);
                 file.Flush(flushToDisk: true);
             }
@@ -266,7 +268,7 @@ public static class FavoriteOriginalExporter
                 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
                 if (check.Length != item.Length ||
-                    !string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(check, token).ConfigureAwait(false)),
+                    !string.Equals(await HashFileAsync(check, token).ConfigureAwait(false),
                         item.Key.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Copied bytes no longer match the original manifest.");
             }
@@ -369,6 +371,8 @@ public static class FavoriteOriginalExporter
                 int read;
                 while ((read = await source.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
                 {
+                    if (source is FileStream)
+                        Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
                     ValueTask write = default;
                     Publish(() => write = output.WriteAsync(buffer.AsMemory(0, read), token));
                     await write.ConfigureAwait(false);
@@ -511,8 +515,42 @@ public static class FavoriteOriginalExporter
         if (!info.Exists || info.LinkTarget != null || info.Length != length) return false;
         await using FileStream existing = new(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(existing, token).ConfigureAwait(false)),
+        return string.Equals(await HashFileAsync(existing, token).ConfigureAwait(false),
             sha256, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task CopyMeteredAsync(Stream source, Stream destination, CancellationToken token)
+    {
+        SourceCounters? counters = source is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+        try
+        {
+            int read;
+            while ((read = await source.ReadAsync(buffer.AsMemory(0, 65536), token).ConfigureAwait(false)) != 0)
+            {
+                if (counters != null) Interlocked.Add(ref counters.DiskRead, read);
+                await destination.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
+    private static async Task<string> HashFileAsync(FileStream stream, CancellationToken token)
+    {
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        using IncrementalHash sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+        try
+        {
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(0, 65536), token).ConfigureAwait(false)) != 0)
+            {
+                Interlocked.Add(ref counters.DiskRead, read);
+                sha.AppendData(buffer, 0, read);
+            }
+            return Convert.ToHexString(sha.GetHashAndReset());
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     internal static string EnsureSafeDirectory(string root, params string[] identity)

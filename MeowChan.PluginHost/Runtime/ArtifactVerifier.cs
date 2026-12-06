@@ -1,8 +1,12 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
+using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Compilation;
 using MeowChan.PluginHost.Contracts;
+using MeowChan.Storage;
 
 namespace MeowChan.PluginHost.Runtime;
 
@@ -105,13 +109,39 @@ internal static class ArtifactVerifier
         await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
         FileStamp before = FileStamp.OfExclusive(file.SafeFileHandle, path);
         Interlocked.Increment(ref s_fullHashes);
-        string actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
+        string actual = await HashArtifactAsync(file, token).ConfigureAwait(false);
         if (!string.Equals(normalizedExpected, actual, StringComparison.Ordinal))
             throw new PluginWorkerException("artifact", "The plugin artifact or resource hash does not match its immutable manifest.");
         FileStamp after = FileStamp.OfExclusive(file.SafeFileHandle, path);
         if (before.Native && before == after)
             RecordVerifiedStamp(path, normalizedExpected, before);
         return true;
+    }
+
+    private static async Task<string> HashArtifactAsync(FileStream file, CancellationToken token)
+    {
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? limiter = IntegrityReadMeter.ReadLimit;
+        using IncrementalHash sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+        long total = 0;
+        try
+        {
+            int read;
+            while ((read = await file.ReadAsync(buffer.AsMemory(0, 65536), token).ConfigureAwait(false)) != 0)
+            {
+                total += read;
+                Interlocked.Add(ref counters.DiskRead, read);
+                sha.AppendData(buffer, 0, read);
+                if (limiter != null) await limiter.ThrottleAsync(read, token).ConfigureAwait(false);
+            }
+            return Convert.ToHexStringLower(sha.GetHashAndReset());
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            if (total > 0) IntegrityReadMeter.Add(total);
+        }
     }
 
     private static bool TryMatchCachedStamp(string path, string normalizedExpected, out long length)

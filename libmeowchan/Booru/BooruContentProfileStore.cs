@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Booru;
@@ -313,6 +314,7 @@ internal sealed class BooruContentProfileStore
             if (length is <= 0 or > MaximumFileBytes) return Snapshot(BooruContentProfileState.Unreadable);
             byte[] data = new byte[(int)length];
             stream.ReadExactly(data);
+            Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, data.Length);
             if (stream.ReadByte() != -1 || stream.Length != length || JsonDuplicateProperties.Any(data))
                 return Snapshot(BooruContentProfileState.Unreadable);
 

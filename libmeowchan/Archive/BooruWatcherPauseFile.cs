@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Archive;
@@ -92,6 +93,7 @@ internal static class BooruWatcherPauseFile
             if (file.Length > BooruCatalogStore.MaximumDocumentBytes) return null;
             byte[] bytes = new byte[checked((int)file.Length)];
             file.ReadExactly(bytes);
+            if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
             return file.ReadByte() == -1 && JsonSerializer.Deserialize<Journal>(bytes, Json) is
                 { Version: FormatVersion, Generations.Length: 1 or 2 } journal ? (bytes, journal) : null;
         }

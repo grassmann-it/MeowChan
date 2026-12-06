@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
@@ -351,7 +352,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         try
         {
             lease.EnsureDirectoryIdentity();
-            string? text = RegularProfileFile.ReadBoundedText(_path, MaximumFileBytes);
+            string? text = ReadMeteredText(_path, MaximumFileBytes);
             if (text is null)
             {
                 _preserveExisting = HasExistingEntry();
@@ -428,7 +429,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
 
     private TitlesDocument? ReadTitlesDocument()
     {
-        string? text = RegularProfileFile.ReadBoundedText(_titlesPath, MaximumTitlesBytes);
+        string? text = ReadMeteredText(_titlesPath, MaximumTitlesBytes);
         return text is not null && JsonSerializer.Deserialize<TitlesDocument>(text, Json) is
             { Version: LegacyTitlesVersion or TitlesVersion } titles ? titles : null;
     }
@@ -453,7 +454,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
             string? publishedDigest = null;
             try
             {
-                if (RegularProfileFile.ReadBoundedText(_path, MaximumFileBytes) is { } published)
+                if (ReadMeteredText(_path, MaximumFileBytes) is { } published)
                     publishedDigest = StateDigest(Encoding.UTF8.GetBytes(published));
             }
             catch (ProfileDocumentTooLargeException) { } // The reader cannot restore an oversized state.
@@ -515,4 +516,14 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
 
     internal static bool IsStoreError(Exception error) => error is IOException or InvalidDataException
         or UnauthorizedAccessException or InvalidOperationException or JsonException;
+
+    private static string? ReadMeteredText(string path, int maximumBytes)
+    {
+        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, maximumBytes);
+        if (bytes is null) return null;
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+        using MemoryStream input = new(bytes, writable: false);
+        using StreamReader reader = new(input, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
 }

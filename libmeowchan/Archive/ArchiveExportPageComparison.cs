@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Archive;
 
@@ -57,65 +58,73 @@ internal static class ArchiveExportPageComparison
             string path = Path.Combine(root, page.Path.Replace('/', Path.DirectorySeparatorChar));
             ArchiveExportMetadataFile.RejectLinks(path);
             await using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
-            if (input.Length != page.Length) return null;
-            using SHA256 digest = SHA256.Create();
-            // Hash the same bytes whose contents are compared, against the inspected/staged receipt.
-            using CryptoStream verified = new(input, digest, CryptoStreamMode.Read, leaveOpen: true);
-            using StreamReader reader = new(verified, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
-            var links = new Dictionary<(string Article, string Media), int>();
-            HashSet<string> articles = new(StringComparer.Ordinal);
-            string? article = null;
-            bool inFigure = false, figureHasLink = false;
-            while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line)
+            try
             {
-                if (line.StartsWith("<article", StringComparison.Ordinal))
+                if (input.Length != page.Length) return null;
+                using SHA256 digest = SHA256.Create();
+                // Hash the same bytes whose contents are compared, against the inspected/staged receipt.
+                using CryptoStream verified = new(input, digest, CryptoStreamMode.Read, leaveOpen: true);
+                using StreamReader reader = new(verified, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
+                var links = new Dictionary<(string Article, string Media), int>();
+                HashSet<string> articles = new(StringComparer.Ordinal);
+                string? article = null;
+                bool inFigure = false, figureHasLink = false;
+                while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line)
                 {
-                    if (article != null) return null;
-                    if (expectedPosts == 0)
+                    if (line.StartsWith("<article", StringComparison.Ordinal))
                     {
-                        // The 1.1.3 renderer emitted the gallery without an anchor.
-                        if (!line.StartsWith("<article><h2>", StringComparison.Ordinal) &&
-                            !line.StartsWith("<article id=\"saved-media\"><h2>", StringComparison.Ordinal)) return null;
-                        article = "saved-media";
+                        if (article != null) return null;
+                        if (expectedPosts == 0)
+                        {
+                            // The 1.1.3 renderer emitted the gallery without an anchor.
+                            if (!line.StartsWith("<article><h2>", StringComparison.Ordinal) &&
+                                !line.StartsWith("<article id=\"saved-media\"><h2>", StringComparison.Ordinal)) return null;
+                            article = "saved-media";
+                        }
+                        else
+                        {
+                            Match start = PostArticle.Match(line);
+                            if (!start.Success) return null;
+                            article = start.Groups["id"].Value;
+                        }
+                        if (!articles.Add(article)) return null;
                     }
-                    else
+                    if (line.StartsWith("<figure", StringComparison.Ordinal))
                     {
-                        Match start = PostArticle.Match(line);
-                        if (!start.Success) return null;
-                        article = start.Groups["id"].Value;
+                        if (article == null || inFigure) return null;
+                        inFigure = true;
+                        figureHasLink = false;
                     }
-                    if (!articles.Add(article)) return null;
+                    foreach (Match match in MediaLink.Matches(line))
+                    {
+                        string relative = match.Groups["path"].Value;
+                        if (article == null || !inFigure || figureHasLink ||
+                            match.Groups["prefix"].Value != rootPrefix || !media.Contains(relative)) return null;
+                        var key = (article, relative);
+                        links[key] = links.GetValueOrDefault(key) + 1;
+                        figureHasLink = true;
+                    }
+                    if (line == "</figure>")
+                    {
+                        if (!inFigure || !figureHasLink) return null;
+                        inFigure = false;
+                    }
+                    if (line.EndsWith("</article>", StringComparison.Ordinal))
+                    {
+                        if (article == null || inFigure) return null;
+                        article = null;
+                    }
                 }
-                if (line.StartsWith("<figure", StringComparison.Ordinal))
-                {
-                    if (article == null || inFigure) return null;
-                    inFigure = true;
-                    figureHasLink = false;
-                }
-                foreach (Match match in MediaLink.Matches(line))
-                {
-                    string relative = match.Groups["path"].Value;
-                    if (article == null || !inFigure || figureHasLink ||
-                        match.Groups["prefix"].Value != rootPrefix || !media.Contains(relative)) return null;
-                    var key = (article, relative);
-                    links[key] = links.GetValueOrDefault(key) + 1;
-                    figureHasLink = true;
-                }
-                if (line == "</figure>")
-                {
-                    if (!inFigure || !figureHasLink) return null;
-                    inFigure = false;
-                }
-                if (line.EndsWith("</article>", StringComparison.Ordinal))
-                {
-                    if (article == null || inFigure) return null;
-                    article = null;
-                }
+                if (article != null || articles.Count != Math.Max(1, expectedPosts.Value) || digest.Hash is not { } hash ||
+                    !Convert.ToHexString(hash).Equals(page.Sha256, StringComparison.OrdinalIgnoreCase)) return null;
+                articles.Remove("saved-media");
+                return new(articles, links);
             }
-            if (article != null || articles.Count != Math.Max(1, expectedPosts.Value) || digest.Hash is not { } hash ||
-                !Convert.ToHexString(hash).Equals(page.Sha256, StringComparison.OrdinalIgnoreCase)) return null;
-            articles.Remove("saved-media");
-            return new(articles, links);
+            finally
+            {
+                long read = input.Position;
+                if (read > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, read);
+            }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
         {

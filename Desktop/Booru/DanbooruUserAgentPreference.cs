@@ -3,6 +3,8 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
 using MeowChan.Secrets;
@@ -33,8 +35,13 @@ internal sealed class DanbooruUserAgentPreference
             _userId = lease.RunExclusive(() =>
             {
                 lease.EnsureDirectoryIdentity();
-                string? json = RegularProfileFile.ReadBoundedText(_path, MaximumBytes);
-                if (json is null) return null;
+                byte[]? bytes = RegularProfileFile.ReadBoundedBytes(_path, MaximumBytes);
+                if (bytes is null) return null;
+                if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+                string json;
+                using (MemoryStream input = new(bytes, writable: false))
+                using (StreamReader reader = new(input, Encoding.UTF8))
+                    json = reader.ReadToEnd();
                 // Neither the legacy JSON string nor the directory-only v1 record identifies the approving profile.
                 Consent? consent = JsonSerializer.Deserialize<Consent>(json, Json);
                 return consent is { Version: CurrentVersion } && BooruUserAgent.IsValidUserId(consent.UserId)

@@ -2,7 +2,10 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.PluginHost.Compilation;
@@ -101,6 +104,9 @@ internal sealed class ToolchainVerification
     {
         using SafeFileHandle handle = CompilerWire.OpenRead(path, asynchronous: false);
         FileStamp stamp = FileStamp.OfExclusive(handle, path);
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? limiter = IntegrityReadMeter.ReadLimit;
+        long total = 0;
         try
         {
             if (RandomAccess.GetLength(handle) > CompilerWire.MaximumResponseBytes)
@@ -109,14 +115,21 @@ internal sealed class ToolchainVerification
             int count;
             while ((count = RandomAccess.Read(handle, buffer, output.Length)) != 0)
             {
+                total += count;
+                Interlocked.Add(ref counters.DiskRead, count);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (output.Length + count > CompilerWire.MaximumResponseBytes)
                     throw new InvalidDataException($"File exceeds {CompilerWire.MaximumResponseBytes} bytes: {path}");
                 output.Write(buffer, 0, count);
+                if (limiter != null) limiter.ThrottleAsync(count, cancellationToken).GetAwaiter().GetResult();
             }
             return (output.ToArray(), stamp);
         }
         catch (NotSupportedException exception) { throw new IOException($"Only regular seekable files can be read: {path}", exception); }
+        finally
+        {
+            if (total > 0) IntegrityReadMeter.Add(total);
+        }
     }
 
     // Same open rules, per-file bound and total bound as the serial reader. The total is reserved before reading,
@@ -127,6 +140,9 @@ internal sealed class ToolchainVerification
         using SafeFileHandle handle = CompilerWire.OpenRead(path, asynchronous: false);
         // Stamped before the first read: any later write or replacement moves the stamp, even one during hashing.
         FileStamp stamp = FileStamp.OfExclusive(handle, path);
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? limiter = IntegrityReadMeter.ReadLimit;
+        long length = 0;
         try
         {
             long declared = RandomAccess.GetLength(handle);
@@ -135,21 +151,26 @@ internal sealed class ToolchainVerification
             if (Interlocked.Add(ref reserved, declared) > CompilerWire.MaximumToolchainBytes)
                 throw new InvalidDataException($"Compiler toolchain integrity check failed: {path}");
             using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            long length = 0;
             int count;
             while ((count = RandomAccess.Read(handle, buffer, length)) != 0)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 length += count;
+                Interlocked.Add(ref counters.DiskRead, count);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (length > CompilerWire.MaximumToolchainFileBytes)
                     throw new InvalidDataException($"File exceeds {CompilerWire.MaximumToolchainFileBytes} bytes: {path}");
                 if (length > declared && Interlocked.Add(ref reserved, count) > CompilerWire.MaximumToolchainBytes)
                     throw new InvalidDataException($"Compiler toolchain integrity check failed: {path}");
                 hash.AppendData(buffer, 0, count);
+                if (limiter != null) limiter.ThrottleAsync(count, cancellationToken).GetAwaiter().GetResult();
             }
             return new(length, Convert.ToHexStringLower(hash.GetHashAndReset()), stamp, null);
         }
         catch (NotSupportedException exception) { throw new IOException($"Only regular seekable files can be read: {path}", exception); }
+        finally
+        {
+            if (length > 0) IntegrityReadMeter.Add(length);
+        }
     }
 
     /// <summary>True only if every verified path still resolves under the same rules to a file whose identity stamp

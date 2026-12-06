@@ -1,10 +1,12 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Booru;
@@ -121,8 +123,13 @@ internal sealed class BooruSearchMemoryStore(ProfileLease lease)
     private Document ReadFile(string path, bool pins)
     {
         lease.EnsureDirectoryIdentity();
-        string? text = RegularProfileFile.ReadBoundedText(path, MaximumFileBytes);
-        if (text is null) return new(Version, []);
+        byte[]? bytes = RegularProfileFile.ReadBoundedBytes(path, MaximumFileBytes);
+        if (bytes is null) return new(Version, []);
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
+        string text;
+        using (MemoryStream input = new(bytes, writable: false))
+        using (StreamReader reader = new(input, Encoding.UTF8))
+            text = reader.ReadToEnd();
         Document? file = JsonSerializer.Deserialize<Document>(text, Json);
         if (file is not { Version: Version, Sections: { Length: <= MaximumScopes } } || file.Sections.Any(section =>
             section is null || !section.Scope.IsValid || section.Entries is null || section.Entries.Length > (pins ? MaximumPins : MaximumHistory)

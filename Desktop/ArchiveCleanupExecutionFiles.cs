@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -6,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 using MeowChan.Storage;
 using MeowChan.Persistence;
 using MeowChan.Downloader;
@@ -394,11 +396,41 @@ internal static class ArchiveCleanupExecutionFiles
         if (!singleLink) throw new InvalidDataException("Archive cleanup requires owned media files without hardlinks.");
         if (RegularProfileFile.TryGetIdentity(stream) is not { } identity || identity.Size != file.Length
             || expected is { } required && identity != required
-            || !string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false)),
+            || !string.Equals(Convert.ToHexString(await HashCleanupFileAsync(stream, token).ConfigureAwait(false)),
                 file.Sha256, StringComparison.OrdinalIgnoreCase)
             || RegularProfileFile.TryGetIdentity(stream) != identity || RegularProfileFile.TryGetIdentity(path) != identity)
             throw new InvalidDataException("Owned media bytes changed after confirmation.");
         return identity;
+    }
+
+    private static async Task<byte[]> HashCleanupFileAsync(FileStream stream, CancellationToken token)
+    {
+        const int bufferSize = 64 * 1024;
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? readLimit = IntegrityReadMeter.ReadLimit;
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
+        long total = 0;
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                int read = await stream.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
+                if (read == 0) break;
+                Interlocked.Add(ref counters.DiskRead, read);
+                total += read;
+                if (readLimit != null) await readLimit.ThrottleAsync(read, token).ConfigureAwait(false);
+                hash.AppendData(buffer, 0, read);
+            }
+            token.ThrowIfCancellationRequested();
+            return hash.GetHashAndReset();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            IntegrityReadMeter.Add(total);
+        }
     }
 
     private static ProfileDirectoryIdentity RequireDirectoryIdentity(ArchiveCleanupDirectoryFiles directory, string profile)

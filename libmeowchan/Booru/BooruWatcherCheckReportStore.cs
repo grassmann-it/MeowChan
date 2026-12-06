@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Booru;
@@ -121,7 +122,7 @@ internal static class BooruWatcherCheckReportStore
                     }
                 }
 
-                byte[]? data = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
+                byte[]? data = ReadMeteredBytes(path);
                 if (data is null || ProfileInstanceIdentity.TryRead(lease.ProfileDirectory) is not { } identity)
                 {
                     lock (cache.Sync) cache.ClearLocked();
@@ -180,7 +181,7 @@ internal static class BooruWatcherCheckReportStore
             string path = Path.Combine(lease.ProfileDirectory, FileName);
             string identityPath = Path.Combine(lease.ProfileDirectory, ProfileInstanceIdentity.FileName);
             ReportCache cache = Caches.GetValue(lease, static _ => new ReportCache());
-            byte[]? data = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
+            byte[]? data = ReadMeteredBytes(path);
             Entry[] existing = data is null
                 ? Array.Empty<Entry>()
                 : ParseDocumentEntries(RegularProfileFile.Utf8JsonMemory(data), profileId);
@@ -332,4 +333,12 @@ internal static class BooruWatcherCheckReportStore
 
     internal static bool IsStoreError(Exception exception) => BooruCatalogPersistenceException.IsStoreWriteFailure(exception)
         || exception is OperationCanceledException or JsonException;
+
+    private static byte[]? ReadMeteredBytes(string path)
+    {
+        byte[]? data = RegularProfileFile.ReadBoundedBytes(path, MaximumBytes);
+        if (data is { Length: > 0 })
+            Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, data.Length);
+        return data;
+    }
 }

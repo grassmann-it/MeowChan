@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using MeowChan.Transfer;
 using System.Threading;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Favorites;
@@ -166,6 +167,7 @@ public sealed partial class ThreadFavoriteStore
         try { stream.ReadExactly(bytes); }
         catch (EndOfStreamException)
         { throw new InvalidDataException("The thread favorites index changed while reading."); }
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
         // ReadExactly only proves that the original prefix was available. Check both
         // EOF and the length again so a concurrent growth cannot be accepted.
         if (stream.ReadByte() != -1 || stream.Length != length)

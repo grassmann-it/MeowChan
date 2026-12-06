@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -9,6 +10,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.Rules;
 using MeowChan.Storage;
@@ -356,9 +358,9 @@ public static class ArchiveHtmlExporter
                         await using (FileStream target = new(copyPath, FileMode.CreateNew, FileAccess.ReadWrite,
                             FileShare.None, 81920, FileOptions.Asynchronous))
                         {
-                            await source.CopyToAsync(target, token).ConfigureAwait(false);
+                            await CopyExportFileAsync(source, target, token).ConfigureAwait(false);
                             target.Position = 0;
-                            byte[] digest = await SHA256.HashDataAsync(target, token).ConfigureAwait(false);
+                            byte[] digest = await ArchiveExportMetadataFile.HashFileAsync(target, token).ConfigureAwait(false);
                             matches = target.Length == asset.Length && Convert.ToHexString(digest).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase);
                         }
                         if (!matches)
@@ -532,6 +534,28 @@ public static class ArchiveHtmlExporter
             }
         body.Append(Encode(text[written..]));
     }
+    private static async Task CopyExportFileAsync(Stream source, FileStream target, CancellationToken token)
+    {
+        const int bufferSize = 64 * 1024;
+        SourceCounters? counters = source is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                int read = await source.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
+                if (read == 0) break;
+                if (counters != null) Interlocked.Add(ref counters.DiskRead, read);
+                await target.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
+    }
+
     internal static string PostAnchor(string id) => "p-" + Convert.ToHexString(Encoding.UTF8.GetBytes(id)).ToLowerInvariant();
     private static string SafeExtension(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     { ".png" => ".png", ".jpg" => ".jpg", ".jpeg" => ".jpeg", ".gif" => ".gif", ".webp" => ".webp", ".bmp" => ".bmp", ".webm" => ".webm", ".mp4" => ".mp4", _ => ".bin" };

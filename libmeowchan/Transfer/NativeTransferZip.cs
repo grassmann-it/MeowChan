@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Transfer;
 
@@ -17,10 +18,12 @@ internal static class NativeTransferZip
     internal static async Task<IReadOnlyList<TransferZipEntry>> ReadDirectoryAsync(Stream source,
         TransferEnvelopeLimits limits, CancellationToken ct)
     {
+        SourceCounters? counters = source is FileStream ? TransferMeter.For(TransferMeter.LocalKey) : null;
         if (source.Length < 22) throw Error(TransferEnvelopeError.InvalidZip);
         byte[] footer = new byte[22];
         source.Position = source.Length - footer.Length;
         await source.ReadExactlyAsync(footer, ct).ConfigureAwait(false);
+        if (counters != null) Interlocked.Add(ref counters.DiskRead, footer.Length);
         if (U32(footer, 0) != 0x06054b50) throw Error(TransferEnvelopeError.UnsupportedZip);
         int count = U16(footer, 10);
         uint directoryBytes = U32(footer, 12), directoryOffset = U32(footer, 16);
@@ -34,6 +37,7 @@ internal static class NativeTransferZip
         byte[] directory = new byte[checked((int)directoryBytes)];
         source.Position = directoryOffset;
         await source.ReadExactlyAsync(directory, ct).ConfigureAwait(false);
+        if (counters != null && directory.Length > 0) Interlocked.Add(ref counters.DiskRead, directory.Length);
         int offset = 0;
         HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
         List<(long Start, long End, TransferZipEntry Entry)> ranges = new();
@@ -65,6 +69,7 @@ internal static class NativeTransferZip
             source.Position = localOffset;
             byte[] header = new byte[30];
             await source.ReadExactlyAsync(header, ct).ConfigureAwait(false);
+            if (counters != null) Interlocked.Add(ref counters.DiskRead, header.Length);
             if (U32(header, 0) != 0x04034b50 || U16(header, 4) != version || U16(header, 6) != flags
                 || U16(header, 8) != method || U32(header, 14) != crc || U32(header, 18) != compressed
                 || U32(header, 22) != length || U16(header, 26) != nameLength || U16(header, 28) != 0
@@ -72,6 +77,7 @@ internal static class NativeTransferZip
                 throw Error(TransferEnvelopeError.InvalidZip);
             byte[] localName = new byte[nameLength];
             await source.ReadExactlyAsync(localName, ct).ConfigureAwait(false);
+            if (counters != null && localName.Length > 0) Interlocked.Add(ref counters.DiskRead, localName.Length);
             if (!localName.AsSpan().SequenceEqual(rawName)) throw Error(TransferEnvelopeError.InvalidZip);
             ranges.Add((localOffset, end, new(name, dataOffset, length, crc)));
             offset = checked(offset + 46 + nameLength);

@@ -1,9 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Compilation;
 using MeowChan.PluginHost.Contracts;
+using MeowChan.Storage;
 
 namespace MeowChan.PluginHost.Taggers;
 
@@ -208,6 +211,7 @@ internal sealed class LocalTaggerModelStore
         if (length > maximum) throw new LocalTaggerModelException(issue);
         byte[] bytes = new byte[checked((int)length)];
         await input.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        if (bytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, bytes.Length);
         if (input.ReadByte() != -1) throw new LocalTaggerModelException(issue);
         return bytes;
     }
@@ -215,20 +219,31 @@ internal sealed class LocalTaggerModelStore
     private static async Task VerifyWeightsAsync(FileStream input, LocalTaggerModelManifest manifest, FileStream? output, CancellationToken token)
     {
         if (input.Length != manifest.SizeBytes) throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
+        SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? limiter = IntegrityReadMeter.ReadLimit;
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[CopyBufferBytes];
         long length = 0;
-        int read;
-        while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
+        try
         {
-            length += read;
-            if (length > manifest.SizeBytes) throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
-            hash.AppendData(buffer, 0, read);
-            if (output is not null) await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+            int read;
+            while ((read = await input.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
+            {
+                length += read;
+                Interlocked.Add(ref counters.DiskRead, read);
+                if (length > manifest.SizeBytes) throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
+                hash.AppendData(buffer, 0, read);
+                if (output is not null) await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                if (limiter != null) await limiter.ThrottleAsync(read, token).ConfigureAwait(false);
+            }
+            if (length != manifest.SizeBytes || Convert.ToHexStringLower(hash.GetHashAndReset()) != manifest.Sha256)
+                throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
+            output?.Flush(flushToDisk: true);
         }
-        if (length != manifest.SizeBytes || Convert.ToHexStringLower(hash.GetHashAndReset()) != manifest.Sha256)
-            throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
-        output?.Flush(flushToDisk: true);
+        finally
+        {
+            if (length > 0) IntegrityReadMeter.Add(length);
+        }
     }
 
     private long? AvailableBytes()

@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Http;
 
 namespace MeowChan.Archive;
 
@@ -53,7 +54,7 @@ public static class ArchiveCollectionExportMetadataFile
                     throw new InvalidDataException("Export inventory exceeds its safety limits.");
                 await using FileStream input = new(file, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
                 files.Add(new ArchiveExportFile(relative, info.Length,
-                    Convert.ToHexString(await SHA256.HashDataAsync(input, token).ConfigureAwait(false))));
+                    Convert.ToHexString(await ArchiveExportMetadataFile.HashFileAsync(input, token).ConfigureAwait(false))));
             }
         }
         ArchiveCollectionExportMetadata metadata = new(1, id, generation, members, DateTimeOffset.UtcNow, options,
@@ -89,6 +90,7 @@ public static class ArchiveCollectionExportMetadataFile
             if (input.Length > MaxMarkerBytes) throw new InvalidDataException("Export marker exceeds its size limit.");
             markerBytes = new byte[(int)input.Length];
             await input.ReadExactlyAsync(markerBytes, token).ConfigureAwait(false);
+            if (markerBytes.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, markerBytes.Length);
             metadata = JsonSerializer.Deserialize<ArchiveCollectionExportMetadata>(markerBytes);
         }
         catch (JsonException ex) { throw new InvalidDataException("Export marker JSON is invalid.", ex); }
@@ -133,6 +135,7 @@ public static class ArchiveCollectionExportMetadataFile
             using FileStream htmlFile = new(htmlPath, FileMode.Open, FileAccess.Read, FileShare.Read);
             byte[] sample = new byte[65_536];
             int count = htmlFile.Read(sample);
+            if (count > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, count);
             string header = Encoding.UTF8.GetString(sample, 0, count);
             string identity = WebUtility.HtmlEncode(member.Thread.Source + " /" + member.Thread.Board + "/ " + member.Thread.Thread);
             if (!header.Contains(identity, StringComparison.Ordinal))
@@ -156,7 +159,7 @@ public static class ArchiveCollectionExportMetadataFile
             if (info.Length > MaxFileBytes) throw new InvalidDataException("An export file exceeds its safety limit.");
             if (info.Length != file.Length) modified.Add(file.Path);
             await using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
-            string hash = Convert.ToHexString(await SHA256.HashDataAsync(input, token).ConfigureAwait(false));
+            string hash = Convert.ToHexString(await ArchiveExportMetadataFile.HashFileAsync(input, token).ConfigureAwait(false));
             observed.Append(file.Path).Append(':').Append(hash).Append(';');
             if (!hash.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase) && !modified.Contains(file.Path)) modified.Add(file.Path);
         }
@@ -190,7 +193,7 @@ public static class ArchiveCollectionExportMetadataFile
                     if (info.Length > MaxFileBytes) throw new InvalidDataException("An extra export file exceeds its safety limit.");
                     await using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
                     extraObservations.Add(relative + ":" + info.Length + ":" + Convert.ToHexString(
-                        await SHA256.HashDataAsync(input, token).ConfigureAwait(false)));
+                        await ArchiveExportMetadataFile.HashFileAsync(input, token).ConfigureAwait(false)));
                 }
             }
         }

@@ -101,7 +101,9 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
     private void Transfer(string path, FileStream input, IncrementalHash? hash, FileStream? output)
     {
         SourceCounters counters = TransferMeter.For(TransferMeter.LocalKey);
+        BandwidthLimiter? readLimit = IntegrityReadMeter.ReadLimit;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        long total = 0;
         try
         {
             Report(path);
@@ -109,12 +111,18 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
             while ((count = input.Read(buffer)) != 0)
             {
                 Interlocked.Add(ref counters.DiskRead, count);
+                total += count;
+                readLimit?.ThrottleAsync(count, Token).GetAwaiter().GetResult();
                 hash?.AppendData(buffer, 0, count);
                 output?.Write(buffer, 0, count);
                 Report(path, input.Position);
             }
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            IntegrityReadMeter.Add(total);
+        }
     }
 }
 
