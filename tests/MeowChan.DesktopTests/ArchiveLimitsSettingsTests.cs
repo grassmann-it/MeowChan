@@ -1,3 +1,4 @@
+using NumericUpDown = Avalonia.Controls.NumericUpDown;
 using System.Globalization;
 using System.Text.Json;
 using Avalonia.Automation;

@@ -195,7 +195,7 @@ public sealed class FailureDiagnosticsTests
             Assert.Equal(FailureKind.Unknown, actual.Kind);
             Assert.Equal(exception.Message, actual.Message);
             Assert.Null(actual.HttpStatusCode);
-            Assert.Null(actual.NetworkStage);
+            Assert.Equal(FailureNetworkStage.ProxyTunnel, actual.NetworkStage);
             Assert.Null(actual.RetryAt);
         }
     }

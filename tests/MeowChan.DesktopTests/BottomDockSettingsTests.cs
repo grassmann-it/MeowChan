@@ -159,7 +159,7 @@ public sealed class BottomDockSettingsTests : IDisposable
             TextBlock hint = Assert.Single(((StackPanel)label.Parent!).Children.OfType<TextBlock>(), text => text != label);
             NumericUpDown defaultHeight = Find<NumericUpDown>(editor, "BottomDockDefaultHeightInput");
 
-            foreach (string code in new[] { "en", "de", .. Texts.BundledPackCodes() })
+            foreach (string code in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
             {
                 Texts.SetLanguage(code);
                 ContextGestures.Settle(window);

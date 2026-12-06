@@ -14,10 +14,10 @@ public sealed class BottomDockThumbnailsTests
     }
 
     [Theory]
-    [InlineData(true, ThumbnailDecodePriority.Image)]
-    [InlineData(false, ThumbnailDecodePriority.Prefetch)]
-    public void VisiblePreviewsAreServedBeforeSpeculativeWork(bool visible, ThumbnailDecodePriority expected) =>
-        Assert.Equal(expected, BottomDockThumbnails.Priority(visible));
+    [InlineData(true, (int)ThumbnailDecodePriority.Image)]
+    [InlineData(false, (int)ThumbnailDecodePriority.Prefetch)]
+    public void VisiblePreviewsAreServedBeforeSpeculativeWork(bool visible, int expected) =>
+        Assert.Equal((ThumbnailDecodePriority)expected, BottomDockThumbnails.Priority(visible));
 
     [Theory]
     [InlineData(true, true)]

@@ -1,3 +1,4 @@
+using MeowChan.Desktop;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;

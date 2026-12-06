@@ -99,7 +99,7 @@ public sealed partial class MediaPage
     private static bool CanTagTile(MediaLibraryTile tile) =>
         tile.Occurrences.Any(entry => MediaTagSubjects.Of(entry) != null);
 
-    private void UpdateMediaStampBar() => UpdateMediaStampBar(_grid.Selection.Count == 0 ? 0 : NotSavedSelected());
+    private void UpdateMediaStampBar() => UpdateMediaStampBar(_grid.Selection.Count == 0 ? 0 : SummarizeSelection().NotSaved);
 
     private void UpdateMediaStampBar(int notSaved)
     {

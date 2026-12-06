@@ -176,8 +176,8 @@ public static class ContrastRules
         if (!double.IsFinite(opacity) || opacity < 0 || opacity > 1) throw new ArgumentOutOfRangeException(nameof(opacity));
         double noise = grain ? MaterialGrainOpacity : 0;
         double Bound(int channel, int under) => (channel * opacity + under * (1 - opacity)) * (1 - noise) + under * noise;
-        double Dark(int channel) => Math.Max(0, Math.Floor(Bound(channel, 0)) - 1);
-        double Light(int channel) => Math.Min(255, Math.Ceiling(Bound(channel, 255)) + 1);
+        int Dark(int channel) => Math.Max(0, (int)Math.Floor(Bound(channel, 0)) - 1);
+        int Light(int channel) => Math.Min(255, (int)Math.Ceiling(Bound(channel, 255)) + 1);
         return new(Luminance(Dark(red), Dark(green), Dark(blue)),
             Luminance(Light(red), Light(green), Light(blue)));
     }
