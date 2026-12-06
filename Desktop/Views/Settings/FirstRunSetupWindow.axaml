@@ -95,7 +95,7 @@
                                             HorizontalAlignment="Left" Click="OnSetupSourcesSettingsClick" />
                                 </StackPanel>
                             </Border>
-                            <UniformGrid x:Name="SetupSourcesGroups" Rows="1" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                            <UniformGrid x:Name="SetupSourcesGroups" Rows="1" Columns="1" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                 <StackPanel x:Name="SetupChanSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                     <TextBlock x:Name="SetupChanSourcesLabel" Classes="workspace-field-label" />
                                     <WrapPanel x:Name="SetupChanSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />

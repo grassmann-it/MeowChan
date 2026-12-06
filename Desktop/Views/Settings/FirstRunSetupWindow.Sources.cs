@@ -42,6 +42,7 @@ internal partial class FirstRunSetupWindow
                 MinWidth = 156,
                 Tag = source
             };
+            toggle.IsCheckedChanged += OnSourceToggleChanged;
             AutomationProperties.SetAutomationId(toggle, "SetupSourceToggle:" + source.SourceId);
             AutomationProperties.SetName(toggle, source.DisplayName);
             _sourceToggles.Add((source, toggle));
@@ -52,10 +53,14 @@ internal partial class FirstRunSetupWindow
         }
         CommandBindings.ShowIconBeforeText(SetupSourcesAllButton, "check-square", wrapLabel: true);
         CommandBindings.ShowIconBeforeText(SetupSourcesSettingsLink, "settings", wrapLabel: true);
-        SetupChanSourcesGroup.IsVisible = SetupChanSourcesList.Children.Count > 0;
-        SetupBooruSourcesGroup.IsVisible = SetupBooruSourcesList.Children.Count > 0;
+        bool hasChanSources = SetupChanSourcesList.Children.Count > 0;
+        bool hasBooruSources = SetupBooruSourcesList.Children.Count > 0;
+        SetupChanSourcesGroup.IsVisible = hasChanSources;
+        SetupBooruSourcesGroup.IsVisible = hasBooruSources;
+        SetupSourcesGroups.Columns = hasChanSources && hasBooruSources ? 2 : 1;
         SetupSourcesSection.IsVisible = true;
         SetupSourcesSettingsLink.IsVisible = _openContentSettings != null;
+        RefreshSourcesAllButtonState();
     }
 
     private void RefreshSourceStepLabels()
@@ -74,6 +79,7 @@ internal partial class FirstRunSetupWindow
         SetupSourcesLaterHint.Text = Texts.T("setup.sources.laterHint");
         SetupSourcesGroups.IsVisible = !_sourcesSkipped;
         SetupSourcesAllButton.IsVisible = !_sourcesSkipped;
+        RefreshSourcesAllButtonState();
         AutomationProperties.SetName(SetupSourcesHeading, SetupSourcesHeading.Text);
         foreach ((BundledSourceInfo source, CheckBox toggle) in _sourceToggles)
             AutomationProperties.SetHelpText(toggle, Texts.T("setup.sources.toggleHint", source.DisplayName));
@@ -87,6 +93,14 @@ internal partial class FirstRunSetupWindow
             .Select(item => new FirstRunSourceChoice(item.Source.PluginId, item.Source.SourceId, item.Toggle.IsChecked == true))
             .ToArray();
     }
+
+    private void OnSourceToggleChanged(object? sender, RoutedEventArgs e)
+    {
+        if (!_closed) RefreshSourcesAllButtonState();
+    }
+
+    private void RefreshSourcesAllButtonState() =>
+        SetupSourcesAllButton.IsEnabled = _sourceToggles.Any(item => item.Toggle.IsChecked != true);
 
     private void OnSetupSourcesAllClick(object? sender, RoutedEventArgs e)
     {
