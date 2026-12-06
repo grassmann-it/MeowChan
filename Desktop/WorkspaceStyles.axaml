@@ -2290,9 +2290,11 @@
     <Style Selector="controls|HeaderBar:compact > Button.header-back TextBlock">
         <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector=":is(Button).popup-open:not(.bar-flat) /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <!-- R15 (popup-open): an open trigger keeps its whole outline (the old rule set BorderThickness 0,0,0,1 and tore the top and side edges off
+         every outlined button while its popup was open). The open state is a surface instead: the hover fill and the control outline. -->
+    <Style Selector=":is(Button).popup-open:not(.bar-flat):not(.primary):not(.danger) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
 
     <Style Selector="Button.icon-square">
@@ -3008,8 +3010,45 @@
     <!-- D5 typography. Subtitle (16, SemiBold): the heading of a DialogFrame (whatever class the dialog gave it: page-title 20 or
          section-title 14 before) and the title of a content card (Booru hit, watcher). tnum: tabular figures for counters, tables
          and transfer numbers, so a changing number does not make its neighbours jump (Inter ships the feature). -->
-    <Style Selector="Border#DialogFrameHeader TextBlock.page-title, Border#DialogFrameHeader TextBlock.section-title, TextBlock.card-title, SelectableTextBlock.card-title">
+    <Style Selector="Border#DialogFrameHeader TextBlock.page-title, TextBlock.dialog-title, TextBlock.card-title, SelectableTextBlock.card-title">
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Subtitle}" /><Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <!-- R15 modal shell. The old rule also inflated every section-title inside the DialogFrame header to 16: a section heading or an intro
+         in the header was as loud as the dialog title. Now only the page-title of a header, the explicit dialog-title (the heading of an
+         in-window modal card, OverlayFrame.BuildModalCard) and card titles take the Subtitle step; a section-title keeps its 14.
+         dialog-subtitle: the introduction line under a title (12, muted, 18 line height, readable measure).
+         dialog-section-card (DialogSections.Section): one quiet surface per section: card fill, hairline, radius 8, inset 12; never inside another card.
+         dialog-banner (DialogSections.WarningCard / InfoCard): the message surfaces with the dialog's inset and radius.
+         workspace-scrim / workspace-modal-card (OverlayFrame.BuildModalCard): the backdrop and the E5 card with the one overlay shadow. -->
+    <Style Selector="TextBlock.dialog-subtitle, SelectableTextBlock.dialog-subtitle">
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="LineHeight" Value="{StaticResource Workspace.LineHeight.Body}" />
+        <Setter Property="TextWrapping" Value="Wrap" /><Setter Property="MaxWidth" Value="560" />
+    </Style>
+    <Style Selector="Border.dialog-section-card">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Card}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Group}" />
+        <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="Border.dialog-banner">
+        <Setter Property="Padding" Value="12" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Group}" />
+    </Style>
+    <Style Selector="Border.workspace-scrim"><Setter Property="Background" Value="{DynamicResource Workspace.Scrim}" /></Style>
+    <Style Selector="Border.workspace-modal-card"><Setter Property="BoxShadow" Value="{DynamicResource Workspace.Shadow.Overlay}" /><Setter Property="Padding" Value="0" /></Style>
+    <!-- R15 popovers (E4): one frame for a popover of free content (workspace-popover) and one for a short confirmation (confirm-popover).
+         Only existing tokens. The shadow is Semi's own FlyoutBorderBoxShadow, which carries the overlay shadow (see the theme dictionaries);
+         a FlyoutPresenter has no BoxShadow property of its own to set. -->
+    <Style Selector="FlyoutPresenter.workspace-popover, FlyoutPresenter.confirm-popover">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Group}" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+    <Style Selector="FlyoutPresenter.workspace-popover">
+        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Popover}" /><Setter Property="MaxWidth" Value="440" />
+    </Style>
+    <Style Selector="FlyoutPresenter.confirm-popover">
+        <Setter Property="Padding" Value="16" /><Setter Property="MinWidth" Value="280" /><Setter Property="MaxWidth" Value="380" />
     </Style>
     <Style Selector="TextBlock.tnum, SelectableTextBlock.tnum, DataGrid TextBlock"><Setter Property="FontFeatures" Value="tnum" /></Style>
     <!-- Figures (D5 / P5): figure columns line up (right-aligned, tabular figures); a headline figure (statistics value tiles,
