@@ -41,6 +41,28 @@ public sealed class DroppedLinksTests
         Assert.False(result.HasCompleteFilePaths);
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public void TextFileAliasMustCoverTheWholeUnreadableNativeOffer(int aliasCount, bool complete)
+    {
+        using TempDirectory folder = new();
+        string[] paths = Enumerable.Range(0, aliasCount).Select(index => Path.Combine(folder.Path, $"drop-{index}.png")).ToArray();
+        string alias = string.Join("\n", paths.Select(path => new Uri(path).AbsoluteUri));
+        using DataTransfer transfer = Transfer(
+            DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null),
+            DataTransferItem.Create(DataFormat.File, () => (IStorageItem?)null),
+            DataTransferItem.CreateText(alias));
+
+        DroppedContent result = DroppedLinks.Read(transfer, maximumFileRoots: 3);
+
+        Assert.Equal(DroppedContentKind.Files, result.Kind);
+        Assert.Equal(2, result.FileCount);
+        Assert.Equal(complete, result.HasCompleteFilePaths);
+        Assert.Equal(complete ? paths : Array.Empty<string>(), result.Paths);
+    }
+
     [Fact]
     public void FileUriTextCannotBypassTheLimitButOrdinaryLinksAreUnaffected()
     {

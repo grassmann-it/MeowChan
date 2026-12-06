@@ -55,10 +55,15 @@ internal static class DroppedLinks
         string? text = transfer.Contains(DataFormat.Text) ? transfer.TryGetText() : null;
         if (string.IsNullOrWhiteSpace(text)) text = ReadUrlFormat(transfer);
         DroppedContent result = Classify(text, items);
+        if (result.Kind == DroppedContentKind.Files)
+        {
+            if (result.FileCount > maximumFileRoots) return new(DroppedContentKind.FileLimit);
+            if (offered > 0 && result.FileCount != offered)
+                return new(DroppedContentKind.Files, FileCount: offered);
+        }
         if (result.Kind == DroppedContentKind.Empty && offered > 0)
             return new(DroppedContentKind.Files, FileCount: offered);
-        return result.Kind == DroppedContentKind.Files && result.FileCount > maximumFileRoots
-            ? new(DroppedContentKind.FileLimit) : result;
+        return result;
     }
 
     /// <summary>
