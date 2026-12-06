@@ -1091,6 +1091,19 @@
                         </StackPanel>
                         </Grid>
                     </Border>
+                    <!-- Gallery tag sidebar: maximum height of the expanded bottom thread dock in dip. -->
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="GalleryThreadDockHeightFieldLabel" Text="{Binding GalleryThreadDockHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding GalleryThreadDockHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                            <desktop:SettingsNumberInput x:Name="GalleryThreadDockHeightInput" Value="{Binding GalleryThreadDockHeight, Mode=TwoWay}" Minimum="140" Maximum="520" Increment="10" AutomationProperties.LabeledBy="{Binding ElementName=GalleryThreadDockHeightFieldLabel}" AutomationProperties.Name="{Binding GalleryThreadDockHeightLabel}" AutomationProperties.HelpText="{Binding GalleryThreadDockHeightHelp}" />
+                            <TextBlock x:Name="GalleryThreadDockHeightInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                        </StackPanel>
+                        </Grid>
+                    </Border>
                     <!-- GL5e: the gap between two filmstrip tiles. -->
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">

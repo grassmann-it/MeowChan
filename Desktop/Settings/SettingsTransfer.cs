@@ -202,6 +202,7 @@ public static class SettingsTransfer
             GalleryFitMode = source.GalleryFitMode,
             GalleryStatusDwellMs = source.GalleryStatusDwellMs,
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit,
+            GalleryThreadDockHeight = source.GalleryThreadDockHeight,
             StatsHistorySamples = source.StatsHistorySamples,
             StatsBackgroundIntervalMs = source.StatsBackgroundIntervalMs,
             StatsTrayTooltip = source.StatsTrayTooltip,

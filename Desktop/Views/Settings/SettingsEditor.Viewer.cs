@@ -63,6 +63,7 @@ public partial class SettingsEditor
     private decimal? _mediaBadgeMaxPerCorner = Config.MediaBadgeMaxPerCornerDefault;
     private decimal? _galleryStatusDwellMs = Config.GalleryStatusDwellMsDefault;
     private decimal? _galleryPostTagChipLimit = Config.GalleryPostTagChipLimitDefault;
+    private decimal? _galleryThreadDockHeight = Config.GalleryThreadDockHeightDefault;
     private decimal? _galleryFilmstripTileGap = Config.GalleryFilmstripTileGapDefault;
     private bool _galleryLayoutResetPending;
     // H1: the filmstrip box as this draft loaded it (start, discard, after a save). A save sets the layout of both modes only when the box
@@ -108,6 +109,7 @@ public partial class SettingsEditor
     public decimal? GalleryFilmstripTileGap { get => _galleryFilmstripTileGap; set => SetField(ref _galleryFilmstripTileGap, value, nameof(GalleryFilmstripTileGap)); }
     public decimal? GalleryStatusDwellMs { get => _galleryStatusDwellMs; set => SetField(ref _galleryStatusDwellMs, value, nameof(GalleryStatusDwellMs)); }
     public decimal? GalleryPostTagChipLimit { get => _galleryPostTagChipLimit; set => SetField(ref _galleryPostTagChipLimit, value, nameof(GalleryPostTagChipLimit)); }
+    public decimal? GalleryThreadDockHeight { get => _galleryThreadDockHeight; set => SetField(ref _galleryThreadDockHeight, value, nameof(GalleryThreadDockHeight)); }
 
     /// <summary>
     /// GL4: "Reset gallery layout" was pressed in this draft: the layout choice of both modes (View and Tag) goes back to the work
@@ -199,6 +201,10 @@ public partial class SettingsEditor
     public string GalleryPostTagChipLimitHint => Texts.T("settings.galleryPostTagChipLimitHint",
         Config.GalleryPostTagChipLimitDefault, Config.GalleryPostTagChipLimitMinimum, Config.GalleryPostTagChipLimitMaximum);
 
+    public string GalleryThreadDockHeightLabel => Texts.T("settings.galleryThreadDockHeight");
+    public string GalleryThreadDockHeightHint => Texts.T("settings.galleryThreadDockHeightHint",
+        Config.GalleryThreadDockHeightDefault, Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum);
+
     public string GallerySlideshowVideoSecondsHelp => FieldHelp(nameof(GallerySlideshowVideoSecondsInput), Texts.T("settings.unitSeconds") + ". " + GallerySlideshowVideoSecondsHint);
     public string GallerySlideshowVideoRepeatsHelp => FieldHelp(nameof(GallerySlideshowVideoRepeatsInput), Texts.T("settings.unitCount") + ". " + GallerySlideshowVideoRepeatsHint);
     public string ControlsIdleHideMsHelp => FieldHelp(nameof(ControlsIdleHideMsInput), Texts.T("stats.settings.unitMs") + ". " + ControlsIdleHideMsHint);
@@ -212,13 +218,14 @@ public partial class SettingsEditor
     public string GalleryFilmstripTileGapHelp => FieldHelp(nameof(GalleryFilmstripTileGapInput), Texts.T("settings.unitDip") + ". " + GalleryFilmstripTileGapHint);
     public string GalleryStatusDwellMsHelp => FieldHelp(nameof(GalleryStatusDwellMsInput), Texts.T("stats.settings.unitMs") + ". " + GalleryStatusDwellMsHint);
     public string GalleryPostTagChipLimitHelp => FieldHelp(nameof(GalleryPostTagChipLimitInput), Texts.T("settings.unitCount") + ". " + GalleryPostTagChipLimitHint);
+    public string GalleryThreadDockHeightHelp => FieldHelp(nameof(GalleryThreadDockHeightInput), Texts.T("settings.unitDip") + ". " + GalleryThreadDockHeightHint);
 
     private static readonly string[] ViewerHelpProperties =
     {
         nameof(GallerySlideshowVideoSecondsHelp), nameof(GallerySlideshowVideoRepeatsHelp), nameof(ControlsIdleHideMsHelp),
         nameof(GalleryFilmstripHeightHelp), nameof(GalleryFilmstripPreloadHelp), nameof(GalleryVideoSeekStepSecondsHelp),
         nameof(MediaBadgeCollapseBelowHelp), nameof(MediaBadgeHideBelowHelp), nameof(MediaBadgeMaxPerCornerHelp), nameof(GalleryStatusDwellMsHelp),
-        nameof(GalleryFilmstripTileGapHelp), nameof(GalleryPostTagChipLimitHelp), nameof(HeaderTaglineIntervalMinutesHelp)
+        nameof(GalleryFilmstripTileGapHelp), nameof(GalleryPostTagChipLimitHelp), nameof(GalleryThreadDockHeightHelp), nameof(HeaderTaglineIntervalMinutesHelp)
     };
 
     private static readonly string[] ViewerTextProperties =
@@ -234,6 +241,7 @@ public partial class SettingsEditor
         nameof(MediaBadgeCollapseBelowLabel), nameof(MediaBadgeCollapseBelowHint), nameof(MediaBadgeHideBelowLabel), nameof(MediaBadgeHideBelowHint),
         nameof(MediaBadgeMaxPerCornerLabel), nameof(MediaBadgeMaxPerCornerHint), nameof(GalleryStatusDwellMsLabel), nameof(GalleryStatusDwellMsHint),
         nameof(GalleryFilmstripTileGapLabel), nameof(GalleryFilmstripTileGapHint), nameof(GalleryPostTagChipLimitLabel), nameof(GalleryPostTagChipLimitHint),
+        nameof(GalleryThreadDockHeightLabel), nameof(GalleryThreadDockHeightHint),
         nameof(GalleryFilmstripFlagFavoriteLabel), nameof(GalleryFilmstripFlagFavoriteHint), nameof(GalleryFilmstripFlagRatingLabel),
         nameof(GalleryFilmstripFlagRatingHint), nameof(GalleryFilmstripFlagUntaggedLabel), nameof(GalleryFilmstripFlagUntaggedHint),
         nameof(GalleryWheelModeLabel), nameof(GalleryWheelModeHint),
@@ -347,6 +355,8 @@ public partial class SettingsEditor
         ResetNumber(GalleryStatusDwellMsInput, config.GalleryStatusDwellMs);
         GalleryPostTagChipLimit = config.GalleryPostTagChipLimit;
         ResetNumber(GalleryPostTagChipLimitInput, config.GalleryPostTagChipLimit);
+        GalleryThreadDockHeight = config.GalleryThreadDockHeight;
+        ResetNumber(GalleryThreadDockHeightInput, config.GalleryThreadDockHeight);
         GalleryFilmstripTileGap = config.GalleryFilmstripTileGap;
         ResetNumber(GalleryFilmstripTileGapInput, config.GalleryFilmstripTileGap);
     }
@@ -371,6 +381,7 @@ public partial class SettingsEditor
         candidate.GalleryFilmstripTileGap = GetInteger(GalleryFilmstripTileGap, GalleryFilmstripTileGapLabel, Config.GalleryFilmstripTileGapMinimum, Config.GalleryFilmstripTileGapMaximum);
         candidate.GalleryStatusDwellMs = GetInteger(GalleryStatusDwellMs, GalleryStatusDwellMsLabel, Config.GalleryStatusDwellMsMinimum, Config.GalleryStatusDwellMsMaximum);
         candidate.GalleryPostTagChipLimit = GetInteger(GalleryPostTagChipLimit, GalleryPostTagChipLimitLabel, Config.GalleryPostTagChipLimitMinimum, Config.GalleryPostTagChipLimitMaximum);
+        candidate.GalleryThreadDockHeight = GetInteger(GalleryThreadDockHeight, GalleryThreadDockHeightLabel, Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum);
         candidate.GalleryFilmstripPreload = GetInteger(GalleryFilmstripPreload, GalleryFilmstripPreloadLabel, Config.GalleryFilmstripPreloadMinimum, Config.GalleryFilmstripPreloadMaximum);
         candidate.GalleryVideoSeekStepSeconds = GetInteger(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsLabel, Config.GalleryVideoSeekStepSecondsMinimum, Config.GalleryVideoSeekStepSecondsMaximum);
         candidate.MediaBadgeCollapseBelow = GetInteger(MediaBadgeCollapseBelow, MediaBadgeCollapseBelowLabel, Config.MediaBadgeCollapseBelowMinimum, Config.MediaBadgeCollapseBelowMaximum);
@@ -410,6 +421,8 @@ public partial class SettingsEditor
             Config.GalleryStatusDwellMsMinimum, Config.GalleryStatusDwellMsMaximum, true);
         yield return (GalleryPostTagChipLimitInput, GalleryPostTagChipLimit, GalleryPostTagChipLimitLabel, Texts.T("settings.unitCount"),
             Config.GalleryPostTagChipLimitMinimum, Config.GalleryPostTagChipLimitMaximum, true);
+        yield return (GalleryThreadDockHeightInput, GalleryThreadDockHeight, GalleryThreadDockHeightLabel, Texts.T("settings.unitDip"),
+            Config.GalleryThreadDockHeightMinimum, Config.GalleryThreadDockHeightMaximum, true);
         yield return (GalleryFilmstripTileGapInput, GalleryFilmstripTileGap, GalleryFilmstripTileGapLabel, Texts.T("settings.unitDip"),
             Config.GalleryFilmstripTileGapMinimum, Config.GalleryFilmstripTileGapMaximum, true);
     }

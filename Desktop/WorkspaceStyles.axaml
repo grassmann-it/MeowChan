@@ -2552,6 +2552,27 @@
         <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Padding" Value="8,4" /><Setter Property="ToolTip.ShowOnDisabled" Value="True" />
     </Style>
+    <Style Selector="Border.thread-dock">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.CardEdge}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+        <Setter Property="CornerRadius" Value="0,0,4,4" />
+    </Style>
+    <Style Selector="Border.thread-dock-shadow">
+        <Setter Property="Height" Value="{StaticResource Workspace.Space.8}" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Scrim}" />
+        <Setter Property="Opacity" Value="0.35" />
+        <Setter Property="OpacityMask">
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                <GradientStop Offset="0" Color="Transparent" />
+                <GradientStop Offset="1" Color="Black" />
+            </LinearGradientBrush>
+        </Setter>
+    </Style>
+    <Style Selector="Border.thread-dock-shadow.thread-dock-dark">
+        <Setter Property="Opacity" Value="0.85" />
+    </Style>
     <Style Selector="Border.thread-dock-rule">
         <Setter Property="Background" Value="{DynamicResource Workspace.Border}" />
     </Style>

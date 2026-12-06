@@ -331,6 +331,7 @@ public partial class SettingsEditor
         yield return Number(MediaBadgeMaxPerCornerInput, () => MediaBadgeMaxPerCorner, value => MediaBadgeMaxPerCorner = value, config => config.MediaBadgeMaxPerCorner);
         yield return Number(GalleryStatusDwellMsInput, () => GalleryStatusDwellMs, value => GalleryStatusDwellMs = value, config => config.GalleryStatusDwellMs);
         yield return Number(GalleryPostTagChipLimitInput, () => GalleryPostTagChipLimit, value => GalleryPostTagChipLimit = value, config => config.GalleryPostTagChipLimit);
+        yield return Number(GalleryThreadDockHeightInput, () => GalleryThreadDockHeight, value => GalleryThreadDockHeight = value, config => config.GalleryThreadDockHeight);
         yield return Number(GalleryFilmstripTileGapInput, () => GalleryFilmstripTileGap, value => GalleryFilmstripTileGap = value, config => config.GalleryFilmstripTileGap);
         if (_videoAutoplayInput != null)
             yield return Flag(_videoAutoplayInput, () => VideoAutoplay, value => VideoAutoplay = value, config => config.VideoAutoplay);

@@ -324,6 +324,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly StackPanel _assigned;
     private readonly ContentControl _extra = new() { IsVisible = false };
     private GalleryThreadDock? _sidebarDock;
+    private Border? _sidebarDockShadow;
     private Control? _sidebarSuggestionArea;
     // Two lines, then the ellipsis; a status cut there shows in full as its tooltip (narrow-window sweep, 16.11.2026).
     private readonly TextBlock _status = new TrimTipTextBlock { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -461,6 +462,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         SizeChanged += OnSizeChanged;
         AttachedToVisualTree += OnAttached;
         DetachedFromVisualTree += OnDetached;
+        ActualThemeVariantChanged += OnActualThemeVariantChanged;
         Localize();
         Refresh();
     }
@@ -580,13 +582,28 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         _sidebarDock = dock;
         Content = null;
-        _sidebarSections?.ReserveScrollGutter(_flow, new Thickness(WorkspaceMetrics.SectionInset, 0));
-        Grid layout = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _flow, dock } };
+        _sidebarSections?.ReserveScrollGutter(_flow, new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.MediaPanelSectionGap));
+        Border shadow = new()
+        {
+            Name = "GalleryThreadDockShadow",
+            Classes = { "thread-dock-shadow" },
+            VerticalAlignment = VerticalAlignment.Bottom,
+            IsHitTestVisible = false,
+            IsVisible = _extra.IsVisible
+        };
+        _sidebarDockShadow = shadow;
+        Grid layout = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _flow, shadow, dock } };
         Grid.SetRow(dock, 1);
         dock.IsVisible = _extra.IsVisible;
         dock.SetContent(_extra);
         Content = layout;
+        UpdateSidebarDockTheme();
     }
+
+    private void OnActualThemeVariantChanged(object? sender, EventArgs e) => UpdateSidebarDockTheme();
+
+    private void UpdateSidebarDockTheme() =>
+        _sidebarDockShadow?.Classes.Set("thread-dock-dark", MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant));
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -714,6 +731,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             _extra.Content = value;
             _extra.IsVisible = value != null;
             if (_sidebarDock != null) _sidebarDock.IsVisible = _extra.IsVisible;
+            if (_sidebarDockShadow != null) _sidebarDockShadow.IsVisible = _extra.IsVisible;
         }
     }
 
@@ -1670,6 +1688,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         ShortcutService.Changed += OnShortcutsChanged;
         Localize();
         ApplyFooterMode();
+        UpdateSidebarDockTheme();
         Refresh();
         if (!FocusOnAttach) return;
         var focus = TopLevel.GetTopLevel(this)?.FocusManager;
@@ -1713,6 +1732,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         SizeChanged -= OnSizeChanged;
         AttachedToVisualTree -= OnAttached;
         DetachedFromVisualTree -= OnDetached;
+        ActualThemeVariantChanged -= OnActualThemeVariantChanged;
         CloseRequested = null; AdvancedRequested = null; NavigationRequested = null; ThreadSectionRequested = null; MarksClearRequested = null; StampApplied = null;
     }
 
