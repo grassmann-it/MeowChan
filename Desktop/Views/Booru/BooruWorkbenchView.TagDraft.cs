@@ -63,13 +63,22 @@ internal sealed partial class BooruWorkbenchView
                 if (Available()) OpenActions.Start(() => OpenLinkAsync(url, target, "booru.ui.tags.openWikiFailed"), MenuTagOpenWiki);
             }, availableWhen: Available, icon: "external-link", tooltip: Texts.T("booru.ui.tags.openWikiTip", url));
         }
-        return menu
+        menu
             .Item(MenuTagRemove, Texts.T("action.remove"), () => Edit(BooruTagDraftAction.Remove), availableWhen: Available, icon: "x")
             .Section()
             .Command("tags.copy-name", () =>
             {
                 if (Available()) OpenActions.Start(() => CopyTagNameAsync(tag, scope), "booru.tags.copy");
             }, availableWhen: Available);
+        if (CanAddTagToBlacklist(tag))
+        {
+            bool CanBlacklist() => Available() && CanAddTagToBlacklist(tag);
+            menu.Section().Item(MenuTagBlacklist, Texts.T("booru.content.blacklistTag.menu"), () =>
+            {
+                if (CanBlacklist()) OpenActions.Start(() => AddTagToBlacklistFromMenuAsync(tag, tab), MenuTagBlacklist);
+            }, availableWhen: CanBlacklist, icon: "eye-off");
+        }
+        return menu;
 
         void Edit(BooruTagDraftAction action)
         {
