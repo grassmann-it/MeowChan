@@ -25,7 +25,8 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
     private readonly TextBlock _scopeLabel = Label("ArchiveLocalFilesScope");
     private readonly TextBlock _status = Label("ArchiveLocalFilesStatus");
     private readonly ProgressBar _progress = new() { Name = "ArchiveLocalFilesProgress", IsIndeterminate = true };
-    private readonly StackPanel _issues = new() { Name = "ArchiveLocalFilesIssues", Spacing = 8, Margin = new Thickness(16, 0, 16, 12) };
+    private readonly StackPanel _issues = new() { Name = "ArchiveLocalFilesIssues", Spacing = WorkspaceMetrics.Space8, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("ArchiveLocalFilesEmpty", string.Empty, sentenceName: "ArchiveLocalFilesEmptyText");
     private readonly TextBlock _range = Label("ArchiveLocalFilesRange");
     private readonly ScrollViewer _issueScroll = new()
     {
@@ -52,10 +53,15 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_range, AutomationLiveSetting.Polite);
-        StackPanel header = new() { Spacing = 8, Children = { _scopeLabel, _progress, _status, _range } };
+        AutomationProperties.SetLiveSetting(_empty.Sentence!, AutomationLiveSetting.Polite);
+        IconButtons.WithText(_previous, "chevron-left");
+        IconButtons.WithText(_next, "chevron-right");
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space8, Children = { _scopeLabel, _progress, _status, _range } };
         _issueScroll.Content = _issues;
-        Border footer = DialogFooter.Build(_finish, new Control[] { _previous, _next });
-        DialogWindow.Frame(this, DialogFrame.Build(header, _issueScroll, footer, fillBody: true), modal: true);
+        _empty.IsVisible = false;
+        Grid body = new() { Children = { _issueScroll, _empty } };
+        Border footer = DialogFooter.Build(_finish, leading: new Control[] { _previous, _next });
+        DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, fillBody: true), modal: true);
         DialogEscape.Attach(this);
         _previous.Click += (_, _) => MovePage(forward: false);
         _next.Click += (_, _) => MovePage(forward: true);
@@ -134,10 +140,14 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         bool done = _result != null || _terminalStatus != null;
         _progress.IsVisible = !done;
         _finish.Content = Texts.T(done ? "action.close" : "action.cancel");
+        AutomationProperties.SetName(_finish, (string)_finish.Content);
         _finish.IsEnabled = done || !_cancellation.IsCancellationRequested;
         if (_result is not { } result)
         {
             _range.IsVisible = _previous.IsVisible = _next.IsVisible = false;
+            _empty.IsVisible = false;
+            _issueScroll.IsVisible = true;
+            _status.IsVisible = true;
             _status.Text = _terminalStatus is { } terminal ? Texts.T(terminal)
                 : _cancellation.IsCancellationRequested ? Texts.T("archive.localCheck.canceling")
                 : Texts.T("archive.localCheck.running", _threadsChecked);
@@ -145,11 +155,19 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         }
 
         long problemCount = result.Missing + result.Damaged + result.Unverifiable + result.InTrash + result.UnavailableLocations;
-        _status.Text = problemCount + result.Verified == 0 ? Texts.T("archive.localCheck.empty")
+        bool nothingRecorded = problemCount + result.Verified == 0;
+        _status.Text = nothingRecorded ? Texts.T("archive.localCheck.empty")
             : Texts.T("archive.localCheck.summary", result.Verified, result.Missing,
                 result.Damaged, result.Unverifiable, result.InTrash, result.UnavailableLocations);
         _previous.Content = Texts.T("command.pagination.previous");
         _next.Content = Texts.T("command.pagination.next");
+        AutomationProperties.SetName(_previous, (string)_previous.Content);
+        AutomationProperties.SetName(_next, (string)_next.Content);
+        bool noIssues = result.Issues.Count == 0;
+        if (noIssues) _empty.Show(nothingRecorded ? Texts.T("archive.localCheck.empty") : _status.Text);
+        _empty.IsVisible = noIssues;
+        _issueScroll.IsVisible = !noIssues;
+        _status.IsVisible = !noIssues;
         ShowIssuePage(result);
     }
 

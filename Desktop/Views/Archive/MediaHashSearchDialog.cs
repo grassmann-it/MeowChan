@@ -276,19 +276,19 @@ internal sealed class MediaHashSearchDialog : Window
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         // UX103 P7: draft, search action and request status stay in the fixed header (the title is in the title bar);
         // scope, captured generation, page range and result rows scroll; paging/close stay fixed.
-        var header = new StackPanel { Spacing = 8 };
+        var header = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
         // Polish 05.12.: Search stands at the end of the hash field's row (like Add after the Downloads URL field), not as a loose full-width
         // button in a row of its own under the field.
-        var inputRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        var inputRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         Grid.SetColumn(_search, 1);
         _search.VerticalAlignment = VerticalAlignment.Center;
         inputRow.Children.Add(_input); inputRow.Children.Add(_search);
         header.Children.Add(_inputLabel); header.Children.Add(inputRow);
         header.Children.Add(_status);
-        var body = new StackPanel { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
+        var body = new StackPanel { Spacing = WorkspaceMetrics.Space12, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
         body.Children.Add(_scope); body.Children.Add(_generation);
         body.Children.Add(_page); body.Children.Add(_rows);
-        var buttons = DialogFooter.Build(_close, new Control[] { _previous, _next });
+        var buttons = DialogFooter.Build(_close, leading: new Control[] { _previous, _next });
         var frame = DialogFrame.Build(header, body, buttons);
         // The caption bar sits outside the frame; the window keeps cycling Tab through both.
         KeyboardNavigation.SetTabNavigation(frame, KeyboardNavigationMode.Continue);
@@ -332,6 +332,8 @@ internal sealed class MediaHashSearchDialog : Window
         Title = MediaHashSearchCatalog.T("mediahash.title");
         _scope.Text = MediaHashSearchCatalog.T("mediahash.scope");
         _inputLabel.Text = MediaHashSearchCatalog.T("mediahash.input");
+        string placeholder = Texts.T("search.scope.hash.placeholder");
+        if (_input.PlaceholderText != placeholder) _input.PlaceholderText = placeholder;
         AutomationProperties.SetName(_input, _inputLabel.Text);
         _generation.Text = MediaHashSearchCatalog.T("mediahash.generation", view.Generation == null
             ? MediaHashSearchCatalog.T("mediahash.unavailable") : DisplayToken(view.Generation));
