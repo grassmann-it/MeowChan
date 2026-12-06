@@ -170,8 +170,8 @@ public sealed class SystemFontCatalogTests
 
         string source = File.ReadAllText(Path("Desktop/ReaderFonts.cs"));
         Assert.Contains("type.UiFamilyHead is { } ui ? new FontFamily(ui + \", \" + UiFamily(uiLanguage))", source);
-        Assert.Contains("new FontFamily(reading + \", \" + ReadingFamily(uiLanguage))", source);
-        Assert.Contains("new FontFamily(mono + \", \" + MonoFamily() + \", \" + UiFamily(uiLanguage))", source);
+        Assert.Contains("new FontFamily(ReadingFamily(uiLanguage, reading))", source);
+        Assert.Contains("new FontFamily(MonoFamily(uiLanguage, mono))", source);
         Assert.Contains("FontSlot.Ui, fonts?.Head(theme, FontSlot.Ui), personal.SystemFontConfigKiB)",
             File.ReadAllText(Path("Desktop/Theming/ThemeTokenResolver.cs")));
     }

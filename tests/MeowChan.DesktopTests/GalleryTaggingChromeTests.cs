@@ -116,7 +116,7 @@ public sealed class GalleryTaggingChromeTests : IDisposable
         string panel = Source("Desktop/GalleryViewer.TagPanel.cs");
         // The post segment also owns the row now; this source contract keeps the info-line hand-off
         // in sync for both the tag and post panel paths.
-        Assert.Contains("internal bool DecisionRowVisible => _tagPanelOpen ? _decisionRow != null : PostContextVisible && _entry != null;", panel);
+        Assert.Contains("internal bool DecisionRowVisible => _tagPanelOpen ? _decisionRow != null : PostContextVisible && _entry != null && _bottomDockSelectedPost == null;", panel);
         Assert.Equal(2, CountOf(panel, "ApplyChrome();"));
     }
 

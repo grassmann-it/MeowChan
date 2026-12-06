@@ -75,9 +75,9 @@ public sealed class MediaBooruModeTests : IDisposable
         string mode = Read("Desktop/Views/Media/MediaPage.BooruMode.cs");
         Assert.Contains("_tagSidebar.Changed = (term, change) => SetTagListTerm(term, change);", mode);
         Assert.Contains("refusal = held != null ? ToggleTagFilter(Guid.Parse(identity.Value)) : TryIncludeOrExclude(Guid.Parse(identity.Value), include: !exclude);", mode);
-        Assert.Contains("else refusal = SourceTagRefusal(identity with { Exclude = exclude }) ?? AddFilterTerm(identity with { Exclude = exclude });", mode);
+        Assert.Contains("else refusal = TagListTermRefusal(identity with { Exclude = exclude }) ?? AddFilterTerm(identity with { Exclude = exclude });", mode);
         Assert.Contains("return same >= ArchiveTagFilterTagsPerListPreference ? Texts.T(\"coreLimits.tags.tooMany\", ArchiveTagFilterTagsPerListPreference) : null;", mode);
-        Assert.Contains("if (SourceTagRefusal(term, terms) != null) return MediaFilterQueryProblem.TooManyTags;", Read("Desktop/Views/Media/MediaPage.Query.cs"));
+        Assert.Contains("if (TagListTermRefusal(term, terms) != null) return MediaFilterQueryProblem.TooManyTags;", Read("Desktop/Views/Media/MediaPage.Query.cs"));
         // After every presentation the list shows the terms and counts of what is shown; the count runs off the UI thread and is cancelled by a newer one.
         string page = Read("Desktop/Views/Media/MediaPage.cs");
         Assert.Contains("RefreshTagSidebar(); // MP4: the tag list counts the tiles now shown", page);
@@ -85,7 +85,7 @@ public sealed class MediaBooruModeTests : IDisposable
         Assert.Contains("await Task.Run(() =>", mode);
         // The page-side terms narrow the passing media and, since the media search breakdown, the per-field tally too.
         Assert.Contains("if (input.PageTerms is { } pageTerms)", page);
-        Assert.Contains("passing = pageTerms.Apply(passing, input.Queue, sourceTags);", page);
+        Assert.Contains("passing = pageTerms.Apply(passing, input.Queue, sourceTags, input.UserData, token);", page);
     }
 
     [Fact]

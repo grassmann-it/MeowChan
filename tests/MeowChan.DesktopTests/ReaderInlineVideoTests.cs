@@ -634,7 +634,8 @@ public sealed class ReaderInlineVideoTests : IDisposable
         string mediaPanel = Read("Desktop/Views/Media/MediaPage.Panel.cs");
         Assert.Contains("_panelHidden = true;", mediaPanel);
         Assert.Contains("_panelAutoplay?.Stop();", mediaPanel);
-        Assert.Contains("_panelWindow?.WindowState == WindowState.Minimized", mediaPanel);
+        Assert.Contains("_panelWindow is null or { IsVisible: true, WindowState: not WindowState.Minimized }", mediaPanel);
+        Assert.Contains("&& IsEffectivelyVisible && PanelWindowVisible", mediaPanel);
         Assert.Contains("_panelVideo?.CloseForShutdownAsync()", mediaPanel);
         Assert.Contains("_panelVideoController.CloseForShutdownAsync()", mediaPanel);
 

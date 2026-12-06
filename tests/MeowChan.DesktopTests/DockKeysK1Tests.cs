@@ -236,7 +236,9 @@ public sealed class DockKeysK1Tests : IDisposable
 
         string transfer = File.ReadAllText(Path.Combine(RepoRoot(), "Desktop", "GalleryViewer.FocusTagTransfer.cs"));
         Assert.Contains("ColumnSpacing = WorkspaceMetrics.Space8", transfer, StringComparison.Ordinal);
-        Assert.Contains("MinHeight = WorkspaceMetrics.InputHeight", transfer, StringComparison.Ordinal);
+        Assert.Contains("""Name = "GalleryFocusCopyPreviousTags", Classes = { "gallery-toolbar-action" }""", transfer, StringComparison.Ordinal);
+        string styles = File.ReadAllText(Path.Combine(RepoRoot(), "Desktop", "WorkspaceStyles.axaml"));
+        Assert.Matches("""(?s)<Style Selector="Button.gallery-toolbar-action, ToggleButton.gallery-toolbar-action">(?:(?!</Style>).)*<Setter Property="MinHeight" Value="\{DynamicResource Workspace.Size.Input\}" />""", styles);
         Assert.DoesNotContain("ColumnSpacing = 8", transfer, StringComparison.Ordinal);
         Assert.DoesNotContain("MinHeight = 32", transfer, StringComparison.Ordinal);
         Assert.Contains("CommandBindings.ApplyLabeled(_copyPreviousTags, QuickTagCommands.CopyPrevious", transfer, StringComparison.Ordinal);

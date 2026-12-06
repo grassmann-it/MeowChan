@@ -30,7 +30,7 @@ public sealed class ReaderManageTagsOwnerTests
     {
         string source = Source("Desktop/Views/Archive/ArchivePage.TagManager.cs");
         Assert.Contains("sender is Control { Name: \"ReaderTagManage\" } ? CurrentTagScope : null", source);
-        Assert.Contains("_tagMergeCommands, scopeThread))", source);
+        Assert.Contains("_tagMergeCommands, deleteMany: _deletePrivateTags, scopeThread: scopeThread, parents: _tagParentCommands", source);
         Assert.Contains("OpenTagManagerAsync(ReaderTagChips, CurrentTagScope)", Source("Desktop/Views/Archive/ArchivePage.Tags.cs"));
     }
 

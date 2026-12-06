@@ -159,7 +159,7 @@ public sealed class GalleryLocalizationAndCleanupTests : IDisposable
         Assert.DoesNotContain("_taggingStrip.Margin =", chrome);
         Assert.Contains("WorkspaceMetrics.Space8", tagging);
 
-        Assert.DoesNotContain("P shows the post", sidePanel);
+        Assert.DoesNotMatch(@"(?<!Shift\+)\bP shows the post", sidePanel);
         Assert.DoesNotContain(": P, the Post segment", sidePanel);
         Assert.Contains("Shift+P shows the post", sidePanel);
         Assert.Contains("Primary+Shift+T", sidePanel);

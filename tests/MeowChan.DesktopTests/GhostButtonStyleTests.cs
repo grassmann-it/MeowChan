@@ -48,7 +48,7 @@ public sealed class GhostButtonStyleTests
         string booru = File.ReadAllText(Root("Desktop/Views/Booru/BooruWorkbenchView.cs"));
         Assert.Contains("open.Classes.Add(\"ghost\")", booru);
         Assert.Contains("copy.Classes.Add(\"ghost\")", booru);
-        Assert.Contains("remove.Classes.Add(\"danger\")", booru);
+        Assert.Matches("""Button yes = new\(\) \{ Name = RemoveConfirmPrefix \+ watcher\.WatcherId,[^\r\n]+\r?\n\s*CommandBindings\.EnsureIconBeforeText\(yes, removeIcon\);\s*yes\.Classes\.Add\("danger"\);""", booru);
 
         var source = CSharpSource.Parse(booru);
         var factory = source.Method("WatcherButton");

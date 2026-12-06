@@ -24,7 +24,10 @@ public sealed class StatusDeepLinkTests : IDisposable
         Assert.Contains("private readonly Action<string>? _openDiagnostics;", page);
         Assert.Contains("Action<string> openDiagnostics, Action addToDownloads", page);
         Assert.Contains("Selected is SourceListRow row) _openDiagnostics?.Invoke(row.Id);", page);
-        Assert.Contains("_openDiagnostics?.Invoke(source.Id)", File.ReadAllText(Source("Desktop/Views/Sources/SourcesPage.ContextMenus.cs")));
+        string menu = File.ReadAllText(Source("Desktop/Views/Sources/SourcesPage.ContextMenus.cs"));
+        Assert.Contains("AppendSourceActions(builder, source, fromList: true);", menu);
+        string actions = File.ReadAllText(Source("Desktop/Views/Sources/SourcesPage.WorkViews.cs"));
+        Assert.Contains("""Add("navigation.diagnostics", "sources.diagnostics", () => _openDiagnostics?.Invoke(row.Id), _openDiagnostics != null);""", actions);
         Assert.Contains("sourceId => ShowStatus(StatusSegment.Diagnostics, sourceId)", File.ReadAllText(Source("Desktop/Shell/MainWindow.Navigation.cs")));
     }
 

@@ -893,7 +893,8 @@ public sealed class GalleryFilmstripTests : IDisposable
         string filmstrip = Source("Desktop/GalleryViewer.Filmstrip.cs");
         Assert.Contains("MoveOverlayControlAt(_filmstrip, _dockStack, 0)", filmstrip);
         Assert.Contains("MoveOverlayControlAt(_filmstrip, _overlayFooter, 0)", filmstrip);
-        Assert.Contains("_viewport.Margin = new Thickness(0, place.PictureTopInset, 0, 0)", filmstrip);   // no hand-made inset any more
+        Assert.Contains("double pictureInset = mediaTab ? 0 : place.PictureTopInset;", filmstrip);
+        Assert.Contains("_viewport.Margin = new Thickness(0, pictureInset, 0, 0)", filmstrip);
         Assert.DoesNotContain("TopRowClearance + GalleryFilmstripPlan.BandHeight", filmstrip);
         Assert.Contains("if (_filmstripPeek && !plan.FilmstripPeek) _filmstripPeek = false;", filmstrip);
         Assert.Contains("picture.Children.IndexOf(_close) + 1", filmstrip); // the top band is the tab stop after the way back

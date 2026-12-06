@@ -26,6 +26,7 @@ public sealed class MediaTrashWorkflowTests
     [InlineData("selection")]
     [InlineData("keyboard")]
     [InlineData("rebound keyboard")]
+    [InlineData("toolbar keyboard")]
     [InlineData("context")]
     public void LibraryMovesTheFrozenSelectionAndUndoRestoresIt(string surface) => BooruComponentDispatcher.Run(async () =>
     {
@@ -49,16 +50,16 @@ public sealed class MediaTrashWorkflowTests
         else
         {
             Control tile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
-            if (surface is "keyboard" or "rebound keyboard")
+            if (surface is "keyboard" or "rebound keyboard" or "toolbar keyboard")
             {
                 ShortcutBindingsSection previous = ShortcutService.CurrentSection;
                 try
                 {
-                    if (surface == "rebound keyboard")
+                    if (surface is "rebound keyboard" or "toolbar keyboard")
                         ShortcutService.Publish(previous.Set(CommandCatalog.MoveMediaToTrash, [ShortcutGesture.Parse("Primary+Shift+F12")]));
                     KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(CommandCatalog.MoveMediaToTrash));
                     var key = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };
-                    tile.RaiseEvent(key);
+                    (surface == "toolbar keyboard" ? direct : tile).RaiseEvent(key);
                     Assert.True(key.Handled);
                 }
                 finally { ShortcutService.Publish(previous); }
@@ -140,7 +141,7 @@ public sealed class MediaTrashWorkflowTests
                 {
                     RoutedEvent = InputElement.KeyDownEvent, Source = viewer, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers
                 };
-                viewer.RouteKeyForTests(key);
+                viewer.RaiseEvent(key);
                 Assert.True(key.Handled);
             }
             finally { ShortcutService.Publish(previous); }

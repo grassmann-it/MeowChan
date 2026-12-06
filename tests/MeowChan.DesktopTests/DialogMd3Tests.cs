@@ -84,15 +84,13 @@ public sealed class DialogMd3Tests
     }
 
     [Fact]
-    public void ArchiveDeletionKeepsCancelBeforeTheDestructiveActionAndNeverClosesWhileDeleting()
+    public void ArchiveDeletionCompatibilityRouteStaysInert()
     {
         string source = File.ReadAllText(Source("Desktop/Shell/MainWindow.ArchiveDeletion.cs"));
-        Assert.Contains("DialogFooter.Build(delete, new Control[] { cancel }, status, statusAbove: true,", source);
-        // The retries are managing actions (rule 2.1): leading, never between Cancel and the destructive action.
-        Assert.Contains("leading: new Control[] { ratingRetry, tagRetry, galleryRetry }", source);
-        Assert.Contains("maximize: false", source);
-        Assert.Contains("DialogEscape.Attach(dialog, isBusy: () => executing);", source);
-        Assert.Contains("dialog.Closing += (_, e) => { if (executing) e.Cancel = true; };", source);
+        Assert.Contains("DeleteArchivePermanentlyAsync(IReadOnlyList<ResourceId> selection, Control? origin) => Task.CompletedTask;", source);
+        Assert.Contains("_archiveDeletionDialog => null;", source);
+        Assert.Contains("IsArchiveDeletionRunning => false;", source);
+        Assert.DoesNotContain("DialogWindow.", source);
     }
 
     [Fact]
@@ -242,7 +240,7 @@ public sealed class DialogMd3Tests
 
         string admission = File.ReadAllText(Source("Desktop/Views/Admission/BoardAdmissionWindow.cs"));
         Assert.Contains("DialogWindow.Configure(this, DialogSize.XL, modal: true);", admission);
-        Assert.Contains("DialogFooter.Build(_apply, new Control[] { cancel }, footer, statusAbove: true)", admission);
+        Assert.Contains("DialogFooter.Build(_apply, new Control[] { cancel }, _total, statusAbove: true)", admission);
         // Escape is no longer a close shortcut of its own: the one remaining mention only keeps it away from the command router.
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(admission, "Key\\.Escape"));
         Assert.Contains("e.Key != Avalonia.Input.Key.Escape", admission);

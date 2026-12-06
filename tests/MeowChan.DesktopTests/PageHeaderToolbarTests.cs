@@ -222,8 +222,13 @@ public sealed class PageHeaderToolbarTests
         Assert.Equal("RefreshArchiveButton", (string?)Assert.Single(primary).Attribute(X + "Name"));
 
         string plugins = File.ReadAllText(Root("Desktop/Views/Plugins/PluginsPage.Actions.cs"));
-        Assert.Contains("C<Button>(\"PluginsReviewRepairs\").Classes.Set(\"primary\", repairsPending);", plugins);
-        Assert.Contains("C<Button>(\"PluginsAdd\").Classes.Set(\"primary\", !repairsPending);", plugins);
+        Assert.Contains("selectCandidate.IsVisible = view.CandidateChoiceRequired && !view.NeedsRepairReview && !view.HasAutomaticSdkTransition", plugins);
+        Assert.Contains("sdkTransition.IsVisible = view.HasAutomaticSdkTransition && !view.NeedsRepairReview;", plugins);
+        Assert.Contains("reviewRepair.IsVisible = view.NeedsRepairReview;", plugins);
+        Assert.Contains("""bool saveIsPrimary = C<Border>("PluginDraftFooter").IsVisible && C<Button>("PluginSave").Classes.Contains("primary");""", plugins);
+        foreach (string action in new[] { "selectCandidate", "sdkTransition", "reviewRepair" })
+            Assert.Contains($"""{action}.Classes.Set("primary", !saveIsPrimary && {action}.IsEnabled);""", plugins);
+        Assert.Contains("""C<Button>("PluginEnabled").Classes.Set("primary", !saveIsPrimary && !C<WrapPanel>("PluginStatusActions").IsVisible""", plugins);
         Assert.Contains("IPageHeaderOverflowActions", File.ReadAllText(Root("Desktop/Views/Plugins/PluginHeaderActions.cs")));
         Assert.Contains("IPageHeaderOverflowActions", File.ReadAllText(Root("Desktop/ActionToolBar.cs")));
     }

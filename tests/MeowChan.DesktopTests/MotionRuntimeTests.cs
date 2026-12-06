@@ -347,9 +347,10 @@ public sealed class MotionRuntimeTests
     {
         // WhileThemeChanges raises the counter that makes IsOff (and so DecorationsOff and every category) true until the change settled.
         string policy = File.ReadAllText(Root("Desktop/Motion/MotionPolicy.cs"));
-        Assert.Contains("internal static bool IsOff => _themeChanges > 0 ||", policy);
+        Assert.Contains("_themeChanges > 0", policy);
+        Assert.Contains("internal static bool IsOff => Level == MotionLevel.Off;", policy);
         Assert.Contains("DecorationsOff => IsOff ||", policy);
-        Assert.Contains("MotionRuntime.IsOff(MotionCategory.Content)", File.ReadAllText(Root("Desktop/Motion/ImageFade.cs")));
+        Assert.Contains("MotionRuntime.NormalDuration(image, MotionCategory.Content) <= TimeSpan.Zero", File.ReadAllText(Root("Desktop/Motion/ImageFade.cs")));
         Assert.Contains("MotionRuntime.IsOff(MotionCategory.Surfaces)", File.ReadAllText(Root("Desktop/Motion/OverlayReveal.cs")));
         Assert.Contains("ThemeRuntime.TryApplyConfiguration(", File.ReadAllText(Root("Desktop/Views/Settings/SettingsEditor.ThemeColors.cs")));
     }

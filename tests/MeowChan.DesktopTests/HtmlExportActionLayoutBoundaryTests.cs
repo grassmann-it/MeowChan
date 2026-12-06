@@ -91,12 +91,14 @@ public sealed class HtmlExportActionLayoutBoundaryTests
         Assert.Contains("EnsureExportDialog();", results);
         Assert.Contains("MaxWidth = 680", dialog);
         Assert.Contains("HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled", dialog);
-        Assert.Contains("historyActions.Children.Add(prior); historyActions.Children.Add(associate)", dialog);
-        Assert.Contains("legacyContent.Children.Add(legacyFind)", dialog);
-        Assert.Contains("legacyContent.Children.Add(legacyAssociate)", dialog);
-        // Finite-width chain: disabled horizontal scrolling -> vertical stack
-        // -> stretch button/presenter. The legacy expander must stretch content too.
-        Assert.Contains("StackPanel historyActions = new() { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Stretch }", dialog);
+        Assert.Contains("extras.Children.Add(ExportActionGroup(prior, associate));", dialog);
+        Assert.Contains("legacyContent.Children.Add(ExportActionGroup(legacyFind));", dialog);
+        Assert.Contains("legacyContent.Children.Add(ExportActionGroup(legacyAssociate));", dialog);
+        // The group wraps natural-width buttons at the available width and lets their labels wrap.
+        Assert.Contains("private static WrapPanel ExportActionGroup(params Button[] buttons)", dialog);
+        Assert.Contains("WrapPanel group = new() { HorizontalAlignment = HorizontalAlignment.Left };", dialog);
+        Assert.Contains("foreach (Button button in buttons) group.Children.Add(button);", dialog);
+        Assert.Contains("text.TextWrapping = TextWrapping.Wrap;", dialog);
         Assert.Contains("Content = legacyContent, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch", dialog);
     }
 
