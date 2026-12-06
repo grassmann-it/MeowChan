@@ -84,6 +84,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
     internal Button TagAddButton => _tagAdd;
     /// <summary>Set by the owner: "show this batch" on the Media page after a finished import.</summary>
     internal Action<ManualImportBatch>? ShowBatch { get; set; }
+    internal int MaximumDropRoots { get; set; } = ManualImportLimits.DefaultMaximumFiles;
     /// <summary>Test seams for the pickers; the defaults use this window's storage provider.</summary>
     internal Func<Task<IReadOnlyList<string>>>? ChooseFiles { get; set; }
     internal Func<Task<string?>>? ChooseFolder { get; set; }
@@ -338,7 +339,11 @@ internal sealed class ManualImportDialog : Window, IDisposable
     private void OnDragOver(object? sender, DragEventArgs e)
     {
         DroppedContent content = SafeRead(e.DataTransfer);
-        e.DragEffects = content.Kind == DroppedContentKind.Files && !_session.Busy && _session.Stage != ManualImportStage.Done
+        bool ready = !_session.Busy && _session.Stage != ManualImportStage.Done;
+        if (ready && content.Kind == DroppedContentKind.FileLimit) SetPickerError("drop.files.limit");
+        else if (ready && content.Kind == DroppedContentKind.Files && !content.HasCompleteFilePaths) SetPickerError("drop.files.unreadable");
+        else if (_pickerErrorKey is "drop.files.limit" or "drop.files.unreadable") SetPickerError(null);
+        e.DragEffects = content.HasCompleteFilePaths && ready
             ? DroppedLinks.AcceptedEffect(e.DragEffects) : DragDropEffects.None;
         e.Handled = true;
     }
@@ -347,16 +352,19 @@ internal sealed class ManualImportDialog : Window, IDisposable
     {
         DroppedContent content = SafeRead(e.DataTransfer);
         e.Handled = true;
-        if (content.Kind != DroppedContentKind.Files || _session.Busy || _session.Stage == ManualImportStage.Done)
-        { e.DragEffects = DragDropEffects.None; return; }
+        if (!content.HasCompleteFilePaths || _session.Busy || _session.Stage == ManualImportStage.Done)
+        {
+            e.DragEffects = DragDropEffects.None;
+            return;
+        }
         e.DragEffects = DroppedLinks.AcceptedEffect(e.DragEffects);
         SetPickerError(null);
         _session.AddRoots(content.Paths);
     }
 
-    private static DroppedContent SafeRead(IDataTransfer transfer)
+    private DroppedContent SafeRead(IDataTransfer transfer)
     {
-        try { return DroppedLinks.Read(transfer); }
+        try { return DroppedLinks.Read(transfer, MaximumDropRoots); }
         catch (Exception) { return DroppedContent.Empty; }
     }
 
@@ -453,7 +461,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
     {
         if (_session.Stage != ManualImportStage.Done && _pickerErrorKey != null)
         {
-            _error.Text = Texts.T(_pickerErrorKey);
+            _error.Text = Texts.T(_pickerErrorKey, MaximumDropRoots);
             _status.Text = string.Empty;
             _status.IsVisible = false;
             return;

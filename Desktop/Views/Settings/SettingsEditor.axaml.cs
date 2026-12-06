@@ -469,7 +469,7 @@ namespace MeowChan
         public decimal? ImageTileDiskCacheMiB { get => _imageTileDiskCacheMiB; set => SetField(ref _imageTileDiskCacheMiB, value, nameof(ImageTileDiskCacheMiB)); }
         public decimal? PixelBufferReleaseSeconds { get => _pixelBufferReleaseSeconds; set => SetField(ref _pixelBufferReleaseSeconds, value, nameof(PixelBufferReleaseSeconds)); }
         public string ImportMaxFilesPerBatchLabel => Texts.T("budgets.importFiles");
-        public string ImportMaxFilesPerBatchHint => Texts.T("budgets.importFilesHint");
+        public string ImportMaxFilesPerBatchHint => Texts.T("budgets.importFilesHint") + " " + Texts.T("drop.files.settingsHint");
         public decimal? ImportMaxFilesPerBatch { get => _importMaxFilesPerBatch; set => SetField(ref _importMaxFilesPerBatch, value, nameof(ImportMaxFilesPerBatch)); }
         public string ImportMaxBatchGiBLabel => Texts.T("budgets.importBatchGiB");
         public string ImportMaxBatchGiBHint => Texts.T("budgets.importBatchGiBHint");

@@ -174,6 +174,19 @@ internal sealed class TagQueueStore
         int from = current.IndexOf(key);
         if (from < 0) throw new InvalidOperationException("The entry is no longer in the tagging queue.");
         if (index < 0 || index >= current.Count) throw new ArgumentOutOfRangeException(nameof(index), "The position is outside the queue.");
+        return Move(current, from, index, token);
+    });
+
+    internal (TagQueueSnapshot Snapshot, bool Moved) MovePast(TagQueueKey source, TagQueueKey target, long revision) => _lease.RunExclusive(() =>
+    {
+        TagQueueSnapshot current = ReadWritable();
+        if (current.Revision != revision) return (current, false);
+        int from = current.IndexOf(source), to = current.IndexOf(target);
+        return from < 0 || to < 0 || from == to ? (current, false) : (Move(current, from, to, CancellationToken.None), true);
+    });
+
+    private TagQueueSnapshot Move(TagQueueSnapshot current, int from, int index, CancellationToken token)
+    {
         if (index == from) return current;
         TagQueueKey? cursorKey = current.Cursor < current.Count ? current.Items[current.Cursor].Key : null;
         List<TagQueueItem> list = current.Items.ToList();
@@ -182,7 +195,7 @@ internal sealed class TagQueueStore
         list.Insert(index, moved);
         int cursor = cursorKey is { } stands ? list.FindIndex(item => item.Key == stands) : list.Count;
         return Commit(current, list, cursor, current.Stamp, token);
-    });
+    }
 
     /// <summary>
     /// Removes every entry (<paramref name="finishedOnly"/> false) or only the finished ones. With explicit reset confirmation,

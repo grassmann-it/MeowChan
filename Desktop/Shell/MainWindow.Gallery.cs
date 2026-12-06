@@ -260,6 +260,11 @@ public partial class MainWindow
             StampScopeTotal = stampScopeTotal
         };
         _gallery.Filmstrip.AllowsMedia = _gallery.AllowsMedia;
+        if (_selectedPage != WorkspacePage.Booru)
+        {
+            GalleryViewer albumOwner = _gallery;
+            albumOwner.AddGalleryEntryToAlbum = entry => OpenAlbumForGalleryDragAsync(albumOwner, entry);
+        }
         SetBooruFilmstripPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         ConfigureGalleryScrubPreview();
         _gallery.ApplyWorkView(ConfiguredWorkView); // WV4: the toolbar and "More" of the gallery follow the window's work view

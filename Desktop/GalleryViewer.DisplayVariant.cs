@@ -23,6 +23,7 @@ internal sealed partial class GalleryViewer
         Bitmap? previousDetail = _highBitmap;
         GalleryAssetKey? previousKey = _entry?.Key;
         _entry = entry;
+        UpdateAlbumDragControls();
         _fitBitmap = null;
         _highBitmap = bitmap;
         _info = new(bitmap.PixelSize.Width, bitmap.PixelSize.Height, "Sample", false);

@@ -109,6 +109,7 @@ public sealed partial class MediaPage
     {
         _albums.Content = Texts.T("media.albums.openManager");
         _selAddToAlbum.Content = Texts.T("media.albums.addToAlbum");
+        ToolTip.SetTip(_selAddToAlbum, Texts.T("drop.album.mediaHint"));
         IconButtons.Record(_albums, "book-open");
         IconButtons.Record(_selAddToAlbum, "plus");
         AutomationProperties.SetName(_albums, (string)_albums.Content);
@@ -122,11 +123,11 @@ public sealed partial class MediaPage
         OpenActions.Start(() => OpenAlbumsAsync(origin, fromSelection), "media.albums.open");
     }
 
-    private async Task OpenAlbumsAsync(Button origin, bool fromSelection)
+    private async Task OpenAlbumsAsync(Button origin, bool fromSelection, MediaAlbumMemberKey[]? dropped = null)
     {
         if (_lifetime.IsCancellationRequested || _albumLifetime != null || _albumStore is not { } store
             || TopLevel.GetTopLevel(this) is not Window owner || !IsEffectivelyVisible) return;
-        MediaAlbumMemberKey[] selection = [];
+        MediaAlbumMemberKey[] selection = dropped ?? [];
         if (fromSelection)
         {
             RefreshContentBoundary();
