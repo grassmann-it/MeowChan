@@ -4,6 +4,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
+using MeowChan.Http;
 using MeowChan.Interfaces;
 using MeowChan.Interop.Sidecars;
 using MeowChan.Persistence;
@@ -13,6 +14,25 @@ using MeowChan.Tags;
 using MeowChan.Transfer;
 
 namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class SidecarDiskReadMeteringTests
+{
+    [Fact]
+    public async Task SidecarImportCountsEachFileByteOnce()
+    {
+        using TempDirectory folder = new();
+        string path = Path.Combine(folder.Path, "external.png.json");
+        byte[] content = """{"metadata":{"tags":["coast"]}}"""u8.ToArray();
+        await File.WriteAllBytesAsync(path, content);
+
+        SourceCounters local = TransferMeter.For(TransferMeter.LocalKey);
+        long before = Volatile.Read(ref local.DiskRead);
+        MediaSidecarImport preview = await MediaSidecarImport.ReadAsync(path, default);
+        Assert.Equal(content.LongLength, Volatile.Read(ref local.DiskRead) - before);
+        Assert.Equal(new[] { "coast" }, preview.Tags);
+    }
+}
 
 public sealed class MediaSidecarImportTests
 {

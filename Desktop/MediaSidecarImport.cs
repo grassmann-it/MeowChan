@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using MeowChan.Http;
 using MeowChan.Interop.Sidecars;
 using MeowChan.Persistence;
 using MeowChan.Tags;
@@ -26,11 +25,14 @@ internal sealed record MediaSidecarImport(IReadOnlyList<string> Tags, bool IsXmp
         if (length > (xmp ? DigiKamXmpCodec.MaxPayloadBytes : PassiveSidecarCodec.MaxPayloadBytes))
             throw new InvalidDataException("The selected sidecar exceeds its size limit.");
         byte[] content = new byte[(int)length];
-        await file.ReadExactlyAsync(content, token).ConfigureAwait(false);
-        if (content.Length > 0) Interlocked.Add(ref TransferMeter.For(TransferMeter.LocalKey).DiskRead, content.Length);
-        byte[] end = new byte[1];
-        if (await file.ReadAsync(end, token).ConfigureAwait(false) != 0)
-            throw new InvalidDataException("The selected sidecar changed while reading.");
+        try
+        {
+            await file.ReadExactlyAsync(content, token).ConfigureAwait(false);
+            byte[] end = new byte[1];
+            if (await file.ReadAsync(end, token).ConfigureAwait(false) != 0)
+                throw new InvalidDataException("The selected sidecar changed while reading.");
+        }
+        finally { RegularProfileFile.CountLocalDiskRead(file.Position); }
         if (xmp)
         {
             DigiKamXmpParseResult result = DigiKamXmpCodec.Parse(content);
