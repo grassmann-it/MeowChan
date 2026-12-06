@@ -25,7 +25,7 @@ Dezent halbiert Versatz, Unschärfe und Alpha der E4-/E5-Schatten. Bei Hochkontr
 
 ## JSON-Dateivertrag
 
-`format` ist `meowchan-theme`. `version` versioniert die Datei, `tokens` den Katalog und `meta.version` das Paket. `meta.id` bezeichnet das Paket unabhängig von der Profil-ID. Ein Dokument hat `base` für eine Variante oder `variants.Dark` und/oder `variants.Light`. Fehlende Rollen erben den eingebauten Wert ihrer Variante.
+`format` ist `meowchan-theme`. `version` versioniert die Datei, `tokens` den Katalog und `meta.version` das Paket. `meta.id` bezeichnet das Paket unabhängig von der Profil-ID. Ein Dokument verwendet `base` für eine einzelne Variante oder enthält unter `variants` sowohl `Dark` als auch `Light`. Fehlende Rollen erben den eingebauten Wert ihrer Variante.
 
 Der [JSON-Dateivertrag](theme-v2.schema.json) beschreibt die kanonischen Felder und Einheiten. Das [Beispiel](theme-v2.example.json) enthält beide Varianten. Ein Theme mit beiden Varianten folgt der Systemdarstellung. Fehlende Theme-Werte erben die eingebaute Variante. Danach gelten persönliche Einstellungen und zuletzt die Systemsignale. Die persönliche UI-Skalierung und die Theme-Skalierung werden multipliziert. Das Ergebnis ist auf 150 % begrenzt.
 
