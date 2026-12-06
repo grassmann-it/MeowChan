@@ -9,6 +9,7 @@ using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -31,10 +32,11 @@ internal static class DownloadsInspectorChecks
             Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
             var tiles = window.FindControl<InspectorMediaGrid>("InspectorMediaGrid")!;
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
-            TabControl previews = window.FindControl<TabControl>("InspectorPreviewTabs")!;
+            // BD-04: Posts and Media are the tabs of the Downloads bottom dock.
+            var previews = window.DownloadsDock;
             var openingMedia = window.FindControl<InspectorMediaGrid>("InspectorOpeningMedia")!;
             var recent = window.FindControl<ListBox>("InspectorRecentList")!;
-            Require(previews.SelectedIndex == 0, "The Post tab was not the default.");
+            Require(previews.ActiveTabId == MainWindow.DockPostsTab, "The Posts tab was not the default.");
             await Program.WaitUntilAsync(() => recent.ItemCount == 9 && Loaded(openingMedia), Details);
             var openingPanel = (MediaTilePanel)openingMedia.ItemsPanelRoot!;
             Require(!openingPanel.FitSquareCells && openingPanel.Columns == 1
@@ -200,13 +202,12 @@ internal static class DownloadsInspectorChecks
             threads.SelectedItem = synthetic.Threads[0];
             await Program.WaitUntilAsync(() => recent.ItemCount == 9, Details);
 
-            TabItem postTab = window.FindControl<TabItem>("InspectorPostTab")!;
-            postTab.Focus();
-            Press(postTab, Key.Right);
-            Require(previews.SelectedIndex == 1 && window.FindControl<TabItem>("InspectorMediaTab")!.IsFocused,
-                "The preview tabs did not support arrow navigation.");
+            previews.TabStrip.FocusActiveTab();
+            Press((Control)window.FocusManager!.GetFocusedElement()!, Key.Right);
+            Require(previews.ActiveTabId == MainWindow.DockMediaTab,
+                "The dock tabs did not support arrow navigation.");
             await Program.WaitUntilAsync(() => tiles.ItemCount == 8 && Loaded(tiles)
-                && window.SessionHost.Config.GetLayoutProfile(window.SessionHost.Config.WorkspaceMode).InspectorShowsMedia, Details);
+                && window.SessionHost.Config.GetBottomDockState(BottomDockViewKind.Downloads).ActiveTabId == MainWindow.DockMediaTab, Details);
             Require(window.FindControl<Border>("InspectorFooter")!.IsEffectivelyVisible, "The fixed inspector footer was hidden.");
             ColumnDefinition detailsColumn = workspace.ColumnDefinitions[2];
             string profile = window.SessionHost.Config.ProfileDirectory!;
@@ -301,13 +302,13 @@ internal static class DownloadsInspectorChecks
             TabControl downloadTabs = window.FindControl<TabControl>("DownloadsTabs")!;
             downloadTabs.SelectedIndex = 1;
             window.FindControl<DataGrid>("BoardsDataGrid")!.SelectedItem = synthetic.Boards[0];
-            previews.SelectedIndex = 0;
+            previews.SelectTab(MainWindow.DockPostsTab);
             await Program.WaitUntilAsync(() => window.FindControl<TextBlock>("InspectorPostNotice")!.Text == Texts.T("detail.boardPreview")
                 && recent.ItemCount == 0 && tiles.ItemCount == 0, Details);
             downloadTabs.SelectedIndex = 0;
             threads.SelectedItem = synthetic.Threads[0];
             await Program.WaitUntilAsync(() => recent.ItemCount == Config.InspectorPostLimitMinimum, Details);
-            previews.SelectedIndex = 1;
+            previews.SelectTab(MainWindow.DockMediaTab);
             await Program.WaitUntilAsync(() => tiles.ItemCount == Config.InspectorTileCountMinimum && Loaded(tiles), Details);
 
             splitter.Focus();

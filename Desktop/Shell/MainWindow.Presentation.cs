@@ -177,6 +177,7 @@ public partial class MainWindow
             }
             if (_mediaPage != null) _mediaPage.ArchiveTagFilterTagsPerListPreference = _config.ArchiveTagFilterTagsPerList;
             ApplyFooterDisplayPreferences();
+            ApplyDownloadsDockPreferences();
             RefreshSubmitOnPaste();
             UpdateMediaFocusChrome(); // the "hide the app header" setting applies to a focus mode that is already on
             if (_gallery?.TagPanelController is { } tagPanel
@@ -492,8 +493,9 @@ public partial class MainWindow
         if (IsDownloadsWatcherTab)
         {
             InspectorSummaryScroll.IsVisible = InspectorFooter.IsVisible = false;
-            InspectorPreviewHeader.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = false;
+            InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = InspectorDockSummary.IsVisible = _inspectorPostsWanted = false;
             ClearInspectorPreviews();
+            RefreshDownloadsDockSelection(false);
             BindInspectorCopyValues(null, null, null);
             RefreshInspectorOptions([], false);
             RenderDownloadsWatcherInspector();
@@ -504,7 +506,7 @@ public partial class MainWindow
         DownloadsWatcherInspector.IsVisible = false;
         if (_sessionRowsApplying) return;
         RefreshInspectorRemoveLabel();
-        if (!WorkspaceInspector.IsVisible || _selectedPage != WorkspacePage.Downloads)
+        if (_selectedPage != WorkspacePage.Downloads)
         {
             ClearInspectorPreviews();
             return;
@@ -515,6 +517,13 @@ public partial class MainWindow
         BoardRow[] boards = selected is BoardRow ? SelectedBoards() : [];
         int count = threads.Length + boards.Length;
         bool single = count == 1;
+        // BD-04: Posts and Media belong to the bottom dock, so they follow the selection whether or not the details panel is open.
+        if (!WorkspaceInspector.IsVisible)
+        {
+            RefreshInspectorPreviews(selected, single);
+            return;
+        }
+
         InspectorEmptyState.IsVisible = selected == null;
         InspectorSummaryScroll.IsVisible = selected != null;
         InspectorFooter.IsVisible = selected != null;
@@ -711,9 +720,10 @@ public partial class MainWindow
             {
                 inspector.IsVisible = visible;
                 if (visible) UpdateInspectorPreviewVisibility();
-                else ClearInspectorPreviews();
+                // BD-04: the previews no longer depend on this panel; a narrow window's panel and the dock's overlay never open together.
+                if (visible && narrow) DownloadsDock?.DismissOverlay();
             }
-            ApplyInspectorHeight();
+            ApplyDownloadsDockLayout(narrow);
             bool docked = visible && !narrow;
             splitter.IsVisible = docked;
             // A narrow window opens details over the right side of the table. Reserving a

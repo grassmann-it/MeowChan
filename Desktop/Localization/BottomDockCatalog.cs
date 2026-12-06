@@ -18,6 +18,10 @@ internal static class BottomDockCatalog
         ("bottomDock.close", "Close bottom dock", "Unteres Dock schließen"),
         ("bottomDock.resize", "Resize bottom dock", "Höhe des unteren Docks ändern"),
         ("bottomDock.resizeHint", "Drag or use Up/Down arrows, Home/End, Enter or double-click for default height", "Ziehe oder nutze Pfeil hoch/runter, Pos1/Ende, Eingabetaste oder Doppelklick für die Standardhöhe"),
+        // BD-04: the Downloads dock's tabs and the way to it from the details panel.
+        ("bottomDock.tab.posts", "Posts", "Posts"),
+        ("bottomDock.tab.media", "Media", "Medien"),
+        ("bottomDock.openPostsMedia", "Posts & media in the bottom dock", "Posts & Medien im unteren Dock"),
         // BD-02: the three limits of the bottom dock on the settings page (Interface) and the rule between the default and the minimum.
         // The numbers in the hints are the Config constants (the tests hold them together).
         ("settings.bottomDock.defaultHeight", "Default height of the bottom dock (px)", "Standardhöhe des unteren Docks (px)"),

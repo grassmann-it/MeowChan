@@ -30,7 +30,7 @@ namespace MeowChan.DesktopTests;
 /// <summary>
 /// MR-04, the keys of the mini-reader: details opened by keyboard land in the post list, Space opens a reply and then its image in the
 /// gallery, Esc walks back one level at a time, the arrows move the opening with the selection, Left and Right switch the images, Tab leaves
-/// the list toward the tabs. The window runs on the real shell with a captured thread of six images.
+/// the list toward the tabs of the bottom dock. The window runs on the real shell with a captured thread of six images.
 /// </summary>
 [Collection("Localization")]
 public sealed class InspectorMiniReaderKeysTests : IDisposable
@@ -143,6 +143,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(Details(row).IsVisible);
         Assert.True(panel.IsVisible);
         Assert.True(row.IsFocused);
+        // BD-04: the dock never closes by Esc; with nothing left to fold the focus goes back to the table, and the next Esc closes the panel.
+        Press(window, Key.Escape);
+        Assert.True(panel.IsVisible);
+        Assert.True(window.DownloadsDock.Plan.IsBodyOpen);
+        Assert.True(downloads.Threads.IsKeyboardFocusWithin);
         Press(window, Key.Escape);
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
@@ -156,7 +161,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await OpenByKeyboardAsync(window, downloads, recent, panel);
         // Tab leaves a closed row toward the tabs of the panel, not toward the button below the list.
         Press(window, Key.Tab);
-        Assert.True(downloads.Find<TabItem>("InspectorPostTab").IsFocused);
+        Assert.True(DockTabFocused(window));
         Assert.False(downloads.Find<Button>("InspectorRemoveButton").IsFocused);
         Assert.True(panel.IsVisible);
         Assert.True(recent.FocusPosts());
@@ -213,13 +218,18 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Tab);
         Assert.True(Part<Button>(row, "RecentPostRead").IsFocused);
         Press(window, Key.Tab);
-        Assert.True(downloads.Find<TabItem>("InspectorPostTab").IsFocused);
+        Assert.True(DockTabFocused(window));
         Assert.False(downloads.Find<Button>("InspectorRemoveButton").IsFocused);
 
-        // Esc from the tabs folds the opened reply first; the panel closes with the next Esc.
+        // Esc from the tabs folds the opened reply first; then the focus goes back to the table (the dock stays open) and the next Esc
+        // closes the panel.
         Press(window, Key.Escape);
         Assert.False(Details(row).IsVisible);
         Assert.True(panel.IsVisible);
+        Press(window, Key.Escape);
+        Assert.True(panel.IsVisible);
+        Assert.True(window.DownloadsDock.Plan.IsBodyOpen);
+        Assert.True(downloads.Threads.IsKeyboardFocusWithin);
         Press(window, Key.Escape);
         Assert.False(panel.IsVisible);
         Assert.True(downloads.Threads.IsKeyboardFocusWithin);
@@ -309,7 +319,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(panel.IsVisible);
         // The toggle no longer holds the focus: a second Space cannot press it again while the posts load.
         Assert.False(toggle.IsFocused);
-        Assert.True(downloads.Find<TabItem>("InspectorPostTab").IsFocused);
+        Assert.True(DockTabFocused(window));
         Press(window, Key.Space);
         Assert.True(panel.IsVisible);
         await UntilAsync(downloads, () => recent.ItemCount == 5 && recent.IsKeyboardFocusWithin, "the focus in the post list");
@@ -319,6 +329,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Space);
         Assert.True(panel.IsVisible && Details(row).IsVisible);
     });
+
+    // BD-04: the tabs of the post list are the bottom dock's tabs now.
+    private static bool DockTabFocused(MainWindow window) => window.DownloadsDock.TabStrip.IsKeyboardFocusWithin;
 
     private static Task UntilAsync(DownloadWindowFixture downloads, Func<bool> condition, string what) =>
         BooruTestSupport.WaitAsync(() => { downloads.Layout(); return condition(); }, what);

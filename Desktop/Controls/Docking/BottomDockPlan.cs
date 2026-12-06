@@ -119,7 +119,8 @@ internal readonly record struct BottomDockPlan(
         DockWish wish,
         BottomDockLimits limits,
         bool overlayOpen = false,
-        bool forceOverlay = false)
+        bool forceOverlay = false,
+        double minPinWidth = MinPinWidth)
     {
         BottomDockLimits normalized = limits.Normalize();
         double width = Dimension(viewport.Width);
@@ -130,7 +131,7 @@ internal readonly record struct BottomDockPlan(
         double mainBudget = Math.Max(0, height - MinMainHeight);
         double percentCap = normalized.MaxHeightFor(height);
         double maxDocked = Math.Min(mainBudget, percentCap);
-        bool canPinHalf = !forceOverlay && width >= MinPinWidth && maxDocked >= normalized.MinHeight;
+        bool canPinHalf = !forceOverlay && width >= minPinWidth && maxDocked >= normalized.MinHeight;
 
         double overlayCap = height < RailHeight ? 0 : Math.Min(height, Math.Max(normalized.MinHeight, percentCap));
         double overlayExtent = height < RailHeight

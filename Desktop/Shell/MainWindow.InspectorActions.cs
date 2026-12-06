@@ -213,7 +213,6 @@ public partial class MainWindow
     {
         // The action row fits its labels to its own width (ActionLabelRow); nothing here switches them at a fixed panel width.
         InspectorStatusChip.MaxWidth = Math.Max(80, e.NewSize.Width * .43);
-        ApplyInspectorHeight();
     }
 
     /// <summary>

@@ -33,6 +33,9 @@ public partial class MainWindow
     private sealed record InspectorPostThumbnails(GalleryEntry? Opening, IReadOnlyDictionary<string, IReadOnlyList<GalleryEntry>> Recent,
         bool Complete);
 
+    // BD-04: the post read runs while the dock is open for a selected thread, whichever tab shows (the opening post's short form in the
+    // details panel and the Media tab's count come from the same read); only the list itself belongs to the Posts tab.
+    private bool _inspectorPostsWanted;
     private InspectorThreadStamp? _inspectorPostMediaStamp;
     private InspectorThreadStamp? _inspectorRequestedPostMedia;
     private (InspectorThreadStamp Stamp, long RetryAfter)? _inspectorPostMediaRetry;
@@ -124,7 +127,7 @@ public partial class MainWindow
 
     private async Task LoadInspectorPostsAsync(InspectorPostStamp stamp, long generation, CancellationToken token)
     {
-        bool Current() => !token.IsCancellationRequested && CanShowInspectorPreviews() && InspectorPostBody.IsVisible
+        bool Current() => !token.IsCancellationRequested && CanShowInspectorPreviews() && _inspectorPostsWanted
             && _inspectorPostStamp == stamp && InspectorPostSettingsCurrent(stamp);
         try
         {
@@ -151,6 +154,7 @@ public partial class MainWindow
             _inspectorPostRead = null;
             ApplyInspectorPosts(result, stamp.Spoilers);
             _inspectorPostResult = result;
+            UpdateInspectorOpSummary();
             // MR-05: an opened reply survives a new read; who answers it is read again for that read.
             if (result != null && InspectorRecentList.OpenPostId is { } open)
                 OpenActions.Start(() => LoadInspectorRepliesAsync(open), "inspector.replies");
@@ -205,7 +209,7 @@ public partial class MainWindow
 
     private async Task LoadInspectorPostMediaAsync(InspectorPostRead result, InspectorThreadStamp media, CancellationToken token)
     {
-        bool Current() => !token.IsCancellationRequested && CanShowInspectorPreviews() && InspectorPostBody.IsVisible
+        bool Current() => !token.IsCancellationRequested && CanShowInspectorPreviews() && _inspectorPostsWanted
             && !InspectorHidesMedia && ReferenceEquals(_inspectorPostResult, result)
             && InspectorPostSettingsCurrent(result.Stamp)
             && _inspectorRequestedPostMedia?.Directory == media.Directory;
@@ -261,7 +265,7 @@ public partial class MainWindow
                     if (_inspectorPostMediaStamp != media)
                         _inspectorPostMediaRetry = (media, Environment.TickCount64 + InspectorPostMediaRefreshCooldownMs);
                 }
-                else if (CanShowInspectorPreviews() && InspectorPostBody.IsVisible)
+                else if (CanShowInspectorPreviews() && _inspectorPostsWanted)
                     RefreshInspectorPostMedia();
             }
         }
@@ -415,6 +419,7 @@ public partial class MainWindow
         if (_inspectorPostStamp == null && _inspectorPostResult == null && _inspectorPostNoticeKey == null) return;
         _inspectorPostStamp = null;
         _inspectorPostResult = null;
+        UpdateInspectorOpSummary();
         _inspectorQuoteGraph = null;
         _inspectorRequestedPostMedia = null;
         InspectorOpeningPost.IsVisible = false;
@@ -449,7 +454,7 @@ public partial class MainWindow
         }
     }
 
-    private bool CanActivateInspectorPost(InspectorPostStamp stamp) => InspectorPostBody.IsVisible
+    private bool CanActivateInspectorPost(InspectorPostStamp stamp) => _inspectorPostsWanted
         && _inspectorPostStamp == stamp && _inspectorPostResult?.Stamp == stamp && InspectorPostSettingsCurrent(stamp)
         && _inspectorRequestedPostMedia is { } media && CanActivateInspectorThread(media);
 
