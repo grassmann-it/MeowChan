@@ -44,6 +44,7 @@ internal sealed class ThemeRuntimeHost
     private SystemDesignSignals _system = SystemDesignSignals.None;
     private ThemeColorOverrides _legacy = ThemeColorOverrides.Empty;
     private CjkScript _fontScript;
+    private string? _systemUiFamilies;
 
     internal ThemeRuntimeHost(IResourceDictionary target, ThemePaletteBase dark, ThemePaletteBase light)
     {
@@ -132,7 +133,7 @@ internal sealed class ThemeRuntimeHost
 
     internal bool RefreshLocaleFonts(string? language)
     {
-        if (_fontScript == ReaderFonts.PreferredScript(language)) return false;
+        if (_fontScript == ReaderFonts.PreferredScript(language) && _systemUiFamilies == ReaderFonts.SystemUiFamilies) return false;
         Publish();
         return true;
     }
@@ -204,7 +205,7 @@ internal sealed class ThemeRuntimeHost
             if (systemAccent is { } accent)
             {
                 ThemePreview saved = preview.Accepted ? preview : ThemeCustomization.Preview(_bases[theme], null);
-                ThemePreview? fitted = ExternalThemeContrast.Fit(_bases[theme], saved, accent, out bool adjusted);
+                ThemePreview? fitted = SystemAccentPolicy.FitSavedAccent(_bases[theme], saved, accent, out bool adjusted);
                 if (fitted != null)
                 {
                     palette = fitted.Palette;
@@ -238,6 +239,7 @@ internal sealed class ThemeRuntimeHost
     private void Publish()
     {
         _fontScript = ReaderFonts.PreferredScript(Localization.Texts.Language);
+        _systemUiFamilies = ReaderFonts.SystemUiFamilies;
         var next = new ResourceDictionary();
         foreach (var (key, palette) in _palettes)
             next.ThemeDictionaries[ThemeRuntime.Variant(key)] = WithTokens(palette);

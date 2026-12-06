@@ -10,6 +10,34 @@
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "downloads.statusFilter.chip": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
   "downloads.watcher.state.withCount": {"text": "{0} ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "effects.linux.compositor.gnome": {
+    "text": "GNOME (Mutter)",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.hyprland": {
+    "text": "Hyprland",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.kwin": {
+    "text": "KDE / KWin",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.niri": {
+    "text": "niri",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.picom": {
+    "text": "picom (X11)",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.sway": {
+    "text": "Sway / SwayFX",
+    "reason": "Name of the Linux desktop compositor."
+  },
+  "effects.linux.compositor.wayfire": {
+    "text": "Wayfire",
+    "reason": "Name of the Linux desktop compositor."
+  },
   "feedback.severity.announce": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "gallery.actual": {"text": "1:1", "reason": "Aspect-ratio notation."},
   "gallery.video.timeMarks.fraction": {"text": ".{0}", "reason": "Time-mark fractional-second separator and placeholder; no translatable words."},

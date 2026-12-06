@@ -48,10 +48,10 @@ public partial class MainWindow
     internal void RegisterBottomDockCommands(BottomDockHost host)
     {
         if (_shortcutRouter is not { } router) return;
-        WorkspacePage page = host.GetVisualAncestors().FirstOrDefault(owner => owner is ArchivePage or MediaPage) switch
+        WorkspacePage page = host.GetVisualAncestors().FirstOrDefault(owner => owner is global::MeowChan.ArchivePage or global::MeowChan.MediaPage) switch
         {
-            ArchivePage => WorkspacePage.Archive,
-            MediaPage => WorkspacePage.Media,
+            global::MeowChan.ArchivePage => WorkspacePage.Archive,
+            global::MeowChan.MediaPage => WorkspacePage.Media,
             _ => WorkspacePage.Downloads
         };
         host.RegisterCommands(router, () => !_isClosing && _gallery == null && !_largeReaderOpen && _selectedPage == page,
