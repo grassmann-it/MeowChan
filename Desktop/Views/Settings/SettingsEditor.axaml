@@ -145,6 +145,18 @@
                             </ComboBox>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="FollowSystemAccentFieldLabel" Text="{Binding FollowSystemAccentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding FollowSystemAccentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="FollowSystemAccentInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          IsChecked="{Binding FollowSystemAccent, Mode=TwoWay}" IsEnabled="{Binding IsEditable}" OnContent="{x:Null}" OffContent="{x:Null}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=FollowSystemAccentFieldLabel}" AutomationProperties.Name="{Binding FollowSystemAccentLabel}"
+                                          AutomationProperties.HelpText="{Binding FollowSystemAccentHint}" />
+                        </Grid>
+                    </Border>
                     <Border Classes="settings-divider" x:Name="AccentColor">
                         <Grid Classes="settings-row theme-actions-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">

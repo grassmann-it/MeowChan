@@ -59,6 +59,7 @@ public partial class MainWindow
 
     protected override void OnClosed(EventArgs e)
     {
+        MeowChan.Desktop.Theming.ThemeRuntime.StopFollowingSystemAccent();
         ReleaseWindowMaterial();
         base.OnClosed(e);
         // The window is gone, so the process should follow at once. Whatever still holds it (an exit handler, a foreground thread)

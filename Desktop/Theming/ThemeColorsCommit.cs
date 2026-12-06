@@ -27,7 +27,7 @@ internal static class ThemeColorsCommit
         else
         {
             candidate.SaveConfig();
-            ThemeRuntime.ApplyOverrides(candidate.EffectiveThemeOverrides);
+            ThemeRuntime.ApplyOverrides(candidate.EffectiveThemeOverrides, candidate.UsesSystemAccent);
         }
         committed.ThemeOverrides = candidate.ThemeOverrides;
     }

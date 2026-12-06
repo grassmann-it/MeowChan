@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Motion;
 using Serilog;
 
 namespace MeowChan.Desktop.Theming;
@@ -26,6 +27,7 @@ internal sealed class ThemeRuntimeHost
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _palettes = new();
     // The stored overrides last handled per base (applied or refused), so an unchanged settings save does not rebuild the palette.
     private readonly Dictionary<ThemeTokenTheme, IReadOnlyDictionary<string, string>> _requested = new();
+    private Color? _systemAccent;
     private ResourceDictionary? _generated;
 
     internal ThemeRuntimeHost(IResourceDictionary target, ThemePaletteBase dark, ThemePaletteBase light)
@@ -57,16 +59,16 @@ internal sealed class ThemeRuntimeHost
         ThemePalette palette = ThemePalette.Build(_bases[theme], overrides);
         Use(palette);
         // Raw seeds bypass the stored-override bookkeeping: only "no overrides" is known to match an empty stored set.
-        if (overrides is null or { Count: 0 }) _requested[theme] = FrozenDictionary<string, string>.Empty;
+        if (_systemAccent == null && (overrides is null or { Count: 0 })) _requested[theme] = FrozenDictionary<string, string>.Empty;
         else _requested.Remove(theme);
         return palette;
     }
 
     /// <summary>Whether <see cref="ApplyOverrides"/> would look at a base again (its stored overrides differ from the last ones seen).</summary>
-    internal bool NeedsApply(ThemeColorOverrides overrides)
+    internal bool NeedsApply(ThemeColorOverrides overrides, Color? systemAccent = null)
     {
         ArgumentNullException.ThrowIfNull(overrides);
-        return _bases.Keys.Any(theme => !_requested.TryGetValue(theme, out IReadOnlyDictionary<string, string>? last)
+        return _systemAccent != systemAccent || _bases.Keys.Any(theme => !_requested.TryGetValue(theme, out IReadOnlyDictionary<string, string>? last)
             || !ThemeColorOverrides.Same(last, overrides.For(theme)));
     }
 
@@ -76,7 +78,7 @@ internal sealed class ThemeRuntimeHost
     /// accepted set is applied; a refused one (text contrast below 4.5 : 1, see <see cref="ThemeContrastReport"/>) leaves that
     /// base on its built-in palette. All changed bases are written with one dictionary replacement.
     /// </summary>
-    internal ThemeOverridesApplyResult ApplyOverrides(ThemeColorOverrides overrides)
+    internal ThemeOverridesApplyResult ApplyOverrides(ThemeColorOverrides overrides, Color? systemAccent = null)
     {
         ArgumentNullException.ThrowIfNull(overrides);
         var outcomes = new Dictionary<ThemeTokenTheme, ThemeApplyOutcome>();
@@ -84,17 +86,30 @@ internal sealed class ThemeRuntimeHost
         foreach (ThemeTokenTheme theme in new[] { ThemeTokenTheme.Dark, ThemeTokenTheme.Light })
         {
             IReadOnlyDictionary<string, string> wanted = overrides.For(theme);
-            if (_requested.TryGetValue(theme, out IReadOnlyDictionary<string, string>? last) && ThemeColorOverrides.Same(last, wanted))
+            bool same = _requested.TryGetValue(theme, out IReadOnlyDictionary<string, string>? last) && ThemeColorOverrides.Same(last, wanted);
+            if (same && _systemAccent == systemAccent)
             {
                 outcomes[theme] = new(theme, ThemeApplyStatus.Unchanged, null);
                 continue;
             }
             ThemePreview preview = ThemeCustomization.Preview(_bases[theme], overrides.ColorsFor(theme));
             ThemePalette palette = preview.Accepted ? preview.Palette : ThemePalette.Build(_bases[theme]);
+            if (systemAccent is { } accent)
+            {
+                ThemePreview saved = preview.Accepted ? preview : ThemeCustomization.Preview(_bases[theme], null);
+                ThemePreview? fitted = ExternalThemeContrast.Fit(_bases[theme], saved, accent, out bool adjusted);
+                if (fitted != null)
+                {
+                    palette = fitted.Palette;
+                    if (adjusted) Log.Information("The system accent was adjusted for text contrast in the {Theme} theme.", theme);
+                }
+                else Log.Debug("The {Theme} theme kept its saved accent because the system accent did not meet text contrast.", theme);
+            }
             changed.Add(palette);
             _requested[theme] = wanted;
-            outcomes[theme] = new(theme, preview.Accepted ? ThemeApplyStatus.Applied : ThemeApplyStatus.Rejected, preview);
+            outcomes[theme] = new(theme, same || preview.Accepted ? ThemeApplyStatus.Applied : ThemeApplyStatus.Rejected, preview);
         }
+        _systemAccent = systemAccent;
         Use(changed.ToArray());
         return new ThemeOverridesApplyResult(outcomes[ThemeTokenTheme.Dark], outcomes[ThemeTokenTheme.Light]);
     }
@@ -142,6 +157,8 @@ internal sealed class ThemeRuntimeHost
 internal static class ThemeRuntime
 {
     private static ThemeRuntimeHost? s_host;
+    private static OsAppearanceSignal? s_appearance;
+    private static ThemeColorOverrides? s_followingOverrides;
 
     internal static bool IsInstalled => s_host != null;
 
@@ -192,11 +209,39 @@ internal static class ThemeRuntime
     /// bases are skipped, a set the contrast gate refuses keeps that base on its built-in palette and is logged. Called at startup
     /// and after every settings apply. Null when the runtime palette is not installed. Call on the UI thread.
     /// </summary>
-    internal static ThemeOverridesApplyResult? ApplyOverrides(ThemeColorOverrides overrides)
+    internal static ThemeOverridesApplyResult? ApplyOverrides(ThemeColorOverrides overrides, bool followSystemAccent = false)
     {
         ArgumentNullException.ThrowIfNull(overrides);
         if (s_host == null) return null;
-        ThemeOverridesApplyResult result = s_host.ApplyOverrides(overrides);
+        if (followSystemAccent)
+        {
+            s_followingOverrides = overrides;
+            if (s_appearance == null)
+            {
+                s_appearance = new OsAppearanceSignal(Application.Current?.PlatformSettings, OperatingSystem.IsLinux());
+                s_appearance.Changed += OnSystemAccentChanged;
+            }
+        }
+        else StopFollowingSystemAccent();
+        return ApplyPalette(overrides, s_appearance?.Accent);
+    }
+
+    internal static void StopFollowingSystemAccent()
+    {
+        s_followingOverrides = null;
+        s_appearance?.Dispose();
+        s_appearance = null;
+    }
+
+    private static void OnSystemAccentChanged(Color? accent)
+    {
+        if (s_followingOverrides is not { } overrides || s_host?.NeedsApply(overrides, accent) != true) return;
+        MotionPolicy.WhileThemeChanges(() => ApplyPalette(overrides, accent));
+    }
+
+    private static ThemeOverridesApplyResult ApplyPalette(ThemeColorOverrides overrides, Color? accent)
+    {
+        ThemeOverridesApplyResult result = s_host!.ApplyOverrides(overrides, accent);
         foreach (ThemeApplyOutcome outcome in new[] { result.Dark, result.Light })
             if (outcome is { Status: ThemeApplyStatus.Rejected, Preview: { } preview })
                 Log.Warning("The {Theme} colour overrides were not applied: {Count} text contrast pairs are below 4.5:1 (first: {Pairs}).",
@@ -207,7 +252,8 @@ internal static class ThemeRuntime
     }
 
     /// <summary>Whether <see cref="ApplyOverrides"/> would change anything; false when not installed.</summary>
-    internal static bool NeedsApply(ThemeColorOverrides overrides) => s_host?.NeedsApply(overrides) ?? false;
+    internal static bool NeedsApply(ThemeColorOverrides overrides, bool followSystemAccent = false) => s_host != null &&
+        ((s_appearance != null) != followSystemAccent || s_host.NeedsApply(overrides, s_appearance?.Accent));
 
     /// <summary>
     /// TH3: the palette and contrast report <paramref name="overrides"/> would give on the built-in <paramref name="baseVariant"/>,

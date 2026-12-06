@@ -4,7 +4,7 @@ using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
-internal sealed record SettingsThemeBaseline(string Preference, UserThemeLibrary Library, ThemeColorOverrides Overrides);
+internal sealed record SettingsThemeBaseline(string Preference, UserThemeLibrary Library, ThemeColorOverrides Overrides, bool FollowSystemAccent);
 
 public partial class Config
 {
@@ -42,6 +42,7 @@ public partial class Config
         if (ThemeOverrides.Equals(baseline.Overrides)) ThemeOverrides = live.ThemeOverrides;
         else if (!live.ThemeOverrides.Equals(baseline.Overrides) && !live.ThemeOverrides.Equals(ThemeOverrides))
             throw new InvalidOperationException("The built-in theme colors have changed since the settings were opened.");
+        if (FollowSystemAccent == baseline.FollowSystemAccent) FollowSystemAccent = live.FollowSystemAccent;
         UserThemes = merged;
         Theme = selection;
     }

@@ -409,6 +409,7 @@ public static class SettingsTransfer
             GalleryFitUpscaleLimited = source.GalleryFitUpscaleLimited,
             PluginEditorExecutable = source.PluginEditorExecutable,
             Theme = source.Theme,
+            FollowSystemAccent = source.FollowSystemAccent,
             WindowBorderColor = source.WindowBorderColor,
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop,
             UserThemes = source.UserThemes, // immutable like the built-in overrides

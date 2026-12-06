@@ -334,6 +334,7 @@ namespace MeowChan
             LoadArchiveThumbnailsDraft(config);
             LoadFooterDraft(config);
             LoadEffectsDraft(config);
+            LoadFollowSystemAccent();
             LoadWindowMaterialDraft(config);
             LoadViewerBackdropInterfaceDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
@@ -926,6 +927,7 @@ namespace MeowChan
         internal void CancelChanges()
         {
             if (IsBusy || !IsAvailable || _isClosed) return;
+            LoadFollowSystemAccent();
             _initialReaderColorScheme = _config.ReaderColorScheme;
             ShortcutsEditor.Load(_config.ShortcutBindings);
             _downloadRootReselected = false;
@@ -1419,6 +1421,7 @@ namespace MeowChan
                 candidate.MinimizeToTray = MinimizeToTray;
                 candidate.CloseToTray = CloseToTray;
                 candidate.Theme = SelectedTheme?.Value ?? _config.Theme;
+                if (FollowSystemAccent != _initialFollowSystemAccent) candidate.FollowSystemAccent = FollowSystemAccent;
                 candidate.WindowBorderColor = SelectedWindowBorderColor?.Value ?? _config.WindowBorderColor;
                 candidate.DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop;
                 WindowMaterialDraft.ApplyTo(candidate);
@@ -1549,7 +1552,7 @@ namespace MeowChan
 
                 if (_applySettings == null)
                 {
-                    bool changedTheme = _config.Theme != candidate.Theme;
+                    bool changedTheme = _config.Theme != candidate.Theme || _config.UsesSystemAccent != candidate.UsesSystemAccent;
                     _config.CopyFrom(candidate);
                     if (changedTheme) ApplyTrialVariant(null);
                 }
@@ -1582,6 +1585,7 @@ namespace MeowChan
 
         private void CancelChangesAfterSave(ShortcutBindingsSection savedShortcuts)
         {
+            LoadFollowSystemAccent();
             ShortcutsEditor.CommitSaved(savedShortcuts);
             _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;

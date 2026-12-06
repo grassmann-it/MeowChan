@@ -6459,6 +6459,8 @@
     "settings.reader.palette.hint": "Modifie la zone des messages et les aperçus des citations. Le reste de l’application utilise le thème choisi dans « Interface ».",
     "settings.reader.palette.app": "Thème de l’application",
     "settings.accentColor.label": "Couleur d’accent",
+    "settings.accentColor.followSystem": "Suivre la couleur d’accent du système",
+    "settings.accentColor.followSystemHint": "Les thèmes clair et sombre suivent les changements de la couleur d’accent du système. Si elle est indisponible, ils utilisent leur couleur enregistrée. Le thème sépia et les thèmes nommés gardent leurs propres couleurs.",
     "settings.accentColor.hint": "Choisissez la couleur d’accent pour {0} avec la palette, Hex/RGB/HSV et le contrôle de contraste WCAG. Les changements s’appliquent immédiatement.",
     "settings.accentColor.sepiaHint": "Sépia utilise une palette de couleurs fixe. Passez à Clair, Sombre ou à un thème personnalisé pour modifier la couleur d’accent.",
     "settings.accentColor.choose": "Choisir la couleur d’accent pour {0} (actuellement {1})",

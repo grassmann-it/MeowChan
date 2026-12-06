@@ -296,6 +296,7 @@ public partial class SettingsEditor
     {
         Config defaults = ResetDefaults.Values;
         SelectedTheme = Choice(ThemeChoices, defaults.Theme);
+        FollowSystemAccent = defaults.FollowSystemAccent;
         LoadEffectsDraft(defaults);
         LoadWindowMaterialDraft(defaults);
         SelectedAnimations = Choice(AnimationsChoices, defaults.Animations);

@@ -1340,6 +1340,13 @@ namespace MeowChan
             set => _theme = Desktop.Theming.ThemePreference.Normalize(value);
         }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool FollowSystemAccent { get; set; }
+
+        [JsonIgnore]
+        internal bool UsesSystemAccent => FollowSystemAccent && ActiveUserTheme == null && Theme != Desktop.Theming.ThemePreference.Sepia;
+
         /// <summary>
         /// TH2: the user's colour overrides per base theme, <c>{ "Light": { seed: "#RRGGBB" | "#AARRGGBB" }, "Dark": { … } }</c>.
         /// Each variant object has the shape of a future theme.json "seeds" object (keep them identical). Unknown or non-seed keys
@@ -2958,11 +2965,12 @@ namespace MeowChan
                 TaggingCards = (string[])TaggingCards.Clone(),
                 TaggingCardCount = TaggingCardCount,
                 Theme = Theme,
+                FollowSystemAccent = FollowSystemAccent,
                 WindowBorderColor = WindowBorderColor,
                 DisableEffectsOnBatteryOrRemoteDesktop = DisableEffectsOnBatteryOrRemoteDesktop,
                 UserThemes = UserThemes,
                 ThemeOverrides = ThemeOverrides,
-                SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides),
+                SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides, FollowSystemAccent),
                 Animations = Animations,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,
@@ -3358,6 +3366,7 @@ namespace MeowChan
 
             ShortcutBindings = source.ShortcutBindings.Clone();
             Theme = source.Theme;
+            FollowSystemAccent = source.FollowSystemAccent;
             WindowBorderColor = source.WindowBorderColor;
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;
@@ -3721,6 +3730,7 @@ namespace MeowChan
 
             ShortcutBindings = source.ShortcutBindings.Clone();
             Theme = source.Theme;
+            FollowSystemAccent = source.FollowSystemAccent;
             WindowBorderColor = source.WindowBorderColor;
             DisableEffectsOnBatteryOrRemoteDesktop = source.DisableEffectsOnBatteryOrRemoteDesktop;
             UserThemes = source.UserThemes;

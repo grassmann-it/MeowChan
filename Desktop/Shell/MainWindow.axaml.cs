@@ -104,7 +104,7 @@ public partial class MainWindow : Window
             Texts.SetLanguage(_config.Language);
             if (Application.Current != null)
             {
-                _startupThemeColors = ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
+                _startupThemeColors = ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides, _config.UsesSystemAccent);
                 Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
@@ -189,6 +189,7 @@ public partial class MainWindow : Window
                 Texts.Changed -= OnLanguageChanged;
                 _session.ProjectionPublished -= OnSessionChanged;
                 DisposeHiddenShell();
+                ThemeRuntime.StopFollowingSystemAccent();
                 DisposeSystemNotifications();
                 _session.StartupPreviewChanged -= OnStartupPreviewChanged;
                 _session.CatalogReadableChanged -= OnCatalogReadableChanged;
@@ -1417,12 +1418,12 @@ public partial class MainWindow : Window
         Application? app = Application.Current;
         ThemeVariant? next = app == null ? null : ThemeChangeNeeded(app.RequestedThemeVariant, ThemePreference.Variant(_config));
         ThemeColorOverrides overrides = _config.EffectiveThemeOverrides;
-        bool recolor = ThemeRuntime.NeedsApply(overrides);
+        bool recolor = ThemeRuntime.NeedsApply(overrides, _config.UsesSystemAccent);
         ThemeOverridesApplyResult? applied = null;
         if (next != null || recolor)
             MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() =>
             {
-                if (recolor) applied = ThemeRuntime.ApplyOverrides(overrides);
+                if (recolor) applied = ThemeRuntime.ApplyOverrides(overrides, _config.UsesSystemAccent);
                 if (app != null && next != null) app.RequestedThemeVariant = next;
             });
         if (OperatingSystem.IsWindows()) RefreshTrayMenuIcons();

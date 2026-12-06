@@ -171,7 +171,7 @@ internal static class ThemeColorsChecks
                 restored.UserThemes = original.UserThemes;
                 restored.Theme = original.Theme;
                 await host.ApplySettingsAsync(restored);
-                ThemeRuntime.ApplyOverrides(original.EffectiveThemeOverrides);
+                ThemeRuntime.ApplyOverrides(original.EffectiveThemeOverrides, original.UsesSystemAccent);
                 editor.RefreshConfirmedAppearance(theme: true, workspaceMode: false);
             }
             finally

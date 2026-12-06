@@ -6522,6 +6522,8 @@
     "settings.reader.palette.hint": "Mění oblast příspěvků a náhledy citací. Zbytek aplikace používá motiv vybraný v nastavení Rozhraní.",
     "settings.reader.palette.app": "Motiv aplikace",
     "settings.accentColor.label": "Barva zvýraznění",
+    "settings.accentColor.followSystem": "Přebírat systémovou barvu zvýraznění",
+    "settings.accentColor.followSystemHint": "Světlý a tmavý motiv přebírají změny systémové barvy zvýraznění. Když není dostupná, použije se uložená barva. Sépiový a pojmenované motivy si ponechají vlastní barvy.",
     "settings.accentColor.hint": "Vyberte barvu zvýraznění pro {0} pomocí palety, hodnot Hex/RGB/HSV a kontroly kontrastu WCAG. Změny se projeví okamžitě.",
     "settings.accentColor.sepiaHint": "Sépiová používá pevnou paletu barev. Chcete-li změnit barvu zvýraznění, přepněte na Světlý, Tmavý nebo vlastní motiv.",
     "settings.accentColor.choose": "Vybrat barvu zvýraznění pro {0} (nyní {1})",

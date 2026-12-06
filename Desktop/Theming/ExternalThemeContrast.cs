@@ -8,6 +8,8 @@ namespace MeowChan.Desktop.Theming;
 /// <summary>Fits foreign foregrounds, borders and derived surfaces to MeowChan's contrast requirements.</summary>
 internal static class ExternalThemeContrast
 {
+    private const int FitSteps = 24;
+
     private static readonly string[] AdjustableSurfaces =
     [
         "Workspace.Hover", "Workspace.ReaderSpoiler", "Workspace.ReaderCodeSurface",
@@ -38,10 +40,65 @@ internal static class ExternalThemeContrast
         var initialOverrides = file.Overrides.ColorsFor(file.BaseTheme);
         var colors = new Dictionary<string, Color>(initialOverrides, StringComparer.Ordinal);
         ThemePreview initialPreview = ThemeCustomization.Preview(basePalette, colors);
-        if (initialPreview.Accepted) return file;
+        ThemePreview preview = Fit(basePalette, colors, initialPreview);
+        if (ReferenceEquals(preview, initialPreview)) return file;
 
-        ThemePreview preview = initialPreview;
-        ThemeTokenTheme theme = file.BaseTheme;
+        var netAdjustments = new Dictionary<string, (string OriginalHex, string FinalHex)>(StringComparer.Ordinal);
+        foreach (string seed in initialOverrides.Keys.Union(colors.Keys, StringComparer.Ordinal))
+        {
+            Color before = initialPreview.Palette.Colors[seed];
+            Color after = preview.Palette.Colors[seed];
+            if (before != after)
+                netAdjustments[seed] = (ThemeColorMath.Format(before), ThemeColorMath.Format(after));
+        }
+
+        var result = colors.ToDictionary(pair => pair.Key, pair => (string?)ThemeColorMath.Format(pair.Value), StringComparer.Ordinal);
+        ThemeColorOverrides overrides = file.BaseTheme == ThemeTokenTheme.Light
+            ? ThemeColorOverrides.Create(result, null)
+            : ThemeColorOverrides.Create(null, result);
+        ThemeImportReport? report = file.ImportReport?.WithContrastAdjustments(netAdjustments);
+        return file with { Overrides = overrides, AdjustedForContrast = true, ImportReport = report };
+    }
+
+    /// <summary>Fits only the accent role over an already accepted palette. Null leaves the saved palette in use.</summary>
+    internal static ThemePreview? Fit(ThemePaletteBase basePalette, ThemePreview saved, Color accent, out bool adjusted)
+    {
+        adjusted = false;
+        if (accent.A != byte.MaxValue) return null;
+        ThemeUserColor role = ThemeUserColors.Require(ThemeUserColors.Accent);
+        var colors = new Dictionary<string, Color>(saved.Explicit, StringComparer.Ordinal);
+        foreach (string seed in role.Seeds) colors.Remove(seed);
+        colors[role.Seed] = accent;
+
+        ThemePreview initial = ThemeCustomization.Preview(basePalette, colors);
+        ThemePreview fitted = Fit(basePalette, colors, initial, role);
+        if (fitted.Accepted)
+        {
+            adjusted = !ReferenceEquals(initial, fitted);
+            return fitted;
+        }
+
+        // Moving the primary accent can resolve several coupled errors at once when separate seed adjustments stall.
+        // Start from the original accent and let the whole role derive together as it moves toward the saved accent.
+        foreach (ThemeRelatedSeed related in role.Related) colors.Remove(related.Seed);
+        Color savedAccent = saved.Palette.Colors[role.Seed];
+        for (int step = 1; step < FitSteps; step++)
+        {
+            colors[role.Seed] = ThemePalette.Mix(savedAccent, accent, (double)step / FitSteps);
+            ThemePreview trial = ThemeCustomization.Preview(basePalette, colors);
+            if (!trial.Accepted) continue;
+            adjusted = true;
+            return trial;
+        }
+        return null;
+    }
+
+    private static ThemePreview Fit(ThemePaletteBase basePalette, Dictionary<string, Color> colors,
+        ThemePreview initial, ThemeUserColor? allowedRole = null)
+    {
+        if (initial.Accepted) return initial;
+        ThemePreview preview = initial;
+        ThemeTokenTheme theme = basePalette.Theme;
         bool changed = false;
         Color background = preview.Palette.Colors["Workspace.Background"];
         Color foregroundLimit = basePalette.Theme == ThemeTokenTheme.Dark ? ThemeCustomization.White : ThemeCustomization.Black;
@@ -154,23 +211,7 @@ internal static class ExternalThemeContrast
             }
         }
 
-        if (!changed) return file;
-
-        var netAdjustments = new Dictionary<string, (string OriginalHex, string FinalHex)>(StringComparer.Ordinal);
-        foreach (string seed in initialOverrides.Keys.Union(colors.Keys, StringComparer.Ordinal))
-        {
-            Color before = initialPreview.Palette.Colors[seed];
-            Color after = preview.Palette.Colors[seed];
-            if (before != after)
-                netAdjustments[seed] = (ThemeColorMath.Format(before), ThemeColorMath.Format(after));
-        }
-
-        var result = colors.ToDictionary(pair => pair.Key, pair => (string?)ThemeColorMath.Format(pair.Value), StringComparer.Ordinal);
-        ThemeColorOverrides overrides = file.BaseTheme == ThemeTokenTheme.Light
-            ? ThemeColorOverrides.Create(result, null)
-            : ThemeColorOverrides.Create(null, result);
-        ThemeImportReport? report = file.ImportReport?.WithContrastAdjustments(netAdjustments);
-        return file with { Overrides = overrides, AdjustedForContrast = true, ImportReport = report };
+        return changed ? preview : initial;
 
         bool ForegroundUses(string seed, ThemeContrastIssue issue) =>
             ThemeCustomization.SeedsOf(theme, issue.Foreground).Contains(seed, StringComparer.Ordinal);
@@ -183,15 +224,15 @@ internal static class ExternalThemeContrast
 
         void Improve(string seed, Color from, Color toward)
         {
+            if (allowedRole != null && !allowedRole.Seeds.Contains(seed, StringComparer.Ordinal)) return;
             bool explicitColor = colors.TryGetValue(seed, out Color original);
             ThemePreview best = preview;
             Color bestColor = from;
 
             // Keep the closest visible change that removes the most contrast errors.
-            const int steps = 24;
-            for (int step = 1; step <= steps; step++)
+            for (int step = 1; step <= FitSteps; step++)
             {
-                colors[seed] = ThemePalette.Mix(toward, from, (double)step / steps);
+                colors[seed] = ThemePalette.Mix(toward, from, (double)step / FitSteps);
                 ThemePreview trial = ThemeCustomization.Preview(basePalette, colors);
                 if (trial.Contrast.Errors.Count >= best.Contrast.Errors.Count) continue;
                 best = trial;
