@@ -7249,19 +7249,11 @@
     "settings.bottomDock.minHeightHint": "L’altezza più piccola del pannello a metà. Trascinare sotto la metà comprime il pannello nella sua barra. Predefinita {0}, da {1} a {2}.",
     "settings.bottomDock.galleryMinPictureHeight": "Altezza minima dell’immagine nella galleria (px)",
     "settings.bottomDock.galleryMinPictureHeightHint": "L’altezza minima dell’immagine che la galleria mantiene quando il pannello inferiore si apre a mezza altezza; altrimenti il pannello si apre in sovrapposizione. Predefinita {0}, da {1} a {2}.",
-    "bottomDock.gallery.name": "Pannello inferiore della galleria",
-    "bottomDock.gallery.tab.media": "Multimedia",
-    "bottomDock.gallery.tab.posts": "Post",
-    "bottomDock.gallery.media.filmstripHidden": "La striscia di miniature è nascosta.",
-    "bottomDock.gallery.media.showFilmstrip": "Mostra striscia di miniature",
-    "bottomDock.gallery.media.singleMedium": "Un solo file multimediale in questa vista.",
-    "bottomDock.gallery.posts.listName": "Post del thread",
+    "bottomDock.gallery.media": "Multimedia",
+    "bottomDock.gallery.posts": "Post",
+    "bottomDock.gallery.media.empty": "La striscia di miniature non è disponibile.",
     "bottomDock.gallery.posts.loading": "Caricamento dei post del thread…",
     "bottomDock.gallery.posts.empty": "Nessun post archiviato disponibile per questo file multimediale.",
-    "bottomDock.gallery.posts.noThread": "Questo file multimediale non appartiene a un thread archiviato accessibile.",
-    "bottomDock.gallery.posts.loadFailed": "Impossibile caricare i post del thread.",
-    "bottomDock.gallery.posts.openInThread": "Mostra nel thread",
-    "bottomDock.gallery.posts.rowAccessible": "Post n. {0}: {1}",
-    "bottomDock.gallery.overlayHint": "Si apre in sovrapposizione nelle finestre strette o basse"
+    "bottomDock.gallery.posts.failed": "Impossibile caricare i post del thread."
   }
 }

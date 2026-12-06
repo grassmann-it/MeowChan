@@ -7110,19 +7110,11 @@
     "settings.bottomDock.minHeightHint": "半分のサイズのドックの最も小さい高さです。半分未満までドラッグすると、ドックはレールに折りたたまれます。既定 {0}、{1}～{2}。",
     "settings.bottomDock.galleryMinPictureHeight": "ギャラリーの最小画像高さ (px)",
     "settings.bottomDock.galleryMinPictureHeightHint": "下部ドックを半分の高さで開いたときにギャラリーが確保する最小の画像高さです。足りない場合はオーバーレイとして開きます。既定 {0}、{1}～{2}。",
-    "bottomDock.gallery.name": "ギャラリーの下部ドック",
-    "bottomDock.gallery.tab.media": "メディア",
-    "bottomDock.gallery.tab.posts": "投稿",
-    "bottomDock.gallery.media.filmstripHidden": "フィルムストリップは非表示です。",
-    "bottomDock.gallery.media.showFilmstrip": "フィルムストリップを表示",
-    "bottomDock.gallery.media.singleMedium": "この表示にはメディアが 1 件のみです。",
-    "bottomDock.gallery.posts.listName": "スレッドの投稿",
+    "bottomDock.gallery.media": "メディア",
+    "bottomDock.gallery.posts": "投稿",
+    "bottomDock.gallery.media.empty": "フィルムストリップは利用できません。",
     "bottomDock.gallery.posts.loading": "スレッドの投稿を読み込んでいます…",
     "bottomDock.gallery.posts.empty": "このメディアに利用できるアーカイブ済み投稿はありません。",
-    "bottomDock.gallery.posts.noThread": "このメディアはアクセス可能なアーカイブ済みスレッドに属していません。",
-    "bottomDock.gallery.posts.loadFailed": "スレッドの投稿を読み込めませんでした。",
-    "bottomDock.gallery.posts.openInThread": "スレッドで表示",
-    "bottomDock.gallery.posts.rowAccessible": "投稿 #{0}: {1}",
-    "bottomDock.gallery.overlayHint": "狭いまたは低いウィンドウではオーバーレイとして開きます"
+    "bottomDock.gallery.posts.failed": "スレッドの投稿を読み込めませんでした。"
   }
 }

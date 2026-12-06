@@ -27,20 +27,13 @@ public sealed class GalleryBottomDockSettingsTests : IDisposable
     [
         "settings.bottomDock.galleryMinPictureHeight",
         "settings.bottomDock.galleryMinPictureHeightHint",
-        "bottomDock.gallery.name",
-        "bottomDock.gallery.tab.media",
-        "bottomDock.gallery.tab.posts",
-        "bottomDock.gallery.media.filmstripHidden",
-        "bottomDock.gallery.media.showFilmstrip",
-        "bottomDock.gallery.media.singleMedium",
-        "bottomDock.gallery.posts.listName",
+        "bottomDock.gallery.media",
+        "bottomDock.gallery.posts",
+        "bottomDock.gallery.media.empty",
         "bottomDock.gallery.posts.loading",
         "bottomDock.gallery.posts.empty",
-        "bottomDock.gallery.posts.noThread",
-        "bottomDock.gallery.posts.loadFailed",
-        "bottomDock.gallery.posts.openInThread",
-        "bottomDock.gallery.posts.rowAccessible",
-        "bottomDock.gallery.overlayHint"
+        "bottomDock.gallery.posts.failed",
+        "settings.bottomDock.maxHeightPercentHint"
     ];
 
     [Fact]

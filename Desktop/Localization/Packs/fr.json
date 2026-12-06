@@ -7243,19 +7243,11 @@
     "settings.bottomDock.minHeightHint": "La plus petite hauteur du panneau à demi-taille. Glisser en dessous de la moitié replie le panneau sur sa barre. Par défaut {0}, de {1} à {2}.",
     "settings.bottomDock.galleryMinPictureHeight": "Hauteur minimale de l’image dans la galerie (px)",
     "settings.bottomDock.galleryMinPictureHeightHint": "Plus petite hauteur d’image que la galerie conserve lorsque le panneau inférieur s’ouvre à demi-hauteur ; sinon, le panneau s’ouvre en superposition. Par défaut {0}, de {1} à {2}.",
-    "bottomDock.gallery.name": "Panneau inférieur de la galerie",
-    "bottomDock.gallery.tab.media": "Médias",
-    "bottomDock.gallery.tab.posts": "Messages",
-    "bottomDock.gallery.media.filmstripHidden": "La bande de miniatures est masquée.",
-    "bottomDock.gallery.media.showFilmstrip": "Afficher la bande de miniatures",
-    "bottomDock.gallery.media.singleMedium": "Un seul média dans cette vue.",
-    "bottomDock.gallery.posts.listName": "Messages du fil",
+    "bottomDock.gallery.media": "Médias",
+    "bottomDock.gallery.posts": "Messages",
+    "bottomDock.gallery.media.empty": "La pellicule de vignettes est indisponible.",
     "bottomDock.gallery.posts.loading": "Chargement des messages du fil…",
     "bottomDock.gallery.posts.empty": "Aucun message archivé n’est disponible pour ce média.",
-    "bottomDock.gallery.posts.noThread": "Ce média n’appartient à aucun fil archivé accessible.",
-    "bottomDock.gallery.posts.loadFailed": "Impossible de charger les messages du fil.",
-    "bottomDock.gallery.posts.openInThread": "Afficher dans le fil",
-    "bottomDock.gallery.posts.rowAccessible": "Message #{0} : {1}",
-    "bottomDock.gallery.overlayHint": "S’ouvre en superposition dans les fenêtres étroites ou basses"
+    "bottomDock.gallery.posts.failed": "Impossible de charger les messages du fil."
   }
 }

@@ -7243,19 +7243,11 @@
     "settings.bottomDock.minHeightHint": "La altura más pequeña del panel a media escala. Arrastrar por debajo de la mitad lo contrae a su barra. Valor predeterminado {0}, de {1} a {2}.",
     "settings.bottomDock.galleryMinPictureHeight": "Altura mínima de la imagen en la galería (px)",
     "settings.bottomDock.galleryMinPictureHeightHint": "La menor altura de imagen que conserva la galería al abrir el panel inferior a media altura; de lo contrario, el panel se abre como superposición. Valor predeterminado {0}, de {1} a {2}.",
-    "bottomDock.gallery.name": "Panel inferior de la galería",
-    "bottomDock.gallery.tab.media": "Medios",
-    "bottomDock.gallery.tab.posts": "Publicaciones",
-    "bottomDock.gallery.media.filmstripHidden": "La tira de miniaturas está oculta.",
-    "bottomDock.gallery.media.showFilmstrip": "Mostrar tira de miniaturas",
-    "bottomDock.gallery.media.singleMedium": "Solo hay un elemento multimedia en esta vista.",
-    "bottomDock.gallery.posts.listName": "Publicaciones del hilo",
+    "bottomDock.gallery.media": "Medios",
+    "bottomDock.gallery.posts": "Publicaciones",
+    "bottomDock.gallery.media.empty": "La tira de miniaturas no está disponible.",
     "bottomDock.gallery.posts.loading": "Cargando publicaciones del hilo…",
     "bottomDock.gallery.posts.empty": "No hay publicaciones archivadas disponibles para este medio.",
-    "bottomDock.gallery.posts.noThread": "Este medio no pertenece a ningún hilo archivado accesible.",
-    "bottomDock.gallery.posts.loadFailed": "No se pudieron cargar las publicaciones del hilo.",
-    "bottomDock.gallery.posts.openInThread": "Mostrar en el hilo",
-    "bottomDock.gallery.posts.rowAccessible": "Publicación #{0}: {1}",
-    "bottomDock.gallery.overlayHint": "Se abre sobre el visor en ventanas estrechas o bajas"
+    "bottomDock.gallery.posts.failed": "No se pudieron cargar las publicaciones del hilo."
   }
 }

@@ -7315,19 +7315,11 @@
     "settings.bottomDock.minHeightHint": "Najmniejsza wysokość doku w połowie rozmiaru. Przeciągnięcie poniżej połowy zwija dok do paska. Domyślnie {0}, od {1} do {2}.",
     "settings.bottomDock.galleryMinPictureHeight": "Minimalna wysokość obrazu w galerii (px)",
     "settings.bottomDock.galleryMinPictureHeightHint": "Najmniejsza wysokość obrazu zachowywana w galerii po otwarciu dolnego doku w połowie wysokości; w przeciwnym razie dok otwiera się jako nakładka. Domyślnie {0}, od {1} do {2}.",
-    "bottomDock.gallery.name": "Dolny dok galerii",
-    "bottomDock.gallery.tab.media": "Multimedia",
-    "bottomDock.gallery.tab.posts": "Posty",
-    "bottomDock.gallery.media.filmstripHidden": "Pasek miniatur jest ukryty.",
-    "bottomDock.gallery.media.showFilmstrip": "Pokaż pasek miniatur",
-    "bottomDock.gallery.media.singleMedium": "W tym widoku jest tylko jeden plik multimedialny.",
-    "bottomDock.gallery.posts.listName": "Posty wątku",
+    "bottomDock.gallery.media": "Multimedia",
+    "bottomDock.gallery.posts": "Posty",
+    "bottomDock.gallery.media.empty": "Pasek miniatur jest niedostępny.",
     "bottomDock.gallery.posts.loading": "Wczytywanie postów wątku…",
     "bottomDock.gallery.posts.empty": "Brak zarchiwizowanych postów dla tego pliku multimedialnego.",
-    "bottomDock.gallery.posts.noThread": "Ten plik multimedialny nie należy do dostępnego zarchiwizowanego wątku.",
-    "bottomDock.gallery.posts.loadFailed": "Nie udało się wczytać postów wątku.",
-    "bottomDock.gallery.posts.openInThread": "Pokaż w wątku",
-    "bottomDock.gallery.posts.rowAccessible": "Post nr {0}: {1}",
-    "bottomDock.gallery.overlayHint": "W wąskich lub niskich oknach otwiera się jako nakładka"
+    "bottomDock.gallery.posts.failed": "Nie udało się wczytać postów wątku."
   }
 }

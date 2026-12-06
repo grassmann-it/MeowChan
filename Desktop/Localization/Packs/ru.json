@@ -7293,19 +7293,11 @@
     "settings.bottomDock.minHeightHint": "Наименьшая высота панели в половинном размере. Перетаскивание ниже половины сворачивает панель в полосу. По умолчанию {0}, от {1} до {2}.",
     "settings.bottomDock.galleryMinPictureHeight": "Минимальная высота изображения в галерее (пкс)",
     "settings.bottomDock.galleryMinPictureHeightHint": "Наименьшая высота изображения, которую галерея сохраняет при открытии нижней панели в половинном размере; иначе панель открывается поверх содержимого. По умолчанию {0}, от {1} до {2}.",
-    "bottomDock.gallery.name": "Нижняя панель галереи",
-    "bottomDock.gallery.tab.media": "Медиа",
-    "bottomDock.gallery.tab.posts": "Посты",
-    "bottomDock.gallery.media.filmstripHidden": "Лента миниатюр скрыта.",
-    "bottomDock.gallery.media.showFilmstrip": "Показать ленту миниатюр",
-    "bottomDock.gallery.media.singleMedium": "В этом представлении только один медиафайл.",
-    "bottomDock.gallery.posts.listName": "Посты треда",
+    "bottomDock.gallery.media": "Медиа",
+    "bottomDock.gallery.posts": "Посты",
+    "bottomDock.gallery.media.empty": "Лента миниатюр недоступна.",
     "bottomDock.gallery.posts.loading": "Загрузка постов треда…",
     "bottomDock.gallery.posts.empty": "Для этого медиафайла нет архивных постов.",
-    "bottomDock.gallery.posts.noThread": "Этот медиафайл не относится к доступному архивному треду.",
-    "bottomDock.gallery.posts.loadFailed": "Не удалось загрузить посты треда.",
-    "bottomDock.gallery.posts.openInThread": "Показать в треде",
-    "bottomDock.gallery.posts.rowAccessible": "Пост #{0}: {1}",
-    "bottomDock.gallery.overlayHint": "Открывается поверх просмотра в узких или низких окнах"
+    "bottomDock.gallery.posts.failed": "Не удалось загрузить посты треда."
   }
 }

@@ -7110,19 +7110,11 @@
     "settings.bottomDock.minHeightHint": "반 크기 도크의 가장 작은 높이입니다. 절반 아래로 끌면 도크가 레일로 접힙니다. 기본 {0}, {1}~{2}.",
     "settings.bottomDock.galleryMinPictureHeight": "갤러리 최소 이미지 높이 (px)",
     "settings.bottomDock.galleryMinPictureHeightHint": "하단 도크를 절반 높이로 열 때 갤러리가 유지하는 최소 이미지 높이입니다. 공간이 부족하면 오버레이로 열립니다. 기본 {0}, {1}~{2}.",
-    "bottomDock.gallery.name": "갤러리 하단 도크",
-    "bottomDock.gallery.tab.media": "미디어",
-    "bottomDock.gallery.tab.posts": "게시물",
-    "bottomDock.gallery.media.filmstripHidden": "필름스트립이 숨겨져 있습니다.",
-    "bottomDock.gallery.media.showFilmstrip": "필름스트립 표시",
-    "bottomDock.gallery.media.singleMedium": "이 보기에 미디어가 하나뿐입니다.",
-    "bottomDock.gallery.posts.listName": "스레드 게시물",
+    "bottomDock.gallery.media": "미디어",
+    "bottomDock.gallery.posts": "게시물",
+    "bottomDock.gallery.media.empty": "필름스트립을 사용할 수 없습니다.",
     "bottomDock.gallery.posts.loading": "스레드 게시물을 불러오는 중…",
     "bottomDock.gallery.posts.empty": "이 미디어에 사용할 수 있는 보관된 게시물이 없습니다.",
-    "bottomDock.gallery.posts.noThread": "이 미디어는 접근 가능한 보관된 스레드에 속하지 않습니다.",
-    "bottomDock.gallery.posts.loadFailed": "스레드 게시물을 불러오지 못했습니다.",
-    "bottomDock.gallery.posts.openInThread": "스레드에서 보기",
-    "bottomDock.gallery.posts.rowAccessible": "게시물 #{0}: {1}",
-    "bottomDock.gallery.overlayHint": "좁거나 낮은 창에서는 오버레이로 열립니다"
+    "bottomDock.gallery.posts.failed": "스레드 게시물을 불러오지 못했습니다."
   }
 }

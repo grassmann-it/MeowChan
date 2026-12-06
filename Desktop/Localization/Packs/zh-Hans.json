@@ -7110,19 +7110,11 @@
     "settings.bottomDock.minHeightHint": "半高停靠栏的最小高度。拖动到低于其一半时，停靠栏会收起为窄栏。默认 {0}，范围 {1}～{2}。",
     "settings.bottomDock.galleryMinPictureHeight": "图库中图片的最小高度（像素）",
     "settings.bottomDock.galleryMinPictureHeightHint": "底部停靠栏以半高打开时，图库保留的最小图片高度；否则停靠栏以浮层形式打开。默认 {0}，范围 {1}～{2}。",
-    "bottomDock.gallery.name": "图库底部停靠栏",
-    "bottomDock.gallery.tab.media": "媒体",
-    "bottomDock.gallery.tab.posts": "帖子",
-    "bottomDock.gallery.media.filmstripHidden": "缩略图条已隐藏。",
-    "bottomDock.gallery.media.showFilmstrip": "显示缩略图条",
-    "bottomDock.gallery.media.singleMedium": "此视图中仅有一项媒体。",
-    "bottomDock.gallery.posts.listName": "串中的帖子",
+    "bottomDock.gallery.media": "媒体",
+    "bottomDock.gallery.posts": "帖子",
+    "bottomDock.gallery.media.empty": "缩略图条不可用。",
     "bottomDock.gallery.posts.loading": "正在加载串中的帖子…",
     "bottomDock.gallery.posts.empty": "此媒体没有可用的已存档帖子。",
-    "bottomDock.gallery.posts.noThread": "此媒体不属于任何可访问的已存档串。",
-    "bottomDock.gallery.posts.loadFailed": "无法加载串中的帖子。",
-    "bottomDock.gallery.posts.openInThread": "在串中显示",
-    "bottomDock.gallery.posts.rowAccessible": "帖子 #{0}：{1}",
-    "bottomDock.gallery.overlayHint": "在较窄或较矮的窗口中以浮层打开"
+    "bottomDock.gallery.posts.failed": "无法加载串中的帖子。"
   }
 }

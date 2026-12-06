@@ -7249,19 +7249,11 @@
     "settings.bottomDock.minHeightHint": "A menor altura do painel no tamanho metade. Arrastar abaixo da metade recolhe o painel para a barra. Padrão {0}, de {1} a {2}.",
     "settings.bottomDock.galleryMinPictureHeight": "Altura mínima da imagem na galeria (px)",
     "settings.bottomDock.galleryMinPictureHeightHint": "Menor altura de imagem que a galeria mantém quando o painel inferior abre na meia altura; caso contrário, o painel abre como sobreposição. Padrão {0}, de {1} a {2}.",
-    "bottomDock.gallery.name": "Painel inferior da galeria",
-    "bottomDock.gallery.tab.media": "Mídia",
-    "bottomDock.gallery.tab.posts": "Postagens",
-    "bottomDock.gallery.media.filmstripHidden": "A faixa de miniaturas está oculta.",
-    "bottomDock.gallery.media.showFilmstrip": "Mostrar faixa de miniaturas",
-    "bottomDock.gallery.media.singleMedium": "Há apenas uma mídia nesta visualização.",
-    "bottomDock.gallery.posts.listName": "Postagens do tópico",
+    "bottomDock.gallery.media": "Mídia",
+    "bottomDock.gallery.posts": "Postagens",
+    "bottomDock.gallery.media.empty": "A faixa de miniaturas está indisponível.",
     "bottomDock.gallery.posts.loading": "Carregando postagens do tópico…",
     "bottomDock.gallery.posts.empty": "Nenhuma postagem arquivada disponível para esta mídia.",
-    "bottomDock.gallery.posts.noThread": "Esta mídia não pertence a um tópico arquivado acessível.",
-    "bottomDock.gallery.posts.loadFailed": "Não foi possível carregar as postagens do tópico.",
-    "bottomDock.gallery.posts.openInThread": "Mostrar no tópico",
-    "bottomDock.gallery.posts.rowAccessible": "Postagem #{0}: {1}",
-    "bottomDock.gallery.overlayHint": "Abre como sobreposição em janelas estreitas ou baixas"
+    "bottomDock.gallery.posts.failed": "Não foi possível carregar as postagens do tópico."
   }
 }

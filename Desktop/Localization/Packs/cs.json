@@ -7315,19 +7315,11 @@
     "settings.bottomDock.minHeightHint": "Nejmenší výška doku v poloviční velikosti. Tažení pod polovinu sbalí dok do lišty. Výchozí {0}, od {1} do {2}.",
     "settings.bottomDock.galleryMinPictureHeight": "Minimální výška obrázku v galerii (px)",
     "settings.bottomDock.galleryMinPictureHeightHint": "Nejmenší výška obrázku, kterou galerie zachová při otevření spodního doku v poloviční výšce; jinak se dok otevře jako překryv. Výchozí {0}, od {1} do {2}.",
-    "bottomDock.gallery.name": "Spodní dok galerie",
-    "bottomDock.gallery.tab.media": "Média",
-    "bottomDock.gallery.tab.posts": "Příspěvky",
-    "bottomDock.gallery.media.filmstripHidden": "Pás náhledů je skrytý.",
-    "bottomDock.gallery.media.showFilmstrip": "Zobrazit pás náhledů",
-    "bottomDock.gallery.media.singleMedium": "V tomto zobrazení je jen jedno médium.",
-    "bottomDock.gallery.posts.listName": "Příspěvky vlákna",
+    "bottomDock.gallery.media": "Média",
+    "bottomDock.gallery.posts": "Příspěvky",
+    "bottomDock.gallery.media.empty": "Pás miniatur není k dispozici.",
     "bottomDock.gallery.posts.loading": "Načítání příspěvků vlákna…",
     "bottomDock.gallery.posts.empty": "Pro toto médium nejsou k dispozici žádné archivované příspěvky.",
-    "bottomDock.gallery.posts.noThread": "Toto médium nepatří k žádnému dostupnému archivovanému vláknu.",
-    "bottomDock.gallery.posts.loadFailed": "Příspěvky vlákna se nepodařilo načíst.",
-    "bottomDock.gallery.posts.openInThread": "Zobrazit ve vláknu",
-    "bottomDock.gallery.posts.rowAccessible": "Příspěvek #{0}: {1}",
-    "bottomDock.gallery.overlayHint": "V úzkých nebo nízkých oknech se otevírá jako překryv"
+    "bottomDock.gallery.posts.failed": "Příspěvky vlákna se nepodařilo načíst."
   }
 }
