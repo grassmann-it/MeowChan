@@ -22,6 +22,7 @@ internal sealed class ThemeFileException(ThemeFileError reason, ThemeTokenDiagno
 internal sealed record ThemeFileData(string Name, ThemeTokenTheme BaseTheme, ThemeColorOverrides Overrides)
 {
     internal ThemeTokenDocument? Document { get; init; }
+    internal ThemePack? Pack { get; init; }
     internal IReadOnlyList<ThemeTokenDiagnostic> Diagnostics { get; init; } = [];
     internal ThemeImportOrigin? Origin { get; init; }
     internal bool AdjustedForContrast { get; init; }

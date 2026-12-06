@@ -11,6 +11,9 @@ internal readonly record struct ThemePackageLimits(int ManifestKiB, int TokenEnt
     internal const int FontFileDefault = 1024, FontFileMinimum = 128, FontFileMaximum = 8192;
     internal const int FontFilesDefault = 12, FontFilesMinimum = 1, FontFilesMaximum = 12;
 
+    internal static ThemePackageLimits Default { get; } = new(DesignTokenBounds.ThemeFileLimitKiBDefault,
+        DesignTokenBounds.ThemeTokenMaxEntriesDefault, PackDefault, FontsDefault, FontFileDefault, FontFilesDefault);
+
     /// <summary>Tracks uncompressed sizes before assets are opened. A rejected entry leaves the budget intact.</summary>
     internal sealed class Budget(ThemePackageLimits limits)
     {
