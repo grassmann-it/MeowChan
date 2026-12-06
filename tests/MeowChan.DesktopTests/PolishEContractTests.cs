@@ -184,7 +184,7 @@ public sealed class PolishEContractTests : IDisposable
                 WrapPanel actions = dialog.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == DialogFooter.ActionsName);
                 Assert.Equal(new[] { "MediaCollectionsSaveCurrent", "MediaCollectionsRename", "MediaCollectionsReplace", "MediaCollectionsDelete" },
                     leading.Children.Select(c => c.Name).ToArray());
-                Assert.Equal(new[] { "MediaCollectionsClose", "MediaCollectionsCancel", "MediaCollectionsOpen", "MediaCollectionsConfirm" },
+                Assert.Equal(new[] { "MediaCollectionsClose", "MediaCollectionsOpen" },
                     actions.Children.Select(c => c.Name).ToArray());
 
                 // X4: Feedback status lives inside the dialog footer, not above the list.

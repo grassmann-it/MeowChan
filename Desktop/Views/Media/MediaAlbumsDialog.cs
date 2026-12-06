@@ -49,8 +49,9 @@ internal sealed class MediaAlbumsDialog : Window
     private readonly TextBlock _prompt = Label(null);
     private readonly TextBlock _memberStatus = Label(null);
     private readonly TextBox _name = new() { MaxLength = 240 };
-    private readonly StackPanel _editor = new() { Spacing = 8 };
+    private readonly StackPanel _editor = new() { Spacing = WorkspaceMetrics.Space8 };
     private readonly Border _editorCard = new() { IsVisible = false, Classes = { "dialog-section-card" } };
+    private readonly Border _footer = new() { Classes = { "workspace-dialog-footer" } };
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap, Name = "MediaAlbumsError" };
     private readonly TextBlock _albumsHeading = new() { Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _membersHeading = new() { Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };
@@ -75,6 +76,7 @@ internal sealed class MediaAlbumsDialog : Window
     private bool _canOpen;
     private IReadOnlyList<MediaAlbumMemberKey> _appendMembers = [];
     private Edit _edit;
+    private bool? _footerBrowsing;
     private bool _busy;
     private bool _readFailed;
     private bool _updatingAlbums;
@@ -100,6 +102,9 @@ internal sealed class MediaAlbumsDialog : Window
         Identify(_name, "Name", Texts.T("media.albums.name"));
         _name.Watermark = Texts.T("media.albums.name");
         _open.Classes.Add("primary");
+        _close.Classes.Set("subtle", !_membershipOnly);
+        _cancel.Classes.Add("subtle");
+        _reload.Classes.Add("subtle");
         WorkspaceIcons.MakeSquare(_albumMore, WorkspaceIcons.More, Texts.T("workview.more"), Texts.T("workview.more"));
         AutomationProperties.SetAutomationId(_albumMore, _albumMore.Name);
         PopupToggle.Prepare(_albumMore);
@@ -109,8 +114,7 @@ internal sealed class MediaAlbumsDialog : Window
         AutomationProperties.SetLiveSetting(_memberStatus, AutomationLiveSetting.Polite);
 
         AutomationProperties.SetAutomationId(_error, _error.Name!);
-        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(BuildBody()),
-            DialogFooter.Build(_confirm, [_close, _cancel, _reload, _open], status: _status, leading: [_filterInMedia]),
+        DialogWindow.Frame(this, DialogFrame.Build(null, DialogFrame.Body(BuildBody()), _footer,
             errorStrip: DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
@@ -209,13 +213,13 @@ internal sealed class MediaAlbumsDialog : Window
         _editorCard.Child = _editor;
         _albumsHeading.Text = Texts.T("media.albums.list");
         _membersHeading.Text = Texts.T("media.albums.members");
-        Grid lists = new() { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
+        Grid lists = new() { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = WorkspaceMetrics.Space12 };
         Border albumPane = Card(Pane(_albumsHeading, _albums, Actions(_create, _add, _albumMore), empty: _albumsEmpty));
         Border memberPane = Card(Pane(_membersHeading, _members, Actions(_up, _down, _remove), _memberStatus));
         lists.Children.Add(albumPane);
         Grid.SetColumn(memberPane, 1);
         lists.Children.Add(memberPane);
-        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8 };
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         body.Children.Add(lists);
         Grid.SetRow(_editorCard, 1);
         body.Children.Add(_editorCard);
@@ -231,7 +235,7 @@ internal sealed class MediaAlbumsDialog : Window
 
     private static Grid Pane(TextBlock heading, ListBox list, Control actions, TextBlock? status = null, Control? empty = null)
     {
-        Grid pane = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 8 };
+        Grid pane = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = WorkspaceMetrics.Space8 };
         AutomationProperties.SetHeadingLevel(heading, 2);
         pane.Children.Add(heading);
         Grid.SetRow(list, 1);
@@ -625,6 +629,16 @@ internal sealed class MediaAlbumsDialog : Window
         _confirm.IsEnabled = ready && !browsing && (_edit == Edit.Delete || ValidName())
             && (_edit == Edit.Create || _snapshot!.Albums.Any(item => item.Id == _editAlbum?.Id));
         _confirm.IsDefault = _name.IsVisible;
+
+        if (_footerBrowsing != browsing)
+        {
+            if (browsing)
+                DialogFooter.Fill(_footer, primary: _membershipOnly ? _close : _open, secondary: _membershipOnly ? null : [_close],
+                    status: _status, leading: [_filterInMedia, _reload]);
+            else
+                DialogFooter.Fill(_footer, primary: _confirm, secondary: [_cancel], status: _status);
+            _footerBrowsing = browsing;
+        }
     }
 
     private bool ValidName()
