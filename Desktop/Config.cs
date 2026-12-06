@@ -2372,6 +2372,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ControlsIdleHideMs), "ControlsIdleHideMs is outside its supported range (" + ControlsIdleHideMsMinimum + " to " + ControlsIdleHideMsMaximum + ").");
             if (GalleryStatusDwellMs is < GalleryStatusDwellMsMinimum or > GalleryStatusDwellMsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryStatusDwellMs), "GalleryStatusDwellMs is outside its supported range (" + GalleryStatusDwellMsMinimum + " to " + GalleryStatusDwellMsMaximum + ").");
+            ValidateViewerBackdrop();
             if (HeaderTaglineIntervalMinutes is < HeaderTaglineIntervalMinutesMinimum or > HeaderTaglineIntervalMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(HeaderTaglineIntervalMinutes), "HeaderTaglineIntervalMinutes is outside its supported range (" + HeaderTaglineIntervalMinutesMinimum + " to " + HeaderTaglineIntervalMinutesMaximum + ").");
             if (GalleryPostTagChipLimit is < GalleryPostTagChipLimitMinimum or > GalleryPostTagChipLimitMaximum)
@@ -2724,6 +2725,10 @@ namespace MeowChan
                 GalleryWheelMode = GalleryWheelMode,
                 GalleryFitMode = GalleryFitMode,
                 GalleryBackground = GalleryBackground,
+                ViewerBackdropMode = ViewerBackdropMode,
+                ViewerBackdropIntensityPercent = ViewerBackdropIntensityPercent,
+                DisableEffectsOnBatteryOrRdp = DisableEffectsOnBatteryOrRdp,
+                ViewerBackdropCacheEntries = ViewerBackdropCacheEntries,
                 GalleryStatusDwellMs = GalleryStatusDwellMs,
                 GalleryPostTagChipLimit = GalleryPostTagChipLimit,
                 GalleryFilmstrip = GalleryFilmstrip,
@@ -3115,6 +3120,10 @@ namespace MeowChan
             GalleryWheelMode = source.GalleryWheelMode;
             GalleryFitMode = source.GalleryFitMode;
             GalleryBackground = source.GalleryBackground;
+            ViewerBackdropMode = source.ViewerBackdropMode;
+            ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent;
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
+            ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             GalleryFilmstrip = source.GalleryFilmstrip;
@@ -3450,6 +3459,10 @@ namespace MeowChan
             ReaderNavigationShowPosition = source.ReaderNavigationShowPosition;
             GalleryWheelMode = source.GalleryWheelMode;
             GalleryBackground = source.GalleryBackground;
+            ViewerBackdropMode = source.ViewerBackdropMode;
+            ViewerBackdropIntensityPercent = source.ViewerBackdropIntensityPercent;
+            DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp;
+            ViewerBackdropCacheEntries = source.ViewerBackdropCacheEntries;
             GalleryStatusDwellMs = source.GalleryStatusDwellMs;
             GalleryPostTagChipLimit = source.GalleryPostTagChipLimit;
             // GL4: the layout is a direct preference of the gallery and is not taken from a draft, except its reset. The filmstrip box of the

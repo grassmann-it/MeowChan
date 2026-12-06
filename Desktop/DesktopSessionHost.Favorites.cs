@@ -89,6 +89,7 @@ internal sealed partial class DesktopSessionHost
         MediaTileThumbnails.Configure(Config.ThumbnailCacheTiles);
         Controls.MediaBadgeLimits.Configure(Config); // MB1: the thumbnail sizes at which the badges collapse or hide, and the corner capacity
         GalleryImageCache.Configure(Config.GalleryImageCacheMiB, Config.GalleryPreloadAhead, Config.GalleryPreloadBehind);
+        Effects.ViewerBlurredBackdropCache.Configure(Config.ViewerBackdropCacheEntries);
         ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiB); // P-042: 0 turns the persisted image tiles off
         SkiaMemoryPolicy.Apply(Config.SkiaResourceCacheMiB, Config.SkiaFontCacheMiB);
         PixelBufferRelease.Shared.Configure(Config.PixelBufferReleaseSeconds, Config.DownloadTrimAfterJobs);
