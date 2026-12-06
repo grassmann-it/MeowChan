@@ -167,15 +167,15 @@ internal static class WindowMaterialPolicy
     internal const double GrainOpacity = 0.02;
 
     // A theme's surface.tintHint (0.72..1.00) can only make the tint MORE opaque than the user's slider, never less, so a shared theme
-    // cannot force clear glass. 1.00 (the default, also forced by reduced transparency/high contrast) states no preference.
-    internal static int HintPercent(double tintHint) =>
-        !double.IsFinite(tintHint) || tintHint >= Theming.DesignTokenBounds.SurfaceTintHintMax ? 0
-            : (int)Math.Ceiling(Math.Max(tintHint, Theming.DesignTokenBounds.SurfaceTintHintMin) * 100 - 1e-9);
+    // cannot force clear glass. No hint (null) states no preference; 1.00 asks for a fully opaque surface.
+    internal static int HintPercent(double? tintHint) =>
+        tintHint is not { } hint || !double.IsFinite(hint) ? 0
+            : (int)Math.Ceiling(Math.Clamp(hint, Theming.DesignTokenBounds.SurfaceTintHintMin, Theming.DesignTokenBounds.SurfaceTintHintMax) * 100 - 1e-9);
 
-    internal static WindowMaterialPreferences WithThemeHint(WindowMaterialPreferences settings, double tintHint) =>
+    internal static WindowMaterialPreferences WithThemeHint(WindowMaterialPreferences settings, double? tintHint) =>
         settings with { Opacity = Math.Max(settings.Opacity, HintPercent(tintHint)) };
 
-    internal static WindowMaterialTint DescribeTint(WindowMaterialPreferences user, double tintHint, byte alpha)
+    internal static WindowMaterialTint DescribeTint(WindowMaterialPreferences user, double? tintHint, byte alpha)
     {
         int percent = (int)Math.Round(alpha * 100 / 255d);
         int hint = HintPercent(tintHint);

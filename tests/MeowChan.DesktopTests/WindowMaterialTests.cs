@@ -236,13 +236,14 @@ public sealed class WindowMaterialTests
     }
 
     [Theory]
-    [InlineData(1.00, 0)]
+    [InlineData(null, 0)]
+    [InlineData(1.00, 100)]
     [InlineData(0.72, 72)]
     [InlineData(0.90, 90)]
     [InlineData(0.905, 91)]
     [InlineData(0.10, 72)]
     [InlineData(double.NaN, 0)]
-    public void ThemeTintHintIsAFloorInWholePercentAndOneMeansNoPreference(double hint, int percent) =>
+    public void ThemeTintHintIsAFloorInWholePercentAndOneMeansFullyOpaque(double? hint, int percent) =>
         Assert.Equal(percent, WindowMaterialPolicy.HintPercent(hint));
 
     [Fact]
@@ -251,8 +252,25 @@ public sealed class WindowMaterialTests
         var slider = new WindowMaterialPreferences(WindowMaterialMode.Mica, 60, false, true);
         Assert.Equal(90, WindowMaterialPolicy.WithThemeHint(slider, 0.90).Opacity);
         Assert.Equal(60, WindowMaterialPolicy.WithThemeHint(slider, 0.72).Opacity);
-        Assert.Equal(60, WindowMaterialPolicy.WithThemeHint(slider, 1.0).Opacity);
+        // No hint leaves the user's slider alone; an explicit maximum asks for an opaque surface.
+        Assert.Equal(60, WindowMaterialPolicy.WithThemeHint(slider, null).Opacity);
+        Assert.Equal(100, WindowMaterialPolicy.WithThemeHint(slider, 1.0).Opacity);
         Assert.Equal(slider with { Opacity = 95 }, WindowMaterialPolicy.WithThemeHint(slider with { Opacity = 95 }, 0.80));
+    }
+
+    [Fact]
+    public void AnOpaqueThemeHintTurnsTheMaterialOffAndNamesTheReason()
+    {
+        var slider = new WindowMaterialPreferences(WindowMaterialMode.Mica, 60, false, true);
+        var opaque = WindowMaterialPolicy.WithThemeHint(slider, 1.0);
+        Assert.Equal(100, opaque.Opacity);
+        Assert.False(opaque.WantsBackdrop, "a fully opaque tint leaves no backdrop to show");
+        WindowMaterialTint tint = WindowMaterialPolicy.DescribeTint(slider, 1.0, 255);
+        Assert.Equal(WindowMaterialTintReason.ThemeHint, tint.Reason);
+        Assert.Equal(100, tint.HintPercent);
+        // Without a hint the slider value is the painted tint and nothing is named.
+        WindowMaterialTint plain = WindowMaterialPolicy.DescribeTint(slider, null, (byte)Math.Round(0.60 * 255));
+        Assert.Equal(WindowMaterialTintReason.None, plain.Reason);
     }
 
     [Fact]

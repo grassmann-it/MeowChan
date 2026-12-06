@@ -151,7 +151,8 @@ internal static class DesignTokenBounds
     internal const double MotionScaleDefault = 1.0, MotionScaleMin = 0.0, MotionScaleMax = 1.5;
     internal const int MotionMaxDurationMs = 300;
     internal const double MotionExitFactorDefault = 0.7;
-    internal const double SurfaceTintHintDefault = 1.0, SurfaceTintHintMin = 0.72, SurfaceTintHintMax = 1.0;
+    // A theme's surface.tintHint is optional: absent means "no preference", 1.0 means "fully opaque".
+    internal const double SurfaceTintHintMin = 0.72, SurfaceTintHintMax = 1.0;
     internal const double MinimumHitTargetDip = 28;
     internal const double LineSubtleOpacity = 0.08;
     internal const double LineStrongOpacity = 0.14;
@@ -420,7 +421,7 @@ internal sealed record ElevationTokens(
     Color TextTertiary,
     Color LineSubtle,
     Color LineStrong,
-    double SurfaceTintHint)
+    double? SurfaceTintHint)
 {
     /// <summary>Opaque fallback of E2 is always identical to the E2 surface color so the hierarchy stays stable without OS material.</summary>
     internal Color E2MaterialFallback => E2;
@@ -900,7 +901,7 @@ internal static class DesignTokenCatalog
                 TextTertiary: Color(entries, DesignTokenKeys.TextTertiary),
                 LineSubtle: Color(entries, DesignTokenKeys.LineSubtle),
                 LineStrong: Color(entries, DesignTokenKeys.LineStrong),
-                SurfaceTintHint: DesignTokenBounds.SurfaceTintHintDefault);
+                SurfaceTintHint: null); // the built-in catalog states no tint preference
             result[theme] = new ResolvedDesignTokens(catalogVersion, theme, elevation, typography, motion, shape, layout, accentRole);
         }
         return result.ToFrozenDictionary();

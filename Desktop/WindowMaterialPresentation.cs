@@ -319,8 +319,8 @@ internal sealed class WindowMaterialPresentation(Window window, Grid root, Actio
         Color background = ResolveColor("Workspace.Background", dark ? Colors.Black : Colors.White);
         Color text = ResolveColor("Workspace.Text", dark ? Colors.White : Colors.Black);
         // The theme's surface.tintHint is a floor above the user's slider; the worst-case gate then decides the rest.
-        double hint = Theming.ThemeRuntime.CurrentTokens(dark ? Theming.ThemeTokenTheme.Dark : Theming.ThemeTokenTheme.Light)
-            ?.Elevation.SurfaceTintHint ?? Theming.DesignTokenBounds.SurfaceTintHintDefault;
+        double? hint = Theming.ThemeRuntime.CurrentTokens(dark ? Theming.ThemeTokenTheme.Dark : Theming.ThemeTokenTheme.Light)
+            ?.Elevation.SurfaceTintHint;
         _alpha = WindowMaterialPolicy.ContrastSafeAlpha(background, WindowMaterialPolicy.WithThemeHint(_settings, hint), text,
             ResolveColor("Workspace.Muted", text), ResolveColor("Workspace.Accent", text));
         _tint ??= new SolidColorBrush();

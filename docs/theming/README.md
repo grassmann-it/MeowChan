@@ -31,6 +31,8 @@ Der [JSON-Dateivertrag](theme-v2.schema.json) beschreibt die kanonischen Felder 
 
 `palette` enthält benannte, deckende Farben. `colors`, `elevation` und die Farbhinweise in `reader` können eine Palette-Farbe über `{palette.name}` referenzieren. Ein Verweis führt in einer Stufe zu einem Farbwert. Der kanonische Export erhält die aufgelösten Farben und alle bekannten Theme-Einstellungen. Eigene Farbpaletten des Readers sind persönliche Einstellungen. Theme-Hinweise für Reader-Rollen werden beim Farbschema **App-Theme** sichtbar.
 
+`surface.tintHint` nennt die geringste Tönung, die ein Theme beim Fenster-Material verlangt; der Wert liegt immer **über** dem Regler der Person. Ohne diesen Abschnitt sagt das Theme nichts aus und der Regler gilt unverändert. `1` verlangt eine vollständig deckende Fläche, `0,72` bis `0,99` eine entsprechend deckendere Tönung. Die Kontrastprüfung kann die Tönung weiter anheben.
+
 Unter **Oberfläche** importiert die Theme-Bibliothek `*.meowtheme.json` und zeigt den Entwurf vor dem Speichern an. Der Export eines v2-Themes enthält Metadaten und beide Varianten, falls vorhanden. Alte v1-Farbdateien bleiben auf eine Variante und 32 KiB begrenzt und werden weiterhin in v1 exportiert. Datei- und Profileinträge verwenden getrennte Paket- und Profil-IDs.
 
 Unter **Speicher und Grenzen** gelten folgende Werte.
