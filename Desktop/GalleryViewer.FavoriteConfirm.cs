@@ -62,7 +62,6 @@ internal sealed partial class GalleryViewer
         _favoriteConfirmClose.Click += (_, _) => KeepFavoriteFromConfirm(); // × is "keep": nothing is removed
         _favoriteConfirmScrim.PointerPressed += (_, e) => { e.Handled = true; KeepFavoriteFromConfirm(); };
         _favoriteConfirmRemove.Classes.Add("danger");
-        _favoriteConfirmKeep.Classes.Add("primary");
         _favoriteConfirmRemove.Click += (_, _) => ConfirmFavoriteRemove();
         // Right-aligned like a dialog's buttons: the safe choice (Keep) first, the destructive one at the end.
         StackPanel actions = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
