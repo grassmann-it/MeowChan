@@ -147,13 +147,13 @@ internal static class DownloadsInspectorScaleChecks
                 }
             }
 
-            var pane = window.FindControl<InspectorPostMediaView>("InspectorSplitMedia")!;
+            ReaderMediaSidebar pane = window.InspectorSplitMedia;
             var grip = window.FindControl<PanelResizeGrip>("InspectorSplitGrip")!;
             foreach ((int width, int height) in new[] { (1920, 1080), (1280, 720) })
             {
                 await WorkViewCaptures.ResizeAsync(window, width, height);
                 column.Width = new GridLength(Config.DownloadsInspectorDockWidthReading);
-                await Program.WaitUntilAsync(() => pane.IsEffectivelyVisible && pane.ImageCount == 3 && grip.IsEffectivelyVisible);
+                await Program.WaitUntilAsync(() => pane.IsEffectivelyVisible && window.InspectorSplitMediaCount == 3 && grip.IsEffectivelyVisible);
                 await NextFrameAsync(window);
                 Require(Math.Abs(inspector.Bounds.Width - Math.Min(Config.DownloadsInspectorDockWidthReading,
                     ThreadPreviewRules.MaximumDockWidth(workspace.Bounds.Width))) <= 1, "Reading width did not fit the window.");

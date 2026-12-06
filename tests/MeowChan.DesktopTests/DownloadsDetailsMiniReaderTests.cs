@@ -69,7 +69,8 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Border table = fixture.Find<Border>("DownloadsPanel");
         Grid workspace = fixture.Find<Grid>("WorkspaceContentGrid");
         Assert.Same(workspace, table.GetVisualParent());
-        Assert.Empty(workspace.GetVisualDescendants().OfType<BottomDockHost>());
+        Assert.Same(workspace, fixture.Window.DownloadsDock.MainContent);
+        Assert.False(fixture.Window.DownloadsDock.Plan.IsVisible);
         Assert.Equal(workspace.Bounds.Height, table.Bounds.Height, 1);
 
         Border panel = fixture.Find<Border>("WorkspaceInspector");
@@ -163,6 +164,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.False(list.SplitMode);
         Assert.False(fixture.Find<ToggleButton>("InspectorSplitToggle").IsVisible);
 
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
         BooruReviewTestPlatform.Resize(window, 800);
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.Layout();

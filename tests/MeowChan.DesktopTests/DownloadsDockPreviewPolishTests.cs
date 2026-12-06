@@ -129,7 +129,7 @@ public sealed class DownloadsDockPreviewPolishTests : IDisposable
         Type readType = typeof(MainWindow).GetNestedType("InspectorPostRead", BindingFlags.NonPublic)!;
         object stamp = Activator.CreateInstance(stampType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             null, [new MainWindow.InspectorCaptureStamp(1, threadId, null), CompiledPostFilters.Empty, 24,
-                ReaderDateStyle.System, ReaderSpoilerMode.Hide, "en", false], null)!;
+                ReaderDateStyle.System, ReaderSpoilerMode.Hide, "en", false, null], null)!;
         object read = Activator.CreateInstance(readType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             null, [stamp, view, true, projection, null], null)!;
 

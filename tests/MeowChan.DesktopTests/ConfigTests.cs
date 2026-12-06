@@ -1128,6 +1128,39 @@ public sealed class ConfigTests
         Assert.Equal(InspectorSplitMode.Off, imported.GetLayoutProfile("Simple").InspectorSplitModeOverride);
     }
 
+    [Fact]
+    public void DownloadsDockPreferencesSurviveCloneCopyAndPortableTransfer()
+    {
+        Config config = new();
+        Assert.Equal(ThreadPreviewPlacement.Auto, config.ThreadPreviewPlacement);
+        Assert.Equal(300, config.DownloadsPreviewDockHeight);
+        config.DownloadsPreviewDockHeight = 1;
+        Assert.Equal(160, config.DownloadsPreviewDockHeight);
+        config.DownloadsPreviewDockHeight = double.NaN;
+        Assert.Equal(300, config.DownloadsPreviewDockHeight);
+        config.DownloadsPreviewDockHeight = double.MaxValue;
+        Assert.Equal(4096, config.DownloadsPreviewDockHeight);
+
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+        config.DownloadsPreviewDockHeight = 424;
+        SettingsImportResult transfer = SettingsTransfer.TryImport(SettingsTransfer.Export(config.Clone(), "1.2.0").ToJsonString());
+        Config imported = Assert.IsType<Config>(transfer.Settings);
+        Config copied = new();
+        copied.CopyFrom(imported);
+        Assert.Equal(ThreadPreviewPlacement.Bottom, copied.ThreadPreviewPlacement);
+        Assert.Equal(424, copied.DownloadsPreviewDockHeight);
+    }
+
+    [Fact]
+    public void MalformedDownloadsDockPreferencesUseDefaults()
+    {
+        Config config = JsonSerializer.Deserialize("""
+            {"ThreadPreviewPlacement":"old", "DownloadsPreviewDockHeight":[]}
+            """, ConfigJsonContext.Default.Config)!;
+        Assert.Equal(ThreadPreviewPlacement.Auto, config.ThreadPreviewPlacement);
+        Assert.Equal(300, config.DownloadsPreviewDockHeight);
+    }
+
     [Theory]
     [InlineData("\"Unknown\"")]
     [InlineData("42")]

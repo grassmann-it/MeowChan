@@ -403,7 +403,8 @@ internal static partial class SmokeScenarios
         })
         {
             App = AppBuilder.Configure<ShowcaseSmokeApp>,
-            Seed = ShowcaseData.SeedDownloadsInspectorAsync
+            Seed = ShowcaseData.SeedDownloadsInspectorAsync,
+            Configure = config => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right
         },
         ["downloads-inspector-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsInspectorScaleChecks.RunAsync)
         {
@@ -411,6 +412,17 @@ internal static partial class SmokeScenarios
             Seed = DownloadsInspectorScaleChecks.SeedAsync,
             Configure = config =>
             {
+                config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
+                config.InspectorTileCount = Config.InspectorTileCountMaximum;
+            }
+        },
+        ["downloads-bottom-dock-scale"] = new(SmokeStage.AfterCommandRefresh, DownloadsBottomDockScaleChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<ShowcaseSmokeApp>,
+            Seed = DownloadsBottomDockScaleChecks.SeedAsync,
+            Configure = config =>
+            {
+                config.GetLayoutProfile(config.WorkspaceMode).InspectorShowsMedia = true;
                 config.InspectorPostLimit = Config.InspectorPostLimitMaximum;
                 config.InspectorTileCount = Config.InspectorTileCountMaximum;
             }
