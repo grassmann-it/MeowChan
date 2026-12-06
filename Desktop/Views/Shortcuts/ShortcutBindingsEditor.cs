@@ -98,6 +98,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
     private Action? _cancelValidationViewportReveal;
     private bool _saving;
     private bool _syncingFilters;
+    private bool _focusMovingToCancel;
     private Action<bool>? _closeDecision;
 
     public ShortcutBindingsEditor() : this(new ShortcutDraftSession(new ShortcutBindingsSection())) { }
@@ -146,7 +147,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         _capture.AcceptableKeys = Enum.GetValues<Key>().Where(k => k is not Key.Tab and not Key.Escape).ToList();
         _capture.AddHandler(KeyDownEvent, CaptureKey, RoutingStrategies.Tunnel);
         _capture.PropertyChanged += (_, e) => { if (e.Property == KeyGestureInput.GestureProperty) ReadCapture(); };
-        _capture.LostFocus += (_, _) => StopCapture();
+        _capture.LostFocus += (_, e) =>
+        {
+            _focusMovingToCancel = _cancelRecording != null && ReferenceEquals(e.NewFocusedElement, _cancelRecording);
+            try { StopCapture(); }
+            finally { _focusMovingToCancel = false; }
+        };
         _explicit.IsCheckedChanged += (_, _) => ReadCapture();
         _session.Changed += OnSessionChanged;
         _errors.LostFocus += (_, _) => CancelValidationViewportReveal();
@@ -970,8 +976,12 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         }
         if (_cancelRecording != null)
         {
-            // A pointer press focuses the button and ends the capture before Click; staying enabled while focused lets the click through.
-            _cancelRecording.IsEnabled = IsRecording || _pending != null || _pendingText != null || _cancelRecording.IsFocused;
+            // A pointer press focuses Cancel before Click and ends capture via LostFocus (before GotFocus sets IsFocused).
+            // Staying enabled while focus is moving to or resting on the button lets Click run CancelCapture() and restore focus.
+            bool cancelFocused = _focusMovingToCancel
+                || _cancelRecording.IsFocused
+                || ReferenceEquals(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement(), _cancelRecording);
+            _cancelRecording.IsEnabled = IsRecording || _pending != null || _pendingText != null || cancelFocused;
             ToolTip.SetTip(_cancelRecording, null);
         }
     }

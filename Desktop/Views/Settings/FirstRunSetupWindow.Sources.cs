@@ -115,7 +115,8 @@ internal partial class FirstRunSetupWindow
         {
             Control? next = SetupSourcesSkipButton.IsEffectivelyVisible && SetupSourcesSkipButton.IsEffectivelyEnabled
                 ? SetupSourcesSkipButton
-                : _sourceToggles.Select(item => (Control)item.Toggle).FirstOrDefault(toggle => toggle.IsEffectivelyEnabled);
+                : _sourceToggles.Select(item => (Control)item.Toggle)
+                    .FirstOrDefault(toggle => toggle.IsEffectivelyVisible && toggle.IsEffectivelyEnabled);
             next?.Focus(NavigationMethod.Tab);
         }
     }
