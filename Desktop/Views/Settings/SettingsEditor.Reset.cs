@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -202,8 +203,7 @@ public partial class SettingsEditor
         AutomationProperties.SetAutomationId(cancel, "settings.reset.cancel");
         AutomationProperties.SetName(cancel, Texts.T("settings.reset.cancel"));
         var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        actions.Children.Add(confirm);
-        actions.Children.Add(cancel);
+        foreach (Control button in DialogFooter.Order(confirm, [cancel])) actions.Children.Add(button);
         var panel = new Border
         {
             Padding = new Thickness(12),
@@ -298,6 +298,7 @@ public partial class SettingsEditor
         SelectedTheme = Choice(ThemeChoices, defaults.Theme);
         LoadEffectsDraft(defaults);
         LoadWindowMaterialDraft(defaults);
+        LoadPlatformMannersDraft(defaults);
         SelectedAnimations = Choice(AnimationsChoices, defaults.Animations);
         SelectedLanguage = LanguageChoices.FirstOrDefault(item => string.Equals(item.Code, defaults.Language, StringComparison.OrdinalIgnoreCase));
         SelectedWorkspaceMode = Choice(WorkspaceChoices, defaults.WorkspaceMode);

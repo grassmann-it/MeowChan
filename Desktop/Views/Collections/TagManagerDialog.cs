@@ -137,7 +137,7 @@ internal sealed class TagManagerDialog : Window
         var edit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         edit.Children.Add(_name); edit.Children.Add(_rename); Grid.SetColumn(_rename, 1);
         var confirmActions = new WrapPanel { Classes = { "workspace-tool-group" } };
-        confirmActions.Children.Add(_keep); confirmActions.Children.Add(_confirmDelete);
+        foreach (Control action in DialogFooter.Order(_confirmDelete, [_keep])) confirmActions.Children.Add(action);
         _confirm.Children.Add(_confirmText); _confirm.Children.Add(confirmActions);
         // Two targets can share a long prefix: the opened list wraps each name in full, the closed field shortens it at the dialog's
         // minimum width (its tooltip carries the whole name), and the chosen name stands in full below before anything is confirmed.

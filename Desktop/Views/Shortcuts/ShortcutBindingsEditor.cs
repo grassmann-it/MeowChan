@@ -494,7 +494,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
         saveClose.Classes.Add("primary");
         var promptRow = new DockPanel { LastChildFill = true };
         var promptButtons = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
-        promptButtons.Children.Add(keep); promptButtons.Children.Add(discardClose); promptButtons.Children.Add(saveClose);
+        foreach (Control action in DialogFooter.Order(saveClose, [keep, discardClose])) promptButtons.Children.Add(action);
         DockPanel.SetDock(promptButtons, Dock.Right);
         promptRow.Children.Add(promptButtons);
         promptRow.Children.Add(promptText);

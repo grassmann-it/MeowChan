@@ -7,14 +7,17 @@ using Avalonia.Layout;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>
-/// The one action footer of every dialog (modals plan MD1): status or progress on the left, secondary actions, then the
-/// primary action right-most. The buttons keep their own classes (<c>primary</c>, <c>danger</c>, <c>subtle</c>), names,
-/// commands and enabled state; the footer only orders and spaces them (8 dip, wrapping into further lines when narrow).
+/// The one action footer of every dialog (modals plan MD1, platform manners UIX-16): status or progress on the left,
+/// secondary and primary actions on the right in the running platform's order (Windows and KDE: primary left of
+/// Cancel/Close; macOS, GNOME and other Linux desktops: primary right-most). The buttons keep their own classes
+/// (<c>primary</c>, <c>danger</c>, <c>subtle</c>), names, commands and enabled state; the footer only orders and
+/// spaces them (8 dip, wrapping into further lines when narrow).
 /// </summary>
 /// <remarks>
 /// Rule 2.1 (polish plan 04.12.2026): feedback ("Saved.") stands at the left of the footer, never above the content; managing actions
 /// (Save filters, Rename…, Delete…) go to the left as <c>leading</c> actions, never between Cancel/Close and the primary action; on the
-/// right only Cancel or Close (<c>secondary</c>) and the primary action right-most. Tab goes left to right in that visual order.
+/// right only Cancel or Close (<c>secondary</c>) and the primary action in <see cref="PlatformManners.Current"/>'s order.
+/// Tab goes left to right in that visual order.
 /// The primary slot is the dialog's default way out (Close, Save, Discard), not necessarily an accent button. × in the
 /// title bar always cancels or closes and never confirms, so a dialog whose only action is Close may leave the footer out.
 /// </remarks>
@@ -134,17 +137,26 @@ internal static class DialogFooter
         }
     }
 
-    /// <summary>Left-to-right order of the actions: the secondary ones as given, the primary one last.</summary>
-    internal static IReadOnlyList<Control> Order(Control? primary, IReadOnlyList<Control>? secondary)
+    /// <summary>Left-to-right order of the actions following <see cref="PlatformManners.Current"/>'s dialog button order.</summary>
+    internal static IReadOnlyList<Control> Order(Control? primary, IReadOnlyList<Control>? secondary) =>
+        Order(primary, secondary, PlatformManners.Current.DialogButtons);
+
+    /// <summary>
+    /// Left-to-right order of the actions for an explicit <paramref name="order"/>:
+    /// <see cref="DialogButtonOrder.PrimaryLeft"/> puts the primary action first (Windows, KDE);
+    /// <see cref="DialogButtonOrder.PrimaryRight"/> puts the secondary actions first and the primary one right-most (macOS, GNOME).
+    /// </summary>
+    internal static IReadOnlyList<Control> Order(Control? primary, IReadOnlyList<Control>? secondary, DialogButtonOrder order)
     {
         List<Control> ordered = new();
+        if (order == DialogButtonOrder.PrimaryLeft && primary != null) ordered.Add(primary);
         if (secondary != null)
             foreach (Control control in secondary)
             {
                 ArgumentNullException.ThrowIfNull(control);
                 if (!ReferenceEquals(control, primary)) ordered.Add(control);
             }
-        if (primary != null) ordered.Add(primary);
+        if (order != DialogButtonOrder.PrimaryLeft && primary != null) ordered.Add(primary);
         return ordered;
     }
 }

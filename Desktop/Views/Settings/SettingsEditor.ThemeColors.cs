@@ -123,10 +123,11 @@ public partial class SettingsEditor
         ToolTip.SetShowOnDisabled(_accentFlyoutApply, true);
 
         Grid footer = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
-        Grid.SetColumn(_accentFlyoutCancel, 1);
-        footer.Children.Add(_accentFlyoutCancel);
-        Grid.SetColumn(_accentFlyoutApply, 2);
-        footer.Children.Add(_accentFlyoutApply);
+        IReadOnlyList<Control> orderedFooter = DialogFooter.Order(_accentFlyoutApply, [_accentFlyoutCancel]);
+        Grid.SetColumn(orderedFooter[0], 1);
+        footer.Children.Add(orderedFooter[0]);
+        Grid.SetColumn(orderedFooter[1], 2);
+        footer.Children.Add(orderedFooter[1]);
 
         StackPanel body = new() { Spacing = 8, Children = { _accentPicker, _accentFlyoutStatus, footer } };
         _accentFlyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = body };

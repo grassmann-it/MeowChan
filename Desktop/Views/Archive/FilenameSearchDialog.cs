@@ -216,9 +216,9 @@ internal sealed class FilenameSearchDialog : Window
         header.Children.Add(_label); header.Children.Add(_query);
         var actions = new WrapPanel { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
         actions.Children.Add(_search); actions.Children.Add(_cancel); header.Children.Add(actions); header.Children.Add(_status);
-        // Paging sits on the left (leading); Select stands as primary right before Close on the right. The request status stays in the header.
+        // Paging sits on the left (leading); Select is the primary action and Close is secondary, ordered per platform manners (UIX-16). The request status stays in the header.
         _select.Classes.Add("primary");
-        var footer = DialogFooter.Build(_close, new Control[] { _select }, leading: new Control[] { _previous, _next });
+        var footer = DialogFooter.Build(_select, new Control[] { _close }, leading: new Control[] { _previous, _next });
         _results.ItemTemplate = new FuncDataTemplate<Row>((row, _) => new TextBlock
         { Text = row?.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(WorkspaceMetrics.Space4) });
         var body = new StackPanel { Spacing = WorkspaceMetrics.Space8, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
