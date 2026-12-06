@@ -1001,7 +1001,7 @@ internal static class ReaderUxChecks
                 Require(message.IsVisible == !string.IsNullOrWhiteSpace(previousMessage)
                     && Same(Bounds(results), left) && Same(Bounds(reader), right),
                     "Restoring the archive status message left a blank status item or moved the boxes.");
-                Require(page.FindControl<WrapPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
+                Require(page.FindControl<DockPanel>("ReaderStatusLine")!.IsEffectivelyVisible,
                     "Embedded archive lost its reader status line.");
                 Ursa.Controls.PaginationButton next = pagination.GetVisualDescendants().OfType<Ursa.Controls.PaginationButton>()
                     .Single(button => button.Name == Ursa.Controls.Pagination.PART_NextButton);

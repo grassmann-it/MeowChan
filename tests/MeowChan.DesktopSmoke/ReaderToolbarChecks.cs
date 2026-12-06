@@ -790,6 +790,7 @@ internal static class ReaderToolbarChecks
             await SizeAsync(page, window, "Advanced", 1280);
             string closed = ToolbarState(bar);
             var archiveHeader = ArchiveHeaderState(page);
+            var readerHeader = ReaderHeaderRowsState(page);
             string? open = null;
             for (int toggle = 0; toggle < 40; toggle++)
             {
@@ -799,6 +800,7 @@ internal static class ReaderToolbarChecks
                 void Observe(object? sender, EventArgs e)
                 {
                     Require(ArchiveHeaderState(page) == archiveHeader, "Toggling the media panel changed the Archive toolbar.");
+                    Require(ReaderHeaderRowsState(page) == readerHeader, "Toggling the media panel changed the Reader header rows.");
                     string state = ToolbarState(bar);
                     if (states[^1] != state) states.Add(state);
                 }
@@ -913,10 +915,25 @@ internal static class ReaderToolbarChecks
         {
             string state = ToolbarState(bar);
             double width = bar.LabelDecisionWidth;
+            var header = ReaderHeaderRowsState(page);
             window.UpdateLayout();
             Require(state == ToolbarState(bar), $"Repeat layout changed the toolbar at {width} DIP.");
+            Require(header == ReaderHeaderRowsState(page), $"Repeat layout changed the Reader header at {width} DIP.");
             Require(byWidth.TryAdd(width, state) || byWidth[width] == state, $"The toolbar changed state at the same width ({width} DIP).");
         }
+    }
+
+    private static (double HeaderHeight, double ToolbarTop, double ContentTop) ReaderHeaderRowsState(ArchivePage page)
+    {
+        Control pane = page.FindControl<Control>("ArchiveReaderPane")!;
+        Control header = page.FindControl<Control>("ReaderHeaderBar")!;
+        Control tabs = page.FindControl<Control>("ArchiveContentTabs")!;
+        Rect tabBox = new(tabs.TranslatePoint(default, header)!.Value, tabs.Bounds.Size);
+        Require(tabs.IsEffectivelyVisible && tabBox.Height > 0 && tabBox.Top >= 0
+            && tabBox.Bottom <= header.Bounds.Height + 1 && Math.Abs(tabBox.Right - header.Bounds.Width) <= 1,
+            "The Reader tabs left the title row.");
+        return (header.Bounds.Height, Bar(page).TranslatePoint(default, pane)!.Value.Y,
+            page.FindControl<Control>("ReaderTabContent")!.TranslatePoint(default, pane)!.Value.Y);
     }
 
     private static string ToolbarState(ActionToolBar bar) =>

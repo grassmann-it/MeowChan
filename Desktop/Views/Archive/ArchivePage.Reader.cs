@@ -246,9 +246,6 @@ public partial class ArchivePage
     private void InitializeReaderInteraction()
     {
         InitializeReaderThreadKeys();
-        ReaderStatusLine.ItemSpacing = WorkspaceMetrics.Space16;
-        ReaderStatusLine.LineSpacing = WorkspaceMetrics.Space4;
-        ArchiveReaderStatus.Margin = ReaderLiveState.Margin = ReaderThumbnailsOnlyNotice.Margin = default;
         ArchiveNoPosts.HorizontalAlignment = HorizontalAlignment.Center;
         ArchiveNoPosts.VerticalAlignment = VerticalAlignment.Center;
         ArchiveNoPosts.TextAlignment = Avalonia.Media.TextAlignment.Center;
@@ -872,7 +869,6 @@ public partial class ArchivePage
         // Content always uses the full width and height; the navigation bar is an overlay that hides itself while idle.
         posts.Margin = default;
         UpdateReaderNavigationShown();
-        tabs.Margin = default;
         ArchiveMediaSurface.Margin = default;
         ArchiveReferences.Margin = default;
         if (!_largeReader) return;

@@ -200,5 +200,9 @@
   "perf.duration.hoursMinutes": {"text": "{0} h {1} min", "reason": "Hour symbol “h” and minute abbreviation “min” are identical in this language."},
   "perf.duration.minutesSeconds": {"text": "{0} min {1} s", "reason": "Minute abbreviation “min” and SI second symbol “s” are identical in this language."},
   "perf.duration.seconds": {"text": "{0} s", "reason": "Count and the SI second symbol “s”."},
-  "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."}
+  "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "booru.toolbar.original": {"text": "Original", "reason": "“Original” is also the local label for the original file."},
+  "booru.toolbar.page": {"text": "Page {0}", "reason": "French also uses “Page” for a numbered results page."},
+  "booru.toolbar.postPageShort": {"text": "{0}/{1} · P. {2}", "reason": "The compact French label uses the same numbers and page abbreviation."},
+  "booru.toolbar.tags": {"text": "Tags", "reason": "“Tags” is shared terminology in the local Booru interface."}
 }

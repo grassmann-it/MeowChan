@@ -880,7 +880,7 @@ public sealed class HelpDocumentationTests
             Assert.Matches("<Button\\s+x:Name=\"" + name + "\"[^>]*controls:HeaderBar\\.IsEnd=\"True\"", xaml);
 
         // The reader header declares its ways back before its own title, so they are first in reading and Tab order.
-        int start = archive.IndexOf("<controls:HeaderBar x:Name=\"ReaderHeaderBar\">", StringComparison.Ordinal);
+        int start = archive.IndexOf("<controls:HeaderBar x:Name=\"ReaderHeaderBar\"", StringComparison.Ordinal);
         Assert.True(start >= 0);
         string header = archive[start..archive.IndexOf("</controls:HeaderBar>", start, StringComparison.Ordinal)];
         int title = header.IndexOf("ArchiveReaderTitle", StringComparison.Ordinal);

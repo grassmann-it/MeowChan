@@ -215,5 +215,7 @@
   "perf.duration.minutesSeconds": {"text": "{0} min {1} s", "reason": "Minute abbreviation “min” and SI second symbol “s” are identical in this language."},
   "perf.duration.seconds": {"text": "{0} s", "reason": "Count and the SI second symbol “s”."},
   "mediaTrash.deleteKey": {"text": "Delete", "reason": "Name printed on the Delete key."},
-  "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."}
+  "mediaTrash.pendingRow": {"text": "{0} · {1} /{2}/ {3}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "booru.toolbar.original": {"text": "Original", "reason": "“Original” is also the local label for the original file."},
+  "booru.toolbar.tags": {"text": "Tags", "reason": "“Tags” is shared terminology in the local Booru interface."}
 }

@@ -2340,6 +2340,7 @@
     "archive.next": "下一页",
     "archive.back": "返回串列表",
     "archive.posts": "帖子",
+    "archive.reader.header.posts": "{0} 个帖子",
     "archive.media": "已保存的媒体",
     "archive.postsCount": "{0} 个已抓取的帖子",
     "archive.mediaOnly": "仅媒体 · 未抓取帖子",

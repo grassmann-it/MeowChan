@@ -630,21 +630,10 @@ public partial class ArchivePage : UserControl
         UpdateArchiveSelectHint();
         ArchiveContentTabs.IsVisible = _thread != null;
         ArchiveReaderTitle.Text = _thread?.DisplayTitle ?? string.Empty;
-        string status = _thread?.Summary.LastCapturedAt is DateTimeOffset captured
-            ? Texts.Count("archive.captured", _thread.PostCount, TimestampText.List(captured), _thread.PostCount)
-            : _thread != null ? Texts.T("archive.mediaOnly") : string.Empty;
-        _headerThreadMetadata = status;
-        RefreshArchiveHeaderContext();
-        if (_thread != null)
-            status += " · " + Texts.T(_thread.Summary.SourceState switch
-            {
-                ThreadSourceState.Archived => "archive.sourceArchived",
-                ThreadSourceState.NotFound => "archive.sourceMissing",
-                _ => "archive.sourceActive"
-            });
+        DateTimeOffset now = DateTimeOffset.Now;
         ReaderPostProjection? projection = _thread != null ? ResolveProjection(out _) : null;
         ValidateReaderReference();
-        ArchiveReaderStatus.Text = status + ReaderViewStatus(projection);
+        RefreshReaderHeaderMetadata(ReaderViewStatus(projection), now);
         UpdateReaderThumbnailsNotice();
         CancelInlineReplies();
         SwitchReplyCountSnapshot();
@@ -663,7 +652,7 @@ public partial class ArchivePage : UserControl
             ArchivedThreadView current = _thread;
             DateTimeOffset? openingPostAt = openingPost != null && current.FindPostIndex(openingPost) is >= 0 and var openingIndex
                 ? current.Posts[openingIndex].PostedAt : null;
-            PostRowContext context = new(current, openingPost, openingPostAt, DateTimeOffset.Now, unreadCarrier, unreadCount,
+            PostRowContext context = new(current, openingPost, openingPostAt, now, unreadCarrier, unreadCount,
                 _readerView.HideMedia, projection?.IsOrdered == true, _mediaRead, _postInteraction);
             ReaderPostRows? posts = projection == null ? null : new(projection, entry => BuildPostRow(entry, context));
 
@@ -1287,7 +1276,6 @@ public partial class ArchivePage : UserControl
         bool compact = Bounds.Height > 0 && Bounds.Height < 500;
         ArchiveRoot.Margin = new Thickness(compact ? 8 : 12);
         ArchiveRoot.RowSpacing = compact ? 6 : 8;
-        ToolTip.SetTip(ArchiveReaderStatus, Texts.T("archive.partial"));
         Grid split = ArchiveSplit;
         // Keep the wide split stable before the first selection. Reflowing the list
         // after a click moves rows under the pointer and breaks rapid Ctrl selection.

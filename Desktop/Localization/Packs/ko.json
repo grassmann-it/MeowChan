@@ -2340,6 +2340,7 @@
     "archive.next": "다음",
     "archive.back": "스레드 목록으로 돌아가기",
     "archive.posts": "게시물",
+    "archive.reader.header.posts": "게시물 {0}개",
     "archive.media": "저장된 미디어",
     "archive.postsCount": "캡처된 게시물 {0}개",
     "archive.mediaOnly": "미디어만 · 캡처된 게시물 없음",

@@ -1956,6 +1956,8 @@
     "archive.next": "Successivo",
     "archive.back": "Torna all’elenco dei thread",
     "archive.posts": "Post",
+    "archive.reader.header.posts": "{0} messaggi",
+    "archive.reader.header.posts.one": "{0} messaggio",
     "archive.media": "Media salvati",
     "archive.postsCount": "{0} post acquisiti",
     "archive.mediaOnly": "Solo media · nessun post acquisito",

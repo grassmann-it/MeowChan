@@ -171,7 +171,7 @@ public sealed class ReaderTagBarV2Tests
     {
         string xaml = Source("Desktop/Views/Archive/ArchivePage.axaml");
         int start = xaml.IndexOf("x:Name=\"ReaderTagSurface\"", StringComparison.Ordinal);
-        int end = xaml.IndexOf("x:Name=\"ReaderStatusLine\"", start, StringComparison.Ordinal);
+        int end = xaml.IndexOf("x:Name=\"ArchiveReaderContent\"", start, StringComparison.Ordinal);
         string tags = xaml[start..end];
         Assert.Contains("IsVisible=\"{Binding #ReaderTagBar.IsVisible}\" Padding=\"12,8\" BorderThickness=\"1\"", tags);
         Assert.Contains("Background=\"{DynamicResource Workspace.Card}\" BorderBrush=\"{DynamicResource Workspace.Border}\"", tags);

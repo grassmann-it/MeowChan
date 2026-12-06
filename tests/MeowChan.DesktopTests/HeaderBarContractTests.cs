@@ -272,7 +272,11 @@ public sealed class HeaderBarContractTests
                 {
                     Assert.True(firstEnd > lastBack + 1, where + " has no content between the back slot and the end buttons.");
                     Assert.All(children.Skip(firstEnd), child => Assert.True(EndAttribute(child) == "True", where + ": content after the end buttons."));
-                    Assert.All(children.Skip(firstEnd), child => Assert.Contains(child.Name.LocalName, new[] { "Button", "ToggleButton" }));
+                    Assert.All(children.Skip(firstEnd), child =>
+                    {
+                        if ((string?)child.Attribute(X + "Name") == "ArchiveContentTabs") Assert.Equal("TabControl", child.Name.LocalName);
+                        else Assert.Contains(child.Name.LocalName, new[] { "Button", "ToggleButton" });
+                    });
                 }
             }
         Assert.True(withBack >= 4, "Expected the reader, plugin, source and rule rows: " + withBack);
@@ -289,8 +293,11 @@ public sealed class HeaderBarContractTests
     {
         XElement page = XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Root!;
         XElement header = page.Descendants().Single(element => (string?)element.Attribute(X + "Name") == "ReaderHeaderBar");
-        Assert.Equal(["ArchiveGalleryReturn", "ArchiveMediaReturn", "ArchiveBackButton", "ArchiveCloseReader", "ArchiveReaderTitle"],
+        Assert.Equal(["ArchiveGalleryReturn", "ArchiveMediaReturn", "ArchiveBackButton", "ArchiveCloseReader", null, "ArchiveContentTabs"],
             header.Elements().Select(element => (string?)element.Attribute(X + "Name")));
+        XElement details = Assert.Single(header.Elements(), element => element.Name.LocalName == "ReaderHeaderDetails");
+        Assert.Equal(["ArchiveReaderTitle", "ReaderHeaderMetadataLine"], details.Elements().Select(element => (string?)element.Attribute(X + "Name")));
+        Assert.Equal("True", EndAttribute(Named("Desktop/Views/Archive/ArchivePage.axaml", "ArchiveContentTabs")));
         XElement toolbar = page.Descendants().Single(element => (string?)element.Attribute(X + "Name") == "ReaderToolbar");
         string[] ids = toolbar.Descendants().Select(element => (string?)element.Attribute(XName.Get("WorkViewElement.Id", Wv))).OfType<string>().ToArray();
         foreach (string wayOut in new[] { "reader.toolbar.close", "reader.toolbar.gallery-return", "reader.toolbar.media-return", "reader.header.back" })

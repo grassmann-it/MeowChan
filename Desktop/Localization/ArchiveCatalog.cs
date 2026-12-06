@@ -255,6 +255,7 @@ internal static class ArchiveCatalog
         ("archive.back", "Back to thread list", "Zurück zur Threadliste"),
         ("archive.itemRange", "{0}–{1} of {2}", "{0}–{1} von {2}"),
         ("archive.posts", "Posts", "Posts"),
+        ("archive.reader.header.posts", "{0} posts", "{0} Posts"),
         ("archive.media", "Saved media", "Gespeicherte Medien"),
         ("archive.postsCount", "{0} captured posts", "{0} erfasste Posts"),
         ("archive.mediaOnly", "Media only · no posts captured", "Nur Medien · keine Posts erfasst"),

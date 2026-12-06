@@ -2340,6 +2340,7 @@
     "archive.next": "次へ",
     "archive.back": "スレッド一覧に戻る",
     "archive.posts": "投稿",
+    "archive.reader.header.posts": "投稿{0}件",
     "archive.media": "保存済みメディア",
     "archive.postsCount": "取得した投稿 {0}件",
     "archive.mediaOnly": "メディアのみ · 投稿は未取得",

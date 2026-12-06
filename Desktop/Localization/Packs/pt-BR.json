@@ -1956,6 +1956,8 @@
     "archive.next": "Próximo",
     "archive.back": "Voltar à lista de tópicos",
     "archive.posts": "Postagens",
+    "archive.reader.header.posts": "{0} postagens",
+    "archive.reader.header.posts.one": "{0} postagem",
     "archive.media": "Mídias salvas",
     "archive.postsCount": "{0} postagens capturadas",
     "archive.mediaOnly": "Somente mídia · nenhuma postagem capturada",
