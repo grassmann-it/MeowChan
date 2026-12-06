@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -9,14 +11,18 @@ using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tests.Shared;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -104,8 +110,8 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 PreviewTreatment: null,
                 DecodeThumbnailAsync: null,
                 ReleaseThumbnail: null,
-                OpenEntryAsync: _ => Task.CompletedTask,
-                ShowInThreadAsync: _ => Task.CompletedTask,
+                OpenEntryAsync: (_, _, _) => Task.CompletedTask,
+                ShowInThreadAsync: (_, _, _) => Task.CompletedTask,
                 OpenSettings: () => { },
                 SourceName: "source.jpg");
 
@@ -188,7 +194,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 SubscribeContentChanged: null,
                 AllowsEntry: null,
                 PreviewTreatment: null,
-                DecodeThumbnailAsync: (_, _) =>
+                DecodeThumbnailAsync: (_, _, _) =>
                 {
                     Interlocked.Increment(ref decodeCalls);
                     return Task.FromResult<Bitmap?>(unused);
@@ -267,7 +273,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 },
                 AllowsEntry: entry => entry.BooruPostId == null || Volatile.Read(ref allowBooru),
                 PreviewTreatment: _ => BooruPreviewTreatment.Show,
-                DecodeThumbnailAsync: async (entry, token) =>
+                DecodeThumbnailAsync: async (entry, _, token) =>
                 {
                     if (entry.BooruPostId != null) Interlocked.Increment(ref decodeCallsForBooru);
                     if (entry.AssetId == booruReady.AssetId)
@@ -282,7 +288,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                     return safeChanBitmap;
                 },
                 ReleaseThumbnail: bitmap => { lock (releaseLock) released.Add(bitmap); },
-                OpenEntryAsync: _ => Task.CompletedTask,
+                OpenEntryAsync: (_, _, _) => Task.CompletedTask,
                 ShowInThreadAsync: null,
                 OpenSettings: null,
                 SourceName: "query.jpg");
@@ -361,13 +367,13 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 SubscribeContentChanged: null,
                 AllowsEntry: _ => true,
                 PreviewTreatment: _ => BooruPreviewTreatment.Show,
-                DecodeThumbnailAsync: (_, _) =>
+                DecodeThumbnailAsync: (_, _, _) =>
                 {
                     Interlocked.Increment(ref decodeCalls);
                     return Task.FromResult<Bitmap?>(preview);
                 },
                 ReleaseThumbnail: _ => { },
-                OpenEntryAsync: _ => { Interlocked.Increment(ref openCalls); return Task.CompletedTask; },
+                OpenEntryAsync: (_, _, _) => { Interlocked.Increment(ref openCalls); return Task.CompletedTask; },
                 ShowInThreadAsync: null,
                 OpenSettings: null,
                 SourceName: "query.jpg");
@@ -414,6 +420,437 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         });
 
     [Fact]
+    public void AuthorizedThumbnailLoadRevokedAfterManifestReadNeverOpensOriginalFile() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            byte[] pngBytes = UniquePngBytes();
+            DiskPhotoFixture fixture = await SeedDiskBooruPhotoAsync(temp.Path, "booru-101", "101", "secret.png", pngBytes);
+            string byteKey = Assert.IsType<string>(MediaLibraryGrouping.ByteKey(fixture.Entry));
+            string diskCacheDirectory = ImageTileDiskCache.DirectoryFor(fixture.Manifest);
+
+            // 1. Revocation right after openManifest returns (before original file open): zero decode, zero cache, zero disk tile.
+            bool allowed = true;
+            Bitmap? revoked = await MediaTileThumbnails.LoadAuthorizedImageAsync(
+                fixture.Entry,
+                async (directory, token) =>
+                {
+                    MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory, temp.Path, token);
+                    Volatile.Write(ref allowed, false);
+                    return snapshot;
+                },
+                () => Volatile.Read(ref allowed),
+                CancellationToken.None);
+            Assert.Null(revoked);
+            Assert.Null(MediaTileThumbnails.Cache.TryAcquire(byteKey));
+            Assert.True(!Directory.Exists(diskCacheDirectory) || Directory.GetFiles(diskCacheDirectory).Length == 0);
+
+            // 2. Delete the original file on disk so any OS open throws FileNotFoundException.
+            //    Revoking after manifest load (or directly in DecodeThumbnailAsync) must return null without touching the file.
+            File.Delete(fixture.FilePath);
+            Volatile.Write(ref allowed, true);
+            Bitmap? revokedMissing = await MediaTileThumbnails.LoadAuthorizedImageAsync(
+                fixture.Entry,
+                async (directory, token) =>
+                {
+                    MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory, temp.Path, token);
+                    Volatile.Write(ref allowed, false);
+                    return snapshot;
+                },
+                () => Volatile.Read(ref allowed),
+                CancellationToken.None);
+            Assert.Null(revokedMissing);
+
+            VerifiedFileMemo memo = new();
+            ArchiveAssetRow row = new(fixture.Manifest, fixture.Asset);
+            Assert.Null(await ArchivePage.DecodeThumbnailAsync(row, CancellationToken.None, verifiedFiles: memo, persistTile: true, allowsMedia: () => false));
+            Assert.Equal(0, memo.Count);
+            await Assert.ThrowsAsync<FileNotFoundException>(() =>
+                ArchivePage.DecodeThumbnailAsync(row, CancellationToken.None, verifiedFiles: memo, persistTile: true, allowsMedia: () => true));
+
+            // 3. Positive control: restoring the valid original and keeping authorization decodes a real bitmap.
+            await File.WriteAllBytesAsync(fixture.FilePath, pngBytes);
+            Bitmap? loaded = await MediaTileThumbnails.LoadAuthorizedImageAsync(
+                fixture.Entry,
+                (directory, token) => MediaAssetReader.OpenAsync(directory, temp.Path, token),
+                () => true,
+                CancellationToken.None);
+            Assert.NotNull(loaded);
+            try
+            {
+                Assert.True(loaded.PixelSize.Width > 0 && loaded.PixelSize.Height > 0);
+            }
+            finally
+            {
+                MediaTileThumbnails.Release(loaded);
+            }
+        });
+
+    [Fact]
+    public void DialogTokenCancellationStopsOccurrenceDecodeEvenWhileSecondViewWaitsOnIdenticalBytes() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            byte[] sharedBytes = UniquePngBytes();
+            DiskPhotoFixture booru = await SeedDiskBooruPhotoAsync(temp.Path, "booru-202", "202", "booru_202.png", sharedBytes);
+            DiskPhotoFixture chan = await SeedDiskChanPhotoAsync(temp.Path, "chan-202", "chan_202.png", sharedBytes);
+            string sharedKey = Assert.IsType<string>(MediaLibraryGrouping.ByteKey(booru.Entry));
+            Assert.Equal(sharedKey, MediaLibraryGrouping.ByteKey(chan.Entry));
+
+            // Delete the Booru original on disk while keeping the identical Chan file valid:
+            // any OS open of the Booru occurrence after revocation throws FileNotFoundException and fails the test.
+            File.Delete(booru.FilePath);
+
+            TaskCompletionSource secondViewWaiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseSecondView = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource booruManifestRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseBooruManifest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            Task<Bitmap?> secondViewTask = MediaTileThumbnails.KeepGatedAsync(
+                null,
+                ThumbnailDecodePriority.Image,
+                sharedKey,
+                async sharedToken =>
+                {
+                    secondViewWaiting.TrySetResult();
+                    await releaseSecondView.Task.WaitAsync(sharedToken);
+                    return await ArchivePage.DecodeThumbnailAsync(
+                        new ArchiveAssetRow(chan.Manifest, chan.Asset),
+                        sharedToken,
+                        verifiedFiles: MediaTileThumbnails.Verified,
+                        persistTile: false);
+                },
+                CancellationToken.None);
+
+            await secondViewWaiting.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+
+            long generation = 1;
+            bool allowBooru = true;
+            Action? contentChanged = null;
+            Exception? unexpectedDecodeError = null;
+
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(
+                    PhotoHashSearchStatus.Ready,
+                    Volatile.Read(ref generation),
+                    [new PhotoHashMatch(booru.Entry, 0, 1)],
+                    10,
+                    10)),
+                ReadContentGeneration: () => Volatile.Read(ref generation),
+                SubscribeContentChanged: handler =>
+                {
+                    contentChanged += handler;
+                    return new CallbackDisposable(() => contentChanged -= handler);
+                },
+                AllowsEntry: entry => entry.BooruPostId == null || Volatile.Read(ref allowBooru),
+                PreviewTreatment: _ => BooruPreviewTreatment.Show,
+                DecodeThumbnailAsync: async (entry, expectedGeneration, token) =>
+                {
+                    try
+                    {
+                        return await Task.Run(() => MediaTileThumbnails.LoadAuthorizedImageAsync(
+                            entry,
+                            async (directory, innerToken) =>
+                            {
+                                MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory, temp.Path, innerToken);
+                                booruManifestRead.TrySetResult();
+                                // Return the manifest right after revocation to exercise the post-manifest file-open boundary.
+                                await releaseBooruManifest.Task;
+                                return snapshot;
+                            },
+                            () => !token.IsCancellationRequested
+                                && Volatile.Read(ref generation) == expectedGeneration
+                                && Volatile.Read(ref allowBooru),
+                            token), token);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception error)
+                    {
+                        unexpectedDecodeError = error;
+                        throw;
+                    }
+                },
+                ReleaseThumbnail: MediaTileThumbnails.Release,
+                OpenEntryAsync: null,
+                ShowInThreadAsync: null,
+                OpenSettings: null,
+                SourceName: "query.jpg");
+
+            using SimilarPhotosWindow window = new(services);
+            Bitmap? secondBitmap = null;
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await booruManifestRead.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Task pendingThumbnails = window.ActiveThumbnailTasks;
+
+                // Revoke while the second view is still waiting on the identical byte key in MediaTileThumbnails.Inflight.
+                Volatile.Write(ref allowBooru, false);
+                Interlocked.Increment(ref generation);
+                await Task.Run(() => contentChanged?.Invoke(), BooruComponentDispatcher.Cancellation);
+                releaseBooruManifest.TrySetResult();
+
+                await pendingThumbnails.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await BooruTestSupport.WaitAsync(
+                    () => window.ViewState == SimilarPhotosViewState.Withdrawn
+                        && window.DisplayedRowCount == 0
+                        && window.DecodedPreviewCount == 0,
+                    "withdrawal with a second view waiting on identical bytes");
+                Assert.Null(unexpectedDecodeError);
+
+                // The second view waiting on the allowed Chan occurrence must remain uncancelled and complete cleanly.
+                Assert.False(secondViewTask.IsCompleted);
+                releaseSecondView.TrySetResult();
+                secondBitmap = await secondViewTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Assert.NotNull(secondBitmap);
+
+                // Reverse order: View 1 enters decode BEFORE View 2 joins the same byte key.
+                // Cancelling View 1's dialog token must cancel View 1's decode token immediately even while View 2 keeps waiting.
+                byte[] sharedBytes2 = UniquePngBytes();
+                DiskPhotoFixture booru2 = await SeedDiskBooruPhotoAsync(temp.Path, "booru-203", "203", "booru_203.png", sharedBytes2);
+                string sharedKey2 = Assert.IsType<string>(MediaLibraryGrouping.ByteKey(booru2.Entry));
+                MediaThumbnailCache<PreviewStub> isolatedCache = new(16);
+                ThumbnailInflight<PreviewStub> isolatedInflight = new(isolatedCache);
+                TaskCompletionSource view1EnteredDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                TaskCompletionSource view1DecodeCancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                TaskCompletionSource view2EnteredDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                TaskCompletionSource<PreviewStub?> releaseView2 = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+                using CancellationTokenSource dialogCts = new();
+                try
+                {
+                    Task<PreviewStub?> view1 = MediaTileThumbnails.LoadAuthorizedImageAsync(
+                        isolatedCache,
+                        booru2.Entry,
+                        (directory, ct) => MediaAssetReader.OpenAsync(directory, temp.Path, ct),
+                        () => !dialogCts.IsCancellationRequested,
+                        async (_, _, decodeToken) =>
+                        {
+                            using CancellationTokenRegistration reg = decodeToken.Register(() => view1DecodeCancelled.TrySetResult());
+                            view1EnteredDecode.TrySetResult();
+                            await Task.Delay(Timeout.InfiniteTimeSpan, decodeToken);
+                            return new PreviewStub();
+                        },
+                        dialogCts.Token);
+
+                    await view1EnteredDecode.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+
+                    Task<PreviewStub?> view2 = MediaTileThumbnails.KeepGatedAsync(
+                        isolatedCache,
+                        isolatedInflight,
+                        null,
+                        ThumbnailDecodePriority.Image,
+                        sharedKey2,
+                        sharedToken =>
+                        {
+                            view2EnteredDecode.TrySetResult();
+                            return releaseView2.Task.WaitAsync(sharedToken);
+                        },
+                        CancellationToken.None);
+
+                    await view2EnteredDecode.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+
+                    dialogCts.Cancel();
+                    await view1DecodeCancelled.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => view1).WaitAsync(BooruComponentDispatcher.Cancellation);
+
+                    using PreviewStub chanPreview = new();
+                    releaseView2.TrySetResult(chanPreview);
+                    PreviewStub? resolvedView2 = await view2.WaitAsync(BooruComponentDispatcher.Cancellation);
+                    Assert.Same(chanPreview, resolvedView2);
+                    isolatedCache.Release(chanPreview);
+                }
+                finally
+                {
+                    dialogCts.Cancel();
+                    releaseView2.TrySetResult(null);
+                }
+            }
+            finally
+            {
+                releaseBooruManifest.TrySetResult();
+                releaseSecondView.TrySetResult();
+                if (secondBitmap != null) MediaTileThumbnails.Release(secondBitmap);
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void GalleryResolutionCancelsAndRefusesManifestOpenOnContentBoundaryRevocation() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+            lease.Admission.CompleteStartup();
+            BooruContentProfileStore profileStore = new(lease);
+            using (ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter())
+                profileStore.SaveAdmitted(new BooruContentSettings(BooruPostClaimRating.General, string.Empty, []), profileStore.Load().Revision, writer);
+
+            byte[] pngBytes = UniquePngBytes();
+            DiskPhotoFixture fixture = await SeedDiskBooruPhotoAsync(temp.Path, "downloads/303", "303", "booru_303.png", pngBytes);
+            BooruCatalogStore catalogStore = new(temp.Path, lease);
+            catalogStore.UpsertPost(
+                new BooruPostClaim(BooruMediaIdentity.Source, "303", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g"),
+                DateTimeOffset.UnixEpoch);
+            catalogStore.LinkLocalAsset(BooruMediaIdentity.Source, "303", fixture.Asset.AssetId, fixture.FilePath);
+
+            // 1. Positive control: resolves a real Booru GalleryEntry when allowed.
+            IReadOnlyList<GalleryEntry> resolved = await MainWindow.ResolveSimilarMatchGalleryAsync(
+                fixture.Entry,
+                () => true,
+                _ => throw new InvalidOperationException("Archive reader must not be opened for a Booru entry."),
+                (directory, ct) => MediaAssetReader.OpenAsync(directory, temp.Path, ct),
+                () => catalogStore.Read(),
+                () => null,
+                CancellationToken.None);
+            Assert.Equal(fixture.Asset.AssetId, Assert.Single(resolved).Asset.AssetId);
+
+            // 2. Revocation right before manifest open (during catalog read) prevents opening the manifest at all.
+            bool preManifestAllowed = true;
+            int preManifestOpens = 0;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MainWindow.ResolveSimilarMatchGalleryAsync(
+                fixture.Entry,
+                () => Volatile.Read(ref preManifestAllowed),
+                _ => throw new InvalidOperationException("Archive reader must not be opened."),
+                (directory, ct) =>
+                {
+                    Interlocked.Increment(ref preManifestOpens);
+                    return MediaAssetReader.OpenAsync(directory, temp.Path, ct);
+                },
+                () =>
+                {
+                    BooruCatalogSnapshot snapshot = catalogStore.Read();
+                    Volatile.Write(ref preManifestAllowed, false);
+                    return snapshot;
+                },
+                () => null,
+                CancellationToken.None));
+            Assert.Equal(0, Volatile.Read(ref preManifestOpens));
+
+            // 3. End-to-end from SimilarPhotosWindow Open button: revocation cancels the live token passed into gallery resolution.
+            long generation = 1;
+            bool allowBooru = true;
+            Action? contentChanged = null;
+            int galleryOpenedCount = 0;
+            TaskCompletionSource enteredManifest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource manifestTokenCancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseManifest = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource resolveFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(new PhotoHashSearchResult(
+                    PhotoHashSearchStatus.Ready,
+                    Volatile.Read(ref generation),
+                    [new PhotoHashMatch(fixture.Entry, 0, 1)],
+                    10,
+                    10)),
+                ReadContentGeneration: () => Volatile.Read(ref generation),
+                SubscribeContentChanged: handler =>
+                {
+                    contentChanged += handler;
+                    return new CallbackDisposable(() => contentChanged -= handler);
+                },
+                AllowsEntry: entry => entry.BooruPostId == null || Volatile.Read(ref allowBooru),
+                PreviewTreatment: _ => BooruPreviewTreatment.Hide,
+                DecodeThumbnailAsync: null,
+                ReleaseThumbnail: null,
+                OpenEntryAsync: async (entry, expectedGen, token) =>
+                {
+                    try
+                    {
+                        IReadOnlyList<GalleryEntry> entries = await MainWindow.ResolveSimilarMatchGalleryAsync(
+                            entry,
+                            () => !token.IsCancellationRequested
+                                && Volatile.Read(ref generation) == expectedGen
+                                && Volatile.Read(ref allowBooru),
+                            _ => throw new InvalidOperationException("Archive reader must not be opened."),
+                            async (_, innerToken) =>
+                            {
+                                Assert.True(innerToken.CanBeCanceled);
+                                using CancellationTokenRegistration reg = innerToken.Register(() => manifestTokenCancelled.TrySetResult());
+                                enteredManifest.TrySetResult();
+                                // Return a manifest late despite cancellation to exercise post-await refusal as well.
+                                await releaseManifest.Task;
+                                return fixture.Manifest;
+                            },
+                            () => catalogStore.Read(),
+                            () => null,
+                            token);
+                        if (entries.Count > 0) Interlocked.Increment(ref galleryOpenedCount);
+                    }
+                    finally
+                    {
+                        resolveFinished.TrySetResult();
+                    }
+                },
+                ShowInThreadAsync: null,
+                OpenSettings: null,
+                SourceName: "query.jpg");
+
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+
+                Button open = Assert.Single(window.GetLogicalDescendants().OfType<Button>(), b => b.Name == "SimilarPhotoOpen");
+                open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await enteredManifest.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+
+                Volatile.Write(ref allowBooru, false);
+                Interlocked.Increment(ref generation);
+                await Task.Run(() => contentChanged?.Invoke(), BooruComponentDispatcher.Cancellation);
+
+                await manifestTokenCancelled.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                releaseManifest.TrySetResult();
+                await resolveFinished.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                await BooruTestSupport.WaitAsync(
+                    () => window.ViewState == SimilarPhotosViewState.Withdrawn && window.DisplayedRowCount == 0,
+                    "withdrawal during gallery resolution");
+                Assert.Equal(0, Volatile.Read(ref galleryOpenedCount));
+            }
+            finally
+            {
+                releaseManifest.TrySetResult();
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void MainWindowPerceptualHashWiringUsesAuthorizedImageLoaderAndPropagatesCancellationToGallery()
+    {
+        SyntaxNode shell = CSharpSource.Parse(File.ReadAllText(Path.Combine(RepositoryRoot(), "Desktop", "Shell", "MainWindow.PerceptualHash.cs")));
+
+        MethodDeclarationSyntax decode = shell.Method("DecodeSimilarPhotoThumbnailAsync");
+        Assert.Single(decode.Calls(nameof(MediaTileThumbnails.LoadAuthorizedImageAsync), nameof(MediaTileThumbnails)));
+        Assert.Empty(decode.Calls(nameof(MediaTileThumbnails.LoadAsync), nameof(MediaTileThumbnails)));
+
+        MethodDeclarationSyntax openGallery = shell.Method("OpenSimilarMatchInGalleryAsync");
+        Assert.Single(openGallery.Calls(nameof(MainWindow.ResolveSimilarMatchGalleryAsync)));
+        Assert.DoesNotContain(openGallery.DescendantNodes().OfType<MemberAccessExpressionSyntax>(),
+            access => access.Expression is IdentifierNameSyntax { Identifier.ValueText: nameof(CancellationToken) }
+                && access.Name.Identifier.ValueText == nameof(CancellationToken.None));
+
+        MethodDeclarationSyntax resolveGallery = shell.Method(nameof(MainWindow.ResolveSimilarMatchGalleryAsync));
+        InvocationExpressionSyntax resolveCall = Assert.Single(resolveGallery.Calls(nameof(MediaLibraryGallery.ResolveAsync), nameof(MediaLibraryGallery)));
+        Assert.DoesNotContain(resolveCall.ArgumentList.DescendantNodes().OfType<MemberAccessExpressionSyntax>(),
+            access => access.Expression is IdentifierNameSyntax { Identifier.ValueText: nameof(CancellationToken) }
+                && access.Name.Identifier.ValueText == nameof(CancellationToken.None));
+    }
+
+    [Fact]
     public void PreviewTreatmentHidePreventsDecodeBlurPermitsDecodeAndSwitchingBackToHideReleasesBitmap() =>
         BooruComponentDispatcher.Run(async () =>
         {
@@ -431,7 +868,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 SubscribeContentChanged: null,
                 AllowsEntry: _ => true,
                 PreviewTreatment: _ => treatment,
-                DecodeThumbnailAsync: (_, _) =>
+                DecodeThumbnailAsync: (_, _, _) =>
                 {
                     Interlocked.Increment(ref decodeCalls);
                     return Task.FromResult<Bitmap?>(preview);
@@ -744,4 +1181,123 @@ public sealed class PhotoSimilarityUiTests : IDisposable
 
         public void Dispose() => Interlocked.Exchange(ref _dispose, null)?.Invoke();
     }
+
+    private sealed class PreviewStub : IDisposable
+    {
+        internal int Disposals;
+
+        public void Dispose() => Interlocked.Increment(ref Disposals);
+    }
+
+    private sealed record DiskPhotoFixture(
+        string Directory,
+        string FilePath,
+        MediaAssetSnapshot Manifest,
+        MediaAssetReference Asset,
+        MediaLibraryEntry Entry);
+
+    private static byte[] UniquePngBytes()
+    {
+        byte[] png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
+        return [.. png, .. Guid.NewGuid().ToByteArray()];
+    }
+
+    private static async Task<DiskPhotoFixture> SeedDiskBooruPhotoAsync(
+        string profileRoot, string relativeDir, string postId, string fileName, byte[] bytes)
+    {
+        string directory = Path.GetFullPath(Path.Combine(profileRoot, relativeDir));
+        Directory.CreateDirectory(directory);
+        string filePath = Path.Combine(directory, fileName);
+        await File.WriteAllBytesAsync(filePath, bytes);
+        BooruPostKey identity = BooruPostKey.FromLegacy(BooruMediaIdentity.Source, postId);
+        string sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        string md5 = Convert.ToBase64String(MD5.HashData(bytes));
+        var item = new
+        {
+            MediaIdentifier = BooruMediaKey.Original(identity).StorageId,
+            Variant = BooruOriginalDownloadPlan.Variant,
+            SourceUrl = "https://offline.invalid/posts/" + postId,
+            FileName = fileName,
+            OriginalFileName = fileName,
+            Length = bytes.Length,
+            Sha256 = sha256,
+            Md5 = md5
+        };
+        await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
+            JsonSerializer.Serialize(new { Version = 1, Entries = new Dictionary<string, object> { [fileName] = item } }));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, profileRoot, CancellationToken.None);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        MediaLibraryEntry entry = new(
+            BooruMediaIdentity.Thread(identity),
+            "Danbooru #" + postId,
+            0,
+            DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch,
+            null, null, null, null, null,
+            directory,
+            asset.AssetId,
+            sha256,
+            bytes.Length,
+            asset.MediaIdentifier,
+            asset.Variant,
+            fileName,
+            SavedMediaKind.Image,
+            MediaLibraryPresence.Present,
+            Unassigned: true,
+            Historical: false,
+            LocalSlot: asset.RequestedFileName)
+        {
+            BooruPostId = postId
+        };
+        return new DiskPhotoFixture(directory, filePath, manifest, asset, entry);
+    }
+
+    private static async Task<DiskPhotoFixture> SeedDiskChanPhotoAsync(
+        string profileRoot, string relativeDir, string fileName, byte[] bytes)
+    {
+        string directory = Path.GetFullPath(Path.Combine(profileRoot, relativeDir));
+        Directory.CreateDirectory(directory);
+        string filePath = Path.Combine(directory, fileName);
+        await File.WriteAllBytesAsync(filePath, bytes);
+        string sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        string md5 = Convert.ToBase64String(MD5.HashData(bytes));
+        var item = new
+        {
+            MediaIdentifier = "chan-img-1",
+            Variant = "original",
+            SourceUrl = "https://offline.invalid/chan/" + fileName,
+            FileName = fileName,
+            OriginalFileName = fileName,
+            Length = bytes.Length,
+            Sha256 = sha256,
+            Md5 = md5
+        };
+        await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
+            JsonSerializer.Serialize(new { Version = 1, Entries = new Dictionary<string, object> { [fileName] = item } }));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, profileRoot, CancellationToken.None);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        MediaLibraryEntry entry = new(
+            new ResourceId("chan", "g", "202"),
+            "Thread 202",
+            1,
+            DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch,
+            "p202", 1, DateTimeOffset.UnixEpoch, 0, null,
+            directory,
+            asset.AssetId,
+            sha256,
+            bytes.Length,
+            asset.MediaIdentifier,
+            asset.Variant,
+            fileName,
+            SavedMediaKind.Image,
+            MediaLibraryPresence.Present,
+            Unassigned: false,
+            Historical: false);
+        return new DiskPhotoFixture(directory, filePath, manifest, asset, entry);
+    }
+
+    private static string RepositoryRoot([CallerFilePath] string path = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "../.."));
 }

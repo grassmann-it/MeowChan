@@ -6,10 +6,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls.Notifications;
 using Avalonia.Media.Imaging;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
+using MeowChan.Import;
 using MeowChan.Storage;
 
 namespace MeowChan;
@@ -120,35 +122,31 @@ public partial class MainWindow
         && IsSimilarEntryAllowed(entry)
         && SimilarPreviewTreatment(entry) != BooruPreviewTreatment.Hide;
 
-    private async Task<Bitmap?> DecodeSimilarPhotoThumbnailAsync(MediaLibraryEntry entry, CancellationToken token)
+    private async Task<Bitmap?> DecodeSimilarPhotoThumbnailAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (_isClosing || entry.Directory == null || entry.AssetId == null) return null;
-        long generation = _session.PhotoHashContentGeneration;
-        if (!IsSimilarPreviewPermitted(entry, generation)) return null;
+        bool Permitted() => !token.IsCancellationRequested && IsSimilarPreviewPermitted(entry, expectedGeneration);
+        if (!Permitted()) return null;
 
-        MediaLibraryTile tile = new(entry, new[] { entry });
         Bitmap? bitmap = null;
         try
         {
-            bitmap = await Task.Run(() => MediaTileThumbnails.LoadAsync(
-                tile,
+            bitmap = await Task.Run(() => MediaTileThumbnails.LoadAuthorizedImageAsync(
+                entry,
                 async (directory, innerToken) =>
                 {
                     innerToken.ThrowIfCancellationRequested();
-                    if (_isClosing || !IsSimilarPreviewPermitted(entry, generation))
-                        throw new OperationCanceledException(innerToken);
+                    if (!Permitted()) throw new OperationCanceledException(innerToken);
                     MediaAssetSnapshot snapshot = await _session.OpenMediaManifestAsync(directory, innerToken).ConfigureAwait(false);
                     innerToken.ThrowIfCancellationRequested();
-                    if (_isClosing || !IsSimilarPreviewPermitted(entry, generation))
-                        throw new OperationCanceledException(innerToken);
+                    if (!Permitted()) throw new OperationCanceledException(innerToken);
                     return snapshot;
                 },
-                posterCacheDirectory: null,
+                Permitted,
                 token), token);
             token.ThrowIfCancellationRequested();
-            if (bitmap == null) return null;
-            if (_isClosing || !IsSimilarPreviewPermitted(entry, generation)) return null;
+            if (bitmap == null || !Permitted()) return null;
             Bitmap leased = bitmap;
             bitmap = null;
             return leased;
@@ -159,23 +157,100 @@ public partial class MainWindow
         }
     }
 
-    private async Task OpenSimilarMatchInGalleryAsync(MediaLibraryEntry entry)
+    internal static async Task<IReadOnlyList<GalleryEntry>> ResolveSimilarMatchGalleryAsync(
+        MediaLibraryEntry entry,
+        Func<bool> allowsOccurrence,
+        Func<CancellationToken, Task<ArchiveReader>> openReader,
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest,
+        Func<BooruCatalogSnapshot?> readBooruCatalog,
+        Func<ManualImportCatalogSnapshot?> readImportCatalog,
+        CancellationToken token)
     {
-        if (_isClosing) return;
-        long generation = _session.PhotoHashContentGeneration;
-        bool Current() => !_isClosing && _session.PhotoHashContentGeneration == generation && IsSimilarEntryAllowed(entry);
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(allowsOccurrence);
+        ArgumentNullException.ThrowIfNull(openReader);
+        ArgumentNullException.ThrowIfNull(openManifest);
+        ArgumentNullException.ThrowIfNull(readBooruCatalog);
+        ArgumentNullException.ThrowIfNull(readImportCatalog);
+
+        token.ThrowIfCancellationRequested();
+        if (!allowsOccurrence()) return Array.Empty<GalleryEntry>();
+
+        async Task<ArchiveReader> GuardedOpenReader(CancellationToken innerToken)
+        {
+            innerToken.ThrowIfCancellationRequested();
+            if (!allowsOccurrence()) throw new OperationCanceledException(innerToken);
+            ArchiveReader? reader = await openReader(innerToken).ConfigureAwait(false);
+            try
+            {
+                innerToken.ThrowIfCancellationRequested();
+                if (!allowsOccurrence()) throw new OperationCanceledException(innerToken);
+                ArchiveReader leased = reader;
+                reader = null;
+                return leased;
+            }
+            finally
+            {
+                if (reader != null) await reader.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        async Task<MediaAssetSnapshot> GuardedOpenManifest(string directory, CancellationToken innerToken)
+        {
+            innerToken.ThrowIfCancellationRequested();
+            if (!allowsOccurrence()) throw new OperationCanceledException(innerToken);
+            MediaAssetSnapshot snapshot = await openManifest(directory, innerToken).ConfigureAwait(false);
+            innerToken.ThrowIfCancellationRequested();
+            if (!allowsOccurrence()) throw new OperationCanceledException(innerToken);
+            return snapshot;
+        }
+
+        BooruCatalogSnapshot? GuardedReadBooruCatalog()
+        {
+            token.ThrowIfCancellationRequested();
+            if (!allowsOccurrence()) throw new OperationCanceledException(token);
+            return readBooruCatalog();
+        }
+
+        ManualImportCatalogSnapshot? GuardedReadImportCatalog()
+        {
+            token.ThrowIfCancellationRequested();
+            if (!allowsOccurrence()) throw new OperationCanceledException(token);
+            return readImportCatalog();
+        }
+
+        IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(
+            new[] { entry },
+            GuardedOpenReader,
+            GuardedOpenManifest,
+            token,
+            readBooruCatalog: GuardedReadBooruCatalog,
+            readImportCatalog: GuardedReadImportCatalog,
+            folderStart: 0,
+            folderHashWindow: 0).ConfigureAwait(false);
+
+        token.ThrowIfCancellationRequested();
+        return allowsOccurrence() ? entries : Array.Empty<GalleryEntry>();
+    }
+
+    private async Task OpenSimilarMatchInGalleryAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token)
+    {
+        if (_isClosing || token.IsCancellationRequested) return;
+        bool Current() => !_isClosing
+            && !token.IsCancellationRequested
+            && _session.PhotoHashContentGeneration == expectedGeneration
+            && IsSimilarEntryAllowed(entry);
         if (!Current()) return;
         try
         {
-            IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(
-                new[] { entry },
+            IReadOnlyList<GalleryEntry> entries = await ResolveSimilarMatchGalleryAsync(
+                entry,
+                Current,
                 _session.OpenArchiveReaderAsync,
                 _session.OpenMediaManifestAsync,
-                CancellationToken.None,
-                readBooruCatalog: _session.ReadBooruCatalog,
-                readImportCatalog: _session.ReadManualImportCatalog,
-                folderStart: 0,
-                folderHashWindow: 0);
+                _session.ReadBooruCatalog,
+                _session.ReadManualImportCatalog,
+                token);
             if (!Current()) return;
             GalleryEntry? first = entries.FirstOrDefault(candidate => MediaMenuIdentity.Matches(entry, candidate));
             if (first == null)
@@ -187,17 +262,23 @@ public partial class MainWindow
                 && !_isClosing)
                 Activate();
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested || _isClosing)
+        {
+        }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
             if (Current()) ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "phash.gallery");
         }
     }
 
-    private async Task ShowSimilarMatchInThreadAsync(MediaLibraryEntry entry)
+    private async Task ShowSimilarMatchInThreadAsync(MediaLibraryEntry entry, long expectedGeneration, CancellationToken token)
     {
-        if (_isClosing || entry.IsCatalogMedium || entry.PostId == null) return;
-        long generation = _session.PhotoHashContentGeneration;
-        if (_session.PhotoHashContentGeneration != generation || !IsSimilarEntryAllowed(entry)) return;
+        if (_isClosing || token.IsCancellationRequested || entry.IsCatalogMedium || entry.PostId == null) return;
+        bool Current() => !_isClosing
+            && !token.IsCancellationRequested
+            && _session.PhotoHashContentGeneration == expectedGeneration
+            && IsSimilarEntryAllowed(entry);
+        if (!Current()) return;
         if (_gallery != null) CloseGallery(restoreOrigin: false);
         if (_mediaPage != null && _selectedPage == WorkspacePage.Media)
         {
@@ -206,8 +287,9 @@ public partial class MainWindow
             return;
         }
         int request = ++_mediaJumpRequest;
-        if (!await ArchiveHoldsJumpTargetAsync(entry.Thread, JumpStillRequested(request))) return;
-        if (_isClosing || _session.PhotoHashContentGeneration != generation || !IsSimilarEntryAllowed(entry)) return;
+        Func<bool> jumpCurrent = JumpStillRequested(request);
+        if (!await ArchiveHoldsJumpTargetAsync(entry.Thread, () => jumpCurrent() && Current())) return;
+        if (!Current()) return;
         if (!NavigateWorkspace(WorkspacePage.Archive, activateArchive: false)) return;
         await ShowThreadPostInLargeReaderAsync(entry.Thread, entry.PostId, request);
         if (!_isClosing) Activate();

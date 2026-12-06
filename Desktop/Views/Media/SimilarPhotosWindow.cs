@@ -43,10 +43,10 @@ internal sealed record SimilarPhotosServices(
     Func<Action, IDisposable>? SubscribeContentChanged,
     Func<MediaLibraryEntry, bool>? AllowsEntry,
     Func<MediaLibraryEntry, BooruPreviewTreatment>? PreviewTreatment,
-    Func<MediaLibraryEntry, CancellationToken, Task<Bitmap?>>? DecodeThumbnailAsync,
+    Func<MediaLibraryEntry, long, CancellationToken, Task<Bitmap?>>? DecodeThumbnailAsync,
     Action<Bitmap>? ReleaseThumbnail,
-    Func<MediaLibraryEntry, Task>? OpenEntryAsync,
-    Func<MediaLibraryEntry, Task>? ShowInThreadAsync,
+    Func<MediaLibraryEntry, long, CancellationToken, Task>? OpenEntryAsync,
+    Func<MediaLibraryEntry, long, CancellationToken, Task>? ShowInThreadAsync,
     Action? OpenSettings,
     string? SourceName = null);
 
@@ -417,8 +417,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                         _services.ReleaseThumbnail,
                         canOpen: _services.OpenEntryAsync != null,
                         canShowInThread: !match.Entry.IsCatalogMedium && match.Entry.PostId != null && _services.ShowInThreadAsync != null,
-                        open: () => OpenMatchAsync(match.Entry, result.ContentGeneration, revision, revocation),
-                        showInThread: () => ShowMatchInThreadAsync(match.Entry, result.ContentGeneration, revision, revocation),
+                        open: () => OpenMatchAsync(match.Entry, result.ContentGeneration, revision, revocation, token),
+                        showInThread: () => ShowMatchInThreadAsync(match.Entry, result.ContentGeneration, revision, revocation, token),
                         canRevealPreview: () => IsRunCurrent(revision, revocation, result.ContentGeneration, token)
                             && _services.AllowsEntry?.Invoke(match.Entry) != false
                             && TreatmentFor(match.Entry) == BooruPreviewTreatment.Blur);
@@ -479,7 +479,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             acquired = true;
             if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token)) return;
 
-            bitmap = await decode(entry, token);
+            bitmap = await decode(entry, expectedGeneration, token);
             if (bitmap == null)
             {
                 if (IsRunCurrent(revision, revocation, expectedGeneration, token) && !row.IsDisposed)
@@ -539,17 +539,17 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private BooruPreviewTreatment TreatmentFor(MediaLibraryEntry entry) =>
         _services.PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show;
 
-    private Task OpenMatchAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation) =>
-        RunRowActionAsync(entry, expectedGeneration, revision, revocation, _services.OpenEntryAsync);
+    private Task OpenMatchAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
+        RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.OpenEntryAsync);
 
-    private Task ShowMatchInThreadAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation) =>
-        RunRowActionAsync(entry, expectedGeneration, revision, revocation, _services.ShowInThreadAsync);
+    private Task ShowMatchInThreadAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
+        RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.ShowInThreadAsync);
 
     private async Task RunRowActionAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation,
-        Func<MediaLibraryEntry, Task>? action)
+        CancellationToken token, Func<MediaLibraryEntry, long, CancellationToken, Task>? action)
     {
         if (action == null || Volatile.Read(ref _disposed) != 0) return;
-        if (revision != _searchRevision || revocation != Volatile.Read(ref _revocationVersion)
+        if (token.IsCancellationRequested || revision != _searchRevision || revocation != Volatile.Read(ref _revocationVersion)
             || expectedGeneration != _services.ReadContentGeneration() || _services.AllowsEntry?.Invoke(entry) == false)
         {
             WithdrawDisplayedResults();
@@ -560,7 +560,10 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         _actionStatus.Text = string.Empty;
         try
         {
-            await action(entry);
+            await action(entry, expectedGeneration, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
+        {
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
