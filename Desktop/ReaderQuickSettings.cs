@@ -86,12 +86,12 @@ internal static class ReaderQuickSettings
     internal static readonly IReadOnlyList<QuickSettingsEntry> Layout = new QuickSettingsEntry[]
     {
         Row(SettingsFieldId.ReaderColorScheme),
-        new QuickSettingsSection("quicksettings.reader.section.view"),
+        new QuickSettingsSection("quicksettings.reader.section.view", "display"),
         new QuickSettingsSessionEntry("reader.view.media-only"),
         new QuickSettingsSessionEntry("reader.view.hide-media"),
         new QuickSettingsSessionEntry("reader.view.conversation"),
         new QuickSettingsSessionEntry("reader.post-filters", IsAction: true),
-        new QuickSettingsSection("quicksettings.reader.section.media"),
+        new QuickSettingsSection("quicksettings.reader.section.media", "media"),
         // "Clicking a medium" (Config.ReaderMediaClick; Sidebar / Post / Gallery, feature/reader-inline-video-minimal) replaces the old inline video switch here.
         Row(MediaClickFieldId),
         Row(SettingsFieldId.ReaderKeepImagesExpanded),
@@ -107,27 +107,35 @@ internal static class ReaderQuickSettings
         Row(SettingsFieldId.ReaderHoverEnlargeDelayMs, when: SettingsFieldId.ReaderHoverEnlarge),
         Row(SettingsFieldId.ReaderThumbnailWidth),
         // Videos: the ones in posts (inline) and the ones in the media sidebar are separate groups; the volume is one memory for both.
-        new QuickSettingsSection("quicksettings.reader.section.postVideo"),
+        new QuickSettingsSection("quicksettings.reader.section.postVideo", "video"),
         Row(SettingsFieldId.ReaderInlineVideoAutoplayMuted),
         Row(SettingsFieldId.GalleryVideoRepeat),
         Row(SettingsFieldId.VideoStartMuted),
         Row(SettingsFieldId.VideoVolume),
-        new QuickSettingsSection("quicksettings.reader.section.sidebarVideo"),
+        new QuickSettingsSection("quicksettings.reader.section.sidebarVideo", "video"),
         Row(SettingsFieldId.ReaderSidebarVideoAutoplay),
         Row(SettingsFieldId.ReaderSidebarVideoLoop),
         Row(SettingsFieldId.ReaderSidebarVideoStartMuted),
-        new QuickSettingsSection("quicksettings.reader.section.text"),
+        new QuickSettingsSection("quicksettings.reader.section.text", "display"),
         Row(SettingsFieldId.ReaderPostWidth),
         Row(SettingsFieldId.ReadingFontSize),
         Row(SettingsFieldId.ReaderDateStyle),
         Row(SettingsFieldId.ReaderSpoilers),
         Row(SettingsFieldId.ReaderExpandReplies),
-        new QuickSettingsSection("quicksettings.reader.section.thread"),
+        new QuickSettingsSection("quicksettings.reader.section.thread", "display"),
         new QuickSettingsSessionEntry("watch.follow-live"),
     };
 
     /// <summary>The settings in the popover, in its order.</summary>
     internal static readonly IReadOnlyList<QuickSettingField> Fields = Layout.OfType<QuickSettingsFieldEntry>().Select(entry => entry.Field).ToArray();
 
-    internal static readonly QuickSettingsSpec Spec = QuickSettingsSpec.WithLayout(QuickSettingsSurfaces.Reader, "quicksettings.reader.title", "quicksettings.reader.all", Layout);
+    /// <summary>The category tabs (R15): view and text with the thread switch first (the colour scheme above the first section belongs to it), then media, then videos.</summary>
+    internal static readonly IReadOnlyList<QuickSettingsTab> Tabs = new[]
+    {
+        new QuickSettingsTab("display", "quicksettings.reader.tab.display"),
+        new QuickSettingsTab("media", "quicksettings.reader.section.media"),
+        new QuickSettingsTab("video", "quicksettings.reader.tab.video"),
+    };
+
+    internal static readonly QuickSettingsSpec Spec = QuickSettingsSpec.WithLayout(QuickSettingsSurfaces.Reader, "quicksettings.reader.title", "quicksettings.reader.all", Layout, Tabs);
 }

@@ -36,7 +36,12 @@ public partial class ArchivePage
     internal bool IsQuickSettingsOpen => _readerQuickSettings?.IsOpen == true;
     internal QuickSettingsPopover? ReaderQuickSettings => _readerQuickSettings;
     /// <summary>The session rows the popover shows (what a bare page or the post filters being absent leaves out is not in the list).</summary>
-    internal QuickSettingsSession ReaderSettingsSession => _readerSettingsSession ??= new QuickSettingsSession { Items = ReaderSettingsSessionItems };
+    internal QuickSettingsSession ReaderSettingsSession => _readerSettingsSession ??= new QuickSettingsSession
+    {
+        Items = ReaderSettingsSessionItems,
+        ActiveCount = () => _readerView.ActiveCount,
+        Reset = () => { if (!_ended) _readerView.Reset(); }
+    };
     /// <summary>The gear is marked: a switch of the session's view is on (smoke and test seam).</summary>
     internal bool IsReaderSettingsMarked => _readerSettingsDot.Active;
 
