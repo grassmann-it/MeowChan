@@ -36,6 +36,7 @@ public partial class MainWindow : IAsyncDisposable
         // released by ordinary close; their idempotent Dispose also completes this explicit
         // owner contract if a future close path leaves a terminal reference populated.
         _sessionRefresh.Dispose();
+        StopPluginRecoveryNotices();
         _trayIcon?.Dispose();
         _trayLogo?.Dispose();
         _trayHostLifetime?.Dispose();

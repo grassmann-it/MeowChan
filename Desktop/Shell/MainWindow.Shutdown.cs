@@ -229,7 +229,7 @@ public partial class MainWindow
             budget.Run("booru-tabs-flush", () => booruSearchTabs = FlushBooruSearchTabsAsync());
             var booruViewerBounds = _booruPage?.View.OpenViewerBounds;
             _isClosing = true;
-            _pluginRecoveryNotices?.Stop();
+            StopPluginRecoveryNotices();
             _shutdownRunning = true;
             ClearInspectorPreviews();
             budget.Run("clipboard-monitor", StopClipboardMonitor);
