@@ -393,7 +393,8 @@ public partial class SettingsEditor
         }
 
         ThemeConfiguratorModel model = new(_config.ThemeOverrides, BuiltInPalette);
-        ThemeColorsDialog dialog = new(model, SelectedBase(owner), CommitThemeColorsAsync, ApplyTrialOverrides, ApplyTrialVariant);
+        ThemeColorsDialog dialog = new(model, SelectedBase(owner), (_, draft) => CommitThemeColorsAsync(draft), null, ApplyTrialOverrides, ApplyTrialVariant,
+            studio: CreateStudioHost());
         await ShowThemeDialogAsync(owner, dialog);
     }
 
@@ -556,11 +557,11 @@ public partial class SettingsEditor
         {
             bool accepted = false;
             MotionPolicy.WhileThemeChanges(() => accepted = ThemeRuntime.TryApplyConfiguration(
-                document!.WithColors(baseTheme, draft), draft, _config, out _));
+                document!.WithColors(baseTheme, draft), draft, _config, out _, _trialPersonal));
             return accepted;
         }
         ThemeColorsDialog dialog = new(model, baseTheme, save, named, ApplyTrialOverrides, ApplyTrialVariant,
-            document == null ? null : PreviewDocument);
+            document == null ? null : PreviewDocument, CreateStudioHost());
         return ShowThemeDialogAsync(owner, dialog);
     }
 

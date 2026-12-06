@@ -110,6 +110,7 @@ public partial class MainWindow : Window
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
             // After the saved theme, so the first logo decoded is the one shown. The header has one
             // theme-appropriate cat; the About window owns the documentation/credits pair.
+            AttachThemeStudioLive();
             ThemeLogo.Follow(this);
             ThemeLogo.Follow(WorkspaceLogo, variant => WorkspaceLogo.Source = ThemeLogo.BitmapFor(variant));
             // Progress-only changes are spaced (first comparison variant of PF-03: 100 ms, background priority);
