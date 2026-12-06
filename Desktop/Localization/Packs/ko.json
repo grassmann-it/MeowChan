@@ -7060,6 +7060,7 @@
     "phash.match.distance": "거리: {0}비트 · 유사도 {1}%",
     "phash.match.occurrences": "동일 파일 {0}곳",
     "phash.action.open": "갤러리에서 열기",
+    "phash.action.compare": "비교",
     "phash.action.refresh": "새로 고침",
     "phash.action.openSettings": "설정 열기…",
     "phash.action.entryUnavailable": "현재 규칙 또는 파일 상태에서는 이 결과를 더 이상 사용할 수 없습니다.",

@@ -7193,6 +7193,7 @@
     "phash.match.occurrences": "{0} occurrences identiques",
     "phash.match.occurrences.one": "{0} occurrence",
     "phash.action.open": "Ouvrir dans la galerie",
+    "phash.action.compare": "Comparer",
     "phash.action.refresh": "Actualiser",
     "phash.action.openSettings": "Ouvrir les paramètres…",
     "phash.action.entryUnavailable": "Ce résultat n’est plus disponible selon les règles ou fichiers actuels.",

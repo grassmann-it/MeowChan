@@ -48,7 +48,9 @@ internal sealed record SimilarPhotosServices(
     Func<MediaLibraryEntry, long, CancellationToken, Task>? OpenEntryAsync,
     Func<MediaLibraryEntry, long, CancellationToken, Task>? ShowInThreadAsync,
     Action? OpenSettings,
-    string? SourceName = null);
+    string? SourceName = null,
+    Func<MediaLibraryEntry, long, CancellationToken, Task<PixelSize?>>? ReadDimensionsAsync = null,
+    Func<MediaLibraryEntry, long, CancellationToken, Task>? CompareEntryAsync = null);
 
 /// <summary>Pure display helpers for perceptual-hash distance, similarity percentage, index coverage and locations.</summary>
 internal static class SimilarPhotoFormatting
@@ -115,6 +117,14 @@ internal static class SimilarPhotoFormatting
             entry.Name ?? entry.MediaId ?? entry.AssetId ?? string.Empty,
             catalog ? string.Empty : entry.PostId == null ? Texts.T("media.tile.unassigned") : "#" + entry.PostId
         }.Where(part => part.Length > 0));
+    }
+
+    internal static string MetricsText(MediaLibraryEntry entry, PixelSize? dimensions = null)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        string? size = entry.Length is > 0 and long bytes ? SizeText.Format(bytes) : null;
+        string? pixels = dimensions is { Width: > 0, Height: > 0 } dim ? MediaFactGrid.FormatDimensions(dim.Width, dim.Height) : null;
+        return string.Join(" · ", new[] { size, pixels }.Where(part => !string.IsNullOrEmpty(part)));
     }
 }
 
@@ -333,7 +343,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             }
             BooruPreviewTreatment treatment = TreatmentFor(row.Match.Entry);
             row.ApplyPreviewTreatment(treatment, resetReveal: true);
-            if (treatment != BooruPreviewTreatment.Hide && !row.HasBitmap && !row.IsDecoding)
+            if (treatment != BooruPreviewTreatment.Hide && NeedsRowLoad(row) && !row.IsDecoding)
                 StartRowThumbnailLoad(row, generation, revision, revocation, token);
         }
     }
@@ -426,8 +436,10 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                         match,
                         _services.ReleaseThumbnail,
                         canOpen: _services.OpenEntryAsync != null,
+                        canCompare: _services.CompareEntryAsync != null,
                         canShowInThread: !match.Entry.IsCatalogMedium && match.Entry.PostId != null && _services.ShowInThreadAsync != null,
                         open: () => OpenMatchAsync(match.Entry, result.ContentGeneration, revision, revocation, token),
+                        compare: () => CompareMatchAsync(match.Entry, result.ContentGeneration, revision, revocation, token),
                         showInThread: () => ShowMatchInThreadAsync(match.Entry, result.ContentGeneration, revision, revocation, token),
                         canRevealPreview: () => IsRunCurrent(revision, revocation, result.ContentGeneration, token)
                             && _services.AllowsEntry?.Invoke(match.Entry) != false
@@ -439,7 +451,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                         SimilarPhotoRowView row = created;
                         created = null;
                         _rowsPanel.Children.Add(row);
-                        if (treatment != BooruPreviewTreatment.Hide && _services.DecodeThumbnailAsync != null)
+                        if (treatment != BooruPreviewTreatment.Hide && NeedsRowLoad(row))
                             StartRowThumbnailLoad(row, result.ContentGeneration, revision, revocation, token);
                     }
                     finally
@@ -466,10 +478,15 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         }
     }
 
+    private bool NeedsRowLoad(SimilarPhotoRowView row) =>
+        (_services.DecodeThumbnailAsync != null && !row.HasBitmap)
+        || (_services.ReadDimensionsAsync != null && !row.HasDimensions && !row.DimensionsAttempted);
+
     private void StartRowThumbnailLoad(SimilarPhotoRowView row, long expectedGeneration, long revision, long revocation, CancellationToken runToken)
     {
-        if (_services.DecodeThumbnailAsync == null || Volatile.Read(ref _disposed) != 0) return;
-        CancellationToken decodeToken = row.BeginDecode(runToken);
+        if (!NeedsRowLoad(row) || Volatile.Read(ref _disposed) != 0) return;
+        bool loadThumbnail = _services.DecodeThumbnailAsync != null && !row.HasBitmap;
+        CancellationToken decodeToken = row.BeginDecode(runToken, loadThumbnail);
         row.SetDecodeTask(OpenActions.StartObserved(
             () => LoadRowThumbnailAsync(row, expectedGeneration, revision, revocation, decodeToken),
             "phash.thumbnail"));
@@ -478,7 +495,9 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     private async Task LoadRowThumbnailAsync(SimilarPhotoRowView row, long expectedGeneration, long revision, long revocation, CancellationToken token)
     {
         MediaLibraryEntry entry = row.Match.Entry;
-        if (_services.DecodeThumbnailAsync is not { } decode) return;
+        Func<MediaLibraryEntry, long, CancellationToken, Task<Bitmap?>>? decode = _services.DecodeThumbnailAsync;
+        Func<MediaLibraryEntry, long, CancellationToken, Task<PixelSize?>>? readDimensions = _services.ReadDimensionsAsync;
+        if (decode == null && readDimensions == null) return;
         if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token)) return;
 
         bool acquired = false;
@@ -489,33 +508,64 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             acquired = true;
             if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token)) return;
 
-            bitmap = await decode(entry, expectedGeneration, token);
-            if (bitmap == null)
+            if (decode != null && !row.HasBitmap)
             {
-                if (IsRunCurrent(revision, revocation, expectedGeneration, token) && !row.IsDisposed)
-                    row.ShowPreviewUnavailable();
-                return;
+                try
+                {
+                    bitmap = await decode(entry, expectedGeneration, token);
+                    if (bitmap == null)
+                    {
+                        if (IsRunCurrent(revision, revocation, expectedGeneration, token) && !row.IsDisposed)
+                            row.ShowPreviewUnavailable();
+                    }
+                    else
+                    {
+                        if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token) || row.IsDisposed)
+                            return;
+
+                        BooruPreviewTreatment treatment = TreatmentFor(entry);
+                        if (treatment == BooruPreviewTreatment.Hide)
+                        {
+                            row.ApplyPreviewTreatment(treatment, resetReveal: true);
+                            return;
+                        }
+
+                        row.SetBitmap(bitmap, treatment);
+                        bitmap = null;
+                    }
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+                {
+                    if (IsRunCurrent(revision, revocation, expectedGeneration, token) && !row.IsDisposed)
+                        row.ShowPreviewUnavailable();
+                }
             }
 
-            if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token) || row.IsDisposed)
-                return;
-
-            BooruPreviewTreatment treatment = TreatmentFor(entry);
-            if (treatment == BooruPreviewTreatment.Hide)
+            if (readDimensions != null && !row.HasDimensions && !row.DimensionsAttempted)
             {
-                row.ApplyPreviewTreatment(treatment, resetReveal: true);
-                return;
-            }
+                if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token) || row.IsDisposed)
+                    return;
 
-            row.SetBitmap(bitmap, treatment);
-            bitmap = null;
+                PixelSize? dimensions = await readDimensions(entry, expectedGeneration, token);
+                if (!CanDecodeEntry(entry, expectedGeneration, revision, revocation, token) || row.IsDisposed)
+                    return;
+
+                BooruPreviewTreatment treatment = TreatmentFor(entry);
+                if (treatment == BooruPreviewTreatment.Hide)
+                {
+                    row.ApplyPreviewTreatment(treatment, resetReveal: true);
+                    return;
+                }
+
+                row.SetDimensions(dimensions);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
         {
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         {
-            if (IsRunCurrent(revision, revocation, expectedGeneration, token) && !row.IsDisposed)
+            if (decode != null && !row.HasBitmap && IsRunCurrent(revision, revocation, expectedGeneration, token) && !row.IsDisposed)
                 row.ShowPreviewUnavailable();
         }
         finally
@@ -551,6 +601,9 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 
     private Task OpenMatchAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
         RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.OpenEntryAsync);
+
+    private Task CompareMatchAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
+        RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.CompareEntryAsync);
 
     private Task ShowMatchInThreadAsync(MediaLibraryEntry entry, long expectedGeneration, long revision, long revocation, CancellationToken token) =>
         RunRowActionAsync(entry, expectedGeneration, revision, revocation, token, _services.ShowInThreadAsync);
@@ -807,19 +860,25 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         private readonly BooruPreviewPresentation _preview;
         private readonly TextBlock _where = new() { Name = "SimilarPhotoWhere", Classes = { "section-title" }, TextWrapping = TextWrapping.Wrap };
         private readonly TextBlock _file = new() { Name = "SimilarPhotoFile", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
+        private readonly TextBlock _metrics = new() { Name = "SimilarPhotoMetrics", Classes = { "workspace-meta", "tnum" }, TextWrapping = TextWrapping.Wrap };
         private readonly TextBlock _distance = new() { Name = "SimilarPhotoDistance", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
         private readonly TextBlock _occurrences = new() { Name = "SimilarPhotoOccurrences", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
         private readonly Button _openButton = new() { Name = "SimilarPhotoOpen" };
+        private readonly Button _compareButton = new() { Name = "SimilarPhotoCompare" };
         private readonly Button _threadButton = new() { Name = "SimilarPhotoShowInThread" };
 #pragma warning disable CA2213 // Dispose calls CancelDecode, which cancels, disposes and clears this source.
         private CancellationTokenSource? _decodeCts;
 #pragma warning restore CA2213
         private Bitmap? _bitmap;
+        private PixelSize? _dimensions;
+        private bool _dimensionsAttempted;
         private Task _decodeTask = Task.CompletedTask;
         private bool _disposed;
 
         internal PhotoHashMatch Match { get; }
         internal bool HasBitmap => _bitmap != null && _image.Source != null;
+        internal bool HasDimensions => _dimensions is { Width: > 0, Height: > 0 };
+        internal bool DimensionsAttempted => _dimensionsAttempted;
         internal bool IsDecoding => _decodeCts != null;
         internal bool IsDisposed => _disposed;
         internal Task DecodeTask => _decodeTask;
@@ -829,8 +888,10 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             PhotoHashMatch match,
             Action<Bitmap>? releaseBitmap,
             bool canOpen,
+            bool canCompare,
             bool canShowInThread,
             Func<Task> open,
+            Func<Task> compare,
             Func<Task> showInThread,
             Func<bool> canRevealPreview)
         {
@@ -852,31 +913,37 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             };
 
             CommandBindings.EnsureIconBeforeText(_openButton, "image");
+            CommandBindings.EnsureIconBeforeText(_compareButton, "columns");
             CommandBindings.EnsureIconBeforeText(_threadButton, "book-open");
             _openButton.IsEnabled = canOpen;
             _openButton.Click += (_, _) => OpenActions.Start(open, "phash.open");
+            _compareButton.IsVisible = canCompare;
+            _compareButton.IsEnabled = canCompare;
+            _compareButton.Click += (_, _) => OpenActions.Start(compare, "phash.compare");
             _threadButton.IsVisible = canShowInThread;
             _threadButton.IsEnabled = canShowInThread;
             _threadButton.Click += (_, _) => OpenActions.Start(showInThread, "phash.showInThread");
 
             AutomationProperties.SetAutomationId(_where, _where.Name!);
             AutomationProperties.SetAutomationId(_file, _file.Name!);
+            AutomationProperties.SetAutomationId(_metrics, _metrics.Name!);
             AutomationProperties.SetAutomationId(_distance, _distance.Name!);
             AutomationProperties.SetAutomationId(_occurrences, _occurrences.Name!);
             AutomationProperties.SetAutomationId(_openButton, _openButton.Name!);
+            AutomationProperties.SetAutomationId(_compareButton, _compareButton.Name!);
             AutomationProperties.SetAutomationId(_threadButton, _threadButton.Name!);
 
             WrapPanel actions = new()
             {
                 ItemSpacing = WorkspaceMetrics.Space8,
                 LineSpacing = WorkspaceMetrics.Space4,
-                Children = { _openButton, _threadButton }
+                Children = { _openButton, _compareButton, _threadButton }
             };
             StackPanel details = new()
             {
                 Spacing = WorkspaceMetrics.Space4,
                 VerticalAlignment = VerticalAlignment.Center,
-                Children = { _where, _file, _distance, _occurrences, actions }
+                Children = { _where, _file, _metrics, _distance, _occurrences, actions }
             };
             Grid layout = new()
             {
@@ -889,12 +956,15 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             Localize();
         }
 
-        internal CancellationToken BeginDecode(CancellationToken parentToken)
+        internal CancellationToken BeginDecode(CancellationToken parentToken, bool loadingThumbnail)
         {
             CancelDecode();
             _decodeCts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
-            _placeholder.Text = Texts.T("archive.loadingThumbnail");
-            _placeholder.IsVisible = true;
+            if (loadingThumbnail && _bitmap == null)
+            {
+                _placeholder.Text = Texts.T("archive.loadingThumbnail");
+                _placeholder.IsVisible = true;
+            }
             return _decodeCts.Token;
         }
 
@@ -931,6 +1001,14 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
             _placeholder.IsVisible = true;
         }
 
+        internal void SetDimensions(PixelSize? dimensions)
+        {
+            if (_disposed) return;
+            _dimensionsAttempted = true;
+            _dimensions = dimensions is { Width: > 0, Height: > 0 } dim ? dim : null;
+            UpdateMetrics();
+        }
+
         internal void ApplyPreviewTreatment(BooruPreviewTreatment treatment, bool resetReveal)
         {
             _preview.SetTreatment(treatment, resetReveal);
@@ -939,6 +1017,9 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 CancelDecode();
                 ClearBitmap();
                 _placeholder.IsVisible = false;
+                _dimensions = null;
+                _dimensionsAttempted = false;
+                UpdateMetrics();
             }
         }
 
@@ -952,15 +1033,27 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 ? Texts.Count("phash.match.occurrences", Match.OccurrenceCount)
                 : string.Empty;
             string openLabel = Texts.T("phash.action.open");
+            string compareLabel = Texts.T("phash.action.compare");
             string threadLabel = Texts.T("media.showInThread");
             _openButton.Content = openLabel;
             AutomationProperties.SetName(_openButton, MediaOccurrencesWindow.ShowName(openLabel, _where.Text));
+            _compareButton.Content = compareLabel;
+            AutomationProperties.SetName(_compareButton, MediaOccurrencesWindow.ShowName(compareLabel, _where.Text));
             _threadButton.Content = threadLabel;
             AutomationProperties.SetName(_threadButton, MediaOccurrencesWindow.ShowName(threadLabel, _where.Text));
-            string description = string.Join(Environment.NewLine,
-                new[] { _where.Text, _file.Text, _distance.Text, _occurrences.Text }.Where(part => !string.IsNullOrEmpty(part)));
-            AutomationProperties.SetName(this, description);
+            UpdateMetrics();
             _preview.SetTreatment(_preview.Treatment, resetReveal: false);
+        }
+
+        private void UpdateMetrics()
+        {
+            string metrics = SimilarPhotoFormatting.MetricsText(Match.Entry, _dimensions);
+            _metrics.Text = metrics;
+            _metrics.IsVisible = metrics.Length > 0;
+            string description = string.Join(Environment.NewLine,
+                new[] { _where.Text, _file.Text, _metrics.Text, _distance.Text, _occurrences.Text }
+                    .Where(part => !string.IsNullOrEmpty(part)));
+            AutomationProperties.SetName(this, description);
         }
 
         private void CancelDecode()

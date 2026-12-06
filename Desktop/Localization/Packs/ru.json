@@ -7243,6 +7243,7 @@
     "phash.match.occurrences.one": "{0} вхождение",
     "phash.match.occurrences.few": "{0} идентичных вхождения",
     "phash.action.open": "Открыть в галерее",
+    "phash.action.compare": "Сравнить",
     "phash.action.refresh": "Обновить",
     "phash.action.openSettings": "Открыть настройки…",
     "phash.action.entryUnavailable": "Это совпадение больше недоступно по текущим правилам или состоянию файлов.",

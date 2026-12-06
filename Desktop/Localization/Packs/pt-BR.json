@@ -7199,6 +7199,7 @@
     "phash.match.occurrences": "{0} ocorrências idênticas",
     "phash.match.occurrences.one": "{0} ocorrência",
     "phash.action.open": "Abrir na galeria",
+    "phash.action.compare": "Comparar",
     "phash.action.refresh": "Atualizar",
     "phash.action.openSettings": "Abrir configurações…",
     "phash.action.entryUnavailable": "Esta correspondência não está mais disponível sob as regras ou arquivos atuais.",
