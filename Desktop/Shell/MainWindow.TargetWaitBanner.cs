@@ -21,6 +21,8 @@ public partial class MainWindow
         DownloadTargetWaitBannerModel? model = DownloadTargetWaitBannerModel.From(states);
         if (model == null)
         {
+            if (DownloadTargetWaitBanner.IsVisible && DownloadTargetWaitBanner.IsKeyboardFocusWithin)
+                RestoreFeedbackDismissFocus();
             DownloadTargetWaitBanner.IsVisible = false;
             _downloadTargetWaitKey = null;
             return;
@@ -38,6 +40,7 @@ public partial class MainWindow
             CommandBindings.EnsureIconBeforeText(DownloadTargetWaitCheckButton, "refresh-cw");
             DownloadTargetWaitDiagnosticsButton.Content = Texts.T("feedback.open");
         }
+        TrackFeedbackReturnFocus();
         DownloadTargetWaitBanner.IsVisible = true;
         DownloadTargetWaitCheckButton.IsEnabled = !_checkingDownloadTargets;
     }
