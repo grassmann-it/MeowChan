@@ -7054,6 +7054,7 @@
     "booru.tabs.rename": "탭 이름 바꾸기",
     "booru.tabs.rename.name": "탭 이름",
     "booru.tabs.rename.hint": "자동 제목을 사용하려면 이름을 비워 두세요.",
+    "booru.tabs.searchTabs": "검색 탭",
     "booru.tabs.new": "새 검색 탭",
     "booru.tabs.duplicate": "탭 복제",
     "booru.tabs.searchOtherSource": "다른 소스에서 검색",

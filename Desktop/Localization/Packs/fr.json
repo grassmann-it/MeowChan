@@ -7185,6 +7185,7 @@
     "booru.tabs.rename": "Renommer l’onglet",
     "booru.tabs.rename.name": "Nom de l’onglet",
     "booru.tabs.rename.hint": "Laissez le nom vide pour utiliser le titre automatique.",
+    "booru.tabs.searchTabs": "Onglets de recherche",
     "booru.tabs.new": "Nouvel onglet de recherche",
     "booru.tabs.duplicate": "Dupliquer l’onglet",
     "booru.tabs.searchOtherSource": "Rechercher dans une autre source",

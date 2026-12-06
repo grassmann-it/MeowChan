@@ -115,15 +115,13 @@ internal static partial class BooruWorkbenchChecks
             Require(!Text(page).Contains(searchNote) && AutomationProperties.GetHelpText(input)!.Contains(searchNote)
                 && (ToolTip.GetTip(input) as string)!.Contains(searchNote), "The no-rating-filter note belongs to the search field's help.");
             Require(!Text(page).Contains("18+"), "An 18+ notice appeared.");
-            // The former tool caption is now exactly one page heading, not another window's
-            // chrome. The body must not repeat it, and the hosted page must fit the shell viewport.
-            string title = page.View.TitleText;
-            Require(!string.IsNullOrEmpty(title)
-                && page.View.Header.GetVisualDescendants().OfType<TextBlock>().Count(block => block.IsEffectivelyVisible && block.Text == title
-                    && block.Classes.Contains("page-title")) == 1
-                && !page.View.Body.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == title
-                    && block.Classes.Contains("page-title")),
-                "The page heading is missing or repeated in the body.");
+            TextBlock heading = page.GetVisualDescendants().OfType<TextBlock>()
+                .Single(block => AutomationProperties.GetHeadingLevel(block) == 1);
+            Require(heading.IsEffectivelyVisible && heading.Bounds.Height == 0 && heading.Opacity == 0
+                && heading.Text == Texts.T("nav.booru") && AutomationProperties.GetName(page.View) == heading.Text
+                && owner.Title == heading.Text + " – MeowChan"
+                && page.View.Header.IsVisualAncestorOf(page.View.Tabs),
+                "Booru lost its accessible page name or the tabs moved out of the action row.");
             ContentControl pageHost = owner.FindControl<ContentControl>("BooruPageHost")!;
             Require(page.Bounds.Width > 0 && page.Bounds.Height > 0
                 && page.Bounds.Width <= pageHost.Bounds.Width + 1 && page.Bounds.Height <= pageHost.Bounds.Height + 1,
@@ -218,7 +216,7 @@ internal static partial class BooruWorkbenchChecks
             }
             Require(Find<Button>(page, BooruWorkbenchView.PreviousName).IsVisible == false
                 || !Find<Button>(page, BooruWorkbenchView.PreviousName).IsEnabled, "Previous page enabled on page 1.");
-            await CheckResultsFooterAsync(owner, page);
+            await CheckResultsLayoutAsync(owner, page);
             Capture(owner, shots, "search-light");
 
             // ---- post link actions: canonical page only, explicit clicks, keyboard reachable --------------------------------
@@ -948,7 +946,7 @@ internal static partial class BooruWorkbenchChecks
             "Closing the last tab did not return to the empty search field.");
     }
 
-    private static async Task CheckResultsFooterAsync(MainWindow owner, BooruPage page)
+    private static async Task CheckResultsLayoutAsync(MainWindow owner, BooruPage page)
     {
         await SettleAsync(owner);
         string summary = BooruText.SearchStatus(page.Model.Search.View, paused: false);
@@ -960,12 +958,16 @@ internal static partial class BooruWorkbenchChecks
         Button jump = FindById<Button>(page, "BooruPageJump");
         Rect left = SearchLayoutBounds(previous, owner), right = SearchLayoutBounds(next, owner), label = SearchLayoutBounds(info, owner);
         Rect footer = SearchLayoutBounds(FindById<Control>(page, "BooruResultsFooter"), owner);
+        Rect pager = SearchLayoutBounds(FindById<Control>(page, "BooruPagerRow"), owner);
+        Rect viewport = SearchLayoutBounds(Find<ScrollViewer>(page, "BooruResultScroll"), owner);
         Rect jumpBounds = SearchLayoutBounds(jump, owner);
         Require(left.Size == new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight) && right.Size == left.Size && Math.Abs(left.Top - right.Top) <= 1
             && Math.Abs(label.Width - info.DesiredSize.Width) <= 1
             && Math.Abs(label.Left - left.Right - 8) <= 1 && Math.Abs(right.Left - label.Right - 8) <= 1
-            && Math.Abs((left.Left + right.Right) / 2 - footer.Center.X) <= 1 && jumpBounds.Left > right.Right,
-            $"The pager is not centered and symmetric: previous={left}, label={label}, next={right}, footer={footer}");
+            && Math.Abs((left.Left + right.Right) / 2 - label.Center.X) <= 1 && jumpBounds.Left > right.Right
+            && Math.Abs(pager.Right - viewport.Right) <= 1 && Math.Abs(footer.Right - viewport.Right) <= 1
+            && Math.Abs(viewport.Top - pager.Bottom - 8) <= 1 && Math.Abs(footer.Top - viewport.Bottom - 8) <= 1,
+            $"The pager or result line is misaligned: previous={left}, label={label}, next={right}, pager={pager}, viewport={viewport}, footer={footer}");
     }
 
     private static Rect SearchLayoutBounds(Control control, Window owner)

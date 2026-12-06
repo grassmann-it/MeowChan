@@ -39,7 +39,7 @@ internal sealed class BooruPage : UserControl, IDisposable
         {
             // Keep the view itself in the tree: focus, clipboard, clock and future media hooks
             // belong to it, not to three controls reparented out of the view.
-            _view = new BooruWorkbenchView(model, ownsModel: true, buildLayout: BuildPageLayout);
+            _view = new BooruWorkbenchView(model, ownsModel: true, buildLayout: BuildPageLayout, workspaceHeader: true);
         }
         catch
         {
@@ -126,23 +126,28 @@ internal sealed class BooruPage : UserControl, IDisposable
 
     private static Control BuildPageLayout(Control header, Control body, Control footer)
     {
-        // The existing parts retain every content name and action. Only the host layout changes:
-        // normal page insets, a bounded body for the results viewport, and the workbench's notes below.
-        Grid layout = new() { Name = "BooruPageLayout", RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-        header.Classes.Add("workspace-page-header");
-        Border heading = new() { Name = "BooruPageHeader", Child = header, [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPageHeading) };
+        Grid layout = new()
+        {
+            Name = "BooruPageLayout", RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+            [!MarginProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage)
+        };
+        Border heading = new()
+        {
+            Name = "BooruPageHeader", Child = header,
+            Margin = new Thickness(0, 0, 0, WorkspaceTokens.Space(8))
+        };
         ScrollViewer scroll = new()
         {
-            Name = "BooruPageScroll", Content = body, [!PaddingProperty] = new DynamicResourceExtension(WorkspaceTokens.InsetPage),
+            Name = "BooruPageScroll", Content = body,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         Border surface = new()
         {
-            Name = "BooruPageBody", Child = scroll, Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8),
+            Name = "BooruPageBody", Child = scroll,
             Classes = { "workspace-section-flush" }
         };
-        footer.Margin = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
+        footer.Margin = new Thickness(0, WorkspaceTokens.Space(8), 0, 0);
         Border notes = new() { Name = "BooruPageNotes", Child = footer };
         layout.Children.Add(heading);
         Grid.SetRow(surface, 1); layout.Children.Add(surface);

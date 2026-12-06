@@ -47,10 +47,12 @@ public sealed class SettingsUniformLayoutTests
         XElement more = Named("SettingsMoreButton");
         XElement form = Named("SettingsFormLayout");
         XElement column = Named("SettingsContentColumn");
+        XElement sectionHeaders = Named("SettingsSectionHeaders");
         XElement scroll = Named("SettingsScrollViewer");
-        // One real column owns both rows: no independently measured header grid can drift over the sidebar.
+        // One column owns the search, the pinned section header and the scrolling form.
         Assert.Same(form, column.Parent);
         Assert.Same(column, actions.Parent);
+        Assert.Same(column, sectionHeaders.Parent);
         Assert.Same(column, scroll.Parent);
         Assert.Same(actions, search.Parent);
         Assert.Same(actions, more.Parent);
@@ -61,16 +63,17 @@ public sealed class SettingsUniformLayoutTests
         Assert.Equal("{Binding SettingsSaveHint}", (string?)Named("SaveSettingsButton").Attribute("AutomationProperties.HelpText"));
         Assert.Equal("176,*", (string?)form.Attribute("ColumnDefinitions"));
         Assert.Equal("1", (string?)column.Attribute("Grid.Column"));
-        Assert.Equal("Auto,*", (string?)column.Attribute("RowDefinitions"));
+        Assert.Equal("Auto,Auto,*", (string?)column.Attribute("RowDefinitions"));
         Assert.Null(actions.Attribute("Grid.Row"));
-        Assert.Equal("1", (string?)scroll.Attribute("Grid.Row"));
+        Assert.Equal("1", (string?)sectionHeaders.Attribute("Grid.Row"));
+        Assert.Equal("2", (string?)scroll.Attribute("Grid.Row"));
         Assert.Equal("{x:Static local:SettingsHeaderLayout.SearchActionsMargin}", (string?)actions.Attribute("Margin"));
         Assert.Equal(10d, SettingsHeaderLayout.ContentInset);
         Assert.Equal(new Avalonia.Thickness(SettingsHeaderLayout.ContentInset, 0, SettingsHeaderLayout.ContentInset, 12), SettingsHeaderLayout.SearchActionsMargin);
         Assert.Equal("{x:Static local:SettingsHeaderLayout.ResetStatusMargin}", (string?)Named("SettingsResetStatus").Attribute("Margin"));
         Assert.Equal(new Avalonia.Thickness(0, 0, SettingsHeaderLayout.ContentInset, 0), SettingsHeaderLayout.ResetStatusMargin);
         // The content's own inset (its width is the column less both insets) is the same constant as the header's margin.
-        Assert.Contains("double width = Math.Max(0, sharedWidth - 20 - (categories ? 192 : 0));", Source("SettingsEditor.axaml.cs"));
+        Assert.Contains("sharedWidth - navigationWidth - navigationGap - 2 * SettingsHeaderLayout.ContentInset", Source("SettingsEditor.axaml.cs"));
         Assert.Equal(20d, 2 * SettingsHeaderLayout.ContentInset);
         Assert.Equal("*,Auto", (string?)actions.Attribute("ColumnDefinitions"));
         Assert.Null(search.Attribute("MaxWidth"));
@@ -185,12 +188,14 @@ public sealed class SettingsUniformLayoutTests
         Assert.Equal(7, headers.Length);
         foreach (XElement header in headers)
         {
+            Assert.Same(Named("SettingsSectionHeaders"), header.Parent);
             Assert.Equal("Grid", header.Name.LocalName);
             Assert.Equal("*,Auto", (string?)header.Attribute("ColumnDefinitions"));
             XElement[] parts = header.Elements().ToArray();
             Assert.Equal(2, parts.Length);
             XElement reset = parts[1];
             Assert.Equal("Button", reset.Name.LocalName);
+            Assert.Equal((string?)header.Attribute("Tag"), (string?)reset.Attribute("Tag"));
             Assert.StartsWith("Reset", Name(reset), StringComparison.Ordinal);
             Assert.Equal("1", (string?)reset.Attribute("Grid.Column"));
             Assert.Contains("subtle", ((string?)reset.Attribute("Classes") ?? "").Split(' '));

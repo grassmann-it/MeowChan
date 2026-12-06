@@ -7191,6 +7191,7 @@
     "booru.tabs.rename": "Renomear aba",
     "booru.tabs.rename.name": "Nome da aba",
     "booru.tabs.rename.hint": "Deixe o nome em branco para usar o título automático.",
+    "booru.tabs.searchTabs": "Abas de pesquisa",
     "booru.tabs.new": "Nova aba de pesquisa",
     "booru.tabs.duplicate": "Duplicar aba",
     "booru.tabs.searchOtherSource": "Pesquisar em outra fonte",

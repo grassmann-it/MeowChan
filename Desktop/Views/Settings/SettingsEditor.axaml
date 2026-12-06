@@ -31,7 +31,7 @@
         <!-- SP1: the section header is one row (heading at the start, "Reset" at the end); a row that only applies under a condition is indented
              under the row it depends on (a second level once more), it is not greyed out. -->
         <Style Selector="Grid.settings-section-header">
-            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Margin" Value="{StaticResource Workspace.Inset.SettingsRow}" />
         </Style>
         <Style Selector="Grid.settings-group-header">
             <Setter Property="Margin" Value="0,16,0,4" />
@@ -89,6 +89,7 @@
                     Content="{Binding SettingsReturnLabel}" HorizontalAlignment="Left" Click="OnSettingsReturnClick" />
             <StackPanel x:Name="SettingsTitleBlock" Classes="workspace-page-header">
                 <TextBlock Text="{Binding SettingsTitle}" Classes="page-title workspace-plain-page-title"
+                           AutomationProperties.HeadingLevel="1"
                            ToolTip.Tip="{Binding SettingsSaveHint}" AutomationProperties.HelpText="{Binding SettingsSaveHint}" />
             </StackPanel>
             <!-- The polite line that reads out a row which appeared under its parent (its own label; see SettingsConditional). -->
@@ -102,19 +103,49 @@
             </ScrollViewer>
             <!-- UX-LEDGER-09: search/actions and the form share the actual content column, not a second header grid.
                  The 10 dip inset matches SettingsContent; only the form scrolls. Hits overlay the page below the field. -->
-            <Grid x:Name="SettingsContentColumn" Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*">
+            <Grid x:Name="SettingsContentColumn" Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,Auto,*">
                 <Grid x:Name="SettingsSearchActions" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" Margin="{x:Static local:SettingsHeaderLayout.SearchActionsMargin}">
                     <ContentControl x:Name="SettingsSearchHost" VerticalAlignment="Top" HorizontalContentAlignment="Stretch" />
                     <Button x:Name="SettingsMoreButton" Grid.Column="1" Classes="ghost" VerticalAlignment="Top" AutomationProperties.Name="{Binding SettingsMoreLabel}" Click="OnSettingsMoreClick" IsEnabled="{Binding IsEditable}" />
                 </Grid>
-        <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="1" Background="{DynamicResource Workspace.Background}"
-                      HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnSettingsScrollChanged">
-            <StackPanel x:Name="SettingsContent" MaxWidth="880" HorizontalAlignment="Center" Spacing="{StaticResource Workspace.Space.16}">
-                <StackPanel x:Name="SettingsInterfacePage" Spacing="0" IsEnabled="{Binding IsEditable}">
-                    <Grid Classes="settings-section-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                <StackPanel x:Name="SettingsSectionHeaders" Grid.Row="1" IsEnabled="{Binding IsEditable}"
+                            HorizontalAlignment="Left" Margin="{x:Static local:SettingsHeaderLayout.SectionContentMargin}">
+                    <Grid Classes="settings-section-header" Tag="settings.interface" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
                         <TextBlock x:Name="SettingsInterfaceHeading" Text="{Binding InterfaceTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
                         <Button x:Name="ResetInterfaceButton" Tag="settings.interface" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetInterfaceLabel}" ToolTip.Tip="{Binding ResetInterfaceLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
                     </Grid>
+                    <Grid Classes="settings-section-header" Tag="settings.reading-media" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        <TextBlock x:Name="SettingsReadingMediaHeading" Text="{Binding ReadingMediaTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button x:Name="ResetReadingMediaButton" Tag="settings.reading-media" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetReadingMediaLabel}" ToolTip.Tip="{Binding ResetReadingMediaLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
+                    </Grid>
+                    <Grid Classes="settings-section-header" Tag="settings.downloads" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        <TextBlock x:Name="SettingsDownloadsHeading" Text="{Binding DownloadsTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button x:Name="ResetDownloadsButton" Tag="settings.downloads" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetDownloadsLabel}" ToolTip.Tip="{Binding ResetDownloadsLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
+                    </Grid>
+                    <Grid Classes="settings-section-header" Tag="settings.worker-budgets" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
+                            <TextBlock x:Name="SettingsWorkerBudgetsPageTitle" Text="{Binding StorageLimitsLabel}" Classes="section-title" TextWrapping="Wrap" />
+                            <controls:HelpButton x:Name="StorageLimitsHelpButton" HelpKey="help.limits" />
+                        </controls:LabelHelpPanel>
+                        <Button x:Name="ResetWorkerBudgetsButton" Tag="settings.worker-budgets" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetWorkerBudgetsLabel}" ToolTip.Tip="{Binding ResetWorkerBudgetsLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
+                    </Grid>
+                    <Grid Classes="settings-section-header" Tag="settings.updates" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        <TextBlock x:Name="SettingsUpdatesHeading" Text="{Binding UpdatesTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button x:Name="ResetUpdatesButton" Tag="settings.updates" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetUpdatesLabel}" ToolTip.Tip="{Binding ResetUpdatesLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
+                    </Grid>
+                    <Grid Classes="settings-section-header" Tag="settings.notifications" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        <TextBlock x:Name="SettingsNotificationsHeading" Text="{Binding NotificationsTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button x:Name="ResetNotificationsButton" Tag="settings.notifications" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetNotificationsLabel}" ToolTip.Tip="{Binding ResetNotificationsLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
+                    </Grid>
+                    <Grid Classes="settings-section-header" Tag="settings.behavior" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
+                        <TextBlock x:Name="SettingsBehaviorHeading" Text="{Binding BehaviorTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button x:Name="ResetBehaviorButton" Tag="settings.behavior" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetBehaviorLabel}" ToolTip.Tip="{Binding ResetBehaviorLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
+                    </Grid>
+                </StackPanel>
+        <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="2" Background="{DynamicResource Workspace.Background}"
+                      HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnSettingsScrollChanged">
+            <StackPanel x:Name="SettingsContent" MaxWidth="880" HorizontalAlignment="Left" Margin="{x:Static local:SettingsHeaderLayout.SectionContentMargin}" Spacing="{StaticResource Workspace.Space.16}">
+                <StackPanel x:Name="SettingsInterfacePage" Spacing="0" IsEnabled="{Binding IsEditable}">
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
@@ -171,8 +202,8 @@
                                 <TextBlock Text="{Binding AccentColorHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 <TextBlock x:Name="AccentColorContrastText" Text="{Binding AccentColorContrast}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasAccentColorContrast}" AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
-                            <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="340" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <Button x:Name="AccentColorPickerButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Center" Padding="8,6" AutomationProperties.LabeledBy="{Binding ElementName=AccentColorFieldLabel}" AutomationProperties.Name="{Binding AccentColorButtonName}" AutomationProperties.HelpText="{Binding AccentColorHint}" IsEnabled="{Binding CanEditAccentColor}">
+                            <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                <Button x:Name="AccentColorPickerButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=AccentColorFieldLabel}" AutomationProperties.Name="{Binding AccentColorButtonName}" AutomationProperties.HelpText="{Binding AccentColorHint}" IsEnabled="{Binding CanEditAccentColor}">
                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                         <Border x:Name="AccentColorSwatch" Width="20" Height="20" BorderThickness="1" CornerRadius="{DynamicResource Workspace.Radius.Badge}" BorderBrush="{DynamicResource Workspace.ControlBorder}" VerticalAlignment="Center" />
                                         <TextBlock x:Name="AccentColorHexLabel" Grid.Column="1" Text="{Binding AccentColorHex}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -355,7 +386,7 @@
                                 <TextBlock Text="{Binding MascotPicturesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 <TextBlock x:Name="MascotImportStatus" Text="{Binding MascotStatus}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="340" Spacing="{StaticResource Workspace.Space.8}">
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Spacing="{StaticResource Workspace.Space.8}">
                                 <Grid Classes="settings-actions" ColumnDefinitions="*,*">
                                     <Button x:Name="MascotLightButton" Classes="settings-action-text" Content="{Binding MascotChooseLightLabel}" AutomationProperties.Name="{Binding MascotChooseLightLabel}" Click="OnMascotLightClick" />
                                     <Button x:Name="MascotDarkButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding MascotChooseDarkLabel}" AutomationProperties.Name="{Binding MascotChooseDarkLabel}" Click="OnMascotDarkClick" />
@@ -599,7 +630,7 @@
                                 <TextBlock x:Name="PersonalAppearanceResetFieldLabel" Text="{Binding PersonalAppearanceResetLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding PersonalAppearanceResetHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="340" Spacing="{StaticResource Workspace.Space.8}">
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Spacing="{StaticResource Workspace.Space.8}">
                                 <Grid Classes="settings-actions" ColumnDefinitions="*,*">
                                     <Button x:Name="PersonalShapeResetButton" Classes="settings-action-text" Content="{Binding PersonalAppearanceResetShapeLabel}" AutomationProperties.Name="{Binding PersonalAppearanceResetShapeLabel}" Click="OnResetPersonalShapeClick" IsEnabled="{Binding CanResetPersonalShape}" />
                                     <Button x:Name="PersonalDensityResetButton" Classes="settings-action-text" Grid.Column="1" Content="{Binding PersonalAppearanceResetDensityLabel}" AutomationProperties.Name="{Binding PersonalAppearanceResetDensityLabel}" Click="OnResetPersonalDensityClick" IsEnabled="{Binding CanResetPersonalDensity}" />
@@ -829,10 +860,6 @@
                     </Expander>
                 </StackPanel>
                 <StackPanel x:Name="SettingsReadingMediaPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
-                    <Grid Classes="settings-section-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
-                        <TextBlock x:Name="SettingsReadingMediaHeading" Text="{Binding ReadingMediaTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        <Button x:Name="ResetReadingMediaButton" Tag="settings.reading-media" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetReadingMediaLabel}" ToolTip.Tip="{Binding ResetReadingMediaLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
-                    </Grid>
                     <Expander x:Name="SettingsReadingMediaGroup" wv:WorkViewElement.Id="settings.group.reading-media" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel x:Name="SettingsReadingMediaBody" Spacing="0" Margin="0,8,0,0">
                             <TextBlock x:Name="ReaderDisplayHeading" Text="{Binding ReaderDisplayTitle}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -1800,7 +1827,7 @@
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding GalleryLayoutResetHint}" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
-                            <Button x:Name="GalleryLayoutResetButton" Content="{Binding GalleryLayoutResetLabel}" AutomationProperties.Name="{Binding GalleryLayoutResetLabel}" AutomationProperties.HelpText="{Binding GalleryLayoutResetHint}" Click="OnGalleryLayoutResetClick" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Left" VerticalAlignment="Center" Grid.Column="1" />
+                            <Button x:Name="GalleryLayoutResetButton" Content="{Binding GalleryLayoutResetLabel}" AutomationProperties.Name="{Binding GalleryLayoutResetLabel}" AutomationProperties.HelpText="{Binding GalleryLayoutResetHint}" Click="OnGalleryLayoutResetClick" IsEnabled="{Binding IsEditable}" HorizontalAlignment="Right" VerticalAlignment="Center" Grid.Column="1" />
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
@@ -2100,10 +2127,6 @@
                     </Expander>
                 </StackPanel>
                 <StackPanel x:Name="SettingsDownloadsPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
-                    <Grid Classes="settings-section-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
-                        <TextBlock x:Name="SettingsDownloadsHeading" Text="{Binding DownloadsTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        <Button x:Name="ResetDownloadsButton" Tag="settings.downloads" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetDownloadsLabel}" ToolTip.Tip="{Binding ResetDownloadsLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
-                    </Grid>
                     <StackPanel Classes="workspace-field settings-wide" Margin="0,0,0,12">
                         <TextBlock x:Name="DownloadPathFieldLabel" Text="{Binding DownloadPathLabel}" Classes="workspace-field-label" />
                         <Grid x:Name="DownloadPathRow" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
@@ -2376,13 +2399,6 @@
                     </Expander>
                 </StackPanel>
                 <StackPanel x:Name="SettingsWorkerBudgetsPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
-                    <Grid Classes="settings-section-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
-                        <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
-                            <TextBlock x:Name="SettingsWorkerBudgetsPageTitle" Text="{Binding StorageLimitsLabel}" Classes="section-title" TextWrapping="Wrap" />
-                            <controls:HelpButton x:Name="StorageLimitsHelpButton" HelpKey="help.limits" />
-                        </controls:LabelHelpPanel>
-                        <Button x:Name="ResetWorkerBudgetsButton" Tag="settings.worker-budgets" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetWorkerBudgetsLabel}" ToolTip.Tip="{Binding ResetWorkerBudgetsLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
-                    </Grid>
                     <TextBlock x:Name="StorageLimitsIntroText" Text="{Binding StorageLimitsIntro}" Classes="workspace-help" TextWrapping="Wrap" />
                     <StackPanel x:Name="ProfileFolderRow" Classes="workspace-field settings-wide" Spacing="{StaticResource Workspace.Space.4}">
                         <TextBlock x:Name="ProfileFolderFieldLabel" Text="{Binding ProfileFolderLabel}" Classes="workspace-field-label" />
@@ -3675,10 +3691,6 @@
                 </StackPanel>
 
                 <StackPanel x:Name="SettingsUpdatesPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
-                    <Grid Classes="settings-section-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
-                        <TextBlock x:Name="SettingsUpdatesHeading" Text="{Binding UpdatesTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        <Button x:Name="ResetUpdatesButton" Tag="settings.updates" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetUpdatesLabel}" ToolTip.Tip="{Binding ResetUpdatesLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
-                    </Grid>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
@@ -3723,10 +3735,6 @@
                     <TextBlock x:Name="UpdateDisabledText" Text="{Binding UpdateDisabledReason}" IsVisible="{Binding UpdatesDisabled}" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel x:Name="SettingsNotificationsSection" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
-                    <Grid Classes="settings-section-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
-                        <TextBlock x:Name="SettingsNotificationsHeading" Text="{Binding NotificationsTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        <Button x:Name="ResetNotificationsButton" Tag="settings.notifications" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetNotificationsLabel}" ToolTip.Tip="{Binding ResetNotificationsLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
-                    </Grid>
                     <TextBlock Text="{Binding NotificationsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -3853,10 +3861,6 @@
                     </Expander>
                     </StackPanel>
                 <StackPanel x:Name="SettingsBehaviorPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
-                    <Grid Classes="settings-section-header" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}">
-                        <TextBlock x:Name="SettingsBehaviorHeading" Text="{Binding BehaviorTitle}" Classes="section-title" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        <Button x:Name="ResetBehaviorButton" Tag="settings.behavior" Classes="subtle" Content="{Binding ResetLabel}" AutomationProperties.Name="{Binding ResetBehaviorLabel}" ToolTip.Tip="{Binding ResetBehaviorLabel}" Click="OnResetCategoryClick" IsEnabled="{Binding IsEditable}" VerticalAlignment="Center" Grid.Column="1" />
-                    </Grid>
                     <Expander x:Name="SettingsBehaviorGroup" wv:WorkViewElement.Id="settings.group.behavior" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel x:Name="SettingsBehaviorBody" Spacing="0" Margin="0,8,0,0">
                     <Border Classes="settings-divider">

@@ -7185,6 +7185,7 @@
     "booru.tabs.rename": "Renombrar pestaña",
     "booru.tabs.rename.name": "Nombre de la pestaña",
     "booru.tabs.rename.hint": "Deje el nombre vacío para usar el título automático.",
+    "booru.tabs.searchTabs": "Pestañas de búsqueda",
     "booru.tabs.new": "Nueva pestaña de búsqueda",
     "booru.tabs.duplicate": "Duplicar pestaña",
     "booru.tabs.searchOtherSource": "Buscar en otra fuente",

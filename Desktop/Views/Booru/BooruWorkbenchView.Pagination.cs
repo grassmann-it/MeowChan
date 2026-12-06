@@ -37,7 +37,7 @@ internal sealed partial class BooruWorkbenchView
 {
     internal const string JumpHintName = "BooruPageJumpHint";
 
-    private readonly StackPanel _pagerRow = new() { HorizontalAlignment = HorizontalAlignment.Right, IsVisible = false };
+    private readonly StackPanel _pagerRow = new() { Name = "BooruPagerRow", HorizontalAlignment = HorizontalAlignment.Right, IsVisible = false };
     private readonly TextBox _jumpPage = new() { Width = 64, MaxLength = 4 };
     private readonly Button _jump = new();
     private readonly TextBlock _jumpHint = new()
@@ -117,12 +117,14 @@ internal sealed partial class BooruWorkbenchView
             ItemSpacing = WorkspaceTokens.Space(8), LineSpacing = WorkspaceTokens.Space(4),
             Children = { _pagerRow, _resultSelection }
         };
+        _pagerRow.Margin = _resultSelection.Margin = new Thickness(0, WorkspaceTokens.Space(8), 0, 0);
 
         Grid.SetColumn(views, 1);
         Grid.SetRow(resultScopes, 1);
         Grid.SetColumnSpan(resultScopes, 2);
         return new Grid
         {
+            Name = "BooruResultTools",
             ColumnDefinitions = new("*,Auto"), RowDefinitions = new("Auto,Auto"),
             ColumnSpacing = WorkspaceTokens.Space(8), Children = { filters, views, resultScopes }
         };
@@ -242,6 +244,7 @@ internal sealed partial class BooruWorkbenchView
 
     private void InitializePager()
     {
+        AutomationProperties.SetAutomationId(_pagerRow, _pagerRow.Name);
         AutomationProperties.SetAutomationId(_previous, PreviousName);
         AutomationProperties.SetAutomationId(_next, NextName);
         AutomationProperties.SetAutomationId(_pageInfo, "BooruPageInfo");

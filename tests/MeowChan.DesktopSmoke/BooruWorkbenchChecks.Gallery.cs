@@ -377,8 +377,8 @@ internal static partial class BooruWorkbenchChecks
             Rect shortMode = SearchLayoutBounds(toggle, window);
             Rect pager = SearchLayoutBounds(nextPage, window);
             Rect viewport = SearchLayoutBounds(results, window);
-            Require(results.Offset == offsetBeforePager && mode == shortMode && shortMode.Bottom <= viewport.Top
-                && pager.Top >= viewport.Bottom - 1 && pager.Bottom <= window.ClientSize.Height,
+            Require(results.Offset == offsetBeforePager && mode == shortMode && shortMode.Bottom <= pager.Top
+                && pager.Top >= 0 && pager.Bottom <= viewport.Top + 1,
                 $"Bringing the pager into view at {window.ClientSize} changed the layout or scroll position. "
                 + $"Mode before and after resize: {mode}, {shortMode}. Viewport={viewport}, pager={pager}, "
                 + $"result offset before and after the pager request: {offsetBeforePager}, {results.Offset}.");

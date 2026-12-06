@@ -460,6 +460,7 @@ public partial class SettingsEditor
         try
         {
             SelectCategory(target.CategoryId);
+            if (SettingsSectionHeaders.IsLogicalAncestorOf(target.Element)) SettingsScrollViewer.Offset = default;
             _searchGroups.Open(target.Expanders);
             // A row that only applies under a condition is shown with its parent while the search holds it.
             _conditionalReveal.Reveal(target.Element);
@@ -648,18 +649,19 @@ public partial class SettingsEditor
                 continue;
             }
             if (page is not Panel panel) continue;
-            string pageTitle = panel.Children.Select(child => child as TextBlock ?? SectionHeadingOf(child)).FirstOrDefault(block => block != null && IsSearchHeading(block))?.Text ?? SettingsTitle;
-            ScanFlow(panel, id, pageTitle, pageTitle, Array.Empty<Expander>(), result, pageRoot: true);
+            Control[] rows = SettingsSectionHeaders.Children.Where(header => Equals(header.Tag, id)).Concat(panel.Children).ToArray();
+            string pageTitle = rows.Select(child => child as TextBlock ?? SectionHeadingOf(child)).FirstOrDefault(block => block != null && IsSearchHeading(block))?.Text ?? SettingsTitle;
+            ScanFlow(rows, id, pageTitle, pageTitle, Array.Empty<Expander>(), result, pageRoot: true);
         }
         return result;
     }
 
-    private void ScanFlow(Panel panel, string categoryId, string pageTitle, string group, IReadOnlyList<Expander> expanders,
+    private void ScanFlow(IEnumerable<Control> rows, string categoryId, string pageTitle, string group, IReadOnlyList<Expander> expanders,
         List<SearchEntryBuilder> output, bool pageRoot, SearchEntryBuilder? containerEntry = null)
     {
         SearchEntryBuilder? last = containerEntry;
         bool firstHeading = pageRoot;
-        foreach (Control child in panel.Children.ToArray())
+        foreach (Control child in rows)
         {
             // The media folder list is a live view of the host (names, paths, counts), not a setting: its heading is the entry.
             if (child.Name is "MediaFoldersHost" or "FooterLayoutHost") continue;
@@ -699,13 +701,13 @@ public partial class SettingsEditor
                     output.Add(expanderEntry);
                 }
                 string innerGroup = namedExpander ? pageTitle + " › " + header : group;
-                ScanFlow(inner, categoryId, pageTitle, innerGroup, expanders.Append(expander).ToArray(), output, pageRoot: false, expanderEntry);
+                ScanFlow(inner.Children, categoryId, pageTitle, innerGroup, expanders.Append(expander).ToArray(), output, pageRoot: false, expanderEntry);
                 last = null;
                 continue;
             }
             if (child is StackPanel nested && IsComposite(nested))
             {
-                ScanFlow(nested, categoryId, pageTitle, group, expanders, output, pageRoot: false);
+                ScanFlow(nested.Children, categoryId, pageTitle, group, expanders, output, pageRoot: false);
                 last = null;
                 continue;
             }

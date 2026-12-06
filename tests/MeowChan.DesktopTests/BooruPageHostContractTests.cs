@@ -38,7 +38,8 @@ public sealed class BooruPageHostContractTests
         Border surface = Assert.IsType<Border>(layout.Children[1]);
         Border notes = Assert.IsType<Border>(layout.Children[2]);
         Assert.Same(view.Header, heading.Child);
-        Assert.Contains("workspace-page-header", view.Header.Classes);
+        Assert.Contains(view.Tabs, view.Header.GetLogicalDescendants());
+        Assert.DoesNotContain(view.Tabs, view.Body.GetLogicalDescendants());
         Assert.Contains("workspace-section-flush", surface.Classes);
         ScrollViewer scroll = Assert.IsType<ScrollViewer>(surface.Child);
         Assert.Same(view.Body, scroll.Content);
@@ -364,7 +365,7 @@ public sealed class BooruPageHostContractTests
         // Source/API assertion only: not evidence of native layout, focus, bitmap or timer behavior.
         string source = PageSource();
         Assert.Contains("Content = _view;", source);
-        Assert.Contains("new BooruWorkbenchView(model, ownsModel: true, buildLayout: BuildPageLayout)", source);
+        Assert.Contains("new BooruWorkbenchView(model, ownsModel: true, buildLayout: BuildPageLayout, workspaceHeader: true)", source);
         Assert.Contains("_disposed ? Task.CompletedTask : _view.ActivateAsync()", source);
         Assert.Contains("if (_disposed) return;", source);
         Assert.Contains("KeyDown -= OnKeyDown;", source);

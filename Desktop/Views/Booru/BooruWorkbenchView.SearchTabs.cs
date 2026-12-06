@@ -94,7 +94,7 @@ internal sealed partial class BooruWorkbenchView
 
     internal void SetSearchTabsRestoring(bool restoring)
     {
-        Body.IsEnabled = _openWatchers.IsEnabled = !restoring;
+        Body.IsEnabled = _tabs.IsEnabled = _openWatchers.IsEnabled = !restoring;
     }
 
     internal void RestoreSearchTabs(BooruSearchTabState state, int tabLimit, int resultLimit)
@@ -203,11 +203,6 @@ internal sealed partial class BooruWorkbenchView
     {
         _bottomStatusHost.Child = _bottomStatusText;
         AutomationProperties.SetLiveSetting(_bottomStatusText, AutomationLiveSetting.Polite);
-        _tabs.PropertyChanged += (_, e) =>
-        {
-            if (e.Property != BoundsProperty || _closed) return;
-            if ((_tabs.Bounds.Width >= ViewToggleLabelsMinimumWidth) != _wideViewToggle) RenderViewToggleLabels(_tabs.Bounds.Width);
-        };
         _bottomBar.Children.Add(_bottomStatusHost);
         _bottomBar.Margin = new Thickness(0, WorkspaceTokens.Space(8), 0, 0);
         return _bottomBar;
@@ -929,7 +924,7 @@ internal sealed partial class BooruWorkbenchView
         if (_searchTabs is not { } tabs) return;
         RenderBottomStatus(view);
         RenderPortabilityNotice(view);
-        RenderViewToggleLabels(_tabs.Bounds.Width);
+        RenderViewToggleLabels(Body.Bounds.Width);
         foreach (var (id, tab) in _searchItems)
         {
             BooruSearchView? snapshot = tabs.ViewOf(id);

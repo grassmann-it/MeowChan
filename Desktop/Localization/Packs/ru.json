@@ -7231,6 +7231,7 @@
     "booru.tabs.rename": "Переименовать вкладку",
     "booru.tabs.rename.name": "Название вкладки",
     "booru.tabs.rename.hint": "Оставьте поле пустым, чтобы использовать автоматическое название.",
+    "booru.tabs.searchTabs": "Вкладки поиска",
     "booru.tabs.new": "Новая вкладка поиска",
     "booru.tabs.duplicate": "Дублировать вкладку",
     "booru.tabs.searchOtherSource": "Искать в другом источнике",

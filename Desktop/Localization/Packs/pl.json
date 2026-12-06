@@ -7253,6 +7253,7 @@
     "booru.tabs.rename": "Zmień nazwę karty",
     "booru.tabs.rename.name": "Nazwa karty",
     "booru.tabs.rename.hint": "Pozostaw nazwę pustą, aby użyć automatycznego tytułu.",
+    "booru.tabs.searchTabs": "Karty wyszukiwania",
     "booru.tabs.new": "Nowa karta wyszukiwania",
     "booru.tabs.duplicate": "Duplikuj kartę",
     "booru.tabs.searchOtherSource": "Szukaj w innym źródle",

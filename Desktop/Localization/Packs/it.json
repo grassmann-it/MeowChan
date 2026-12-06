@@ -7191,6 +7191,7 @@
     "booru.tabs.rename": "Rinomina scheda",
     "booru.tabs.rename.name": "Nome della scheda",
     "booru.tabs.rename.hint": "Lascia vuoto il nome per usare il titolo automatico.",
+    "booru.tabs.searchTabs": "Schede di ricerca",
     "booru.tabs.new": "Nuova scheda di ricerca",
     "booru.tabs.duplicate": "Duplica scheda",
     "booru.tabs.searchOtherSource": "Cerca in un’altra fonte",

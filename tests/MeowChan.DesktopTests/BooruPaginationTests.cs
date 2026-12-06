@@ -54,20 +54,21 @@ public sealed class BooruPaginationTests
             TextBox number = Find<TextBox>("BooruPageNumber");
             TextBlock label = Find<TextBlock>("BooruPageInfo");
             ScrollViewer hits = Find<ScrollViewer>("BooruResultScroll");
-            Rect footer = Bounds(Find<Control>("BooruResultsFooter"));
-            Assert.True(new Rect(window.ClientSize).Contains(footer));
-            Assert.True(footer.Top >= Bounds(hits).Bottom - 1);
+            Control pager = Find<Control>("BooruPagerRow");
+            Rect pagerBounds = Bounds(pager);
+            Assert.True(new Rect(window.ClientSize).Contains(pagerBounds));
+            Assert.InRange(Bounds(hits).Top - pagerBounds.Bottom, 7, 9);
             foreach (Button button in new[] { previous, next, jump })
             {
-                Assert.True(button.IsEffectivelyVisible && footer.Contains(Bounds(button)));
-                Assert.False(button.Focusable || button.IsTabStop);
+                Assert.True(button.IsEffectivelyVisible && pagerBounds.Contains(Bounds(button)));
+                Assert.True(button.Focusable && button.IsTabStop);
             }
             Assert.Equal(0, hits.Offset.Y);
             Assert.True(hits.ScrollBarMaximum.Y > 0);
             hits.Offset = new Vector(0, hits.ScrollBarMaximum.Y);
             Layout();
             Assert.True(hits.Offset.Y > 0);
-            Assert.Equal(footer, Bounds(Find<Control>("BooruResultsFooter")));
+            Assert.Equal(pagerBounds, Bounds(pager));
             Assert.False(previous.IsEnabled);
             Assert.True(next.IsEnabled);
             Assert.Equal(Texts.T("booru.ui.page.current", 1, 20), label.Text);

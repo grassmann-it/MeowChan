@@ -7054,6 +7054,7 @@
     "booru.tabs.rename": "タブ名を変更",
     "booru.tabs.rename.name": "タブ名",
     "booru.tabs.rename.hint": "空欄にすると自動タイトルを使用します。",
+    "booru.tabs.searchTabs": "検索タブ",
     "booru.tabs.new": "新しい検索タブ",
     "booru.tabs.duplicate": "タブを複製",
     "booru.tabs.searchOtherSource": "別のソースで検索",

@@ -7253,6 +7253,7 @@
     "booru.tabs.rename": "Přejmenovat kartu",
     "booru.tabs.rename.name": "Název karty",
     "booru.tabs.rename.hint": "Ponechte název prázdný pro automatický název.",
+    "booru.tabs.searchTabs": "Karty vyhledávání",
     "booru.tabs.new": "Nová karta hledání",
     "booru.tabs.duplicate": "Duplikovat kartu",
     "booru.tabs.searchOtherSource": "Hledat v jiném zdroji",
