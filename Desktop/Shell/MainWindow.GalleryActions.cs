@@ -83,6 +83,7 @@ public partial class MainWindow
         if (!Current() || snapshot is null) return true;
         if (_galleryContent?.Generation == snapshot.Generation) return false;
         Volatile.Write(ref _galleryContent, snapshot);
+        viewer.NotifyMediaRejectStateChanged();
         // Tag surfaces opened under the previous boundary are closed before the gallery filters its entries.
         CloseMediaTagSurfaces();
         viewer.Filmstrip.RefreshPreviewTreatment();
@@ -148,6 +149,7 @@ public partial class MainWindow
                 entry.Key.ToString());
         };
         _gallery.FindSimilarPhotosRequested += OpenSimilarPhotos;
+        WireGalleryRejectActions();
         _gallery.SaveFrameRequested += (entry, request) => _ = RunGalleryActionAsync(() => SaveGalleryFrameAsync(entry, request), entry.Key.ToString());
         // L repeats the shown video: a short status says what the key did ("Repeat on / off", or that a running slideshow decides).
         _gallery.VideoLoopKeyed += (result, reason) => ShowNotification(

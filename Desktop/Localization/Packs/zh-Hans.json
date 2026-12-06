@@ -7086,6 +7086,11 @@
     "gallery.deleteMark.action.mark": "标记为待删除",
     "gallery.deleteMark.action.unmark": "取消删除标记",
     "gallery.deleteMark.filter.only": "仅已标记",
-    "gallery.deleteMark.noneMarked": "没有已标记待删除的媒体。"
+    "gallery.deleteMark.filter.hint": "仅显示已标记待删除的媒体以便检查或取消标记。",
+    "gallery.deleteMark.noneMarked": "没有已标记待删除的媒体。",
+    "gallery.deleteMark.action.markTarget": "将“{0}”标记为待删除（稍后检查；文件保持已保存状态）",
+    "gallery.deleteMark.action.unmarkTarget": "取消“{0}”的删除标记",
+    "gallery.deleteMark.error.unavailable": "无法加载删除标记。未显示任何内容。",
+    "gallery.deleteMark.error.save": "无法保存删除标记：{0}"
   }
 }

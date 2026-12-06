@@ -7219,6 +7219,11 @@
     "gallery.deleteMark.action.mark": "Marcar para eliminar",
     "gallery.deleteMark.action.unmark": "Quitar marca de eliminación",
     "gallery.deleteMark.filter.only": "Solo marcados",
-    "gallery.deleteMark.noneMarked": "No hay medios marcados para eliminar."
+    "gallery.deleteMark.filter.hint": "Mostrar solo medios marcados para eliminar para revisarlos o desmarcarlos.",
+    "gallery.deleteMark.noneMarked": "No hay medios marcados para eliminar.",
+    "gallery.deleteMark.action.markTarget": "Marcar «{0}» para eliminar (revisar después; el archivo sigue guardado)",
+    "gallery.deleteMark.action.unmarkTarget": "Quitar marca de eliminación de «{0}»",
+    "gallery.deleteMark.error.unavailable": "No se pudieron cargar las marcas de eliminación. No se muestra nada.",
+    "gallery.deleteMark.error.save": "No se pudo guardar la marca de eliminación: {0}"
   }
 }

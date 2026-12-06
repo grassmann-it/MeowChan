@@ -143,6 +143,8 @@ public sealed partial class MediaPage
             if (TermLabel(term) is { } text) Add(text.Label, text.ValueName);
         }
         AddMode();
+        if (_rejectsOnly)
+            chips.Add(new FilterChip("rejectsOnly", Texts.T("gallery.deleteMark.filter.only"), () => SetRejectsOnly(false)));
         return chips;
     }
 

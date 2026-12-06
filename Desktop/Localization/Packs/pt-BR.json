@@ -7225,6 +7225,11 @@
     "gallery.deleteMark.action.mark": "Marcar para exclusão",
     "gallery.deleteMark.action.unmark": "Remover marcação de exclusão",
     "gallery.deleteMark.filter.only": "Somente marcadas",
-    "gallery.deleteMark.noneMarked": "Nenhuma mídia está marcada para exclusão."
+    "gallery.deleteMark.filter.hint": "Mostrar somente mídias marcadas para exclusão para revisar ou desmarcar.",
+    "gallery.deleteMark.noneMarked": "Nenhuma mídia está marcada para exclusão.",
+    "gallery.deleteMark.action.markTarget": "Marcar \"{0}\" para exclusão (revisar depois; o arquivo continua salvo)",
+    "gallery.deleteMark.action.unmarkTarget": "Remover marcação de exclusão de \"{0}\"",
+    "gallery.deleteMark.error.unavailable": "Não foi possível carregar as marcações de exclusão. Nada é mostrado.",
+    "gallery.deleteMark.error.save": "Não foi possível salvar a marcação de exclusão: {0}"
   }
 }

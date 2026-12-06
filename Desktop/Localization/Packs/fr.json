@@ -7219,6 +7219,11 @@
     "gallery.deleteMark.action.mark": "Marquer pour suppression",
     "gallery.deleteMark.action.unmark": "Retirer la marque de suppression",
     "gallery.deleteMark.filter.only": "Marqués uniquement",
-    "gallery.deleteMark.noneMarked": "Aucun média n’est marqué pour suppression."
+    "gallery.deleteMark.filter.hint": "Afficher uniquement les médias marqués pour suppression afin de les vérifier ou de retirer la marque.",
+    "gallery.deleteMark.noneMarked": "Aucun média n’est marqué pour suppression.",
+    "gallery.deleteMark.action.markTarget": "Marquer « {0} » pour suppression (vérifier plus tard ; le fichier reste enregistré)",
+    "gallery.deleteMark.action.unmarkTarget": "Retirer la marque de suppression de « {0} »",
+    "gallery.deleteMark.error.unavailable": "Impossible de charger les marques de suppression. Rien n’est affiché.",
+    "gallery.deleteMark.error.save": "Impossible d’enregistrer la marque de suppression : {0}"
   }
 }

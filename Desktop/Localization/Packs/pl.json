@@ -7291,6 +7291,11 @@
     "gallery.deleteMark.action.mark": "Oznacz do usunięcia",
     "gallery.deleteMark.action.unmark": "Usuń oznaczenie do usunięcia",
     "gallery.deleteMark.filter.only": "Tylko oznaczone",
-    "gallery.deleteMark.noneMarked": "Żadne multimedia nie są oznaczone do usunięcia."
+    "gallery.deleteMark.filter.hint": "Pokaż tylko multimedia oznaczone do usunięcia w celu ich sprawdzenia lub odznaczenia.",
+    "gallery.deleteMark.noneMarked": "Żadne multimedia nie są oznaczone do usunięcia.",
+    "gallery.deleteMark.action.markTarget": "Oznacz „{0}” do usunięcia (do późniejszej weryfikacji; plik pozostaje zapisany)",
+    "gallery.deleteMark.action.unmarkTarget": "Usuń oznaczenie do usunięcia dla „{0}”",
+    "gallery.deleteMark.error.unavailable": "Nie udało się wczytać oznaczeń do usunięcia. Nic nie jest wyświetlane.",
+    "gallery.deleteMark.error.save": "Nie udało się zapisać oznaczenia do usunięcia: {0}"
   }
 }

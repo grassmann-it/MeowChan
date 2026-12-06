@@ -7269,6 +7269,11 @@
     "gallery.deleteMark.action.mark": "Отметить на удаление",
     "gallery.deleteMark.action.unmark": "Снять отметку на удаление",
     "gallery.deleteMark.filter.only": "Только отмеченные",
-    "gallery.deleteMark.noneMarked": "Нет медиафайлов, отмеченных на удаление."
+    "gallery.deleteMark.filter.hint": "Показать только медиафайлы, отмеченные на удаление, для проверки или снятия отметки.",
+    "gallery.deleteMark.noneMarked": "Нет медиафайлов, отмеченных на удаление.",
+    "gallery.deleteMark.action.markTarget": "Отметить «{0}» на удаление (проверить позже; файл останется сохранённым)",
+    "gallery.deleteMark.action.unmarkTarget": "Снять отметку на удаление с «{0}»",
+    "gallery.deleteMark.error.unavailable": "Не удалось загрузить отметки на удаление. Ничего не показывается.",
+    "gallery.deleteMark.error.save": "Не удалось сохранить отметку на удаление: {0}"
   }
 }

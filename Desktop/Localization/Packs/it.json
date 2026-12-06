@@ -7225,6 +7225,11 @@
     "gallery.deleteMark.action.mark": "Contrassegna per eliminazione",
     "gallery.deleteMark.action.unmark": "Rimuovi contrassegno di eliminazione",
     "gallery.deleteMark.filter.only": "Solo contrassegnati",
-    "gallery.deleteMark.noneMarked": "Nessun file multimediale contrassegnato per l’eliminazione."
+    "gallery.deleteMark.filter.hint": "Mostra solo i file multimediali contrassegnati per l’eliminazione per rivederli o rimuovere il contrassegno.",
+    "gallery.deleteMark.noneMarked": "Nessun file multimediale contrassegnato per l’eliminazione.",
+    "gallery.deleteMark.action.markTarget": "Contrassegna «{0}» per l’eliminazione (rivedi in seguito; il file resta salvato)",
+    "gallery.deleteMark.action.unmarkTarget": "Rimuovi il contrassegno di eliminazione da «{0}»",
+    "gallery.deleteMark.error.unavailable": "Impossibile caricare i contrassegni di eliminazione. Non viene mostrato nulla.",
+    "gallery.deleteMark.error.save": "Impossibile salvare il contrassegno di eliminazione: {0}"
   }
 }

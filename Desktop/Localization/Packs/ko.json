@@ -7086,6 +7086,11 @@
     "gallery.deleteMark.action.mark": "삭제 예정으로 표시",
     "gallery.deleteMark.action.unmark": "삭제 예정 표시 해제",
     "gallery.deleteMark.filter.only": "삭제 예정만",
-    "gallery.deleteMark.noneMarked": "삭제 예정으로 표시된 미디어가 없습니다."
+    "gallery.deleteMark.filter.hint": "검토하거나 표시를 해제할 수 있도록 삭제 예정으로 표시된 미디어만 표시합니다.",
+    "gallery.deleteMark.noneMarked": "삭제 예정으로 표시된 미디어가 없습니다.",
+    "gallery.deleteMark.action.markTarget": "\"{0}\"을(를) 삭제 예정으로 표시(나중에 검토, 파일은 저장된 상태로 유지됨)",
+    "gallery.deleteMark.action.unmarkTarget": "\"{0}\"의 삭제 예정 표시 해제",
+    "gallery.deleteMark.error.unavailable": "삭제 예정 표시를 불러올 수 없습니다. 아무것도 표시되지 않습니다.",
+    "gallery.deleteMark.error.save": "삭제 예정 표시를 저장할 수 없습니다: {0}"
   }
 }
