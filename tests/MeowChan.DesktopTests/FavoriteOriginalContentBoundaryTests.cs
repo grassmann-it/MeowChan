@@ -524,6 +524,52 @@ public sealed class FavoriteOriginalContentBoundaryTests
     }
 
     [Fact]
+    public async Task DeletionMarksRemainPrivateAcrossContentRevocationAndReopen()
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        new Config
+        {
+            DownloadPath = Path.Combine(profile, "media"), FirstRunSetupVersion = 1, AutomaticUpdateChecks = false
+        }.SaveConfig(profile);
+        string rulesPath = Path.Combine(profile, BooruContentProfileStore.FileName);
+        WriteContentCeiling(rulesPath, "general", 1);
+        FavoriteExportAsset saved = MakeOriginal(profile, "42", [4, 5, 6]);
+        MediaAssetReference asset = saved.Manifest.FindById(saved.AssetId)!;
+        GalleryEntry entry = new(new(saved.Key.Thread, saved.Manifest.Directory, saved.AssetId),
+            saved.Manifest, asset, null, null, Historical: false, Unassigned: true);
+
+        await using (DesktopSessionHost session = new(profile, []))
+        {
+            await session.StartAsync();
+            Assert.Equal(0L, await session.LoadMediaRejectsAsync());
+            BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(session.LocalMediaCatalog);
+            catalog.UpsertPost(Claim("42", BooruPostClaimRating.Explicit), DateTimeOffset.UnixEpoch);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.SetMediaRejectedAsync(entry, true));
+            Assert.Equal<long?>(0L, session.MediaRejectRevision);
+
+            WriteContentCeiling(rulesPath, "explicit", 2);
+            Assert.Equal(new MediaRejectCommit(true, 1), await session.SetMediaRejectedAsync(entry, true));
+            Assert.True(session.IsMediaRejected(entry, session.ReadLocalMediaBoundary()));
+            Assert.Equal(new MediaRejectCommit(false, 1), await session.SetMediaRejectedAsync(entry, true));
+
+            WriteContentCeiling(rulesPath, "general", 3);
+            Assert.False(session.IsMediaRejected(entry, session.ReadLocalMediaBoundary()));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => session.SetMediaRejectedAsync(entry, false));
+            Assert.Equal<long?>(1L, session.MediaRejectRevision);
+        }
+
+        await using DesktopSessionHost reopened = new(profile, []);
+        await reopened.StartAsync();
+        Assert.Equal(1L, await reopened.LoadMediaRejectsAsync());
+        Assert.False(reopened.IsMediaRejected(entry, reopened.ReadLocalMediaBoundary()));
+        WriteContentCeiling(rulesPath, "explicit", 4);
+        Assert.True(reopened.IsMediaRejected(entry, reopened.ReadLocalMediaBoundary()));
+        Assert.Equal(new MediaRejectCommit(true, 2), await reopened.SetMediaRejectedAsync(entry, false));
+        Assert.False(reopened.IsMediaRejected(entry, reopened.ReadLocalMediaBoundary()));
+    }
+
+    [Fact]
     public async Task EnqueueTagQueueReadsBooruCatalogOnceForBatch()
     {
         using TempDirectory fixture = new();

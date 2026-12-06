@@ -200,6 +200,7 @@ public partial class MainWindow
             OpenMediaLibraryGalleryAsync(entries, start, current, useThreadCount: false, fromAlbum: true, cancellationToken: token),
             () => ShowNotification(Texts.T("media.albums.title"), Texts.T("media.albums.galleryUnavailable"), NotificationType.Warning));
         _mediaPage.AttachManagedImages(() => OpenManagedImagesAsync(), CopyExistingManagedImageAsync, TrashExistingMediaAsync);
+        AttachMediaPageRejects(_mediaPage);
         _mediaPage.SetBooruPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         _mediaPage.PlaybackGate = _playbackGate;
         // The order the user chose last visit; the random order is not kept, the last other choice stays (MediaSortPreference.Remember).
@@ -371,6 +372,7 @@ public partial class MainWindow
         IReadOnlyList<MediaLibraryTile> tiles = page.Tiles;
         MediaLibrarySort sort = page.Sort;
         MediaLibraryFilter? filter = fromAlbum ? null : page.CurrentFilter();
+        bool rejectsOnly = !fromAlbum && page.RejectsOnly;
         bool presentationCurrent = true;
         void OnPresentationChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
@@ -378,7 +380,8 @@ public partial class MainWindow
             // Freeze the logical entries, not the containers; a real change stays stale on return.
             if (e.Property == ItemsControl.ItemsSourceProperty)
                 presentationCurrent &= page.Sort == sort && page.FilterError == null
-                    && filter == page.CurrentFilter() && shown.SequenceEqual(page.ShownEntries);
+                    && filter == page.CurrentFilter() && (fromAlbum || rejectsOnly == page.RejectsOnly)
+                    && shown.SequenceEqual(page.ShownEntries);
         }
         bool Current() => hostCurrent() && presentationCurrent && current?.Invoke() != false;
         if (!fromAlbum) page.Grid.PropertyChanged += OnPresentationChanged;
@@ -438,7 +441,11 @@ public partial class MainWindow
     // tag changes made there are picked up here. Unchanged stores are a cheap no-op.
     private void RefreshMediaPageUserData()
     {
-        if (!_isClosing) _mediaPage?.RefreshUserData();
+        if (!_isClosing)
+        {
+            _mediaPage?.RefreshUserData();
+            _mediaPage?.RefreshMediaRejects();
+        }
     }
 
     private bool _mediaTagDialogOpen;

@@ -7213,6 +7213,17 @@
     "budgets.photoHashDecodeMiB": "Similarité photo : budget de tampon du décodeur (MiB)",
     "budgets.photoHashDecodeMiBHint": "Mémoire tampon native estimée maximale réservée pour l’ensemble des tâches de similarité photo en cours. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similarité photo : limite du cache d’index (MiB)",
-    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Taille disque maximale de la base de données locale dérivée de similarité photo dans ce profil ; les fichiers médias originaux restent intacts. Défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "command.gallery.delete-mark.toggle": "Marquer / démarquer pour suppression",
+    "gallery.deleteMark.badge": "Marqué pour suppression",
+    "gallery.deleteMark.action.mark": "Marquer pour suppression",
+    "gallery.deleteMark.action.unmark": "Retirer la marque de suppression",
+    "gallery.deleteMark.filter.only": "Marqués uniquement",
+    "gallery.deleteMark.filter.hint": "Afficher uniquement les médias marqués pour suppression afin de les vérifier ou de retirer la marque.",
+    "gallery.deleteMark.noneMarked": "Aucun média n’est marqué pour suppression.",
+    "gallery.deleteMark.action.markTarget": "Marquer « {0} » pour suppression (vérifier plus tard ; le fichier reste enregistré)",
+    "gallery.deleteMark.action.unmarkTarget": "Retirer la marque de suppression de « {0} »",
+    "gallery.deleteMark.error.unavailable": "Impossible de charger les marques de suppression. Rien n’est affiché.",
+    "gallery.deleteMark.error.save": "Impossible d’enregistrer la marque de suppression : {0}"
   }
 }

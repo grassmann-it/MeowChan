@@ -142,6 +142,7 @@ internal sealed partial class GalleryViewer
         context.Add(MediaMenuBuilder.ContextItem(session, PhotoSimilarityMenu.ActionId,
             Sync(() => { PauseSlideshow(); FindSimilarPhotosRequested?.Invoke(entry); }),
             () => similarAvailable && !_terminalRetirement && FindSimilarPhotosRequested != null, run, similarReason, PhotoSimilarityMenu.Icon));
+        AddMediaRejectMenuItem(context, session, entry, run);
         if (ReaderPlaybackMenu.GalleryExtras.OffersPostBookmark(entry.Post != null))
             context.Add(MediaMenuBuilder.PostBookmarkItem(session, Sync(() => RequestPostBookmark(entry)),
                 () => !_terminalRetirement && PostBookmarkRequested != null, run));

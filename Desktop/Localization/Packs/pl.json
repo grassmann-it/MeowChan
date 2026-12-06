@@ -7285,6 +7285,17 @@
     "budgets.photoHashDecodeMiB": "Podobieństwo zdjęć: limit buforów dekodera (MiB)",
     "budgets.photoHashDecodeMiBHint": "Maksymalna szacowana natywna pamięć bufora dekodera zarezerwowana łącznie dla uruchomionych zadań podobieństwa zdjęć. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Podobieństwo zdjęć: limit pamięci podręcznej indeksu (MiB)",
-    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Maksymalny rozmiar na dysku pochodnej lokalnej bazy podobieństwa zdjęć w tym profilu; oryginalne pliki multimediów pozostają nienaruszone. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "command.gallery.delete-mark.toggle": "Oznacz / odznacz do usunięcia",
+    "gallery.deleteMark.badge": "Oznaczono do usunięcia",
+    "gallery.deleteMark.action.mark": "Oznacz do usunięcia",
+    "gallery.deleteMark.action.unmark": "Usuń oznaczenie do usunięcia",
+    "gallery.deleteMark.filter.only": "Tylko oznaczone",
+    "gallery.deleteMark.filter.hint": "Pokaż tylko multimedia oznaczone do usunięcia w celu ich sprawdzenia lub odznaczenia.",
+    "gallery.deleteMark.noneMarked": "Żadne multimedia nie są oznaczone do usunięcia.",
+    "gallery.deleteMark.action.markTarget": "Oznacz „{0}” do usunięcia (do późniejszej weryfikacji; plik pozostaje zapisany)",
+    "gallery.deleteMark.action.unmarkTarget": "Usuń oznaczenie do usunięcia dla „{0}”",
+    "gallery.deleteMark.error.unavailable": "Nie udało się wczytać oznaczeń do usunięcia. Nic nie jest wyświetlane.",
+    "gallery.deleteMark.error.save": "Nie udało się zapisać oznaczenia do usunięcia: {0}"
   }
 }

@@ -7219,6 +7219,17 @@
     "budgets.photoHashDecodeMiB": "Somiglianza foto: budget buffer decodificatore (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria stimata massima dei buffer nativi del decodificatore riservata complessivamente dai lavori attivi di somiglianza foto. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Somiglianza foto: limite cache indice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Dimensione massima su disco del database locale derivato di somiglianza fotografica in questo profilo; i file multimediali originali non vengono modificati. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "command.gallery.delete-mark.toggle": "Contrassegna / rimuovi contrassegno per eliminazione",
+    "gallery.deleteMark.badge": "Contrassegnato per eliminazione",
+    "gallery.deleteMark.action.mark": "Contrassegna per eliminazione",
+    "gallery.deleteMark.action.unmark": "Rimuovi contrassegno di eliminazione",
+    "gallery.deleteMark.filter.only": "Solo contrassegnati",
+    "gallery.deleteMark.filter.hint": "Mostra solo i file multimediali contrassegnati per l’eliminazione per rivederli o rimuovere il contrassegno.",
+    "gallery.deleteMark.noneMarked": "Nessun file multimediale contrassegnato per l’eliminazione.",
+    "gallery.deleteMark.action.markTarget": "Contrassegna «{0}» per l’eliminazione (rivedi in seguito; il file resta salvato)",
+    "gallery.deleteMark.action.unmarkTarget": "Rimuovi il contrassegno di eliminazione da «{0}»",
+    "gallery.deleteMark.error.unavailable": "Impossibile caricare i contrassegni di eliminazione. Non viene mostrato nulla.",
+    "gallery.deleteMark.error.save": "Impossibile salvare il contrassegno di eliminazione: {0}"
   }
 }

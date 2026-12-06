@@ -7080,6 +7080,17 @@
     "budgets.photoHashDecodeMiB": "写真の類似度: デコーダーバッファ上限 (MiB)",
     "budgets.photoHashDecodeMiBHint": "実行中の写真類似ジョブ全体で確保できるネイティブデコーダーバッファの推定上限です。既定: {0} MiB。範囲: {1}〜{2} MiB。",
     "budgets.photoHashCacheMiB": "写真の類似度: インデックスキャッシュ上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "このプロファイル内の派生ローカル写真類似データベースの最大ディスクサイズです。元のメディアファイルには影響しません。既定: {0} MiB。範囲: {1}〜{2} MiB。",
+    "command.gallery.delete-mark.toggle": "削除予定のマークを付ける／外す",
+    "gallery.deleteMark.badge": "削除予定",
+    "gallery.deleteMark.action.mark": "削除予定にマーク",
+    "gallery.deleteMark.action.unmark": "削除予定のマークを解除",
+    "gallery.deleteMark.filter.only": "削除予定のみ",
+    "gallery.deleteMark.filter.hint": "確認や解除のために削除予定にマークされたメディアのみを表示します。",
+    "gallery.deleteMark.noneMarked": "削除予定にマークされたメディアはありません。",
+    "gallery.deleteMark.action.markTarget": "「{0}」を削除予定にマーク（後で確認。ファイルは保存されたままになります）",
+    "gallery.deleteMark.action.unmarkTarget": "「{0}」の削除予定のマークを解除",
+    "gallery.deleteMark.error.unavailable": "削除予定のマークを読み込めませんでした。何も表示されません。",
+    "gallery.deleteMark.error.save": "削除予定のマークを保存できませんでした: {0}"
   }
 }

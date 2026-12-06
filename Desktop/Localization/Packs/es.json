@@ -7213,6 +7213,17 @@
     "budgets.photoHashDecodeMiB": "Similitud de fotos: límite de búfer del decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memoria estimada máxima de búfer nativo del decodificador reservada entre los trabajos activos de similitud de fotos. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Similitud de fotos: límite de caché del índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamaño máximo en disco de la base de datos local derivada de similitud de fotos en este perfil; los archivos multimedia originales no se ven afectados. Predeterminado: {0} MiB. Rango: {1}–{2} MiB.",
+    "command.gallery.delete-mark.toggle": "Marcar / desmarcar para eliminar",
+    "gallery.deleteMark.badge": "Marcado para eliminar",
+    "gallery.deleteMark.action.mark": "Marcar para eliminar",
+    "gallery.deleteMark.action.unmark": "Quitar marca de eliminación",
+    "gallery.deleteMark.filter.only": "Solo marcados",
+    "gallery.deleteMark.filter.hint": "Mostrar solo medios marcados para eliminar para revisarlos o desmarcarlos.",
+    "gallery.deleteMark.noneMarked": "No hay medios marcados para eliminar.",
+    "gallery.deleteMark.action.markTarget": "Marcar «{0}» para eliminar (revisar después; el archivo sigue guardado)",
+    "gallery.deleteMark.action.unmarkTarget": "Quitar marca de eliminación de «{0}»",
+    "gallery.deleteMark.error.unavailable": "No se pudieron cargar las marcas de eliminación. No se muestra nada.",
+    "gallery.deleteMark.error.save": "No se pudo guardar la marca de eliminación: {0}"
   }
 }

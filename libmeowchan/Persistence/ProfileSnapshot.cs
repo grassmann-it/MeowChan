@@ -548,6 +548,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         || name.Equals("." + SavedArchiveSearchStore.MediaCollectionsFileName + ".tmp", StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + BooruWatcherPauseFile.FileName + ".tmp", StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + Gallery.MediaAlbumStore.FileName + ".tmp", StringComparison.OrdinalIgnoreCase)
+        || name.Equals(Gallery.MediaRejectStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + GalleryFileMetadataName + ".tmp", StringComparison.OrdinalIgnoreCase);
 
     private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation,

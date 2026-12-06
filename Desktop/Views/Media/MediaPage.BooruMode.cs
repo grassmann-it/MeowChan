@@ -233,10 +233,15 @@ public sealed partial class MediaPage
         _filterRetry.IsVisible = false;
     }
 
-    /// <summary>Retries only the local data source used by queue:/booru:; other filter refusals stay explanatory only.</summary>
+    /// <summary>Retries only the local data source used by queue:/booru:/rejects; other filter refusals stay explanatory only.</summary>
     private void RetryFilterData()
     {
-        if (_lifetime.IsCancellationRequested || _filterErrorKey is not ("media.filter.error.queue" or "media.filter.error.sourceTags")) return;
+        if (_lifetime.IsCancellationRequested || _filterErrorKey is not ("media.filter.error.queue" or "media.filter.error.sourceTags" or MediaRejectMenu.UnavailableErrorKey)) return;
+        if (_filterErrorKey == MediaRejectMenu.UnavailableErrorKey)
+        {
+            RetryRejectsFilter();
+            return;
+        }
         _filterRetry.IsEnabled = false;
         if (_filterErrorKey == "media.filter.error.queue")
         {

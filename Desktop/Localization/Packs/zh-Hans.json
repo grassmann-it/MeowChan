@@ -7080,6 +7080,17 @@
     "budgets.photoHashDecodeMiB": "照片相似度：解码器缓冲预算 (MiB)",
     "budgets.photoHashDecodeMiBHint": "运行中的照片相似度任务合计可预留的最大估算原生解码器缓冲内存。默认：{0} MiB。范围：{1}–{2} MiB。",
     "budgets.photoHashCacheMiB": "照片相似度：索引缓存上限 (MiB)",
-    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。"
+    "budgets.photoHashCacheMiBHint": "此配置文件中派生的本地照片相似度数据库的最大磁盘大小；原始媒体文件不受影响。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "command.gallery.delete-mark.toggle": "标记／取消标记待删除",
+    "gallery.deleteMark.badge": "已标记待删除",
+    "gallery.deleteMark.action.mark": "标记为待删除",
+    "gallery.deleteMark.action.unmark": "取消删除标记",
+    "gallery.deleteMark.filter.only": "仅已标记",
+    "gallery.deleteMark.filter.hint": "仅显示已标记待删除的媒体以便检查或取消标记。",
+    "gallery.deleteMark.noneMarked": "没有已标记待删除的媒体。",
+    "gallery.deleteMark.action.markTarget": "将“{0}”标记为待删除（稍后检查；文件保持已保存状态）",
+    "gallery.deleteMark.action.unmarkTarget": "取消“{0}”的删除标记",
+    "gallery.deleteMark.error.unavailable": "无法加载删除标记。未显示任何内容。",
+    "gallery.deleteMark.error.save": "无法保存删除标记：{0}"
   }
 }

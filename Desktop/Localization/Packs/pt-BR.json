@@ -7219,6 +7219,17 @@
     "budgets.photoHashDecodeMiB": "Semelhança de fotos: limite de buffer do decodificador (MiB)",
     "budgets.photoHashDecodeMiBHint": "Memória nativa estimada máxima de buffer do decodificador reservada entre as tarefas ativas de semelhança de fotos. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
     "budgets.photoHashCacheMiB": "Semelhança de fotos: limite do cache do índice (MiB)",
-    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB."
+    "budgets.photoHashCacheMiBHint": "Tamanho máximo em disco do banco de dados local derivado de semelhança de fotos neste perfil; os arquivos de mídia originais não são afetados. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "command.gallery.delete-mark.toggle": "Marcar / desmarcar para exclusão",
+    "gallery.deleteMark.badge": "Marcado para exclusão",
+    "gallery.deleteMark.action.mark": "Marcar para exclusão",
+    "gallery.deleteMark.action.unmark": "Remover marcação de exclusão",
+    "gallery.deleteMark.filter.only": "Somente marcadas",
+    "gallery.deleteMark.filter.hint": "Mostrar somente mídias marcadas para exclusão para revisar ou desmarcar.",
+    "gallery.deleteMark.noneMarked": "Nenhuma mídia está marcada para exclusão.",
+    "gallery.deleteMark.action.markTarget": "Marcar \"{0}\" para exclusão (revisar depois; o arquivo continua salvo)",
+    "gallery.deleteMark.action.unmarkTarget": "Remover marcação de exclusão de \"{0}\"",
+    "gallery.deleteMark.error.unavailable": "Não foi possível carregar as marcações de exclusão. Nada é mostrado.",
+    "gallery.deleteMark.error.save": "Não foi possível salvar a marcação de exclusão: {0}"
   }
 }
