@@ -739,8 +739,10 @@ internal static partial class PrivateTagBarChecks
 
         // Rename, then a colliding rename.
         Select(manager, "typo");
-        Require(manager.NameInput.Text == "typo" && manager.RenameButton.IsEffectivelyEnabled, "Selection did not fill the name field.");
+        Require(manager.NameInput.Text == "typo" && manager.NameInput.IsEffectivelyEnabled && !manager.RenameButton.IsEffectivelyEnabled,
+            "Selection did not fill the name field or left Rename enabled for an unchanged name.");
         manager.NameInput.Text = "fixed_name";
+        Require(manager.RenameButton.IsEffectivelyEnabled, "Editing the name did not enable Rename.");
         manager.RenameButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await IdleAsync(manager);
         Require(Listed(manager)[2] == "fixed_name:0:0" && manager.Status.Text == Texts.T("tags.manage.renamed"), "Rename failed: " + manager.Status.Text);
